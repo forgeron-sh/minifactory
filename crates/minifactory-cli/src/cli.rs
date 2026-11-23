@@ -50,6 +50,10 @@ pub enum Command {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },
+    /// What waits on a human, oldest first.
+    Inbox,
+    /// Fetch from the authority, then push to it.
+    Sync,
 }
 
 /// The types `list` takes, by the plural of their folder.

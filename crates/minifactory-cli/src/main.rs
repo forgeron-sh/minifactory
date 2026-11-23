@@ -3,10 +3,12 @@
 
 mod cli;
 mod failure;
+mod inbox;
 mod init;
 mod output;
 mod read;
 mod shown;
+mod sync;
 mod time;
 
 use std::ffi::OsString;
@@ -43,6 +45,8 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Show { id } => read::show(&id),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Board { id } => read::board(&id),
+        Command::Inbox => inbox::run(),
+        Command::Sync => sync::run(),
     }
 }
 
@@ -65,13 +69,17 @@ fn print(output: &Output, json: bool) -> ExitCode {
         output.text()
     };
     let mut stdout = std::io::stdout().lock();
-    match stdout
+    let written = stdout
         .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush())
-    {
-        Ok(()) => ExitCode::SUCCESS,
+        .and_then(|()| stdout.flush());
+    match (written, output.failure()) {
+        (Ok(()), None) => ExitCode::SUCCESS,
+        (Ok(()), Some(failure)) => {
+            eprintln!("minifactory: {failure}");
+            ExitCode::FAILURE
+        }
         // Nowhere left to say it: a closed pipe or a full disk.
-        Err(_) => ExitCode::FAILURE,
+        (Err(_), _) => ExitCode::FAILURE,
     }
 }
 

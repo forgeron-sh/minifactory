@@ -94,14 +94,16 @@ impl Failure {
         }
     }
 
+    /// The failure alone, as one JSON value.
     pub fn json(&self) -> String {
+        json!({ "error": self.json_value() }).to_string()
+    }
+
+    pub fn json_value(&self) -> serde_json::Value {
         json!({
-            "error": {
-                "what": self.what,
-                "why": self.why,
-                "fix": self.fix,
-            }
+            "what": self.what,
+            "why": self.why,
+            "fix": self.fix,
         })
-        .to_string()
     }
 }

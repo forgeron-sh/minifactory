@@ -35,6 +35,23 @@ pub struct Fetched {
     pub boards: Vec<Flagged>,
 }
 
+/// What a sync did: the fetch, then the push.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Synced {
+    pub fetched: Fetched,
+    pub pushed: Pushed,
+}
+
+/// Whether the authority took the push.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pushed {
+    /// Every local ref is now on the authority.
+    Sent,
+    /// The authority refused the push as a whole, and nothing moved there: a ref that
+    /// diverged, or one the authority moved since the fetch.
+    Refused { reason: String },
+}
+
 /// A ref a fetch reports, and why, on one line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Flagged {
@@ -356,9 +373,27 @@ impl Store {
     /// refused as a whole and nothing moves on the authority. The store-wide lock is held
     /// from the fetch to the end of the push.
     pub fn sync(&self, remote: &str) -> Result<Fetched, StoreError> {
+        let synced = self.exchange(remote)?;
+        match synced.pushed {
+            Pushed::Sent => Ok(synced.fetched),
+            Pushed::Refused { reason } => Err(StoreError::Rejected {
+                command: "push",
+                reason,
+            }),
+        }
+    }
+
+    /// A sync that keeps what the fetch found when the authority refuses the push, so a
+    /// caller can name the refs that diverged. Only a refused push is reported this way;
+    /// any other failure is an error, as for `sync`.
+    pub fn exchange(&self, remote: &str) -> Result<Synced, StoreError> {
         let _held = self.lock()?;
         let fetched = self.fetch_locked(remote)?;
-        self.push_locked(remote)?;
-        Ok(fetched)
+        let pushed = match self.push_locked(remote) {
+            Ok(()) => Pushed::Sent,
+            Err(StoreError::Rejected { reason, .. }) => Pushed::Refused { reason },
+            Err(err) => return Err(err),
+        };
+        Ok(Synced { fetched, pushed })
     }
 }

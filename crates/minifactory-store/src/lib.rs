@@ -26,7 +26,7 @@ pub use config::AUTHORITY_KEY;
 pub use error::StoreError;
 pub use read::{BoardRead, Entry, Listing, Logged, Mismatch, Stray, StrayReason};
 pub use stored::{Record, RecordOf, Stored};
-pub use transport::{Fetched, Flagged};
+pub use transport::{Fetched, Flagged, Pushed, Synced};
 
 /// The commit a ref points to, as read by a caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

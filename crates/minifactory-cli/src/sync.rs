@@ -1,0 +1,196 @@
+//! `minifactory sync`: fetch from the authority, then push to it, and say what moved and
+//! what did not.
+
+use anyhow::Result;
+use minifactory_model::{DecisionId, DriveId, FixId, MilestoneId, MissionId, NumberedId};
+use minifactory_store::{Flagged, Pushed, Store, Stray, Synced};
+use serde_json::{Value, json};
+
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::shown::{plural, stray_reason};
+
+/// The fix for an authority that cannot be used.
+const SET_AUTHORITY: &str = "git remote add <name> <url>, then minifactory init --authority <name>";
+
+/// The configured authority, checked to be a remote's name: the store names its tracking
+/// refs after it, so a URL or a path would fail every fetch while pushes went through.
+fn authority(store: &Store) -> Result<String, Failure> {
+    let Some(authority) = store.authority() else {
+        return Err(Failure::new(
+            "cannot sync",
+            "no authority is configured, so nothing was fetched or pushed",
+            Some("minifactory init --authority <remote>".to_owned()),
+        ));
+    };
+    let remotes = store.remotes();
+    if remotes.contains(&authority) {
+        return Ok(authority);
+    }
+    Err(Failure::new(
+        format!("cannot sync with {authority:?}"),
+        format!(
+            "the authority must be a configured remote name, not a URL or a path, since the \
+             store names its tracking refs after it (remotes here: {})",
+            if remotes.is_empty() {
+                "none".to_owned()
+            } else {
+                remotes.join(", ")
+            }
+        ),
+        Some(SET_AUTHORITY.to_owned()),
+    ))
+}
+
+/// The local refs under a type's folder that the store skips. Readers skip them, but a
+/// push carries them to the authority and a write can still trip on them.
+fn junk(store: &Store) -> Result<Vec<Stray>, Failure> {
+    fn of<I: NumberedId>(store: &Store, junk: &mut Vec<Stray>) -> Result<(), Failure> {
+        let listing = store
+            .list::<I>()
+            .map_err(|err| Failure::store(format!("cannot list {}", plural(I::KIND)), &err))?;
+        junk.extend(listing.strays);
+        Ok(())
+    }
+    let mut junk = Vec::new();
+    of::<MissionId>(store, &mut junk)?;
+    of::<MilestoneId>(store, &mut junk)?;
+    of::<FixId>(store, &mut junk)?;
+    of::<DecisionId>(store, &mut junk)?;
+    of::<DriveId>(store, &mut junk)?;
+    Ok(junk)
+}
+
+fn flagged_json(flagged: &[Flagged]) -> Vec<Value> {
+    flagged
+        .iter()
+        .map(|flag| json!({ "reference": flag.reference, "reason": flag.reason }))
+        .collect()
+}
+
+fn strays_json(strays: &[Stray]) -> Vec<Value> {
+    strays
+        .iter()
+        .map(|stray| json!({ "reference": stray.reference, "reason": stray_reason(stray.reason) }))
+        .collect()
+}
+
+/// The identifier at the end of a ref, for the command that shows it.
+fn id_of(reference: &str) -> &str {
+    reference.rsplit('/').next().unwrap_or(reference)
+}
+
+fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
+    let fetched = &synced.fetched;
+    let mut text = Vec::new();
+    text.extend(
+        fetched
+            .forwarded
+            .iter()
+            .map(|reference| format!("fetched {reference}")),
+    );
+    text.extend(fetched.diverged.iter().map(|reference| {
+        format!("diverged {reference}: written here and on {authority} since the last sync; left as it is")
+    }));
+    text.extend(fetched.refused.iter().map(|stray| {
+        format!(
+            "not fetched {}: {}",
+            stray.reference,
+            stray_reason(stray.reason)
+        )
+    }));
+    text.extend(fetched.tampered.iter().map(|flag| {
+        format!(
+            "tampered {}: {}; minifactory log {} shows its history",
+            flag.reference,
+            flag.reason,
+            id_of(&flag.reference)
+        )
+    }));
+    // A mission whose creation group another clone is still writing reads this way too,
+    // so this is a state to wait on before it is a fault (NB-0024).
+    text.extend(fetched.boards.iter().map(|flag| {
+        format!(
+            "board of {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory board {}",
+            id_of(&flag.reference),
+            flag.reason,
+            id_of(&flag.reference)
+        )
+    }));
+    text.extend(junk.iter().map(|stray| {
+        format!(
+            "junk {}: {}; a push carries it to {authority}, remove it with git update-ref -d {}",
+            stray.reference,
+            stray_reason(stray.reason),
+            stray.reference
+        )
+    }));
+    let pushed = match &synced.pushed {
+        Pushed::Sent => {
+            text.push(format!("pushed to {authority}"));
+            true
+        }
+        Pushed::Refused { .. } => {
+            text.push(format!("nothing pushed to {authority}"));
+            false
+        }
+    };
+    let output = Output::new(
+        text,
+        json!({
+            "authority": authority,
+            "forwarded": fetched.forwarded,
+            "diverged": fetched.diverged,
+            "refused": strays_json(&fetched.refused),
+            "tampered": flagged_json(&fetched.tampered),
+            "boards": flagged_json(&fetched.boards),
+            "junk": strays_json(junk),
+            "pushed": pushed,
+        }),
+    );
+    match &synced.pushed {
+        Pushed::Sent => output,
+        Pushed::Refused { reason } => output.failed(refused(authority, &fetched.diverged, reason)),
+    }
+}
+
+/// Why the push was refused. A diverged ref refuses every push of this clone until the
+/// work on it is redone on the authority's head, so it is named (NB-0027).
+fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
+    let what = format!("cannot push to {authority}");
+    match diverged.first() {
+        Some(first) => {
+            let tracking = first.replacen(
+                minifactory_store::layout::ROOT,
+                &format!("refs/remotes/{authority}/minifactory/"),
+                1,
+            );
+            Failure::new(
+                what,
+                format!(
+                    "{} diverged: written here and on the authority since the last sync, so the push is refused as a whole and nothing moved",
+                    diverged.join(", ")
+                ),
+                Some(format!(
+                    "minifactory log {} shows the events written here; git update-ref {first} {tracking} takes the authority's head and drops them",
+                    id_of(first)
+                )),
+            )
+        }
+        None => Failure::new(
+            what,
+            format!("the authority refused it and nothing moved: {reason}"),
+            Some("minifactory sync again".to_owned()),
+        ),
+    }
+}
+
+pub fn run() -> Result<Output> {
+    let store = crate::init::open()?;
+    let authority = authority(&store)?;
+    let junk = junk(&store)?;
+    let synced = store
+        .exchange(&authority)
+        .map_err(|err| Failure::store(format!("cannot sync with {authority}"), &err))?;
+    Ok(report(&authority, &synced, &junk))
+}
