@@ -84,7 +84,8 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         | StoreError::NotAllocated { .. }
         | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::WrongRecord { .. } => {
+        | StoreError::WrongRecord { .. }
+        | StoreError::Unhashable { .. } => {
             Failure::store(format!("cannot record {name:?} as the authority"), err)
         }
     };

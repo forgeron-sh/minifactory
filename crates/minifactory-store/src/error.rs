@@ -85,6 +85,10 @@ pub enum StoreError {
     /// A name given as the authority that no configured remote has.
     #[error("{name:?} is not a configured remote (remotes: {})", if .remotes.is_empty() { "none".to_owned() } else { .remotes.join(", ") })]
     NotARemote { name: String, remotes: Vec<String> },
+    /// A path the content hash cannot cover: missing, outside the working tree, or
+    /// holding no file.
+    #[error("cannot hash {}: {reason}", .path.display())]
+    Unhashable { path: PathBuf, reason: String },
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {
@@ -118,7 +122,8 @@ impl StoreError {
             | StoreError::Rejected { .. }
             | StoreError::Locked { .. }
             | StoreError::NoRepository { .. }
-            | StoreError::NotARemote { .. } => false,
+            | StoreError::NotARemote { .. }
+            | StoreError::Unhashable { .. } => false,
         }
     }
 

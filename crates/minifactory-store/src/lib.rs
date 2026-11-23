@@ -10,6 +10,7 @@ mod allocate;
 mod config;
 mod error;
 mod group;
+mod hash;
 pub mod layout;
 mod lock;
 mod read;

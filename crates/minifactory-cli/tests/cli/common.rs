@@ -418,3 +418,62 @@ pub fn plan_file(dir: &Path, name: &str, text: &str) -> String {
     std::fs::write(&path, text).unwrap();
     path.to_str().unwrap().to_owned()
 }
+
+/// MIS-0001 created from a two-milestone plan and made ready by the human, in `dir`.
+pub fn ready_mission(dir: &Path) {
+    let outside = dir.parent().unwrap();
+    let plan = plan_file(outside, "ready-plan", &plan_text("Ready", &[]));
+    step(dir, &["mission", "new", "--from", &plan]);
+    step(dir, &["mission", "ready", "MIS-0001"]);
+}
+
+/// Writes a file of the working tree at `dir`.
+pub fn write_file(dir: &Path, path: &str, text: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The content hash of `files`, as git's own binary computes it: the blob id of a
+/// manifest listing each file's path from the root, a NUL, and its blob id.
+pub fn expected_hash(dir: &Path, files: &[&str]) -> String {
+    let mut sorted = files.to_vec();
+    sorted.sort_unstable();
+    let manifest: String = sorted
+        .iter()
+        .map(|file| format!("{file}\0{}\n", git(dir, &["hash-object", "--", file])))
+        .collect();
+    let mut child = Process::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["hash-object", "--stdin"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), manifest.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// Every step of a milestone, run by the coder, with `tests` as its test files.
+pub fn run_milestone(dir: &Path, milestone: &str, tests: &str) {
+    step_as(dir, "coder", &["milestone", "start", milestone]);
+    step_as(
+        dir,
+        "coder",
+        &["milestone", "tests-written", milestone, "--files", tests],
+    );
+    step_as(
+        dir,
+        "coder",
+        &[
+            "milestone",
+            "implementation-done",
+            milestone,
+            "--files",
+            ".",
+        ],
+    );
+    step_as(dir, "coder", &["milestone", "done", milestone]);
+}

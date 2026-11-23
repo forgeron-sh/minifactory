@@ -11,6 +11,8 @@ mod common;
 #[cfg(test)]
 mod group;
 #[cfg(test)]
+mod hash;
+#[cfg(test)]
 mod lock;
 #[cfg(test)]
 mod merges;

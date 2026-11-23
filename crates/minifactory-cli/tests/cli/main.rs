@@ -2,6 +2,8 @@
 //! compiled `minifactory` in a repository of its own.
 
 #[cfg(test)]
+mod coder;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod create;
