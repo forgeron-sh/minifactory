@@ -231,6 +231,10 @@ impl Pair {
         let authority = dir.path().join("authority.git");
         std::fs::create_dir(&authority).unwrap();
         git(&authority, &["init", "-q", "--bare"]);
+        // Every small push lands as loose objects, and receive-pack then starts a
+        // detached `gc --auto` that can race the next push inside git itself. The store
+        // does not run the authority's maintenance, so these tests keep it off.
+        git(&authority, &["config", "gc.auto", "0"]);
         git(
             dir.path(),
             &["clone", "-q", authority.to_str().unwrap(), "clone"],

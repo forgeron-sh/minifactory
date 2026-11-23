@@ -87,6 +87,16 @@ The store suite takes about 65 seconds, almost all of it the race test. With the
 - **`push` still sends local junk.** `fetch` no longer spreads junk between clones, but `push` sends every ref under `refs/minifactory/`, junk included, to the authority. Filtering it needs explicit or negative refspecs. The mission did not ask for it.
 - **The race test is not deterministic on the old code** (see above). Making it fail every time would need hooking into gix's renames, which the brief rules out as simulation.
 
+## After the pull request: CI on git 2.55
+
+On CI (git 2.55), the race test failed at first. The writer's `read_board` could not read a loose fix ref, and the pusher could not find a commit. The cause was git's auto-maintenance. A `git fetch` runs `git maintenance run --auto`, and the test's thousands of loose objects pass the `gc.auto` threshold, so `gc` packed the clone's refs and objects while the store read and wrote them.
+
+I reproduced it locally with a global config of `gc.auto = 1`, and the test failed in 6 s. The fix is that `run_git` now passes `-c maintenance.auto=false -c gc.auto=0`: the store's own transport never starts maintenance in a repository it is writing.
+
+With that config, a second race appeared on the test authority. receive-pack starts a detached `gc --auto` that races the next push inside git itself. The store does not run the authority's maintenance, so the test authority in `common.rs` (`Pair`) sets `gc.auto=0`. That is a setup change, and no assertion changed. With `gc.auto = 1` forced, all 61 store tests then passed three runs in a row.
+
+A finding follows: maintenance a human runs by hand while a writer works (`git gc`, `git pack-refs`) can still break a read in progress. gix lists loose refs, then reads them, and a file packed in between is an error. The store lock does not cover processes other than the store.
+
 ## Findings worth keeping
 
 - **A lock taken with growing backoff starves behind a holder that releases it only briefly.** gix's quadratic backoff sleeps longer and longer between tries. A writer waiting on a pusher that held the lock for about 30 ms and released it for a few milliseconds gave up after 10 s. Polling at a short fixed interval fixed it. (`crates/minifactory-store/src/lock.rs`)
