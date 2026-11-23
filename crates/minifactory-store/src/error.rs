@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use minifactory_model::{BoardError, IdsExhausted, Refusal, SnapshotIssue};
+use minifactory_model::{BoardError, IdsExhausted, MissionId, Refusal, SnapshotIssue};
 use thiserror::Error;
 
 use crate::Head;
@@ -85,6 +85,15 @@ pub enum StoreError {
     /// A name given as the authority that no configured remote has.
     #[error("{name:?} is not a configured remote (remotes: {})", if .remotes.is_empty() { "none".to_owned() } else { .remotes.join(", ") })]
     NotARemote { name: String, remotes: Vec<String> },
+    /// A fix ref that may hold an item of `mission` cannot be read, so its board would
+    /// read as if the item did not exist (NB-0023).
+    #[error(
+        "{reference} cannot be read and may be an item of {mission}: a board without it could read as complete, so nothing that advances {mission} is written"
+    )]
+    UnreadableItem {
+        reference: String,
+        mission: MissionId,
+    },
     /// A path the content hash cannot cover: missing, outside the working tree, or
     /// holding no file.
     #[error("cannot hash {}: {reason}", .path.display())]
@@ -115,7 +124,8 @@ impl StoreError {
             | StoreError::NeedsGroup { .. }
             | StoreError::CounterLowered { .. }
             | StoreError::NotAllocated { .. }
-            | StoreError::WrongRecord { .. } => true,
+            | StoreError::WrongRecord { .. }
+            | StoreError::UnreadableItem { .. } => true,
             StoreError::Git { .. }
             | StoreError::Conflict { .. }
             | StoreError::Transport { .. }

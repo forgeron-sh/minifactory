@@ -23,6 +23,8 @@ mod objects;
 #[cfg(test)]
 mod sync;
 #[cfg(test)]
+mod unreadable;
+#[cfg(test)]
 mod verify;
 #[cfg(test)]
 mod writer;

@@ -85,7 +85,8 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         | StoreError::Locked { .. }
         | StoreError::NoRepository { .. }
         | StoreError::WrongRecord { .. }
-        | StoreError::Unhashable { .. } => {
+        | StoreError::Unhashable { .. }
+        | StoreError::UnreadableItem { .. } => {
             Failure::store(format!("cannot record {name:?} as the authority"), err)
         }
     };

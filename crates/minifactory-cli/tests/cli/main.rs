@@ -14,4 +14,6 @@ mod init;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod review;
+#[cfg(test)]
 mod sync;

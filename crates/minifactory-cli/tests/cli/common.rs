@@ -477,3 +477,19 @@ pub fn run_milestone(dir: &Path, milestone: &str, tests: &str) {
     );
     step_as(dir, "coder", &["milestone", "done", milestone]);
 }
+
+/// MIS-0001 of [`ready_mission`], with both milestones run by the coder: in review.
+pub fn in_review(dir: &Path) {
+    ready_mission(dir);
+    write_file(dir, "tests/a.rs", "#[test] fn a() {}\n");
+    run_milestone(dir, "MIL-0001", "tests");
+    run_milestone(dir, "MIL-0002", "tests");
+}
+
+/// The fixer handles each item, in turn.
+pub fn fix_all(dir: &Path, items: &[&str]) {
+    for item in items {
+        step_as(dir, "fixer", &["fix", "start", item]);
+        step_as(dir, "fixer", &["fix", "done", item]);
+    }
+}

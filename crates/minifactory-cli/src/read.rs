@@ -414,6 +414,7 @@ pub fn board(input: &str) -> Result<Output> {
         | StoreError::Locked { .. }
         | StoreError::WrongRecord { .. }
         | StoreError::Unhashable { .. }
+        | StoreError::UnreadableItem { .. }
         | StoreError::NoRepository { .. }
         | StoreError::NotARemote { .. } => Failure::new(
             format!("cannot read the board of {id}"),

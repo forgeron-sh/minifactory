@@ -66,7 +66,8 @@ impl Failure {
             | StoreError::CounterLowered { .. }
             | StoreError::NotAllocated { .. }
             | StoreError::WrongRecord { .. }
-            | StoreError::Unhashable { .. } => None,
+            | StoreError::Unhashable { .. }
+            | StoreError::UnreadableItem { .. } => None,
         };
         Self::new(what, err, fix)
     }

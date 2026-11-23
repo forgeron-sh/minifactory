@@ -16,7 +16,7 @@ pub use entity::{
 };
 pub use flow::{
     Board, BoardError, Change, Declaration, FlowIssue, Group, MissionEvent, MissionSnapshot,
-    MissionState, MissionStep, StateError, Verdict, parse_state, state_names,
+    MissionState, MissionStep, Resolution, StateError, Verdict, parse_state, state_names,
 };
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,

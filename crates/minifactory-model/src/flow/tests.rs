@@ -1657,3 +1657,126 @@ fn a_state_name_is_parsed_against_its_type() {
     assert!(parse_state(EntityKind::Mission, "Draft").is_err());
     assert!(parse_state(EntityKind::Mission, "").is_err());
 }
+
+// MIS-0007: the round a refusal would open, known before its findings have identifiers,
+// and the human's decision on a mission in problem.
+
+#[test]
+fn the_round_a_refusal_opens_is_known_before_its_findings_have_identifiers() {
+    assert_eq!(run(after_milestones()).next_round(), Some(1));
+    let board = run(with(after_milestones(), through_round(1, "FIX-0001")));
+    assert_eq!(board.next_round(), Some(2));
+    // After the last round, a refusal opens none: the mission goes to problem.
+    assert_eq!(run(three_rounds()).next_round(), None);
+}
+
+fn in_problem() -> Board {
+    run(with(three_rounds(), [not_valid(4, &["FIX-0004"])]))
+}
+
+fn resolve(resolution: Resolution) -> Declaration {
+    Declaration::Resolve { resolution }
+}
+
+#[test]
+fn a_human_resolves_a_mission_in_problem_as_done_or_abandoned() {
+    let problem = in_problem();
+    assert_eq!(state(&problem), MissionState::Problem);
+    for (resolution, expected) in [
+        (Resolution::Done, MissionState::Done),
+        (Resolution::Abandoned, MissionState::Abandoned),
+    ] {
+        let (group, board) = problem.declare(&resolve(resolution)).unwrap();
+        assert_eq!(
+            group.changes(),
+            [Change::Mission(MissionEvent::Resolved {
+                mission: mission(),
+                resolution,
+            })]
+        );
+        assert_eq!(state(&board), expected);
+        assert_eq!(board.mission().round, MAX_FIX_ROUNDS);
+        assert_eq!(problem.apply(&group).unwrap(), board);
+        // Read back from its snapshots, the board is one whole groups make.
+        assert_eq!(
+            Board::from_snapshots(
+                board.mission().clone(),
+                board.milestones().to_vec(),
+                board.fixes().to_vec()
+            )
+            .unwrap(),
+            board
+        );
+        // Nothing follows a resolution.
+        assert_eq!(
+            refusal(&board, resolve(resolution)),
+            Refusal::MissionOutOfOrder {
+                mission: mission(),
+                got: MissionStep::Resolved,
+                state: expected,
+            }
+        );
+        assert_eq!(
+            refusal(&board, Declaration::Valid),
+            Refusal::MissionOutOfOrder {
+                mission: mission(),
+                got: MissionStep::Verdict,
+                state: expected,
+            }
+        );
+    }
+}
+
+#[test]
+fn only_a_mission_in_problem_is_resolved() {
+    for board in [
+        draft(),
+        planned(),
+        run([started("MIL-0001")]),
+        run(after_milestones()),
+        run(with(after_milestones(), [Declaration::Valid])),
+        run(with(after_milestones(), [not_valid(1, &["FIX-0001"])])),
+    ] {
+        for resolution in [Resolution::Done, Resolution::Abandoned] {
+            assert_eq!(
+                refusal(&board, resolve(resolution)),
+                Refusal::MissionOutOfOrder {
+                    mission: mission(),
+                    got: MissionStep::Resolved,
+                    state: state(&board),
+                }
+            );
+        }
+    }
+}
+
+#[test]
+fn an_abandoned_mission_and_its_resolution_have_names_and_round_trip() {
+    assert_eq!(MissionState::Abandoned.to_string(), "abandoned");
+    assert!(MissionState::ALL.contains(&MissionState::Abandoned));
+    assert_eq!(
+        parse_state(EntityKind::Mission, "abandoned"),
+        Ok("abandoned")
+    );
+    assert_eq!(MissionStep::Resolved.to_string(), "resolution");
+    let board = in_problem()
+        .declare(&resolve(Resolution::Abandoned))
+        .unwrap()
+        .1;
+    let text = serde_json::to_string(board.mission()).unwrap();
+    assert!(text.contains("\"abandoned\""), "{text}");
+    assert_eq!(
+        serde_json::from_str::<MissionSnapshot>(&text).unwrap(),
+        *board.mission()
+    );
+    for resolution in [Resolution::Done, Resolution::Abandoned] {
+        let event = MissionEvent::Resolved {
+            mission: mission(),
+            resolution,
+        };
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains(resolution.as_str()), "{text}");
+        assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+        assert_eq!(event.step(), MissionStep::Resolved);
+    }
+}
