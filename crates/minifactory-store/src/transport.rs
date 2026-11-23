@@ -11,7 +11,7 @@ use minifactory_model::{
 };
 
 use crate::layout::{self, Named};
-use crate::read::{Stray, StrayReason};
+use crate::read::{Holds, Stray, StrayReason};
 use crate::stored::Stored;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
@@ -195,17 +195,34 @@ impl Store {
                 continue;
             };
             // Git sends a symbolic ref as a direct one, so the remote's symbolic ref
-            // arrives here as a good name holding another entity's commit.
-            if let Named::Entity(id) = named
-                && self.holds_other_entity(&reference, id, theirs)?
-            {
-                fetched.refused.push(Stray {
-                    reference,
-                    reason: StrayReason::OtherEntity,
-                });
-                continue;
+            // arrives here as a good name holding whatever its target held. Another
+            // entity, or an object that is no commit, is kept out. A commit that holds no
+            // snapshot is stored and reported as tampered, as any other bad commit of an
+            // entity's ref is.
+            if let Named::Entity(id) = named {
+                let reason = match self.holds(&reference, id, theirs)? {
+                    Holds::Other => Some(StrayReason::OtherEntity),
+                    Holds::NotACommit => Some(StrayReason::Unreadable),
+                    Holds::Own | Holds::NoSnapshot => None,
+                };
+                if let Some(reason) = reason {
+                    fetched.refused.push(Stray { reference, reason });
+                    continue;
+                }
             }
-            let ours = self.head_of(&reference)?;
+            // A local ref that is symbolic, as in the clone that pushed one, is left as
+            // it is and reported: the fetch goes on with the others.
+            let ours = match self.head_of(&reference) {
+                Ok(ours) => ours,
+                Err(err) if err.is_about_content() => {
+                    fetched.refused.push(Stray {
+                        reference,
+                        reason: StrayReason::Symbolic,
+                    });
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             let forward = match ours {
                 None => true,
                 Some(ours) if ours == theirs => false,

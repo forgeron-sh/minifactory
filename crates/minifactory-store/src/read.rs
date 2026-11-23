@@ -98,6 +98,19 @@ pub struct Mismatch<S> {
     pub replayed: S,
 }
 
+/// What a ref under an entity's name points at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Holds {
+    /// A commit whose snapshot is of the ref's own entity, valid or not.
+    Own,
+    /// A commit whose snapshot is of another entity.
+    Other,
+    /// A commit without `event.json` or `state.json`, or whose state names no entity.
+    NoSnapshot,
+    /// A blob, a tree or a tag.
+    NotACommit,
+}
+
 /// What one commit of an entity's ref holds.
 struct Commit {
     parents: Vec<Head>,
@@ -177,24 +190,34 @@ impl Store {
         }
     }
 
-    /// Whether `head`, under the ref of `id`, holds the state of another entity: what a
-    /// symbolic ref becomes once git has sent it to another repository, under a good
-    /// name, whatever folder its target was in. The entity is read from the snapshot by
-    /// identity, trying every stored type, not by whether it parses as the folder's
-    /// own. A `state.json` that names no entity, or a commit without one, is not that:
-    /// it is the entity's own ref, tampered, which `verify` reports.
-    pub(crate) fn holds_other_entity(
+    /// What `head`, under the ref of `id`, holds. A symbolic ref becomes a direct one
+    /// once git sends it, under a good name, so its target can be anything: another
+    /// entity's commit, whatever its folder, decided by the identity the snapshot names;
+    /// a commit that is no entity's snapshot, such as a counter or a commit of code; or
+    /// an object that is not a commit at all.
+    pub(crate) fn holds(
         &self,
         reference: &str,
         id: EntityId,
         head: Head,
-    ) -> Result<bool, StoreError> {
+    ) -> Result<Holds, StoreError> {
+        let object = self
+            .repo
+            .find_object(head.0)
+            .map_err(StoreError::git("cannot read an object"))?;
+        if object.kind != gix::object::Kind::Commit {
+            return Ok(Holds::NotACommit);
+        }
         let state = match self.commit(reference, head) {
             Ok(commit) => commit.state,
-            Err(err) if err.is_about_content() => return Ok(false),
+            Err(err) if err.is_about_content() => return Ok(Holds::NoSnapshot),
             Err(err) => return Err(err),
         };
-        Ok(identity(&state).is_some_and(|found| found != id))
+        Ok(match identity(&state) {
+            None => Holds::NoSnapshot,
+            Some(found) if found == id => Holds::Own,
+            Some(_) => Holds::Other,
+        })
     }
 
     /// The snapshot held by `head` in the ref of `id`, checked against the ref's name and
@@ -337,9 +360,9 @@ impl Store {
     }
 
     /// The entities of one type, by listing their refs, in identifier order. A ref in the
-    /// type's folder whose name the layout would not produce, that is symbolic, or whose
-    /// commit holds another entity's snapshot, is skipped and returned among the strays,
-    /// so one bad ref does not stop every read.
+    /// type's folder whose name the layout would not produce, that is symbolic, that
+    /// holds another entity's snapshot, or that holds no entity's snapshot at all, is
+    /// skipped and returned among the strays, so one bad ref does not stop every read.
     pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
         let prefix = layout::prefix(I::KIND);
         let platform = self
@@ -364,15 +387,20 @@ impl Store {
             match (id, found.target().try_id()) {
                 (Some(id), Some(target)) => {
                     let head = Head(target.to_owned());
-                    if let Some(Named::Entity(entity)) = layout::named(&name)
-                        && self.holds_other_entity(&name, entity, head)?
-                    {
-                        strays.push(Stray {
+                    let holds = match layout::named(&name) {
+                        Some(Named::Entity(entity)) => self.holds(&name, entity, head)?,
+                        Some(Named::Counter(_)) | None => Holds::Own,
+                    };
+                    match holds {
+                        Holds::Own => ids.push(id),
+                        Holds::Other => strays.push(Stray {
                             reference: name,
                             reason: StrayReason::OtherEntity,
-                        });
-                    } else {
-                        ids.push(id);
+                        }),
+                        Holds::NoSnapshot | Holds::NotACommit => strays.push(Stray {
+                            reference: name,
+                            reason: StrayReason::Unreadable,
+                        }),
                     }
                 }
                 (None, _) => strays.push(Stray {
@@ -392,7 +420,7 @@ impl Store {
 
     /// The board of a mission: the mission, the milestones its plan lists, and every fix
     /// item whose `mission` field names it, each from its latest commit. A fix ref that
-    /// holds another entity's commit is not listed, so it is not read. Every snapshot
+    /// holds another entity's commit, or no entity's, is not listed, so it is not read. Every snapshot
     /// is validated, then the board as a whole.
     pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
         let mut heads = BTreeMap::new();
