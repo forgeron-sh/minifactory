@@ -39,6 +39,49 @@ impl Store {
     /// number, and one that loses reads the counter again and retries. The counter only
     /// moves forward, so a number is never handed out twice, whatever became of the
     /// entity that held it.
+    ///
+    /// `I` is one of the model's five identifier types: `NumberedId` is sealed, since a
+    /// caller's type that printed a lower number than the one it was given would move
+    /// the counter back.
+    ///
+    /// ```compile_fail,E0277
+    /// use std::fmt;
+    /// use std::str::FromStr;
+    ///
+    /// use minifactory_model::{EntityKind, IdError, MissionId, NumberedId};
+    /// use minifactory_store::{Store, StoreError};
+    ///
+    /// /// Takes any number, and always prints MIS-0001.
+    /// #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    /// struct Rewind(u32);
+    ///
+    /// impl fmt::Display for Rewind {
+    ///     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    ///         f.write_str("MIS-0001")
+    ///     }
+    /// }
+    ///
+    /// impl FromStr for Rewind {
+    ///     type Err = IdError;
+    ///     fn from_str(input: &str) -> Result<Self, IdError> {
+    ///         input.parse::<MissionId>().map(|id| Rewind(id.number()))
+    ///     }
+    /// }
+    ///
+    /// impl NumberedId for Rewind {
+    ///     const KIND: EntityKind = EntityKind::Mission;
+    ///     fn from_number(number: u32) -> Self {
+    ///         Rewind(number)
+    ///     }
+    ///     fn to_number(self) -> u32 {
+    ///         self.0
+    ///     }
+    /// }
+    ///
+    /// fn rewind(store: &Store) -> Result<Rewind, StoreError> {
+    ///     store.allocate::<Rewind>()
+    /// }
+    /// ```
     pub fn allocate<I: NumberedId>(&self) -> Result<I, StoreError> {
         let reference = layout::counter_ref(I::KIND);
         // Each lost round means another writer took a number, so the loop ends.

@@ -61,6 +61,20 @@ pub enum StoreError {
     /// applies the rules between its entities, so `append` does not write it.
     #[error("{reference}: a flow record is written with write_group, on its mission's board")]
     NeedsGroup { reference: String },
+    /// A counter whose last identifier does not exceed its parent commit's: it was moved
+    /// back, so it would hand out numbers again.
+    #[error("{reference}: last {last} does not exceed {parent}, the last of its parent commit")]
+    CounterLowered {
+        reference: String,
+        last: String,
+        parent: String,
+    },
+    /// A creation of an identifier its counter never handed out.
+    #[error("{reference} was never allocated: its counter's last is {}", .last.as_deref().unwrap_or("nothing"))]
+    NotAllocated {
+        reference: String,
+        last: Option<String>,
+    },
     /// A lock file is held: by another writer, which the store waited for, or by one
     /// that crashed and left it, in which case it must be removed by hand.
     #[error("{} is held by another writer, or was left by one that crashed: remove it if no writer runs", .file.display())]

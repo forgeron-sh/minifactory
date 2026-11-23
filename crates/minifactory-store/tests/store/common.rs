@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use minifactory_model::{
     ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, FixEvent, FixId,
     FixItem, FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent, MilestoneId,
-    MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, Scope, Timestamp,
-    Verdict,
+    MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId, Scope,
+    Timestamp, Verdict,
 };
 use minifactory_store::layout::ref_of;
 use minifactory_store::{BoardRead, Record, RecordOf, Store, Stored};
@@ -120,27 +120,34 @@ impl Repo {
     /// Writes a whole history in the store's format, folding the records with the model,
     /// and returns the last snapshot.
     pub fn write_history<S: Stored>(&self, reference: &str, records: &[RecordOf<S>]) -> S {
-        let mut parent: Option<String> = None;
-        let mut snapshot: Option<S> = None;
-        for record in records {
-            let next = match (record, &snapshot) {
-                (Record::Created(definition), None) => S::create(definition.clone()),
-                (Record::Event(event), Some(current)) => current.apply(event).unwrap(),
-                (Record::Created(_), Some(_)) | (Record::Event(_), None) => {
-                    panic!("a history starts with its creation, then events")
-                }
-            };
-            let commit = self.write_commit(
-                reference,
-                parent.as_deref(),
-                &serde_json::to_string(record).unwrap(),
-                &serde_json::to_string(&next).unwrap(),
-            );
-            parent = Some(commit);
-            snapshot = Some(next);
-        }
-        snapshot.unwrap()
+        write_history_at(&self.path, reference, records)
     }
+}
+
+/// [`Repo::write_history`] in the repository at `path`.
+pub fn write_history_at<S: Stored>(path: &Path, reference: &str, records: &[RecordOf<S>]) -> S {
+    let mut parent: Option<String> = None;
+    let mut snapshot: Option<S> = None;
+    for record in records {
+        let next = match (record, &snapshot) {
+            (Record::Created(definition), None) => S::create(definition.clone()),
+            (Record::Event(event), Some(current)) => current.apply(event).unwrap(),
+            (Record::Created(_), Some(_)) | (Record::Event(_), None) => {
+                panic!("a history starts with its creation, then events")
+            }
+        };
+        let commit = write_commit_at(
+            path,
+            reference,
+            parent.as_deref(),
+            &serde_json::to_string(record).unwrap(),
+            &serde_json::to_string(&next).unwrap(),
+            "written by a test",
+        );
+        parent = Some(commit);
+        snapshot = Some(next);
+    }
+    snapshot.unwrap()
 }
 
 /// [`Repo::write_commit`] in the repository at `path`, with the commit message given.
@@ -362,6 +369,12 @@ pub fn decision_history(n: u32) -> Vec<RecordOf<Decision>> {
 
 pub fn drive_history(n: u32) -> Vec<RecordOf<Drive>> {
     vec![Record::Created(drive(n))]
+}
+
+/// Allocates identifiers of `id`'s type until its counter has handed `id` out, so the
+/// store accepts its creation.
+pub fn allocated_up_to<I: NumberedId>(store: &Store, id: I) {
+    while store.allocate::<I>().unwrap() < id {}
 }
 
 // Boards written through the store, the one path for flow events.
