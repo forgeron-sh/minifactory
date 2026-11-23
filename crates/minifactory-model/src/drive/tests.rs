@@ -1,0 +1,127 @@
+use super::*;
+use crate::role::HumanForm;
+
+fn drive(writers: &[Role], readers: Readers) -> Drive {
+    let mut drive = Drive::new(
+        "scratch".parse().unwrap(),
+        "scratch",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    drive.writers = writers.to_vec();
+    drive.readers = readers;
+    drive
+}
+
+#[test]
+fn field_values_round_trip_through_text() {
+    for scope in [Scope::Mission, Scope::Shared] {
+        assert_eq!(scope.to_string().parse::<Scope>().unwrap(), scope);
+    }
+    for lifetime in [Lifetime::Mission, Lifetime::Permanent] {
+        assert_eq!(lifetime.to_string().parse::<Lifetime>().unwrap(), lifetime);
+    }
+    for layout in [Layout::Imposed, Layout::Free] {
+        assert_eq!(layout.to_string().parse::<Layout>().unwrap(), layout);
+    }
+    assert!("global".parse::<Scope>().is_err());
+    assert!("forever".parse::<Lifetime>().is_err());
+    assert!("loose".parse::<Layout>().is_err());
+}
+
+#[test]
+fn a_new_drive_has_no_writer_and_everyone_reads() {
+    let drive = Drive::new(
+        "scratch".parse().unwrap(),
+        "scratch",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    assert!(drive.writers.is_empty());
+    assert_eq!(drive.readers, Readers::Everyone);
+    for role in Role::ALL {
+        assert!(!drive.may_write(role));
+        assert!(drive.may_read(role));
+    }
+}
+
+#[test]
+fn a_writer_can_write_and_a_reader_cannot() {
+    let drive = drive(&[Role::Reviewer], Readers::Everyone);
+    assert!(drive.may_write(Role::Reviewer));
+    for role in [Role::Author, Role::Coder, Role::Fixer] {
+        assert!(!drive.may_write(role));
+        assert!(drive.may_read(role));
+    }
+}
+
+#[test]
+fn a_role_absent_from_set_readers_cannot_read() {
+    let drive = drive(&[], Readers::Only(vec![Role::Reviewer, Role::Fixer]));
+    assert!(drive.may_read(Role::Reviewer));
+    assert!(drive.may_read(Role::Fixer));
+    assert!(!drive.may_read(Role::Coder));
+    assert!(!drive.may_read(Role::Author));
+}
+
+#[test]
+fn the_two_human_forms_are_checked_separately() {
+    let drive = drive(&[Role::Human(HumanForm::Terminal)], Readers::Everyone);
+    assert!(drive.may_write(Role::Human(HumanForm::Terminal)));
+    assert!(!drive.may_write(Role::Human(HumanForm::Mcp)));
+}
+
+#[test]
+fn the_mission_drive_follows_dec_0004() {
+    let drive = Drive::for_mission(MissionId::new(1));
+    assert_eq!(drive.id.as_str(), "MIS-0001");
+    assert_eq!(drive.scope, Scope::Mission);
+    assert_eq!(drive.lifetime, Lifetime::Mission);
+    assert_eq!(drive.layout, Layout::Imposed);
+    assert_eq!(drive.writers, [Role::Coder, Role::Fixer]);
+    for role in Role::ALL {
+        assert!(drive.may_read(role));
+    }
+    assert!(drive.may_write(Role::Coder));
+    assert!(drive.may_write(Role::Fixer));
+    assert!(!drive.may_write(Role::Reviewer));
+    assert!(!drive.may_write(Role::Author));
+}
+
+/// The repository notebook of DEC-0005 is only a drive value. It is built here, in a
+/// test, from the same constructor any drive uses.
+#[test]
+fn the_notebook_is_a_plain_drive_value() {
+    let mut notebook = Drive::new(
+        "notebook".parse().unwrap(),
+        "notebook",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    notebook.writers = vec![Role::Reviewer];
+    assert!(notebook.may_write(Role::Reviewer));
+    assert!(!notebook.may_write(Role::Coder));
+    assert!(!notebook.may_write(Role::Fixer));
+    for role in Role::ALL {
+        assert!(notebook.may_read(role));
+    }
+}
+
+/// No code path may single the notebook out: scan the library sources, tests excluded.
+#[test]
+fn no_library_source_names_the_notebook() {
+    let sources = [
+        include_str!("../lib.rs"),
+        include_str!("../id.rs"),
+        include_str!("../role.rs"),
+        include_str!("../entity.rs"),
+        include_str!("../drive.rs"),
+        include_str!("../progress.rs"),
+    ];
+    for source in sources {
+        assert!(!source.to_lowercase().contains("notebook"));
+    }
+}
