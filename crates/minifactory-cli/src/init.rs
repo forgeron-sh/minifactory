@@ -33,6 +33,10 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             .set_authority(name)
             .map_err(|err| refused(name, &err))?;
     }
+    // The drives' folders are materialized in the working tree, never in its history.
+    store
+        .exclude_local_dir()
+        .map_err(|err| Failure::store("cannot exclude .minifactory/ from the code", &err))?;
     let dir = store.common_dir().display().to_string();
     let where_ = format!("minifactory writes refs/minifactory/ in {dir}");
     let line = match &chosen {
@@ -47,6 +51,7 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             "dir": dir,
             "refs": minifactory_store::layout::ROOT,
             "authority": chosen,
+            "excluded": format!("/{}/", minifactory_store::layout::LOCAL_DIR),
         }),
     ))
 }
@@ -86,7 +91,11 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         | StoreError::NoRepository { .. }
         | StoreError::WrongRecord { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::UnreadableItem { .. } => {
+        | StoreError::UnreadableItem { .. }
+        | StoreError::DriveRefused { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::DriveFolder { .. } => {
             Failure::store(format!("cannot record {name:?} as the authority"), err)
         }
     };

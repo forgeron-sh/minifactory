@@ -8,6 +8,7 @@
 
 mod allocate;
 mod config;
+mod drive;
 mod error;
 mod group;
 mod hash;
@@ -24,6 +25,7 @@ use std::path::Path;
 use gix::ObjectId;
 
 pub use config::AUTHORITY_KEY;
+pub use drive::{Changes, DriveSave, DriveSize, Saved};
 pub use error::StoreError;
 pub use lock::Writer;
 pub use read::{BoardRead, Entry, Listing, Logged, Mismatch, Stray, StrayReason};
@@ -37,6 +39,21 @@ pub struct Head(ObjectId);
 impl fmt::Display for Head {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+/// A head printed by [`Head`]'s `Display`, as a caller keeps it in a file.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not a commit id")]
+pub struct HeadError(String);
+
+impl std::str::FromStr for Head {
+    type Err = HeadError;
+
+    fn from_str(text: &str) -> Result<Self, HeadError> {
+        ObjectId::from_hex(text.as_bytes())
+            .map(Head)
+            .map_err(|_| HeadError(text.to_owned()))
     }
 }
 

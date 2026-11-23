@@ -5,13 +5,19 @@ use anyhow::Result;
 use minifactory_model::{Declaration, EntityKind, FixEvent, FixId, FixSnapshot, Role};
 use serde_json::json;
 
-use crate::actor::owned_by;
+use crate::actor::{Actor, owned_by};
+use crate::drive::at_boundary;
 use crate::mission::{declare, moved};
 use crate::output::Output;
 use crate::shown;
 use crate::write::{Fault, now, writer};
 
-fn step(input: &str, verb: &str, event: impl Fn(FixId) -> FixEvent) -> Result<Output> {
+fn step(
+    input: &str,
+    verb: &str,
+    boundary: bool,
+    event: impl Fn(FixId) -> FixEvent,
+) -> Result<Output> {
     let id: FixId = shown::parse(input, EntityKind::Fix)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
@@ -32,21 +38,31 @@ fn step(input: &str, verb: &str, event: impl Fn(FixId) -> FixEvent) -> Result<Ou
         .fix(id)
         .map_or("missing", |fix| fix.state.name());
     let mission = read.board().mission();
-    Ok(moved(
+    let mut output = moved(
         &read,
         &group,
         format!("{id} {verb}; {} {}", mission.mission.id, mission.state),
         json!({ "id": id.to_string(), "state": state }),
-    ))
+    );
+    if boundary {
+        at_boundary(
+            &writer,
+            mission.mission.drive,
+            Actor::from_env(),
+            &format!("{id} {verb}"),
+            &mut output,
+        );
+    }
+    Ok(output)
 }
 
 pub fn start(input: &str) -> Result<Output> {
     owned_by(Role::Fixer, "fix start")?;
-    step(input, "started", |item| FixEvent::Started { item })
+    step(input, "started", false, |item| FixEvent::Started { item })
 }
 
 pub fn done(input: &str) -> Result<Output> {
     owned_by(Role::Fixer, "fix done")?;
     let at = now();
-    step(input, "done", |item| FixEvent::Done { item, at })
+    step(input, "done", true, |item| FixEvent::Done { item, at })
 }

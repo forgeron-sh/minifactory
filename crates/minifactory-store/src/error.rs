@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use minifactory_model::{BoardError, IdsExhausted, MissionId, Refusal, SnapshotIssue};
+use minifactory_model::{
+    BoardError, ContentIssue, DriveId, IdsExhausted, MissionId, Refusal, Role, SnapshotIssue,
+};
 use thiserror::Error;
 
 use crate::Head;
@@ -104,6 +106,37 @@ pub enum StoreError {
         reference: String,
         reason: &'static str,
     },
+    /// A role the drive does not let save or restore it.
+    #[error("{role} may not {action} {drive}: {rule}")]
+    DriveRefused {
+        drive: DriveId,
+        role: Role,
+        action: &'static str,
+        rule: String,
+    },
+    /// A drive's folder, or the tree a content ref holds, breaks the rules of DEC-0004;
+    /// each issue names its file.
+    #[error("{what}: {}", .issues.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
+    DriveContent {
+        what: String,
+        issues: Vec<ContentIssue>,
+    },
+    /// A save whose folder was restored at a head the content ref has since moved
+    /// from: nothing is merged, and nothing was written (DEC-0004, one writer at a time).
+    #[error(
+        "{reference} moved since the folder was restored at {}: its head is now {}, so nothing was saved",
+        shown(.expected.as_ref()),
+        shown(.actual.as_ref())
+    )]
+    DriveMoved {
+        reference: String,
+        expected: Option<Head>,
+        actual: Option<Head>,
+    },
+    /// A drive's folder, or the file that excludes the drives' folders from the code,
+    /// that cannot be read or written.
+    #[error("{}: {reason}", .path.display())]
+    DriveFolder { path: PathBuf, reason: String },
 }
 
 impl StoreError {
@@ -125,7 +158,8 @@ impl StoreError {
             | StoreError::CounterLowered { .. }
             | StoreError::NotAllocated { .. }
             | StoreError::WrongRecord { .. }
-            | StoreError::UnreadableItem { .. } => true,
+            | StoreError::UnreadableItem { .. }
+            | StoreError::DriveContent { .. } => true,
             StoreError::Git { .. }
             | StoreError::Conflict { .. }
             | StoreError::Transport { .. }
@@ -133,7 +167,10 @@ impl StoreError {
             | StoreError::Locked { .. }
             | StoreError::NoRepository { .. }
             | StoreError::NotARemote { .. }
-            | StoreError::Unhashable { .. } => false,
+            | StoreError::Unhashable { .. }
+            | StoreError::DriveRefused { .. }
+            | StoreError::DriveMoved { .. }
+            | StoreError::DriveFolder { .. } => false,
         }
     }
 

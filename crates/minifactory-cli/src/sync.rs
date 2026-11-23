@@ -118,6 +118,12 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
             id_of(&flag.reference)
         )
     }));
+    text.extend(fetched.contents.iter().map(|flag| {
+        format!(
+            "content {} cannot be restored: {}; it is kept as fetched, and minifactory list drives reports it",
+            flag.reference, flag.reason
+        )
+    }));
     text.extend(junk.iter().map(|stray| {
         format!(
             "junk {}: {}; a push carries it to {authority}, remove it with git update-ref -d {}",
@@ -145,6 +151,7 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
             "refused": strays_json(&fetched.refused),
             "tampered": flagged_json(&fetched.tampered),
             "boards": flagged_json(&fetched.boards),
+            "contents": flagged_json(&fetched.contents),
             "junk": strays_json(junk),
             "pushed": pushed,
         }),
@@ -172,11 +179,14 @@ fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
         .iter()
         .find_map(|reference| match layout::named(reference) {
             Some(Named::Entity(id)) => Some((reference, id)),
-            Some(Named::Counter(_)) | None => None,
+            Some(Named::Counter(_) | Named::Content(_)) | None => None,
         });
     let counter = diverged
         .iter()
         .find(|reference| matches!(layout::named(reference), Some(Named::Counter(_))));
+    let content = diverged
+        .iter()
+        .find(|reference| matches!(layout::named(reference), Some(Named::Content(_))));
     let mut fixes = Vec::new();
     if let Some((reference, id)) = entity {
         fixes.push(format!(
@@ -187,6 +197,14 @@ fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
     if let Some(reference) = counter {
         fixes.push(format!(
             "git update-ref {reference} {} takes the authority's counter",
+            tracking(reference)
+        ));
+    }
+    // A drive has one writer at a time and nothing is merged (DEC-0004): the saves made
+    // here are dropped, after the folder's files are kept aside.
+    if let Some(reference) = content {
+        fixes.push(format!(
+            "git update-ref {reference} {} takes the authority's content and drops the saves made here, then minifactory drive restore",
             tracking(reference)
         ));
     }

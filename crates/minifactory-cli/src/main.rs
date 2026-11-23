@@ -4,6 +4,7 @@
 mod actor;
 mod cli;
 mod decision;
+mod drive;
 mod failure;
 mod fix;
 mod inbox;
@@ -27,7 +28,8 @@ use clap::Parser;
 use clap::error::ErrorKind;
 
 use crate::cli::{
-    Cli, Command, DecisionCommand, FixCommand, MilestoneCommand, MissionCommand, ReviewCommand,
+    Cli, Command, DecisionCommand, DriveCommand, FixCommand, MilestoneCommand, MissionCommand,
+    ReviewCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -86,6 +88,19 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             FixCommand::Start { id } => fix::start(&id),
             FixCommand::Done { id } => fix::done(&id),
         },
+        Command::Drive(command) => match command {
+            DriveCommand::Create {
+                name,
+                scope,
+                lifetime,
+                layout,
+                writers,
+                readers,
+            } => drive::create(&name, scope, lifetime, layout, writers, readers),
+            DriveCommand::Save { id, message } => drive::save(&id, message.as_deref()),
+            DriveCommand::Restore { id } => drive::restore(&id),
+            DriveCommand::Status { id } => drive::status(&id),
+        },
     }
 }
 
@@ -111,6 +126,9 @@ fn print(output: &Output, json: bool) -> ExitCode {
     let written = stdout
         .write_all(text.as_bytes())
         .and_then(|()| stdout.flush());
+    for warning in output.warnings() {
+        eprintln!("minifactory: {warning}");
+    }
     match (written, output.failure()) {
         (Ok(()), None) => ExitCode::SUCCESS,
         (Ok(()), Some(failure)) => {

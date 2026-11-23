@@ -1,7 +1,7 @@
 //! Ref names of DEC-0009: one ref per entity under its global identifier, and one
 //! counter ref per type.
 
-use minifactory_model::{EntityId, EntityKind, NumberedId};
+use minifactory_model::{DriveId, EntityId, EntityKind, NumberedId};
 
 /// Every ref the store reads or writes is under this prefix.
 pub const ROOT: &str = "refs/minifactory/";
@@ -38,17 +38,38 @@ pub fn counter_ref(kind: EntityKind) -> String {
     format!("{ROOT}counters/{}", folder(kind))
 }
 
+/// The folder of the drives' content refs, under [`ROOT`]. It is no entity's folder:
+/// a content ref holds a folder's files, not events.
+pub const CONTENT_FOLDER: &str = "drive-content";
+
+/// The content ref of a drive, such as `refs/minifactory/drive-content/DRV-0001`: a
+/// chain of commits whose tree is the drive's folder, one per save.
+pub fn content_ref(id: DriveId) -> String {
+    format!("{ROOT}{CONTENT_FOLDER}/{id}")
+}
+
 /// What a ref the layout produces names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named {
     Entity(EntityId),
     Counter(EntityKind),
+    /// The content of a drive.
+    Content(DriveId),
 }
 
+/// The folder, at the root of a working tree, that holds what Minifactory materializes
+/// there: `drives/<DRV-NNNN>/` for each drive. `init` excludes it from the code's history.
+pub const LOCAL_DIR: &str = ".minifactory";
+
 /// What `reference` names, if the layout would produce it exactly: an entity's ref in
-/// its own type's folder, or a counter. Anything else under [`ROOT`] (a nested name, a
-/// non-canonical identifier, an identifier in another type's folder) names nothing.
+/// its own type's folder, a counter, or a drive's content. Anything else under [`ROOT`]
+/// (a nested name, a non-canonical identifier, an identifier in another type's folder)
+/// names nothing.
 pub fn named(reference: &str) -> Option<Named> {
+    if let Some(rest) = reference.strip_prefix(&format!("{ROOT}{CONTENT_FOLDER}/")) {
+        let id = rest.parse::<DriveId>().ok()?;
+        return (content_ref(id) == reference).then_some(Named::Content(id));
+    }
     EntityKind::ALL.into_iter().find_map(|kind| {
         if reference == counter_ref(kind) {
             return Some(Named::Counter(kind));

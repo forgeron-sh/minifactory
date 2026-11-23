@@ -121,6 +121,7 @@ fn no_library_source_names_the_notebook() {
         include_str!("../role.rs"),
         include_str!("../entity.rs"),
         include_str!("../drive.rs"),
+        include_str!("content.rs"),
         include_str!("../progress.rs"),
         include_str!("../flow.rs"),
     ];

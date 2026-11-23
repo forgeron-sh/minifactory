@@ -215,6 +215,10 @@ pub struct Mission {
     pub decided: Vec<DecisionId>,
     /// Drives the mission declares besides its own automatic one.
     pub drives: Vec<DriveId>,
+    /// Its own drive (DEC-0004). A mission created before missions had one has none, and
+    /// its snapshot does not write the field, so it reads back the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub drive: Option<DriveId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -228,6 +232,7 @@ impl Mission {
             title: title.into(),
             decided: Vec::new(),
             drives: Vec::new(),
+            drive: None,
             milestones: Vec::new(),
             body: String::new(),
         }

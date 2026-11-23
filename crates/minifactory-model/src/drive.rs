@@ -14,6 +14,8 @@ use crate::id::{DriveId, MissionId};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 use crate::role::Role;
 
+pub mod content;
+
 macro_rules! text_enum {
     ($(#[$doc:meta])* $name:ident, $kind:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$doc])*

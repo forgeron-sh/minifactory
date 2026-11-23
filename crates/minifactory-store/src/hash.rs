@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use gix::object::Kind;
 use minifactory_model::ContentHash;
 
+use crate::layout::LOCAL_DIR;
 use crate::{Store, StoreError};
 
 /// The directory git keeps its own files in, which no hash covers.
@@ -89,6 +90,14 @@ impl Store {
             {
                 return Err(unhashable(given, "it is in git's own directory"));
             }
+            // The drives' folders are excluded from the code's history, so from its hash.
+            if relative
+                .components()
+                .next()
+                .is_some_and(|component| component.as_os_str() == LOCAL_DIR)
+            {
+                return Err(unhashable(given, "it is in the drives' folder"));
+            }
             let mut own = BTreeMap::new();
             self.hash_into(&path, &relative, &mut own)?;
             if own.is_empty() {
@@ -127,7 +136,7 @@ impl Store {
                 let Some(name) = entry.file_name() else {
                     continue;
                 };
-                if name == GIT_DIR {
+                if name == GIT_DIR || (relative.as_os_str().is_empty() && name == LOCAL_DIR) {
                     continue;
                 }
                 self.hash_into(&entry, &relative.join(name), files)?;

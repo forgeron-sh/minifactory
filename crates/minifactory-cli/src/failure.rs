@@ -67,7 +67,11 @@ impl Failure {
             | StoreError::NotAllocated { .. }
             | StoreError::WrongRecord { .. }
             | StoreError::Unhashable { .. }
-            | StoreError::UnreadableItem { .. } => None,
+            | StoreError::UnreadableItem { .. }
+            | StoreError::DriveRefused { .. }
+            | StoreError::DriveContent { .. }
+            | StoreError::DriveMoved { .. }
+            | StoreError::DriveFolder { .. } => None,
         };
         Self::new(what, err, fix)
     }

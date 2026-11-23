@@ -10,6 +10,9 @@ pub struct Output {
     /// A command that reports what it did and still fails, as a sync whose push was
     /// refused: the report is printed, then the failure, and the exit code is 1.
     failure: Option<Failure>,
+    /// What went wrong beside the command's own work, such as a drive save at its
+    /// boundary: one line each on stderr, with neither stdout nor the exit code changed.
+    warnings: Vec<String>,
 }
 
 impl Output {
@@ -18,7 +21,17 @@ impl Output {
             text,
             json,
             failure: None,
+            warnings: Vec::new(),
         }
+    }
+
+    /// Adds a line for stderr.
+    pub fn warn(&mut self, line: String) {
+        self.warnings.push(line);
+    }
+
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     #[must_use]

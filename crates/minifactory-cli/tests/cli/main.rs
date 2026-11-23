@@ -2,11 +2,15 @@
 //! compiled `minifactory` in a repository of its own.
 
 #[cfg(test)]
+mod boundary;
+#[cfg(test)]
 mod coder;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
 mod create;
+#[cfg(test)]
+mod drive;
 #[cfg(test)]
 mod flow;
 #[cfg(test)]

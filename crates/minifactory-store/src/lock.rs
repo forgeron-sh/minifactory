@@ -10,8 +10,11 @@ use std::time::{Duration, Instant};
 use gix::lock::Marker;
 use gix::lock::acquire::Fail;
 
-use minifactory_model::{Group, NumberedId};
+use std::path::Path;
 
+use minifactory_model::{DriveId, Group, NumberedId, Role};
+
+use crate::drive::Saved;
 use crate::read::BoardRead;
 use crate::stored::{RecordOf, Stored};
 use crate::{Head, Store, StoreError};
@@ -108,5 +111,27 @@ impl Writer<'_> {
     /// [`Store::write_group`], under the lock this writer holds.
     pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
         self.store.write_group_held(read, group)
+    }
+
+    /// [`Store::create_mission_with_drive`], under the lock this writer holds.
+    pub fn create_mission_with_drive(
+        &self,
+        mission: &minifactory_model::Mission,
+        drive: &minifactory_model::Drive,
+    ) -> Result<(crate::Head, crate::Head), StoreError> {
+        self.store.create_mission_with_drive_held(mission, drive)
+    }
+
+    /// [`Store::save_drive`], under the lock this writer holds.
+    pub fn save_drive(
+        &self,
+        id: DriveId,
+        folder: &Path,
+        role: Role,
+        expected: Option<crate::Head>,
+        message: &str,
+    ) -> Result<Saved, StoreError> {
+        self.store
+            .save_drive_held(id, folder, role, expected, message)
     }
 }

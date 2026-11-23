@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use minifactory_model::{EntityKind, Resolution};
+use minifactory_model::{EntityKind, Layout, Lifetime, Resolution, Role, Scope};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -71,6 +71,50 @@ pub enum Command {
     /// The fixer's steps on the items of a round.
     #[command(subcommand)]
     Fix(FixCommand),
+    /// Drives: real folders under .minifactory/drives/, saved in git refs.
+    #[command(subcommand)]
+    Drive(DriveCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DriveCommand {
+    /// Create a drive. A human gate.
+    Create {
+        #[arg(long, allow_hyphen_values = true)]
+        name: String,
+        /// mission or shared.
+        #[arg(long)]
+        scope: Scope,
+        /// mission or permanent.
+        #[arg(long)]
+        lifetime: Lifetime,
+        /// imposed or free.
+        #[arg(long)]
+        layout: Layout,
+        /// A role that may save the drive; none by default.
+        #[arg(long = "writer", value_name = "ROLE")]
+        writers: Vec<Role>,
+        /// A role that may restore the drive; everyone when none is given.
+        #[arg(long = "reader", value_name = "ROLE")]
+        readers: Vec<Role>,
+    },
+    /// Save the drive's folder as a new commit of its content ref.
+    Save {
+        #[arg(value_name = "DRV-ID")]
+        id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        message: Option<String>,
+    },
+    /// Write the drive's latest save into its folder.
+    Restore {
+        #[arg(value_name = "DRV-ID")]
+        id: String,
+    },
+    /// What changed in the folder since it was restored, and whether the ref moved.
+    Status {
+        #[arg(value_name = "DRV-ID")]
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
