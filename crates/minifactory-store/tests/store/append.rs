@@ -3,12 +3,15 @@
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use std::num::NonZeroU32;
+
 use minifactory_model::{
-    Decision, DecisionEvent, DecisionId, Drive, DriveId, FixSnapshot, MilestoneEvent,
-    MilestoneSnapshot, MissionSnapshot, Refusal, Step,
+    Decision, DecisionEvent, DecisionId, DecisionStatus, Declaration, Drive, DriveId, EntityId,
+    FixEvent, FixId, FixSnapshot, Milestone, MilestoneEvent, MilestoneSnapshot, MissionEvent,
+    MissionSnapshot, Refusal, Step, Verdict,
 };
 use minifactory_store::layout::ref_of;
-use minifactory_store::{Head, Record, RecordOf, Store, StoreError, Stored};
+use minifactory_store::{BoardRead, Head, Record, RecordOf, Store, StoreError, Stored};
 
 use crate::common::*;
 
@@ -19,6 +22,36 @@ fn append_all<S: Stored>(store: &Store, id: S::Id, records: &[RecordOf<S>]) -> H
         head = Some(store.append::<S>(id, head, record).unwrap());
     }
     head.unwrap()
+}
+
+/// MIS-0001 running, with MIL-0002 first in its plan and done, and MIL-0001 second and
+/// only created. Starting MIL-0001 is then a group of one change, on its ref alone,
+/// which makes the store's compare-and-swap on one entity the thing under test.
+fn running_before_mil1(store: &Store) -> BoardRead {
+    let at_position = |n: u32, position: u32| {
+        Milestone::new(
+            mil(n),
+            mis(1),
+            NonZeroU32::new(position).unwrap(),
+            format!("milestone {n}"),
+        )
+    };
+    store
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[2, 1])))
+        .unwrap();
+    store
+        .append::<MilestoneSnapshot>(mil(2), None, &Record::Created(at_position(2, 1)))
+        .unwrap();
+    store
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(at_position(1, 2)))
+        .unwrap();
+    let mut declarations = vec![Declaration::Validate];
+    declarations.extend(steps(2));
+    declare(store, declarations)
+}
+
+fn start_mil1() -> Declaration {
+    Declaration::Milestone(MilestoneEvent::Started { milestone: mil(1) })
 }
 
 /// The snapshot the model folds from `records`.
@@ -51,12 +84,16 @@ fn an_entity_is_created_then_appended_to() {
     assert_eq!(entry.head, created);
     assert_eq!(entry.snapshot, MilestoneSnapshot::new(milestone(1)));
 
+    // A milestone moves through its mission's board, as a group.
+    store
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
+        .unwrap();
+    let read = declare(&store, vec![Declaration::Validate]);
+    let group = read.board().decide(&start_mil1()).unwrap();
     let started = store
-        .append::<MilestoneSnapshot>(
-            mil(1),
-            Some(created),
-            &Record::Event(MilestoneEvent::Started { milestone: mil(1) }),
-        )
+        .write_group(&read, &group)
+        .unwrap()
+        .head(EntityId::Milestone(mil(1)))
         .unwrap();
     assert_ne!(started, created);
     // The new commit's parent is the head the caller read.
@@ -89,15 +126,61 @@ fn the_latest_state_equals_the_replay_for_every_entity_type_written_by_append() 
         RecordOf<S>: PartialEq + std::fmt::Debug,
     {
         let head = append_all::<S>(store, id, records);
+        check_written::<S>(store, id, head, records);
+    }
+    fn check_written<S>(store: &Store, id: S::Id, head: Head, records: &[RecordOf<S>])
+    where
+        S: Stored + PartialEq + std::fmt::Debug,
+        RecordOf<S>: PartialEq + std::fmt::Debug,
+    {
         let entry = store.read::<S>(id).unwrap().unwrap();
         assert_eq!(entry.head, head);
         assert_eq!(entry.snapshot, folded::<S>(records), "{}", ref_of(id));
         assert_eq!(store.replay::<S>(id).unwrap().unwrap(), entry.snapshot);
         assert_eq!(store.history::<S>(id).unwrap(), records);
     }
-    check::<MissionSnapshot>(&store, mis(1), &mission_history());
-    check::<MilestoneSnapshot>(&store, mil(1), &milestone_history(1));
-    check::<FixSnapshot>(&store, fix(1), &fix_history(1));
+    // Missions, milestones and fix items move only by groups, so their histories are
+    // written through the board: the declarations below write exactly the records of
+    // `mission_history`, `milestone_history` and `fix_history`.
+    mission_in(&store);
+    let mut declarations = vec![Declaration::Validate];
+    declarations.extend(steps(1));
+    declarations.extend(steps(2));
+    declarations.push(Declaration::NotValid {
+        findings: vec![fix_item(1, 1)],
+    });
+    let read = declare(&store, declarations);
+    let head = |id| read.head(id).unwrap();
+    check_written::<MissionSnapshot>(
+        &store,
+        mis(1),
+        head(EntityId::Mission(mis(1))),
+        &mission_history(),
+    );
+    for n in [1, 2] {
+        check_written::<MilestoneSnapshot>(
+            &store,
+            mil(n),
+            head(EntityId::Milestone(mil(n))),
+            &milestone_history(n),
+        );
+    }
+    let read = declare(
+        &store,
+        vec![
+            Declaration::Fix(FixEvent::Started { item: fix(1) }),
+            Declaration::Fix(FixEvent::Done {
+                item: fix(1),
+                at: at(20),
+            }),
+        ],
+    );
+    check_written::<FixSnapshot>(
+        &store,
+        fix(1),
+        read.head(EntityId::Fix(fix(1))).unwrap(),
+        &fix_history(1),
+    );
     check::<Decision>(&store, DecisionId::new(1), &decision_history(1));
     check::<Drive>(&store, DriveId::new(1), &drive_history(1));
 }
@@ -106,7 +189,10 @@ fn the_latest_state_equals_the_replay_for_every_entity_type_written_by_append() 
 fn an_event_the_model_refuses_is_not_written() {
     let repo = Repo::new();
     let store = repo.store();
-    let head = append_all::<MilestoneSnapshot>(&store, mil(1), &milestone_history(1)[..2]);
+    // MIL-0001 created and started, through its board.
+    mission_in(&store);
+    let read = declare(&store, vec![Declaration::Validate, start_mil1()]);
+    let head = read.head(EntityId::Milestone(mil(1))).unwrap();
     let refs = repo.minifactory_refs();
     let objects = repo.git(&["count-objects", "-v"]);
     // "Done" right after "started" skips two steps.
@@ -169,23 +255,17 @@ fn an_event_the_model_refuses_is_not_written() {
 fn a_stale_head_is_a_conflict_carrying_the_new_head() {
     let repo = Repo::new();
     let store = repo.store();
-    let created = append_all::<MilestoneSnapshot>(&store, mil(1), &milestone_history(1)[..1]);
+    let read = running_before_mil1(&store);
+    let created = read.head(EntityId::Milestone(mil(1))).unwrap();
+    let group = read.board().decide(&start_mil1()).unwrap();
     let started = store
-        .append::<MilestoneSnapshot>(
-            mil(1),
-            Some(created),
-            &Record::Event(MilestoneEvent::Started { milestone: mil(1) }),
-        )
+        .write_group(&read, &group)
+        .unwrap()
+        .head(EntityId::Milestone(mil(1)))
         .unwrap();
-    // Appending after `created` again: the event would apply to that snapshot, but the
+    // Writing after `created` again: the event would apply to that snapshot, but the
     // ref has moved.
-    let err = store
-        .append::<MilestoneSnapshot>(
-            mil(1),
-            Some(created),
-            &Record::Event(MilestoneEvent::Started { milestone: mil(1) }),
-        )
-        .unwrap_err();
+    let err = store.write_group(&read, &group).unwrap_err();
     match err {
         StoreError::Conflict {
             reference,
@@ -270,13 +350,13 @@ fn of_racing_appends_to_one_entity_exactly_one_wins() {
     for _ in 0..10 {
         let repo = Repo::new();
         let store = repo.store();
-        let created = append_all::<MilestoneSnapshot>(&store, mil(1), &milestone_history(1)[..1]);
+        let read = running_before_mil1(&store);
+        let created = read.head(EntityId::Milestone(mil(1))).unwrap();
+        let group = read.board().decide(&start_mil1()).unwrap();
         let results = race(&repo, move |store, _| {
-            store.append::<MilestoneSnapshot>(
-                mil(1),
-                Some(created),
-                &Record::Event(MilestoneEvent::Started { milestone: mil(1) }),
-            )
+            store
+                .write_group(&read, &group)
+                .map(|after| after.head(EntityId::Milestone(mil(1))).unwrap())
         });
         let winners: Vec<Head> = results
             .iter()
@@ -414,4 +494,216 @@ fn of_racing_identical_creations_exactly_one_wins() {
             }
         }
     }
+}
+
+/// Appends to a decision race too: `append` keeps the compare-and-swap of one entity.
+#[test]
+fn of_racing_appends_to_one_decision_exactly_one_wins() {
+    for _ in 0..10 {
+        let repo = Repo::new();
+        let store = repo.store();
+        let id = DecisionId::new(1);
+        let created = append_all::<Decision>(&store, id, &decision_history(1)[..1]);
+        let results = race(&repo, move |store, _| {
+            store.append::<Decision>(
+                id,
+                Some(created),
+                &Record::Event(DecisionEvent::Accepted { decision: id }),
+            )
+        });
+        let winners: Vec<Head> = results
+            .iter()
+            .filter_map(|r| r.as_ref().ok().copied())
+            .collect();
+        assert_eq!(winners.len(), 1, "{results:?}");
+        for result in &results {
+            match result {
+                Ok(_) => {}
+                Err(StoreError::Conflict {
+                    reference,
+                    expected,
+                    actual,
+                }) => {
+                    assert_eq!(reference, &ref_of(id));
+                    assert_eq!(*expected, Some(created));
+                    assert_eq!(*actual, Some(winners[0]));
+                }
+                Err(other) => panic!("expected a conflict, got {other}"),
+            }
+        }
+        assert_eq!(store.history::<Decision>(id).unwrap().len(), 2);
+    }
+}
+
+/// `append` refuses what only a group may write, on one line that names `write_group`.
+fn assert_needs_group(written: Result<Head, StoreError>, reference: &str) {
+    let err = written.unwrap_err();
+    match &err {
+        StoreError::NeedsGroup { reference: refused } => assert_eq!(refused, reference),
+        other => panic!("expected the group path, got {other}"),
+    }
+    assert!(err.to_string().contains("write_group"), "{err}");
+    assert!(!err.to_string().contains('\n'), "{err}");
+}
+
+#[test]
+fn the_last_milestone_done_alone_is_refused_by_append() {
+    let repo = Repo::new();
+    let store = repo.store();
+    mission_in(&store);
+    let read = declare(&store, before_the_last_done());
+    let refs = repo.minifactory_refs();
+    let objects = repo.git(&["count-objects", "-v"]);
+    let written = store.append::<MilestoneSnapshot>(
+        mil(2),
+        read.head(EntityId::Milestone(mil(2))),
+        &Record::Event(MilestoneEvent::Done {
+            milestone: mil(2),
+            at: at(30),
+        }),
+    );
+    assert_needs_group(written, &ref_of(mil(2)));
+    assert_eq!(repo.minifactory_refs(), refs);
+    assert_eq!(repo.git(&["count-objects", "-v"]), objects);
+    assert_eq!(store.read_board(mis(1)).unwrap(), read);
+}
+
+#[test]
+fn a_fix_item_outside_its_verdicts_group_is_refused_by_append() {
+    let repo = Repo::new();
+    let store = repo.store();
+    mission_in(&store);
+    let mut declarations = before_the_last_done();
+    declarations.push(last_done());
+    declarations.push(Declaration::NotValid {
+        findings: vec![fix_item(1, 1)],
+    });
+    let read = declare(&store, declarations);
+    let refs = repo.minifactory_refs();
+    let objects = repo.git(&["count-objects", "-v"]);
+
+    // A new item of the open round, after its verdict was written.
+    let written = store.append::<FixSnapshot>(fix(2), None, &Record::Created(fix_item(2, 1)));
+    assert_needs_group(written, &ref_of(fix(2)));
+    // An event of an item of the round.
+    let written = store.append::<FixSnapshot>(
+        fix(1),
+        read.head(EntityId::Fix(fix(1))),
+        &Record::Event(FixEvent::Started { item: fix(1) }),
+    );
+    assert_needs_group(written, &ref_of(fix(1)));
+
+    assert_eq!(repo.minifactory_refs(), refs);
+    assert_eq!(repo.git(&["count-objects", "-v"]), objects);
+    assert_eq!(store.list::<FixId>().unwrap(), [fix(1)]);
+    assert_eq!(store.read_board(mis(1)).unwrap(), read);
+}
+
+#[test]
+fn a_review_request_then_a_verdict_with_milestones_planned_is_refused_by_append() {
+    let repo = Repo::new();
+    let store = repo.store();
+    mission_in(&store);
+    // MIL-0001 started, MIL-0002 planned.
+    let read = declare(&store, vec![Declaration::Validate, start_mil1()]);
+    let mission_head = read.head(EntityId::Mission(mis(1)));
+    let refs = repo.minifactory_refs();
+    let objects = repo.git(&["count-objects", "-v"]);
+    let written = store.append::<MissionSnapshot>(
+        mis(1),
+        mission_head,
+        &Record::Event(MissionEvent::ReviewRequested { mission: mis(1) }),
+    );
+    assert_needs_group(written, &ref_of(mis(1)));
+    assert_eq!(repo.minifactory_refs(), refs);
+    assert_eq!(repo.git(&["count-objects", "-v"]), objects);
+    assert_eq!(store.read_board(mis(1)).unwrap(), read);
+
+    // Even on a review request another writer wrote, the verdict is refused.
+    repo.write_foreign::<MissionSnapshot>(
+        mis(1),
+        &mission_head.unwrap().to_string(),
+        read.board().mission(),
+        &MissionEvent::ReviewRequested { mission: mis(1) },
+    );
+    let requested = store.head(mis(1)).unwrap();
+    let refs = repo.minifactory_refs();
+    let objects = repo.git(&["count-objects", "-v"]);
+    let written = store.append::<MissionSnapshot>(
+        mis(1),
+        requested,
+        &Record::Event(MissionEvent::Verdict {
+            mission: mis(1),
+            verdict: Verdict::Valid,
+        }),
+    );
+    assert_needs_group(written, &ref_of(mis(1)));
+    assert_eq!(repo.minifactory_refs(), refs);
+    assert_eq!(repo.git(&["count-objects", "-v"]), objects);
+    assert_eq!(store.head(mis(1)).unwrap(), requested);
+}
+
+#[test]
+fn creations_and_decision_events_still_go_through_append() {
+    let repo = Repo::new();
+    let store = repo.store();
+    store
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
+        .unwrap();
+    store
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        .unwrap();
+    store
+        .append::<Drive>(DriveId::new(1), None, &Record::Created(drive(1)))
+        .unwrap();
+    let id = DecisionId::new(1);
+    let created = store
+        .append::<Decision>(id, None, &Record::Created(decision(1)))
+        .unwrap();
+    let accepted = store
+        .append::<Decision>(
+            id,
+            Some(created),
+            &Record::Event(DecisionEvent::Accepted { decision: id }),
+        )
+        .unwrap();
+    store
+        .append::<Decision>(
+            id,
+            Some(accepted),
+            &Record::Event(DecisionEvent::Superseded { decision: id }),
+        )
+        .unwrap();
+
+    assert_eq!(
+        store
+            .read::<MissionSnapshot>(mis(1))
+            .unwrap()
+            .unwrap()
+            .snapshot,
+        MissionSnapshot::new(mission(&[1]))
+    );
+    assert_eq!(
+        store
+            .read::<MilestoneSnapshot>(mil(1))
+            .unwrap()
+            .unwrap()
+            .snapshot,
+        MilestoneSnapshot::new(milestone(1))
+    );
+    assert_eq!(
+        store
+            .read::<Drive>(DriveId::new(1))
+            .unwrap()
+            .unwrap()
+            .snapshot,
+        drive(1)
+    );
+    assert_eq!(
+        store.read::<Decision>(id).unwrap().unwrap().snapshot.status,
+        DecisionStatus::Superseded
+    );
+    assert_eq!(store.history::<Decision>(id).unwrap().len(), 3);
+    // And the board they make is read back.
+    assert!(store.read_board(mis(1)).is_ok());
 }

@@ -5,13 +5,16 @@ use std::io::Write;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use minifactory_model::{
-    ContentHash, Decision, DecisionEvent, DecisionId, Drive, DriveId, FixEvent, FixId, FixItem,
-    FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent, MilestoneId, MilestoneSnapshot,
-    Mission, MissionEvent, MissionId, MissionSnapshot, Scope, Timestamp, Verdict,
+    ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, FixEvent, FixId,
+    FixItem, FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent, MilestoneId,
+    MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, Scope, Timestamp,
+    Verdict,
 };
-use minifactory_store::{Record, RecordOf, Store, Stored};
+use minifactory_store::layout::ref_of;
+use minifactory_store::{BoardRead, Record, RecordOf, Store, Stored};
 use tempfile::TempDir;
 
 /// Runs git in `dir` and returns its trimmed output. Fails the test when git fails.
@@ -89,26 +92,29 @@ impl Repo {
         event: &str,
         state: &str,
     ) -> String {
-        let event_blob = git_with_input(
+        write_commit_at(
             &self.path,
-            &["hash-object", "-w", "--stdin"],
-            event.as_bytes(),
-        );
-        let state_blob = git_with_input(
-            &self.path,
-            &["hash-object", "-w", "--stdin"],
-            state.as_bytes(),
-        );
-        let listing =
-            format!("100644 blob {event_blob}\tevent.json\n100644 blob {state_blob}\tstate.json\n");
-        let tree = git_with_input(&self.path, &["mktree"], listing.as_bytes());
-        let mut args = vec!["commit-tree", tree.as_str(), "-m", "written by a test"];
-        if let Some(parent) = parent {
-            args.extend(["-p", parent]);
-        }
-        let commit = git(&self.path, &args);
-        git(&self.path, &["update-ref", reference, &commit]);
-        commit
+            reference,
+            parent,
+            event,
+            state,
+            "written by a test",
+        )
+    }
+
+    /// Writes one event on an entity's ref with plumbing, as a writer other than this
+    /// store would: after `parent`, whose snapshot is `before`. Returns the commit.
+    pub fn write_foreign<S: Stored>(
+        &self,
+        id: S::Id,
+        parent: &str,
+        before: &S,
+        event: &S::Event,
+    ) -> String
+    where
+        S::Event: Clone,
+    {
+        write_foreign(&self.path, id, parent, before, event)
     }
 
     /// Writes a whole history in the store's format, folding the records with the model,
@@ -135,6 +141,59 @@ impl Repo {
         }
         snapshot.unwrap()
     }
+}
+
+/// [`Repo::write_commit`] in the repository at `path`, with the commit message given.
+pub fn write_commit_at(
+    path: &Path,
+    reference: &str,
+    parent: Option<&str>,
+    event: &str,
+    state: &str,
+    message: &str,
+) -> String {
+    let event_blob = git_with_input(path, &["hash-object", "-w", "--stdin"], event.as_bytes());
+    let state_blob = git_with_input(path, &["hash-object", "-w", "--stdin"], state.as_bytes());
+    let listing =
+        format!("100644 blob {event_blob}\tevent.json\n100644 blob {state_blob}\tstate.json\n");
+    let tree = git_with_input(path, &["mktree"], listing.as_bytes());
+    let mut args = vec!["commit-tree", tree.as_str(), "-m", message];
+    if let Some(parent) = parent {
+        args.extend(["-p", parent]);
+    }
+    let commit = git(path, &args);
+    git(path, &["update-ref", reference, &commit]);
+    commit
+}
+
+/// Writes one event on an entity's ref in the repository at `path`, with plumbing, as a
+/// writer other than the store would: after `parent`, whose snapshot is `before`. Each
+/// commit's message is its own, so two such writers in the same second still write
+/// different commits. Returns the commit.
+pub fn write_foreign<S: Stored>(
+    path: &Path,
+    id: S::Id,
+    parent: &str,
+    before: &S,
+    event: &S::Event,
+) -> String
+where
+    S::Event: Clone,
+{
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let record: RecordOf<S> = Record::Event(event.clone());
+    let after = before.apply(event).unwrap();
+    write_commit_at(
+        path,
+        &ref_of(id),
+        Some(parent),
+        &serde_json::to_string(&record).unwrap(),
+        &serde_json::to_string(&after).unwrap(),
+        &format!(
+            "written by another writer {}",
+            WRITES.fetch_add(1, Ordering::Relaxed)
+        ),
+    )
 }
 
 pub fn refs_of(path: &Path) -> Vec<(String, String)> {
@@ -268,4 +327,53 @@ pub fn decision_history(n: u32) -> Vec<RecordOf<Decision>> {
 
 pub fn drive_history(n: u32) -> Vec<RecordOf<Drive>> {
     vec![Record::Created(drive(n))]
+}
+
+// Boards written through the store, the one path for flow events.
+
+/// MIS-0001 with milestones MIL-0001 and MIL-0002, created through the store.
+pub fn mission_in(store: &Store) {
+    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(1));
+    store
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1, 2])))
+        .unwrap();
+    for n in [1, 2] {
+        assert_eq!(store.allocate::<MilestoneId>().unwrap(), mil(n));
+        store
+            .append::<MilestoneSnapshot>(mil(n), None, &Record::Created(milestone(n)))
+            .unwrap();
+    }
+}
+
+/// Declares each step in turn, writing each group, and returns the last board read.
+pub fn declare(store: &Store, declarations: Vec<Declaration>) -> BoardRead {
+    let mut read = store.read_board(mis(1)).unwrap();
+    for declaration in declarations {
+        let group = read.board().decide(&declaration).unwrap();
+        read = store.write_group(&read, &group).unwrap();
+    }
+    read
+}
+
+pub fn steps(n: u32) -> Vec<Declaration> {
+    milestone_events(n)
+        .into_iter()
+        .map(Declaration::Milestone)
+        .collect()
+}
+
+/// Every milestone done but the last step of MIL-0002.
+pub fn before_the_last_done() -> Vec<Declaration> {
+    let mut declarations = vec![Declaration::Validate];
+    declarations.extend(steps(1));
+    declarations.extend(steps(2));
+    declarations.pop();
+    declarations
+}
+
+pub fn last_done() -> Declaration {
+    Declaration::Milestone(MilestoneEvent::Done {
+        milestone: mil(2),
+        at: at(30),
+    })
 }

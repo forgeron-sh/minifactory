@@ -8,62 +8,9 @@ use minifactory_model::{
     MilestoneSnapshot, MissionEvent, MissionSnapshot, MissionState, Refusal,
 };
 use minifactory_store::layout::{entity_ref, ref_of};
-use minifactory_store::{BoardRead, Record, Store, StoreError};
+use minifactory_store::{Record, Store, StoreError};
 
 use crate::common::*;
-
-/// MIS-0001 with milestones MIL-0001 and MIL-0002, created through the store.
-fn mission_in(store: &Store) {
-    assert_eq!(
-        store.allocate::<minifactory_model::MissionId>().unwrap(),
-        mis(1)
-    );
-    store
-        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1, 2])))
-        .unwrap();
-    for n in [1, 2] {
-        assert_eq!(
-            store.allocate::<minifactory_model::MilestoneId>().unwrap(),
-            mil(n)
-        );
-        store
-            .append::<MilestoneSnapshot>(mil(n), None, &Record::Created(milestone(n)))
-            .unwrap();
-    }
-}
-
-/// Declares each step in turn, writing each group, and returns the last board read.
-fn declare(store: &Store, declarations: Vec<Declaration>) -> BoardRead {
-    let mut read = store.read_board(mis(1)).unwrap();
-    for declaration in declarations {
-        let group = read.board().decide(&declaration).unwrap();
-        read = store.write_group(&read, &group).unwrap();
-    }
-    read
-}
-
-fn steps(n: u32) -> Vec<Declaration> {
-    milestone_events(n)
-        .into_iter()
-        .map(Declaration::Milestone)
-        .collect()
-}
-
-/// Every milestone done but the last step of MIL-0002.
-fn before_the_last_done() -> Vec<Declaration> {
-    let mut declarations = vec![Declaration::Validate];
-    declarations.extend(steps(1));
-    declarations.extend(steps(2));
-    declarations.pop();
-    declarations
-}
-
-fn last_done() -> Declaration {
-    Declaration::Milestone(MilestoneEvent::Done {
-        milestone: mil(2),
-        at: at(30),
-    })
-}
 
 #[test]
 fn a_declaration_touching_two_entities_moves_both_refs() {
@@ -156,25 +103,25 @@ fn a_group_with_one_conflicting_ref_leaves_all_refs_as_they_were() {
         let read = declare(&store, before_the_last_done());
         let group = read.board().decide(&last_done()).unwrap();
 
-        // Another writer moves one of the two refs after the board was read.
+        // Another writer moves one of the two refs after the board was read. The store
+        // writes flow events only as groups, so this writer is not the store.
+        let parent = read.head(conflicting).unwrap().to_string();
         match conflicting {
-            EntityId::Mission(id) => store
-                .append::<MissionSnapshot>(
-                    id,
-                    read.head(conflicting),
-                    &Record::Event(MissionEvent::ReviewRequested { mission: id }),
-                )
-                .unwrap(),
-            EntityId::Milestone(id) => store
-                .append::<MilestoneSnapshot>(
-                    id,
-                    read.head(conflicting),
-                    &Record::Event(MilestoneEvent::Done {
-                        milestone: id,
-                        at: at(31),
-                    }),
-                )
-                .unwrap(),
+            EntityId::Mission(id) => repo.write_foreign::<MissionSnapshot>(
+                id,
+                &parent,
+                read.board().mission(),
+                &MissionEvent::ReviewRequested { mission: id },
+            ),
+            EntityId::Milestone(id) => repo.write_foreign::<MilestoneSnapshot>(
+                id,
+                &parent,
+                read.board().milestone(id).unwrap(),
+                &MilestoneEvent::Done {
+                    milestone: id,
+                    at: at(31),
+                },
+            ),
             EntityId::Fix(_) | EntityId::Decision(_) | EntityId::Drive(_) => unreachable!(),
         };
         let before = repo.minifactory_refs();
@@ -278,9 +225,11 @@ fn a_fix_item_created_by_another_writer_meanwhile_is_a_conflict() {
             findings: vec![fix_item(1, 1)],
         })
         .unwrap();
-    store
-        .append::<minifactory_model::FixSnapshot>(fix(1), None, &Record::Created(fix_item(1, 1)))
-        .unwrap();
+    // Written by another writer: the store creates fix items only with their verdict.
+    repo.write_history::<minifactory_model::FixSnapshot>(
+        &ref_of(fix(1)),
+        &[Record::Created(fix_item(1, 1))],
+    );
     let before = repo.minifactory_refs();
     let err = store.write_group(&read, &group).unwrap_err();
     assert!(

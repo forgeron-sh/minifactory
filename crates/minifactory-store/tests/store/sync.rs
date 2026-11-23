@@ -1,6 +1,6 @@
 //! Milestone 5: moving refs to and from one authority remote.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -60,12 +60,21 @@ fn created(store: &Store) -> Head {
         .unwrap()
 }
 
-fn start(store: &Store, head: Head) -> Result<Head, StoreError> {
-    store.append::<MilestoneSnapshot>(
+/// MIL-0001 started after `head` in the clone at `path`. Each clone stands for another
+/// machine and only transport is under test here, so the event is written with
+/// plumbing: the store writes flow events only as groups, and the group that starts
+/// MIL-0001 would move MIS-0001 as well.
+fn start(store: &Store, path: &Path, head: Head) -> Result<Head, StoreError> {
+    let before = store.read::<MilestoneSnapshot>(mil(1))?.unwrap();
+    assert_eq!(before.head, head);
+    write_foreign::<MilestoneSnapshot>(
+        path,
         mil(1),
-        Some(head),
-        &Record::Event(MilestoneEvent::Started { milestone: mil(1) }),
-    )
+        &head.to_string(),
+        &before.snapshot,
+        &MilestoneEvent::Started { milestone: mil(1) },
+    );
+    Ok(store.head(mil(1))?.unwrap())
 }
 
 #[test]
@@ -93,7 +102,7 @@ fn sync_moves_refs_to_and_from_the_authority() {
 
     // B's work reaches A through the authority.
     let head = b.head(mil(1)).unwrap().unwrap();
-    let started = start(&b, head).unwrap();
+    let started = start(&b, &authority.b, head).unwrap();
     b.sync("origin").unwrap();
     a.sync("origin").unwrap();
     assert_eq!(a.head(mil(1)).unwrap(), Some(started));
@@ -115,13 +124,13 @@ fn a_push_over_a_stale_head_is_refused_as_a_whole() {
     b.sync("origin").unwrap();
 
     // A moves MIL-0001 first.
-    start(&a, head).unwrap();
+    start(&a, &authority.a, head).unwrap();
     a.sync("origin").unwrap();
     let after_a = authority.refs();
 
     // B, still on the old head, moves MIL-0001 too and creates MIL-0002, which alone
     // would be accepted.
-    start(&b, head).unwrap();
+    start(&b, &authority.b, head).unwrap();
     b.append::<MilestoneSnapshot>(mil(2), None, &Record::Created(milestone(2)))
         .unwrap();
     let err = b.push("origin").unwrap_err();
@@ -156,9 +165,9 @@ fn a_forced_push_is_not_refused_but_the_other_clone_sees_it() {
     let head = created(&a);
     a.sync("origin").unwrap();
     b.sync("origin").unwrap();
-    let a_head = start(&a, head).unwrap();
+    let a_head = start(&a, &authority.a, head).unwrap();
     a.sync("origin").unwrap();
-    start(&b, head).unwrap();
+    start(&b, &authority.b, head).unwrap();
 
     git(
         &authority.path,
@@ -195,8 +204,8 @@ fn two_clones_racing_to_push_one_ref_exactly_one_wins() {
         a.sync("origin").unwrap();
         b.sync("origin").unwrap();
         // Each clone moves MIL-0001 from the same head, then both push at once.
-        let a_head = start(&a, head).unwrap();
-        let b_head = start(&b, head).unwrap();
+        let a_head = start(&a, &authority.a, head).unwrap();
+        let b_head = start(&b, &authority.b, head).unwrap();
         assert_ne!(a_head, b_head);
         let results = race_pushes(&authority);
         let winners: Vec<usize> = (0..2).filter(|n| results[*n].is_ok()).collect();
