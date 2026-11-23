@@ -86,6 +86,11 @@ fn reason(stderr: &[u8]) -> String {
 impl Store {
     fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
         let output = Command::new("git")
+            // A fetch runs `git maintenance run --auto`, which can pack refs and objects
+            // in this repository while another writer of the store reads or writes
+            // them: loose refs vanish mid-listing and objects move. The store's own
+            // transport never starts that work; a human runs it when no writer does.
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .arg("--git-dir")
             .arg(self.repo.git_dir())
             .arg(command)
