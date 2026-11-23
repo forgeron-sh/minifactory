@@ -16,4 +16,6 @@ mod read;
 #[cfg(test)]
 mod review;
 #[cfg(test)]
+mod roles;
+#[cfg(test)]
 mod sync;

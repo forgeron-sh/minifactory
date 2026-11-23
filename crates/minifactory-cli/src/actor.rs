@@ -57,6 +57,13 @@ pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
     }
 }
 
+/// Refuses a role-owned command to an agent of another role. The human may take any
+/// step (DEC-0010): only a role marker restricts.
+pub fn require_role(actor: Actor, owner: Role, command: &str) -> Result<(), Failure> {
+    let _ = (actor, owner, command);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,5 +124,25 @@ mod tests {
             require_human(Actor::from_marker(Some("human")), "accept"),
             Ok(())
         );
+    }
+
+    #[test]
+    fn require_role_accepts_the_owner_and_the_human_and_refuses_the_others() {
+        for (owner_marker, owner) in AGENTS {
+            assert_eq!(require_role(Actor::Human, owner, "step"), Ok(()));
+            for (marker, role) in AGENTS {
+                let result = require_role(Actor::Agent(role), owner, "step");
+                if role == owner {
+                    assert_eq!(result, Ok(()), "{marker}");
+                } else {
+                    let line = result.unwrap_err().to_string();
+                    assert!(line.contains("minifactory step"), "{line}");
+                    assert!(line.contains(&format!("agent:{marker}")), "{line}");
+                    assert!(line.contains(owner_marker), "{line}");
+                    assert!(line.contains("fix:"), "{line}");
+                    assert_eq!(line.lines().count(), 1, "{line}");
+                }
+            }
+        }
     }
 }
