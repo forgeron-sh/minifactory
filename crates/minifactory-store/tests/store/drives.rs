@@ -699,3 +699,63 @@ fn a_mission_is_created_only_with_the_drive_it_names() {
     assert!(matches!(err, StoreError::NotAllocated { .. }), "{err}");
     assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
 }
+
+/// A tree written by another hand can name what a folder cannot: a restore refuses
+/// it before writing anything, so nothing lands outside the destination.
+#[test]
+fn a_restore_never_writes_outside_its_destination() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let outside = folder.sibling("outside");
+    std::fs::create_dir(&outside).unwrap();
+    let blob = git_with_input(&repo.path, &["hash-object", "-w", "--stdin"], b"escaped\n");
+    let escape = git_with_input(
+        &repo.path,
+        &["mktree"],
+        format!("100644 blob {blob}\tescape.md\n").as_bytes(),
+    );
+    // `..` holding a file: the file's path climbs out of the destination.
+    let dotdot = git_with_input(
+        &repo.path,
+        &["mktree"],
+        format!("040000 tree {escape}\t..\n100644 blob {blob}\tfine.md\n").as_bytes(),
+    );
+    // Names git refuses to write but gix does not: an absolute one, and one with a
+    // slash, written as objects directly.
+    let gix_repo = gix::open(&repo.path).unwrap();
+    let crafted = |name: &str| -> String {
+        let tree = gix::objs::Tree {
+            entries: vec![gix::objs::tree::Entry {
+                mode: gix::objs::tree::EntryKind::Blob.into(),
+                filename: name.into(),
+                oid: gix::ObjectId::from_hex(blob.as_bytes()).unwrap(),
+            }],
+        };
+        gix_repo.write_object(&tree).unwrap().to_string()
+    };
+    let absolute = crafted(&format!("{}/abs.md", outside.display()));
+    let slashed = crafted("../slash.md");
+    let link = git_with_input(
+        &repo.path,
+        &["mktree"],
+        format!("120000 blob {blob}\tlink\n").as_bytes(),
+    );
+
+    for tree in [dotdot, absolute, slashed, link] {
+        let commit = git(&repo.path, &["commit-tree", &tree, "-m", "by hand"]);
+        repo.git(&["update-ref", &content_ref(id), &commit]);
+        let destination = folder.path.join("restore");
+        let err = store
+            .restore_drive(id, &destination, HUMAN, false)
+            .unwrap_err();
+        assert!(err.is_about_content(), "{tree}: {err}");
+        assert_eq!(err.to_string().lines().count(), 1);
+        assert!(!destination.exists(), "{tree}");
+        assert_eq!(files_of(&outside), BTreeMap::new(), "{tree}");
+        assert_eq!(files_of(&folder.path), BTreeMap::new(), "{tree}");
+        assert!(!folder.path.parent().unwrap().join("escape.md").exists());
+        assert!(!folder.path.parent().unwrap().join("slash.md").exists());
+    }
+}
