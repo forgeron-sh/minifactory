@@ -39,9 +39,16 @@ fn the_hash_of_files_is_git_blob_ids_listed_by_path() {
     let hash = store.content_hash(&[b.clone(), a.clone()]).unwrap();
     assert_eq!(hash, expected(&repo, &["tests/a.rs", "tests/b.rs"]));
     assert_eq!(hash.to_string().len(), 40);
-    assert_eq!(store.content_hash(&[a, b]).unwrap(), hash, "order does not count");
+    assert_eq!(
+        store.content_hash(&[a, b]).unwrap(),
+        hash,
+        "order does not count"
+    );
     // A directory stands for every file under it.
-    assert_eq!(store.content_hash(&[repo.path.join("tests")]).unwrap(), hash);
+    assert_eq!(
+        store.content_hash(&[repo.path.join("tests")]).unwrap(),
+        hash
+    );
 }
 
 #[test]
@@ -50,14 +57,20 @@ fn changing_renaming_or_adding_a_file_changes_the_hash() {
     let store = repo.store();
     let a = write(&repo.path, "tests/a.rs", "fn a() {}\n");
     let tests = repo.path.join("tests");
-    let first = store.content_hash(&[tests.clone()]).unwrap();
+    let first = store.content_hash(std::slice::from_ref(&tests)).unwrap();
     write(&repo.path, "tests/a.rs", "fn a() { changed() }\n");
-    let changed = store.content_hash(&[tests.clone()]).unwrap();
+    let changed = store.content_hash(std::slice::from_ref(&tests)).unwrap();
     assert_ne!(changed, first);
     write(&repo.path, "tests/a.rs", "fn a() {}\n");
-    assert_eq!(store.content_hash(&[tests.clone()]).unwrap(), first);
+    assert_eq!(
+        store.content_hash(std::slice::from_ref(&tests)).unwrap(),
+        first
+    );
     std::fs::rename(&a, repo.path.join("tests/renamed.rs")).unwrap();
-    assert_ne!(store.content_hash(&[tests.clone()]).unwrap(), first);
+    assert_ne!(
+        store.content_hash(std::slice::from_ref(&tests)).unwrap(),
+        first
+    );
     std::fs::rename(repo.path.join("tests/renamed.rs"), &a).unwrap();
     write(&repo.path, "tests/nested/c.rs", "");
     let added = store.content_hash(&[tests]).unwrap();
@@ -106,6 +119,8 @@ fn a_path_that_is_missing_outside_the_tree_or_empty_is_refused() {
     // The git directory is never part of a hash.
     let err = store.content_hash(&[repo.path.join(".git")]).unwrap_err();
     assert!(matches!(err, StoreError::Unhashable { .. }), "{err}");
-    let all = store.content_hash(&[repo.path.clone()]).unwrap();
+    let all = store
+        .content_hash(std::slice::from_ref(&repo.path))
+        .unwrap();
     assert_eq!(all, expected(&repo, &["src/lib.rs"]));
 }

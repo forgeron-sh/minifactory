@@ -4,8 +4,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, EntityKind, MilestoneId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, Unsettled,
+    BoardError, Decision, Declaration, EntityKind, Group, MilestoneId, MilestoneSnapshot,
+    MissionId, MissionSnapshot, Unsettled,
 };
 use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
@@ -201,15 +201,17 @@ pub fn board(store: &Store, id: MissionId, what: &str) -> Result<BoardRead, Faul
     })
 }
 
-/// The output of a group written on a mission's board.
-pub fn moved(read: &BoardRead, line: String, extra: serde_json::Value) -> Output {
+/// The output of a group written on a mission's board: the mission after it, and the
+/// entities it changed, in the order of its changes.
+pub fn moved(read: &BoardRead, group: &Group, line: String, extra: serde_json::Value) -> Output {
     let mission = read.board().mission();
     let mut output = Output::new(
         vec![line],
         json!({
             "mission": mission.mission.id.to_string(),
-            "state": mission.state.as_str(),
+            "mission_state": mission.state.as_str(),
             "round": mission.round,
+            "changed": group.entities().iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     );
     if let serde_json::Value::Object(map) = extra {
@@ -227,7 +229,7 @@ pub fn ready(input: &str) -> Result<Output> {
     let writer = writer(&store)?;
     let what = format!("cannot validate {id}");
     let fix = format!("minifactory board {id}");
-    let read = retried(&what, &fix, || {
+    let (read, group) = retried(&what, &fix, || {
         let read = board(writer.store(), id, &what)?;
         let group = read.board().decide(&Declaration::Validate)?;
         let mission = &read.board().mission().mission;
@@ -260,12 +262,13 @@ pub fn ready(input: &str) -> Result<Output> {
             )
             .into());
         }
-        Ok(writer.write_group(&read, &group)?)
+        Ok((writer.write_group(&read, &group)?, group))
     })?;
     let mission = read.board().mission();
     Ok(moved(
         &read,
+        &group,
         format!("{} ready: {}", id, mission.mission.title),
-        json!({ "id": id.to_string() }),
+        json!({ "id": id.to_string(), "state": mission.state.as_str() }),
     ))
 }

@@ -1,19 +1,157 @@
 //! The content hash of files, which the CLI records when a work item's tests are
 //! written and when its implementation is done (DEC-0003).
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 
+use gix::object::Kind;
 use minifactory_model::ContentHash;
 
 use crate::{Store, StoreError};
 
-impl Store {
-    /// The hash of the files at `paths`, each a file or a directory of files.
-    pub fn content_hash(&self, paths: &[impl AsRef<Path>]) -> Result<ContentHash, StoreError> {
-        let _ = paths;
-        Err(StoreError::Unhashable {
-            path: self.common_dir().to_path_buf(),
-            reason: "not written yet".to_owned(),
-        })
+/// The directory git keeps its own files in, which no hash covers.
+const GIT_DIR: &str = ".git";
+
+fn unhashable(path: &Path, reason: impl Into<String>) -> StoreError {
+    StoreError::Unhashable {
+        path: path.to_path_buf(),
+        reason: reason.into(),
     }
+}
+
+/// `path` without `.` and `..`, made absolute from the current directory, without
+/// following links: the hash names a file by where the caller says it is.
+fn absolute(path: &Path) -> Result<PathBuf, StoreError> {
+    let joined = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|err| unhashable(path, err.to_string()))?
+            .join(path)
+    };
+    let mut clean = PathBuf::new();
+    for component in joined.components() {
+        match component {
+            Component::ParentDir => {
+                clean.pop();
+            }
+            Component::CurDir => {}
+            Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                clean.push(component);
+            }
+        }
+    }
+    Ok(clean)
+}
+
+impl Store {
+    /// The hash of the files at `paths`, each a file or a directory of files, in the
+    /// model's [`ContentHash`] format.
+    ///
+    /// Each file is named by its path from the working tree's root, with `/`, so the hash
+    /// does not depend on where the command runs nor on how a path is written, and a
+    /// file given twice counts once. A link is hashed as the path it holds, as git does.
+    /// The manifest lists, in path order, each path, a NUL, and its git blob id, one per
+    /// line; the hash is that manifest's git blob id. Git computes the same value with
+    /// `git hash-object`, so anyone can check a recorded hash without this crate.
+    pub fn content_hash(&self, paths: &[impl AsRef<Path>]) -> Result<ContentHash, StoreError> {
+        let root_given = self
+            .repo
+            .workdir()
+            .ok_or_else(|| unhashable(self.common_dir(), "the repository has no working tree"))?;
+        let root = absolute(root_given)?;
+        let canonical_root = root.canonicalize().ok();
+        let mut files: BTreeMap<String, gix::ObjectId> = BTreeMap::new();
+        if paths.is_empty() {
+            return Err(unhashable(&root, "no path given"));
+        }
+        for given in paths {
+            let given = given.as_ref();
+            let path = absolute(given)?;
+            // The root as given, or as the system resolves it when the caller's path went
+            // through a link to it, such as a temporary directory.
+            let relative = path
+                .strip_prefix(&root)
+                .ok()
+                .map(Path::to_path_buf)
+                .or_else(|| {
+                    let parent = path.parent()?.canonicalize().ok()?;
+                    let resolved = parent.join(path.file_name()?);
+                    resolved
+                        .strip_prefix(canonical_root.as_ref()?)
+                        .ok()
+                        .map(Path::to_path_buf)
+                })
+                .ok_or_else(|| unhashable(given, "it is outside the working tree"))?;
+            if relative
+                .components()
+                .any(|component| component.as_os_str() == GIT_DIR)
+            {
+                return Err(unhashable(given, "it is in git's own directory"));
+            }
+            let mut own = BTreeMap::new();
+            self.hash_into(&path, &relative, &mut own)?;
+            if own.is_empty() {
+                return Err(unhashable(given, "it holds no file"));
+            }
+            files.extend(own);
+        }
+        let mut manifest = Vec::new();
+        for (path, blob) in &files {
+            manifest.extend_from_slice(format!("{path}\0{blob}\n").as_bytes());
+        }
+        let hash = gix::objs::compute_hash(self.repo.object_hash(), Kind::Blob, &manifest)
+            .map_err(|err| unhashable(&root, err.to_string()))?;
+        hash.to_string()
+            .parse()
+            .map_err(|err: minifactory_model::IdError| unhashable(&root, err.to_string()))
+    }
+
+    /// Adds the file at `path`, or every file under it, named by `relative`.
+    fn hash_into(
+        &self,
+        path: &Path,
+        relative: &Path,
+        files: &mut BTreeMap<String, gix::ObjectId>,
+    ) -> Result<(), StoreError> {
+        let metadata =
+            std::fs::symlink_metadata(path).map_err(|err| unhashable(path, err.to_string()))?;
+        let bytes = if metadata.is_dir() {
+            let mut entries: Vec<PathBuf> = std::fs::read_dir(path)
+                .map_err(|err| unhashable(path, err.to_string()))?
+                .map(|entry| entry.map(|entry| entry.path()))
+                .collect::<Result<_, _>>()
+                .map_err(|err| unhashable(path, err.to_string()))?;
+            entries.sort();
+            for entry in entries {
+                let Some(name) = entry.file_name() else {
+                    continue;
+                };
+                if name == GIT_DIR {
+                    continue;
+                }
+                self.hash_into(&entry, &relative.join(name), files)?;
+            }
+            return Ok(());
+        } else if metadata.is_symlink() {
+            let target =
+                std::fs::read_link(path).map_err(|err| unhashable(path, err.to_string()))?;
+            target.to_string_lossy().into_owned().into_bytes()
+        } else {
+            std::fs::read(path).map_err(|err| unhashable(path, err.to_string()))?
+        };
+        let blob = gix::objs::compute_hash(self.repo.object_hash(), Kind::Blob, &bytes)
+            .map_err(|err| unhashable(path, err.to_string()))?;
+        files.insert(slashed(relative), blob);
+        Ok(())
+    }
+}
+
+/// A relative path with `/` between its parts, as git names files.
+fn slashed(relative: &Path) -> String {
+    relative
+        .components()
+        .map(|component| component.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/")
 }

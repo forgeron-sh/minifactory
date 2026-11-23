@@ -62,6 +62,39 @@ pub enum Command {
     /// Create a mission from a plan, or pass one of its human gates.
     #[command(subcommand)]
     Mission(MissionCommand),
+    /// The coder's steps on a milestone.
+    #[command(subcommand)]
+    Milestone(MilestoneCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MilestoneCommand {
+    /// Start the next milestone of the plan; the first also starts the mission.
+    Start {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+    },
+    /// Record that the tests are written, with the hash of the test files.
+    TestsWritten {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+        /// The test files, or directories of them, whose content is hashed.
+        #[arg(long, required = true, num_args = 1.., value_name = "PATH")]
+        files: Vec<PathBuf>,
+    },
+    /// Record that the implementation is done, with the hash of the files.
+    ImplementationDone {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+        /// The files, or directories of them, whose content is hashed.
+        #[arg(long, required = true, num_args = 1.., value_name = "PATH")]
+        files: Vec<PathBuf>,
+    },
+    /// Close the milestone; the last one also requests the review.
+    Done {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]

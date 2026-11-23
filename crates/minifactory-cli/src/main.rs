@@ -7,6 +7,7 @@ mod decision;
 mod failure;
 mod inbox;
 mod init;
+mod milestone;
 mod mission;
 mod output;
 mod plan;
@@ -23,7 +24,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 
-use crate::cli::{Cli, Command, DecisionCommand, MissionCommand};
+use crate::cli::{Cli, Command, DecisionCommand, MilestoneCommand, MissionCommand};
 use crate::failure::Failure;
 use crate::output::Output;
 
@@ -61,6 +62,14 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Mission(command) => match command {
             MissionCommand::New { from } => mission::new(&from),
             MissionCommand::Ready { id } => mission::ready(&id),
+        },
+        Command::Milestone(command) => match command {
+            MilestoneCommand::Start { id } => milestone::start(&id),
+            MilestoneCommand::TestsWritten { id, files } => milestone::tests_written(&id, &files),
+            MilestoneCommand::ImplementationDone { id, files } => {
+                milestone::implementation_done(&id, &files)
+            }
+            MilestoneCommand::Done { id } => milestone::done(&id),
         },
     }
 }

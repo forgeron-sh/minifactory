@@ -1,7 +1,9 @@
 //! What every write command shares: the store-wide lock held for the whole command, and
 //! the retries when another writer moved a ref the command read.
 
-use minifactory_model::Refusal;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use minifactory_model::{Refusal, Timestamp};
 use minifactory_store::{Store, StoreError, Writer};
 
 use crate::failure::Failure;
@@ -75,4 +77,13 @@ pub fn retried<T>(
             Err(Fault::Store(err)) => return Err(Failure::store_or(what, &err, fix.to_owned())),
         }
     }
+}
+
+/// Now, for the events that carry a time.
+pub fn now() -> Timestamp {
+    Timestamp::from_unix_seconds(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs()),
+    )
 }
