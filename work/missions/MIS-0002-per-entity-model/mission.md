@@ -1,7 +1,7 @@
 +++
 id = "MIS-0002"
 title = "Model: global identifiers, per-entity events and the mission flow"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "opus"
 decided = ["DEC-0002", "DEC-0003", "DEC-0004", "DEC-0005", "DEC-0008", "DEC-0009"]
