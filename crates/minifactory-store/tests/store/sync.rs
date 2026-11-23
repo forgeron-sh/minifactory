@@ -265,3 +265,35 @@ fn an_unknown_remote_is_reported_on_one_line() {
     assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
     assert!(!err.to_string().contains('\n'), "{err}");
 }
+
+/// A remote name is a caller's string: git must never read it as an option, or a name
+/// such as `--upload-pack=<command>` runs the command.
+#[test]
+fn a_remote_named_like_an_option_runs_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    // Something to send, so the push reaches the transport.
+    created(&store);
+    let dir = tempfile::tempdir().unwrap();
+    for (n, option) in ["--upload-pack", "--receive-pack", "--exec"]
+        .into_iter()
+        .enumerate()
+    {
+        let marker = dir.path().join(format!("ran-{n}"));
+        let remote = format!("{option}=touch {}", marker.display());
+        let calls: [(&str, Result<(), StoreError>); 3] = [
+            ("fetch", store.fetch(&remote).map(|_| ())),
+            ("push", store.push(&remote)),
+            ("sync", store.sync(&remote).map(|_| ())),
+        ];
+        for (call, result) in calls {
+            let err = result.unwrap_err();
+            assert!(
+                matches!(&err, StoreError::Rejected { .. }),
+                "{call} {remote}: {err}"
+            );
+            assert!(!marker.exists(), "{call} {remote} ran the command");
+        }
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
