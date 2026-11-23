@@ -5,6 +5,7 @@
 use std::process::Command;
 
 use crate::layout;
+use crate::read::Stray;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
 
@@ -17,6 +18,8 @@ pub struct Fetched {
     /// they are: a push of them is refused, and the work on them must be done again on
     /// the remote's head.
     pub diverged: Vec<String>,
+    /// Refs of the remote that the layout would not name, so not created here.
+    pub refused: Vec<Stray>,
 }
 
 /// Where a fetch records what `remote` holds, apart from the local refs, so that a

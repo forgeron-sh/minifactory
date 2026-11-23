@@ -48,6 +48,38 @@ impl BoardRead {
     }
 }
 
+/// Why a ref under a type's folder is not listed as one of its entities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrayReason {
+    /// The layout would not produce its name.
+    Misnamed,
+    /// It points at another ref, not at a commit.
+    Symbolic,
+}
+
+/// A ref under `refs/minifactory/` that the store skips, for the caller to report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stray {
+    pub reference: String,
+    pub reason: StrayReason,
+}
+
+/// The entities of one type, and the refs of its folder that name none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing<I> {
+    /// In identifier order.
+    pub ids: Vec<I>,
+    /// In ref name order.
+    pub strays: Vec<Stray>,
+}
+
+/// A listing equals the entities given when it holds exactly those, and no stray.
+impl<I: PartialEq, const N: usize> PartialEq<[I; N]> for Listing<I> {
+    fn eq(&self, other: &[I; N]) -> bool {
+        self.strays.is_empty() && self.ids == other
+    }
+}
+
 /// What one commit of an entity's ref holds.
 struct Commit {
     parents: Vec<Head>,
@@ -197,7 +229,7 @@ impl Store {
     }
 
     /// The entities of one type, by listing their refs, in identifier order.
-    pub fn list<I: NumberedId>(&self) -> Result<Vec<I>, StoreError> {
+    pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
         let prefix = layout::prefix(I::KIND);
         let platform = self
             .repo
@@ -220,7 +252,10 @@ impl Store {
             ids.push(id);
         }
         ids.sort();
-        Ok(ids)
+        Ok(Listing {
+            ids,
+            strays: Vec::new(),
+        })
     }
 
     /// The board of a mission: the mission, the milestones its plan lists, and every fix
@@ -246,7 +281,7 @@ impl Store {
         }
 
         let mut fixes = Vec::new();
-        for id in self.list::<FixId>()? {
+        for id in self.list::<FixId>()?.ids {
             if let Some(fix) = self.read::<FixSnapshot>(id)?
                 && fix.snapshot.item.mission == mission
             {

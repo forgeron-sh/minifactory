@@ -11,6 +11,8 @@ mod group;
 #[cfg(test)]
 mod lock;
 #[cfg(test)]
+mod names;
+#[cfg(test)]
 mod objects;
 #[cfg(test)]
 mod sync;

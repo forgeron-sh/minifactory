@@ -211,6 +211,41 @@ pub fn refs_of(path: &Path) -> Vec<(String, String)> {
         .collect()
 }
 
+/// A bare authority and one clone of it.
+pub struct Pair {
+    dir: TempDir,
+    pub authority: PathBuf,
+    pub clone: PathBuf,
+}
+
+impl Pair {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = dir.path().join("authority.git");
+        std::fs::create_dir(&authority).unwrap();
+        git(&authority, &["init", "-q", "--bare"]);
+        git(
+            dir.path(),
+            &["clone", "-q", authority.to_str().unwrap(), "clone"],
+        );
+        let clone = dir.path().join("clone");
+        Self {
+            dir,
+            authority,
+            clone,
+        }
+    }
+
+    /// Another clone of the authority, as of now.
+    pub fn second_clone(&self) -> PathBuf {
+        git(
+            self.dir.path(),
+            &["clone", "-q", self.authority.to_str().unwrap(), "other"],
+        );
+        self.dir.path().join("other")
+    }
+}
+
 // Entities of a small mission: MIS-0001 with milestones MIL-0001 and MIL-0002.
 
 pub fn mis(n: u32) -> MissionId {

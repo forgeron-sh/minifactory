@@ -14,35 +14,8 @@ use minifactory_model::{
 };
 use minifactory_store::layout::{entity_ref, ref_of};
 use minifactory_store::{Record, Store, StoreError};
-use tempfile::TempDir;
 
 use crate::common::*;
-
-/// A bare authority and one clone of it.
-struct Pair {
-    _dir: TempDir,
-    authority: PathBuf,
-    clone: PathBuf,
-}
-
-impl Pair {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let authority = dir.path().join("authority.git");
-        std::fs::create_dir(&authority).unwrap();
-        git(&authority, &["init", "-q", "--bare"]);
-        git(
-            dir.path(),
-            &["clone", "-q", authority.to_str().unwrap(), "clone"],
-        );
-        let clone = dir.path().join("clone");
-        Self {
-            _dir: dir,
-            authority,
-            clone,
-        }
-    }
-}
 
 /// The refs one write moved, each with the head it moved to.
 type Step = Vec<(String, String)>;

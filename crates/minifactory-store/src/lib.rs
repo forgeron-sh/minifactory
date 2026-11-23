@@ -22,7 +22,7 @@ use std::path::Path;
 use gix::ObjectId;
 
 pub use error::StoreError;
-pub use read::{BoardRead, Entry};
+pub use read::{BoardRead, Entry, Listing, Stray, StrayReason};
 pub use stored::{Record, RecordOf, Stored};
 pub use transport::Fetched;
 
