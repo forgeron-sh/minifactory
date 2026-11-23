@@ -126,6 +126,9 @@ fn print(output: &Output, json: bool) -> ExitCode {
     let written = stdout
         .write_all(text.as_bytes())
         .and_then(|()| stdout.flush());
+    for warning in output.warnings() {
+        eprintln!("minifactory: {warning}");
+    }
     match (written, output.failure()) {
         (Ok(()), None) => ExitCode::SUCCESS,
         (Ok(()), Some(failure)) => {

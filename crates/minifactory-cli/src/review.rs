@@ -4,7 +4,8 @@ use anyhow::Result;
 use minifactory_model::{Declaration, EntityKind, FixId, FixItem, MissionId, Role};
 use serde_json::json;
 
-use crate::actor::owned_by;
+use crate::actor::{Actor, owned_by};
+use crate::drive::at_boundary;
 use crate::failure::Failure;
 use crate::mission::{board, declare, moved};
 use crate::output::Output;
@@ -107,10 +108,18 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
             ids.join(", ")
         )
     };
-    Ok(moved(
+    let mut output = moved(
         &read,
         &group,
         line,
         json!({ "id": id.to_string(), "verdict": "not valid", "fixes": ids }),
-    ))
+    );
+    at_boundary(
+        &writer,
+        mission.mission.drive,
+        Actor::from_env(),
+        &format!("{id} not valid"),
+        &mut output,
+    );
+    Ok(output)
 }

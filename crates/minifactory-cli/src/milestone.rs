@@ -10,7 +10,8 @@ use minifactory_model::{
 };
 use serde_json::json;
 
-use crate::actor::owned_by;
+use crate::actor::{Actor, owned_by};
+use crate::drive::at_boundary;
 use crate::failure::Failure;
 use crate::mission::{declare as declare_on, moved};
 use crate::output::Output;
@@ -22,6 +23,7 @@ fn declare(
     input: &str,
     step: &str,
     hash: Option<&ContentHash>,
+    boundary: bool,
     make: impl Fn(MilestoneId) -> MilestoneEvent,
 ) -> Result<Output> {
     let id: MilestoneId = shown::parse(input, EntityKind::Milestone)?;
@@ -45,7 +47,7 @@ fn declare(
         .map_or("missing", |milestone| milestone.state.name());
     let mission = read.board().mission();
     let hashed = hash.map_or_else(String::new, |hash| format!(" with hash {hash}"));
-    Ok(moved(
+    let mut output = moved(
         &read,
         &group,
         format!(
@@ -58,7 +60,17 @@ fn declare(
             "state": state,
             "hash": hash.map(ToString::to_string),
         }),
-    ))
+    );
+    if boundary {
+        at_boundary(
+            &writer,
+            mission.mission.drive,
+            Actor::from_env(),
+            &format!("{id} {step}"),
+            &mut output,
+        );
+    }
+    Ok(output)
 }
 
 /// The hash of the files given, computed here so an agent never types one.
@@ -76,7 +88,7 @@ fn hash(input: &str, files: &[PathBuf]) -> Result<ContentHash> {
 
 pub fn start(input: &str) -> Result<Output> {
     owned_by(Role::Coder, "milestone start")?;
-    declare(input, "started", None, |milestone| {
+    declare(input, "started", None, true, |milestone| {
         MilestoneEvent::Started { milestone }
     })
 }
@@ -84,7 +96,7 @@ pub fn start(input: &str) -> Result<Output> {
 pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
     owned_by(Role::Coder, "milestone tests-written")?;
     let tests = hash(input, files)?;
-    declare(input, "tests written", Some(&tests), |milestone| {
+    declare(input, "tests written", Some(&tests), false, |milestone| {
         MilestoneEvent::TestsWritten {
             milestone,
             tests: tests.clone(),
@@ -95,19 +107,22 @@ pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
 pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
     owned_by(Role::Coder, "milestone implementation-done")?;
     let tree = hash(input, files)?;
-    declare(input, "implementation done", Some(&tree), |milestone| {
-        MilestoneEvent::ImplementationDone {
+    declare(
+        input,
+        "implementation done",
+        Some(&tree),
+        false,
+        |milestone| MilestoneEvent::ImplementationDone {
             milestone,
             tree: tree.clone(),
-        }
-    })
+        },
+    )
 }
 
 pub fn done(input: &str) -> Result<Output> {
     owned_by(Role::Coder, "milestone done")?;
     let at = now();
-    declare(input, "done", None, |milestone| MilestoneEvent::Done {
-        milestone,
-        at,
+    declare(input, "done", None, true, |milestone| {
+        MilestoneEvent::Done { milestone, at }
     })
 }

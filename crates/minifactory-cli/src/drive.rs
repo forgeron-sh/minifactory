@@ -260,6 +260,38 @@ pub fn save_folder(
     Ok(saved)
 }
 
+/// Saves the drive `id` at a command's boundary (DEC-0004), when its folder exists in
+/// this working tree and `actor` may write it, after the command's own write. A drive
+/// write is not a state change, so a failure is a warning: the command's output and
+/// exit code stay what its own work made them.
+pub fn at_boundary(
+    writer: &Writer<'_>,
+    id: Option<DriveId>,
+    actor: Actor,
+    message: &str,
+    output: &mut Output,
+) {
+    let Some(id) = id else {
+        return;
+    };
+    let store = writer.store();
+    let Ok(folder) = folder(store, id) else {
+        return;
+    };
+    if !folder.is_dir() {
+        return;
+    }
+    // A role that may not write the drive has nothing of its own to save there.
+    if let Ok(Some(entry)) = store.read::<Drive>(id)
+        && !entry.snapshot.may_save(role_of(actor))
+    {
+        return;
+    }
+    if let Err(failure) = save_folder(writer, id, actor, message) {
+        output.warn(format!("{id} not saved at this boundary: {failure}"));
+    }
+}
+
 pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
     let actor = Actor::from_env();
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
