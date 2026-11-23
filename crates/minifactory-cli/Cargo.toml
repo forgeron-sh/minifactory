@@ -1,0 +1,18 @@
+[package]
+name = "minifactory-cli"
+version = "0.1.0"
+description = "The minifactory command line."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "minifactory"
+path = "src/main.rs"
+
+[dependencies]
+minifactory-model = { path = "../minifactory-model" }
+
+[lints]
+workspace = true

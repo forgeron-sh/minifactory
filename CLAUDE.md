@@ -1,0 +1,37 @@
+# Minifactory: instructions for agents
+
+Minifactory is a development method for software built by agents: a CLI, a model of the work, and agents with distinct roles. This repository restarts the project from the decisions in `work/decisions/`.
+
+## Where things are
+
+- `work/decisions/` the decisions. The `status` in a decision's front matter is the authority: `proposed`, `accepted`, `rejected` or `superseded`. Only a human changes it. Do not build on a `proposed` decision as if it were settled.
+- `work/missions/` the missions to carry out. One folder per mission, with a `mission.md`.
+- `docs/direction.fr.md` the direction the decisions come from. French, the one exception to the English rule. When it disagrees with an accepted decision, the decision wins.
+- `docs/legacy.md` what to look at, and what not to copy, in `forgeron-sh/minifactory-legacy`.
+- `crates/` the CLI: `minifactory-model` (model and rules, no I/O) and `minifactory-cli` (the binary).
+
+This repository does not run on Minifactory (DEC-0001): decisions and missions are plain files in `work/`, read and edited directly.
+
+## Working on a mission
+
+1. Read the mission's `mission.md`, then every document it lists under context. Nothing else is required reading.
+2. A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report.
+3. Stay inside the mission's touches. Needing a file outside them is a reason to stop.
+4. Never edit a decision during a mission.
+5. End with a `report.md` in the mission's folder, in prose.
+
+## Code rules
+
+- `cargo check -p <crate>` after each edit; at the end, `cargo fmt` what you touched and `cargo clippy -p <crate> --all-targets -- -D warnings`.
+- No unwrap, panic, `let _ =` on a fallible result, or unchecked index outside tests.
+- Libraries use thiserror, the binary uses anyhow. `#[expect(lint, reason = "...")]`, never `#[allow]`.
+- Exhaustive match, without `_`, on the enums of this project.
+- No GPL, AGPL or LGPL dependency. No dependency without a reason.
+- `minifactory-model` does no I/O.
+
+## Writing
+
+- Everything is in English: code, comments, documentation, names of roles, fields and commands. Exception: `docs/direction.fr.md`.
+- Comments say why, never what. No session history in documentation.
+- Smallest change. Do not reformat what you did not touch.
+- Command output stays short: details in a file, the error and its cause on one line.

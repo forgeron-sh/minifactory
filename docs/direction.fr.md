@@ -1,0 +1,168 @@
+# Minifactory : nouvelle direction
+
+Document de direction, en français. Les décisions de `work/decisions/` en sont tirées. Quand il contredit une décision acceptée, la décision l'emporte.
+
+## Résumé
+
+Minifactory devient plus léger : une mission validée par un humain, un implémenteur (`coder`) qui avance jalon par jalon sous le contrôle du CLI, un reviewer indépendant, des rondes de correction (`fixer`), et des dossiers de travail ("drives") sauvegardés dans des refs git. On retire le gel des tests par hash, le routage de modèle par score, les tiers, le rejeu des checks et la plupart des détecteurs de triche. L'auteur choisit le modèle de la mission, par un simple mapping de configuration.
+
+La direction tient en six idées :
+
+1. **Un seul flow simple** : l'auteur écrit la mission, tu la valides, l'implémenteur la réalise par jalons, le reviewer la juge, le fixeur corrige ce que le reviewer relève.
+2. **Le CLI structure le travail** : l'agent doit déclarer le jalon qu'il commence, la phase (tests puis implémentation) et sa fin. Tu vois en permanence où il en est.
+3. **Les drives** : chaque mission a un vrai dossier de travail, structuré par le CLI en jalons, corrections et findings, lisible avec `ls`, `cat` et `grep`, sauvegardé automatiquement dans une ref git. Un crash n'efface rien.
+4. **Un carnet global du repo** : les reviewers y écrivent les findings retenus, les autres agents le lisent en lecture seule.
+5. **Gouvernance et état dans les refs** : décisions, missions (brouillons compris), questions et conversations n'existent plus dans le code. Tout passe par les refs, comme avec un service externe de type Linear. Seuls les tests et checks qui s'exécutent contre le code restent dans l'arbre, et les missions sont matérialisées dans les environnements de travail.
+6. **Pilotage depuis Claude** : un MCP permet de lire l'inbox et d'accepter une décision en ton nom, avec une confirmation humaine qui ne peut pas être contournée par l'agent.
+
+La garantie qu'on affaiblit est l'indépendance des tests : ils ne sont plus figés avant le travail. Le reviewer devient le seul contrôle indépendant.
+
+## Point de départ
+
+Le premier Minifactory (`minifactory-legacy`) protège contre la triche des agents grâce à des tests écrits avant le travail et figés par hash, ce qui coûte beaucoup de mécanique. Il a déjà retiré les holdouts, la signature et le rôle de scorer, mais le poids restant sert surtout à deviner si l'agent a triché. La mini-usine est un développement supervisé sur une machine, où un humain regarde le travail en direct : une partie de ces garde-fous fait double emploi avec cette supervision. Le gel par hash demande aussi qu'un auteur écrive tous les tests avant le moindre code, ce qui devient un bourbier sur les missions larges.
+
+## Le nouveau flow
+
+Une mission, validée par un humain, traverse quatre rôles successifs. Tous les noms sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
+
+1. **Auteur.** Il écrit la mission en texte : l'objectif, les jalons, une checklist de ce qui doit être vrai à la fin, et les champs classiques, dont la difficulté et le modèle (une configuration associe chaque niveau à Sonnet ou Opus). Tu la valides. C'est la seule porte avant le travail.
+2. **Implémenteur (`coder`).** Il traite les jalons dans l'ordre. Pour chaque jalon, il écrit d'abord les tests, puis le code, et peut lancer ses tests. Les tests sont commités avant le code, étape que le CLI enregistre.
+3. **Reviewer.** Un agent frais, qui lance lui-même les checks sur le code final, lit le diff, les carnets de l'implémenteur et passe la checklist. Verdict : valide ou non, avec une liste de retours.
+4. **Fixeur (`fixer`).** Si le verdict est non, il traite les retours un par un avec le même suivi que les jalons.
+5. **Fin.** Le cycle s'arrête après 3 rondes de fix. Si le reviewer refuse encore, la mission passe dans un état "problème" enregistré dans le log, et tu décides de la suite.
+
+Les missions restent larges : une mission couvre plusieurs jalons. Les tests sont écrits jalon par jalon, au moment de l'implémenter.
+
+## Suivi structuré par le CLI
+
+C'est le CLI qui enregistre où en est l'agent, pas l'agent qui le raconte. Il refuse les étapes dans le désordre.
+
+| Étape déclarée | Ce que le CLI enregistre | Ce qu'il refuse |
+| --- | --- | --- |
+| Début d'un jalon | le jalon en cours | un deuxième jalon ouvert en même temps |
+| Tests écrits | le hash des fichiers de test | passer à l'implémentation sans cette étape |
+| Implémentation terminée | le hash de l'arbre | clôturer sans avoir écrit les tests |
+| Jalon terminé | un événement daté | commencer le jalon suivant avant cette clôture |
+| Début et fin d'un retour de review | le retour traité | clôturer la ronde avec un retour non traité |
+
+Le hash des tests enregistré avant le code permet au reviewer de voir si un test a été modifié après coup pour faire passer le code.
+
+## Les drives
+
+Un drive est un vrai dossier dans l'espace de travail de l'agent, sauvegardé dans une ref git. L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. Une ref git pointe vers un commit dont l'arbre est le dossier : pousser, c'est committer le dossier ; récupérer, c'est le déposer.
+
+**Un seul drive par mission, à structure imposée.** Le CLI crée ses dossiers : un par jalon, un par ronde de correction, plus un dossier de findings. Il n'y a qu'un écrivain à la fois (l'implémenteur, puis le fixeur), donc aucun conflit.
+
+```
+drive/MIS-0016/
+  milestones/
+    J1/        notes.md, essais.md
+    J2/
+  fixes/
+    ronde-1/   retour-3.md
+  findings/    propositions de l'agent, jugées par le reviewer
+```
+
+Une session qui reprend après un crash, un fixeur ou le reviewer lit directement les dossiers des jalons précédents avec `ls milestones/` ou `grep -r`, sans rien charger d'autre.
+
+**Quand ça se synchronise.**
+
+- Aux frontières connues du CLI : début de jalon (le CLI crée son dossier), fin de jalon ou de fix (pousser), reprise après crash (récupérer).
+- En continu, par un daemon `minifactory drive watch` qui regroupe les écritures (quelques secondes sans nouvelle écriture, puis un seul commit et un seul push), à la manière de Notion.
+- Avec des signaux explicites de l'agent : il déclare qu'il commence à modifier un ensemble de fichiers, puis que c'est terminé. Un seul lot cohérent est poussé à la fin.
+- Un hook sur les écritures de l'agent reste possible en complément. Le choix se fait par un petit spike.
+
+**Visibilité.** Chaque début et chaque fin d'édition, chaque fichier touché et chaque jalon en cours apparaissent dans les logs, même sur ta propre machine.
+
+Une écriture de drive n'est pas un changement d'état : elle fonctionne comme un commentaire, possible hors ligne, rattrapée au prochain `sync`, et un push qui échoue ne bloque jamais l'agent. Texte seulement, taille plafonnée, aucun secret. Une commande du CLI nettoie les drives après l'atterrissage.
+
+## Le carnet global du repo
+
+Une mémoire du projet, écrite par les reviewers et lue par tous, qui vit hors de la codebase. Un dossier, un fichier par finding, lisible avec `grep`.
+
+**D'où viennent les findings.** L'implémenteur et le fixeur notent leurs trouvailles dans `findings/` du drive de leur mission, comme propositions. Le reviewer tranche : il les intègre au carnet global (reformulées si besoin, avec statut et lien vers un commit) ou les écarte. Seul le reviewer écrit dans le carnet global.
+
+- Écriture : les reviewers uniquement, l'un après l'autre. Lecture : tous les autres agents, en lecture seule. On n'efface jamais, on ajoute.
+- Chaque finding pointe vers un fichier et un commit, et porte un statut : ouvert, corrigé, obsolète. Le fixeur note "je pense l'avoir corrigé", le reviewer ferme à la review suivante.
+- Le brief d'une mission n'inclut que les findings liés à ses fichiers.
+- Une observation n'est pas une règle : si elle doit durer, elle est promue en décision que tu acceptes.
+
+## Contenu dans l'arbre ou dans les refs
+
+Le critère : est-ce que ça doit suivre le code, ou être identique partout maintenant ?
+
+| Famille | Exemples | Où | Pourquoi |
+| --- | --- | --- | --- |
+| Exécuté contre le code | checks, tests, skills, règles, architecture | arbre git | doit être à la bonne version quand on checkout un vieux commit |
+| Gouvernance | décisions, initiatives, missions (brouillons compris) | refs | l'acceptation humaine est la review ; plus de PR pour pousser un texte |
+| État et conversation | claims, questions, réponses, commentaires, findings, drives | refs | doit être identique partout, tout de suite |
+| Généré | `AGENTS.md` | arbre git | digest de ce qui est accepté, jamais édité à la main |
+
+Les missions et les décisions n'existent plus dans le code : elles sont créées, relues et acceptées directement dans les refs, sans état intermédiaire entre brouillon et prêt. Le contenu est matérialisé en dossier uniquement dans les environnements de travail.
+
+**Ce qu'on perd.** GitHub n'affiche pas ces refs : pas de diff, de blame ni de recherche, donc le CLI doit être excellent (`show`, `log`, `search`, `diff`). Un clone neuf n'a rien tant que le refspec n'est pas posé, et la CI doit aussi le récupérer. GitHub ne peut pas protéger ces refs contre un force-push : on détecte, on ne prévient pas. C'est acceptable pour une personne ou une petite équipe de confiance.
+
+Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/`.
+
+## Gouverner depuis Claude et superviser plusieurs repos
+
+Tout l'état étant dans des refs git standard, un outil externe peut le lire sans serveur dédié.
+
+**Supervision multi-repos, en lecture.** Une application garde une liste de repos, récupère `refs/minifactory/*` (par `git fetch` ou par l'API GitHub `matching-refs`), puis rejoue les logs. Elle réutilise la crate `minifactory-model` (sans I/O) ou appelle `minifactory inbox --json`, plutôt que réimplémenter les règles. Un webhook GitHub sur les `push` évite le polling. Les repos en mode `solo` ne poussent rien et restent invisibles.
+
+**Un MCP pour gouverner depuis Claude.**
+
+- **Lecture libre** : `inbox`, `show`, `explain`.
+- **Écriture humaine** : `accept`, `answer`, `approve`. Chacun exige une confirmation de ta part que l'agent ne peut pas fournir : le prompt d'approbation du client, jamais en autorisation automatique, lié au hash de ce qui est accepté.
+
+Le log distingue `human` (commande tapée dans un terminal) et `human via mcp` (tu as dit oui à Claude). La garantie est plus faible dans le second cas : un client en autorisation automatique la ruinerait. Cette limite est écrite dans la décision.
+
+Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écriture ensuite.
+
+## Ce qu'on retire, ce qu'on garde, ce qu'on perd
+
+| Pièce | Décision | Raison |
+| --- | --- | --- |
+| Mission validée par un humain, avec checklist | Garde | seule porte avant le travail |
+| Séparation des acteurs | Garde | personne ne juge son propre travail |
+| Diff limité aux fichiers autorisés de la mission | Garde | contrôle mécanique trivial et utile |
+| Portes humaines | Garde | c'est la gouvernance |
+| Rejeu des checks sur l'arbre final en worktree propre | Retire | trop lourd à maintenir ; le reviewer lance les checks lui-même |
+| Gel des tests par hash avant le travail | Retire | remplacé par le hash des tests enregistré à l'étape "tests écrits" |
+| Grille de score et routage par classe de modèle | Retire | l'auteur renseigne la difficulté et le modèle, une configuration les associe |
+| Tiers T0, T1, T2 | Retire | deux modes suffisent : avec ou sans reviewer |
+| Détecteurs de triche (hors périmètre du diff) | Retire | le reviewer lit le diff et les carnets |
+| Runs reprenables, budgets de tentatives, calibration | Retire | la reprise passe par les drives |
+| Fixer | Agent nommé à part | même mécanisme que l'implémenteur avec une liste de retours |
+
+**La garantie perdue.** Les tests ne sont plus écrits indépendamment avant le travail : l'implémenteur peut en écrire de complaisants ou en affaiblir un. METR a mesuré ce comportement dans 30,4 % des runs d'un benchmark pour un modèle. Compensations peu coûteuses : la checklist vient de l'auteur et tu la valides ; le hash des tests est enregistré avant le code ; le reviewer est un agent frais qui lance lui-même les checks.
+
+## Risques et limites
+
+- **Reviewer complaisant ou aveugle.** Il doit être frais, lire les carnets et le diff, lancer lui-même les checks et suivre la checklist. Tu restes la dernière porte.
+- **Tests complaisants écrits par l'implémenteur.** Compensé par le hash enregistré avant le code et par la checklist de l'auteur.
+- **Refs invisibles dans GitHub.** Le CLI doit proposer `show`, `log`, `search` et `diff` de bonne qualité dès le départ.
+- **Pas de protection réelle des refs.** Les gardes tournent côté client ; on détecte après coup.
+- **Taille et secrets des drives.** Texte court, taille plafonnée, rien de secret.
+- **Findings périmés.** Sans statut ni lien vers un commit, le carnet se remplit de remarques fausses.
+- **MCP en autorisation automatique.** La décision impose une confirmation non contournable et l'écrit comme limite connue.
+
+## Tranché et encore ouvert
+
+**Tranché.**
+
+- Le rejeu des checks en worktree propre est abandonné : trop lourd, délégué au reviewer.
+- Les rondes de fix sont limitées à 3, puis la mission passe dans un état "problème".
+- L'acteur `human via mcp` est retenu.
+- Les missions en brouillon vont directement dans les refs, sans état intermédiaire.
+- Tous les champs, rôles et commandes sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
+- Le reviewer d'une autre famille de modèle est abandonné.
+- Le routage par difficulté vers un modèle est abandonné : l'auteur écrit la difficulté et le modèle.
+- Ce dépôt ne fait pas de dogfooding : décisions et missions sont des fichiers dans `work/`.
+
+**Encore ouvert.**
+
+- [ ] Spike de synchronisation : daemon `drive watch` avec signaux de début et de fin d'édition, hook seul, ou les deux ?
+- [ ] Comment garantir qu'un agent ne peut pas fournir lui-même la confirmation de `human via mcp` ?
+- [ ] Quelle taille maximale et quel format pour un drive, et qui nettoie quand une mission est annulée ?
+- [ ] Comment les missions sont-elles matérialisées dans un environnement de travail, et qui les met à jour ?

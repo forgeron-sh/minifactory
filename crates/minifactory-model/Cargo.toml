@@ -1,0 +1,11 @@
+[package]
+name = "minifactory-model"
+version = "0.1.0"
+description = "Minifactory's data model and rules. No I/O."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

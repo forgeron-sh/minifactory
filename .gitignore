@@ -1,0 +1,6 @@
+/target
+.DS_Store
+
+# Written per machine by the CLI, with absolute paths.
+/.claude/settings.json
+/.codex/hooks.json
