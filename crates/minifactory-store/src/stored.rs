@@ -21,6 +21,72 @@ pub enum Record<D, E> {
 pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>;
 
 /// A snapshot of the model that lives in a ref of its own.
+///
+/// Only the store's five types implement it. `append` trusts `written_alone`, `create`
+/// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
+/// caller's own type would let it write what `Board::apply` refuses:
+///
+/// ```compile_fail,E0277
+/// use minifactory_model::{
+///     Milestone, MilestoneId, MilestoneSnapshot, Refusal, Snapshot, SnapshotIssue,
+/// };
+/// use minifactory_store::{RecordOf, Stored};
+/// use serde::{Deserialize, Serialize};
+///
+/// #[derive(Clone, Serialize, Deserialize)]
+/// #[serde(transparent)]
+/// struct Bypass(MilestoneSnapshot);
+///
+/// impl Snapshot for Bypass {
+///     type Event = <MilestoneSnapshot as Snapshot>::Event;
+///     fn apply(&self, event: &Self::Event) -> Result<Self, Refusal> {
+///         self.0.apply(event).map(Bypass)
+///     }
+///     fn validate(&self) -> Result<(), SnapshotIssue> {
+///         self.0.validate()
+///     }
+/// }
+///
+/// impl Stored for Bypass {
+///     type Id = MilestoneId;
+///     type Definition = Milestone;
+///     fn id(&self) -> MilestoneId {
+///         self.0.milestone.id
+///     }
+///     fn definition_id(definition: &Milestone) -> MilestoneId {
+///         definition.id
+///     }
+///     fn create(definition: Milestone) -> Self {
+///         Bypass(MilestoneSnapshot::new(definition))
+///     }
+///     fn written_alone(_: &RecordOf<Self>) -> bool {
+///         true
+///     }
+/// }
+/// ```
+///
+/// The store's own types still go through `append`, `read`, `history` and `replay`:
+///
+/// ```no_run
+/// use minifactory_model::{MilestoneId, MilestoneSnapshot};
+/// use minifactory_store::{Head, RecordOf, Store, StoreError};
+///
+/// fn step(
+///     store: &Store,
+///     id: MilestoneId,
+///     head: Head,
+///     record: &RecordOf<MilestoneSnapshot>,
+/// ) -> Result<Head, StoreError> {
+///     store.append::<MilestoneSnapshot>(id, Some(head), record)
+/// }
+///
+/// fn latest(store: &Store, id: MilestoneId) -> Result<bool, StoreError> {
+///     let read = store.read::<MilestoneSnapshot>(id)?;
+///     let replayed = store.replay::<MilestoneSnapshot>(id)?;
+///     let history = store.history::<MilestoneSnapshot>(id)?;
+///     Ok(read.is_some() == replayed.is_some() && !history.is_empty())
+/// }
+/// ```
 pub trait Stored:
     Snapshot<Event: Serialize + DeserializeOwned> + Serialize + DeserializeOwned
 {
