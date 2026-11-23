@@ -82,7 +82,8 @@ impl Store {
     /// that spans entities, and its refusal is returned with nothing moved. Each change
     /// becomes a commit on its entity's ref, and every ref moves in one transaction that
     /// expects the head the board was read at: a conflict on any of them leaves all of
-    /// them as they were. Returns the board after the group, with the new heads.
+    /// them as they were. The refs move under the store-wide lock, so a push never
+    /// sends part of the group. Returns the board after the group, with the new heads.
     pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
         let after = read.board().apply(group)?;
         let board = read.board();
@@ -119,6 +120,7 @@ impl Store {
         collect(&missions, EntityId::Mission, &mut moves, &mut heads);
         collect(&milestones, EntityId::Milestone, &mut moves, &mut heads);
         collect(&fixes, EntityId::Fix, &mut moves, &mut heads);
+        let _held = self.lock()?;
         self.transact(&moves)?;
         Ok(read.after(after, heads))
     }

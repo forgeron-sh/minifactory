@@ -78,24 +78,26 @@ fn write_missions(path: &Path) -> Vec<Step> {
         steps.push(vec![(ref_of(milestone_id), head.to_string())]);
 
         let mut declarations = vec![Declaration::Validate];
-        declarations.extend([
-            MilestoneEvent::Started {
-                milestone: milestone_id,
-            },
-            MilestoneEvent::TestsWritten {
-                milestone: milestone_id,
-                tests: hash("aa"),
-            },
-            MilestoneEvent::ImplementationDone {
-                milestone: milestone_id,
-                tree: hash("bb"),
-            },
-            MilestoneEvent::Done {
-                milestone: milestone_id,
-                at: at(10),
-            },
-        ]
-        .map(Declaration::Milestone));
+        declarations.extend(
+            [
+                MilestoneEvent::Started {
+                    milestone: milestone_id,
+                },
+                MilestoneEvent::TestsWritten {
+                    milestone: milestone_id,
+                    tests: hash("aa"),
+                },
+                MilestoneEvent::ImplementationDone {
+                    milestone: milestone_id,
+                    tree: hash("bb"),
+                },
+                MilestoneEvent::Done {
+                    milestone: milestone_id,
+                    at: at(10),
+                },
+            ]
+            .map(Declaration::Milestone),
+        );
         let findings = (0..FIXES)
             .map(|n| {
                 let id = store.allocate::<FixId>().unwrap();
@@ -205,7 +207,11 @@ fn a_push_during_group_writes_never_sends_part_of_a_group() {
         let steps = writer.join().unwrap();
         let seen = pusher.join().unwrap();
 
-        assert!(seen.len() >= 3, "the pushes raced the writes: {}", seen.len());
+        assert!(
+            seen.len() >= 3,
+            "the pushes raced the writes: {}",
+            seen.len()
+        );
         for refs in &seen {
             assert_eq!(half_group(&steps, refs), None);
         }
@@ -241,6 +247,9 @@ fn assert_locked(result: Result<(), StoreError>, file: &Path) {
     assert!(!message.contains('\n'), "{message}");
 }
 
+/// One call of the store, run in a thread of its own.
+type Call = Box<dyn FnOnce(&Store) -> Result<(), StoreError> + Send>;
+
 /// A group write, a push and a sync all take the store-wide lock, so a lock left behind
 /// stops each of them, and each names the file to remove.
 #[test]
@@ -254,7 +263,7 @@ fn a_stale_store_lock_is_reported_with_its_file() {
     let before = refs_of(&pair.clone);
 
     // In parallel, since each one waits for the lock before it gives up.
-    let calls: Vec<Box<dyn FnOnce(&Store) -> Result<(), StoreError> + Send>> = vec![
+    let calls: Vec<Call> = vec![
         Box::new(move |store| store.write_group(&read, &group).map(|_| ())),
         Box::new(|store| store.push("origin")),
         Box::new(|store| store.sync("origin").map(|_| ())),
@@ -271,7 +280,10 @@ fn a_stale_store_lock_is_reported_with_its_file() {
     }
     assert_eq!(refs_of(&pair.clone), before);
     assert_eq!(refs_of(&pair.authority), []);
-    assert!(file.exists(), "the store never removes a lock it does not hold");
+    assert!(
+        file.exists(),
+        "the store never removes a lock it does not hold"
+    );
 }
 
 /// A ref's own lock, left by a writer that crashed between preparing and committing its

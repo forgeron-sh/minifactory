@@ -10,6 +10,7 @@ mod allocate;
 mod error;
 mod group;
 pub mod layout;
+mod lock;
 mod read;
 mod stored;
 mod transport;

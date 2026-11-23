@@ -91,8 +91,14 @@ impl Store {
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is
-    /// left as it is and reported.
+    /// left as it is and reported. It holds the store-wide lock, as every write of
+    /// several refs does.
     pub fn fetch(&self, remote: &str) -> Result<Fetched, StoreError> {
+        let _held = self.lock()?;
+        self.fetch_locked(remote)
+    }
+
+    fn fetch_locked(&self, remote: &str) -> Result<Fetched, StoreError> {
         let tracking = tracking_root(remote);
         // Forced and pruned: these refs only mirror the remote, nothing is written on them.
         let refspec = format!("+{root}*:{tracking}*", root = layout::ROOT);
@@ -157,8 +163,14 @@ impl Store {
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
     /// moves all of them or none, and refuses any that does not move forward, so a push
     /// over a stale head fails as a whole. Each ref is moved by compare-and-swap on the
-    /// remote, against the value it advertised when the push began.
+    /// remote, against the value it advertised when the push began. It holds the
+    /// store-wide lock, so it never reads a group that is being written.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
+        let _held = self.lock()?;
+        self.push_locked(remote)
+    }
+
+    fn push_locked(&self, remote: &str) -> Result<(), StoreError> {
         // No `+`: a ref that does not move forward is refused.
         let refspec = format!("{root}*:{root}*", root = layout::ROOT);
         self.run_git(
@@ -174,10 +186,12 @@ impl Store {
     }
 
     /// Fetches from the authority, then pushes to it. When a ref diverged, the push is
-    /// refused as a whole and nothing moves on the authority.
+    /// refused as a whole and nothing moves on the authority. The store-wide lock is held
+    /// from the fetch to the end of the push.
     pub fn sync(&self, remote: &str) -> Result<Fetched, StoreError> {
-        let fetched = self.fetch(remote)?;
-        self.push(remote)?;
+        let _held = self.lock()?;
+        let fetched = self.fetch_locked(remote)?;
+        self.push_locked(remote)?;
         Ok(fetched)
     }
 }
