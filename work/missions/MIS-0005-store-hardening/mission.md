@@ -2,6 +2,7 @@
 id = "MIS-0005"
 title = "Store: what the MIS-0003 review left, before the CLI relies on it"
 status = "ready"
+lane = "full"
 difficulty = "medium"
 model = "opus"
 decided = ["DEC-0006", "DEC-0009"]
