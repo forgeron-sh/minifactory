@@ -15,7 +15,7 @@ pub struct IdError {
 }
 
 impl IdError {
-    fn new(kind: &'static str, input: &str, expected: &'static str) -> Self {
+    pub(crate) fn new(kind: &'static str, input: &str, expected: &'static str) -> Self {
         Self {
             kind,
             input: input.to_owned(),

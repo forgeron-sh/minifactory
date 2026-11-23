@@ -12,4 +12,7 @@ pub mod role;
 pub use drive::{Drive, DriveFieldError, Layout, Lifetime, Readers, Scope};
 pub use entity::{Decision, DecisionStatus, Mission};
 pub use id::{DecisionId, DriveId, IdError, MissionId};
+pub use progress::{
+    ContentHash, Event, ItemId, Progress, Refusal, Step, WorkItem, WorkKind, WorkState,
+};
 pub use role::{HumanForm, Role, RoleError};
