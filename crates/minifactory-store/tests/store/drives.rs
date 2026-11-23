@@ -615,3 +615,87 @@ fn a_head_reads_back_from_its_text() {
         assert!(bad.parse::<minifactory_store::Head>().is_err(), "{bad:?}");
     }
 }
+
+// MIS-0008 milestone 4: every mission has its own drive, created with it.
+
+fn mission_with_drive() -> (minifactory_model::Mission, Drive) {
+    let mut mission = mission(&[]);
+    mission.drive = Some(drv(1));
+    (mission, Drive::for_mission(drv(1), mis(1)))
+}
+
+#[test]
+fn a_mission_and_its_drive_are_created_in_one_transaction() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, mis(1));
+    allocated_up_to(&store, drv(1));
+    let (mission, drive) = mission_with_drive();
+    let writer = store.writer().unwrap();
+    writer.create_mission_with_drive(&mission, &drive).unwrap();
+    drop(writer);
+    let read = store
+        .read::<minifactory_model::MissionSnapshot>(mis(1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(read.snapshot.mission.drive, Some(drv(1)));
+    assert_eq!(
+        store.read::<Drive>(drv(1)).unwrap().unwrap().snapshot,
+        drive
+    );
+    assert_eq!(store.verify::<Drive>(drv(1)).unwrap(), None);
+    assert_eq!(
+        store
+            .verify::<minifactory_model::MissionSnapshot>(mis(1))
+            .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_mission_creation_that_fails_leaves_neither_the_mission_nor_its_drive() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, mis(1));
+    allocated_up_to(&store, drv(1));
+    let (mission, drive) = mission_with_drive();
+    // Another writer holds the drive's ref.
+    let lock = repo.path.join(".git/refs/minifactory/drives/DRV-0001.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    let before = repo.minifactory_refs();
+    let err = store
+        .create_mission_with_drive(&mission, &drive)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Locked { .. }), "{err}");
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(store.head(mis(1)).unwrap(), None);
+    assert_eq!(store.head(drv(1)).unwrap(), None);
+    std::fs::remove_file(&lock).unwrap();
+}
+
+#[test]
+fn a_mission_is_created_only_with_the_drive_it_names() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, mis(1));
+    allocated_up_to(&store, drv(2));
+    let (mut mission, drive) = mission_with_drive();
+    mission.drive = Some(drv(2));
+    let err = store
+        .create_mission_with_drive(&mission, &drive)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::WrongRecord { .. }), "{err}");
+    mission.drive = None;
+    assert!(store.create_mission_with_drive(&mission, &drive).is_err());
+    // An identifier the counter never handed out is refused, as for any creation.
+    let (mission, mut drive) = mission_with_drive();
+    drive.id = drv(3);
+    let mut mission = mission;
+    mission.drive = Some(drv(3));
+    let err = store
+        .create_mission_with_drive(&mission, &drive)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::NotAllocated { .. }), "{err}");
+    assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
+}

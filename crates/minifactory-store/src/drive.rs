@@ -289,6 +289,28 @@ fn remove(path: &Path) -> Result<(), StoreError> {
 }
 
 impl Store {
+    /// Creates a mission and its own drive in one ref transaction: both refs exist, or
+    /// neither does. The mission must name the drive as its own.
+    pub fn create_mission_with_drive(
+        &self,
+        mission: &minifactory_model::Mission,
+        drive: &Drive,
+    ) -> Result<(Head, Head), StoreError> {
+        let _held = self.lock()?;
+        self.create_mission_with_drive_held(mission, drive)
+    }
+
+    pub(crate) fn create_mission_with_drive_held(
+        &self,
+        mission: &minifactory_model::Mission,
+        drive: &Drive,
+    ) -> Result<(Head, Head), StoreError> {
+        let _ = (mission, drive);
+        Err(StoreError::Missing {
+            reference: layout::ref_of(drive.id),
+        })
+    }
+
     /// The head of a drive's content ref, or `None` when it was never saved.
     pub fn drive_head(&self, id: DriveId) -> Result<Option<Head>, StoreError> {
         self.head_of(&layout::content_ref(id))

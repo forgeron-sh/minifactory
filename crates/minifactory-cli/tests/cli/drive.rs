@@ -571,3 +571,104 @@ fn two_writers_racing_on_one_drive_never_corrupt_its_ref() {
         repo.git(&["fsck", "--no-dangling"]);
     }
 }
+
+// MIS-0008 milestone 4: every mission has a drive.
+
+#[test]
+fn mission_new_creates_the_mission_drive_with_the_mission() {
+    let repo = Repo::new();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Driven", &[]));
+    let value = step(&repo.path, &["--json", "mission", "new", "--from", &plan]).json();
+    assert_eq!(value["id"], "MIS-0001");
+    assert_eq!(value["drive"], "DRV-0001");
+    let run = step(
+        &repo.path,
+        &[
+            "mission",
+            "new",
+            "--from",
+            &plan_file(&repo.outside(), "second", &plan_text("Second", &[])),
+        ],
+    );
+    assert!(run.stdout.contains("DRV-0002"), "{}", run.stdout);
+
+    let drive = repo.run(&["--json", "show", "DRV-0001"]).json();
+    assert_eq!(drive["title"], "MIS-0001");
+    assert_eq!(drive["snapshot"]["scope"], "mission");
+    assert_eq!(drive["snapshot"]["lifetime"], "mission");
+    assert_eq!(drive["snapshot"]["layout"], "imposed");
+    assert_eq!(
+        drive["snapshot"]["writers"],
+        serde_json::json!(["coder", "fixer"])
+    );
+    assert_eq!(drive["snapshot"]["readers"], "everyone");
+    let mission = repo.run(&["--json", "show", "MIS-0001"]).json();
+    assert_eq!(mission["snapshot"]["mission"]["drive"], "DRV-0001");
+
+    let board = repo.run(&["--json", "board", "MIS-0001"]).json();
+    assert_eq!(board["mission"]["drive"], "DRV-0001");
+    let text = repo.run(&["board", "MIS-0001"]).stdout;
+    assert!(text.lines().next().unwrap().contains("DRV-0001"), "{text}");
+    let listed = repo.run(&["--json", "list", "missions"]).json();
+    assert_eq!(listed["without_drive"], serde_json::json!([]));
+}
+
+#[test]
+fn a_mission_new_that_fails_leaves_neither_the_mission_nor_its_drive() {
+    let repo = Repo::new();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Locked", &[]));
+    // Another writer holds the mission's ref while the creation writes.
+    let lock = repo
+        .path
+        .join(".git/refs/minifactory/missions/MIS-0001.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "").unwrap();
+    let run = repo.run(&["mission", "new", "--from", &plan]);
+    run.assert_one_line_error();
+    let names: Vec<String> = refs(&repo.path)
+        .iter()
+        .map(|line| line.split(' ').next().unwrap().to_owned())
+        .collect();
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.starts_with("refs/minifactory/missions/")),
+        "{names:?}"
+    );
+    assert!(
+        !names
+            .iter()
+            .any(|name| name.starts_with("refs/minifactory/drives/")),
+        "{names:?}"
+    );
+
+    // The retry finishes the creation, with a drive of its own.
+    std::fs::remove_file(&lock).unwrap();
+    let value = step(&repo.path, &["--json", "mission", "new", "--from", &plan]).json();
+    assert_eq!(value["id"], "MIS-0001");
+    let drive = value["drive"].as_str().unwrap().to_owned();
+    let shown = repo.run(&["--json", "show", &drive]).json();
+    assert_eq!(shown["title"], "MIS-0001");
+    let drives = repo.run(&["--json", "list", "drives"]).json();
+    assert_eq!(drives["entities"].as_array().unwrap().len(), 1, "{drives}");
+}
+
+#[test]
+fn a_mission_created_without_a_drive_is_reported_by_list_never_an_error() {
+    let repo = Repo::new();
+    let (id, _) = mission(&repo.store(), "Older", 1);
+    let run = repo.run(&["list", "missions"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line.contains(&id.to_string()) && line.contains("no drive")),
+        "{}",
+        run.stdout
+    );
+    let listed = repo.run(&["--json", "list", "missions"]).json();
+    assert_eq!(listed["without_drive"], serde_json::json!([id.to_string()]));
+    let board = repo.run(&["--json", "board", &id.to_string()]);
+    assert_eq!(board.code, 0, "{}", board.stderr);
+    assert_eq!(board.json()["mission"]["drive"], serde_json::Value::Null);
+}

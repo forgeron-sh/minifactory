@@ -113,6 +113,15 @@ impl Writer<'_> {
         self.store.write_group_held(read, group)
     }
 
+    /// [`Store::create_mission_with_drive`], under the lock this writer holds.
+    pub fn create_mission_with_drive(
+        &self,
+        mission: &minifactory_model::Mission,
+        drive: &minifactory_model::Drive,
+    ) -> Result<(crate::Head, crate::Head), StoreError> {
+        self.store.create_mission_with_drive_held(mission, drive)
+    }
+
     /// [`Store::save_drive`], under the lock this writer holds.
     pub fn save_drive(
         &self,
