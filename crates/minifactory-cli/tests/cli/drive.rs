@@ -1,0 +1,575 @@
+//! MIS-0008 milestone 3: the drive commands, through the binary. A drive's folder is
+//! `.minifactory/drives/<DRV>/` at the root of the working tree.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use crate::common::*;
+
+const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
+
+/// The folder of drive `id` in the working tree at `root`.
+pub fn folder(root: &Path, id: &str) -> PathBuf {
+    root.join(".minifactory/drives").join(id)
+}
+
+/// Every file under `dir`, by its path from it with `/`, and its bytes.
+pub fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, files);
+            } else {
+                let name = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                files.insert(name, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    walk(dir, dir, &mut files);
+    files
+}
+
+/// A commit on the code branch, so that worktrees can be added.
+pub fn code_commit(repo: &Repo) {
+    write_file(&repo.path, "README.md", "code\n");
+    repo.git(&["add", "README.md"]);
+    repo.git(&["commit", "-q", "-m", "code"]);
+}
+
+/// A second worktree of `repo`, sharing its refs, with a working tree of its own.
+pub fn worktree(repo: &Repo, name: &str) -> PathBuf {
+    let path = repo.outside().join(name);
+    repo.git(&["worktree", "add", "-q", "--detach", path.to_str().unwrap()]);
+    path
+}
+
+/// The human creates a free shared drive whose writers and readers are given.
+fn create(dir: &Path, name: &str, writers: &[&str], readers: &[&str]) -> Run {
+    let mut args = vec![
+        "drive",
+        "create",
+        "--name",
+        name,
+        "--scope",
+        "shared",
+        "--lifetime",
+        "permanent",
+        "--layout",
+        "free",
+    ];
+    for writer in writers {
+        args.extend(["--writer", writer]);
+    }
+    for reader in readers {
+        args.extend(["--reader", reader]);
+    }
+    step(dir, &args)
+}
+
+/// Asserts a refusal on one line naming the command and the role, with nothing written.
+fn refused_to(dir: &Path, role: &str, args: &[&str], command: &str) -> String {
+    let before = refs(dir);
+    let run = run_as(dir, role, args);
+    let line = run.assert_one_line_error().to_owned();
+    assert!(
+        line.contains(&format!("minifactory {command}")),
+        "{role} {args:?}: {line}"
+    );
+    assert!(
+        line.contains(&format!("agent:{role}")),
+        "{role} {args:?}: {line}"
+    );
+    assert_eq!(refs(dir), before, "{role} {args:?} wrote something");
+    line
+}
+
+#[test]
+fn drive_create_is_a_human_gate_refused_to_every_agent_role() {
+    let repo = Repo::new();
+    for role in ROLES {
+        refused_to(
+            &repo.path,
+            role,
+            &[
+                "drive",
+                "create",
+                "--name",
+                "notes",
+                "--scope",
+                "shared",
+                "--lifetime",
+                "permanent",
+                "--layout",
+                "free",
+            ],
+            "drive create",
+        );
+    }
+    assert_eq!(refs(&repo.path), Vec::<String>::new());
+}
+
+#[test]
+fn drive_create_records_the_fields_given() {
+    let repo = Repo::new();
+    let run = create(&repo.path, "notebook", &["reviewer"], &[]);
+    assert!(run.stdout.starts_with("DRV-0001 created"), "{}", run.stdout);
+    assert!(run.stdout.contains("notebook"), "{}", run.stdout);
+
+    let run = step(
+        &repo.path,
+        &[
+            "--json",
+            "drive",
+            "create",
+            "--name",
+            "reference",
+            "--scope",
+            "mission",
+            "--lifetime",
+            "mission",
+            "--layout",
+            "imposed",
+            "--writer",
+            "coder",
+            "--writer",
+            "fixer",
+            "--reader",
+            "coder",
+            "--reader",
+            "reviewer",
+        ],
+    );
+    let json = run.json();
+    assert_eq!(json["id"], "DRV-0002");
+    assert_eq!(json["name"], "reference");
+    assert_eq!(json["scope"], "mission");
+    assert_eq!(json["lifetime"], "mission");
+    assert_eq!(json["layout"], "imposed");
+    assert_eq!(json["writers"], serde_json::json!(["coder", "fixer"]));
+    assert_eq!(json["readers"], serde_json::json!(["coder", "reviewer"]));
+
+    let shown = repo.run(&["--json", "show", "DRV-0001"]).json();
+    assert_eq!(
+        shown["snapshot"]["writers"],
+        serde_json::json!(["reviewer"])
+    );
+    assert_eq!(shown["snapshot"]["readers"], "everyone");
+    assert_eq!(shown["snapshot"]["scope"], "shared");
+
+    // A value the model does not parse is refused on one line, writing nothing.
+    let before = refs(&repo.path);
+    for (option, value) in [
+        ("--scope", "global"),
+        ("--lifetime", "forever"),
+        ("--layout", "loose"),
+        ("--writer", "robot"),
+    ] {
+        let mut args = vec![
+            "drive",
+            "create",
+            "--name",
+            "bad",
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+        ];
+        args.extend([option, value]);
+        let run = repo.run(&args);
+        let line = run.assert_one_line_error();
+        assert!(line.contains(value), "{option}: {line}");
+    }
+    assert_eq!(refs(&repo.path), before);
+}
+
+#[test]
+fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    create(&repo.path, "notes", &["coder"], &[]);
+    let here = folder(&repo.path, "DRV-0001");
+    write_file(&here, "notes.md", "# Notes\n");
+    write_file(&here, "a/deep.md", "deep\n");
+
+    let run = step_as(
+        &repo.path,
+        "coder",
+        &["--json", "drive", "save", "DRV-0001"],
+    );
+    let head = run.json()["head"].as_str().unwrap().to_owned();
+    assert_eq!(run.json()["written"], true);
+    assert_eq!(run.json()["files"], 2);
+    assert_eq!(
+        repo.git(&["rev-parse", "refs/minifactory/drive-content/DRV-0001"]),
+        head
+    );
+    assert_eq!(
+        repo.git(&["ls-tree", "-r", "--name-only", &head]),
+        "a/deep.md\nnotes.md"
+    );
+    // Unchanged: no second commit.
+    let run = step_as(
+        &repo.path,
+        "coder",
+        &["--json", "drive", "save", "DRV-0001", "--message", "again"],
+    );
+    assert_eq!(run.json()["written"], false);
+    assert_eq!(run.json()["head"], head.as_str());
+    assert_eq!(
+        repo.git(&[
+            "rev-list",
+            "--count",
+            "refs/minifactory/drive-content/DRV-0001"
+        ]),
+        "1"
+    );
+
+    // Another worktree restores it, read-only for a reader that may not write.
+    let other = worktree(&repo, "other");
+    let run = step_as(
+        &other,
+        "reviewer",
+        &["--json", "drive", "restore", "DRV-0001"],
+    );
+    assert_eq!(run.json()["head"], head.as_str());
+    assert_eq!(run.json()["read_only"], true);
+    let there = folder(&other, "DRV-0001");
+    assert_eq!(files_of(&there), files_of(&here));
+    assert!(
+        std::fs::metadata(there.join("notes.md"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+    // The writer gets it writable.
+    let third = worktree(&repo, "third");
+    let run = step_as(&third, "coder", &["--json", "drive", "restore", "DRV-0001"]);
+    assert_eq!(run.json()["read_only"], false);
+    assert!(
+        !std::fs::metadata(folder(&third, "DRV-0001").join("notes.md"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+    // The project's code history never sees a drive's folder.
+    for root in [&repo.path, &other, &third] {
+        assert_eq!(
+            git(root, &["status", "--porcelain"]),
+            "",
+            "{}",
+            root.display()
+        );
+    }
+}
+
+#[test]
+fn a_save_or_restore_by_a_role_the_drive_does_not_allow_is_refused_naming_it() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    create(&repo.path, "notes", &["coder"], &["coder", "reviewer"]);
+    write_file(&folder(&repo.path, "DRV-0001"), "a.md", "a\n");
+
+    for role in ["reviewer", "fixer", "author"] {
+        let line = refused_to(
+            &repo.path,
+            role,
+            &["drive", "save", "DRV-0001"],
+            "drive save",
+        );
+        assert!(line.contains("DRV-0001"), "{line}");
+    }
+    // The human may save any drive.
+    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    for role in ["fixer", "author"] {
+        let other = worktree(&repo, role);
+        let line = refused_to(
+            &other,
+            role,
+            &["drive", "restore", "DRV-0001"],
+            "drive restore",
+        );
+        assert!(line.contains("DRV-0001"), "{line}");
+        assert!(!folder(&other, "DRV-0001").exists(), "{role}");
+    }
+    for role in ["coder", "reviewer"] {
+        let other = worktree(&repo, &format!("as-{role}"));
+        step_as(&other, role, &["drive", "restore", "DRV-0001"]);
+        assert_eq!(
+            files_of(&folder(&other, "DRV-0001")),
+            files_of(&folder(&repo.path, "DRV-0001"))
+        );
+    }
+    let human = worktree(&repo, "human");
+    step(&human, &["drive", "restore", "DRV-0001"]);
+    assert_eq!(
+        files_of(&folder(&human, "DRV-0001")),
+        files_of(&folder(&repo.path, "DRV-0001"))
+    );
+}
+
+#[test]
+fn a_save_from_a_folder_restored_before_another_save_is_refused_naming_the_new_head() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    create(&repo.path, "notes", &["coder"], &[]);
+    let other = worktree(&repo, "other");
+    step_as(&other, "coder", &["drive", "restore", "DRV-0001"]);
+    write_file(&folder(&repo.path, "DRV-0001"), "first.md", "first\n");
+    let head = step_as(
+        &repo.path,
+        "coder",
+        &["--json", "drive", "save", "DRV-0001"],
+    )
+    .json()["head"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    write_file(&folder(&other, "DRV-0001"), "second.md", "second\n");
+    let before = refs(&repo.path);
+    let run = run_as(&other, "coder", &["drive", "save", "DRV-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(&head), "{line}");
+    assert!(line.contains("drive restore DRV-0001"), "{line}");
+    assert_eq!(refs(&repo.path), before);
+}
+
+#[test]
+fn a_save_of_a_folder_outside_the_rules_is_refused_naming_the_files() {
+    let repo = Repo::new();
+    create(&repo.path, "notes", &["coder"], &[]);
+    let here = folder(&repo.path, "DRV-0001");
+    write_file(&here, ".env", "TOKEN=1\n");
+    std::fs::write(here.join("blob.bin"), b"\0\x01").unwrap();
+    let before = refs(&repo.path);
+    let run = run_as(&repo.path, "coder", &["drive", "save", "DRV-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(".env") && line.contains("blob.bin"), "{line}");
+    assert_eq!(refs(&repo.path), before);
+
+    // No folder at all.
+    std::fs::remove_dir_all(&here).unwrap();
+    let line = run_as(&repo.path, "coder", &["drive", "save", "DRV-0001"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(line.contains("drive restore DRV-0001"), "{line}");
+    // No such drive.
+    let line = repo
+        .run(&["drive", "save", "DRV-0002"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(line.contains("DRV-0002"), "{line}");
+}
+
+#[test]
+fn a_restore_does_not_drop_changes_that_were_never_saved() {
+    let repo = Repo::new();
+    create(&repo.path, "notes", &["coder"], &[]);
+    let here = folder(&repo.path, "DRV-0001");
+    write_file(&here, "a.md", "a\n");
+    step_as(&repo.path, "coder", &["drive", "save", "DRV-0001"]);
+    write_file(&here, "a.md", "changed, not saved\n");
+
+    let line = run_as(&repo.path, "coder", &["drive", "restore", "DRV-0001"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(line.contains("a.md"), "{line}");
+    assert_eq!(
+        std::fs::read_to_string(here.join("a.md")).unwrap(),
+        "changed, not saved\n"
+    );
+    // Once saved, a restore goes through.
+    step_as(&repo.path, "coder", &["drive", "save", "DRV-0001"]);
+    step_as(&repo.path, "coder", &["drive", "restore", "DRV-0001"]);
+}
+
+#[test]
+fn drive_status_names_what_changed_and_whether_the_ref_moved() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    create(&repo.path, "notes", &["coder"], &[]);
+    let here = folder(&repo.path, "DRV-0001");
+    write_file(&here, "a.md", "a\n");
+    write_file(&here, "b.md", "b\n");
+    step_as(&repo.path, "coder", &["drive", "save", "DRV-0001"]);
+    let clean = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
+    assert_eq!(clean["added"], serde_json::json!([]));
+    assert_eq!(clean["modified"], serde_json::json!([]));
+    assert_eq!(clean["removed"], serde_json::json!([]));
+    assert_eq!(clean["moved"], false);
+
+    write_file(&here, "a.md", "a, changed\n");
+    write_file(&here, "c.md", "c\n");
+    std::fs::remove_file(here.join("b.md")).unwrap();
+    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    for name in ["a.md", "b.md", "c.md"] {
+        assert!(run.stdout.contains(name), "{}", run.stdout);
+    }
+    let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
+    assert_eq!(json["added"], serde_json::json!(["c.md"]));
+    assert_eq!(json["modified"], serde_json::json!(["a.md"]));
+    assert_eq!(json["removed"], serde_json::json!(["b.md"]));
+    assert_eq!(json["moved"], false);
+
+    // Another worktree saves: the ref moved since this folder was restored.
+    let other = worktree(&repo, "other");
+    step_as(&other, "coder", &["drive", "restore", "DRV-0001"]);
+    write_file(&folder(&other, "DRV-0001"), "d.md", "d\n");
+    let moved = step_as(&other, "coder", &["--json", "drive", "save", "DRV-0001"]).json();
+    let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
+    assert_eq!(json["moved"], true);
+    assert_eq!(json["head"], moved["head"]);
+    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    assert!(
+        run.stdout.contains(moved["head"].as_str().unwrap()),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn list_drives_and_show_give_the_head_and_the_size() {
+    let repo = Repo::new();
+    create(&repo.path, "notes", &["coder"], &[]);
+    create(&repo.path, "empty", &["coder"], &[]);
+    write_file(&folder(&repo.path, "DRV-0001"), "a.md", "12345\n");
+    let head = step_as(
+        &repo.path,
+        "coder",
+        &["--json", "drive", "save", "DRV-0001"],
+    )
+    .json()["head"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let json = repo.run(&["--json", "list", "drives"]).json();
+    let entities = json["entities"].as_array().unwrap();
+    assert_eq!(entities.len(), 2);
+    assert_eq!(entities[0]["head"], head.as_str());
+    assert_eq!(entities[0]["files"], 1);
+    assert_eq!(entities[0]["bytes"], 6);
+    assert_eq!(entities[1]["head"], serde_json::Value::Null);
+    assert_eq!(entities[1]["files"], 0);
+    let text = repo.run(&["list", "drives"]).stdout;
+    assert!(text.contains(&head[..12]), "{text}");
+
+    let shown = repo.run(&["--json", "show", "DRV-0001"]).json();
+    assert_eq!(shown["head"], head.as_str());
+    assert_eq!(shown["files"], 1);
+    assert_eq!(shown["bytes"], 6);
+    let text = repo.run(&["show", "DRV-0001"]).stdout;
+    assert!(text.contains(&head), "{text}");
+
+    // A content ref that cannot be restored is reported; every drive is still listed.
+    let tree = repo.git(&["write-tree"]);
+    repo.git(&[
+        "update-ref",
+        "refs/minifactory/drive-content/DRV-0002",
+        &tree,
+    ]);
+    repo.git(&[
+        "update-ref",
+        "refs/minifactory/drive-content/DRV-0009",
+        &head,
+    ]);
+    let run = repo.run(&["--json", "list", "drives"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["entities"].as_array().unwrap().len(), 2);
+    let strays: Vec<&str> = json["strays"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|stray| stray["reference"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        strays,
+        [
+            "refs/minifactory/drive-content/DRV-0002",
+            "refs/minifactory/drive-content/DRV-0009"
+        ]
+    );
+    assert_eq!(json["entities"][1]["head"], serde_json::Value::Null);
+    assert!(json["entities"][1]["unreadable"].is_string());
+    let run = repo.run(&["show", "DRV-0002"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
+fn init_excludes_the_drives_folder_from_the_code_once() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    step(&repo.path, &["init"]);
+    let exclude = std::fs::read_to_string(repo.path.join(".git/info/exclude")).unwrap();
+    assert_eq!(
+        exclude
+            .lines()
+            .filter(|line| *line == "/.minifactory/")
+            .count(),
+        1,
+        "{exclude}"
+    );
+    write_file(&folder(&repo.path, "DRV-0001"), "a.md", "a\n");
+    assert_eq!(
+        repo.git(&["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+    // A worktree shares the exclusion.
+    let other = worktree(&repo, "other");
+    write_file(&folder(&other, "DRV-0001"), "a.md", "a\n");
+    assert_eq!(
+        git(&other, &["status", "--porcelain", "--untracked-files=all"]),
+        ""
+    );
+}
+
+#[test]
+fn two_writers_racing_on_one_drive_never_corrupt_its_ref() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    let a = worktree(&repo, "a");
+    let b = worktree(&repo, "b");
+    for round in 1..=5 {
+        let id = format!("DRV-{round:04}");
+        create(&repo.path, &format!("race {round}"), &["coder"], &[]);
+        for (root, name) in [(&a, "a.md"), (&b, "b.md")] {
+            step_as(root, "coder", &["drive", "restore", &id]);
+            write_file(&folder(root, &id), name, name);
+        }
+        let runs: Vec<Run> = std::thread::scope(|scope| {
+            let first = scope.spawn(|| run_as(&a, "coder", &["drive", "save", &id]));
+            let second = scope.spawn(|| run_as(&b, "coder", &["drive", "save", &id]));
+            vec![first.join().unwrap(), second.join().unwrap()]
+        });
+        let won: Vec<usize> = (0..2).filter(|i| runs[*i].code == 0).collect();
+        assert_eq!(
+            won.len(),
+            1,
+            "round {round}: {:?}",
+            runs.iter().map(|r| &r.stderr).collect::<Vec<_>>()
+        );
+        let winner = won[0];
+        let line = runs[1 - winner].assert_one_line_error();
+        assert!(line.contains("moved"), "round {round}: {line}");
+        let reference = format!("refs/minifactory/drive-content/{id}");
+        assert_eq!(repo.git(&["rev-list", "--count", &reference]), "1");
+        assert_eq!(
+            repo.git(&["ls-tree", "-r", "--name-only", &reference]),
+            ["a.md", "b.md"][winner]
+        );
+        repo.git(&["fsck", "--no-dangling"]);
+    }
+}

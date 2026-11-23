@@ -597,3 +597,21 @@ fn a_writer_saves_under_the_store_lock() {
     drop(writer);
     assert_eq!(store.drive_head(id).unwrap(), Some(saved.head));
 }
+
+/// MIS-0008 milestone 3: the CLI keeps the head a folder was restored at as text.
+#[test]
+fn a_head_reads_back_from_its_text() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, &[("a.md", b"a\n")]);
+    let saved = store
+        .save_drive(id, &folder.path, HUMAN, None, "a")
+        .unwrap();
+    let text = saved.head.to_string();
+    assert_eq!(text.parse::<minifactory_store::Head>().unwrap(), saved.head);
+    for bad in ["", "zz", "1234", &text[1..]] {
+        assert!(bad.parse::<minifactory_store::Head>().is_err(), "{bad:?}");
+    }
+}

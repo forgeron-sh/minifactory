@@ -42,6 +42,19 @@ impl fmt::Display for Head {
     }
 }
 
+/// A head printed by [`Head`]'s `Display`, as a caller keeps it in a file.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0:?} is not a commit id")]
+pub struct HeadError(String);
+
+impl std::str::FromStr for Head {
+    type Err = HeadError;
+
+    fn from_str(text: &str) -> Result<Self, HeadError> {
+        Err(HeadError(text.to_owned()))
+    }
+}
+
 /// One git repository holding Minifactory's refs.
 pub struct Store {
     repo: gix::Repository,
