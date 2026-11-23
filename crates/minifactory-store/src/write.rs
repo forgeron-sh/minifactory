@@ -1,7 +1,10 @@
 //! Writing. Every ref the store moves goes through [`Store::transact`], one ref
 //! transaction that checks each ref still points at the head its writer read.
 
-use std::time::Duration;
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gix::bstr::BString;
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
@@ -35,6 +38,24 @@ fn signature() -> gix::actor::Signature {
         email: "minifactory@localhost".into(),
         time: gix::date::Time::now_utc(),
     }
+}
+
+/// A value no other write produces. Git commit times are in seconds, so two writers of
+/// the same content in the same second would write the same commit, and a ref that must
+/// not exist yet would accept the second writer's commit as already written: both would
+/// win. A nonce in every commit keeps each writer's commit its own, in this process
+/// (the counter), across processes (the randomly seeded hasher) and across machines.
+fn nonce() -> String {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(WRITES.fetch_add(1, Ordering::Relaxed));
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos()),
+    );
+    hasher.write_u32(std::process::id());
+    format!("{:016x}", hasher.finish())
 }
 
 /// Pretty JSON with a final newline, since agents read these files with `cat`.
@@ -88,7 +109,7 @@ impl Store {
             author: signature.clone(),
             committer: signature,
             encoding: None,
-            message: BString::from(format!("{message}\n")),
+            message: BString::from(format!("{message}\n\nNonce: {}\n", nonce())),
             extra_headers: Vec::new(),
         };
         let id = self

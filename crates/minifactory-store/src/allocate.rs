@@ -1,0 +1,68 @@
+//! Allocation of global identifiers from counter refs (DEC-0009).
+
+use minifactory_model::{NumberedId, next};
+
+use crate::layout;
+use crate::write::Move;
+use crate::{Head, Store, StoreError};
+
+/// The file of a counter commit: the last identifier handed out, as text.
+const LAST_FILE: &str = "last";
+
+impl Store {
+    /// The last identifier a counter handed out, read from its head.
+    fn counter_last<I: NumberedId>(&self, reference: &str, head: Head) -> Result<I, StoreError> {
+        let commit = self
+            .repo
+            .find_commit(head.0)
+            .map_err(StoreError::git("cannot read a counter"))?;
+        let tree = commit
+            .tree()
+            .map_err(StoreError::git("cannot read a tree"))?;
+        let entry = tree
+            .find_entry(LAST_FILE)
+            .ok_or_else(|| StoreError::corrupt(reference, format!("{head} has no {LAST_FILE}")))?;
+        let blob = self
+            .repo
+            .find_object(entry.oid())
+            .map_err(StoreError::git("cannot read a blob"))?;
+        std::str::from_utf8(&blob.data)
+            .ok()
+            .and_then(|text| text.trim_end().parse::<I>().ok())
+            .ok_or_else(|| {
+                StoreError::corrupt(reference, format!("{LAST_FILE} holds no {}", I::KIND))
+            })
+    }
+
+    /// The next identifier of a type. Its counter ref moves by compare-and-swap from the
+    /// head read to a commit recording the new number: the writer that wins takes the
+    /// number, and one that loses reads the counter again and retries. The counter only
+    /// moves forward, so a number is never handed out twice, whatever became of the
+    /// entity that held it.
+    pub fn allocate<I: NumberedId>(&self) -> Result<I, StoreError> {
+        let reference = layout::counter_ref(I::KIND);
+        // Each lost round means another writer took a number, so the loop ends.
+        loop {
+            let head = self.head_of(&reference)?;
+            let last = head
+                .map(|head| self.counter_last::<I>(&reference, head))
+                .transpose()?;
+            let id = next(last)?;
+            let text = format!("{id}\n");
+            let new = self.write_commit(
+                head,
+                &format!("counters/{}: {id}", layout::folder(I::KIND)),
+                &[(LAST_FILE, text.as_bytes())],
+            )?;
+            match self.transact(&[Move {
+                reference: reference.clone(),
+                expected: head,
+                new,
+            }]) {
+                Ok(()) => return Ok(id),
+                Err(StoreError::Conflict { .. }) => {}
+                Err(other) => return Err(other),
+            }
+        }
+    }
+}

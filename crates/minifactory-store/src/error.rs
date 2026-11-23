@@ -1,4 +1,4 @@
-use minifactory_model::{BoardError, Refusal, SnapshotIssue};
+use minifactory_model::{BoardError, IdsExhausted, Refusal, SnapshotIssue};
 use thiserror::Error;
 
 use crate::Head;
@@ -40,6 +40,8 @@ pub enum StoreError {
         expected: Option<Head>,
         actual: Option<Head>,
     },
+    #[error(transparent)]
+    Exhausted(#[from] IdsExhausted),
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {

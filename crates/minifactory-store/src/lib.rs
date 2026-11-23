@@ -6,6 +6,7 @@
 //! crate and the CLI are the only ones that do I/O: every rule comes from
 //! `minifactory-model`.
 
+mod allocate;
 mod error;
 pub mod layout;
 mod read;
