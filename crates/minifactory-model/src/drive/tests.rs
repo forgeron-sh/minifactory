@@ -3,7 +3,7 @@ use crate::role::HumanForm;
 
 fn drive(writers: &[Role], readers: Readers) -> Drive {
     let mut drive = Drive::new(
-        "scratch".parse().unwrap(),
+        DriveId::new(1),
         "scratch",
         Scope::Shared,
         Lifetime::Permanent,
@@ -33,7 +33,7 @@ fn field_values_round_trip_through_text() {
 #[test]
 fn a_new_drive_has_no_writer_and_everyone_reads() {
     let drive = Drive::new(
-        "scratch".parse().unwrap(),
+        DriveId::new(1),
         "scratch",
         Scope::Shared,
         Lifetime::Permanent,
@@ -75,8 +75,9 @@ fn the_two_human_forms_are_checked_separately() {
 
 #[test]
 fn the_mission_drive_follows_dec_0004() {
-    let drive = Drive::for_mission(MissionId::new(1));
-    assert_eq!(drive.id.as_str(), "MIS-0001");
+    let drive = Drive::for_mission(DriveId::new(7), MissionId::new(1));
+    assert_eq!(drive.id, DriveId::new(7));
+    assert_eq!(drive.name, "MIS-0001");
     assert_eq!(drive.scope, Scope::Mission);
     assert_eq!(drive.lifetime, Lifetime::Mission);
     assert_eq!(drive.layout, Layout::Imposed);
@@ -95,13 +96,14 @@ fn the_mission_drive_follows_dec_0004() {
 #[test]
 fn the_notebook_is_a_plain_drive_value() {
     let mut notebook = Drive::new(
-        "notebook".parse().unwrap(),
+        DriveId::new(2),
         "notebook",
         Scope::Shared,
         Lifetime::Permanent,
         Layout::Free,
     );
     notebook.writers = vec![Role::Reviewer];
+    assert_eq!(notebook.name, "notebook");
     assert!(notebook.may_write(Role::Reviewer));
     assert!(!notebook.may_write(Role::Coder));
     assert!(!notebook.may_write(Role::Fixer));

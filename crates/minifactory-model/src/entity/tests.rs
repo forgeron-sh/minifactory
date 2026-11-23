@@ -30,7 +30,7 @@ fn only_an_accepted_decision_is_settled() {
 fn a_mission_links_decisions_and_drives() {
     let mut mission = Mission::new(MissionId::new(1), "Model");
     mission.decided.push(DecisionId::new(2));
-    mission.drives.push("notes".parse().unwrap());
+    mission.drives.push("DRV-0002".parse().unwrap());
     assert_eq!(mission.decided, [DecisionId::new(2)]);
-    assert_eq!(mission.drives.len(), 1);
+    assert_eq!(mission.drives, [DriveId::new(2)]);
 }
