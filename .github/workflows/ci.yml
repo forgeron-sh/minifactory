@@ -15,7 +15,9 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    # The organization runs its CI on Blacksmith; a GitHub-hosted label never
+    # gets a runner there (the first run failed with no runner assigned).
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

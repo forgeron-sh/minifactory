@@ -22,3 +22,7 @@ The toolchain step is `rustup toolchain install` with no argument, which reads `
 I cannot run GitHub Actions here. The first real run happens on the pull request itself. Two things only that run can confirm: that `rustup toolchain install` without arguments behaves as expected on the runner's rustup (here an older rustup installed the toolchain by itself on first use), and that the `git` binary on the runner satisfies the store tests, which the printed `git --version` will show.
 
 `actions/checkout@v4` is pinned to a major tag, not a commit SHA. Pinning to a SHA would be stricter, and is a decision for a human.
+
+## Follow-up: runner
+
+The first run on the pull request failed in three seconds with no runner assigned (`runner_id` 0, no steps, no logs). The human confirmed that the organization's CI runs on Blacksmith, so `runs-on` is now `blacksmith-2vcpu-ubuntu-2404` instead of `ubuntu-latest`. Whether this label gets a runner is shown by the next run on the pull request. The size (2 vCPU) is a guess and can change if the store tests are slow.
