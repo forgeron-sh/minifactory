@@ -1,7 +1,7 @@
 +++
 id = "MIS-0007"
 title = "CLI: the write commands and the whole flow from the command line"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"
