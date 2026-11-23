@@ -228,7 +228,9 @@ impl Store {
             .map(Some)
     }
 
-    /// The entities of one type, by listing their refs, in identifier order.
+    /// The entities of one type, by listing their refs, in identifier order. A ref in the
+    /// type's folder whose name the layout would not produce, or that is symbolic, is
+    /// skipped and returned among the strays, so one bad ref does not stop every read.
     pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
         let prefix = layout::prefix(I::KIND);
         let platform = self
@@ -236,6 +238,7 @@ impl Store {
             .references()
             .map_err(StoreError::git("cannot list refs"))?;
         let mut ids = Vec::new();
+        let mut strays = Vec::new();
         for found in platform
             .prefixed(prefix.as_str())
             .map_err(StoreError::git("cannot list refs"))?
@@ -248,14 +251,22 @@ impl Store {
             let id = name
                 .strip_prefix(&prefix)
                 .and_then(|rest| rest.parse::<I>().ok())
-                .ok_or_else(|| StoreError::corrupt(&name, format!("names no {}", I::KIND)))?;
-            ids.push(id);
+                .filter(|id| layout::ref_of(*id) == name);
+            match (id, found.target().try_id()) {
+                (Some(id), Some(_)) => ids.push(id),
+                (None, _) => strays.push(Stray {
+                    reference: name,
+                    reason: StrayReason::Misnamed,
+                }),
+                (Some(_), None) => strays.push(Stray {
+                    reference: name,
+                    reason: StrayReason::Symbolic,
+                }),
+            }
         }
         ids.sort();
-        Ok(Listing {
-            ids,
-            strays: Vec::new(),
-        })
+        strays.sort_by(|a, b| a.reference.cmp(&b.reference));
+        Ok(Listing { ids, strays })
     }
 
     /// The board of a mission: the mission, the milestones its plan lists, and every fix

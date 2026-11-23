@@ -37,3 +37,26 @@ pub fn entity_ref(id: EntityId) -> String {
 pub fn counter_ref(kind: EntityKind) -> String {
     format!("{ROOT}counters/{}", folder(kind))
 }
+
+/// What a ref the layout produces names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    Entity(EntityId),
+    Counter(EntityKind),
+}
+
+/// What `reference` names, if the layout would produce it exactly: an entity's ref in
+/// its own type's folder, or a counter. Anything else under [`ROOT`] (a nested name, a
+/// non-canonical identifier, an identifier in another type's folder) names nothing.
+pub fn named(reference: &str) -> Option<Named> {
+    EntityKind::ALL.into_iter().find_map(|kind| {
+        if reference == counter_ref(kind) {
+            return Some(Named::Counter(kind));
+        }
+        let id = reference
+            .strip_prefix(&prefix(kind))?
+            .parse::<EntityId>()
+            .ok()?;
+        (entity_ref(id) == reference).then_some(Named::Entity(id))
+    })
+}

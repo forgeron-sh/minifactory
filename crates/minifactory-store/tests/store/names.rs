@@ -66,7 +66,10 @@ fn stray_refs_do_not_stop_a_board_from_reading_and_are_reported() {
         Listing {
             ids: vec![mil(1), mil(2)],
             strays: vec![
-                stray("refs/minifactory/milestones/MIL-0003", StrayReason::Symbolic),
+                stray(
+                    "refs/minifactory/milestones/MIL-0003",
+                    StrayReason::Symbolic
+                ),
                 stray("refs/minifactory/milestones/MIL-1", StrayReason::Misnamed),
                 stray(
                     "refs/minifactory/milestones/sub/MIL-0003",

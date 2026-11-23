@@ -5,7 +5,7 @@
 use std::process::Command;
 
 use crate::layout;
-use crate::read::Stray;
+use crate::read::{Stray, StrayReason};
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
 
@@ -94,7 +94,8 @@ impl Store {
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is
-    /// left as it is and reported. It holds the store-wide lock, as every write of
+    /// left as it is and reported. A ref of the remote whose name the layout would not
+    /// produce, or that is symbolic, is not created or moved here, and is reported. It holds the store-wide lock, as every write of
     /// several refs does.
     pub fn fetch(&self, remote: &str) -> Result<Fetched, StoreError> {
         let _held = self.lock()?;
@@ -130,13 +131,24 @@ impl Store {
         {
             let found = found.map_err(|err| StoreError::corrupt(&tracking, err.to_string()))?;
             let name = found.name().as_bstr().to_string();
-            let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
-                return Err(StoreError::corrupt(&name, "is a symbolic ref"));
-            };
             let Some(suffix) = name.strip_prefix(&tracking) else {
                 continue;
             };
             let reference = format!("{}{suffix}", layout::ROOT);
+            if layout::named(&reference).is_none() {
+                fetched.refused.push(Stray {
+                    reference,
+                    reason: StrayReason::Misnamed,
+                });
+                continue;
+            }
+            let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
+                fetched.refused.push(Stray {
+                    reference,
+                    reason: StrayReason::Symbolic,
+                });
+                continue;
+            };
             let ours = self.head_of(&reference)?;
             let forward = match ours {
                 None => true,
