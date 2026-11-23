@@ -27,7 +27,7 @@ This mission starts from `main` after MIS-0003 and MIS-0005 are merged. The stor
 ## Checklist
 
 - [ ] A body written at creation reads back through `read`, `replay`, `history` and `read_board`, and the snapshot still equals the replay.
-- [ ] `init` records the authority in git config, is idempotent, and prints where the CLI will write; with `--authority` naming a remote that does not exist it refuses and says which remotes exist.
+- [ ] `init` records the authority in git config, is idempotent, and prints where the CLI will write; with `--authority` naming a remote that does not exist it refuses and says which remotes exist. The authority must be a configured remote name, not a URL or a path: the store builds the tracking refs from the name, so a URL makes `fetch` fail with an invalid refspec while `push` works (NB-0016); `init` says so.
 - [ ] Each read command prints the same data as text and as one `--json` value, and `--json` output parses.
 - [ ] `list`, `show`, `log` and `board` refuse an unknown or malformed identifier with the one-line error, never a panic.
 - [ ] `inbox` lists exactly the proposed decisions, the draft missions and the missions in problem, oldest first, and nothing else.
