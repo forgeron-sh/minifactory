@@ -427,3 +427,55 @@ fn a_push_sends_the_content_refs() {
         git(&pair.clone, &["rev-parse", &content_ref(drv(1))])
     );
 }
+
+/// The same in every folder, entities and counters included: a local ref at a blob
+/// used to stop every fetch, since its history was walked as a commit's (NB-0022).
+#[test]
+fn a_local_ref_that_is_no_commit_in_any_folder_does_not_stop_a_fetch() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    let _folder = repository(&store);
+    store.push("origin").unwrap();
+    let names = [
+        "refs/minifactory/missions/MIS-0001",
+        "refs/minifactory/milestones/MIL-0001",
+        "refs/minifactory/drives/DRV-0002",
+        "refs/minifactory/counters/missions",
+        "refs/minifactory/counters/drives",
+        "refs/minifactory/drive-content/DRV-0001",
+    ];
+    let other = pair.second_clone();
+    let blob = git_with_input(&other, &["hash-object", "-w", "--stdin"], b"junk\n");
+    for name in names {
+        git(&other, &["update-ref", name, &blob]);
+    }
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    for name in names {
+        assert!(
+            fetched.refused.contains(&Stray {
+                reference: name.to_owned(),
+                reason: StrayReason::Unreadable,
+            }),
+            "{name}: {:?}",
+            fetched.refused
+        );
+        assert_eq!(git(&other, &["rev-parse", name]), blob, "{name}");
+    }
+    // The board those refs belong to is reported, not a reason to stop.
+    assert!(
+        fetched
+            .boards
+            .iter()
+            .any(|flag| flag.reference == "refs/minifactory/missions/MIS-0001"),
+        "{fetched:?}"
+    );
+    // What was not broken here came over.
+    assert!(
+        fetched
+            .forwarded
+            .contains(&"refs/minifactory/milestones/MIL-0002".to_owned()),
+        "{fetched:?}"
+    );
+}
