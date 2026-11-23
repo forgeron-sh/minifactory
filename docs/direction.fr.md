@@ -113,6 +113,8 @@ Le critère : est-ce que ça doit suivre le code, ou être identique partout mai
 | État et conversation | claims, questions, réponses, commentaires, findings, drives | refs | doit être identique partout, tout de suite |
 | Généré | `AGENTS.md` | arbre git | digest de ce qui est accepté, jamais édité à la main |
 
+**Une ref par entité.** Tout ce qui a sa propre page, son propre état et son propre fil de discussion a sa propre ref, sous un identifiant global : `missions/MIS-0001`, `milestones/MIL-0001`, `fixes/FIX-0001`, `decisions/DEC-0001`, `drives/DRV-0001`. Le lien jalon vers mission est un champ, pas un nom, ce qui évite le conflit fichier et dossier de git. Le dernier commit de chaque ref porte un instantané de l'état, pour qu'un dashboard liste les jalons du dépôt et ouvre l'un d'eux sans rejouer l'historique. Les numéros viennent d'une ref compteur par type, avancée par compare-and-swap (DEC-0009).
+
 Les missions et les décisions n'existent plus dans le code : elles sont créées, relues et acceptées directement dans les refs, sans état intermédiaire entre brouillon et prêt. Le contenu est matérialisé en dossier uniquement dans les environnements de travail.
 
 **Ce qu'on perd.** GitHub n'affiche pas ces refs : pas de diff, de blame ni de recherche, donc le CLI doit être excellent (`show`, `log`, `search`, `diff`). Un clone neuf n'a rien tant que le refspec n'est pas posé, et la CI doit aussi le récupérer. GitHub ne peut pas protéger ces refs contre un force-push : on détecte, on ne prévient pas. C'est acceptable pour une personne ou une petite équipe de confiance.
@@ -173,6 +175,7 @@ Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écritu
 - Tous les champs, rôles et commandes sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
 - Le reviewer d'une autre famille de modèle est abandonné.
 - Le routage par difficulté vers un modèle est abandonné : l'auteur écrit la difficulté et le modèle.
+- Chaque entité a sa propre ref sous un identifiant global (DEC-0009).
 - Le carnet global est un drive partagé et permanent, et le système de drives est une entité permissive : portée, durée de vie, structure et droits d'accès par rôle.
 - Ce dépôt ne fait pas de dogfooding : décisions et missions sont des fichiers dans `work/`.
 
