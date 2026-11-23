@@ -1,5 +1,11 @@
-use minifactory_model::{BoardError, SnapshotIssue};
+use minifactory_model::{BoardError, Refusal, SnapshotIssue};
 use thiserror::Error;
+
+use crate::Head;
+
+fn shown(head: Option<&Head>) -> String {
+    head.map_or_else(|| "nothing".to_owned(), ToString::to_string)
+}
 
 /// Why the store could not read or write. Messages are one line.
 #[derive(Debug, Error)]
@@ -23,6 +29,23 @@ pub enum StoreError {
     Missing { reference: String },
     #[error(transparent)]
     Board(#[from] BoardError),
+    /// The model refuses the event: nothing was written.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// A ref no longer points at the head its writer read: another writer got there
+    /// first, and `actual` is what it wrote.
+    #[error("{reference} moved: expected {}, found {}", shown(.expected.as_ref()), shown(.actual.as_ref()))]
+    Conflict {
+        reference: String,
+        expected: Option<Head>,
+        actual: Option<Head>,
+    },
+    /// A record that cannot follow the head it is given.
+    #[error("{reference}: {reason}")]
+    WrongRecord {
+        reference: String,
+        reason: &'static str,
+    },
 }
 
 impl StoreError {

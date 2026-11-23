@@ -10,6 +10,7 @@ mod error;
 pub mod layout;
 mod read;
 mod stored;
+mod write;
 
 use std::fmt;
 use std::path::Path;
