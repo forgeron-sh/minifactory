@@ -164,10 +164,21 @@ impl Store {
     }
 
     fn commit(&self, reference: &str, head: Head) -> Result<Commit, StoreError> {
-        let commit = self
+        let object = self
             .repo
-            .find_commit(head.0)
+            .find_object(head.0)
             .map_err(StoreError::git("cannot read a commit"))?;
+        // A ref at a blob, a tree or a tag holds no entity: that is what the ref holds,
+        // so a reader reports it rather than failing as if git did (NB-0021).
+        if object.kind != gix::object::Kind::Commit {
+            return Err(StoreError::corrupt(
+                reference,
+                format!("{head} is not a commit"),
+            ));
+        }
+        let commit = object
+            .try_into_commit()
+            .map_err(|err| StoreError::corrupt(reference, err.to_string()))?;
         let parents = commit.parent_ids().map(|id| Head(id.detach())).collect();
         let tree = commit
             .tree()
