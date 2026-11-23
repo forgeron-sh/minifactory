@@ -8,7 +8,7 @@ use minifactory_model::{
 };
 use serde::de::DeserializeOwned;
 
-use crate::layout;
+use crate::layout::{self, Named};
 use crate::stored::{Record, RecordOf, Stored};
 use crate::{Head, Store, StoreError};
 
@@ -102,6 +102,21 @@ struct Commit {
     state: Vec<u8>,
 }
 
+/// The entity a `state.json` is the snapshot of, whatever its type. Each type's
+/// identifier refuses another type's prefix, so at most one type reads a snapshot.
+fn identity(state: &[u8]) -> Option<EntityId> {
+    fn read<S: Stored>(state: &[u8], entity: fn(S::Id) -> EntityId) -> Option<EntityId> {
+        serde_json::from_slice::<S>(state)
+            .ok()
+            .map(|snapshot| entity(snapshot.id()))
+    }
+    read::<MissionSnapshot>(state, EntityId::Mission)
+        .or_else(|| read::<MilestoneSnapshot>(state, EntityId::Milestone))
+        .or_else(|| read::<FixSnapshot>(state, EntityId::Fix))
+        .or_else(|| read::<Decision>(state, EntityId::Decision))
+        .or_else(|| read::<Drive>(state, EntityId::Drive))
+}
+
 fn parse<T: DeserializeOwned>(reference: &str, file: &str, bytes: &[u8]) -> Result<T, StoreError> {
     serde_json::from_slice(bytes)
         .map_err(|err| StoreError::corrupt(reference, format!("{file} does not parse: {err}")))
@@ -161,7 +176,9 @@ impl Store {
 
     /// Whether `head`, under the ref of `id`, holds the state of another entity: what a
     /// symbolic ref becomes once git has sent it to another repository, under a good
-    /// name. A `state.json` that does not parse, or a commit without one, is not that:
+    /// name, whatever folder its target was in. The entity is read from the snapshot by
+    /// identity, trying every stored type, not by whether it parses as the folder's
+    /// own. A `state.json` that names no entity, or a commit without one, is not that:
     /// it is the entity's own ref, tampered, which `verify` reports.
     pub(crate) fn holds_other_entity(
         &self,
@@ -169,27 +186,12 @@ impl Store {
         id: EntityId,
         head: Head,
     ) -> Result<bool, StoreError> {
-        match id {
-            EntityId::Mission(id) => self.holds_other::<MissionSnapshot>(reference, id, head),
-            EntityId::Milestone(id) => self.holds_other::<MilestoneSnapshot>(reference, id, head),
-            EntityId::Fix(id) => self.holds_other::<FixSnapshot>(reference, id, head),
-            EntityId::Decision(id) => self.holds_other::<Decision>(reference, id, head),
-            EntityId::Drive(id) => self.holds_other::<Drive>(reference, id, head),
-        }
-    }
-
-    fn holds_other<S: Stored>(
-        &self,
-        reference: &str,
-        id: S::Id,
-        head: Head,
-    ) -> Result<bool, StoreError> {
         let state = match self.commit(reference, head) {
             Ok(commit) => commit.state,
             Err(err) if err.is_about_content() => return Ok(false),
             Err(err) => return Err(err),
         };
-        Ok(serde_json::from_slice::<S>(&state).is_ok_and(|snapshot| snapshot.id() != id))
+        Ok(identity(&state).is_some_and(|found| found != id))
     }
 
     /// The snapshot held by `head` in the ref of `id`, checked against the ref's name and
@@ -332,8 +334,9 @@ impl Store {
     }
 
     /// The entities of one type, by listing their refs, in identifier order. A ref in the
-    /// type's folder whose name the layout would not produce, or that is symbolic, is
-    /// skipped and returned among the strays, so one bad ref does not stop every read.
+    /// type's folder whose name the layout would not produce, that is symbolic, or whose
+    /// commit holds another entity's snapshot, is skipped and returned among the strays,
+    /// so one bad ref does not stop every read.
     pub fn list<I: NumberedId>(&self) -> Result<Listing<I>, StoreError> {
         let prefix = layout::prefix(I::KIND);
         let platform = self
@@ -356,7 +359,19 @@ impl Store {
                 .and_then(|rest| rest.parse::<I>().ok())
                 .filter(|id| layout::ref_of(*id) == name);
             match (id, found.target().try_id()) {
-                (Some(id), Some(_)) => ids.push(id),
+                (Some(id), Some(target)) => {
+                    let head = Head(target.to_owned());
+                    if let Some(Named::Entity(entity)) = layout::named(&name)
+                        && self.holds_other_entity(&name, entity, head)?
+                    {
+                        strays.push(Stray {
+                            reference: name,
+                            reason: StrayReason::OtherEntity,
+                        });
+                    } else {
+                        ids.push(id);
+                    }
+                }
                 (None, _) => strays.push(Stray {
                     reference: name,
                     reason: StrayReason::Misnamed,
@@ -374,7 +389,7 @@ impl Store {
 
     /// The board of a mission: the mission, the milestones its plan lists, and every fix
     /// item whose `mission` field names it, each from its latest commit. A fix ref that
-    /// holds another item's commit is skipped. Every snapshot
+    /// holds another entity's commit is not listed, so it is not read. Every snapshot
     /// is validated, then the board as a whole.
     pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
         let mut heads = BTreeMap::new();
@@ -396,15 +411,9 @@ impl Store {
         }
 
         let mut fixes = Vec::new();
-        // A fix ref holding another item's commit is left out: it belongs to no board,
-        // and reading it would stop every board of the repository.
+        // The listing leaves out a fix ref holding another entity's commit: it belongs to
+        // no board, and reading it would stop every board of the repository.
         for id in self.list::<FixId>()?.ids {
-            let reference = layout::ref_of(id);
-            if let Some(head) = self.head_of(&reference)?
-                && self.holds_other_entity(&reference, EntityId::Fix(id), head)?
-            {
-                continue;
-            }
             if let Some(fix) = self.read::<FixSnapshot>(id)?
                 && fix.snapshot.item.mission == mission
             {
