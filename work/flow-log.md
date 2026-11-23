@@ -1,0 +1,11 @@
+# Flow log
+
+One row per mission. Minutes are from the coder's launch to the merge. "Blocking" counts the blocking findings that the reviews found.
+
+| Mission | Lane | Sessions | Minutes | Blocking found | Rounds | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| MIS-0001 | full (before lanes) | 2 | about 25 | 0 | 1 | model, 9 non-blocking findings |
+| MIS-0002 | full (before lanes) | 2 | about 55 | 0 | 1 | model, 10 non-blocking findings |
+| MIS-0003 | full (before lanes) | 6 | about 145 | 2 | 3 | store, 4 distinct defects found across the reviews |
+| MIS-0004 | none | 1 | about 20 | 0 | 0 | CI, no review; the one failure was the runner label, found by the CI itself |
+| MIS-0005 | full | 2 so far | | | | store hardening, in review |

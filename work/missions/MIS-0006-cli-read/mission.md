@@ -2,6 +2,7 @@
 id = "MIS-0006"
 title = "CLI: text on entities, init, sync and the read commands"
 status = "draft"
+lane = "light"
 difficulty = "medium"
 model = "opus"
 decided = ["DEC-0002", "DEC-0003", "DEC-0006", "DEC-0009", "DEC-0010"]

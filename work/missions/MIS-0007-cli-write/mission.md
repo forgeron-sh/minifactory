@@ -2,6 +2,7 @@
 id = "MIS-0007"
 title = "CLI: the write commands and the whole flow from the command line"
 status = "draft"
+lane = "full"
 difficulty = "high"
 model = "opus"
 decided = ["DEC-0002", "DEC-0003", "DEC-0006", "DEC-0009", "DEC-0010"]
