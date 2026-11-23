@@ -1,6 +1,7 @@
 //! The `minifactory` command line. A thin layer: every rule is the model's and every ref
 //! is read or written by the store; this binary parses, calls them and prints.
 
+mod actor;
 mod cli;
 mod failure;
 mod inbox;

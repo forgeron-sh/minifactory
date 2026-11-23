@@ -1,0 +1,116 @@
+//! Who calls the CLI (DEC-0010): the human, or an agent session launched to do a role.
+
+use std::fmt;
+
+use minifactory_model::Role;
+
+use crate::failure::Failure;
+
+/// The environment variable an orchestrated agent session carries its role in.
+pub const ROLE_VAR: &str = "MINIFACTORY_ROLE";
+
+/// The actor of a command, as the log will record it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the write commands of MIS-0007 use it")
+)]
+pub enum Actor {
+    Human,
+    /// Holds an agent role only: `author`, `coder`, `reviewer` or `fixer`.
+    Agent(Role),
+}
+
+impl Actor {
+    /// The actor of this process, from its role marker.
+    #[expect(dead_code, reason = "the write commands of MIS-0007 call it")]
+    pub fn from_env() -> Self {
+        Self::from_marker(std::env::var(ROLE_VAR).ok().as_deref())
+    }
+
+    /// The actor a role marker names. Anything but an agent role is the human.
+    pub fn from_marker(_marker: Option<&str>) -> Self {
+        Actor::Human
+    }
+}
+
+impl fmt::Display for Actor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Actor::Human => f.write_str("human"),
+            Actor::Agent(role) => write!(f, "agent:{role}"),
+        }
+    }
+}
+
+/// Refuses a human gate to an agent actor, naming the command and the role.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the write commands of MIS-0007 call it")
+)]
+pub fn require_human(_actor: Actor, _command: &str) -> Result<(), Failure> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AGENTS: [(&str, Role); 4] = [
+        ("author", Role::Author),
+        ("coder", Role::Coder),
+        ("reviewer", Role::Reviewer),
+        ("fixer", Role::Fixer),
+    ];
+
+    #[test]
+    fn an_agent_role_marker_makes_an_agent_actor() {
+        for (marker, role) in AGENTS {
+            let actor = Actor::from_marker(Some(marker));
+            assert_eq!(actor, Actor::Agent(role));
+            assert_eq!(actor.to_string(), format!("agent:{marker}"));
+        }
+    }
+
+    #[test]
+    fn anything_else_is_the_human() {
+        for marker in [
+            None,
+            Some(""),
+            Some("human"),
+            Some("human via mcp"),
+            Some("Coder"),
+            Some(" coder"),
+            Some("agent:coder"),
+            Some("orchestrator"),
+        ] {
+            let actor = Actor::from_marker(marker);
+            assert_eq!(actor, Actor::Human, "{marker:?}");
+            assert_eq!(actor.to_string(), "human");
+        }
+    }
+
+    #[test]
+    fn require_human_refuses_every_agent_role_and_names_the_command_and_the_role() {
+        for (marker, _) in AGENTS {
+            let actor = Actor::from_marker(Some(marker));
+            let failure = require_human(actor, "accept").unwrap_err();
+            let line = failure.to_string();
+            assert!(line.contains("accept"), "{line}");
+            assert!(line.contains(&format!("agent:{marker}")), "{line}");
+            assert!(line.contains("fix:"), "{line}");
+            assert_eq!(line.lines().count(), 1, "{line}");
+        }
+    }
+
+    #[test]
+    fn require_human_accepts_the_human() {
+        for command in ["accept", "ready", "answer", "approve"] {
+            assert_eq!(require_human(Actor::Human, command), Ok(()));
+        }
+        assert_eq!(
+            require_human(Actor::from_marker(Some("human")), "accept"),
+            Ok(())
+        );
+    }
+}
