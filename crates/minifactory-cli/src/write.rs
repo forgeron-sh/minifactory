@@ -1,0 +1,78 @@
+//! What every write command shares: the store-wide lock held for the whole command, and
+//! the retries when another writer moved a ref the command read.
+
+use minifactory_model::Refusal;
+use minifactory_store::{Store, StoreError, Writer};
+
+use crate::failure::Failure;
+
+/// How many times a command reads and decides again after a conflict before it fails.
+pub const ATTEMPTS: u32 = 1;
+
+/// Why one attempt of a write stopped.
+#[derive(Debug)]
+pub enum Fault {
+    /// From the store or the model; a conflict is tried again.
+    Store(StoreError),
+    /// A failure the command built, never tried again.
+    Stop(Failure),
+}
+
+impl From<StoreError> for Fault {
+    fn from(err: StoreError) -> Self {
+        Fault::Store(err)
+    }
+}
+
+impl From<Refusal> for Fault {
+    fn from(refusal: Refusal) -> Self {
+        Fault::Store(StoreError::Refused(refusal))
+    }
+}
+
+impl From<Failure> for Fault {
+    fn from(failure: Failure) -> Self {
+        Fault::Stop(failure)
+    }
+}
+
+/// Takes the store-wide lock for the whole command, so a concurrent `sync` never pushes
+/// part of what it writes.
+pub fn writer(store: &Store) -> Result<Writer<'_>, Failure> {
+    store
+        .writer()
+        .map_err(|err| Failure::store("cannot take the store lock", &err))
+}
+
+/// Runs `attempt`, which reads what it needs, decides and writes, and runs it again when
+/// another writer moved a ref it read, at most [`ATTEMPTS`] times. The last conflict is
+/// reported with the head found. Any other fault ends the command: `what` failed, and
+/// `fix` says where to look when the store gives no fix of its own.
+pub fn retried<T>(
+    what: &str,
+    fix: &str,
+    mut attempt: impl FnMut() -> Result<T, Fault>,
+) -> Result<T, Failure> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match attempt() {
+            Ok(value) => return Ok(value),
+            Err(Fault::Stop(failure)) => return Err(failure),
+            Err(Fault::Store(StoreError::Conflict {
+                reference, actual, ..
+            })) if tries >= ATTEMPTS => {
+                let head = actual.map_or_else(|| "nothing".to_owned(), |head| head.to_string());
+                return Err(Failure::new(
+                    what,
+                    format!(
+                        "{reference} moved under each of {ATTEMPTS} attempts, so nothing was written; its head is now {head}"
+                    ),
+                    Some(format!("{fix}, then run the command again")),
+                ));
+            }
+            Err(Fault::Store(StoreError::Conflict { .. })) => {}
+            Err(Fault::Store(err)) => return Err(Failure::store_or(what, &err, fix.to_owned())),
+        }
+    }
+}

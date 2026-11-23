@@ -3,14 +3,18 @@
 
 mod actor;
 mod cli;
+mod decision;
 mod failure;
 mod inbox;
 mod init;
+mod mission;
 mod output;
+mod plan;
 mod read;
 mod shown;
 mod sync;
 mod time;
+mod write;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -19,7 +23,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 
-use crate::cli::{Cli, Command};
+use crate::cli::{Cli, Command, DecisionCommand, MissionCommand};
 use crate::failure::Failure;
 use crate::output::Output;
 
@@ -48,6 +52,16 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Board { id } => read::board(&id),
         Command::Inbox => inbox::run(),
         Command::Sync => sync::run(),
+        Command::Decision(command) => match command {
+            DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
+            DecisionCommand::Accept { id } => decision::accept(&id),
+            DecisionCommand::Reject { id } => decision::reject(&id),
+            DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
+        },
+        Command::Mission(command) => match command {
+            MissionCommand::New { from } => mission::new(&from),
+            MissionCommand::Ready { id } => mission::ready(&id),
+        },
     }
 }
 

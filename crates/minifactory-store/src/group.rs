@@ -87,6 +87,16 @@ impl Store {
     /// them as they were. The refs move under the store-wide lock, so a push never
     /// sends part of the group. Returns the board after the group, with the new heads.
     pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
+        let _held = self.lock()?;
+        self.write_group_held(read, group)
+    }
+
+    /// [`Store::write_group`] by a caller that already holds the store-wide lock.
+    pub(crate) fn write_group_held(
+        &self,
+        read: &BoardRead,
+        group: &Group,
+    ) -> Result<BoardRead, StoreError> {
         let after = read.board().apply(group)?;
         let board = read.board();
         let mut missions: Chains<MissionSnapshot> = BTreeMap::new();
@@ -123,7 +133,6 @@ impl Store {
         collect(&missions, EntityId::Mission, &mut moves, &mut heads);
         collect(&milestones, EntityId::Milestone, &mut moves, &mut heads);
         collect(&fixes, EntityId::Fix, &mut moves, &mut heads);
-        let _held = self.lock()?;
         self.transact(&moves)?;
         Ok(read.after(after, heads))
     }

@@ -1,5 +1,7 @@
 //! The commands and their options.
 
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use minifactory_model::EntityKind;
 
@@ -54,6 +56,58 @@ pub enum Command {
     Inbox,
     /// Fetch from the authority, then push to it.
     Sync,
+    /// Propose a decision, or pass one of its human gates.
+    #[command(subcommand)]
+    Decision(DecisionCommand),
+    /// Create a mission from a plan, or pass one of its human gates.
+    #[command(subcommand)]
+    Mission(MissionCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DecisionCommand {
+    /// Allocate a decision identifier and create the decision, proposed.
+    Propose {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// The reasoning, in markdown.
+        #[arg(long, allow_hyphen_values = true)]
+        body: String,
+    },
+    /// Accept a proposed decision. A human gate.
+    Accept {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+    },
+    /// Reject a proposed decision. A human gate.
+    Reject {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+    },
+    /// Supersede an accepted decision by another accepted one. A human gate.
+    Supersede {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+        /// The accepted decision that replaces it.
+        #[arg(long, value_name = "DEC-ID")]
+        by: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MissionCommand {
+    /// Create a mission and its milestones from a plan file, as a draft. The plan is
+    /// fixed once created: changing it is a new mission.
+    New {
+        /// A TOML file: title, body, decided, and [[milestones]] with position, title, body.
+        #[arg(long, value_name = "PLAN")]
+        from: PathBuf,
+    },
+    /// Validate a draft mission so the coder may start. A human gate.
+    Ready {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
 }
 
 /// The types `list` takes, by the plural of their folder.

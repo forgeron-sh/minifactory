@@ -19,7 +19,6 @@ pub enum Actor {
 
 impl Actor {
     /// The actor of this process, from its role marker.
-    #[expect(dead_code, reason = "the write commands of MIS-0007 call it")]
     pub fn from_env() -> Self {
         Self::from_marker(std::env::var(ROLE_VAR).ok().as_deref())
     }
@@ -43,10 +42,6 @@ impl fmt::Display for Actor {
 }
 
 /// Refuses a human gate to an agent actor, naming the command and the role.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the write commands of MIS-0007 call it")
-)]
 pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
     match actor {
         Actor::Human => Ok(()),

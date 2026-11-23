@@ -71,7 +71,7 @@ impl Store {
 /// repository waits instead of reading what is about to change.
 pub struct Writer<'a> {
     store: &'a Store,
-    _held: Option<StoreLock>,
+    _held: StoreLock,
 }
 
 impl Store {
@@ -79,7 +79,7 @@ impl Store {
     pub fn writer(&self) -> Result<Writer<'_>, StoreError> {
         Ok(Writer {
             store: self,
-            _held: None,
+            _held: self.lock()?,
         })
     }
 }
@@ -107,6 +107,6 @@ impl Writer<'_> {
 
     /// [`Store::write_group`], under the lock this writer holds.
     pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
-        self.store.write_group(read, group)
+        self.store.write_group_held(read, group)
     }
 }

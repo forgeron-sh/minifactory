@@ -87,9 +87,24 @@ impl Decision {
     }
 
     /// The event that supersedes this decision by `by`, or why it is refused.
+    /// A decision supersedes another only once it is accepted itself, so work never
+    /// moves from a settled decision to one still open.
     pub fn superseded_by(&self, by: &Decision) -> Result<DecisionEvent, Refusal> {
-        let _ = by;
-        Err(Refusal::NoRoundOpen)
+        if by.id == self.id {
+            return Err(Refusal::SupersededByItself { decision: self.id });
+        }
+        if !by.is_settled() {
+            return Err(Refusal::SupersederNotAccepted {
+                by: by.id,
+                status: by.status,
+            });
+        }
+        let event = DecisionEvent::Superseded {
+            decision: self.id,
+            by: by.id,
+        };
+        self.apply(&event)?;
+        Ok(event)
     }
 
     /// Work may build on a decision only once it is accepted.
@@ -149,6 +164,12 @@ impl Snapshot for Decision {
                 expected: self.id,
                 got: event.decision(),
             });
+        }
+        // Checked by the fold too, so a replay refuses an event written by hand.
+        if let DecisionEvent::Superseded { by, .. } = event
+            && *by == self.id
+        {
+            return Err(Refusal::SupersededByItself { decision: self.id });
         }
         let allowed = match (self.status, event) {
             (
@@ -224,8 +245,19 @@ impl Mission {
     /// The decisions this mission treats as closed that are not accepted, in the order
     /// of its list; empty when it may be validated. `decisions` holds those found.
     pub fn unsettled(&self, decisions: &[Decision]) -> Vec<Unsettled> {
-        let _ = decisions;
-        Vec::new()
+        self.decided
+            .iter()
+            .filter_map(
+                |id| match decisions.iter().find(|decision| decision.id == *id) {
+                    None => Some(Unsettled::Missing { decision: *id }),
+                    Some(decision) if decision.is_settled() => None,
+                    Some(decision) => Some(Unsettled::NotAccepted {
+                        decision: decision.id,
+                        status: decision.status,
+                    }),
+                },
+            )
+            .collect()
     }
 
     /// What is wrong with the plan formed by this mission's list and its milestones,
