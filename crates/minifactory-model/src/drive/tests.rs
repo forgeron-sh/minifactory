@@ -122,8 +122,50 @@ fn no_library_source_names_the_notebook() {
         include_str!("../entity.rs"),
         include_str!("../drive.rs"),
         include_str!("../progress.rs"),
+        include_str!("../flow.rs"),
     ];
     for source in sources {
         assert!(!source.to_lowercase().contains("notebook"));
     }
+}
+
+/// Finding 6 of the MIS-0001 review: a writer that cannot read is reported, so the
+/// human validating the mission that declares the drive can reject it.
+#[test]
+fn a_drive_whose_writers_cannot_read_it_is_reported() {
+    let drive = drive(
+        &[Role::Coder, Role::Reviewer],
+        Readers::Only(vec![Role::Reviewer]),
+    );
+    assert_eq!(
+        drive.issues(),
+        [DriveIssue::WriterCannotRead {
+            drive: DriveId::new(1),
+            role: Role::Coder,
+        }]
+    );
+    let text = drive.issues().first().unwrap().to_string();
+    assert!(text.contains("DRV-0001") && text.contains("coder"), "{text}");
+}
+
+#[test]
+fn drives_whose_writers_read_have_no_issue() {
+    assert_eq!(drive(&[Role::Coder], Readers::Everyone).issues(), []);
+    assert_eq!(
+        drive(&[Role::Coder], Readers::Only(vec![Role::Coder])).issues(),
+        []
+    );
+    assert_eq!(
+        Drive::for_mission(DriveId::new(3), MissionId::new(1)).issues(),
+        []
+    );
+    let mut notebook = Drive::new(
+        DriveId::new(2),
+        "notebook",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    notebook.writers = vec![Role::Reviewer];
+    assert_eq!(notebook.issues(), []);
 }
