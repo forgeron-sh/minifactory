@@ -1,7 +1,7 @@
 +++
 id = "MIS-0004"
 title = "CI: format, lint and test on every push and pull request"
-status = "ready"
+status = "done"
 difficulty = "low"
 model = "sonnet"
 decided = ["DEC-0001"]

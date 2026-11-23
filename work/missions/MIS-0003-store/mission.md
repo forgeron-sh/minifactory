@@ -1,7 +1,7 @@
 +++
 id = "MIS-0003"
 title = "Store: events as commits on per-entity refs, counters and atomic groups"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "opus"
 decided = ["DEC-0002", "DEC-0003", "DEC-0006", "DEC-0009"]

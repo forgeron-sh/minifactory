@@ -1,7 +1,7 @@
 +++
 id = "MIS-0001"
 title = "Model: entities, drives and the progress of a work item"
-status = "ready"
+status = "done"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0002", "DEC-0003", "DEC-0004", "DEC-0005", "DEC-0008"]
