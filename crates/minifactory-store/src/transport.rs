@@ -172,11 +172,6 @@ impl Store {
             {
                 // DIAGNOSTIC: a dump that cannot be written changes nothing else.
             }
-            // DIAGNOSTIC: the failure under study also goes to stderr, which the failing
-            // CLI race test prints. No test expects this message, so no other output moves.
-            if String::from_utf8_lossy(&output.stderr).contains("hung up unexpectedly") {
-                eprintln!("{dump}");
-            }
             Err(StoreError::Rejected {
                 command,
                 reason: reason(&output.stderr),
