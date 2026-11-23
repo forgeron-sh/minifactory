@@ -110,12 +110,12 @@ impl Drive {
         }
     }
 
-    /// The drive every mission gets automatically (DEC-0004).
-    pub fn for_mission(mission: MissionId) -> Self {
-        let id = DriveId::from(mission);
+    /// The drive every mission gets automatically (DEC-0004). Its identifier comes from
+    /// the drive counter like any other; its name is the mission's.
+    pub fn for_mission(id: DriveId, mission: MissionId) -> Self {
         let mut drive = Self::new(
-            id.clone(),
-            id.to_string(),
+            id,
+            mission.to_string(),
             Scope::Mission,
             Lifetime::Mission,
             Layout::Imposed,
@@ -134,6 +134,27 @@ impl Drive {
     pub fn may_write(&self, role: Role) -> bool {
         self.writers.contains(&role)
     }
+
+    /// What a human validating the mission that declares this drive should look at;
+    /// empty when nothing is wrong. DEC-0004 does not forbid these, so they are
+    /// reported, not refused.
+    pub fn issues(&self) -> Vec<DriveIssue> {
+        self.writers
+            .iter()
+            .filter(|role| !self.may_read(**role))
+            .map(|role| DriveIssue::WriterCannotRead {
+                drive: self.id,
+                role: *role,
+            })
+            .collect()
+    }
+}
+
+/// Something wrong with a drive's fields.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum DriveIssue {
+    #[error("{role} may write {drive} but not read it")]
+    WriterCannotRead { drive: DriveId, role: Role },
 }
 
 #[cfg(test)]

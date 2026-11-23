@@ -1,11 +1,14 @@
-//! Missions and decisions, and the links between them.
+//! Missions, milestones, fix items and decisions. Each has its own global identifier;
+//! the links between them are fields, not names (DEC-0009).
 
 use std::fmt;
+use std::num::NonZeroU32;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{DecisionId, DriveId, MissionId};
+use crate::id::{DecisionId, DriveId, FixId, MilestoneId, MissionId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DecisionStatus {
@@ -80,7 +83,7 @@ impl Decision {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mission {
     pub id: MissionId,
     pub title: String,
@@ -88,6 +91,8 @@ pub struct Mission {
     pub decided: Vec<DecisionId>,
     /// Drives the mission declares besides its own automatic one.
     pub drives: Vec<DriveId>,
+    /// Its milestones, in the order they are worked on.
+    pub milestones: Vec<MilestoneId>,
 }
 
 impl Mission {
@@ -97,6 +102,165 @@ impl Mission {
             title: title.into(),
             decided: Vec::new(),
             drives: Vec::new(),
+            milestones: Vec::new(),
+        }
+    }
+
+    /// What is wrong with the plan formed by this mission's list and its milestones,
+    /// in a stable order; empty when the plan is sound. Positions must be exactly
+    /// `1..=n`, and the list must name each of the mission's milestones once, in the
+    /// order of their positions. The order is checked only once everything else holds,
+    /// since a gap or a missing milestone would make every later entry look misplaced.
+    pub fn plan_issues(&self, milestones: &[Milestone]) -> Vec<PlanIssue> {
+        let mut issues = Vec::new();
+        let mut own: Vec<&Milestone> = Vec::new();
+        for milestone in milestones {
+            if milestone.mission == self.id {
+                own.push(milestone);
+            } else {
+                issues.push(PlanIssue::OtherMission {
+                    milestone: milestone.id,
+                    mission: milestone.mission,
+                });
+            }
+        }
+        own.sort_by_key(|m| m.position);
+
+        for pair in own.windows(2) {
+            if let [first, second] = pair
+                && first.position == second.position
+            {
+                issues.push(PlanIssue::DuplicatePosition {
+                    position: first.position,
+                    first: first.id,
+                    second: second.id,
+                });
+            }
+        }
+        // Bounded by the number of milestones, whatever positions they claim.
+        for position in (1..=own.len()).filter_map(|n| NonZeroU32::new(u32::try_from(n).ok()?)) {
+            if !own.iter().any(|m| m.position == position) {
+                issues.push(PlanIssue::Gap { missing: position });
+            }
+        }
+
+        for (index, id) in self.milestones.iter().enumerate() {
+            if self
+                .milestones
+                .iter()
+                .take(index)
+                .any(|earlier| earlier == id)
+            {
+                issues.push(PlanIssue::ListedTwice { milestone: *id });
+            }
+        }
+        for (index, id) in self.milestones.iter().enumerate() {
+            let first_time = !self
+                .milestones
+                .iter()
+                .take(index)
+                .any(|earlier| earlier == id);
+            if first_time && !own.iter().any(|m| m.id == *id) {
+                issues.push(PlanIssue::Missing { milestone: *id });
+            }
+        }
+        for milestone in &own {
+            if !self.milestones.contains(&milestone.id) {
+                issues.push(PlanIssue::NotListed {
+                    milestone: milestone.id,
+                });
+            }
+        }
+
+        if issues.is_empty() {
+            for (listed, expected) in self.milestones.iter().zip(&own) {
+                if *listed != expected.id {
+                    issues.push(PlanIssue::ListOrder {
+                        position: expected.position,
+                        listed: *listed,
+                        expected: expected.id,
+                    });
+                }
+            }
+        }
+        issues
+    }
+}
+
+/// One thing wrong with a mission's plan.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum PlanIssue {
+    #[error("{milestone} belongs to {mission}")]
+    OtherMission {
+        milestone: MilestoneId,
+        mission: MissionId,
+    },
+    #[error("{first} and {second} both claim position {position}")]
+    DuplicatePosition {
+        position: NonZeroU32,
+        first: MilestoneId,
+        second: MilestoneId,
+    },
+    #[error("no milestone at position {missing}")]
+    Gap { missing: NonZeroU32 },
+    #[error("{milestone} is listed twice")]
+    ListedTwice { milestone: MilestoneId },
+    #[error("{milestone} is listed but not given")]
+    Missing { milestone: MilestoneId },
+    #[error("{milestone} is not listed by its mission")]
+    NotListed { milestone: MilestoneId },
+    #[error("the list has {listed} at position {position}, expected {expected}")]
+    ListOrder {
+        position: NonZeroU32,
+        listed: MilestoneId,
+        expected: MilestoneId,
+    },
+}
+
+/// A step of a mission. Its mission and its place in it are fields, so a dashboard
+/// shows "MIS-0001, milestone 2" without parsing a name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Milestone {
+    pub id: MilestoneId,
+    pub mission: MissionId,
+    /// 1 for the first milestone of the mission.
+    pub position: NonZeroU32,
+    pub title: String,
+}
+
+impl Milestone {
+    pub fn new(
+        id: MilestoneId,
+        mission: MissionId,
+        position: NonZeroU32,
+        title: impl Into<String>,
+    ) -> Self {
+        Self {
+            id,
+            mission,
+            position,
+            title: title.into(),
+        }
+    }
+}
+
+/// A finding of a reviewer's refusal, handled by the fixer in a numbered round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FixItem {
+    pub id: FixId,
+    pub mission: MissionId,
+    /// 1 for the first round of fix.
+    pub round: u8,
+    pub title: String,
+}
+
+impl FixItem {
+    pub fn new(id: FixId, mission: MissionId, round: u8, title: impl Into<String>) -> Self {
+        Self {
+            id,
+            mission,
+            round,
+            title: title.into(),
         }
     }
 }

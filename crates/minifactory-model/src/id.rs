@@ -3,6 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// A malformed identifier. It keeps the input so the message can quote it.
@@ -25,16 +26,18 @@ impl IdError {
 }
 
 /// Parses `<prefix>-<digits>` in its canonical form only: at least four digits and no
-/// leading zero beyond the padding, so printing the value gives the input back.
-fn parse_numbered(
-    kind: &'static str,
-    prefix: &str,
-    expected: &'static str,
-    input: &str,
-) -> Result<u32, IdError> {
-    let fail = || IdError::new(kind, input, expected);
+/// leading zero beyond the padding, so printing the value gives the input back. The
+/// alphabet has no `.`, `/` or `\`, so an identifier is always one safe folder name.
+fn parse_numbered(kind: EntityKind, input: &str) -> Result<u32, IdError> {
+    let fail = || {
+        IdError::new(
+            kind.as_str(),
+            input,
+            "expected its prefix, '-' and at least 4 digits",
+        )
+    };
     let digits = input
-        .strip_prefix(prefix)
+        .strip_prefix(kind.prefix())
         .and_then(|rest| rest.strip_prefix('-'))
         .ok_or_else(fail)?;
     if digits.len() < 4 || !digits.bytes().all(|b| b.is_ascii_digit()) {
@@ -47,11 +50,106 @@ fn parse_numbered(
     Ok(number)
 }
 
+/// What a global identifier names. Each kind has its own prefix and its own counter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntityKind {
+    Mission,
+    Milestone,
+    Fix,
+    Decision,
+    Drive,
+}
+
+impl EntityKind {
+    pub const ALL: [EntityKind; 5] = [
+        EntityKind::Mission,
+        EntityKind::Milestone,
+        EntityKind::Fix,
+        EntityKind::Decision,
+        EntityKind::Drive,
+    ];
+
+    pub const fn prefix(self) -> &'static str {
+        match self {
+            EntityKind::Mission => "MIS",
+            EntityKind::Milestone => "MIL",
+            EntityKind::Fix => "FIX",
+            EntityKind::Decision => "DEC",
+            EntityKind::Drive => "DRV",
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            EntityKind::Mission => "mission",
+            EntityKind::Milestone => "milestone",
+            EntityKind::Fix => "fix item",
+            EntityKind::Decision => "decision",
+            EntityKind::Drive => "drive",
+        }
+    }
+}
+
+impl fmt::Display for EntityKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A global identifier `PREFIX-NNNN`, allocated in sequence per kind.
+pub trait NumberedId: Copy + Ord + fmt::Display + FromStr<Err = IdError> {
+    const KIND: EntityKind;
+
+    fn from_number(number: u32) -> Self;
+
+    fn to_number(self) -> u32;
+}
+
+/// Every number of this kind is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+#[error("no {kind} identifier left")]
+pub struct IdsExhausted {
+    kind: EntityKind,
+}
+
+/// The identifier after the highest one seen, or number 1 when none was seen.
+///
+/// This is the rule a counter ref applies under compare-and-swap: the counter holds the
+/// last number handed out, so a gap left by a lost entity is never filled and a number
+/// is never given twice.
+pub fn next<I: NumberedId>(seen: impl IntoIterator<Item = I>) -> Result<I, IdsExhausted> {
+    match seen.into_iter().max() {
+        None => Ok(I::from_number(1)),
+        Some(highest) => highest
+            .to_number()
+            .checked_add(1)
+            .map(I::from_number)
+            .ok_or(IdsExhausted { kind: I::KIND }),
+    }
+}
+
 macro_rules! numbered_id {
-    ($(#[$doc:meta])* $name:ident, $prefix:literal, $kind:literal) => {
+    ($(#[$doc:meta])* $name:ident, $kind:expr) => {
         $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        ///
+        /// Written as its text in a snapshot, and read back through the same parser.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
         pub struct $name(u32);
+
+        impl TryFrom<String> for $name {
+            type Error = IdError;
+
+            fn try_from(text: String) -> Result<Self, IdError> {
+                text.parse()
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(id: $name) -> Self {
+                id.to_string()
+            }
+        }
 
         impl $name {
             pub const fn new(number: u32) -> Self {
@@ -63,9 +161,21 @@ macro_rules! numbered_id {
             }
         }
 
+        impl NumberedId for $name {
+            const KIND: EntityKind = $kind;
+
+            fn from_number(number: u32) -> Self {
+                Self(number)
+            }
+
+            fn to_number(self) -> u32 {
+                self.0
+            }
+        }
+
         impl fmt::Display for $name {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                write!(f, concat!($prefix, "-{:04}"), self.0)
+                write!(f, "{}-{:04}", <Self as NumberedId>::KIND.prefix(), self.0)
             }
         }
 
@@ -73,13 +183,7 @@ macro_rules! numbered_id {
             type Err = IdError;
 
             fn from_str(input: &str) -> Result<Self, IdError> {
-                parse_numbered(
-                    $kind,
-                    $prefix,
-                    concat!("expected ", $prefix, "- followed by at least 4 digits"),
-                    input,
-                )
-                .map(Self)
+                parse_numbered(<Self as NumberedId>::KIND, input).map(Self)
             }
         }
     };
@@ -88,58 +192,125 @@ macro_rules! numbered_id {
 numbered_id!(
     /// `MIS-0001`.
     MissionId,
-    "MIS",
-    "mission"
+    EntityKind::Mission
+);
+numbered_id!(
+    /// `MIL-0001`. A milestone is an entity of its own; its mission is a field.
+    MilestoneId,
+    EntityKind::Milestone
+);
+numbered_id!(
+    /// `FIX-0001`. A fix item is an entity of its own; its mission and round are fields.
+    FixId,
+    EntityKind::Fix
 );
 numbered_id!(
     /// `DEC-0001`.
     DecisionId,
-    "DEC",
-    "decision"
+    EntityKind::Decision
+);
+numbered_id!(
+    /// `DRV-0001`. What a mission or an agent calls the drive is its name, not this.
+    DriveId,
+    EntityKind::Drive
 );
 
-/// The name a mission or an agent uses to refer to a drive: letters, digits and `-`, so
-/// it can also be a folder name and a ref component. A mission's own drive reuses the
-/// mission identifier.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DriveId(String);
-
-impl DriveId {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
+/// Any global identifier, read by its prefix.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntityId {
+    Mission(MissionId),
+    Milestone(MilestoneId),
+    Fix(FixId),
+    Decision(DecisionId),
+    Drive(DriveId),
 }
 
-impl fmt::Display for DriveId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl FromStr for DriveId {
-    type Err = IdError;
-
-    fn from_str(input: &str) -> Result<Self, IdError> {
-        let valid = !input.starts_with('-')
-            && !input.is_empty()
-            && input
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        if valid {
-            Ok(Self(input.to_owned()))
-        } else {
-            Err(IdError::new(
-                "drive",
-                input,
-                "expected letters, digits and '-', not starting with '-'",
-            ))
+impl EntityId {
+    pub const fn kind(self) -> EntityKind {
+        match self {
+            EntityId::Mission(_) => EntityKind::Mission,
+            EntityId::Milestone(_) => EntityKind::Milestone,
+            EntityId::Fix(_) => EntityKind::Fix,
+            EntityId::Decision(_) => EntityKind::Decision,
+            EntityId::Drive(_) => EntityKind::Drive,
         }
     }
 }
 
-impl From<MissionId> for DriveId {
-    fn from(mission: MissionId) -> Self {
-        Self(mission.to_string())
+impl fmt::Display for EntityId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            EntityId::Mission(id) => id.fmt(f),
+            EntityId::Milestone(id) => id.fmt(f),
+            EntityId::Fix(id) => id.fmt(f),
+            EntityId::Decision(id) => id.fmt(f),
+            EntityId::Drive(id) => id.fmt(f),
+        }
+    }
+}
+
+impl FromStr for EntityId {
+    type Err = IdError;
+
+    fn from_str(input: &str) -> Result<Self, IdError> {
+        let kind = EntityKind::ALL
+            .into_iter()
+            .find(|kind| input.starts_with(kind.prefix()))
+            .ok_or_else(|| IdError::new("entity", input, "expected a known prefix"))?;
+        let number = parse_numbered(kind, input)?;
+        Ok(match kind {
+            EntityKind::Mission => EntityId::Mission(MissionId(number)),
+            EntityKind::Milestone => EntityId::Milestone(MilestoneId(number)),
+            EntityKind::Fix => EntityId::Fix(FixId(number)),
+            EntityKind::Decision => EntityId::Decision(DecisionId(number)),
+            EntityKind::Drive => EntityId::Drive(DriveId(number)),
+        })
+    }
+}
+
+/// What the coder or the fixer works on: a milestone or a fix item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum WorkItemId {
+    Milestone(MilestoneId),
+    Fix(FixId),
+}
+
+impl From<MilestoneId> for WorkItemId {
+    fn from(id: MilestoneId) -> Self {
+        WorkItemId::Milestone(id)
+    }
+}
+
+impl From<FixId> for WorkItemId {
+    fn from(id: FixId) -> Self {
+        WorkItemId::Fix(id)
+    }
+}
+
+impl fmt::Display for WorkItemId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WorkItemId::Milestone(id) => id.fmt(f),
+            WorkItemId::Fix(id) => id.fmt(f),
+        }
+    }
+}
+
+impl FromStr for WorkItemId {
+    type Err = IdError;
+
+    fn from_str(input: &str) -> Result<Self, IdError> {
+        match input.parse::<EntityId>() {
+            Ok(EntityId::Milestone(id)) => Ok(WorkItemId::Milestone(id)),
+            Ok(EntityId::Fix(id)) => Ok(WorkItemId::Fix(id)),
+            Ok(EntityId::Mission(_) | EntityId::Decision(_) | EntityId::Drive(_)) | Err(_) => {
+                Err(IdError::new(
+                    "work item",
+                    input,
+                    "expected MIL- or FIX- followed by at least 4 digits",
+                ))
+            }
+        }
     }
 }
 

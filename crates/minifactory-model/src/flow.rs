@@ -1,0 +1,655 @@
+//! The flow of a mission (DEC-0002, DEC-0009).
+//!
+//! A mission has its own events and a [`MissionSnapshot`] folded from them: draft,
+//! ready, running, review, then done or problem. A [`Board`] holds the snapshots of one
+//! mission, its milestones and its fix items, and applies the rules that span several
+//! of them. What an agent or a human declares becomes a [`Group`] of changes, one per
+//! entity touched, meant to be pushed together. Nothing here reads or writes a ref.
+
+use std::fmt;
+use std::slice;
+
+use serde::{Deserialize, Serialize};
+
+use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
+use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
+use crate::progress::{
+    ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot, Refusal,
+    Snapshot, Step,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MissionState {
+    /// Written, not yet validated by a human.
+    Draft,
+    /// Validated: the coder may start.
+    Ready,
+    /// The coder works on milestones, or the fixer on a round of fix items.
+    Running,
+    /// Waiting for the reviewer's verdict.
+    Review,
+    /// The reviewer found it valid.
+    Done,
+    /// Refused after the last round of fix: a human decides.
+    Problem,
+}
+
+impl MissionState {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            MissionState::Draft => "draft",
+            MissionState::Ready => "ready",
+            MissionState::Running => "running",
+            MissionState::Review => "review",
+            MissionState::Done => "done",
+            MissionState::Problem => "problem",
+        }
+    }
+}
+
+impl fmt::Display for MissionState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Verdict {
+    Valid,
+    NotValid,
+}
+
+impl Verdict {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Verdict::Valid => "valid",
+            Verdict::NotValid => "not valid",
+        }
+    }
+}
+
+impl fmt::Display for Verdict {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// An event on a mission's own ref.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MissionEvent {
+    /// A human validated the mission.
+    Validated { mission: MissionId },
+    /// The first milestone started.
+    Started { mission: MissionId },
+    /// The last milestone, or the last fix item of a round, is done.
+    ReviewRequested { mission: MissionId },
+    Verdict {
+        mission: MissionId,
+        verdict: Verdict,
+    },
+}
+
+/// What a mission event does, for refusals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissionStep {
+    Validated,
+    Started,
+    ReviewRequested,
+    Verdict,
+}
+
+impl MissionStep {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            MissionStep::Validated => "validation",
+            MissionStep::Started => "start",
+            MissionStep::ReviewRequested => "review request",
+            MissionStep::Verdict => "verdict",
+        }
+    }
+}
+
+impl fmt::Display for MissionStep {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl MissionEvent {
+    pub const fn mission(&self) -> MissionId {
+        match self {
+            MissionEvent::Validated { mission }
+            | MissionEvent::Started { mission }
+            | MissionEvent::ReviewRequested { mission }
+            | MissionEvent::Verdict { mission, .. } => *mission,
+        }
+    }
+
+    pub const fn step(&self) -> MissionStep {
+        match self {
+            MissionEvent::Validated { .. } => MissionStep::Validated,
+            MissionEvent::Started { .. } => MissionStep::Started,
+            MissionEvent::ReviewRequested { .. } => MissionStep::ReviewRequested,
+            MissionEvent::Verdict { .. } => MissionStep::Verdict,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissionSnapshot {
+    pub mission: Mission,
+    pub state: MissionState,
+    /// The number of fix rounds opened so far; 0 while milestones run.
+    pub round: u8,
+}
+
+impl MissionSnapshot {
+    pub const fn new(mission: Mission) -> Self {
+        Self {
+            mission,
+            state: MissionState::Draft,
+            round: 0,
+        }
+    }
+}
+
+impl Snapshot for MissionSnapshot {
+    type Event = MissionEvent;
+
+    fn apply(&self, event: &MissionEvent) -> Result<Self, Refusal> {
+        if event.mission() != self.mission.id {
+            return Err(Refusal::OtherMission {
+                expected: self.mission.id,
+                got: event.mission(),
+            });
+        }
+        let refused = || Refusal::MissionOutOfOrder {
+            mission: self.mission.id,
+            got: event.step(),
+            state: self.state,
+        };
+        let (state, round) = match (self.state, event) {
+            (MissionState::Draft, MissionEvent::Validated { .. }) => {
+                (MissionState::Ready, self.round)
+            }
+            (MissionState::Ready, MissionEvent::Started { .. }) => {
+                (MissionState::Running, self.round)
+            }
+            (MissionState::Running, MissionEvent::ReviewRequested { .. }) => {
+                (MissionState::Review, self.round)
+            }
+            (MissionState::Review, MissionEvent::Verdict { verdict, .. }) => match verdict {
+                Verdict::Valid => (MissionState::Done, self.round),
+                Verdict::NotValid if self.round < MAX_FIX_ROUNDS => {
+                    (MissionState::Running, self.round.saturating_add(1))
+                }
+                Verdict::NotValid => (MissionState::Problem, self.round),
+            },
+            (
+                MissionState::Draft,
+                MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. },
+            )
+            | (
+                MissionState::Ready,
+                MissionEvent::Validated { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. },
+            )
+            | (
+                MissionState::Running,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::Verdict { .. },
+            )
+            | (
+                MissionState::Review,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. },
+            )
+            | (
+                MissionState::Done | MissionState::Problem,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. },
+            ) => return Err(refused()),
+        };
+        Ok(Self {
+            mission: self.mission.clone(),
+            state,
+            round,
+        })
+    }
+}
+
+/// One change to one entity: an event on its ref, or the creation of a fix item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    Mission(MissionEvent),
+    Milestone(MilestoneEvent),
+    Fix(FixEvent),
+    /// A fix item of the round a `not valid` verdict opens.
+    NewFix(FixItem),
+}
+
+impl Change {
+    /// The entity whose ref this change is written to.
+    pub const fn entity(&self) -> EntityId {
+        match self {
+            Change::Mission(event) => EntityId::Mission(event.mission()),
+            Change::Milestone(event) => EntityId::Milestone(event.milestone()),
+            Change::Fix(event) => EntityId::Fix(event.item()),
+            Change::NewFix(item) => EntityId::Fix(item.id),
+        }
+    }
+}
+
+/// Changes to several entities that stand or fall together: the store pushes them in
+/// one atomic push of several refs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group(Vec<Change>);
+
+impl Group {
+    pub const fn new(changes: Vec<Change>) -> Self {
+        Self(changes)
+    }
+
+    pub fn changes(&self) -> &[Change] {
+        &self.0
+    }
+
+    /// The entities touched, each once, in the order of the changes.
+    pub fn entities(&self) -> Vec<EntityId> {
+        let mut entities: Vec<EntityId> = Vec::new();
+        for entity in self.0.iter().map(Change::entity) {
+            if !entities.contains(&entity) {
+                entities.push(entity);
+            }
+        }
+        entities
+    }
+}
+
+/// What an agent or a human declares. [`Board::decide`] turns it into a [`Group`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Declaration {
+    /// A human validates the mission.
+    Validate,
+    /// The coder declares a step of a milestone.
+    Milestone(MilestoneEvent),
+    /// The fixer declares a step of a fix item.
+    Fix(FixEvent),
+    /// The reviewer finds the mission valid.
+    Valid,
+    /// The reviewer refuses, with findings that become the fix items of the next round.
+    /// After the last round they open no round: the mission goes to problem.
+    NotValid { findings: Vec<FixItem> },
+}
+
+/// The snapshots of one mission, its milestones and its fix items: everything a
+/// decision about the mission's flow needs, and nothing read from elsewhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Board {
+    mission: MissionSnapshot,
+    /// In the order of the plan.
+    milestones: Vec<MilestoneSnapshot>,
+    fixes: Vec<FixSnapshot>,
+}
+
+impl Board {
+    /// A new mission, in draft, with its planned milestones.
+    pub fn new(mission: Mission, milestones: Vec<Milestone>) -> Result<Self, Vec<PlanIssue>> {
+        Self::from_snapshots(
+            MissionSnapshot::new(mission),
+            milestones.into_iter().map(MilestoneSnapshot::new).collect(),
+            Vec::new(),
+        )
+    }
+
+    /// A board rebuilt from the latest snapshot of each entity, as read from its ref.
+    /// The plan must be sound, since every rule of order depends on it.
+    pub fn from_snapshots(
+        mission: MissionSnapshot,
+        mut milestones: Vec<MilestoneSnapshot>,
+        fixes: Vec<FixSnapshot>,
+    ) -> Result<Self, Vec<PlanIssue>> {
+        let definitions: Vec<Milestone> = milestones.iter().map(|m| m.milestone.clone()).collect();
+        let issues = mission.mission.plan_issues(&definitions);
+        if !issues.is_empty() {
+            return Err(issues);
+        }
+        milestones.sort_by_key(|m| m.milestone.position);
+        Ok(Self {
+            mission,
+            milestones,
+            fixes,
+        })
+    }
+
+    pub const fn mission(&self) -> &MissionSnapshot {
+        &self.mission
+    }
+
+    pub fn milestones(&self) -> &[MilestoneSnapshot] {
+        &self.milestones
+    }
+
+    pub fn milestone(&self, id: MilestoneId) -> Option<&MilestoneSnapshot> {
+        self.milestones.iter().find(|m| m.milestone.id == id)
+    }
+
+    pub fn fixes(&self) -> &[FixSnapshot] {
+        &self.fixes
+    }
+
+    pub fn fix(&self, id: FixId) -> Option<&FixSnapshot> {
+        self.fixes.iter().find(|f| f.item.id == id)
+    }
+
+    /// The milestone that is started and not yet closed, if any.
+    pub fn open_milestone(&self) -> Option<&MilestoneSnapshot> {
+        self.open_milestone_step().map(|(milestone, _)| milestone)
+    }
+
+    fn open_milestone_step(&self) -> Option<(&MilestoneSnapshot, Step)> {
+        self.milestones
+            .iter()
+            .find_map(|m| m.state.open_step().map(|step| (m, step)))
+    }
+
+    /// The hash of the test files recorded at "tests written", for the reviewer to
+    /// compare with the tests as they are now.
+    pub fn tests_hash(&self, milestone: MilestoneId) -> Option<&ContentHash> {
+        self.milestone(milestone)?.tests.as_ref()
+    }
+
+    /// The hash of the tree recorded at "implementation done".
+    pub fn tree_hash(&self, milestone: MilestoneId) -> Option<&ContentHash> {
+        self.milestone(milestone)?.tree.as_ref()
+    }
+
+    /// Whether the tests now differ from those recorded; `None` when none was recorded.
+    pub fn tests_changed(&self, milestone: MilestoneId, current: &ContentHash) -> Option<bool> {
+        self.milestone(milestone)?.tests_changed(current)
+    }
+
+    /// The group of changes a declaration makes, or why it is refused.
+    pub fn decide(&self, declaration: &Declaration) -> Result<Group, Refusal> {
+        self.declare(declaration).map(|(group, _)| group)
+    }
+
+    /// The group of changes a declaration makes, with the board after them. A start on
+    /// a ready mission also starts the mission; the last milestone or fix item done also
+    /// requests the review.
+    pub fn declare(&self, declaration: &Declaration) -> Result<(Group, Board), Refusal> {
+        let mission = self.mission.mission.id;
+        let mut changes = match declaration {
+            Declaration::Validate => vec![Change::Mission(MissionEvent::Validated { mission })],
+            Declaration::Milestone(event) => {
+                let mut changes = Vec::new();
+                if let MilestoneEvent::Started { .. } = event
+                    && self.mission.state == MissionState::Ready
+                {
+                    changes.push(Change::Mission(MissionEvent::Started { mission }));
+                }
+                changes.push(Change::Milestone(event.clone()));
+                changes
+            }
+            Declaration::Fix(event) => vec![Change::Fix(event.clone())],
+            Declaration::Valid => vec![Change::Mission(MissionEvent::Verdict {
+                mission,
+                verdict: Verdict::Valid,
+            })],
+            Declaration::NotValid { findings } => {
+                let mut changes = vec![Change::Mission(MissionEvent::Verdict {
+                    mission,
+                    verdict: Verdict::NotValid,
+                })];
+                if self.mission.round < MAX_FIX_ROUNDS {
+                    changes.extend(findings.iter().cloned().map(Change::NewFix));
+                }
+                changes
+            }
+        };
+        let mut after = self.apply_changes(&changes)?;
+        if after.awaits_review() {
+            let review = Change::Mission(MissionEvent::ReviewRequested { mission });
+            after = after.apply_changes(slice::from_ref(&review))?;
+            changes.push(review);
+        }
+        Ok((Group(changes), after))
+    }
+
+    /// Applies a group as a whole, as read back from the refs or built by
+    /// [`Board::decide`]. Nothing is changed on refusal.
+    pub fn apply(&self, group: &Group) -> Result<Board, Refusal> {
+        self.apply_changes(&group.0)
+    }
+
+    fn apply_changes(&self, changes: &[Change]) -> Result<Board, Refusal> {
+        let mut next = self.clone();
+        for change in changes {
+            next.apply_change(change)?;
+        }
+        // A verdict that opens a round must bring its items in the same group.
+        if next.mission.state == MissionState::Running
+            && next.mission.round > 0
+            && !next
+                .fixes
+                .iter()
+                .any(|f| f.item.round == next.mission.round)
+        {
+            return Err(Refusal::EmptyRound);
+        }
+        Ok(next)
+    }
+
+    /// Running, with nothing left to do before the reviewer looks.
+    fn awaits_review(&self) -> bool {
+        if self.mission.state != MissionState::Running {
+            return false;
+        }
+        if self.mission.round == 0 {
+            !self.milestones.is_empty() && self.milestones.iter().all(|m| m.state.is_done())
+        } else {
+            let mut round = self
+                .fixes
+                .iter()
+                .filter(|f| f.item.round == self.mission.round)
+                .peekable();
+            round.peek().is_some() && round.all(|f| f.state.is_done())
+        }
+    }
+
+    fn apply_change(&mut self, change: &Change) -> Result<(), Refusal> {
+        match change {
+            Change::Mission(event) => self.apply_mission(event),
+            Change::Milestone(event) => self.apply_milestone(event),
+            Change::Fix(event) => self.apply_fix(event),
+            Change::NewFix(item) => self.add_fix(item),
+        }
+    }
+
+    fn apply_mission(&mut self, event: &MissionEvent) -> Result<(), Refusal> {
+        let next = self.mission.apply(event)?;
+        match event {
+            MissionEvent::ReviewRequested { .. } => self.check_ready_for_review()?,
+            MissionEvent::Validated { .. }
+            | MissionEvent::Started { .. }
+            | MissionEvent::Verdict { .. } => {}
+        }
+        self.mission = next;
+        Ok(())
+    }
+
+    fn check_ready_for_review(&self) -> Result<(), Refusal> {
+        if self.mission.round == 0 {
+            if self.milestones.is_empty() {
+                return Err(Refusal::NothingToReview);
+            }
+            if let Some(unfinished) = self.milestones.iter().find(|m| !m.state.is_done()) {
+                return Err(Refusal::UnfinishedMilestone {
+                    milestone: unfinished.milestone.id,
+                });
+            }
+        } else if let Some(untreated) = self
+            .fixes
+            .iter()
+            .find(|f| f.item.round == self.mission.round && !f.state.is_done())
+        {
+            return Err(Refusal::UntreatedItem {
+                item: untreated.item.id.into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn check_running(&self) -> Result<(), Refusal> {
+        match self.mission.state {
+            MissionState::Running => Ok(()),
+            state @ (MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Review
+            | MissionState::Done
+            | MissionState::Problem) => Err(Refusal::MissionNotRunning {
+                mission: self.mission.mission.id,
+                state,
+            }),
+        }
+    }
+
+    fn apply_milestone(&mut self, event: &MilestoneEvent) -> Result<(), Refusal> {
+        if self.mission.round > 0 {
+            return Err(Refusal::MilestonePhaseOver);
+        }
+        // Checked last, so a step out of order on the milestone itself is named first:
+        // on a ready mission, "tests written" expects "milestone started".
+        let running = self.check_running();
+        let id = event.milestone();
+        if let Some((open, expected)) = self.open_milestone_step() {
+            let open = open.milestone.id;
+            match event {
+                MilestoneEvent::Started { .. } => {
+                    return Err(Refusal::MilestoneOpen {
+                        open,
+                        expected,
+                        rejected: id,
+                    });
+                }
+                MilestoneEvent::TestsWritten { .. }
+                | MilestoneEvent::ImplementationDone { .. }
+                | MilestoneEvent::Done { .. } => {
+                    if open != id {
+                        return Err(Refusal::WrongItem {
+                            open: open.into(),
+                            got: id.into(),
+                            expected,
+                        });
+                    }
+                }
+            }
+        }
+        let next_planned = self
+            .milestones
+            .iter()
+            .find(|m| !m.state.is_done())
+            .map(|m| m.milestone.id);
+        let snapshot = self
+            .milestones
+            .iter_mut()
+            .find(|m| m.milestone.id == id)
+            .ok_or(Refusal::NotInPlan { milestone: id })?;
+        if let MilestoneEvent::Started { .. } = event
+            && !snapshot.state.is_done()
+            && let Some(expected) = next_planned
+            && expected != id
+        {
+            return Err(Refusal::OutOfPlan { got: id, expected });
+        }
+        let next = snapshot.apply(event)?;
+        running?;
+        *snapshot = next;
+        Ok(())
+    }
+
+    fn open_round(&self) -> Result<u8, Refusal> {
+        if self.mission.state == MissionState::Running && self.mission.round > 0 {
+            Ok(self.mission.round)
+        } else {
+            Err(Refusal::NoRoundOpen)
+        }
+    }
+
+    fn apply_fix(&mut self, event: &FixEvent) -> Result<(), Refusal> {
+        let round = self.open_round()?;
+        let id = event.item();
+        let item = WorkItemId::from(id);
+        let in_progress = self
+            .fixes
+            .iter()
+            .find(|f| f.item.round == round && f.state.is_started())
+            .map(|f| f.item.id);
+        let snapshot = self
+            .fixes
+            .iter_mut()
+            .find(|f| f.item.id == id && f.item.round == round)
+            .ok_or(Refusal::UnknownItem { item })?;
+        if snapshot.state.is_done() {
+            return Err(Refusal::AlreadyRecorded { item });
+        }
+        if let Some(open) = in_progress
+            && open != id
+        {
+            return Err(match event {
+                FixEvent::Started { .. } => Refusal::OutOfOrder {
+                    item: open.into(),
+                    got: Step::ItemStarted,
+                    expected: Step::ItemDone,
+                },
+                FixEvent::Done { .. } => Refusal::WrongItem {
+                    open: open.into(),
+                    got: item,
+                    expected: Step::ItemDone,
+                },
+            });
+        }
+        *snapshot = snapshot.apply(event)?;
+        Ok(())
+    }
+
+    fn add_fix(&mut self, item: &FixItem) -> Result<(), Refusal> {
+        let mission = self.mission.mission.id;
+        if item.mission != mission {
+            return Err(Refusal::OtherMission {
+                expected: mission,
+                got: item.mission,
+            });
+        }
+        if item.round > MAX_FIX_ROUNDS {
+            return Err(Refusal::FixRoundsExhausted {
+                max: MAX_FIX_ROUNDS,
+            });
+        }
+        let round = self.open_round()?;
+        if item.round != round {
+            return Err(Refusal::RoundOutOfSequence {
+                expected: round,
+                got: item.round,
+            });
+        }
+        if self.fix(item.id).is_some() {
+            return Err(Refusal::AlreadyRecorded {
+                item: item.id.into(),
+            });
+        }
+        self.fixes.push(FixSnapshot::new(item.clone()));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

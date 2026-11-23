@@ -1,0 +1,1183 @@
+use std::num::NonZeroU32;
+
+use super::*;
+use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
+use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
+use crate::progress::{
+    ContentHash, FixEvent, FixState, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneState, Refusal,
+    Snapshot, Step, Timestamp,
+};
+
+fn item(text: &str) -> WorkItemId {
+    text.parse().unwrap()
+}
+
+fn mil(text: &str) -> MilestoneId {
+    text.parse().unwrap()
+}
+
+fn fix(text: &str) -> FixId {
+    text.parse().unwrap()
+}
+
+fn hash(text: &str) -> ContentHash {
+    text.parse().unwrap()
+}
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+fn mission() -> MissionId {
+    MissionId::new(1)
+}
+
+fn definition(id: &str) -> Milestone {
+    let id = mil(id);
+    Milestone::new(
+        id,
+        mission(),
+        NonZeroU32::new(id.number()).unwrap(),
+        format!("milestone {}", id.number()),
+    )
+}
+
+/// The mission of every test: three milestones, in this order, still a draft.
+fn draft() -> Board {
+    let mut mission = Mission::new(mission(), "Model");
+    mission.milestones = vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")];
+    Board::new(
+        mission,
+        vec![
+            definition("MIL-0001"),
+            definition("MIL-0002"),
+            definition("MIL-0003"),
+        ],
+    )
+    .unwrap()
+}
+
+/// The same mission once a human has validated it.
+fn planned() -> Board {
+    draft().declare(&Declaration::Validate).unwrap().1
+}
+
+fn run(declarations: impl IntoIterator<Item = Declaration>) -> Board {
+    declarations
+        .into_iter()
+        .try_fold(planned(), |board, declaration| {
+            board.declare(&declaration).map(|(_, next)| next)
+        })
+        .unwrap()
+}
+
+fn refusal(board: &Board, declaration: Declaration) -> Refusal {
+    board.decide(&declaration).unwrap_err()
+}
+
+fn group(board: &Board, declaration: Declaration) -> Vec<Change> {
+    board.decide(&declaration).unwrap().changes().to_vec()
+}
+
+/// Applies changes as if they had been read back from the refs, without `decide`.
+fn apply_raw(board: &Board, changes: Vec<Change>) -> Result<Board, Refusal> {
+    board.apply(&Group::new(changes))
+}
+
+fn started(id: &str) -> Declaration {
+    Declaration::Milestone(MilestoneEvent::Started { milestone: mil(id) })
+}
+
+fn tests_written(id: &str, tests: &str) -> Declaration {
+    Declaration::Milestone(MilestoneEvent::TestsWritten {
+        milestone: mil(id),
+        tests: hash(tests),
+    })
+}
+
+fn implemented(id: &str, tree: &str) -> Declaration {
+    Declaration::Milestone(MilestoneEvent::ImplementationDone {
+        milestone: mil(id),
+        tree: hash(tree),
+    })
+}
+
+fn done(id: &str, seconds: u64) -> Declaration {
+    Declaration::Milestone(MilestoneEvent::Done {
+        milestone: mil(id),
+        at: at(seconds),
+    })
+}
+
+fn full_milestone(id: &str) -> Vec<Declaration> {
+    vec![
+        started(id),
+        tests_written(id, "aa"),
+        implemented(id, "bb"),
+        done(id, 10),
+    ]
+}
+
+fn fix_item(id: &str, round: u8) -> FixItem {
+    FixItem::new(fix(id), mission(), round, format!("finding {id}"))
+}
+
+/// The reviewer refuses with these findings, for the given round.
+fn not_valid(round: u8, items: &[&str]) -> Declaration {
+    Declaration::NotValid {
+        findings: items.iter().map(|i| fix_item(i, round)).collect(),
+    }
+}
+
+fn item_started(id: &str) -> Declaration {
+    Declaration::Fix(FixEvent::Started { item: fix(id) })
+}
+
+fn item_done(id: &str) -> Declaration {
+    Declaration::Fix(FixEvent::Done {
+        item: fix(id),
+        at: at(20),
+    })
+}
+
+fn review_requested() -> Change {
+    Change::Mission(MissionEvent::ReviewRequested { mission: mission() })
+}
+
+fn milestone_state<'a>(board: &'a Board, id: &str) -> &'a MilestoneState {
+    &board.milestone(mil(id)).unwrap().state
+}
+
+fn fix_state<'a>(board: &'a Board, id: &str) -> &'a FixState {
+    &board.fix(fix(id)).unwrap().state
+}
+
+fn state(board: &Board) -> MissionState {
+    board.mission().state
+}
+
+/// The milestones that have left the planned state.
+fn begun(board: &Board) -> usize {
+    board
+        .milestones()
+        .iter()
+        .filter(|m| m.state != MilestoneState::Planned)
+        .count()
+}
+
+// The happy path
+
+#[test]
+fn a_milestone_goes_through_its_four_steps() {
+    let board = run([started("MIL-0001")]);
+    assert_eq!(
+        milestone_state(&board, "MIL-0001"),
+        &MilestoneState::Started
+    );
+    assert_eq!(
+        board.open_milestone().unwrap().milestone.id,
+        mil("MIL-0001")
+    );
+
+    assert_eq!(board.tests_hash(mil("MIL-0001")), None);
+
+    let board = board.declare(&tests_written("MIL-0001", "aa")).unwrap().1;
+    assert_eq!(
+        milestone_state(&board, "MIL-0001"),
+        &MilestoneState::TestsWritten
+    );
+    // Finding 2 of the MIS-0001 review: the hash is checked at every state.
+    assert_eq!(board.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(board.tree_hash(mil("MIL-0001")), None);
+
+    let board = board.declare(&implemented("MIL-0001", "bb")).unwrap().1;
+    assert_eq!(
+        milestone_state(&board, "MIL-0001"),
+        &MilestoneState::ImplementationDone
+    );
+    assert_eq!(board.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(board.tree_hash(mil("MIL-0001")), Some(&hash("bb")));
+
+    let board = board.declare(&done("MIL-0001", 10)).unwrap().1;
+    assert_eq!(
+        milestone_state(&board, "MIL-0001"),
+        &MilestoneState::Done { at: at(10) }
+    );
+    assert_eq!(board.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(board.tree_hash(mil("MIL-0001")), Some(&hash("bb")));
+    assert!(board.open_milestone().is_none());
+}
+
+#[test]
+fn the_next_milestone_may_start_after_the_close() {
+    let mut events = full_milestone("MIL-0001");
+    events.push(started("MIL-0002"));
+    let board = run(events);
+    assert_eq!(
+        board.open_milestone().unwrap().milestone.id,
+        mil("MIL-0002")
+    );
+    assert_eq!(begun(&board), 2);
+}
+
+#[test]
+fn applying_an_event_does_not_change_the_previous_state() {
+    let before = run([started("MIL-0001")]);
+    let snapshot = before.clone();
+    let _ = before.declare(&tests_written("MIL-0001", "aa")).unwrap().1;
+    assert_eq!(before, snapshot);
+}
+
+// Refusals, each naming the expected step
+
+#[test]
+fn implementation_before_tests_is_refused() {
+    let board = run([started("MIL-0001")]);
+    let err = refusal(&board, implemented("MIL-0001", "bb"));
+    assert_eq!(
+        err,
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::ImplementationDone,
+            expected: Step::TestsWritten,
+        }
+    );
+    assert!(err.to_string().contains("tests written"));
+    // A refusal leaves the state as it was.
+    assert_eq!(
+        milestone_state(&board, "MIL-0001"),
+        &MilestoneState::Started
+    );
+}
+
+#[test]
+fn closing_without_tests_is_refused() {
+    let board = run([started("MIL-0001")]);
+    assert_eq!(
+        refusal(&board, done("MIL-0001", 10)),
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::MilestoneDone,
+            expected: Step::TestsWritten,
+        }
+    );
+}
+
+#[test]
+fn closing_without_the_implementation_is_refused() {
+    let board = run([started("MIL-0001"), tests_written("MIL-0001", "aa")]);
+    assert_eq!(
+        refusal(&board, done("MIL-0001", 10)),
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::MilestoneDone,
+            expected: Step::ImplementationDone,
+        }
+    );
+}
+
+#[test]
+fn a_step_cannot_be_declared_twice() {
+    let board = run([started("MIL-0001"), tests_written("MIL-0001", "aa")]);
+    assert_eq!(
+        refusal(&board, tests_written("MIL-0001", "cc")),
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::TestsWritten,
+            expected: Step::ImplementationDone,
+        }
+    );
+}
+
+#[test]
+fn a_second_open_milestone_is_refused() {
+    let board = run([started("MIL-0001")]);
+    assert_eq!(
+        refusal(&board, started("MIL-0002")),
+        Refusal::MilestoneOpen {
+            open: mil("MIL-0001"),
+            expected: Step::TestsWritten,
+            rejected: mil("MIL-0002"),
+        }
+    );
+}
+
+/// Finding 9 of the MIS-0001 review: the refusal names the rejected milestone too.
+#[test]
+fn the_refusal_of_a_second_open_milestone_names_both() {
+    let board = run([started("MIL-0001")]);
+    let text = refusal(&board, started("MIL-0002")).to_string();
+    assert!(text.contains("MIL-0001"), "{text}");
+    assert!(text.contains("MIL-0002"), "{text}");
+    assert!(text.contains("tests written"), "{text}");
+    assert!(!text.contains('\n'));
+}
+
+#[test]
+fn starting_the_next_milestone_before_the_close_is_refused() {
+    let board = run([
+        started("MIL-0001"),
+        tests_written("MIL-0001", "aa"),
+        implemented("MIL-0001", "bb"),
+    ]);
+    assert_eq!(
+        refusal(&board, started("MIL-0002")),
+        Refusal::MilestoneOpen {
+            open: mil("MIL-0001"),
+            expected: Step::MilestoneDone,
+            rejected: mil("MIL-0002"),
+        }
+    );
+}
+
+#[test]
+fn a_step_for_another_milestone_than_the_open_one_is_refused() {
+    let board = run([started("MIL-0001")]);
+    assert_eq!(
+        refusal(&board, tests_written("MIL-0002", "aa")),
+        Refusal::WrongItem {
+            open: item("MIL-0001"),
+            got: item("MIL-0002"),
+            expected: Step::TestsWritten,
+        }
+    );
+}
+
+#[test]
+fn a_step_with_no_open_milestone_expects_a_start() {
+    let board = planned();
+    assert_eq!(
+        refusal(&board, tests_written("MIL-0001", "aa")),
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::TestsWritten,
+            expected: Step::MilestoneStarted,
+        }
+    );
+    assert!(matches!(
+        refusal(&board, done("MIL-0001", 1)),
+        Refusal::OutOfOrder {
+            expected: Step::MilestoneStarted,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_closed_milestone_cannot_start_again() {
+    let board = run(full_milestone("MIL-0001"));
+    assert_eq!(
+        refusal(&board, started("MIL-0001")),
+        Refusal::AlreadyRecorded {
+            item: item("MIL-0001")
+        }
+    );
+}
+
+// Plan order (finding 7 of the MIS-0001 review)
+
+#[test]
+fn a_milestone_started_out_of_order_is_refused_naming_the_expected_one() {
+    let board = planned();
+    let err = refusal(&board, started("MIL-0002"));
+    assert_eq!(
+        err,
+        Refusal::OutOfPlan {
+            got: mil("MIL-0002"),
+            expected: mil("MIL-0001"),
+        }
+    );
+    let text = err.to_string();
+    assert!(
+        text.contains("MIL-0001") && text.contains("MIL-0002"),
+        "{text}"
+    );
+
+    let board = run(full_milestone("MIL-0001"));
+    assert_eq!(
+        refusal(&board, started("MIL-0003")),
+        Refusal::OutOfPlan {
+            got: mil("MIL-0003"),
+            expected: mil("MIL-0002"),
+        }
+    );
+    assert!(board.decide(&started("MIL-0002")).is_ok());
+}
+
+#[test]
+fn a_milestone_outside_the_plan_is_refused() {
+    let board = planned();
+    assert_eq!(
+        refusal(&board, started("MIL-0009")),
+        Refusal::NotInPlan {
+            milestone: mil("MIL-0009")
+        }
+    );
+}
+
+#[test]
+fn every_planned_milestone_can_run_in_order() {
+    let mut events = full_milestone("MIL-0001");
+    events.extend(full_milestone("MIL-0002"));
+    events.extend(full_milestone("MIL-0003"));
+    let board = run(events);
+    assert_eq!(begun(&board), 3);
+    assert!(board.open_milestone().is_none());
+}
+
+// Test hash
+
+#[test]
+fn the_test_hash_is_kept_so_a_later_change_is_detected() {
+    let board = run(full_milestone("MIL-0001"));
+    assert_eq!(board.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(
+        board.tests_changed(mil("MIL-0001"), &hash("aa")),
+        Some(false)
+    );
+    assert_eq!(
+        board.tests_changed(mil("MIL-0001"), &hash("ab")),
+        Some(true)
+    );
+}
+
+#[test]
+fn there_is_no_test_hash_before_tests_are_written() {
+    let board = run([started("MIL-0001")]);
+    assert_eq!(board.tests_hash(mil("MIL-0001")), None);
+    assert_eq!(board.tests_changed(mil("MIL-0001"), &hash("aa")), None);
+    assert_eq!(board.tests_hash(mil("MIL-0009")), None);
+}
+
+#[test]
+fn the_tree_hash_is_kept_with_the_implementation() {
+    let board = run([
+        started("MIL-0001"),
+        tests_written("MIL-0001", "aa"),
+        implemented("MIL-0001", "bb"),
+    ]);
+    assert_eq!(board.tree_hash(mil("MIL-0001")), Some(&hash("bb")));
+}
+
+// Rounds of fix. A round opens with a `not valid` verdict and closes, sending the
+// mission back to review, when its last item is done.
+
+fn after_milestones() -> Vec<Declaration> {
+    let mut declarations = full_milestone("MIL-0001");
+    declarations.extend(full_milestone("MIL-0002"));
+    declarations.extend(full_milestone("MIL-0003"));
+    declarations
+}
+
+fn with(
+    mut declarations: Vec<Declaration>,
+    more: impl IntoIterator<Item = Declaration>,
+) -> Vec<Declaration> {
+    declarations.extend(more);
+    declarations
+}
+
+#[test]
+fn a_round_handles_its_items_one_at_a_time_then_closes() {
+    let board = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+            item_started("FIX-0002"),
+            item_done("FIX-0002"),
+        ],
+    ));
+    // The round is closed: it is the first, and the mission is back in review.
+    assert_eq!(board.mission().round, 1);
+    assert_eq!(state(&board), MissionState::Review);
+    assert!(matches!(
+        fix_state(&board, "FIX-0002"),
+        FixState::Done { .. }
+    ));
+}
+
+#[test]
+fn a_round_closed_with_an_untreated_item_is_refused() {
+    let board = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+        ],
+    ));
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(
+        apply_raw(&board, vec![review_requested()]).unwrap_err(),
+        Refusal::UntreatedItem {
+            item: item("FIX-0002")
+        }
+    );
+}
+
+#[test]
+fn a_round_closed_with_an_item_in_progress_is_refused() {
+    let board = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001"]), item_started("FIX-0001")],
+    ));
+    assert_eq!(
+        apply_raw(&board, vec![review_requested()]).unwrap_err(),
+        Refusal::UntreatedItem {
+            item: item("FIX-0001")
+        }
+    );
+}
+
+#[test]
+fn a_second_open_item_is_refused() {
+    let board = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+        ],
+    ));
+    assert_eq!(
+        refusal(&board, item_started("FIX-0002")),
+        Refusal::OutOfOrder {
+            item: item("FIX-0001"),
+            got: Step::ItemStarted,
+            expected: Step::ItemDone,
+        }
+    );
+}
+
+#[test]
+fn an_item_cannot_be_done_before_it_is_started() {
+    let board = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    assert_eq!(
+        refusal(&board, item_done("FIX-0001")),
+        Refusal::OutOfOrder {
+            item: item("FIX-0001"),
+            got: Step::ItemDone,
+            expected: Step::ItemStarted,
+        }
+    );
+}
+
+/// Finding 3 of the MIS-0001 review: this refusal path had no test.
+#[test]
+fn a_pending_item_cannot_be_done_while_another_is_in_progress() {
+    let board = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+        ],
+    ));
+    assert_eq!(
+        refusal(&board, item_done("FIX-0002")),
+        Refusal::WrongItem {
+            open: item("FIX-0001"),
+            got: item("FIX-0002"),
+            expected: Step::ItemDone,
+        }
+    );
+    assert_eq!(fix_state(&board, "FIX-0002"), &FixState::Pending);
+}
+
+#[test]
+fn an_item_outside_the_round_is_unknown() {
+    let board = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    assert_eq!(
+        refusal(&board, item_started("FIX-0009")),
+        Refusal::UnknownItem {
+            item: item("FIX-0009")
+        }
+    );
+}
+
+#[test]
+fn a_finished_item_cannot_be_started_or_done_again() {
+    let board = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+        ],
+    ));
+    assert_eq!(
+        refusal(&board, item_started("FIX-0001")),
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
+    );
+    assert_eq!(
+        refusal(&board, item_done("FIX-0001")),
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
+    );
+}
+
+#[test]
+fn item_steps_need_an_open_round() {
+    let board = run(after_milestones());
+    assert_eq!(
+        refusal(&board, item_started("FIX-0001")),
+        Refusal::NoRoundOpen
+    );
+    // Already in review: there is no round to close.
+    assert_eq!(
+        apply_raw(&board, vec![review_requested()]).unwrap_err(),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::ReviewRequested,
+            state: MissionState::Review,
+        }
+    );
+}
+
+#[test]
+fn a_round_cannot_open_while_a_milestone_is_open() {
+    let board = run([started("MIL-0001"), tests_written("MIL-0001", "aa")]);
+    assert_eq!(
+        refusal(&board, not_valid(1, &["FIX-0001"])),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::Verdict,
+            state: MissionState::Running,
+        }
+    );
+}
+
+#[test]
+fn a_round_needs_finished_milestones_and_items() {
+    assert_eq!(
+        refusal(&planned(), not_valid(1, &["FIX-0001"])),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::Verdict,
+            state: MissionState::Ready,
+        }
+    );
+    let board = run(after_milestones());
+    assert_eq!(refusal(&board, not_valid(1, &[])), Refusal::EmptyRound);
+    assert_eq!(
+        refusal(&board, not_valid(1, &["FIX-0001", "FIX-0001"])),
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
+    );
+}
+
+#[test]
+fn review_needs_every_planned_milestone_done() {
+    let board = run(full_milestone("MIL-0001"));
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(
+        apply_raw(&board, vec![review_requested()]).unwrap_err(),
+        Refusal::UnfinishedMilestone {
+            milestone: mil("MIL-0002")
+        }
+    );
+}
+
+#[test]
+fn review_needs_a_milestone() {
+    let mut empty = Board::new(Mission::new(mission(), "Empty"), Vec::new())
+        .unwrap()
+        .declare(&Declaration::Validate)
+        .unwrap()
+        .1;
+    empty = apply_raw(
+        &empty,
+        vec![Change::Mission(MissionEvent::Started {
+            mission: mission(),
+        })],
+    )
+    .unwrap();
+    assert_eq!(
+        apply_raw(&empty, vec![review_requested()]).unwrap_err(),
+        Refusal::NothingToReview
+    );
+}
+
+#[test]
+fn rounds_are_numbered_in_sequence() {
+    let board = run(after_milestones());
+    assert_eq!(
+        refusal(&board, not_valid(2, &["FIX-0001"])),
+        Refusal::RoundOutOfSequence {
+            expected: 1,
+            got: 2
+        }
+    );
+}
+
+#[test]
+fn a_round_cannot_open_while_another_is_open() {
+    let board = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    assert_eq!(
+        refusal(&board, not_valid(2, &["FIX-0002"])),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::Verdict,
+            state: MissionState::Running,
+        }
+    );
+}
+
+#[test]
+fn milestone_steps_are_refused_once_rounds_have_begun() {
+    let board = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    assert_eq!(
+        refusal(&board, started("MIL-0002")),
+        Refusal::MilestonePhaseOver
+    );
+}
+
+#[test]
+fn an_item_id_cannot_be_reused_across_rounds() {
+    let board = run(with(after_milestones(), through_round(1, "FIX-0001")));
+    assert_eq!(
+        refusal(&board, not_valid(2, &["FIX-0001"])),
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
+    );
+}
+
+#[test]
+fn a_fix_item_belongs_to_the_mission() {
+    let board = run(after_milestones());
+    let mut stranger = fix_item("FIX-0001", 1);
+    stranger.mission = MissionId::new(2);
+    assert_eq!(
+        refusal(
+            &board,
+            Declaration::NotValid {
+                findings: vec![stranger]
+            }
+        ),
+        Refusal::OtherMission {
+            expected: mission(),
+            got: MissionId::new(2),
+        }
+    );
+}
+
+// Verdicts and the end of the flow (finding 8)
+
+fn through_round(round: u8, id: &str) -> Vec<Declaration> {
+    vec![not_valid(round, &[id]), item_started(id), item_done(id)]
+}
+
+fn three_rounds() -> Vec<Declaration> {
+    let mut declarations = after_milestones();
+    declarations.extend(through_round(1, "FIX-0001"));
+    declarations.extend(through_round(2, "FIX-0002"));
+    declarations.extend(through_round(3, "FIX-0003"));
+    declarations
+}
+
+#[test]
+fn a_valid_verdict_ends_in_done() {
+    let board = run(after_milestones());
+    assert_eq!(state(&board), MissionState::Review);
+    assert_eq!(
+        group(&board, Declaration::Valid),
+        [Change::Mission(MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::Valid,
+        })]
+    );
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Done);
+    // Done is an end: nothing more is accepted.
+    assert!(matches!(
+        refusal(&board, Declaration::Valid),
+        Refusal::MissionOutOfOrder {
+            state: MissionState::Done,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_valid_verdict_after_a_round_ends_in_done() {
+    let board = run(with(
+        with(after_milestones(), through_round(1, "FIX-0001")),
+        [Declaration::Valid],
+    ));
+    assert_eq!(state(&board), MissionState::Done);
+    assert_eq!(board.mission().round, 1);
+}
+
+#[test]
+fn a_not_valid_verdict_opens_a_fix_round() {
+    let board = run(after_milestones());
+    let changes = group(&board, not_valid(1, &["FIX-0001", "FIX-0002"]));
+    assert_eq!(
+        changes,
+        [
+            Change::Mission(MissionEvent::Verdict {
+                mission: mission(),
+                verdict: Verdict::NotValid,
+            }),
+            Change::NewFix(fix_item("FIX-0001", 1)),
+            Change::NewFix(fix_item("FIX-0002", 1)),
+        ]
+    );
+    let board = board
+        .declare(&not_valid(1, &["FIX-0001", "FIX-0002"]))
+        .unwrap()
+        .1;
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().round, 1);
+    assert_eq!(fix_state(&board, "FIX-0001"), &FixState::Pending);
+    assert_eq!(fix_state(&board, "FIX-0002"), &FixState::Pending);
+}
+
+#[test]
+fn no_problem_before_the_third_round_is_closed() {
+    let board = run(with(
+        with(after_milestones(), through_round(1, "FIX-0001")),
+        [not_valid(2, &["FIX-0002"])],
+    ));
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().round, 2);
+}
+
+#[test]
+fn a_refusal_after_the_third_round_ends_in_problem() {
+    let board = run(three_rounds());
+    assert_eq!(state(&board), MissionState::Review);
+    assert_eq!(board.mission().round, MAX_FIX_ROUNDS);
+    // The findings of this refusal open no round: a human decides.
+    assert_eq!(
+        group(&board, not_valid(4, &["FIX-0004"])),
+        [Change::Mission(MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::NotValid,
+        })]
+    );
+    let board = board.declare(&not_valid(4, &["FIX-0004"])).unwrap().1;
+    assert_eq!(state(&board), MissionState::Problem);
+    assert_eq!(board.fix(fix("FIX-0004")), None);
+}
+
+#[test]
+fn a_fourth_round_is_refused() {
+    let board = run(with(three_rounds(), [not_valid(4, &["FIX-0004"])]));
+    assert_eq!(state(&board), MissionState::Problem);
+    assert_eq!(
+        apply_raw(&board, vec![Change::NewFix(fix_item("FIX-0004", 4))]).unwrap_err(),
+        Refusal::FixRoundsExhausted {
+            max: MAX_FIX_ROUNDS
+        }
+    );
+    // Even read back from refs, a fourth round cannot be opened from review.
+    let in_review = run(three_rounds());
+    assert_eq!(
+        apply_raw(
+            &in_review,
+            vec![
+                Change::Mission(MissionEvent::Verdict {
+                    mission: mission(),
+                    verdict: Verdict::NotValid,
+                }),
+                Change::NewFix(fix_item("FIX-0004", 4)),
+            ]
+        )
+        .unwrap_err(),
+        Refusal::FixRoundsExhausted {
+            max: MAX_FIX_ROUNDS
+        }
+    );
+}
+
+#[test]
+fn a_problem_cannot_be_declared_twice() {
+    let board = run(with(three_rounds(), [not_valid(4, &["FIX-0004"])]));
+    assert_eq!(
+        refusal(&board, not_valid(4, &["FIX-0005"])),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::Verdict,
+            state: MissionState::Problem,
+        }
+    );
+}
+
+#[test]
+fn a_problem_waits_for_the_round_to_be_closed() {
+    let mut declarations = after_milestones();
+    declarations.extend(through_round(1, "FIX-0001"));
+    declarations.extend(through_round(2, "FIX-0002"));
+    declarations.push(not_valid(3, &["FIX-0003"]));
+    let board = run(declarations);
+    assert_eq!(
+        refusal(&board, not_valid(4, &["FIX-0004"])),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::Verdict,
+            state: MissionState::Running,
+        }
+    );
+}
+
+// Mission states
+
+#[test]
+fn a_mission_goes_from_draft_to_done() {
+    let board = draft();
+    assert_eq!(state(&board), MissionState::Draft);
+    assert!(matches!(
+        refusal(&board, started("MIL-0001")),
+        Refusal::MissionNotRunning {
+            state: MissionState::Draft,
+            ..
+        }
+    ));
+    let board = board.declare(&Declaration::Validate).unwrap().1;
+    assert_eq!(state(&board), MissionState::Ready);
+    let board = board.declare(&started("MIL-0001")).unwrap().1;
+    assert_eq!(state(&board), MissionState::Running);
+    let board = run(after_milestones());
+    assert_eq!(state(&board), MissionState::Review);
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+#[test]
+fn a_mission_is_validated_once() {
+    assert_eq!(
+        refusal(&planned(), Declaration::Validate),
+        Refusal::MissionOutOfOrder {
+            mission: mission(),
+            got: MissionStep::Validated,
+            state: MissionState::Ready,
+        }
+    );
+}
+
+#[test]
+fn the_mission_state_is_a_fold_of_its_own_events() {
+    let start = MissionSnapshot::new(draft().mission().mission.clone());
+    let events = [
+        MissionEvent::Validated { mission: mission() },
+        MissionEvent::Started { mission: mission() },
+        MissionEvent::ReviewRequested { mission: mission() },
+        MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::NotValid,
+        },
+        MissionEvent::ReviewRequested { mission: mission() },
+        MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::Valid,
+        },
+    ];
+    let mut incremental = start.clone();
+    for (count, event) in events.iter().enumerate() {
+        incremental = incremental.apply(event).unwrap();
+        assert_eq!(
+            start.replay(events.iter().take(count + 1)).unwrap(),
+            incremental
+        );
+    }
+    assert_eq!(incremental.state, MissionState::Done);
+    assert_eq!(incremental.round, 1);
+    assert_eq!(
+        start
+            .apply(&MissionEvent::Validated {
+                mission: MissionId::new(2)
+            })
+            .unwrap_err(),
+        Refusal::OtherMission {
+            expected: mission(),
+            got: MissionId::new(2),
+        }
+    );
+}
+
+#[test]
+fn every_mission_state_has_a_name() {
+    for (state, text) in [
+        (MissionState::Draft, "draft"),
+        (MissionState::Ready, "ready"),
+        (MissionState::Running, "running"),
+        (MissionState::Review, "review"),
+        (MissionState::Done, "done"),
+        (MissionState::Problem, "problem"),
+    ] {
+        assert_eq!(state.to_string(), text);
+    }
+}
+
+#[test]
+fn a_mission_snapshot_round_trips_through_its_format() {
+    let board = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    let snapshot = board.mission().clone();
+    let text = serde_json::to_string(&snapshot).unwrap();
+    assert!(text.contains("\"MIS-0001\""), "{text}");
+    assert!(text.contains("\"running\""), "{text}");
+    let read: MissionSnapshot = serde_json::from_str(&text).unwrap();
+    assert_eq!(read, snapshot);
+}
+
+#[test]
+fn a_board_is_rebuilt_from_the_snapshots_of_its_entities() {
+    let board = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    let rebuilt = Board::from_snapshots(
+        board.mission().clone(),
+        board.milestones().to_vec(),
+        board.fixes().to_vec(),
+    )
+    .unwrap();
+    assert_eq!(rebuilt, board);
+}
+
+#[test]
+fn a_board_refuses_a_plan_with_issues() {
+    let mut mission = Mission::new(mission(), "Model");
+    mission.milestones = vec![mil("MIL-0001"), mil("MIL-0003")];
+    let issues = Board::new(
+        mission,
+        vec![definition("MIL-0001"), definition("MIL-0003")],
+    )
+    .unwrap_err();
+    assert_eq!(
+        issues,
+        [PlanIssue::Gap {
+            missing: NonZeroU32::new(2).unwrap()
+        }]
+    );
+}
+
+// Groups of events that touch several entities (DEC-0009)
+
+#[test]
+fn the_last_milestone_done_and_the_mission_to_review_are_one_group() {
+    let mut declarations = full_milestone("MIL-0001");
+    declarations.extend(full_milestone("MIL-0002"));
+    declarations.extend(full_milestone("MIL-0003"));
+    declarations.pop();
+    let board = run(declarations);
+    let group = board.decide(&done("MIL-0003", 30)).unwrap();
+    assert_eq!(
+        group.changes(),
+        [
+            Change::Milestone(MilestoneEvent::Done {
+                milestone: mil("MIL-0003"),
+                at: at(30),
+            }),
+            Change::Mission(MissionEvent::ReviewRequested { mission: mission() }),
+        ]
+    );
+    assert_eq!(
+        group.entities(),
+        [
+            EntityId::Milestone(mil("MIL-0003")),
+            EntityId::Mission(mission())
+        ]
+    );
+    let after = board.apply(&group).unwrap();
+    assert_eq!(state(&after), MissionState::Review);
+    assert_eq!(
+        milestone_state(&after, "MIL-0003"),
+        &MilestoneState::Done { at: at(30) }
+    );
+}
+
+#[test]
+fn a_milestone_done_before_the_last_is_a_group_of_one() {
+    let mut declarations = full_milestone("MIL-0001");
+    declarations.pop();
+    let board = run(declarations);
+    assert_eq!(
+        group(&board, done("MIL-0001", 10)),
+        [Change::Milestone(MilestoneEvent::Done {
+            milestone: mil("MIL-0001"),
+            at: at(10),
+        })]
+    );
+}
+
+#[test]
+fn the_first_milestone_started_moves_the_mission_to_running() {
+    assert_eq!(
+        group(&planned(), started("MIL-0001")),
+        [
+            Change::Mission(MissionEvent::Started { mission: mission() }),
+            Change::Milestone(MilestoneEvent::Started {
+                milestone: mil("MIL-0001")
+            }),
+        ]
+    );
+    let board = run(full_milestone("MIL-0001"));
+    assert_eq!(
+        group(&board, started("MIL-0002")),
+        [Change::Milestone(MilestoneEvent::Started {
+            milestone: mil("MIL-0002")
+        })]
+    );
+}
+
+#[test]
+fn the_last_fix_item_done_and_the_mission_to_review_are_one_group() {
+    let board = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001"]), item_started("FIX-0001")],
+    ));
+    assert_eq!(
+        group(&board, item_done("FIX-0001")),
+        [
+            Change::Fix(FixEvent::Done {
+                item: fix("FIX-0001"),
+                at: at(20),
+            }),
+            review_requested(),
+        ]
+    );
+}
+
+#[test]
+fn a_refused_group_changes_nothing() {
+    let board = run(full_milestone("MIL-0001"));
+    let before = board.clone();
+    // The second change is refused, so the first is not kept either.
+    let err = apply_raw(
+        &board,
+        vec![
+            Change::Milestone(MilestoneEvent::Started {
+                milestone: mil("MIL-0002"),
+            }),
+            review_requested(),
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(
+        err,
+        Refusal::UnfinishedMilestone {
+            milestone: mil("MIL-0002")
+        }
+    );
+    assert_eq!(board, before);
+}
+
+#[test]
+fn a_change_names_its_entity() {
+    assert_eq!(review_requested().entity(), EntityId::Mission(mission()));
+    assert_eq!(
+        Change::NewFix(fix_item("FIX-0007", 1)).entity(),
+        EntityId::Fix(fix("FIX-0007"))
+    );
+    assert_eq!(
+        Change::Fix(FixEvent::Started {
+            item: fix("FIX-0007")
+        })
+        .entity(),
+        EntityId::Fix(fix("FIX-0007"))
+    );
+}
