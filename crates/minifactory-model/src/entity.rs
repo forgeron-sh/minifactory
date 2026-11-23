@@ -62,6 +62,8 @@ pub struct Decision {
     pub id: DecisionId,
     pub title: String,
     pub status: DecisionStatus,
+    /// The reasoning, in markdown, written once when the decision is proposed.
+    pub body: String,
 }
 
 impl Decision {
@@ -71,6 +73,16 @@ impl Decision {
             id,
             title: title.into(),
             status: DecisionStatus::Proposed,
+            body: String::new(),
+        }
+    }
+
+    /// The decision with its reasoning.
+    #[must_use]
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
         }
     }
 
@@ -170,6 +182,8 @@ pub struct Mission {
     pub drives: Vec<DriveId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
+    /// The objective and the checklist, in markdown, written once at creation.
+    pub body: String,
 }
 
 impl Mission {
@@ -180,6 +194,16 @@ impl Mission {
             decided: Vec::new(),
             drives: Vec::new(),
             milestones: Vec::new(),
+            body: String::new(),
+        }
+    }
+
+    /// The mission with its objective and checklist.
+    #[must_use]
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
         }
     }
 
@@ -318,6 +342,8 @@ pub struct Milestone {
     /// 1 for the first milestone of the mission.
     pub position: NonZeroU32,
     pub title: String,
+    /// The objective and the checklist, in markdown, written once at creation.
+    pub body: String,
 }
 
 impl Milestone {
@@ -332,6 +358,16 @@ impl Milestone {
             mission,
             position,
             title: title.into(),
+            body: String::new(),
+        }
+    }
+
+    /// The milestone with its objective and checklist.
+    #[must_use]
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
         }
     }
 }
@@ -344,6 +380,8 @@ pub struct FixItem {
     /// 1 for the first round of fix.
     pub round: u8,
     pub title: String,
+    /// The finding, in markdown, written once at creation.
+    pub body: String,
 }
 
 impl FixItem {
@@ -353,6 +391,16 @@ impl FixItem {
             mission,
             round,
             title: title.into(),
+            body: String::new(),
+        }
+    }
+
+    /// The fix item with its finding.
+    #[must_use]
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
         }
     }
 }

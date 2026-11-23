@@ -1571,3 +1571,89 @@ fn mission_events_round_trip_through_their_format() {
     .unwrap();
     assert!(text.contains("not_valid"), "{text}");
 }
+
+/// The key a state is written under in its snapshot.
+fn written_as(value: serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(name) => name,
+        serde_json::Value::Object(map) => map.keys().next().unwrap().clone(),
+        other => panic!("a state is written as a name: {other}"),
+    }
+}
+
+#[test]
+fn every_state_has_the_name_its_snapshot_writes() {
+    let missions: Vec<String> = MissionState::ALL
+        .iter()
+        .map(|state| written_as(serde_json::to_value(state).unwrap()))
+        .collect();
+    assert_eq!(state_names(EntityKind::Mission), missions.as_slice());
+    for state in MissionState::ALL {
+        assert_eq!(
+            state.as_str(),
+            written_as(serde_json::to_value(state).unwrap())
+        );
+    }
+
+    let milestones = [
+        MilestoneState::Planned,
+        MilestoneState::Started,
+        MilestoneState::TestsWritten,
+        MilestoneState::ImplementationDone,
+        MilestoneState::Done { at: at(1) },
+    ];
+    let names: Vec<String> = milestones
+        .iter()
+        .map(|state| written_as(serde_json::to_value(state).unwrap()))
+        .collect();
+    assert_eq!(state_names(EntityKind::Milestone), names.as_slice());
+    for state in &milestones {
+        assert_eq!(
+            state.name(),
+            written_as(serde_json::to_value(state).unwrap())
+        );
+    }
+
+    let fixes = [
+        FixState::Pending,
+        FixState::Started,
+        FixState::Done { at: at(1) },
+    ];
+    let names: Vec<String> = fixes
+        .iter()
+        .map(|state| written_as(serde_json::to_value(state).unwrap()))
+        .collect();
+    assert_eq!(state_names(EntityKind::Fix), names.as_slice());
+    for state in &fixes {
+        assert_eq!(
+            state.name(),
+            written_as(serde_json::to_value(state).unwrap())
+        );
+    }
+
+    assert_eq!(
+        state_names(EntityKind::Decision),
+        ["proposed", "accepted", "rejected", "superseded"]
+    );
+    assert!(state_names(EntityKind::Drive).is_empty());
+}
+
+#[test]
+fn a_state_name_is_parsed_against_its_type() {
+    assert_eq!(parse_state(EntityKind::Mission, "problem"), Ok("problem"));
+    assert_eq!(
+        parse_state(EntityKind::Milestone, "tests_written"),
+        Ok("tests_written")
+    );
+    assert_eq!(parse_state(EntityKind::Fix, "pending"), Ok("pending"));
+    assert_eq!(
+        parse_state(EntityKind::Decision, "proposed"),
+        Ok("proposed")
+    );
+    let err = parse_state(EntityKind::Mission, "pending").unwrap_err();
+    assert_eq!(err.input, "pending");
+    assert!(err.to_string().contains("draft, ready"), "{err}");
+    assert!(parse_state(EntityKind::Drive, "draft").is_err());
+    assert!(parse_state(EntityKind::Mission, "Draft").is_err());
+    assert!(parse_state(EntityKind::Mission, "").is_err());
+}

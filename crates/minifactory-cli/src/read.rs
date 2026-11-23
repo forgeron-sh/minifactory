@@ -1,0 +1,463 @@
+//! The read commands: `list`, `show`, `log` and `board`. None of them writes.
+
+use anyhow::Result;
+use minifactory_model::{
+    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, parse_state,
+};
+use minifactory_store::{Logged, RecordOf, Store, StoreError};
+use serde_json::{Value, json};
+
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::shown::{self, Row, Shown, plural};
+use crate::time::utc;
+
+// list
+
+/// The state a `--where` filter keeps, checked against the type's states.
+fn filter(kind: EntityKind, filter: Option<&str>) -> Result<Option<&'static str>, Failure> {
+    let Some(filter) = filter else {
+        return Ok(None);
+    };
+    let fix = || {
+        Some(format!(
+            "minifactory list {} --where state=<{}>",
+            plural(kind),
+            minifactory_model::state_names(kind).join("|")
+        ))
+    };
+    let what = format!("cannot filter {} by {filter:?}", plural(kind));
+    let Some(("state", value)) = filter.split_once('=') else {
+        return Err(Failure::new(what, "only state=<state> is supported", fix()));
+    };
+    parse_state(kind, value)
+        .map(Some)
+        .map_err(|err| Failure::new(what, err, fix()))
+}
+
+struct Listed {
+    rows: Vec<Row>,
+    /// A ref the store skips, or an entity it cannot read: reference and reason.
+    strays: Vec<(String, String)>,
+}
+
+fn listed<S: Shown>(store: &Store) -> Result<Listed, Failure> {
+    let kind = <S::Id as NumberedId>::KIND;
+    let listing = store
+        .list::<S::Id>()
+        .map_err(|err| Failure::store(format!("cannot list {}", plural(kind)), &err))?;
+    let mut rows = Vec::new();
+    let mut strays: Vec<(String, String)> = listing
+        .strays
+        .iter()
+        .map(|stray| {
+            (
+                stray.reference.clone(),
+                shown::stray_reason(stray.reason).to_owned(),
+            )
+        })
+        .collect();
+    for id in listing.ids {
+        match store.read::<S>(id) {
+            Ok(Some(entry)) => rows.push(Row::of(&entry.snapshot)),
+            // Removed since it was listed.
+            Ok(None) => {}
+            Err(err) if err.is_about_content() => {
+                strays.push((minifactory_store::layout::ref_of(id), err.to_string()));
+            }
+            Err(err) => return Err(shown::unreadable(&id, &err)),
+        }
+    }
+    Ok(Listed { rows, strays })
+}
+
+pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
+    let state = filter(kind, where_)?;
+    let store = crate::init::open()?;
+    let Listed { rows, strays } = match kind {
+        EntityKind::Mission => listed::<MissionSnapshot>(&store)?,
+        EntityKind::Milestone => listed::<MilestoneSnapshot>(&store)?,
+        EntityKind::Fix => listed::<FixSnapshot>(&store)?,
+        EntityKind::Decision => listed::<Decision>(&store)?,
+        EntityKind::Drive => listed::<Drive>(&store)?,
+    };
+    let rows: Vec<Row> = rows
+        .into_iter()
+        .filter(|row| state.is_none_or(|state| row.state == Some(state)))
+        .collect();
+    let mut text: Vec<String> = rows.iter().map(Row::line).collect();
+    if rows.is_empty() {
+        text.push(format!("no {}", plural(kind)));
+    }
+    text.extend(
+        strays
+            .iter()
+            .map(|(reference, reason)| format!("stray {reference}: {reason}")),
+    );
+    Ok(Output::new(
+        text,
+        json!({
+            "type": plural(kind),
+            "entities": rows.iter().map(Row::json).collect::<Vec<_>>(),
+            "strays": strays
+                .iter()
+                .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
+                .collect::<Vec<_>>(),
+        }),
+    ))
+}
+
+// show
+
+/// An entity another one links to, and how.
+struct Link {
+    relation: &'static str,
+    row: Row,
+}
+
+impl Link {
+    fn line(&self) -> String {
+        format!("  {:<10} {}", self.relation, self.row.line())
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "relation": self.relation,
+            "id": self.row.id,
+            "title": self.row.title,
+            "state": self.row.state,
+        })
+    }
+}
+
+/// A linked entity, or a row that says it is missing or unreadable: a show never fails
+/// on what it links to.
+fn link<S: Shown>(store: &Store, relation: &'static str, id: S::Id) -> Link {
+    let row = match store.read::<S>(id) {
+        Ok(Some(entry)) => Row::of(&entry.snapshot),
+        Ok(None) => Row {
+            id: id.to_string(),
+            title: String::new(),
+            state: Some("missing"),
+        },
+        Err(_) => Row {
+            id: id.to_string(),
+            title: String::new(),
+            state: Some("unreadable"),
+        },
+    };
+    Link { relation, row }
+}
+
+fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Link>, Failure> {
+    let mission = &snapshot.mission;
+    let mut links: Vec<Link> = mission
+        .milestones
+        .iter()
+        .map(|id| link::<MilestoneSnapshot>(store, "milestone", *id))
+        .collect();
+    let fixes = store.fixes_of(mission.id).map_err(|err| {
+        Failure::store(format!("cannot read the fix items of {}", mission.id), &err)
+    })?;
+    links.extend(fixes.iter().map(|fix| Link {
+        relation: "fix item",
+        row: Row::of(&fix.snapshot),
+    }));
+    links.extend(
+        mission
+            .decided
+            .iter()
+            .map(|id| link::<Decision>(store, "decided", *id)),
+    );
+    links.extend(
+        mission
+            .drives
+            .iter()
+            .map(|id| link::<Drive>(store, "drive", *id)),
+    );
+    Ok(links)
+}
+
+fn shown<S: Shown>(
+    store: &Store,
+    id: S::Id,
+    links: impl FnOnce(&Store, &S) -> Result<Vec<Link>, Failure>,
+) -> Result<Output> {
+    let snapshot = shown::read::<S>(store, id)?;
+    let links = links(store, &snapshot)?;
+    let kind = <S::Id as NumberedId>::KIND;
+    let row = Row::of(&snapshot);
+    let mut text = vec![
+        format!("{}  {}  {}", row.id, kind, row.state_text()),
+        format!("title: {}", row.title),
+    ];
+    if let Some(body) = snapshot.body().filter(|body| !body.is_empty()) {
+        text.push(String::new());
+        text.extend(body.lines().map(str::to_owned));
+    }
+    if !links.is_empty() {
+        text.push(String::new());
+        text.push("links:".to_owned());
+        text.extend(links.iter().map(Link::line));
+    }
+    let snapshot_json = serde_json::to_value(&snapshot)
+        .map_err(|err| Failure::new(format!("cannot print {id}"), err, None))?;
+    Ok(Output::new(
+        text,
+        json!({
+            "id": row.id,
+            "kind": kind.as_str(),
+            "title": row.title,
+            "state": row.state,
+            "body": snapshot.body(),
+            "snapshot": snapshot_json,
+            "links": links.iter().map(Link::json).collect::<Vec<_>>(),
+        }),
+    ))
+}
+
+pub fn show(input: &str) -> Result<Output> {
+    let id = shown::parse_any(input)?;
+    let store = crate::init::open()?;
+    match id {
+        EntityId::Mission(id) => shown::<MissionSnapshot>(&store, id, links_of_mission),
+        EntityId::Milestone(id) => shown::<MilestoneSnapshot>(&store, id, |store, snapshot| {
+            Ok(vec![link::<MissionSnapshot>(
+                store,
+                "mission",
+                snapshot.milestone.mission,
+            )])
+        }),
+        EntityId::Fix(id) => shown::<FixSnapshot>(&store, id, |store, snapshot| {
+            Ok(vec![link::<MissionSnapshot>(
+                store,
+                "mission",
+                snapshot.item.mission,
+            )])
+        }),
+        EntityId::Decision(id) => shown::<Decision>(&store, id, |_, _| Ok(Vec::new())),
+        EntityId::Drive(id) => shown::<Drive>(&store, id, |_, _| Ok(Vec::new())),
+    }
+}
+
+// log
+
+/// One event of one entity, as `log` prints it.
+struct Event {
+    id: String,
+    logged: Logged<Value>,
+}
+
+impl Event {
+    /// The name of the record: `created`, or the variant of the model's event.
+    fn name(&self) -> String {
+        let Value::Object(record) = &self.logged.record else {
+            return "record".to_owned();
+        };
+        if record.contains_key("created") {
+            return "created".to_owned();
+        }
+        match record.get("event") {
+            Some(Value::Object(event)) => event.keys().next().cloned(),
+            Some(Value::String(name)) => Some(name.clone()),
+            // serde_json's enum, not one of this project's.
+            _ => None,
+        }
+        .unwrap_or_else(|| "event".to_owned())
+    }
+
+    fn line(&self) -> String {
+        format!(
+            "{}  {}  {:<20} {}",
+            utc(self.logged.at),
+            self.id,
+            self.name(),
+            self.logged.head
+        )
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "id": self.id,
+            "at": self.logged.at.as_unix_seconds(),
+            "head": self.logged.head.to_string(),
+            "event": self.name(),
+            "record": self.logged.record,
+        })
+    }
+}
+
+fn events_of<S: Shown>(store: &Store, id: S::Id) -> Result<Vec<Event>, Failure> {
+    let logged = store
+        .log::<S>(id)
+        .map_err(|err| shown::unreadable(&id, &err))?;
+    logged
+        .into_iter()
+        .map(|logged: Logged<RecordOf<S>>| {
+            let record = serde_json::to_value(&logged.record)
+                .map_err(|err| Failure::new(format!("cannot print {id}"), err, None))?;
+            Ok(Event {
+                id: id.to_string(),
+                logged: Logged {
+                    head: logged.head,
+                    at: logged.at,
+                    record,
+                },
+            })
+        })
+        .collect()
+}
+
+fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
+    match id {
+        EntityId::Mission(id) => events_of::<MissionSnapshot>(store, id),
+        EntityId::Milestone(id) => events_of::<MilestoneSnapshot>(store, id),
+        EntityId::Fix(id) => events_of::<FixSnapshot>(store, id),
+        EntityId::Decision(id) => events_of::<Decision>(store, id),
+        EntityId::Drive(id) => events_of::<Drive>(store, id),
+    }
+}
+
+/// Every entity of every type, skipping the refs the store skips.
+fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
+    fn ids<I: NumberedId>(
+        store: &Store,
+        entity: fn(I) -> EntityId,
+    ) -> Result<Vec<EntityId>, Failure> {
+        store
+            .list::<I>()
+            .map(|listing| listing.ids.into_iter().map(entity).collect())
+            .map_err(|err| Failure::store(format!("cannot list {}", plural(I::KIND)), &err))
+    }
+    let mut all = ids::<MissionId>(store, EntityId::Mission)?;
+    all.extend(ids::<MilestoneId>(store, EntityId::Milestone)?);
+    all.extend(ids::<FixId>(store, EntityId::Fix)?);
+    all.extend(ids::<DecisionId>(store, EntityId::Decision)?);
+    all.extend(ids::<DriveId>(store, EntityId::Drive)?);
+    Ok(all)
+}
+
+pub fn log(input: Option<&str>) -> Result<Output> {
+    let one = input.map(shown::parse_any).transpose()?;
+    let store = crate::init::open()?;
+    let events = match one {
+        Some(id) => {
+            let events = events_of_any(&store, id)?;
+            if events.is_empty() {
+                return Err(shown::missing(&id, id.kind()).into());
+            }
+            events
+        }
+        None => {
+            let mut events = Vec::new();
+            for id in every_entity(&store)? {
+                events.extend(events_of_any(&store, id)?);
+            }
+            // Stable: within one entity, its own order stays.
+            events.sort_by_key(|event| event.logged.at);
+            events
+        }
+    };
+    let mut text: Vec<String> = events.iter().map(Event::line).collect();
+    if events.is_empty() {
+        text.push("no events".to_owned());
+    }
+    Ok(Output::new(
+        text,
+        Value::Array(events.iter().map(Event::json).collect()),
+    ))
+}
+
+// board
+
+pub fn board(input: &str) -> Result<Output> {
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    let store = crate::init::open()?;
+    let read = store.read_board(id).map_err(|err| match err {
+        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Mission),
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::WrongRecord { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. } => Failure::new(
+            format!("cannot read the board of {id}"),
+            &err,
+            Some(format!("minifactory show {id}, then minifactory log {id}")),
+        ),
+    })?;
+    let board = read.board();
+    let mission = board.mission();
+    let head = Row::of(mission);
+    let mut text = vec![format!(
+        "{}  {}  round {}  {}",
+        head.id,
+        head.state_text(),
+        mission.round,
+        head.title
+    )];
+    let milestones: Vec<(u32, Row)> = board
+        .milestones()
+        .iter()
+        .map(|m| (m.milestone.position.get(), Row::of(m)))
+        .collect();
+    text.extend(
+        milestones
+            .iter()
+            .map(|(position, row)| format!("  {position}  {}", row.line())),
+    );
+    let mut rounds: Vec<(u8, Vec<Row>)> = Vec::new();
+    for fix in board.fixes() {
+        let row = Row::of(fix);
+        match rounds
+            .iter_mut()
+            .find(|(round, _)| *round == fix.item.round)
+        {
+            Some((_, rows)) => rows.push(row),
+            None => rounds.push((fix.item.round, vec![row])),
+        }
+    }
+    rounds.sort_by_key(|(round, _)| *round);
+    for (round, rows) in &rounds {
+        text.push(format!("round {round}"));
+        text.extend(rows.iter().map(|row| format!("  {}", row.line())));
+    }
+    let mut mission_json = head.json();
+    if let Value::Object(map) = &mut mission_json {
+        map.insert("round".to_owned(), json!(mission.round));
+    }
+    Ok(Output::new(
+        text,
+        json!({
+            "mission": mission_json,
+            "milestones": milestones
+                .iter()
+                .map(|(position, row)| {
+                    let mut value = row.json();
+                    if let Value::Object(map) = &mut value {
+                        map.insert("position".to_owned(), json!(position));
+                    }
+                    value
+                })
+                .collect::<Vec<_>>(),
+            "rounds": rounds
+                .iter()
+                .map(|(round, rows)| json!({
+                    "round": round,
+                    "fixes": rows.iter().map(Row::json).collect::<Vec<_>>(),
+                }))
+                .collect::<Vec<_>>(),
+        }),
+    ))
+}

@@ -1,3 +1,94 @@
-fn main() {
-    println!("minifactory {}", env!("CARGO_PKG_VERSION"));
+//! The `minifactory` command line. A thin layer: every rule is the model's and every ref
+//! is read or written by the store; this binary parses, calls them and prints.
+
+mod actor;
+mod cli;
+mod failure;
+mod inbox;
+mod init;
+mod output;
+mod read;
+mod shown;
+mod sync;
+mod time;
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::process::ExitCode;
+
+use clap::Parser;
+use clap::error::ErrorKind;
+
+use crate::cli::{Cli, Command};
+use crate::failure::Failure;
+use crate::output::Output;
+
+fn main() -> ExitCode {
+    run(std::env::args_os())
+}
+
+fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let cli = match Cli::try_parse_from(args) {
+        Ok(cli) => cli,
+        Err(err) => return usage(&err),
+    };
+    let json = cli.json;
+    match execute(cli.command) {
+        Ok(output) => print(&output, json),
+        Err(err) => fail(&Failure::from_error(&err), json),
+    }
+}
+
+fn execute(command: Command) -> anyhow::Result<Output> {
+    match command {
+        Command::Init { authority } => init::run(authority.as_deref()),
+        Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
+        Command::Show { id } => read::show(&id),
+        Command::Log { id } => read::log(id.as_deref()),
+        Command::Board { id } => read::board(&id),
+        Command::Inbox => inbox::run(),
+        Command::Sync => sync::run(),
+    }
+}
+
+/// Help and version go to stdout with code 0; any other parse error is one line.
+fn usage(err: &clap::Error) -> ExitCode {
+    match err.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
+            print!("{err}");
+            ExitCode::SUCCESS
+        }
+        // clap's enum is not exhaustive: every other kind is a usage error.
+        _ => fail(&Failure::usage(err), false),
+    }
+}
+
+fn print(output: &Output, json: bool) -> ExitCode {
+    let text = if json {
+        output.json_line()
+    } else {
+        output.text()
+    };
+    let mut stdout = std::io::stdout().lock();
+    let written = stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush());
+    match (written, output.failure()) {
+        (Ok(()), None) => ExitCode::SUCCESS,
+        (Ok(()), Some(failure)) => {
+            eprintln!("minifactory: {failure}");
+            ExitCode::FAILURE
+        }
+        // Nowhere left to say it: a closed pipe or a full disk.
+        (Err(_), _) => ExitCode::FAILURE,
+    }
+}
+
+/// One line on stderr, and with `--json` the same failure as one value on stdout.
+fn fail(failure: &Failure, json: bool) -> ExitCode {
+    eprintln!("minifactory: {failure}");
+    if json {
+        println!("{}", failure.json());
+    }
+    ExitCode::FAILURE
 }

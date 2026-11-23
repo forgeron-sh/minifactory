@@ -1,0 +1,49 @@
+//! What a command prints: the same data as text, or as one JSON value with `--json`.
+
+use serde_json::Value;
+
+use crate::failure::Failure;
+
+pub struct Output {
+    text: Vec<String>,
+    json: Value,
+    /// A command that reports what it did and still fails, as a sync whose push was
+    /// refused: the report is printed, then the failure, and the exit code is 1.
+    failure: Option<Failure>,
+}
+
+impl Output {
+    pub const fn new(text: Vec<String>, json: Value) -> Self {
+        Self {
+            text,
+            json,
+            failure: None,
+        }
+    }
+
+    #[must_use]
+    pub fn failed(self, failure: Failure) -> Self {
+        Self {
+            failure: Some(failure),
+            ..self
+        }
+    }
+
+    pub const fn failure(&self) -> Option<&Failure> {
+        self.failure.as_ref()
+    }
+
+    /// The text lines, each ended by a newline.
+    pub fn text(&self) -> String {
+        self.text.iter().map(|line| format!("{line}\n")).collect()
+    }
+
+    /// One JSON value on one line, holding the failure under `error` when there is one.
+    pub fn json_line(&self) -> String {
+        let mut json = self.json.clone();
+        if let (Some(failure), Value::Object(map)) = (&self.failure, &mut json) {
+            map.insert("error".to_owned(), failure.json_value());
+        }
+        format!("{json}\n")
+    }
+}

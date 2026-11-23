@@ -1,0 +1,13 @@
+//! The binary's end-to-end tests, in one binary so the helpers are shared. Each runs the
+//! compiled `minifactory` in a repository of its own.
+
+#[cfg(test)]
+mod common;
+#[cfg(test)]
+mod inbox;
+#[cfg(test)]
+mod init;
+#[cfg(test)]
+mod read;
+#[cfg(test)]
+mod sync;

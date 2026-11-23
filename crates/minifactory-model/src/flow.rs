@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
-use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
+use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot,
     MilestoneState, Refusal, Snapshot, SnapshotIssue, Step,
@@ -47,6 +47,58 @@ impl MissionState {
             MissionState::Problem => "problem",
         }
     }
+}
+
+impl MissionState {
+    pub const ALL: [MissionState; 6] = [
+        MissionState::Draft,
+        MissionState::Ready,
+        MissionState::Running,
+        MissionState::Review,
+        MissionState::Done,
+        MissionState::Problem,
+    ];
+}
+
+/// A state name that the entity type does not have.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{kind} has no state {input:?}: expected one of {}", if .expected.is_empty() { "none".to_owned() } else { .expected.join(", ") })]
+pub struct StateError {
+    pub kind: EntityKind,
+    pub input: String,
+    pub expected: &'static [&'static str],
+}
+
+/// The names of a type's states, as its snapshot writes them.
+pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
+    match kind {
+        EntityKind::Mission => &["draft", "ready", "running", "review", "done", "problem"],
+        EntityKind::Milestone => &[
+            "planned",
+            "started",
+            "tests_written",
+            "implementation_done",
+            "done",
+        ],
+        EntityKind::Fix => &["pending", "started", "done"],
+        EntityKind::Decision => &["proposed", "accepted", "rejected", "superseded"],
+        // A drive has no state: it is created and stays as it is.
+        EntityKind::Drive => &[],
+    }
+}
+
+/// The state name `input` of a type, checked against the names it has.
+pub fn parse_state(kind: EntityKind, input: &str) -> Result<&'static str, StateError> {
+    let expected = state_names(kind);
+    expected
+        .iter()
+        .copied()
+        .find(|name| *name == input)
+        .ok_or_else(|| StateError {
+            kind,
+            input: input.to_owned(),
+            expected,
+        })
 }
 
 impl fmt::Display for MissionState {

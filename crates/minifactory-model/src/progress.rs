@@ -313,6 +313,17 @@ pub enum MilestoneState {
 }
 
 impl MilestoneState {
+    /// The name of the state, as the snapshot writes it.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            MilestoneState::Planned => "planned",
+            MilestoneState::Started => "started",
+            MilestoneState::TestsWritten => "tests_written",
+            MilestoneState::ImplementationDone => "implementation_done",
+            MilestoneState::Done { .. } => "done",
+        }
+    }
+
     /// The step this state expects next; `None` once the milestone is done.
     pub const fn next_step(&self) -> Option<Step> {
         match self {
@@ -355,6 +366,15 @@ pub enum FixState {
 }
 
 impl FixState {
+    /// The name of the state, as the snapshot writes it.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            FixState::Pending => "pending",
+            FixState::Started => "started",
+            FixState::Done { .. } => "done",
+        }
+    }
+
     pub const fn is_started(&self) -> bool {
         match self {
             FixState::Started => true,

@@ -1,0 +1,338 @@
+//! Helpers shared by the CLI's tests. Entities are written through the store, as the
+//! commands of MIS-0007 will; what the binary prints is checked from the outside.
+
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+use std::thread;
+use std::time::Duration;
+
+use assert_cmd::Command;
+use minifactory_model::{
+    Decision, DecisionEvent, DecisionId, Declaration, FixEvent, FixId, FixItem, MilestoneEvent,
+    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Timestamp,
+};
+use minifactory_store::{Record, Store};
+use serde_json::Value;
+use tempfile::TempDir;
+
+/// Runs git in `dir` and returns its trimmed output. Fails the test when git fails.
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let output = Process::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@localhost")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@localhost")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// The binary, run in `dir` as the human: no role marker is inherited from the session
+/// that runs the tests.
+pub fn minifactory(dir: &Path) -> Command {
+    let mut command = Command::cargo_bin("minifactory").unwrap();
+    command.current_dir(dir).env_remove("MINIFACTORY_ROLE");
+    command
+}
+
+/// What one run printed.
+pub struct Run {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl Run {
+    /// The one JSON value printed on stdout.
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.stdout)
+            .unwrap_or_else(|err| panic!("not one JSON value ({err}): {}", self.stdout))
+    }
+
+    /// Asserts the run failed with exit code 1 and one line on stderr, without a panic.
+    pub fn assert_one_line_error(&self) -> &str {
+        assert_eq!(
+            self.code, 1,
+            "stdout: {}\nstderr: {}",
+            self.stdout, self.stderr
+        );
+        assert!(!self.stderr.contains("panicked"), "{}", self.stderr);
+        assert_eq!(
+            self.stderr.trim_end().lines().count(),
+            1,
+            "one line expected: {:?}",
+            self.stderr
+        );
+        self.stderr.trim_end()
+    }
+}
+
+pub fn run(dir: &Path, args: &[&str]) -> Run {
+    let output = minifactory(dir).args(args).output().unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// A git repository in a temporary directory, removed with the value.
+pub struct Repo {
+    dir: TempDir,
+    pub path: PathBuf,
+}
+
+impl Repo {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("repo");
+        std::fs::create_dir(&path).unwrap();
+        git(&path, &["init", "-q"]);
+        Self { dir, path }
+    }
+
+    /// A directory outside any repository, next to this one.
+    pub fn outside(&self) -> PathBuf {
+        let path = self.dir.path().join("outside");
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    pub fn store(&self) -> Store {
+        Store::open(&self.path).unwrap()
+    }
+
+    pub fn run(&self, args: &[&str]) -> Run {
+        run(&self.path, args)
+    }
+
+    pub fn git(&self, args: &[&str]) -> String {
+        git(&self.path, args)
+    }
+}
+
+/// A bare authority and two clones of it.
+pub struct Pair {
+    _dir: TempDir,
+    pub authority: PathBuf,
+    pub a: PathBuf,
+    pub b: PathBuf,
+}
+
+impl Pair {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = dir.path().join("authority.git");
+        std::fs::create_dir(&authority).unwrap();
+        git(&authority, &["init", "-q", "--bare"]);
+        git(&authority, &["config", "gc.auto", "0"]);
+        for name in ["a", "b"] {
+            git(
+                dir.path(),
+                &["clone", "-q", authority.to_str().unwrap(), name],
+            );
+        }
+        Self {
+            a: dir.path().join("a"),
+            b: dir.path().join("b"),
+            authority,
+            _dir: dir,
+        }
+    }
+
+    /// Every ref under `refs/minifactory/` of the repository at `path`, with its target.
+    pub fn refs(path: &Path) -> Vec<String> {
+        git(
+            path,
+            &[
+                "for-each-ref",
+                "--format=%(refname) %(objectname)",
+                "refs/minifactory/",
+            ],
+        )
+        .lines()
+        .map(str::to_owned)
+        .collect()
+    }
+}
+
+pub const BODY: &str = "## Objective\n\nShow what waits on the human.\n\n- [ ] inbox\n";
+
+pub fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+/// Commit times are in seconds: waiting past one keeps two writes apart in age.
+pub fn next_second() {
+    thread::sleep(Duration::from_millis(1100));
+}
+
+/// A proposed decision, with its body.
+pub fn decision(store: &Store, title: &str) -> DecisionId {
+    let id = store.allocate::<DecisionId>().unwrap();
+    store
+        .append::<Decision>(
+            id,
+            None,
+            &Record::Created(Decision::new(id, title).with_body(BODY)),
+        )
+        .unwrap();
+    id
+}
+
+/// A decision moved by one event.
+pub fn decide(store: &Store, id: DecisionId, event: DecisionEvent) {
+    let head = store.head(id).unwrap();
+    store
+        .append::<Decision>(id, head, &Record::Event(event))
+        .unwrap();
+}
+
+/// A draft mission with `milestones` milestones, each with its body.
+pub fn mission(store: &Store, title: &str, milestones: u32) -> (MissionId, Vec<MilestoneId>) {
+    let id = store.allocate::<MissionId>().unwrap();
+    let ids: Vec<MilestoneId> = (0..milestones)
+        .map(|_| store.allocate::<MilestoneId>().unwrap())
+        .collect();
+    let mut definition = Mission::new(id, title).with_body(BODY);
+    definition.milestones.clone_from(&ids);
+    store
+        .append::<MissionSnapshot>(id, None, &Record::Created(definition))
+        .unwrap();
+    for (index, milestone) in ids.iter().enumerate() {
+        let position = NonZeroU32::new(u32::try_from(index).unwrap() + 1).unwrap();
+        store
+            .append::<MilestoneSnapshot>(
+                *milestone,
+                None,
+                &Record::Created(
+                    minifactory_model::Milestone::new(
+                        *milestone,
+                        id,
+                        position,
+                        format!("milestone {}", index + 1),
+                    )
+                    .with_body(BODY),
+                ),
+            )
+            .unwrap();
+    }
+    (id, ids)
+}
+
+/// Declares each step in turn on the mission's board, writing each group.
+pub fn declare(store: &Store, mission: MissionId, declarations: Vec<Declaration>) {
+    for declaration in declarations {
+        let read = store.read_board(mission).unwrap();
+        let group = read.board().decide(&declaration).unwrap();
+        store.write_group(&read, &group).unwrap();
+    }
+}
+
+/// Every step of a milestone.
+pub fn steps(milestone: MilestoneId) -> Vec<Declaration> {
+    vec![
+        Declaration::Milestone(MilestoneEvent::Started { milestone }),
+        Declaration::Milestone(MilestoneEvent::TestsWritten {
+            milestone,
+            tests: "aa".parse().unwrap(),
+        }),
+        Declaration::Milestone(MilestoneEvent::ImplementationDone {
+            milestone,
+            tree: "bb".parse().unwrap(),
+        }),
+        Declaration::Milestone(MilestoneEvent::Done {
+            milestone,
+            at: at(10),
+        }),
+    ]
+}
+
+/// Validates a mission and runs its milestones to review.
+pub fn to_review(store: &Store, mission: MissionId, milestones: &[MilestoneId]) {
+    let mut declarations = vec![Declaration::Validate];
+    for milestone in milestones {
+        declarations.extend(steps(*milestone));
+    }
+    declare(store, mission, declarations);
+}
+
+/// A `not valid` verdict with one finding, then the finding fixed: back to review.
+pub fn round(store: &Store, mission: MissionId, round: u8) -> FixId {
+    let item = store.allocate::<FixId>().unwrap();
+    let finding =
+        FixItem::new(item, mission, round, format!("finding of round {round}")).with_body(BODY);
+    declare(
+        store,
+        mission,
+        vec![
+            Declaration::NotValid {
+                findings: vec![finding],
+            },
+            Declaration::Fix(FixEvent::Started { item }),
+            Declaration::Fix(FixEvent::Done { item, at: at(20) }),
+        ],
+    );
+    item
+}
+
+/// A mission refused after its last round of fix: in problem.
+pub fn in_problem(store: &Store, title: &str) -> MissionId {
+    let (id, milestones) = mission(store, title, 1);
+    to_review(store, id, &milestones);
+    for n in 1..=minifactory_model::MAX_FIX_ROUNDS {
+        round(store, id, n);
+    }
+    declare(
+        store,
+        id,
+        vec![Declaration::NotValid {
+            findings: Vec::new(),
+        }],
+    );
+    id
+}
+
+/// What a repository holds that a read must leave alone: every ref with its target,
+/// every file under the git directory but the index (git may refresh its stat data), the
+/// config, and the working tree's status.
+pub fn state_of(path: &Path) -> Vec<String> {
+    let mut state = vec![git(
+        path,
+        &["for-each-ref", "--format=%(refname) %(objectname)"],
+    )];
+    let mut files = Vec::new();
+    collect(&path.join(".git"), &mut files);
+    files.sort();
+    state.extend(files);
+    state.push(git(
+        path,
+        &["status", "--porcelain", "--untracked-files=all"],
+    ));
+    state
+}
+
+fn collect(dir: &Path, files: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, files);
+        } else if path.file_name().is_some_and(|name| name != "index") {
+            let bytes = std::fs::read(&path).unwrap();
+            files.push(format!("{} {}", path.display(), bytes.len()));
+            if path.file_name().is_some_and(|name| name == "config") {
+                files.push(String::from_utf8_lossy(&bytes).into_owned());
+            }
+        }
+    }
+}
