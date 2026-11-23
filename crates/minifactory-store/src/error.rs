@@ -1,0 +1,81 @@
+use minifactory_model::{BoardError, IdsExhausted, Refusal, SnapshotIssue};
+use thiserror::Error;
+
+use crate::Head;
+
+fn shown(head: Option<&Head>) -> String {
+    head.map_or_else(|| "nothing".to_owned(), ToString::to_string)
+}
+
+/// Why the store could not read or write. Messages are one line.
+#[derive(Debug, Error)]
+pub enum StoreError {
+    #[error("{context}: {source}")]
+    Git {
+        context: &'static str,
+        #[source]
+        source: gix::Error,
+    },
+    /// What a ref holds is not what the store writes.
+    #[error("{reference}: {reason}")]
+    Corrupt { reference: String, reason: String },
+    /// A snapshot read from a ref is not one the fold of its events could produce.
+    #[error("{reference}: {issue}")]
+    Invalid {
+        reference: String,
+        issue: SnapshotIssue,
+    },
+    #[error("{reference} does not exist")]
+    Missing { reference: String },
+    #[error(transparent)]
+    Board(#[from] BoardError),
+    /// The model refuses the event: nothing was written.
+    #[error(transparent)]
+    Refused(#[from] Refusal),
+    /// A ref no longer points at the head its writer read: another writer got there
+    /// first, and `actual` is what it wrote.
+    #[error("{reference} moved: expected {}, found {}", shown(.expected.as_ref()), shown(.actual.as_ref()))]
+    Conflict {
+        reference: String,
+        expected: Option<Head>,
+        actual: Option<Head>,
+    },
+    #[error(transparent)]
+    Exhausted(#[from] IdsExhausted),
+    /// The `git` binary could not be run.
+    #[error("cannot run git {command}: {source}")]
+    Transport {
+        command: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+    /// `git fetch` or `git push` failed: for a push, nothing moved on the remote.
+    #[error("git {command} refused: {reason}")]
+    Rejected {
+        command: &'static str,
+        reason: String,
+    },
+    /// A record that spans a mission's board: only a group written on that board
+    /// applies the rules between its entities, so `append` does not write it.
+    #[error("{reference}: a flow record is written with write_group, on its mission's board")]
+    NeedsGroup { reference: String },
+    /// A record that cannot follow the head it is given.
+    #[error("{reference}: {reason}")]
+    WrongRecord {
+        reference: String,
+        reason: &'static str,
+    },
+}
+
+impl StoreError {
+    pub(crate) fn git(context: &'static str) -> impl FnOnce(gix::Error) -> Self {
+        move |source| StoreError::Git { context, source }
+    }
+
+    pub(crate) fn corrupt(reference: &str, reason: impl Into<String>) -> Self {
+        StoreError::Corrupt {
+            reference: reference.to_owned(),
+            reason: reason.into(),
+        }
+    }
+}

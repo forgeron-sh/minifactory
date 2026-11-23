@@ -2,6 +2,7 @@ use std::num::NonZeroU32;
 
 use super::*;
 use crate::id::{FixId, MilestoneId};
+use crate::progress::{Refusal, Snapshot};
 
 #[test]
 fn decision_status_round_trips() {
@@ -118,6 +119,25 @@ fn a_duplicate_position_is_reported() {
     );
 }
 
+/// Finding 2 of the MIS-0002 review: two records of one milestone at two positions
+/// used to pass, and the second could never leave the planned state.
+#[test]
+fn a_duplicated_milestone_identifier_is_reported() {
+    let mission = planned(&[4]);
+    let milestones = [milestone(4, 1, 1), milestone(4, 1, 2)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [PlanIssue::DuplicateMilestone {
+            milestone: MilestoneId::new(4)
+        }]
+    );
+    let text = PlanIssue::DuplicateMilestone {
+        milestone: MilestoneId::new(4),
+    }
+    .to_string();
+    assert!(text.contains("MIL-0004"), "{text}");
+}
+
 #[test]
 fn a_milestone_of_another_mission_is_reported() {
     let mission = planned(&[4]);
@@ -177,4 +197,114 @@ fn plan_issues_read_as_one_line() {
     let text = PlanIssue::Gap { missing: pos(2) }.to_string();
     assert!(text.contains('2'));
     assert!(!text.contains('\n'));
+}
+
+// A decision has its own ref (DEC-0009): its status moves by events.
+
+fn dec(n: u32) -> DecisionId {
+    DecisionId::new(n)
+}
+
+#[test]
+fn a_decision_is_accepted_then_superseded_or_rejected() {
+    let proposed = Decision::new(dec(3), "No dogfooding");
+    let accepted = proposed
+        .apply(&DecisionEvent::Accepted { decision: dec(3) })
+        .unwrap();
+    assert_eq!(accepted.status, DecisionStatus::Accepted);
+    let superseded = accepted
+        .apply(&DecisionEvent::Superseded { decision: dec(3) })
+        .unwrap();
+    assert_eq!(superseded.status, DecisionStatus::Superseded);
+    let rejected = proposed
+        .apply(&DecisionEvent::Rejected { decision: dec(3) })
+        .unwrap();
+    assert_eq!(rejected.status, DecisionStatus::Rejected);
+    assert_eq!(
+        proposed
+            .replay(&[
+                DecisionEvent::Accepted { decision: dec(3) },
+                DecisionEvent::Superseded { decision: dec(3) },
+            ])
+            .unwrap(),
+        superseded
+    );
+    for decision in [&proposed, &accepted, &superseded, &rejected] {
+        assert_eq!(decision.validate(), Ok(()));
+    }
+    assert_eq!(proposed.status, DecisionStatus::Proposed);
+}
+
+#[test]
+fn a_decision_moves_only_along_its_statuses() {
+    let proposed = Decision::new(dec(3), "No dogfooding");
+    let accepted = proposed
+        .apply(&DecisionEvent::Accepted { decision: dec(3) })
+        .unwrap();
+    let rejected = proposed
+        .apply(&DecisionEvent::Rejected { decision: dec(3) })
+        .unwrap();
+    for (decision, event) in [
+        (&proposed, DecisionEvent::Superseded { decision: dec(3) }),
+        (&accepted, DecisionEvent::Accepted { decision: dec(3) }),
+        (&accepted, DecisionEvent::Rejected { decision: dec(3) }),
+        (&rejected, DecisionEvent::Accepted { decision: dec(3) }),
+        (&rejected, DecisionEvent::Superseded { decision: dec(3) }),
+    ] {
+        assert_eq!(
+            decision.apply(&event).unwrap_err(),
+            Refusal::DecisionOutOfOrder {
+                decision: dec(3),
+                status: decision.status,
+                got: event.status(),
+            }
+        );
+    }
+    assert_eq!(
+        proposed
+            .apply(&DecisionEvent::Accepted { decision: dec(4) })
+            .unwrap_err(),
+        Refusal::OtherDecision {
+            expected: dec(3),
+            got: dec(4)
+        }
+    );
+    let text = Refusal::DecisionOutOfOrder {
+        decision: dec(3),
+        status: DecisionStatus::Rejected,
+        got: DecisionStatus::Accepted,
+    }
+    .to_string();
+    assert!(text.contains("DEC-0003"), "{text}");
+    assert!(text.contains("rejected"), "{text}");
+}
+
+#[test]
+fn decisions_and_their_events_round_trip_through_their_format() {
+    let decision = Decision::new(dec(3), "No dogfooding");
+    let text = serde_json::to_string(&decision).unwrap();
+    assert!(text.contains("\"DEC-0003\""), "{text}");
+    assert!(text.contains("\"proposed\""), "{text}");
+    assert_eq!(serde_json::from_str::<Decision>(&text).unwrap(), decision);
+    for event in [
+        DecisionEvent::Accepted { decision: dec(3) },
+        DecisionEvent::Rejected { decision: dec(3) },
+        DecisionEvent::Superseded { decision: dec(3) },
+    ] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains(event.status().as_str()), "{text}");
+        assert_eq!(event.decision(), dec(3));
+        assert_eq!(serde_json::from_str::<DecisionEvent>(&text).unwrap(), event);
+    }
+}
+
+#[test]
+fn definitions_round_trip_through_their_format() {
+    let mut mission = planned(&[4]);
+    mission.decided.push(dec(9));
+    let text = serde_json::to_string(&mission).unwrap();
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+    let item = FixItem::new(FixId::new(2), MissionId::new(1), 1, "finding");
+    let text = serde_json::to_string(&item).unwrap();
+    assert_eq!(serde_json::from_str::<FixItem>(&text).unwrap(), item);
 }

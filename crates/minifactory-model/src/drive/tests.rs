@@ -172,3 +172,41 @@ fn drives_whose_writers_read_have_no_issue() {
     notebook.writers = vec![Role::Reviewer];
     assert_eq!(notebook.issues(), []);
 }
+
+// A drive has its own ref (DEC-0009). The model defines no drive event yet, so its
+// snapshot is its definition.
+
+#[test]
+fn a_drive_round_trips_through_its_format() {
+    let mut shared = drive(
+        &[Role::Reviewer],
+        Readers::Only(vec![Role::Reviewer, Role::Human(HumanForm::Mcp)]),
+    );
+    shared.name = "references".to_owned();
+    for drive in [
+        Drive::for_mission(DriveId::new(1), crate::id::MissionId::new(3)),
+        shared,
+    ] {
+        let text = serde_json::to_string(&drive).unwrap();
+        assert!(text.contains(&format!("\"{}\"", drive.id)), "{text}");
+        assert_eq!(serde_json::from_str::<Drive>(&text).unwrap(), drive);
+    }
+    let text = serde_json::to_string(&drive(
+        &[],
+        Readers::Only(vec![Role::Human(HumanForm::Mcp)]),
+    ))
+    .unwrap();
+    assert!(text.contains("\"human via mcp\""), "{text}");
+    assert!(text.contains("\"shared\""), "{text}");
+    let text = text.replace("human via mcp", "robot");
+    assert!(serde_json::from_str::<Drive>(&text).is_err());
+}
+
+#[test]
+fn a_drive_is_its_own_snapshot() {
+    use crate::progress::Snapshot;
+    let drive = Drive::for_mission(DriveId::new(1), crate::id::MissionId::new(3));
+    let none: [DriveEvent; 0] = [];
+    assert_eq!(drive.replay(&none).unwrap(), drive);
+    assert_eq!(drive.validate(), Ok(()));
+}

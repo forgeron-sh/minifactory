@@ -1,0 +1,299 @@
+//! Milestone 5: moving refs to and from one authority remote.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Barrier};
+use std::thread;
+
+use minifactory_model::{MilestoneEvent, MilestoneId, MilestoneSnapshot, MissionSnapshot};
+use minifactory_store::layout::ref_of;
+use minifactory_store::{Head, Record, Store, StoreError};
+use tempfile::TempDir;
+
+use crate::common::*;
+
+/// A bare authority and two clones. The authority is stock git, as GitHub is: it moves
+/// a ref only if it still holds the value the pusher saw, and the pusher refuses to
+/// send a ref that does not move forward unless forced.
+struct Authority {
+    _dir: TempDir,
+    path: PathBuf,
+    a: PathBuf,
+    b: PathBuf,
+}
+
+impl Authority {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("authority.git");
+        std::fs::create_dir(&path).unwrap();
+        git(&path, &["init", "-q", "--bare"]);
+        let clone = |name: &str| {
+            git(dir.path(), &["clone", "-q", path.to_str().unwrap(), name]);
+            dir.path().join(name)
+        };
+        let a = clone("a");
+        let b = clone("b");
+        Self {
+            _dir: dir,
+            path,
+            a,
+            b,
+        }
+    }
+
+    fn refs(&self) -> Vec<(String, String)> {
+        refs_of(&self.path)
+    }
+}
+
+fn open(path: &PathBuf) -> Store {
+    Store::open(path).unwrap()
+}
+
+/// MIS-0001 and MIL-0001 created in `store`.
+fn created(store: &Store) -> Head {
+    store
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
+        .unwrap();
+    store
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        .unwrap()
+}
+
+/// MIL-0001 started after `head` in the clone at `path`. Each clone stands for another
+/// machine and only transport is under test here, so the event is written with
+/// plumbing: the store writes flow events only as groups, and the group that starts
+/// MIL-0001 would move MIS-0001 as well.
+fn start(store: &Store, path: &Path, head: Head) -> Result<Head, StoreError> {
+    let before = store.read::<MilestoneSnapshot>(mil(1))?.unwrap();
+    assert_eq!(before.head, head);
+    write_foreign::<MilestoneSnapshot>(
+        path,
+        mil(1),
+        &head.to_string(),
+        &before.snapshot,
+        &MilestoneEvent::Started { milestone: mil(1) },
+    );
+    Ok(store.head(mil(1))?.unwrap())
+}
+
+#[test]
+fn sync_moves_refs_to_and_from_the_authority() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    created(&a);
+    assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
+    a.sync("origin").unwrap();
+    assert_eq!(authority.refs(), refs_of(&authority.a));
+    assert_eq!(authority.refs().len(), 3);
+
+    b.sync("origin").unwrap();
+    assert_eq!(refs_of(&authority.b), authority.refs());
+    assert_eq!(
+        b.read::<MilestoneSnapshot>(mil(1))
+            .unwrap()
+            .unwrap()
+            .snapshot,
+        MilestoneSnapshot::new(milestone(1))
+    );
+    // The counter came along: B continues the numbering.
+    assert_eq!(b.allocate::<MilestoneId>().unwrap(), mil(2));
+
+    // B's work reaches A through the authority.
+    let head = b.head(mil(1)).unwrap().unwrap();
+    let started = start(&b, &authority.b, head).unwrap();
+    b.sync("origin").unwrap();
+    a.sync("origin").unwrap();
+    assert_eq!(a.head(mil(1)).unwrap(), Some(started));
+    assert_eq!(refs_of(&authority.a), authority.refs());
+    // Syncing touches no working tree and no branch.
+    for clone in [&authority.a, &authority.b] {
+        assert_eq!(git(clone, &["status", "--porcelain"]), "");
+        assert_eq!(git(clone, &["for-each-ref", "refs/heads/"]), "");
+    }
+}
+
+#[test]
+fn a_push_over_a_stale_head_is_refused_as_a_whole() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let head = created(&a);
+    a.sync("origin").unwrap();
+    b.sync("origin").unwrap();
+
+    // A moves MIL-0001 first.
+    start(&a, &authority.a, head).unwrap();
+    a.sync("origin").unwrap();
+    let after_a = authority.refs();
+
+    // B, still on the old head, moves MIL-0001 too and creates MIL-0002, which alone
+    // would be accepted.
+    start(&b, &authority.b, head).unwrap();
+    b.append::<MilestoneSnapshot>(mil(2), None, &Record::Created(milestone(2)))
+        .unwrap();
+    let err = b.push("origin").unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    assert_eq!(authority.refs(), after_a, "nothing moves on the authority");
+    assert!(
+        !authority
+            .refs()
+            .iter()
+            .any(|(name, _)| *name == ref_of(mil(2)))
+    );
+
+    // A sync fetches first, leaves B's diverged MIL-0001 as it is, and its push is
+    // refused as a whole: nothing moves either.
+    let local = refs_of(&authority.b);
+    let err = b.sync("origin").unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    assert_eq!(authority.refs(), after_a);
+    assert_eq!(refs_of(&authority.b), local, "B keeps its own head");
+    assert_eq!(b.fetch("origin").unwrap().diverged, [ref_of(mil(1))]);
+}
+
+/// A forced push, which the store never sends, is not refused by a stock authority:
+/// `receive.denyNonFastForwards` covers `refs/heads/` only. DEC-0006 already says
+/// misuse is detected afterwards: the other clone's fetch reports the ref as diverged
+/// and leaves its own head.
+#[test]
+fn a_forced_push_is_not_refused_but_the_other_clone_sees_it() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let head = created(&a);
+    a.sync("origin").unwrap();
+    b.sync("origin").unwrap();
+    let a_head = start(&a, &authority.a, head).unwrap();
+    a.sync("origin").unwrap();
+    start(&b, &authority.b, head).unwrap();
+
+    git(
+        &authority.path,
+        &["config", "receive.denyNonFastForwards", "true"],
+    );
+    git(
+        &authority.b,
+        &[
+            "push",
+            "-q",
+            "--atomic",
+            "--force",
+            "origin",
+            "refs/minifactory/*:refs/minifactory/*",
+        ],
+    );
+    assert_ne!(
+        git(&authority.path, &["rev-parse", &ref_of(mil(1))]),
+        a_head.to_string()
+    );
+
+    let fetched = a.fetch("origin").unwrap();
+    assert_eq!(fetched.diverged, [ref_of(mil(1))]);
+    assert_eq!(a.head(mil(1)).unwrap(), Some(a_head));
+}
+
+#[test]
+fn two_clones_racing_to_push_one_ref_exactly_one_wins() {
+    for _ in 0..5 {
+        let authority = Authority::new();
+        let a = open(&authority.a);
+        let b = open(&authority.b);
+        let head = created(&a);
+        a.sync("origin").unwrap();
+        b.sync("origin").unwrap();
+        // Each clone moves MIL-0001 from the same head, then both push at once.
+        let a_head = start(&a, &authority.a, head).unwrap();
+        let b_head = start(&b, &authority.b, head).unwrap();
+        assert_ne!(a_head, b_head);
+        let results = race_pushes(&authority);
+        let winners: Vec<usize> = (0..2).filter(|n| results[*n].is_ok()).collect();
+        assert_eq!(winners.len(), 1, "{results:?}");
+        for result in &results {
+            assert!(
+                matches!(result, Ok(()) | Err(StoreError::Rejected { .. })),
+                "{result:?}"
+            );
+        }
+        let winner = if winners == [0] { a_head } else { b_head };
+        let on_authority = git(&authority.path, &["rev-parse", &ref_of(mil(1))]);
+        assert_eq!(on_authority, winner.to_string());
+    }
+}
+
+#[test]
+fn two_clones_allocating_the_same_number_cannot_both_push_it() {
+    for _ in 0..5 {
+        let authority = Authority::new();
+        let a = open(&authority.a);
+        let b = open(&authority.b);
+        // Both take MIL-0001 locally, in the same second.
+        assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
+        assert_eq!(b.allocate::<MilestoneId>().unwrap(), mil(1));
+        let results = race_pushes(&authority);
+        let winners = results.iter().filter(|r| r.is_ok()).count();
+        assert_eq!(winners, 1, "{results:?}");
+        // The loser cannot sync until it gives its number up: its counter diverged.
+        let loser = if results[0].is_ok() { &b } else { &a };
+        assert!(loser.sync("origin").is_err());
+        assert_eq!(authority.refs().len(), 1);
+    }
+}
+
+/// Pushes A and B to the authority at the same moment.
+fn race_pushes(authority: &Authority) -> Vec<Result<(), StoreError>> {
+    let barrier = Arc::new(Barrier::new(2));
+    let handles: Vec<_> = [authority.a.clone(), authority.b.clone()]
+        .into_iter()
+        .map(|path| {
+            let barrier = Arc::clone(&barrier);
+            thread::spawn(move || {
+                let store = Store::open(&path).unwrap();
+                barrier.wait();
+                store.push("origin")
+            })
+        })
+        .collect();
+    handles.into_iter().map(|h| h.join().unwrap()).collect()
+}
+
+#[test]
+fn an_unknown_remote_is_reported_on_one_line() {
+    let repo = Repo::new();
+    let err = repo.store().sync("nowhere").unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    assert!(!err.to_string().contains('\n'), "{err}");
+}
+
+/// A remote name is a caller's string: git must never read it as an option, or a name
+/// such as `--upload-pack=<command>` runs the command.
+#[test]
+fn a_remote_named_like_an_option_runs_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    // Something to send, so the push reaches the transport.
+    created(&store);
+    let dir = tempfile::tempdir().unwrap();
+    for (n, option) in ["--upload-pack", "--receive-pack", "--exec"]
+        .into_iter()
+        .enumerate()
+    {
+        let marker = dir.path().join(format!("ran-{n}"));
+        let remote = format!("{option}=touch {}", marker.display());
+        let calls: [(&str, Result<(), StoreError>); 3] = [
+            ("fetch", store.fetch(&remote).map(|_| ())),
+            ("push", store.push(&remote)),
+            ("sync", store.sync(&remote).map(|_| ())),
+        ];
+        for (call, result) in calls {
+            let err = result.unwrap_err();
+            assert!(
+                matches!(&err, StoreError::Rejected { .. }),
+                "{call} {remote}: {err}"
+            );
+            assert!(!marker.exists(), "{call} {remote} ran the command");
+        }
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}

@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::id::{DecisionId, DriveId, FixId, MilestoneId, MissionId};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DecisionStatus {
     Proposed,
     Accepted,
@@ -55,7 +57,7 @@ impl FromStr for DecisionStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub id: DecisionId,
     pub title: String,
@@ -83,6 +85,81 @@ impl Decision {
     }
 }
 
+/// An event on a decision's own ref. Only a human sends one; the CLI checks who.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionEvent {
+    Accepted { decision: DecisionId },
+    Rejected { decision: DecisionId },
+    Superseded { decision: DecisionId },
+}
+
+impl DecisionEvent {
+    pub const fn decision(&self) -> DecisionId {
+        match self {
+            DecisionEvent::Accepted { decision }
+            | DecisionEvent::Rejected { decision }
+            | DecisionEvent::Superseded { decision } => *decision,
+        }
+    }
+
+    /// The status the event gives the decision.
+    pub const fn status(&self) -> DecisionStatus {
+        match self {
+            DecisionEvent::Accepted { .. } => DecisionStatus::Accepted,
+            DecisionEvent::Rejected { .. } => DecisionStatus::Rejected,
+            DecisionEvent::Superseded { .. } => DecisionStatus::Superseded,
+        }
+    }
+}
+
+/// A decision is its own snapshot: its status is the only thing its events change.
+impl Snapshot for Decision {
+    type Event = DecisionEvent;
+
+    fn apply(&self, event: &DecisionEvent) -> Result<Self, Refusal> {
+        if event.decision() != self.id {
+            return Err(Refusal::OtherDecision {
+                expected: self.id,
+                got: event.decision(),
+            });
+        }
+        let allowed = match (self.status, event) {
+            (
+                DecisionStatus::Proposed,
+                DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. },
+            )
+            | (DecisionStatus::Accepted, DecisionEvent::Superseded { .. }) => true,
+            (DecisionStatus::Proposed, DecisionEvent::Superseded { .. })
+            | (
+                DecisionStatus::Accepted,
+                DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. },
+            )
+            | (
+                DecisionStatus::Rejected | DecisionStatus::Superseded,
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Rejected { .. }
+                | DecisionEvent::Superseded { .. },
+            ) => false,
+        };
+        if !allowed {
+            return Err(Refusal::DecisionOutOfOrder {
+                decision: self.id,
+                status: self.status,
+                got: event.status(),
+            });
+        }
+        Ok(Self {
+            status: event.status(),
+            ..self.clone()
+        })
+    }
+
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mission {
     pub id: MissionId,
@@ -107,10 +184,11 @@ impl Mission {
     }
 
     /// What is wrong with the plan formed by this mission's list and its milestones,
-    /// in a stable order; empty when the plan is sound. Positions must be exactly
-    /// `1..=n`, and the list must name each of the mission's milestones once, in the
-    /// order of their positions. The order is checked only once everything else holds,
-    /// since a gap or a missing milestone would make every later entry look misplaced.
+    /// in a stable order; empty when the plan is sound. Each milestone must be given
+    /// once, positions must be exactly `1..=n`, and the list must name each of the
+    /// mission's milestones once, in the order of their positions. The order is checked
+    /// only once everything else holds, since a gap or a missing milestone would make
+    /// every later entry look misplaced.
     pub fn plan_issues(&self, milestones: &[Milestone]) -> Vec<PlanIssue> {
         let mut issues = Vec::new();
         let mut own: Vec<&Milestone> = Vec::new();
@@ -125,6 +203,18 @@ impl Mission {
             }
         }
         own.sort_by_key(|m| m.position);
+
+        // Two records of one milestone would make two snapshots of one entity, and the
+        // flow would only ever advance the first.
+        for (index, milestone) in own.iter().enumerate() {
+            let earlier = own.iter().take(index);
+            let mut seen = earlier.filter(|m| m.id == milestone.id);
+            if seen.next().is_some() && seen.next().is_none() {
+                issues.push(PlanIssue::DuplicateMilestone {
+                    milestone: milestone.id,
+                });
+            }
+        }
 
         for pair in own.windows(2) {
             if let [first, second] = pair
@@ -195,6 +285,8 @@ pub enum PlanIssue {
         milestone: MilestoneId,
         mission: MissionId,
     },
+    #[error("{milestone} is given twice")]
+    DuplicateMilestone { milestone: MilestoneId },
     #[error("{first} and {second} both claim position {position}")]
     DuplicatePosition {
         position: NonZeroU32,

@@ -1,0 +1,244 @@
+//! What an entity's ref holds: a record per commit and the snapshot after it.
+
+use minifactory_model::{
+    Decision, DecisionId, Drive, DriveId, FixId, FixItem, FixSnapshot, Milestone, MilestoneId,
+    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Snapshot,
+};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+/// The `event.json` of a commit. The first commit of a ref creates the entity from its
+/// definition, which is what the author writes; every later one is an event of the
+/// model, so the parent chain is the entity's history.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Record<D, E> {
+    Created(D),
+    Event(E),
+}
+
+/// The record type of an entity's ref.
+pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>;
+
+/// A snapshot of the model that lives in a ref of its own.
+///
+/// Only the store's five types implement it. `append` trusts `written_alone`, `create`
+/// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
+/// caller's own type would let it write what `Board::apply` refuses:
+///
+/// ```compile_fail,E0277
+/// use minifactory_model::{
+///     Milestone, MilestoneId, MilestoneSnapshot, Refusal, Snapshot, SnapshotIssue,
+/// };
+/// use minifactory_store::{RecordOf, Stored};
+/// use serde::{Deserialize, Serialize};
+///
+/// #[derive(Clone, Serialize, Deserialize)]
+/// #[serde(transparent)]
+/// struct Bypass(MilestoneSnapshot);
+///
+/// impl Snapshot for Bypass {
+///     type Event = <MilestoneSnapshot as Snapshot>::Event;
+///     fn apply(&self, event: &Self::Event) -> Result<Self, Refusal> {
+///         self.0.apply(event).map(Bypass)
+///     }
+///     fn validate(&self) -> Result<(), SnapshotIssue> {
+///         self.0.validate()
+///     }
+/// }
+///
+/// impl Stored for Bypass {
+///     type Id = MilestoneId;
+///     type Definition = Milestone;
+///     fn id(&self) -> MilestoneId {
+///         self.0.milestone.id
+///     }
+///     fn definition_id(definition: &Milestone) -> MilestoneId {
+///         definition.id
+///     }
+///     fn create(definition: Milestone) -> Self {
+///         Bypass(MilestoneSnapshot::new(definition))
+///     }
+///     fn written_alone(_: &RecordOf<Self>) -> bool {
+///         true
+///     }
+/// }
+/// ```
+///
+/// The store's own types still go through `append`, `read`, `history` and `replay`:
+///
+/// ```no_run
+/// use minifactory_model::{MilestoneId, MilestoneSnapshot};
+/// use minifactory_store::{Head, RecordOf, Store, StoreError};
+///
+/// fn step(
+///     store: &Store,
+///     id: MilestoneId,
+///     head: Head,
+///     record: &RecordOf<MilestoneSnapshot>,
+/// ) -> Result<Head, StoreError> {
+///     store.append::<MilestoneSnapshot>(id, Some(head), record)
+/// }
+///
+/// fn latest(store: &Store, id: MilestoneId) -> Result<bool, StoreError> {
+///     let read = store.read::<MilestoneSnapshot>(id)?;
+///     let replayed = store.replay::<MilestoneSnapshot>(id)?;
+///     let history = store.history::<MilestoneSnapshot>(id)?;
+///     Ok(read.is_some() == replayed.is_some() && !history.is_empty())
+/// }
+/// ```
+pub trait Stored:
+    sealed::Sealed + Snapshot<Event: Serialize + DeserializeOwned> + Serialize + DeserializeOwned
+{
+    type Id: NumberedId;
+    type Definition: Clone + Serialize + DeserializeOwned;
+
+    fn id(&self) -> Self::Id;
+
+    fn definition_id(definition: &Self::Definition) -> Self::Id;
+
+    /// The snapshot right after creation, before any event.
+    fn create(definition: Self::Definition) -> Self;
+
+    /// Whether `append` may write the record on its own. A record that changes what a
+    /// mission's board decides is written only by a group on that board, so that every
+    /// rule between entities applies to it (DEC-0009).
+    fn written_alone(record: &RecordOf<Self>) -> bool;
+}
+
+/// Public in a private module: callers can name `Stored` but cannot implement it.
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for minifactory_model::MissionSnapshot {}
+    impl Sealed for minifactory_model::MilestoneSnapshot {}
+    impl Sealed for minifactory_model::FixSnapshot {}
+    impl Sealed for minifactory_model::Decision {}
+    impl Sealed for minifactory_model::Drive {}
+}
+
+impl Stored for MissionSnapshot {
+    type Id = MissionId;
+    type Definition = Mission;
+
+    fn id(&self) -> MissionId {
+        self.mission.id
+    }
+
+    fn definition_id(definition: &Mission) -> MissionId {
+        definition.id
+    }
+
+    fn create(definition: Mission) -> Self {
+        Self::new(definition)
+    }
+
+    /// A mission is created alone; every event of its flow is part of its board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) => true,
+            Record::Event(_) => false,
+        }
+    }
+}
+
+impl Stored for MilestoneSnapshot {
+    type Id = MilestoneId;
+    type Definition = Milestone;
+
+    fn id(&self) -> MilestoneId {
+        self.milestone.id
+    }
+
+    fn definition_id(definition: &Milestone) -> MilestoneId {
+        definition.id
+    }
+
+    fn create(definition: Milestone) -> Self {
+        Self::new(definition)
+    }
+
+    /// A milestone is created alone; its steps can start the mission or request its
+    /// review.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) => true,
+            Record::Event(_) => false,
+        }
+    }
+}
+
+impl Stored for FixSnapshot {
+    type Id = FixId;
+    type Definition = FixItem;
+
+    fn id(&self) -> FixId {
+        self.item.id
+    }
+
+    fn definition_id(definition: &FixItem) -> FixId {
+        definition.id
+    }
+
+    fn create(definition: FixItem) -> Self {
+        Self::new(definition)
+    }
+
+    /// A fix item comes with the verdict that opens its round, and its last step
+    /// requests the review.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => false,
+        }
+    }
+}
+
+impl Stored for Decision {
+    type Id = DecisionId;
+    type Definition = Decision;
+
+    fn id(&self) -> DecisionId {
+        self.id
+    }
+
+    fn definition_id(definition: &Decision) -> DecisionId {
+        definition.id
+    }
+
+    /// A decision is created proposed whatever its definition says: only an event, which
+    /// the CLI lets a human alone send, accepts it.
+    fn create(definition: Decision) -> Self {
+        Decision::new(definition.id, definition.title)
+    }
+
+    /// A decision belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Drive {
+    type Id = DriveId;
+    type Definition = Drive;
+
+    fn id(&self) -> DriveId {
+        self.id
+    }
+
+    fn definition_id(definition: &Drive) -> DriveId {
+        definition.id
+    }
+
+    fn create(definition: Drive) -> Self {
+        definition
+    }
+
+    /// A drive belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}

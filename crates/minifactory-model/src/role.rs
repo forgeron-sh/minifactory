@@ -3,6 +3,7 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// How a human acted. The log keeps the two apart because the guarantee is weaker when
@@ -13,7 +14,9 @@ pub enum HumanForm {
     Mcp,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// Written as its text in a snapshot, and read back through the same parser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum Role {
     Author,
     Coder,
@@ -60,6 +63,20 @@ impl fmt::Display for Role {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("unknown role {0:?}")]
 pub struct RoleError(String);
+
+impl TryFrom<String> for Role {
+    type Error = RoleError;
+
+    fn try_from(text: String) -> Result<Self, RoleError> {
+        text.parse()
+    }
+}
+
+impl From<Role> for String {
+    fn from(role: Role) -> Self {
+        role.as_str().to_owned()
+    }
+}
 
 impl FromStr for Role {
     type Err = RoleError;

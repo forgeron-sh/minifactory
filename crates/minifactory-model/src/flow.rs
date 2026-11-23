@@ -10,12 +10,13 @@ use std::fmt;
 use std::slice;
 
 use serde::{Deserialize, Serialize};
+use thiserror::Error;
 
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot, Refusal,
-    Snapshot, Step,
+    Snapshot, SnapshotIssue, Step,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -54,7 +55,8 @@ impl fmt::Display for MissionState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Valid,
     NotValid,
@@ -76,7 +78,8 @@ impl fmt::Display for Verdict {
 }
 
 /// An event on a mission's own ref.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MissionEvent {
     /// A human validated the mission.
     Validated { mission: MissionId },
@@ -224,6 +227,16 @@ impl Snapshot for MissionSnapshot {
             round,
         })
     }
+
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        if self.round > MAX_FIX_ROUNDS {
+            return Err(SnapshotIssue::RoundOutOfRange {
+                mission: self.mission.id,
+                round: self.round,
+            });
+        }
+        Ok(())
+    }
 }
 
 /// One change to one entity: an event on its ref, or the creation of a fix item.
@@ -290,6 +303,15 @@ pub enum Declaration {
     NotValid { findings: Vec<FixItem> },
 }
 
+/// Why snapshots read from storage do not make a board.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum BoardError {
+    #[error("the plan has {} issues, the first: {}", .0.len(), .0.first().map(ToString::to_string).unwrap_or_default())]
+    Plan(Vec<PlanIssue>),
+    #[error(transparent)]
+    Snapshot(SnapshotIssue),
+}
+
 /// The snapshots of one mission, its milestones and its fix items: everything a
 /// decision about the mission's flow needs, and nothing read from elsewhere.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -303,7 +325,7 @@ pub struct Board {
 impl Board {
     /// A new mission, in draft, with its planned milestones.
     pub fn new(mission: Mission, milestones: Vec<Milestone>) -> Result<Self, Vec<PlanIssue>> {
-        Self::from_snapshots(
+        Self::planned(
             MissionSnapshot::new(mission),
             milestones.into_iter().map(MilestoneSnapshot::new).collect(),
             Vec::new(),
@@ -311,8 +333,48 @@ impl Board {
     }
 
     /// A board rebuilt from the latest snapshot of each entity, as read from its ref.
-    /// The plan must be sound, since every rule of order depends on it.
+    /// Deserialization does not check the rules between fields that the fold of events
+    /// guarantees, so each snapshot is validated, then every fix item against the
+    /// mission, then the plan, since every rule of order depends on it.
     pub fn from_snapshots(
+        mission: MissionSnapshot,
+        milestones: Vec<MilestoneSnapshot>,
+        fixes: Vec<FixSnapshot>,
+    ) -> Result<Self, BoardError> {
+        mission.validate().map_err(BoardError::Snapshot)?;
+        for milestone in &milestones {
+            milestone.validate().map_err(BoardError::Snapshot)?;
+        }
+        let expected = mission.mission.id;
+        for (index, fix) in fixes.iter().enumerate() {
+            fix.validate().map_err(BoardError::Snapshot)?;
+            let item = fix.item.id;
+            if fix.item.mission != expected {
+                return Err(BoardError::Snapshot(SnapshotIssue::FixOfOtherMission {
+                    item,
+                    mission: fix.item.mission,
+                    expected,
+                }));
+            }
+            if fix.item.round > mission.round {
+                return Err(BoardError::Snapshot(SnapshotIssue::FixRoundNotOpened {
+                    item,
+                    round: fix.item.round,
+                    opened: mission.round,
+                }));
+            }
+            if fixes
+                .iter()
+                .take(index)
+                .any(|earlier| earlier.item.id == item)
+            {
+                return Err(BoardError::Snapshot(SnapshotIssue::DuplicateFix { item }));
+            }
+        }
+        Self::planned(mission, milestones, fixes).map_err(BoardError::Plan)
+    }
+
+    fn planned(
         mission: MissionSnapshot,
         mut milestones: Vec<MilestoneSnapshot>,
         fixes: Vec<FixSnapshot>,
@@ -425,15 +487,26 @@ impl Board {
     }
 
     /// Applies a group as a whole, as read back from the refs or built by
-    /// [`Board::decide`]. Nothing is changed on refusal.
+    /// [`Board::decide`]. Nothing is changed on refusal. A group that leaves every item
+    /// done without requesting the review is refused: no later declaration could
+    /// request it, so a store that wrote half of a transition would leave the flow stuck.
     pub fn apply(&self, group: &Group) -> Result<Board, Refusal> {
-        self.apply_changes(&group.0)
+        let next = self.apply_changes(&group.0)?;
+        if next.awaits_review() {
+            return Err(Refusal::ReviewNotRequested {
+                mission: next.mission.mission.id,
+            });
+        }
+        Ok(next)
     }
 
     fn apply_changes(&self, changes: &[Change]) -> Result<Board, Refusal> {
         let mut next = self.clone();
         for change in changes {
-            next.apply_change(change)?;
+            // A fix item comes with the verdict that opens its round, never later, so
+            // the reviewer's findings are the whole round.
+            let opened_here = next.mission.round > self.mission.round;
+            next.apply_change(change, opened_here)?;
         }
         // A verdict that opens a round must bring its items in the same group.
         if next.mission.state == MissionState::Running
@@ -465,12 +538,12 @@ impl Board {
         }
     }
 
-    fn apply_change(&mut self, change: &Change) -> Result<(), Refusal> {
+    fn apply_change(&mut self, change: &Change, round_opened_here: bool) -> Result<(), Refusal> {
         match change {
             Change::Mission(event) => self.apply_mission(event),
             Change::Milestone(event) => self.apply_milestone(event),
             Change::Fix(event) => self.apply_fix(event),
-            Change::NewFix(item) => self.add_fix(item),
+            Change::NewFix(item) => self.add_fix(item, round_opened_here),
         }
     }
 
@@ -621,7 +694,7 @@ impl Board {
         Ok(())
     }
 
-    fn add_fix(&mut self, item: &FixItem) -> Result<(), Refusal> {
+    fn add_fix(&mut self, item: &FixItem, round_opened_here: bool) -> Result<(), Refusal> {
         let mission = self.mission.mission.id;
         if item.mission != mission {
             return Err(Refusal::OtherMission {
@@ -645,6 +718,9 @@ impl Board {
             return Err(Refusal::AlreadyRecorded {
                 item: item.id.into(),
             });
+        }
+        if !round_opened_here {
+            return Err(Refusal::FixOutsideVerdict { item: item.id });
         }
         self.fixes.push(FixSnapshot::new(item.clone()));
         Ok(())

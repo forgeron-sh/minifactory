@@ -1,0 +1,251 @@
+//! Writing. Every ref the store moves goes through [`Store::transact`], one ref
+//! transaction that checks each ref still points at the head its writer read.
+
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use gix::bstr::BString;
+use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
+use gix::refs::{FullName, Target};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::layout;
+use crate::read::{EVENT_FILE, STATE_FILE};
+use crate::stored::{Record, RecordOf, Stored};
+use crate::{Head, Store, StoreError};
+
+/// How long a writer waits for another writer's lock on a ref before giving up. A lock
+/// is held only while refs are checked and renamed, so this is rarely reached; past it,
+/// the ref is reported as a conflict if it moved, as a git error otherwise.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// One ref to move from the head its writer read (`None`: it must not exist yet) to a
+/// new commit.
+pub(crate) struct Move {
+    pub(crate) reference: String,
+    pub(crate) expected: Option<Head>,
+    pub(crate) new: Head,
+}
+
+/// The identity of the store's commits. Who acted is a rule of the CLI (DEC-0009), not
+/// something the store records yet.
+fn signature() -> gix::actor::Signature {
+    gix::actor::Signature {
+        name: "minifactory".into(),
+        email: "minifactory@localhost".into(),
+        time: gix::date::Time::now_utc(),
+    }
+}
+
+/// A value no other write produces. Git commit times are in seconds, so two writers of
+/// the same content in the same second would write the same commit, and a ref that must
+/// not exist yet would accept the second writer's commit as already written: both would
+/// win. A nonce in every commit keeps each writer's commit its own, in this process
+/// (the counter), across processes (the randomly seeded hasher) and across machines.
+fn nonce() -> String {
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let mut hasher = RandomState::new().build_hasher();
+    hasher.write_u64(WRITES.fetch_add(1, Ordering::Relaxed));
+    hasher.write_u128(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_nanos()),
+    );
+    hasher.write_u32(std::process::id());
+    format!("{:016x}", hasher.finish())
+}
+
+/// Pretty JSON with a final newline, since agents read these files with `cat`.
+fn json(reference: &str, value: &impl Serialize) -> Result<Vec<u8>, StoreError> {
+    let mut bytes = serde_json::to_vec_pretty(value)
+        .map_err(|err| StoreError::corrupt(reference, format!("cannot write JSON: {err}")))?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
+/// The name of an externally tagged variant, for a commit's subject line.
+fn variant(value: &Value) -> &str {
+    match value {
+        Value::Object(map) => map.keys().next().map_or("event", String::as_str),
+        Value::String(name) => name,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => "event",
+    }
+}
+
+impl Store {
+    /// Writes a commit whose tree holds `files`, sorted by name as git requires.
+    pub(crate) fn write_commit(
+        &self,
+        parent: Option<Head>,
+        message: &str,
+        files: &[(&str, &[u8])],
+    ) -> Result<Head, StoreError> {
+        let mut entries = Vec::new();
+        for (name, bytes) in files {
+            let oid = self
+                .repo
+                .write_blob(bytes)
+                .map_err(StoreError::git("cannot write a blob"))?
+                .detach();
+            entries.push(gix::objs::tree::Entry {
+                mode: gix::objs::tree::EntryKind::Blob.into(),
+                filename: (*name).into(),
+                oid,
+            });
+        }
+        entries.sort();
+        let tree = self
+            .repo
+            .write_object(&gix::objs::Tree { entries })
+            .map_err(StoreError::git("cannot write a tree"))?
+            .detach();
+        let signature = signature();
+        let commit = gix::objs::Commit {
+            tree,
+            parents: parent.map(|head| head.0).into_iter().collect(),
+            author: signature.clone(),
+            committer: signature,
+            encoding: None,
+            message: BString::from(format!("{message}\n\nNonce: {}\n", nonce())),
+            extra_headers: Vec::new(),
+        };
+        let id = self
+            .repo
+            .write_object(&commit)
+            .map_err(StoreError::git("cannot write a commit"))?;
+        Ok(Head(id.detach()))
+    }
+
+    /// Writes the commit of one record of an entity, after `parent`.
+    pub(crate) fn write_record<S: Stored>(
+        &self,
+        id: S::Id,
+        parent: Option<Head>,
+        record: &RecordOf<S>,
+        snapshot: &S,
+    ) -> Result<Head, StoreError> {
+        let reference = layout::ref_of(id);
+        let subject = match record {
+            Record::Created(_) => "created".to_owned(),
+            Record::Event(event) => serde_json::to_value(event)
+                .map(|value| variant(&value).replace('_', " "))
+                .map_err(|err| StoreError::corrupt(&reference, err.to_string()))?,
+        };
+        let event = json(&reference, record)?;
+        let state = json(&reference, snapshot)?;
+        self.write_commit(
+            parent,
+            &format!("{id}: {subject}"),
+            &[(EVENT_FILE, &event), (STATE_FILE, &state)],
+        )
+    }
+
+    /// Moves every ref of `moves` or none. A ref that no longer points at the head its
+    /// writer read makes the whole transaction fail with a conflict carrying the head
+    /// found, and nothing moves.
+    pub(crate) fn transact(&self, moves: &[Move]) -> Result<(), StoreError> {
+        let mut edits = Vec::new();
+        for step in moves {
+            let name = FullName::try_from(step.reference.as_str())
+                .map_err(|err| StoreError::corrupt(&step.reference, err.to_string()))?;
+            edits.push(RefEdit {
+                change: Change::Update {
+                    log: LogChange {
+                        mode: RefLog::AndReference,
+                        force_create_reflog: false,
+                        message: "minifactory".into(),
+                    },
+                    expected: match step.expected {
+                        None => PreviousValue::MustNotExist,
+                        Some(head) => PreviousValue::MustExistAndMatch(Target::Object(head.0)),
+                    },
+                    new: Target::Object(step.new.0),
+                },
+                name,
+                deref: false,
+            });
+        }
+        let wait = gix::lock::acquire::Fail::AfterDurationWithBackoff(LOCK_WAIT);
+        let committer = signature();
+        let mut time = gix::date::parse::TimeBuf::default();
+        let written = self
+            .repo
+            .refs
+            .transaction()
+            .prepare(edits, wait, wait)
+            .and_then(|prepared| prepared.commit(Some(committer.to_ref(&mut time))));
+        match written {
+            Ok(_) => Ok(()),
+            Err(source) => {
+                // The transaction has released its locks: what each ref holds now says
+                // whether a writer got there first.
+                for step in moves {
+                    let actual = self.head_of(&step.reference)?;
+                    if actual != step.expected {
+                        return Err(StoreError::Conflict {
+                            reference: step.reference.clone(),
+                            expected: step.expected,
+                            actual,
+                        });
+                    }
+                }
+                Err(StoreError::Git {
+                    context: "cannot move refs",
+                    source,
+                })
+            }
+        }
+    }
+
+    /// Writes one record on an entity's ref: its creation when `head` is `None`, or an
+    /// event after `head`, the commit the caller read. The model applies the event first
+    /// and its refusal is returned with nothing written. A record of a mission's flow
+    /// (any event of a mission, milestone or fix item, and a fix item's creation) is
+    /// then refused with nothing written: it goes through [`Store::write_group`]. The
+    /// ref moves only if it still points at `head`; otherwise the error is a conflict
+    /// carrying the head found.
+    pub fn append<S: Stored>(
+        &self,
+        id: S::Id,
+        head: Option<Head>,
+        record: &RecordOf<S>,
+    ) -> Result<Head, StoreError> {
+        let reference = layout::ref_of(id);
+        let wrong = |reason| StoreError::WrongRecord {
+            reference: reference.clone(),
+            reason,
+        };
+        let snapshot = match (head, record) {
+            (None, Record::Created(definition)) => {
+                if S::definition_id(definition) != id {
+                    return Err(wrong("the creation names another entity"));
+                }
+                S::create(definition.clone())
+            }
+            (Some(head), Record::Event(event)) => {
+                self.snapshot_at::<S>(&reference, id, head)?.apply(event)?
+            }
+            (None, Record::Event(_)) => return Err(wrong("an event needs the head it follows")),
+            (Some(_), Record::Created(_)) => return Err(wrong("a creation follows no head")),
+        };
+        snapshot.validate().map_err(|issue| StoreError::Invalid {
+            reference: reference.clone(),
+            issue,
+        })?;
+        // After the model, so a record the model refuses gets the model's refusal
+        // whatever path it would take.
+        if !S::written_alone(record) {
+            return Err(StoreError::NeedsGroup { reference });
+        }
+        let new = self.write_record(id, head, record, &snapshot)?;
+        self.transact(&[Move {
+            reference,
+            expected: head,
+            new,
+        }])?;
+        Ok(new)
+    }
+}

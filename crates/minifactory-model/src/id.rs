@@ -28,12 +28,13 @@ impl IdError {
 /// Parses `<prefix>-<digits>` in its canonical form only: at least four digits and no
 /// leading zero beyond the padding, so printing the value gives the input back. The
 /// alphabet has no `.`, `/` or `\`, so an identifier is always one safe folder name.
+/// Numbering starts at 1, so 0 is refused: no counter ever hands it out.
 fn parse_numbered(kind: EntityKind, input: &str) -> Result<u32, IdError> {
     let fail = || {
         IdError::new(
             kind.as_str(),
             input,
-            "expected its prefix, '-' and at least 4 digits",
+            "expected its prefix, '-' and at least 4 digits, not all zero",
         )
     };
     let digits = input
@@ -44,7 +45,7 @@ fn parse_numbered(kind: EntityKind, input: &str) -> Result<u32, IdError> {
         return Err(fail());
     }
     let number: u32 = digits.parse().map_err(|_| fail())?;
-    if format!("{number:04}") != digits {
+    if number == 0 || format!("{number:04}") != digits {
         return Err(fail());
     }
     Ok(number)
@@ -112,15 +113,16 @@ pub struct IdsExhausted {
     kind: EntityKind,
 }
 
-/// The identifier after the highest one seen, or number 1 when none was seen.
+/// The identifier after the counter's last value, or number 1 when the counter was
+/// never advanced.
 ///
-/// This is the rule a counter ref applies under compare-and-swap: the counter holds the
-/// last number handed out, so a gap left by a lost entity is never filled and a number
-/// is never given twice.
-pub fn next<I: NumberedId>(seen: impl IntoIterator<Item = I>) -> Result<I, IdsExhausted> {
-    match seen.into_iter().max() {
+/// This is the rule a counter ref applies under compare-and-swap. It takes the last
+/// number handed out, not the identifiers of the entities that exist: once the newest
+/// entity is gone, those would hand its number out again.
+pub fn next<I: NumberedId>(last: Option<I>) -> Result<I, IdsExhausted> {
+    match last {
         None => Ok(I::from_number(1)),
-        Some(highest) => highest
+        Some(last) => last
             .to_number()
             .checked_add(1)
             .map(I::from_number)

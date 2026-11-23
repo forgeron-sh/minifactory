@@ -184,43 +184,92 @@ fn error_names_the_input() {
 
 #[test]
 fn the_first_identifier_is_number_one() {
-    assert_eq!(next::<MissionId>([]).unwrap(), MissionId::new(1));
+    // A counter that was never advanced has no last value.
+    assert_eq!(next::<MissionId>(None).unwrap(), MissionId::new(1));
     assert_eq!(next::<MilestoneId>(None).unwrap(), MilestoneId::new(1));
 }
 
 #[test]
-fn next_follows_the_highest_identifier_seen() {
-    assert_eq!(
-        next([FixId::new(1), FixId::new(2), FixId::new(3)]).unwrap(),
-        FixId::new(4)
-    );
+fn next_follows_the_counters_last_value() {
+    assert_eq!(next(Some(FixId::new(3))).unwrap(), FixId::new(4));
     assert_eq!(next(Some(DriveId::new(41))).unwrap(), DriveId::new(42));
 }
 
 #[test]
 fn a_gap_does_not_make_next_reuse_a_number() {
-    // 2 and 3 were taken once and their entities are gone: they stay taken.
-    let seen = [MilestoneId::new(4), MilestoneId::new(1)];
-    let id = next(seen).unwrap();
+    // 2 and 3 were taken once and their entities are gone: the counter still holds 4,
+    // the last number handed out, so they stay taken.
+    let remaining = [MilestoneId::new(4), MilestoneId::new(1)];
+    let id = next(Some(MilestoneId::new(4))).unwrap();
     assert_eq!(id, MilestoneId::new(5));
-    assert!(!seen.contains(&id));
+    assert!(!remaining.contains(&id));
+}
+
+/// Finding 1 of the MIS-0002 review: the highest identifier is the one whose loss used
+/// to make `next` hand it out again.
+#[test]
+fn removing_the_highest_identifier_does_not_make_next_reuse_it() {
+    let mut counter: Option<MilestoneId> = None;
+    let mut entities = Vec::new();
+    for _ in 0..3 {
+        let id = next(counter).unwrap();
+        counter = Some(id);
+        entities.push(id);
+    }
+    assert_eq!(counter, Some(MilestoneId::new(3)));
+    // MIL-0003, the highest, is handed out and then removed.
+    entities.retain(|id| *id != MilestoneId::new(3));
+    assert_eq!(entities, [MilestoneId::new(1), MilestoneId::new(2)]);
+    // The counter is the input, not the entities that remain: MIL-0003 is not reused.
+    let id = next(counter).unwrap();
+    assert_eq!(id, MilestoneId::new(4));
+    assert!(!entities.contains(&id));
 }
 
 #[test]
 fn next_never_returns_an_identifier_already_seen() {
-    let mut seen: Vec<DecisionId> = Vec::new();
+    let mut counter: Option<DecisionId> = None;
+    let mut handed_out: Vec<DecisionId> = Vec::new();
+    let mut remaining: Vec<DecisionId> = Vec::new();
     for _ in 0..50 {
-        let id = next(seen.iter().copied()).unwrap();
-        assert!(!seen.contains(&id), "{id} reused");
-        seen.push(id);
-        // Drop an old one now and then: a number is never given again.
-        if id.number() % 7 == 0 {
-            seen.remove(0);
+        let id = next(counter).unwrap();
+        assert!(!handed_out.contains(&id), "{id} reused");
+        counter = Some(id);
+        handed_out.push(id);
+        remaining.push(id);
+        // Drop the newest now and then, then an old one: a number is never given again.
+        if id.number().is_multiple_of(7) {
+            remaining.pop();
+        } else if id.number().is_multiple_of(5) {
+            remaining.remove(0);
         }
     }
-    let mut numbers: Vec<u32> = seen.iter().map(|id| id.number()).collect();
+    let mut numbers: Vec<u32> = handed_out.iter().map(|id| id.number()).collect();
     numbers.dedup();
-    assert_eq!(numbers.len(), seen.len());
+    assert_eq!(numbers.len(), handed_out.len());
+    assert!(remaining.len() < handed_out.len());
+}
+
+/// Finding 9 of the MIS-0002 review: numbering starts at 1, so 0 names nothing.
+#[test]
+fn number_zero_is_refused() {
+    for text in ["MIS-0000", "MIL-0000", "FIX-0000", "DEC-0000", "DRV-0000"] {
+        assert!(
+            text.parse::<EntityId>().is_err(),
+            "{text:?} must be refused"
+        );
+    }
+    assert!("MIS-0000".parse::<MissionId>().is_err());
+    assert!("MIL-0000".parse::<MilestoneId>().is_err());
+    assert!("FIX-0000".parse::<FixId>().is_err());
+    assert!("DEC-0000".parse::<DecisionId>().is_err());
+    assert!("DRV-0000".parse::<DriveId>().is_err());
+    assert!("MIL-0000".parse::<WorkItemId>().is_err());
+    assert!("FIX-0000".parse::<WorkItemId>().is_err());
+    // Through the snapshot format too.
+    assert!(MissionId::try_from("MIS-0000".to_owned()).is_err());
+    // The smallest identifier still parses.
+    assert_eq!("MIS-0001".parse::<MissionId>().unwrap(), MissionId::new(1));
 }
 
 #[test]

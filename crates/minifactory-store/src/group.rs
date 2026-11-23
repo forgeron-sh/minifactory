@@ -1,0 +1,141 @@
+//! Writing a group of changes over several entities, all or none (DEC-0009).
+
+use std::collections::BTreeMap;
+
+use minifactory_model::{Change, EntityId, FixSnapshot, Group, MilestoneSnapshot, MissionSnapshot};
+
+use crate::layout;
+use crate::read::BoardRead;
+use crate::stored::{Record, RecordOf, Stored};
+use crate::write::Move;
+use crate::{Head, Store, StoreError};
+
+/// The commits written so far for one entity of a group.
+struct Chain<S> {
+    /// The head read, which its ref must still hold; `None` for an entity the group
+    /// creates.
+    expected: Option<Head>,
+    tip: Head,
+    snapshot: S,
+}
+
+/// Each entity's chain, keyed by identifier.
+type Chains<S> = BTreeMap<<S as Stored>::Id, Chain<S>>;
+
+impl Store {
+    /// Writes one record of a group on top of what the group already wrote for the
+    /// entity, or on top of the board's snapshot and the head it was read at.
+    fn chain<S: Stored>(
+        &self,
+        chains: &mut Chains<S>,
+        id: S::Id,
+        start: Option<(Head, &S)>,
+        record: &RecordOf<S>,
+    ) -> Result<(), StoreError> {
+        let reference = layout::ref_of(id);
+        let (expected, parent, snapshot) = match (chains.get(&id), record) {
+            (Some(chain), Record::Event(event)) => (
+                chain.expected,
+                Some(chain.tip),
+                chain.snapshot.apply(event)?,
+            ),
+            (None, Record::Event(event)) => {
+                let (head, snapshot) = start.ok_or(StoreError::Missing {
+                    reference: reference.clone(),
+                })?;
+                (Some(head), Some(head), snapshot.apply(event)?)
+            }
+            (None, Record::Created(definition)) if S::definition_id(definition) == id => {
+                (None, None, S::create(definition.clone()))
+            }
+            (None, Record::Created(_)) => {
+                return Err(StoreError::WrongRecord {
+                    reference,
+                    reason: "the creation names another entity",
+                });
+            }
+            (Some(_), Record::Created(_)) => {
+                return Err(StoreError::WrongRecord {
+                    reference,
+                    reason: "a creation follows no head",
+                });
+            }
+        };
+        snapshot.validate().map_err(|issue| StoreError::Invalid {
+            reference: reference.clone(),
+            issue,
+        })?;
+        let tip = self.write_record(id, parent, record, &snapshot)?;
+        chains.insert(
+            id,
+            Chain {
+                expected,
+                tip,
+                snapshot,
+            },
+        );
+        Ok(())
+    }
+
+    /// Writes a group of changes, such as the last milestone done with the review
+    /// request, on the board `read`. The board applies the group first, with every rule
+    /// that spans entities, and its refusal is returned with nothing moved. Each change
+    /// becomes a commit on its entity's ref, and every ref moves in one transaction that
+    /// expects the head the board was read at: a conflict on any of them leaves all of
+    /// them as they were. Returns the board after the group, with the new heads.
+    pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
+        let after = read.board().apply(group)?;
+        let board = read.board();
+        let mut missions: Chains<MissionSnapshot> = BTreeMap::new();
+        let mut milestones: Chains<MilestoneSnapshot> = BTreeMap::new();
+        let mut fixes: Chains<FixSnapshot> = BTreeMap::new();
+        for change in group.changes() {
+            let entity = change.entity();
+            let head = read.head(entity);
+            match change {
+                Change::Mission(event) => {
+                    let id = event.mission();
+                    let start = head.map(|head| (head, board.mission()));
+                    self.chain(&mut missions, id, start, &Record::Event(event.clone()))?;
+                }
+                Change::Milestone(event) => {
+                    let id = event.milestone();
+                    let start = head.zip(board.milestone(id));
+                    self.chain(&mut milestones, id, start, &Record::Event(event.clone()))?;
+                }
+                Change::Fix(event) => {
+                    let id = event.item();
+                    let start = head.zip(board.fix(id));
+                    self.chain(&mut fixes, id, start, &Record::Event(event.clone()))?;
+                }
+                Change::NewFix(item) => {
+                    self.chain(&mut fixes, item.id, None, &Record::Created(item.clone()))?;
+                }
+            }
+        }
+
+        let mut moves = Vec::new();
+        let mut heads = Vec::new();
+        collect(&missions, EntityId::Mission, &mut moves, &mut heads);
+        collect(&milestones, EntityId::Milestone, &mut moves, &mut heads);
+        collect(&fixes, EntityId::Fix, &mut moves, &mut heads);
+        self.transact(&moves)?;
+        Ok(read.after(after, heads))
+    }
+}
+
+fn collect<S: Stored>(
+    chains: &Chains<S>,
+    entity: fn(S::Id) -> EntityId,
+    moves: &mut Vec<Move>,
+    heads: &mut Vec<(EntityId, Head)>,
+) {
+    for (id, chain) in chains {
+        moves.push(Move {
+            reference: layout::ref_of(*id),
+            expected: chain.expected,
+            new: chain.tip,
+        });
+        heads.push((entity(*id), chain.tip));
+    }
+}
