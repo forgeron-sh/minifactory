@@ -174,7 +174,10 @@ impl Store {
             }
             // DIAGNOSTIC: the failure under study also goes to stderr, which the failing
             // CLI race test prints. No test expects this message, so no other output moves.
-            if String::from_utf8_lossy(&output.stderr).contains("hung up unexpectedly") {
+            // A diverged ref also ends in "hung up", after "atomic push failed": that case
+            // is understood and tested, so it is left out.
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("hung up unexpectedly") && !stderr.contains("atomic push failed") {
                 eprintln!("{dump}");
             }
             Err(StoreError::Rejected {
