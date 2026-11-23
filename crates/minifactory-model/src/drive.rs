@@ -110,12 +110,12 @@ impl Drive {
         }
     }
 
-    /// The drive every mission gets automatically (DEC-0004).
-    pub fn for_mission(mission: MissionId) -> Self {
-        let id = DriveId::from(mission);
+    /// The drive every mission gets automatically (DEC-0004). Its identifier comes from
+    /// the drive counter like any other; its name is the mission's.
+    pub fn for_mission(id: DriveId, mission: MissionId) -> Self {
         let mut drive = Self::new(
-            id.clone(),
-            id.to_string(),
+            id,
+            mission.to_string(),
             Scope::Mission,
             Lifetime::Mission,
             Layout::Imposed,

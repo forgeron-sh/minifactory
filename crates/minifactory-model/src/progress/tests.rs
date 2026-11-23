@@ -33,9 +33,7 @@ fn refusal(progress: &Progress, event: Event) -> Refusal {
 }
 
 fn started(id: &str) -> Event {
-    Event::MilestoneStarted {
-        milestone: mil(id),
-    }
+    Event::MilestoneStarted { milestone: mil(id) }
 }
 
 fn tests_written(id: &str, tests: &str) -> Event {
@@ -119,10 +117,16 @@ fn a_milestone_goes_through_its_four_steps() {
     assert_eq!(state_of(&progress, "MIL-0001"), &WorkState::TestsWritten);
 
     let progress = progress.apply(&implemented("MIL-0001", "bb")).unwrap();
-    assert_eq!(state_of(&progress, "MIL-0001"), &WorkState::ImplementationDone);
+    assert_eq!(
+        state_of(&progress, "MIL-0001"),
+        &WorkState::ImplementationDone
+    );
 
     let progress = progress.apply(&done("MIL-0001", 10)).unwrap();
-    assert_eq!(state_of(&progress, "MIL-0001"), &WorkState::Done { at: at(10) });
+    assert_eq!(
+        state_of(&progress, "MIL-0001"),
+        &WorkState::Done { at: at(10) }
+    );
     assert!(progress.open_milestone().is_none());
 }
 
@@ -269,7 +273,9 @@ fn a_closed_milestone_cannot_start_again() {
     let progress = run(full_milestone("MIL-0001"));
     assert_eq!(
         refusal(&progress, started("MIL-0001")),
-        Refusal::AlreadyRecorded { item: item("MIL-0001") }
+        Refusal::AlreadyRecorded {
+            item: item("MIL-0001")
+        }
     );
 }
 
@@ -283,7 +289,10 @@ fn the_test_hash_is_kept_so_a_later_change_is_detected() {
         progress.tests_changed(&item("MIL-0001"), &hash("aa")),
         Some(false)
     );
-    assert_eq!(progress.tests_changed(&item("MIL-0001"), &hash("ab")), Some(true));
+    assert_eq!(
+        progress.tests_changed(&item("MIL-0001"), &hash("ab")),
+        Some(true)
+    );
 }
 
 #[test]
@@ -330,7 +339,10 @@ fn a_round_handles_its_items_one_at_a_time_then_closes() {
     ));
     assert_eq!(progress.rounds().len(), 1);
     assert!(progress.rounds().iter().all(Round::is_closed));
-    assert!(matches!(state_of(&progress, "FIX-0002"), WorkState::Done { .. }));
+    assert!(matches!(
+        state_of(&progress, "FIX-0002"),
+        WorkState::Done { .. }
+    ));
 }
 
 #[test]
@@ -345,7 +357,9 @@ fn a_round_closed_with_an_untreated_item_is_refused() {
     ));
     assert_eq!(
         refusal(&progress, Event::RoundClosed),
-        Refusal::UntreatedItem { item: item("FIX-0002") }
+        Refusal::UntreatedItem {
+            item: item("FIX-0002")
+        }
     );
 }
 
@@ -357,7 +371,9 @@ fn a_round_closed_with_an_item_in_progress_is_refused() {
     ));
     assert_eq!(
         refusal(&progress, Event::RoundClosed),
-        Refusal::UntreatedItem { item: item("FIX-0001") }
+        Refusal::UntreatedItem {
+            item: item("FIX-0001")
+        }
     );
 }
 
@@ -365,7 +381,10 @@ fn a_round_closed_with_an_item_in_progress_is_refused() {
 fn a_second_open_item_is_refused() {
     let progress = run(with(
         after_milestone(),
-        [open_round(1, &["FIX-0001", "FIX-0002"]), item_started("FIX-0001")],
+        [
+            open_round(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+        ],
     ));
     assert_eq!(
         refusal(&progress, item_started("FIX-0002")),
@@ -395,7 +414,9 @@ fn an_item_outside_the_round_is_unknown() {
     let progress = run(with(after_milestone(), [open_round(1, &["FIX-0001"])]));
     assert_eq!(
         refusal(&progress, item_started("FIX-0009")),
-        Refusal::UnknownItem { item: item("FIX-0009") }
+        Refusal::UnknownItem {
+            item: item("FIX-0009")
+        }
     );
 }
 
@@ -411,18 +432,25 @@ fn a_finished_item_cannot_be_started_or_done_again() {
     ));
     assert_eq!(
         refusal(&progress, item_started("FIX-0001")),
-        Refusal::AlreadyRecorded { item: item("FIX-0001") }
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
     );
     assert_eq!(
         refusal(&progress, item_done("FIX-0001")),
-        Refusal::AlreadyRecorded { item: item("FIX-0001") }
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
     );
 }
 
 #[test]
 fn item_steps_need_an_open_round() {
     let progress = run(after_milestone());
-    assert_eq!(refusal(&progress, item_started("FIX-0001")), Refusal::NoRoundOpen);
+    assert_eq!(
+        refusal(&progress, item_started("FIX-0001")),
+        Refusal::NoRoundOpen
+    );
     assert_eq!(refusal(&progress, Event::RoundClosed), Refusal::NoRoundOpen);
 }
 
@@ -449,7 +477,9 @@ fn a_round_needs_a_finished_milestone_and_items() {
     assert_eq!(refusal(&progress, open_round(1, &[])), Refusal::EmptyRound);
     assert_eq!(
         refusal(&progress, open_round(1, &["FIX-0001", "FIX-0001"])),
-        Refusal::AlreadyRecorded { item: item("FIX-0001") }
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
     );
 }
 
@@ -496,7 +526,9 @@ fn an_item_id_cannot_be_reused_across_rounds() {
     ));
     assert_eq!(
         refusal(&progress, open_round(2, &["FIX-0001"])),
-        Refusal::AlreadyRecorded { item: item("FIX-0001") }
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0001")
+        }
     );
 }
 
@@ -534,15 +566,14 @@ fn a_fourth_round_is_refused() {
 fn a_problem_item_after_the_third_round_is_representable() {
     let progress = run(with(
         three_rounds(),
-        [Event::ProblemDeclared { item: fix("FIX-0003") }],
+        [Event::ProblemDeclared {
+            item: fix("FIX-0003"),
+        }],
     ));
     assert_eq!(state_of(&progress, "FIX-0003"), &WorkState::Problem);
     assert!(progress.has_problem());
     assert_eq!(
-        progress
-            .problems()
-            .map(|i| i.id.clone())
-            .collect::<Vec<_>>(),
+        progress.problems().map(|i| i.id).collect::<Vec<_>>(),
         [item("FIX-0003")]
     );
 }
@@ -553,7 +584,12 @@ fn no_problem_before_the_third_round_is_closed() {
     events.extend(through_round(1, "FIX-0001"));
     let progress = run(events);
     assert_eq!(
-        refusal(&progress, Event::ProblemDeclared { item: fix("FIX-0001") }),
+        refusal(
+            &progress,
+            Event::ProblemDeclared {
+                item: fix("FIX-0001")
+            }
+        ),
         Refusal::ProblemTooEarly {
             rounds: 1,
             required: MAX_FIX_ROUNDS
@@ -566,8 +602,15 @@ fn no_problem_before_the_third_round_is_closed() {
 fn a_problem_must_name_an_item_of_the_last_round() {
     let progress = run(three_rounds());
     assert_eq!(
-        refusal(&progress, Event::ProblemDeclared { item: fix("FIX-0001") }),
-        Refusal::UnknownItem { item: item("FIX-0001") }
+        refusal(
+            &progress,
+            Event::ProblemDeclared {
+                item: fix("FIX-0001")
+            }
+        ),
+        Refusal::UnknownItem {
+            item: item("FIX-0001")
+        }
     );
 }
 
@@ -575,11 +618,20 @@ fn a_problem_must_name_an_item_of_the_last_round() {
 fn a_problem_cannot_be_declared_twice() {
     let progress = run(with(
         three_rounds(),
-        [Event::ProblemDeclared { item: fix("FIX-0003") }],
+        [Event::ProblemDeclared {
+            item: fix("FIX-0003"),
+        }],
     ));
     assert_eq!(
-        refusal(&progress, Event::ProblemDeclared { item: fix("FIX-0003") }),
-        Refusal::AlreadyRecorded { item: item("FIX-0003") }
+        refusal(
+            &progress,
+            Event::ProblemDeclared {
+                item: fix("FIX-0003")
+            }
+        ),
+        Refusal::AlreadyRecorded {
+            item: item("FIX-0003")
+        }
     );
 }
 
@@ -591,7 +643,12 @@ fn a_problem_waits_for_the_round_to_be_closed() {
     events.extend([open_round(3, &["FIX-0003"])]);
     let progress = run(events);
     assert_eq!(
-        refusal(&progress, Event::ProblemDeclared { item: fix("FIX-0003") }),
+        refusal(
+            &progress,
+            Event::ProblemDeclared {
+                item: fix("FIX-0003")
+            }
+        ),
         Refusal::RoundOpen { round: 3 }
     );
 }

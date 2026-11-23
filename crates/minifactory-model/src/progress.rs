@@ -10,48 +10,11 @@ use std::str::FromStr;
 
 use thiserror::Error;
 
-use crate::id::IdError;
+use crate::id::{FixId, IdError, MilestoneId, WorkItemId};
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
 /// human (DEC-0002).
 pub const MAX_FIX_ROUNDS: u8 = 3;
-
-/// Names a work item inside a mission, such as `J1` for a milestone or `F1` for a
-/// review item. Letters, digits, `-`, `_` and `.`.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct ItemId(String);
-
-impl ItemId {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl fmt::Display for ItemId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl FromStr for ItemId {
-    type Err = IdError;
-
-    fn from_str(input: &str) -> Result<Self, IdError> {
-        let valid = !input.is_empty()
-            && input
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'));
-        if valid {
-            Ok(Self(input.to_owned()))
-        } else {
-            Err(IdError::new(
-                "work item",
-                input,
-                "expected letters, digits, '-', '_' or '.'",
-            ))
-        }
-    }
-}
 
 /// A hash of files, as lowercase hex. The model compares hashes and never computes them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -155,38 +118,38 @@ impl FromStr for Step {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     MilestoneStarted {
-        milestone: ItemId,
+        milestone: MilestoneId,
     },
     /// Records the hash of the test files at this moment.
     TestsWritten {
-        milestone: ItemId,
+        milestone: MilestoneId,
         tests: ContentHash,
     },
     /// Records the hash of the tree.
     ImplementationDone {
-        milestone: ItemId,
+        milestone: MilestoneId,
         tree: ContentHash,
     },
     MilestoneDone {
-        milestone: ItemId,
+        milestone: MilestoneId,
         at: Timestamp,
     },
     /// The reviewer refused: the fixer gets these items, in a numbered round.
     RoundOpened {
         round: u8,
-        items: Vec<ItemId>,
+        items: Vec<FixId>,
     },
     ItemStarted {
-        item: ItemId,
+        item: FixId,
     },
     ItemDone {
-        item: ItemId,
+        item: FixId,
         at: Timestamp,
     },
     RoundClosed,
     /// The reviewer still refuses an item after the last round.
     ProblemDeclared {
-        item: ItemId,
+        item: FixId,
     },
 }
 
@@ -211,22 +174,22 @@ impl Event {
 pub enum Refusal {
     #[error("{item}: cannot declare {got}, expected {expected}")]
     OutOfOrder {
-        item: ItemId,
+        item: WorkItemId,
         got: Step,
         expected: Step,
     },
     #[error("{got}: {open} is the open item, expected {expected} on it")]
     WrongItem {
-        open: ItemId,
-        got: ItemId,
+        open: WorkItemId,
+        got: WorkItemId,
         expected: Step,
     },
     #[error("{item} is already recorded")]
-    AlreadyRecorded { item: ItemId },
+    AlreadyRecorded { item: WorkItemId },
     #[error("{item} is not an item of the open round")]
-    UnknownItem { item: ItemId },
+    UnknownItem { item: WorkItemId },
     #[error("{item} is untreated: close the round only after every item is done")]
-    UntreatedItem { item: ItemId },
+    UntreatedItem { item: WorkItemId },
     #[error("no round is open")]
     NoRoundOpen,
     #[error("round {round} is still open")]
@@ -300,7 +263,7 @@ impl WorkState {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkItem {
-    pub id: ItemId,
+    pub id: WorkItemId,
     pub kind: WorkKind,
     pub state: WorkState,
     /// Recorded at "tests written" and kept after the milestone closes, so a test
@@ -311,7 +274,7 @@ pub struct WorkItem {
 }
 
 impl WorkItem {
-    fn new(id: ItemId, kind: WorkKind, state: WorkState) -> Self {
+    fn new(id: WorkItemId, kind: WorkKind, state: WorkState) -> Self {
         Self {
             id,
             kind,
@@ -370,7 +333,7 @@ impl Progress {
             .find(|m| m.state.next_milestone_step().is_some())
     }
 
-    pub fn work_item(&self, id: &ItemId) -> Option<&WorkItem> {
+    pub fn work_item(&self, id: &WorkItemId) -> Option<&WorkItem> {
         self.milestones
             .iter()
             .chain(self.rounds.iter().flat_map(|r| r.items.iter()))
@@ -379,17 +342,17 @@ impl Progress {
 
     /// The hash of the test files recorded at "tests written", for the reviewer to
     /// compare with the tests as they are now.
-    pub fn tests_hash(&self, milestone: &ItemId) -> Option<&ContentHash> {
+    pub fn tests_hash(&self, milestone: &WorkItemId) -> Option<&ContentHash> {
         self.work_item(milestone)?.tests.as_ref()
     }
 
     /// The hash of the tree recorded at "implementation done".
-    pub fn tree_hash(&self, milestone: &ItemId) -> Option<&ContentHash> {
+    pub fn tree_hash(&self, milestone: &WorkItemId) -> Option<&ContentHash> {
         self.work_item(milestone)?.tree.as_ref()
     }
 
     /// Whether the tests now differ from those recorded; `None` when none was recorded.
-    pub fn tests_changed(&self, milestone: &ItemId, current: &ContentHash) -> Option<bool> {
+    pub fn tests_changed(&self, milestone: &WorkItemId, current: &ContentHash) -> Option<bool> {
         self.tests_hash(milestone)
             .map(|recorded| recorded != current)
     }
@@ -409,26 +372,30 @@ impl Progress {
     pub fn apply(&self, event: &Event) -> Result<Progress, Refusal> {
         let mut next = self.clone();
         match event {
-            Event::MilestoneStarted { milestone } => next.start_milestone(milestone)?,
+            Event::MilestoneStarted { milestone } => next.start_milestone(&(*milestone).into())?,
             Event::TestsWritten { milestone, tests } => {
-                let item = next.advance_milestone(milestone, Step::TestsWritten)?;
+                let item = next.advance_milestone(&(*milestone).into(), Step::TestsWritten)?;
                 item.state = WorkState::TestsWritten;
                 item.tests = Some(tests.clone());
             }
             Event::ImplementationDone { milestone, tree } => {
-                let item = next.advance_milestone(milestone, Step::ImplementationDone)?;
+                let item =
+                    next.advance_milestone(&(*milestone).into(), Step::ImplementationDone)?;
                 item.state = WorkState::ImplementationDone;
                 item.tree = Some(tree.clone());
             }
             Event::MilestoneDone { milestone, at } => {
-                next.advance_milestone(milestone, Step::MilestoneDone)?
+                next.advance_milestone(&(*milestone).into(), Step::MilestoneDone)?
                     .state = WorkState::Done { at: *at };
             }
-            Event::RoundOpened { round, items } => next.open_round(*round, items)?,
-            Event::ItemStarted { item } => next.start_item(item)?,
-            Event::ItemDone { item, at } => next.finish_item(item, *at)?,
+            Event::RoundOpened { round, items } => {
+                let items: Vec<WorkItemId> = items.iter().copied().map(WorkItemId::from).collect();
+                next.open_round(*round, &items)?
+            }
+            Event::ItemStarted { item } => next.start_item(&(*item).into())?,
+            Event::ItemDone { item, at } => next.finish_item(&(*item).into(), *at)?,
             Event::RoundClosed => next.close_round()?,
-            Event::ProblemDeclared { item } => next.declare_problem(item)?,
+            Event::ProblemDeclared { item } => next.declare_problem(&(*item).into())?,
         }
         Ok(next)
     }
@@ -441,11 +408,11 @@ impl Progress {
         }
     }
 
-    fn start_milestone(&mut self, id: &ItemId) -> Result<(), Refusal> {
+    fn start_milestone(&mut self, id: &WorkItemId) -> Result<(), Refusal> {
         self.check_milestone_phase()?;
         if let Some((open, expected)) = self
             .open_milestone()
-            .and_then(|m| Some((m.id.clone(), m.state.next_milestone_step()?)))
+            .and_then(|m| Some((m.id, m.state.next_milestone_step()?)))
         {
             return Err(Refusal::OutOfOrder {
                 item: open,
@@ -454,19 +421,16 @@ impl Progress {
             });
         }
         if self.work_item(id).is_some() {
-            return Err(Refusal::AlreadyRecorded { item: id.clone() });
+            return Err(Refusal::AlreadyRecorded { item: *id });
         }
-        self.milestones.push(WorkItem::new(
-            id.clone(),
-            WorkKind::Milestone,
-            WorkState::Started,
-        ));
+        self.milestones
+            .push(WorkItem::new(*id, WorkKind::Milestone, WorkState::Started));
         Ok(())
     }
 
     /// Checks that `got` is what the open milestone expects, and hands it back to be
     /// moved to its next state.
-    fn advance_milestone(&mut self, id: &ItemId, got: Step) -> Result<&mut WorkItem, Refusal> {
+    fn advance_milestone(&mut self, id: &WorkItemId, got: Step) -> Result<&mut WorkItem, Refusal> {
         self.check_milestone_phase()?;
         let Some(open) = self
             .milestones
@@ -474,7 +438,7 @@ impl Progress {
             .find(|m| m.state.next_milestone_step().is_some())
         else {
             return Err(Refusal::OutOfOrder {
-                item: id.clone(),
+                item: *id,
                 got,
                 expected: Step::MilestoneStarted,
             });
@@ -484,14 +448,14 @@ impl Progress {
         };
         if &open.id != id {
             return Err(Refusal::WrongItem {
-                open: open.id.clone(),
-                got: id.clone(),
+                open: open.id,
+                got: *id,
                 expected,
             });
         }
         if expected != got {
             return Err(Refusal::OutOfOrder {
-                item: id.clone(),
+                item: *id,
                 got,
                 expected,
             });
@@ -499,7 +463,7 @@ impl Progress {
         Ok(open)
     }
 
-    fn open_round(&mut self, number: u8, items: &[ItemId]) -> Result<(), Refusal> {
+    fn open_round(&mut self, number: u8, items: &[WorkItemId]) -> Result<(), Refusal> {
         if let Some(open) = self.rounds.iter().find(|r| !r.closed) {
             return Err(Refusal::RoundOpen { round: open.number });
         }
@@ -507,7 +471,7 @@ impl Progress {
             && let Some(expected) = open.state.next_milestone_step()
         {
             return Err(Refusal::OutOfOrder {
-                item: open.id.clone(),
+                item: open.id,
                 got: Step::RoundOpened,
                 expected,
             });
@@ -533,14 +497,14 @@ impl Progress {
         for (position, id) in items.iter().enumerate() {
             let repeated = items.iter().skip(position + 1).any(|other| other == id);
             if repeated || self.work_item(id).is_some() {
-                return Err(Refusal::AlreadyRecorded { item: id.clone() });
+                return Err(Refusal::AlreadyRecorded { item: *id });
             }
         }
         self.rounds.push(Round {
             number,
             items: items
                 .iter()
-                .map(|id| WorkItem::new(id.clone(), WorkKind::ReviewItem, WorkState::Pending))
+                .map(|id| WorkItem::new(*id, WorkKind::ReviewItem, WorkState::Pending))
                 .collect(),
             closed: false,
         });
@@ -554,20 +518,20 @@ impl Progress {
             .ok_or(Refusal::NoRoundOpen)
     }
 
-    fn start_item(&mut self, id: &ItemId) -> Result<(), Refusal> {
+    fn start_item(&mut self, id: &WorkItemId) -> Result<(), Refusal> {
         let round = self.open_round_mut()?;
         let state = round
             .items
             .iter()
             .find(|i| &i.id == id)
             .map(|i| &i.state)
-            .ok_or_else(|| Refusal::UnknownItem { item: id.clone() })?;
+            .ok_or(Refusal::UnknownItem { item: *id })?;
         if state.is_finished() {
-            return Err(Refusal::AlreadyRecorded { item: id.clone() });
+            return Err(Refusal::AlreadyRecorded { item: *id });
         }
         if let Some(open) = round.items.iter().find(|i| i.state.is_started()) {
             return Err(Refusal::OutOfOrder {
-                item: open.id.clone(),
+                item: open.id,
                 got: Step::ItemStarted,
                 expected: Step::ItemDone,
             });
@@ -578,27 +542,27 @@ impl Progress {
         Ok(())
     }
 
-    fn finish_item(&mut self, id: &ItemId, at: Timestamp) -> Result<(), Refusal> {
+    fn finish_item(&mut self, id: &WorkItemId, at: Timestamp) -> Result<(), Refusal> {
         let round = self.open_round_mut()?;
         let state = round
             .items
             .iter()
             .find(|i| &i.id == id)
             .map(|i| &i.state)
-            .ok_or_else(|| Refusal::UnknownItem { item: id.clone() })?;
+            .ok_or(Refusal::UnknownItem { item: *id })?;
         if state.is_finished() {
-            return Err(Refusal::AlreadyRecorded { item: id.clone() });
+            return Err(Refusal::AlreadyRecorded { item: *id });
         }
         if !state.is_started() {
             if let Some(open) = round.items.iter().find(|i| i.state.is_started()) {
                 return Err(Refusal::WrongItem {
-                    open: open.id.clone(),
-                    got: id.clone(),
+                    open: open.id,
+                    got: *id,
                     expected: Step::ItemDone,
                 });
             }
             return Err(Refusal::OutOfOrder {
-                item: id.clone(),
+                item: *id,
                 got: Step::ItemDone,
                 expected: Step::ItemStarted,
             });
@@ -612,15 +576,13 @@ impl Progress {
     fn close_round(&mut self) -> Result<(), Refusal> {
         let round = self.open_round_mut()?;
         if let Some(untreated) = round.items.iter().find(|i| !i.state.is_finished()) {
-            return Err(Refusal::UntreatedItem {
-                item: untreated.id.clone(),
-            });
+            return Err(Refusal::UntreatedItem { item: untreated.id });
         }
         round.closed = true;
         Ok(())
     }
 
-    fn declare_problem(&mut self, id: &ItemId) -> Result<(), Refusal> {
+    fn declare_problem(&mut self, id: &WorkItemId) -> Result<(), Refusal> {
         if let Some(open) = self.rounds.iter().find(|r| !r.closed) {
             return Err(Refusal::RoundOpen { round: open.number });
         }
@@ -634,9 +596,9 @@ impl Progress {
             .rounds
             .last_mut()
             .and_then(|r| r.items.iter_mut().find(|i| &i.id == id))
-            .ok_or_else(|| Refusal::UnknownItem { item: id.clone() })?;
+            .ok_or(Refusal::UnknownItem { item: *id })?;
         if item.state == WorkState::Problem {
-            return Err(Refusal::AlreadyRecorded { item: id.clone() });
+            return Err(Refusal::AlreadyRecorded { item: *id });
         }
         item.state = WorkState::Problem;
         Ok(())
