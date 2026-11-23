@@ -414,6 +414,12 @@ impl Store {
     }
 
     fn push_locked(&self, remote: &str) -> Result<(), StoreError> {
+        // Since git 2.49 a push whose refspec matches no local ref fails ("No refs in
+        // common", then the connection hangs up), so a push that races ahead of the
+        // first write would fail with nothing to send. It sends nothing instead.
+        if !self.has_local_refs()? {
+            return Ok(());
+        }
         // No `+`: a ref that does not move forward is refused.
         let refspec = format!("{root}*:{root}*", root = layout::ROOT);
         self.run_git(
@@ -426,6 +432,19 @@ impl Store {
                 &refspec,
             ],
         )
+    }
+
+    /// Whether any ref exists under `refs/minifactory/` here. An entry that cannot be
+    /// read still counts, so the push runs and git reports it.
+    fn has_local_refs(&self) -> Result<bool, StoreError> {
+        let platform = self
+            .repo
+            .references()
+            .map_err(StoreError::git("cannot list refs"))?;
+        let mut refs = platform
+            .prefixed(layout::ROOT)
+            .map_err(StoreError::git("cannot list refs"))?;
+        Ok(refs.next().is_some())
     }
 
     /// Fetches from the authority, then pushes to it. When a ref diverged, the push is
