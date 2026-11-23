@@ -1,7 +1,7 @@
 +++
 id = "DEC-0008"
 title = "The author chooses the model; a configuration maps difficulty to a model"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

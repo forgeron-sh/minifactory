@@ -10,8 +10,8 @@ La direction tient en six idées :
 
 1. **Un seul flow simple** : l'auteur écrit la mission, tu la valides, l'implémenteur la réalise par jalons, le reviewer la juge, le fixeur corrige ce que le reviewer relève.
 2. **Le CLI structure le travail** : l'agent doit déclarer le jalon qu'il commence, la phase (tests puis implémentation) et sa fin. Tu vois en permanence où il en est.
-3. **Les drives** : chaque mission a un vrai dossier de travail, structuré par le CLI en jalons, corrections et findings, lisible avec `ls`, `cat` et `grep`, sauvegardé automatiquement dans une ref git. Un crash n'efface rien.
-4. **Un carnet global du repo** : les reviewers y écrivent les findings retenus, les autres agents le lisent en lecture seule.
+3. **Les drives** : une entité permissive. Chaque mission a un drive structuré par le CLI (jalons, corrections, findings), et une mission peut en créer d'autres, partagés et permanents. Ce sont de vrais dossiers, lisibles avec `ls`, `cat` et `grep`, sauvegardés automatiquement dans une ref git. Un crash n'efface rien.
+4. **Un carnet global du repo** : un drive partagé et permanent où les reviewers écrivent les findings retenus, que les autres agents lisent en lecture seule.
 5. **Gouvernance et état dans les refs** : décisions, missions (brouillons compris), questions et conversations n'existent plus dans le code. Tout passe par les refs, comme avec un service externe de type Linear. Seuls les tests et checks qui s'exécutent contre le code restent dans l'arbre, et les missions sont matérialisées dans les environnements de travail.
 6. **Pilotage depuis Claude** : un MCP permet de lire l'inbox et d'accepter une décision en ton nom, avec une confirmation humaine qui ne peut pas être contournée par l'agent.
 
@@ -49,9 +49,20 @@ Le hash des tests enregistré avant le code permet au reviewer de voir si un tes
 
 ## Les drives
 
-Un drive est un vrai dossier dans l'espace de travail de l'agent, sauvegardé dans une ref git. L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. Une ref git pointe vers un commit dont l'arbre est le dossier : pousser, c'est committer le dossier ; récupérer, c'est le déposer.
+Un drive est une entité : un vrai dossier dans l'espace de travail, sauvegardé dans une ref git. L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. Une ref git pointe vers un commit dont l'arbre est le dossier : pousser, c'est committer le dossier ; récupérer, c'est le déposer.
 
-**Un seul drive par mission, à structure imposée.** Le CLI crée ses dossiers : un par jalon, un par ronde de correction, plus un dossier de findings. Il n'y a qu'un écrivain à la fois (l'implémenteur, puis le fixeur), donc aucun conflit.
+Le système est permissif : un drive peut être lié à une mission ou partagé entre plusieurs, éphémère ou permanent.
+
+| Champ | Valeurs | Sens |
+| --- | --- | --- |
+| `id`, `name` | texte | comment missions et agents le désignent |
+| `scope` | `mission` ou `shared` | lié à une mission, ou utilisable par plusieurs |
+| `lifetime` | `mission` ou `permanent` | nettoyé après la mission, ou conservé |
+| `layout` | `imposed` ou `free` | le CLI crée la structure, ou les auteurs choisissent |
+| `writers` | liste de rôles | qui peut écrire ; aucun par défaut |
+| `readers` | liste de rôles | qui peut lire ; tous par défaut |
+
+**Le drive de mission.** Chaque mission en reçoit un automatiquement, à structure imposée : un dossier par jalon, un par ronde de correction, plus un dossier de findings. Il n'y a qu'un écrivain à la fois (le coder, puis le fixer).
 
 ```
 drive/MIS-0016/
@@ -59,11 +70,15 @@ drive/MIS-0016/
     J1/        notes.md, essais.md
     J2/
   fixes/
-    ronde-1/   retour-3.md
+    round-1/   item-3.md
   findings/    propositions de l'agent, jugées par le reviewer
 ```
 
-Une session qui reprend après un crash, un fixeur ou le reviewer lit directement les dossiers des jalons précédents avec `ls milestones/` ou `grep -r`, sans rien charger d'autre.
+Une session qui reprend après un crash, un fixer ou le reviewer lit directement les dossiers des jalons précédents avec `ls milestones/` ou `grep -r`, sans rien charger d'autre.
+
+**Les autres drives.** Une mission peut en déclarer d'autres dans son `mission.md` : en créer un nouveau, partagé et permanent ou non, ou utiliser un drive existant en lecture ou en écriture, dans les limites de ses `writers`. Un humain valide la mission, donc valide chaque drive qu'elle crée ou qu'elle ouvre à un rôle.
+
+**Accès.** Lecture seule pour les rôles qui n'ont pas le droit d'écrire, par montage en lecture seule et par contrôle du CLI. Un drive a un écrivain à la fois, donc rien à fusionner. Un drive partagé que plusieurs missions peuvent écrire l'est par un fichier par entrée sous des noms uniques, ou sous un bail pris par le CLI.
 
 **Quand ça se synchronise.**
 
@@ -74,16 +89,16 @@ Une session qui reprend après un crash, un fixeur ou le reviewer lit directemen
 
 **Visibilité.** Chaque début et chaque fin d'édition, chaque fichier touché et chaque jalon en cours apparaissent dans les logs, même sur ta propre machine.
 
-Une écriture de drive n'est pas un changement d'état : elle fonctionne comme un commentaire, possible hors ligne, rattrapée au prochain `sync`, et un push qui échoue ne bloque jamais l'agent. Texte seulement, taille plafonnée, aucun secret. Une commande du CLI nettoie les drives après l'atterrissage.
+Une écriture de drive n'est pas un changement d'état : elle fonctionne comme un commentaire, possible hors ligne, rattrapée au prochain `sync`, et un push qui échoue ne bloque jamais l'agent. Texte seulement, taille plafonnée par drive, aucun secret. Une commande du CLI nettoie un drive selon sa durée de vie.
 
 ## Le carnet global du repo
 
-Une mémoire du projet, écrite par les reviewers et lue par tous, qui vit hors de la codebase. Un dossier, un fichier par finding, lisible avec `grep`.
+Le carnet est un drive comme un autre, sans mécanisme particulier : `notebook`, portée `shared`, durée `permanent`, un fichier par finding, écrit par les `reviewer`, lu par tous. Rien n'empêche d'autres drives permanents partagés, par exemple un drive de références que plusieurs missions lisent.
 
-**D'où viennent les findings.** L'implémenteur et le fixeur notent leurs trouvailles dans `findings/` du drive de leur mission, comme propositions. Le reviewer tranche : il les intègre au carnet global (reformulées si besoin, avec statut et lien vers un commit) ou les écarte. Seul le reviewer écrit dans le carnet global.
+**D'où viennent les findings.** Le coder et le fixer notent leurs trouvailles dans `findings/` du drive de leur mission, comme propositions. Le reviewer tranche : il les intègre au carnet (reformulées si besoin, avec statut et lien vers un commit) ou les écarte.
 
-- Écriture : les reviewers uniquement, l'un après l'autre. Lecture : tous les autres agents, en lecture seule. On n'efface jamais, on ajoute.
-- Chaque finding pointe vers un fichier et un commit, et porte un statut : ouvert, corrigé, obsolète. Le fixeur note "je pense l'avoir corrigé", le reviewer ferme à la review suivante.
+- On n'efface jamais, on ajoute.
+- Chaque finding pointe vers un fichier et un commit, et porte un statut : ouvert, corrigé, obsolète. Le fixer note "je pense l'avoir corrigé", le reviewer ferme à la review suivante.
 - Le brief d'une mission n'inclut que les findings liés à ses fichiers.
 - Une observation n'est pas une règle : si elle doit durer, elle est promue en décision que tu acceptes.
 
@@ -158,11 +173,12 @@ Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écritu
 - Tous les champs, rôles et commandes sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
 - Le reviewer d'une autre famille de modèle est abandonné.
 - Le routage par difficulté vers un modèle est abandonné : l'auteur écrit la difficulté et le modèle.
+- Le carnet global est un drive partagé et permanent, et le système de drives est une entité permissive : portée, durée de vie, structure et droits d'accès par rôle.
 - Ce dépôt ne fait pas de dogfooding : décisions et missions sont des fichiers dans `work/`.
 
 **Encore ouvert.**
 
 - [ ] Spike de synchronisation : daemon `drive watch` avec signaux de début et de fin d'édition, hook seul, ou les deux ?
 - [ ] Comment garantir qu'un agent ne peut pas fournir lui-même la confirmation de `human via mcp` ?
-- [ ] Quelle taille maximale et quel format pour un drive, et qui nettoie quand une mission est annulée ?
+- [ ] Quelle taille maximale par drive, comment séquencer deux missions qui écrivent un même drive partagé, et qui nettoie quand une mission est annulée ?
 - [ ] Comment les missions sont-elles matérialisées dans un environnement de travail, et qui les met à jour ?

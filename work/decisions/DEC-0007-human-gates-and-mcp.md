@@ -1,7 +1,7 @@
 +++
 id = "DEC-0007"
 title = "Human gates stay human; an MCP lets a human govern from Claude as the actor human via mcp"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

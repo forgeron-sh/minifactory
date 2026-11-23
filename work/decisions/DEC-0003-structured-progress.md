@@ -1,7 +1,7 @@
 +++
 id = "DEC-0003"
 title = "The CLI records progress; agents declare each step and the CLI refuses disorder"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
