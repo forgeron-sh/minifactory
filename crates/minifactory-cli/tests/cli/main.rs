@@ -8,9 +8,13 @@ mod common;
 #[cfg(test)]
 mod create;
 #[cfg(test)]
+mod flow;
+#[cfg(test)]
 mod inbox;
 #[cfg(test)]
 mod init;
+#[cfg(test)]
+mod race;
 #[cfg(test)]
 mod read;
 #[cfg(test)]

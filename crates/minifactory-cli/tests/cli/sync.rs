@@ -216,3 +216,164 @@ fn a_stale_lock_is_named_with_the_file_to_remove() {
     assert!(line.contains("minifactory.lock"), "{line}");
     assert!(line.contains("remove"), "{line}");
 }
+
+// MIS-0007: the git configuration the CLI runs git with for the store.
+
+/// A pair whose authority runs no automatic gc, so a trace of a sync shows only what
+/// this clone's own git runs.
+fn traced_pair() -> Pair {
+    let pair = Pair::new();
+    git(&pair.authority, &["config", "receive.autogc", "false"]);
+    ok(&pair.a, &["init"]);
+    decision(&store(&pair.a), "Traced");
+    pair
+}
+
+/// Runs `sync` in `dir` with git's trace written to a file, and returns the trace.
+fn traced_sync(dir: &std::path::Path) -> (Run, String) {
+    let trace = dir.parent().unwrap().join("trace.txt");
+    let _removed = std::fs::remove_file(&trace);
+    let output = minifactory(dir)
+        .env("GIT_TRACE", &trace)
+        .arg("sync")
+        .output()
+        .unwrap();
+    let run = Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    };
+    (run, std::fs::read_to_string(&trace).unwrap_or_default())
+}
+
+#[test]
+fn a_users_push_negotiate_is_overridden() {
+    let pair = traced_pair();
+    git(&pair.a, &["config", "push.negotiate", "true"]);
+    let (run, trace) = traced_sync(&pair.a);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        trace.contains("receive-pack"),
+        "the trace covers the push: {trace}"
+    );
+    assert!(!trace.contains("--negotiate-only"), "{trace}");
+    assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+}
+
+#[test]
+fn a_users_automatic_gc_and_maintenance_are_overridden() {
+    let pair = traced_pair();
+    git(&pair.a, &["config", "gc.auto", "1"]);
+    git(&pair.a, &["config", "maintenance.auto", "true"]);
+    let (run, trace) = traced_sync(&pair.a);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(trace.contains("fetch"), "{trace}");
+    assert!(!trace.contains("gc --auto"), "{trace}");
+    assert!(!trace.contains("maintenance run --auto"), "{trace}");
+}
+
+#[test]
+fn a_users_push_signing_is_overridden() {
+    let pair = traced_pair();
+    git(&pair.a, &["config", "push.gpgSign", "true"]);
+    let run = run(&pair.a, &["sync"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+}
+
+#[test]
+fn a_users_pre_push_hook_does_not_run_for_the_store() {
+    use std::os::unix::fs::PermissionsExt;
+    let pair = traced_pair();
+    let hook = pair.a.join(".git/hooks/pre-push");
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = run(&pair.a, &["sync"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+}
+
+#[test]
+fn a_users_url_rewrite_is_kept() {
+    let pair = traced_pair();
+    // The remote names a URL that only the user's rewrite turns into the authority.
+    git(&pair.a, &["remote", "set-url", "origin", "authority:"]);
+    let base = format!("{}", pair.authority.display());
+    git(
+        &pair.a,
+        &["config", &format!("url.{base}.insteadOf"), "authority:"],
+    );
+    let run = run(&pair.a, &["sync"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+}
+
+// NB-0028: the fix printed for a diverged counter must be one that runs.
+
+/// A and B each create a decision between two syncs: both the counter and the decision
+/// diverge in B.
+fn diverged_counter_and_decision() -> Pair {
+    let pair = Pair::new();
+    ok(&pair.a, &["init"]);
+    ok(&pair.b, &["init"]);
+    decision(&store(&pair.a), "From A");
+    decision(&store(&pair.b), "From B");
+    ok(&pair.a, &["sync"]);
+    pair
+}
+
+#[test]
+fn a_diverged_counter_gets_only_the_update_ref_and_log_names_an_entity() {
+    let pair = diverged_counter_and_decision();
+    let refused = run(&pair.b, &["sync"]);
+    let line = refused.assert_one_line_error();
+    assert!(
+        line.contains("refs/minifactory/counters/decisions"),
+        "{line}"
+    );
+    assert!(line.contains(DEC), "{line}");
+    assert!(line.contains("minifactory log DEC-0001"), "{line}");
+    assert!(!line.contains("minifactory log decisions"), "{line}");
+    assert!(
+        line.contains(
+            "git update-ref refs/minifactory/counters/decisions refs/remotes/origin/minifactory/counters/decisions"
+        ),
+        "{line}"
+    );
+    // Every command the fix names runs.
+    ok(&pair.b, &["log", "DEC-0001"]);
+}
+
+#[test]
+fn a_counter_that_diverged_alone_gets_no_log_command() {
+    let pair = Pair::new();
+    ok(&pair.a, &["init"]);
+    ok(&pair.b, &["init"]);
+    decision(&store(&pair.a), "From A");
+    // B allocates a number and creates nothing with it.
+    store(&pair.b).allocate::<DecisionId>().unwrap();
+    ok(&pair.a, &["sync"]);
+    let refused = run(&pair.b, &["sync"]);
+    let line = refused.assert_one_line_error();
+    assert!(
+        line.contains("refs/minifactory/counters/decisions"),
+        "{line}"
+    );
+    assert!(!line.contains("minifactory log"), "{line}");
+    assert!(
+        line.contains(
+            "git update-ref refs/minifactory/counters/decisions refs/remotes/origin/minifactory/counters/decisions"
+        ),
+        "{line}"
+    );
+    // The fix it names makes the next sync go through.
+    git(
+        &pair.b,
+        &[
+            "update-ref",
+            "refs/minifactory/counters/decisions",
+            "refs/remotes/origin/minifactory/counters/decisions",
+        ],
+    );
+    ok(&pair.b, &["sync"]);
+}
