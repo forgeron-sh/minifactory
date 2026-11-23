@@ -5,6 +5,9 @@ mod cli;
 mod failure;
 mod init;
 mod output;
+mod read;
+mod shown;
+mod time;
 
 use std::ffi::OsString;
 use std::io::Write;
@@ -36,6 +39,10 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 fn execute(command: Command) -> anyhow::Result<Output> {
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
+        Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
+        Command::Show { id } => read::show(&id),
+        Command::Log { id } => read::log(id.as_deref()),
+        Command::Board { id } => read::board(&id),
     }
 }
 

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use minifactory_model::{
     Board, Decision, Drive, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId,
+    MissionSnapshot, NumberedId, Timestamp,
 };
 use serde::de::DeserializeOwned;
 
@@ -85,6 +85,15 @@ impl<I: PartialEq, const N: usize> PartialEq<[I; N]> for Listing<I> {
     fn eq(&self, other: &[I; N]) -> bool {
         self.strays.is_empty() && self.ids == other
     }
+}
+
+/// One commit of an entity's ref: its record, and when it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Logged<R> {
+    pub head: Head,
+    /// The commit time, which the store sets to the time of the write.
+    pub at: Timestamp,
+    pub record: R,
 }
 
 /// An entity whose latest snapshot is not what its history replays to.
@@ -265,13 +274,48 @@ impl Store {
         self.history_from::<S>(&reference, head)
     }
 
+    /// The commits of an entity's ref with their records, oldest first; empty when it
+    /// does not exist.
+    pub fn log<S: Stored>(&self, id: S::Id) -> Result<Vec<Logged<RecordOf<S>>>, StoreError> {
+        let reference = layout::ref_of(id);
+        let head = self.head_of(&reference)?;
+        self.log_from::<S>(&reference, head)
+    }
+
+    /// When the commit `head` was written.
+    pub fn written_at(&self, head: Head) -> Result<Timestamp, StoreError> {
+        let commit = self
+            .repo
+            .find_commit(head.0)
+            .map_err(StoreError::git("cannot read a commit"))?;
+        let time = commit
+            .time()
+            .map_err(|err| StoreError::corrupt(&head.to_string(), err.to_string()))?;
+        u64::try_from(time.seconds)
+            .map(Timestamp::from_unix_seconds)
+            .map_err(|_| StoreError::corrupt(&head.to_string(), "is dated before 1970"))
+    }
+
     /// The records of the commits that lead to `head`, oldest first.
     fn history_from<S: Stored>(
         &self,
         reference: &str,
         head: Option<Head>,
     ) -> Result<Vec<RecordOf<S>>, StoreError> {
-        let mut records = Vec::new();
+        Ok(self
+            .log_from::<S>(reference, head)?
+            .into_iter()
+            .map(|logged| logged.record)
+            .collect())
+    }
+
+    /// The commits that lead to `head` with their records, oldest first.
+    fn log_from<S: Stored>(
+        &self,
+        reference: &str,
+        head: Option<Head>,
+    ) -> Result<Vec<Logged<RecordOf<S>>>, StoreError> {
+        let mut logged = Vec::new();
         let mut next = head;
         while let Some(head) = next {
             let commit = self.commit(reference, head)?;
@@ -282,10 +326,14 @@ impl Store {
                     return Err(StoreError::corrupt(reference, format!("{head} is a merge")));
                 }
             };
-            records.push(parse(reference, EVENT_FILE, &commit.event)?);
+            logged.push(Logged {
+                head,
+                at: self.written_at(head)?,
+                record: parse(reference, EVENT_FILE, &commit.event)?,
+            });
         }
-        records.reverse();
-        Ok(records)
+        logged.reverse();
+        Ok(logged)
     }
 
     /// The snapshot of an entity rebuilt from its history alone: its creation, then each
@@ -418,6 +466,21 @@ impl Store {
         Ok(Listing { ids, strays })
     }
 
+    /// Every fix item whose `mission` field names `mission`, in identifier order. The
+    /// listing leaves out a fix ref holding another entity's commit: it belongs to no
+    /// board, and reading it would stop every board of the repository.
+    pub fn fixes_of(&self, mission: MissionId) -> Result<Vec<Entry<FixSnapshot>>, StoreError> {
+        let mut fixes = Vec::new();
+        for id in self.list::<FixId>()?.ids {
+            if let Some(fix) = self.read::<FixSnapshot>(id)?
+                && fix.snapshot.item.mission == mission
+            {
+                fixes.push(fix);
+            }
+        }
+        Ok(fixes)
+    }
+
     /// The board of a mission: the mission, the milestones its plan lists, and every fix
     /// item whose `mission` field names it, each from its latest commit. A fix ref that
     /// holds another entity's commit, or no entity's, is not listed, so it is not read. Every snapshot
@@ -442,15 +505,9 @@ impl Store {
         }
 
         let mut fixes = Vec::new();
-        // The listing leaves out a fix ref holding another entity's commit: it belongs to
-        // no board, and reading it would stop every board of the repository.
-        for id in self.list::<FixId>()?.ids {
-            if let Some(fix) = self.read::<FixSnapshot>(id)?
-                && fix.snapshot.item.mission == mission
-            {
-                heads.insert(EntityId::Fix(id), fix.head);
-                fixes.push(fix.snapshot);
-            }
+        for fix in self.fixes_of(mission)? {
+            heads.insert(EntityId::Fix(fix.snapshot.item.id), fix.head);
+            fixes.push(fix.snapshot);
         }
 
         let board = Board::from_snapshots(entry.snapshot, milestones, fixes)?;

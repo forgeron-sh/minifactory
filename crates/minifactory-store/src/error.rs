@@ -100,7 +100,7 @@ impl StoreError {
 
     /// Whether the error says what the refs hold is wrong, as opposed to the repository,
     /// git or the lock failing: a fetch reports the first kind and stops on the second.
-    pub(crate) const fn is_about_content(&self) -> bool {
+    pub const fn is_about_content(&self) -> bool {
         match self {
             StoreError::Corrupt { .. }
             | StoreError::Invalid { .. }

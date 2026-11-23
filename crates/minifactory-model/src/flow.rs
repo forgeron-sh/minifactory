@@ -70,17 +70,35 @@ pub struct StateError {
 }
 
 /// The names of a type's states, as its snapshot writes them.
-pub const fn state_names(_kind: EntityKind) -> &'static [&'static str] {
-    &[]
+pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
+    match kind {
+        EntityKind::Mission => &["draft", "ready", "running", "review", "done", "problem"],
+        EntityKind::Milestone => &[
+            "planned",
+            "started",
+            "tests_written",
+            "implementation_done",
+            "done",
+        ],
+        EntityKind::Fix => &["pending", "started", "done"],
+        EntityKind::Decision => &["proposed", "accepted", "rejected", "superseded"],
+        // A drive has no state: it is created and stays as it is.
+        EntityKind::Drive => &[],
+    }
 }
 
 /// The state name `input` of a type, checked against the names it has.
 pub fn parse_state(kind: EntityKind, input: &str) -> Result<&'static str, StateError> {
-    Err(StateError {
-        kind,
-        input: input.to_owned(),
-        expected: state_names(kind),
-    })
+    let expected = state_names(kind);
+    expected
+        .iter()
+        .copied()
+        .find(|name| *name == input)
+        .ok_or_else(|| StateError {
+            kind,
+            input: input.to_owned(),
+            expected,
+        })
 }
 
 impl fmt::Display for MissionState {
