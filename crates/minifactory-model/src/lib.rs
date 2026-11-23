@@ -2,3 +2,17 @@
 //!
 //! This crate does no I/O: the same rules must run in the CLI, in a supervision app and
 //! in any future server.
+
+pub mod drive;
+pub mod entity;
+pub mod id;
+pub mod progress;
+pub mod role;
+
+pub use drive::{Drive, DriveFieldError, Layout, Lifetime, Readers, Scope};
+pub use entity::{Decision, DecisionStatus, Mission};
+pub use id::{DecisionId, DriveId, IdError, MissionId};
+pub use progress::{
+    ContentHash, Event, ItemId, Progress, Refusal, Step, WorkItem, WorkKind, WorkState,
+};
+pub use role::{HumanForm, Role, RoleError};
