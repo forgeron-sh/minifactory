@@ -1,7 +1,7 @@
 +++
 id = "MIS-0009"
 title = "Find why the store lock test fails in CI, and make it reliable"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "opus"
