@@ -175,7 +175,10 @@ fn exactly_two_mebibytes_is_allowed_and_one_byte_more_is_refused() {
         .first()
         .unwrap()
         .to_string();
-    assert!(line.contains("2097153") && line.contains("2097152"), "{line}");
+    assert!(
+        line.contains("2097153") && line.contains("2097152"),
+        "{line}"
+    );
 }
 
 #[test]
@@ -273,7 +276,13 @@ fn a_file_named_like_a_secret_is_refused_naming_it() {
         );
         assert!(issues.first().unwrap().to_string().contains(path));
     }
-    for path in ["env.md", "environment.md", "keys.md", "pem/notes.md", "rsa.md"] {
+    for path in [
+        "env.md",
+        "environment.md",
+        "keys.md",
+        "pem/notes.md",
+        "rsa.md",
+    ] {
         assert_eq!(DriveLimits::default().check(&[text(path, 1)]), [], "{path}");
     }
 }
@@ -342,7 +351,10 @@ fn a_drive_judges_its_content_by_its_layout_and_the_limits() {
     assert_eq!(
         drive.content_issues(
             &limits,
-            &[text("findings/a.md", 1), text("milestones/MIL-0001/b.md", 1)]
+            &[
+                text("findings/a.md", 1),
+                text("milestones/MIL-0001/b.md", 1)
+            ]
         ),
         []
     );

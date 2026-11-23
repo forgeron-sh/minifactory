@@ -5,7 +5,13 @@
 use thiserror::Error;
 
 use crate::drive::{Drive, Layout};
+use crate::id::MilestoneId;
+use crate::progress::MAX_FIX_ROUNDS;
 use crate::role::Role;
+
+/// The directory git keeps its own files in. A drive holding one would be a repository
+/// inside the working tree, which git refuses to track and restore would trust.
+const GIT_DIR: &str = ".git";
 
 /// The folders the imposed layout of the mission drive allows, as its refusal names them.
 pub const IMPOSED_FOLDERS: [&str; 3] = ["milestones/<MIL-NNNN>/", "fixes/<round>/", "findings/"];
@@ -27,15 +33,61 @@ pub enum PathIssue {
 
 /// Whether `path`, with `/` between its segments, can name a file inside a drive's folder.
 pub fn check_path(path: &str) -> Result<(), PathIssue> {
-    let _ = path;
+    if path.is_empty() {
+        return Err(PathIssue::Empty);
+    }
+    if path.starts_with('/') {
+        return Err(PathIssue::Absolute);
+    }
+    for segment in path.split('/') {
+        match segment {
+            "" => return Err(PathIssue::EmptySegment),
+            "." => return Err(PathIssue::CurrentDir),
+            ".." => return Err(PathIssue::Parent),
+            _ => {}
+        }
+    }
     Ok(())
+}
+
+/// A round of fix as a folder name: its number as printed, so `01` is no round.
+fn is_round(segment: &str) -> bool {
+    segment
+        .parse::<u8>()
+        .is_ok_and(|round| (1..=MAX_FIX_ROUNDS).contains(&round) && round.to_string() == segment)
+}
+
+/// Whether `segments` lie under one of the mission drive's folders, with at least one
+/// file name below it: the folder itself is never a file.
+fn in_imposed(segments: &[&str]) -> bool {
+    match segments {
+        ["milestones", milestone, _, ..] => milestone.parse::<MilestoneId>().is_ok(),
+        ["fixes", round, _, ..] => is_round(round),
+        ["findings", _, ..] => true,
+        _ => false,
+    }
 }
 
 impl Layout {
     /// Whether a file at `path` belongs in a drive of this layout.
     pub fn allows(self, path: &str) -> Result<(), ContentIssue> {
-        let _ = path;
-        Ok(())
+        check_path(path).map_err(|issue| ContentIssue::BadPath {
+            path: path.to_owned(),
+            issue,
+        })?;
+        match self {
+            Layout::Free => Ok(()),
+            Layout::Imposed => {
+                let segments: Vec<&str> = path.split('/').collect();
+                if in_imposed(&segments) {
+                    Ok(())
+                } else {
+                    Err(ContentIssue::OutsideLayout {
+                        path: path.to_owned(),
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -56,8 +108,13 @@ pub enum EntryKind {
 impl EntryKind {
     /// Text is valid UTF-8 without a NUL byte.
     pub fn of_bytes(bytes: &[u8]) -> Self {
-        let _ = bytes;
-        EntryKind::Text
+        if bytes.contains(&0) {
+            EntryKind::NulByte
+        } else if std::str::from_utf8(bytes).is_err() {
+            EntryKind::NotUtf8
+        } else {
+            EntryKind::Text
+        }
     }
 }
 
@@ -96,11 +153,58 @@ impl Default for DriveLimits {
     }
 }
 
+/// Whether a file name looks like one that holds a secret: `.env*`, `*.pem`, `*.key` or
+/// `id_rsa*`, in any case, since a case-insensitive file system opens `.ENV` as `.env`.
+fn is_secret(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with(".env")
+        || name.ends_with(".pem")
+        || name.ends_with(".key")
+        || name.starts_with("id_rsa")
+}
+
 impl DriveLimits {
-    /// Every issue of `entries`, in entry order, then the totals.
+    /// Every issue of `entries`, in entry order, then the totals. Paths are judged by
+    /// [`Layout::allows`], not here.
     pub fn check(&self, entries: &[DriveEntry]) -> Vec<ContentIssue> {
-        let _ = entries;
-        Vec::new()
+        let mut issues = Vec::new();
+        let mut bytes: u64 = 0;
+        for entry in entries {
+            let path = || entry.path.clone();
+            bytes = bytes.saturating_add(entry.size);
+            if entry
+                .path
+                .split('/')
+                .any(|segment| segment.eq_ignore_ascii_case(GIT_DIR))
+            {
+                issues.push(ContentIssue::GitDir { path: path() });
+                continue;
+            }
+            match entry.kind {
+                EntryKind::Text | EntryKind::Unread => {}
+                EntryKind::NotUtf8 => issues.push(ContentIssue::NotUtf8 { path: path() }),
+                EntryKind::NulByte => issues.push(ContentIssue::NulByte { path: path() }),
+                EntryKind::Symlink => issues.push(ContentIssue::Symlink { path: path() }),
+                EntryKind::NotAFile => issues.push(ContentIssue::NotAFile { path: path() }),
+            }
+            let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
+            if is_secret(name) {
+                issues.push(ContentIssue::Secret { path: path() });
+            }
+        }
+        if bytes > self.max_bytes {
+            issues.push(ContentIssue::TooLarge {
+                bytes,
+                max: self.max_bytes,
+            });
+        }
+        if entries.len() > self.max_files {
+            issues.push(ContentIssue::TooManyFiles {
+                files: entries.len(),
+                max: self.max_files,
+            });
+        }
+        issues
     }
 }
 
@@ -133,21 +237,27 @@ pub enum ContentIssue {
 
 impl Drive {
     /// Every issue of `entries` in this drive: its layout's, then the limits'.
-    pub fn content_issues(&self, limits: &DriveLimits, entries: &[DriveEntry]) -> Vec<ContentIssue> {
-        let _ = (limits, entries);
-        Vec::new()
+    pub fn content_issues(
+        &self,
+        limits: &DriveLimits,
+        entries: &[DriveEntry],
+    ) -> Vec<ContentIssue> {
+        let mut issues: Vec<ContentIssue> = entries
+            .iter()
+            .filter_map(|entry| self.layout.allows(&entry.path).err())
+            .collect();
+        issues.extend(limits.check(entries));
+        issues
     }
 
     /// Whether `role` may save this drive: one of its writers, or the human (DEC-0010).
     pub fn may_save(&self, role: Role) -> bool {
-        let _ = role;
-        false
+        role.is_human() || self.may_write(role)
     }
 
     /// Whether `role` may restore this drive: one of its readers, or the human.
     pub fn may_restore(&self, role: Role) -> bool {
-        let _ = role;
-        false
+        role.is_human() || self.may_read(role)
     }
 }
 
