@@ -7,4 +7,8 @@ mod append;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
+mod group;
+#[cfg(test)]
 mod objects;
+#[cfg(test)]
+mod sync;
