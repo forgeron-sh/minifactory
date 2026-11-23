@@ -145,6 +145,16 @@ impl Store {
         })
     }
 
+    /// Refuses a head that is a merge. The store writes linear histories and `history`
+    /// refuses a merge, so a writer that extended one would leave a ref nothing could
+    /// replay from then on.
+    pub(crate) fn check_linear(&self, reference: &str, head: Head) -> Result<(), StoreError> {
+        match self.commit(reference, head)?.parents.as_slice() {
+            [] | [_] => Ok(()),
+            [_, _, ..] => Err(StoreError::corrupt(reference, format!("{head} is a merge"))),
+        }
+    }
+
     /// The snapshot held by `head` in the ref of `id`, checked against the ref's name and
     /// validated: deserialization alone does not check the rules between fields.
     pub(crate) fn snapshot_at<S: Stored>(

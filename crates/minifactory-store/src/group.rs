@@ -43,6 +43,7 @@ impl Store {
                 let (head, snapshot) = start.ok_or(StoreError::Missing {
                     reference: reference.clone(),
                 })?;
+                self.check_linear(&reference, head)?;
                 (Some(head), Some(head), snapshot.apply(event)?)
             }
             (None, Record::Created(definition)) if S::definition_id(definition) == id => {

@@ -104,19 +104,25 @@ impl Store {
         }
     }
 
-    /// Whether `ancestor` is `head` or one of its ancestors. The store writes linear
-    /// histories, so following the first parent is enough.
+    /// Whether `ancestor` is `head` or one of its ancestors, through every parent. The
+    /// store writes linear histories, but a ref written by another hand can hold a
+    /// merge, and following first parents alone would then take a ref that is behind
+    /// or ahead for one that diverged.
     fn leads_to(&self, ancestor: Head, head: Head) -> Result<bool, StoreError> {
-        let mut next = Some(head);
-        while let Some(current) = next {
+        let mut seen = BTreeSet::new();
+        let mut next = vec![head];
+        while let Some(current) = next.pop() {
             if current == ancestor {
                 return Ok(true);
+            }
+            if !seen.insert(current) {
+                continue;
             }
             let commit = self
                 .repo
                 .find_commit(current.0)
                 .map_err(StoreError::git("cannot read a commit"))?;
-            next = commit.parent_ids().next().map(|id| Head(id.detach()));
+            next.extend(commit.parent_ids().map(|id| Head(id.detach())));
         }
         Ok(false)
     }

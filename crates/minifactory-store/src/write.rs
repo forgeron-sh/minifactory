@@ -233,6 +233,7 @@ impl Store {
                 S::create(definition.clone())
             }
             (Some(head), Record::Event(event)) => {
+                self.check_linear(&reference, head)?;
                 self.snapshot_at::<S>(&reference, id, head)?.apply(event)?
             }
             (None, Record::Event(_)) => return Err(wrong("an event needs the head it follows")),
