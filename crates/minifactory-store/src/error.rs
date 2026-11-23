@@ -92,6 +92,28 @@ impl StoreError {
         move |source| StoreError::Git { context, source }
     }
 
+    /// Whether the error says what the refs hold is wrong, as opposed to the repository,
+    /// git or the lock failing: a fetch reports the first kind and stops on the second.
+    pub(crate) const fn is_about_content(&self) -> bool {
+        match self {
+            StoreError::Corrupt { .. }
+            | StoreError::Invalid { .. }
+            | StoreError::Missing { .. }
+            | StoreError::Board(_)
+            | StoreError::Refused(_)
+            | StoreError::Exhausted(_)
+            | StoreError::NeedsGroup { .. }
+            | StoreError::CounterLowered { .. }
+            | StoreError::NotAllocated { .. }
+            | StoreError::WrongRecord { .. } => true,
+            StoreError::Git { .. }
+            | StoreError::Conflict { .. }
+            | StoreError::Transport { .. }
+            | StoreError::Rejected { .. }
+            | StoreError::Locked { .. } => false,
+        }
+    }
+
     pub(crate) fn corrupt(reference: &str, reason: impl Into<String>) -> Self {
         StoreError::Corrupt {
             reference: reference.to_owned(),

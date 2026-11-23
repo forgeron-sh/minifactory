@@ -2,10 +2,17 @@
 //! because gix does not implement push; refs and objects are still read and written
 //! with gix.
 
+use std::collections::BTreeSet;
 use std::process::Command;
 
-use crate::layout;
+use minifactory_model::{
+    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId,
+};
+
+use crate::layout::{self, Named};
 use crate::read::{Stray, StrayReason};
+use crate::stored::Stored;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
 
@@ -39,6 +46,16 @@ pub struct Flagged {
 /// local ref ahead of the remote is neither refused nor moved back by the fetch.
 fn tracking_root(remote: &str) -> String {
     format!("refs/remotes/{remote}/minifactory/")
+}
+
+/// What a check found wrong in the refs, as a reason to report; an error that is not
+/// about what the refs hold is returned as it is.
+fn content(checked: Result<Option<String>, StoreError>) -> Result<Option<String>, StoreError> {
+    match checked {
+        Ok(reason) => Ok(reason),
+        Err(err) if err.is_about_content() => Ok(Some(err.to_string())),
+        Err(err) => Err(err),
+    }
 }
 
 /// The lines of git's error output that say why, on one line.
@@ -108,7 +125,10 @@ impl Store {
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is
     /// left as it is and reported. A ref of the remote whose name the layout would not
-    /// produce, or that is symbolic, is not created or moved here, and is reported. It holds the store-wide lock, as every write of
+    /// produce, or that is symbolic, is not created or moved here, and is reported. Every
+    /// ref moved is then verified against its history, and the board of every mission
+    /// one belongs to is read: what does not hold is reported, not refused, so a ref
+    /// tampered with, or half a transition, carried from another clone shows at once. It holds the store-wide lock, as every write of
     /// several refs does.
     pub fn fetch(&self, remote: &str) -> Result<Fetched, StoreError> {
         let _held = self.lock()?;
@@ -185,7 +205,86 @@ impl Store {
         if !moves.is_empty() {
             self.transact(&moves)?;
         }
+        self.report(&mut fetched)?;
         Ok(fetched)
+    }
+
+    /// Checks what a fetch moved, after storing it: each ref against its own history,
+    /// then the board of every mission one of them belongs to.
+    fn report(&self, fetched: &mut Fetched) -> Result<(), StoreError> {
+        let mut missions = BTreeSet::new();
+        for reference in &fetched.forwarded {
+            let Some(named) = layout::named(reference) else {
+                continue;
+            };
+            if let Some(reason) = content(self.tampering(named))? {
+                fetched.tampered.push(Flagged {
+                    reference: reference.clone(),
+                    reason,
+                });
+            }
+            if let Named::Entity(id) = named
+                && let Ok(Some(mission)) = self.mission_of(id)
+            {
+                missions.insert(mission);
+            }
+        }
+        for mission in missions {
+            if let Some(reason) = content(self.read_board(mission).map(|_| None))? {
+                fetched.boards.push(Flagged {
+                    reference: layout::ref_of(mission),
+                    reason,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Why a ref does not hold what its history makes, if it does not.
+    fn tampering(&self, named: Named) -> Result<Option<String>, StoreError> {
+        match named {
+            Named::Entity(EntityId::Mission(id)) => self.mismatch::<MissionSnapshot>(id),
+            Named::Entity(EntityId::Milestone(id)) => self.mismatch::<MilestoneSnapshot>(id),
+            Named::Entity(EntityId::Fix(id)) => self.mismatch::<FixSnapshot>(id),
+            Named::Entity(EntityId::Decision(id)) => self.mismatch::<Decision>(id),
+            Named::Entity(EntityId::Drive(id)) => self.mismatch::<Drive>(id),
+            Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
+            Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
+            Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
+            Named::Counter(EntityKind::Decision) => self.counter_moved_back::<DecisionId>(),
+            Named::Counter(EntityKind::Drive) => self.counter_moved_back::<DriveId>(),
+        }
+    }
+
+    fn mismatch<S: Stored + PartialEq>(&self, id: S::Id) -> Result<Option<String>, StoreError> {
+        Ok(self.verify::<S>(id)?.map(|mismatch| {
+            format!(
+                "state.json of {} is not what its history replays to",
+                mismatch.head
+            )
+        }))
+    }
+
+    fn counter_moved_back<I: NumberedId>(&self) -> Result<Option<String>, StoreError> {
+        let reference = layout::counter_ref(I::KIND);
+        match self.head_of(&reference)? {
+            Some(head) => self.counter_last::<I>(&reference, head).map(|_| None),
+            None => Ok(None),
+        }
+    }
+
+    /// The mission whose board an entity belongs to, if any.
+    fn mission_of(&self, id: EntityId) -> Result<Option<MissionId>, StoreError> {
+        Ok(match id {
+            EntityId::Mission(id) => Some(id),
+            EntityId::Milestone(id) => self
+                .read::<MilestoneSnapshot>(id)?
+                .map(|entry| entry.snapshot.milestone.mission),
+            EntityId::Fix(id) => self
+                .read::<FixSnapshot>(id)?
+                .map(|entry| entry.snapshot.item.mission),
+            EntityId::Decision(_) | EntityId::Drive(_) => None,
+        })
     }
 
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote

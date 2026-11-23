@@ -186,21 +186,28 @@ impl Store {
     /// The records of an entity's ref, oldest first; empty when it does not exist.
     pub fn history<S: Stored>(&self, id: S::Id) -> Result<Vec<RecordOf<S>>, StoreError> {
         let reference = layout::ref_of(id);
+        let head = self.head_of(&reference)?;
+        self.history_from::<S>(&reference, head)
+    }
+
+    /// The records of the commits that lead to `head`, oldest first.
+    fn history_from<S: Stored>(
+        &self,
+        reference: &str,
+        head: Option<Head>,
+    ) -> Result<Vec<RecordOf<S>>, StoreError> {
         let mut records = Vec::new();
-        let mut next = self.head_of(&reference)?;
+        let mut next = head;
         while let Some(head) = next {
-            let commit = self.commit(&reference, head)?;
+            let commit = self.commit(reference, head)?;
             next = match commit.parents.as_slice() {
                 [] => None,
                 [parent] => Some(*parent),
                 [_, _, ..] => {
-                    return Err(StoreError::corrupt(
-                        &reference,
-                        format!("{head} is a merge"),
-                    ));
+                    return Err(StoreError::corrupt(reference, format!("{head} is a merge")));
                 }
             };
-            records.push(parse(&reference, EVENT_FILE, &commit.event)?);
+            records.push(parse(reference, EVENT_FILE, &commit.event)?);
         }
         records.reverse();
         Ok(records)
@@ -210,7 +217,18 @@ impl Store {
     /// event through the model. `None` when it does not exist.
     pub fn replay<S: Stored>(&self, id: S::Id) -> Result<Option<S>, StoreError> {
         let reference = layout::ref_of(id);
-        let mut records = self.history::<S>(id)?.into_iter();
+        let head = self.head_of(&reference)?;
+        self.replay_from::<S>(&reference, id, head)
+    }
+
+    /// The snapshot the history leading to `head` makes.
+    fn replay_from<S: Stored>(
+        &self,
+        reference: &str,
+        id: S::Id,
+        head: Option<Head>,
+    ) -> Result<Option<S>, StoreError> {
+        let mut records = self.history_from::<S>(reference, head)?.into_iter();
         let snapshot = match records.next() {
             None => return Ok(None),
             Some(Record::Created(definition)) if S::definition_id(&definition) == id => {
@@ -218,13 +236,13 @@ impl Store {
             }
             Some(Record::Created(definition)) => {
                 return Err(StoreError::corrupt(
-                    &reference,
+                    reference,
                     format!("creates {}", S::definition_id(&definition)),
                 ));
             }
             Some(Record::Event(_)) => {
                 return Err(StoreError::corrupt(
-                    &reference,
+                    reference,
                     "does not start with a creation",
                 ));
             }
@@ -233,16 +251,37 @@ impl Store {
             .try_fold(snapshot, |snapshot, record| match record {
                 Record::Event(event) => snapshot
                     .apply(&event)
-                    .map_err(|refusal| StoreError::corrupt(&reference, refusal.to_string())),
-                Record::Created(_) => Err(StoreError::corrupt(&reference, "is created twice")),
+                    .map_err(|refusal| StoreError::corrupt(reference, refusal.to_string())),
+                Record::Created(_) => Err(StoreError::corrupt(reference, "is created twice")),
             })
             .map(Some)
     }
 
-    /// Compares an entity's latest snapshot with the replay of its history.
-    pub fn verify<S: Stored>(&self, id: S::Id) -> Result<Option<Mismatch<S>>, StoreError> {
-        let _ = id;
-        Ok(None)
+    /// Compares an entity's latest snapshot with the replay of its history, both read at
+    /// the same head, and returns them when they differ. A reader of the latest commit
+    /// alone trusts any `state.json` that validates; this is how a hand-edited one is
+    /// found, which DEC-0006 says is detected afterwards rather than prevented.
+    pub fn verify<S: Stored + PartialEq>(
+        &self,
+        id: S::Id,
+    ) -> Result<Option<Mismatch<S>>, StoreError> {
+        let reference = layout::ref_of(id);
+        let head = self
+            .head_of(&reference)?
+            .ok_or_else(|| StoreError::Missing {
+                reference: reference.clone(),
+            })?;
+        let latest = self.snapshot_at::<S>(&reference, id, head)?;
+        let replayed = self
+            .replay_from::<S>(&reference, id, Some(head))?
+            .ok_or_else(|| StoreError::Missing {
+                reference: reference.clone(),
+            })?;
+        Ok((latest != replayed).then_some(Mismatch {
+            head,
+            latest,
+            replayed,
+        }))
     }
 
     /// The entities of one type, by listing their refs, in identifier order. A ref in the
