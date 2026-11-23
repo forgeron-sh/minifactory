@@ -9,8 +9,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::id::{DecisionId, DriveId, FixId, MilestoneId, MissionId};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DecisionStatus {
     Proposed,
     Accepted,
@@ -55,7 +57,7 @@ impl FromStr for DecisionStatus {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decision {
     pub id: DecisionId,
     pub title: String,
@@ -80,6 +82,81 @@ impl Decision {
                 false
             }
         }
+    }
+}
+
+/// An event on a decision's own ref. Only a human sends one; the CLI checks who.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DecisionEvent {
+    Accepted { decision: DecisionId },
+    Rejected { decision: DecisionId },
+    Superseded { decision: DecisionId },
+}
+
+impl DecisionEvent {
+    pub const fn decision(&self) -> DecisionId {
+        match self {
+            DecisionEvent::Accepted { decision }
+            | DecisionEvent::Rejected { decision }
+            | DecisionEvent::Superseded { decision } => *decision,
+        }
+    }
+
+    /// The status the event gives the decision.
+    pub const fn status(&self) -> DecisionStatus {
+        match self {
+            DecisionEvent::Accepted { .. } => DecisionStatus::Accepted,
+            DecisionEvent::Rejected { .. } => DecisionStatus::Rejected,
+            DecisionEvent::Superseded { .. } => DecisionStatus::Superseded,
+        }
+    }
+}
+
+/// A decision is its own snapshot: its status is the only thing its events change.
+impl Snapshot for Decision {
+    type Event = DecisionEvent;
+
+    fn apply(&self, event: &DecisionEvent) -> Result<Self, Refusal> {
+        if event.decision() != self.id {
+            return Err(Refusal::OtherDecision {
+                expected: self.id,
+                got: event.decision(),
+            });
+        }
+        let allowed = match (self.status, event) {
+            (
+                DecisionStatus::Proposed,
+                DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. },
+            )
+            | (DecisionStatus::Accepted, DecisionEvent::Superseded { .. }) => true,
+            (DecisionStatus::Proposed, DecisionEvent::Superseded { .. })
+            | (
+                DecisionStatus::Accepted,
+                DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. },
+            )
+            | (
+                DecisionStatus::Rejected | DecisionStatus::Superseded,
+                DecisionEvent::Accepted { .. }
+                | DecisionEvent::Rejected { .. }
+                | DecisionEvent::Superseded { .. },
+            ) => false,
+        };
+        if !allowed {
+            return Err(Refusal::DecisionOutOfOrder {
+                decision: self.id,
+                status: self.status,
+                got: event.status(),
+            });
+        }
+        Ok(Self {
+            status: event.status(),
+            ..self.clone()
+        })
+    }
+
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        Ok(())
     }
 }
 

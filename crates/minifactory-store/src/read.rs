@@ -1,0 +1,254 @@
+//! Reading an entity's ref: its latest snapshot, its history and its replay.
+
+use std::collections::BTreeMap;
+
+use minifactory_model::{
+    Board, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId,
+};
+use serde::de::DeserializeOwned;
+
+use crate::layout;
+use crate::stored::{Record, RecordOf, Stored};
+use crate::{Head, Store, StoreError};
+
+/// File names in the tree of every entity commit.
+pub(crate) const EVENT_FILE: &str = "event.json";
+pub(crate) const STATE_FILE: &str = "state.json";
+
+/// An entity as read from its ref: the snapshot of its latest commit, validated, and
+/// that commit, which a writer gives back to append after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry<S> {
+    pub head: Head,
+    pub snapshot: S,
+}
+
+/// The board of one mission and the head of every ref it was read from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardRead {
+    board: Board,
+    heads: BTreeMap<EntityId, Head>,
+}
+
+impl BoardRead {
+    pub fn board(&self) -> &Board {
+        &self.board
+    }
+
+    /// The head an entity of the board was read at; `None` for an entity outside it.
+    pub fn head(&self, id: EntityId) -> Option<Head> {
+        self.heads.get(&id).copied()
+    }
+}
+
+/// What one commit of an entity's ref holds.
+struct Commit {
+    parents: Vec<Head>,
+    event: Vec<u8>,
+    state: Vec<u8>,
+}
+
+fn parse<T: DeserializeOwned>(reference: &str, file: &str, bytes: &[u8]) -> Result<T, StoreError> {
+    serde_json::from_slice(bytes)
+        .map_err(|err| StoreError::corrupt(reference, format!("{file} does not parse: {err}")))
+}
+
+impl Store {
+    /// Where a ref points, or `None` when it does not exist.
+    pub(crate) fn head_of(&self, reference: &str) -> Result<Option<Head>, StoreError> {
+        let Some(found) = self
+            .repo
+            .try_find_reference(reference)
+            .map_err(StoreError::git("cannot read a ref"))?
+        else {
+            return Ok(None);
+        };
+        match found.target().try_id() {
+            Some(id) => Ok(Some(Head(id.to_owned()))),
+            None => Err(StoreError::corrupt(reference, "is a symbolic ref")),
+        }
+    }
+
+    fn commit(&self, reference: &str, head: Head) -> Result<Commit, StoreError> {
+        let commit = self
+            .repo
+            .find_commit(head.0)
+            .map_err(StoreError::git("cannot read a commit"))?;
+        let parents = commit.parent_ids().map(|id| Head(id.detach())).collect();
+        let tree = commit
+            .tree()
+            .map_err(StoreError::git("cannot read a tree"))?;
+        let file = |name: &str| -> Result<Vec<u8>, StoreError> {
+            let entry = tree
+                .find_entry(name)
+                .ok_or_else(|| StoreError::corrupt(reference, format!("{head} has no {name}")))?;
+            let blob = self
+                .repo
+                .find_object(entry.oid())
+                .map_err(StoreError::git("cannot read a blob"))?;
+            Ok(blob.data.clone())
+        };
+        Ok(Commit {
+            parents,
+            event: file(EVENT_FILE)?,
+            state: file(STATE_FILE)?,
+        })
+    }
+
+    /// The snapshot held by `head` in the ref of `id`, checked against the ref's name and
+    /// validated: deserialization alone does not check the rules between fields.
+    pub(crate) fn snapshot_at<S: Stored>(
+        &self,
+        reference: &str,
+        id: S::Id,
+        head: Head,
+    ) -> Result<S, StoreError> {
+        let commit = self.commit(reference, head)?;
+        let snapshot: S = parse(reference, STATE_FILE, &commit.state)?;
+        if snapshot.id() != id {
+            return Err(StoreError::corrupt(
+                reference,
+                format!("{head} holds the state of {}", snapshot.id()),
+            ));
+        }
+        snapshot.validate().map_err(|issue| StoreError::Invalid {
+            reference: reference.to_owned(),
+            issue,
+        })?;
+        Ok(snapshot)
+    }
+
+    /// The head of an entity's ref, or `None` when the entity does not exist.
+    pub fn head<I: NumberedId>(&self, id: I) -> Result<Option<Head>, StoreError> {
+        self.head_of(&layout::ref_of(id))
+    }
+
+    /// An entity from its latest commit, without replaying its history.
+    pub fn read<S: Stored>(&self, id: S::Id) -> Result<Option<Entry<S>>, StoreError> {
+        let reference = layout::ref_of(id);
+        let Some(head) = self.head_of(&reference)? else {
+            return Ok(None);
+        };
+        let snapshot = self.snapshot_at(&reference, id, head)?;
+        Ok(Some(Entry { head, snapshot }))
+    }
+
+    /// The records of an entity's ref, oldest first; empty when it does not exist.
+    pub fn history<S: Stored>(&self, id: S::Id) -> Result<Vec<RecordOf<S>>, StoreError> {
+        let reference = layout::ref_of(id);
+        let mut records = Vec::new();
+        let mut next = self.head_of(&reference)?;
+        while let Some(head) = next {
+            let commit = self.commit(&reference, head)?;
+            next = match commit.parents.as_slice() {
+                [] => None,
+                [parent] => Some(*parent),
+                [_, _, ..] => {
+                    return Err(StoreError::corrupt(
+                        &reference,
+                        format!("{head} is a merge"),
+                    ));
+                }
+            };
+            records.push(parse(&reference, EVENT_FILE, &commit.event)?);
+        }
+        records.reverse();
+        Ok(records)
+    }
+
+    /// The snapshot of an entity rebuilt from its history alone: its creation, then each
+    /// event through the model. `None` when it does not exist.
+    pub fn replay<S: Stored>(&self, id: S::Id) -> Result<Option<S>, StoreError> {
+        let reference = layout::ref_of(id);
+        let mut records = self.history::<S>(id)?.into_iter();
+        let snapshot = match records.next() {
+            None => return Ok(None),
+            Some(Record::Created(definition)) if S::definition_id(&definition) == id => {
+                S::create(definition)
+            }
+            Some(Record::Created(definition)) => {
+                return Err(StoreError::corrupt(
+                    &reference,
+                    format!("creates {}", S::definition_id(&definition)),
+                ));
+            }
+            Some(Record::Event(_)) => {
+                return Err(StoreError::corrupt(
+                    &reference,
+                    "does not start with a creation",
+                ));
+            }
+        };
+        records
+            .try_fold(snapshot, |snapshot, record| match record {
+                Record::Event(event) => snapshot
+                    .apply(&event)
+                    .map_err(|refusal| StoreError::corrupt(&reference, refusal.to_string())),
+                Record::Created(_) => Err(StoreError::corrupt(&reference, "is created twice")),
+            })
+            .map(Some)
+    }
+
+    /// The entities of one type, by listing their refs, in identifier order.
+    pub fn list<I: NumberedId>(&self) -> Result<Vec<I>, StoreError> {
+        let prefix = layout::prefix(I::KIND);
+        let platform = self
+            .repo
+            .references()
+            .map_err(StoreError::git("cannot list refs"))?;
+        let mut ids = Vec::new();
+        for found in platform
+            .prefixed(prefix.as_str())
+            .map_err(StoreError::git("cannot list refs"))?
+        {
+            let found = found.map_err(|err| StoreError::Corrupt {
+                reference: prefix.clone(),
+                reason: err.to_string(),
+            })?;
+            let name = found.name().as_bstr().to_string();
+            let id = name
+                .strip_prefix(&prefix)
+                .and_then(|rest| rest.parse::<I>().ok())
+                .ok_or_else(|| StoreError::corrupt(&name, format!("names no {}", I::KIND)))?;
+            ids.push(id);
+        }
+        ids.sort();
+        Ok(ids)
+    }
+
+    /// The board of a mission: the mission, the milestones its plan lists, and every fix
+    /// item whose `mission` field names it, each from its latest commit. Every snapshot
+    /// is validated, then the board as a whole.
+    pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
+        let mut heads = BTreeMap::new();
+        let mission_ref = layout::ref_of(mission);
+        let entry = self
+            .read::<MissionSnapshot>(mission)?
+            .ok_or(StoreError::Missing {
+                reference: mission_ref,
+            })?;
+        heads.insert(EntityId::Mission(mission), entry.head);
+
+        // A listed milestone without a ref is left out, so the plan check names it.
+        let mut milestones = Vec::new();
+        for id in &entry.snapshot.mission.milestones {
+            if let Some(milestone) = self.read::<MilestoneSnapshot>(*id)? {
+                heads.insert(EntityId::Milestone(*id), milestone.head);
+                milestones.push(milestone.snapshot);
+            }
+        }
+
+        let mut fixes = Vec::new();
+        for id in self.list::<FixId>()? {
+            if let Some(fix) = self.read::<FixSnapshot>(id)?
+                && fix.snapshot.item.mission == mission
+            {
+                heads.insert(EntityId::Fix(id), fix.head);
+                fixes.push(fix.snapshot);
+            }
+        }
+
+        let board = Board::from_snapshots(entry.snapshot, milestones, fixes)?;
+        Ok(BoardRead { board, heads })
+    }
+}

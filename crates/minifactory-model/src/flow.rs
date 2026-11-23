@@ -55,7 +55,8 @@ impl fmt::Display for MissionState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Valid,
     NotValid,
@@ -77,7 +78,8 @@ impl fmt::Display for Verdict {
 }
 
 /// An event on a mission's own ref.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MissionEvent {
     /// A human validated the mission.
     Validated { mission: MissionId },

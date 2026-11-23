@@ -10,8 +10,8 @@ pub mod id;
 pub mod progress;
 pub mod role;
 
-pub use drive::{Drive, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
-pub use entity::{Decision, DecisionStatus, FixItem, Milestone, Mission, PlanIssue};
+pub use drive::{Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
+pub use entity::{Decision, DecisionEvent, DecisionStatus, FixItem, Milestone, Mission, PlanIssue};
 pub use flow::{
     Board, BoardError, Change, Declaration, Group, MissionEvent, MissionSnapshot, MissionState,
     MissionStep, Verdict,

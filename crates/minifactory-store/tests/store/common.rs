@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use minifactory_model::{
     ContentHash, Decision, DecisionEvent, DecisionId, Drive, DriveId, FixEvent, FixId, FixItem,
     FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent, MilestoneId, MilestoneSnapshot,
-    Mission, MissionEvent, MissionId, MissionSnapshot, Scope, Snapshot, Timestamp, Verdict,
+    Mission, MissionEvent, MissionId, MissionSnapshot, Scope, Timestamp, Verdict,
 };
 use minifactory_store::{Record, RecordOf, Store, Stored};
 use tempfile::TempDir;

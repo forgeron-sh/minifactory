@@ -12,9 +12,9 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::entity::{FixItem, Milestone};
+use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
-use crate::id::{FixId, IdError, MilestoneId, MissionId, WorkItemId};
+use crate::id::{DecisionId, FixId, IdError, MilestoneId, MissionId, WorkItemId};
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
 /// human (DEC-0002).
@@ -127,7 +127,8 @@ impl FromStr for Step {
 }
 
 /// An event on a milestone's own ref. Each one names the milestone it concerns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MilestoneEvent {
     Started {
         milestone: MilestoneId,
@@ -169,7 +170,8 @@ impl MilestoneEvent {
 }
 
 /// An event on a fix item's own ref. Each one names the fix item it concerns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FixEvent {
     Started { item: FixId },
     Done { item: FixId, at: Timestamp },
@@ -260,6 +262,17 @@ pub enum Refusal {
     ReviewNotRequested { mission: MissionId },
     #[error("{item} must be created in the group of the verdict that opens its round")]
     FixOutsideVerdict { item: FixId },
+    #[error("{decision} is {status}: it cannot become {got}")]
+    DecisionOutOfOrder {
+        decision: DecisionId,
+        status: DecisionStatus,
+        got: DecisionStatus,
+    },
+    #[error("an event of {got} cannot apply to {expected}")]
+    OtherDecision {
+        expected: DecisionId,
+        got: DecisionId,
+    },
 }
 
 /// Why a snapshot read from storage cannot be one the fold of its events produced.
