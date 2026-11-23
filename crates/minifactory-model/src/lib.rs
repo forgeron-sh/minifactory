@@ -13,8 +13,8 @@ pub mod role;
 pub use drive::{Drive, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
 pub use entity::{Decision, DecisionStatus, FixItem, Milestone, Mission, PlanIssue};
 pub use flow::{
-    Board, Change, Declaration, Group, MissionEvent, MissionSnapshot, MissionState, MissionStep,
-    Verdict,
+    Board, BoardError, Change, Declaration, Group, MissionEvent, MissionSnapshot, MissionState,
+    MissionStep, Verdict,
 };
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
@@ -22,6 +22,6 @@ pub use id::{
 };
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent,
-    MilestoneSnapshot, MilestoneState, Refusal, Snapshot, Step, Timestamp,
+    MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
 pub use role::{HumanForm, Role, RoleError};

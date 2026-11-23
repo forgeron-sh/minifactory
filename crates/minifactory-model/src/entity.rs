@@ -107,10 +107,11 @@ impl Mission {
     }
 
     /// What is wrong with the plan formed by this mission's list and its milestones,
-    /// in a stable order; empty when the plan is sound. Positions must be exactly
-    /// `1..=n`, and the list must name each of the mission's milestones once, in the
-    /// order of their positions. The order is checked only once everything else holds,
-    /// since a gap or a missing milestone would make every later entry look misplaced.
+    /// in a stable order; empty when the plan is sound. Each milestone must be given
+    /// once, positions must be exactly `1..=n`, and the list must name each of the
+    /// mission's milestones once, in the order of their positions. The order is checked
+    /// only once everything else holds, since a gap or a missing milestone would make
+    /// every later entry look misplaced.
     pub fn plan_issues(&self, milestones: &[Milestone]) -> Vec<PlanIssue> {
         let mut issues = Vec::new();
         let mut own: Vec<&Milestone> = Vec::new();
@@ -125,6 +126,18 @@ impl Mission {
             }
         }
         own.sort_by_key(|m| m.position);
+
+        // Two records of one milestone would make two snapshots of one entity, and the
+        // flow would only ever advance the first.
+        for (index, milestone) in own.iter().enumerate() {
+            let earlier = own.iter().take(index);
+            let mut seen = earlier.filter(|m| m.id == milestone.id);
+            if seen.next().is_some() && seen.next().is_none() {
+                issues.push(PlanIssue::DuplicateMilestone {
+                    milestone: milestone.id,
+                });
+            }
+        }
 
         for pair in own.windows(2) {
             if let [first, second] = pair
@@ -195,6 +208,8 @@ pub enum PlanIssue {
         milestone: MilestoneId,
         mission: MissionId,
     },
+    #[error("{milestone} is given twice")]
+    DuplicateMilestone { milestone: MilestoneId },
     #[error("{first} and {second} both claim position {position}")]
     DuplicatePosition {
         position: NonZeroU32,

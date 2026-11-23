@@ -238,9 +238,9 @@ fn next_never_returns_an_identifier_already_seen() {
         handed_out.push(id);
         remaining.push(id);
         // Drop the newest now and then, then an old one: a number is never given again.
-        if id.number() % 7 == 0 {
+        if id.number().is_multiple_of(7) {
             remaining.pop();
-        } else if id.number() % 5 == 0 {
+        } else if id.number().is_multiple_of(5) {
             remaining.remove(0);
         }
     }
