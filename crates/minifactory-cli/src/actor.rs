@@ -11,10 +11,6 @@ pub const ROLE_VAR: &str = "MINIFACTORY_ROLE";
 
 /// The actor of a command, as the log will record it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the write commands of MIS-0007 use it")
-)]
 pub enum Actor {
     Human,
     /// Holds an agent role only: `author`, `coder`, `reviewer` or `fixer`.
@@ -29,8 +25,11 @@ impl Actor {
     }
 
     /// The actor a role marker names. Anything but an agent role is the human.
-    pub fn from_marker(_marker: Option<&str>) -> Self {
-        Actor::Human
+    pub fn from_marker(marker: Option<&str>) -> Self {
+        match marker.map(str::parse::<Role>) {
+            Some(Ok(role)) if !role.is_human() => Actor::Agent(role),
+            Some(Ok(_) | Err(_)) | None => Actor::Human,
+        }
     }
 }
 
@@ -48,8 +47,19 @@ impl fmt::Display for Actor {
     not(test),
     expect(dead_code, reason = "the write commands of MIS-0007 call it")
 )]
-pub fn require_human(_actor: Actor, _command: &str) -> Result<(), Failure> {
-    Ok(())
+pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
+    match actor {
+        Actor::Human => Ok(()),
+        Actor::Agent(_) => Err(Failure::new(
+            format!("cannot run minifactory {command} as {actor}"),
+            format!(
+                "{command} is a human gate, which an agent session with a role never passes (DEC-0010)"
+            ),
+            Some(format!(
+                "the human runs minifactory {command}, or has an agent without {ROLE_VAR} run it"
+            )),
+        )),
+    }
 }
 
 #[cfg(test)]
