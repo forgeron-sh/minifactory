@@ -13,6 +13,21 @@ path = "src/main.rs"
 
 [dependencies]
 minifactory-model = { path = "../minifactory-model" }
+# Every ref and every object is read and written through the store, never here.
+minifactory-store = { path = "../minifactory-store" }
+# Parses the commands and their options, with the help text derived from them.
+clap.workspace = true
+# The binary's errors: one line built from the chain of causes.
+anyhow.workspace = true
+# `--json` prints the model's own serialization, so the output of every command derives it.
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# Runs the compiled binary, as a human or an agent would, in the end-to-end tests.
+assert_cmd = "2"
+# Each test works in its own repositories, in a directory removed afterwards.
+tempfile.workspace = true
 
 [lints]
 workspace = true
