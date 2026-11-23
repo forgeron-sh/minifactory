@@ -84,7 +84,7 @@ fn reason(stderr: &[u8]) -> String {
 }
 
 impl Store {
-    fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
+    pub(crate) fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
         let output = Command::new("git")
             // A fetch runs `git maintenance run --auto`, which can pack refs and objects
             // in this repository while another writer of the store reads or writes

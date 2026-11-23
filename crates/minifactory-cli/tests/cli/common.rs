@@ -60,7 +60,11 @@ impl Run {
 
     /// Asserts the run failed with exit code 1 and one line on stderr, without a panic.
     pub fn assert_one_line_error(&self) -> &str {
-        assert_eq!(self.code, 1, "stdout: {}\nstderr: {}", self.stdout, self.stderr);
+        assert_eq!(
+            self.code, 1,
+            "stdout: {}\nstderr: {}",
+            self.stdout, self.stderr
+        );
         assert!(!self.stderr.contains("panicked"), "{}", self.stderr);
         assert_eq!(
             self.stderr.trim_end().lines().count(),
@@ -188,7 +192,9 @@ pub fn decision(store: &Store, title: &str) -> DecisionId {
 /// A decision moved by one event.
 pub fn decide(store: &Store, id: DecisionId, event: DecisionEvent) {
     let head = store.head(id).unwrap();
-    store.append::<Decision>(id, head, &Record::Event(event)).unwrap();
+    store
+        .append::<Decision>(id, head, &Record::Event(event))
+        .unwrap();
 }
 
 /// A draft mission with `milestones` milestones, each with its body.
@@ -308,7 +314,10 @@ pub fn state_of(path: &Path) -> Vec<String> {
     collect(&path.join(".git"), &mut files);
     files.sort();
     state.extend(files);
-    state.push(git(path, &["status", "--porcelain", "--untracked-files=all"]));
+    state.push(git(
+        path,
+        &["status", "--porcelain", "--untracked-files=all"],
+    ));
     state
 }
 

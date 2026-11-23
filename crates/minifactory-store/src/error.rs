@@ -79,6 +79,12 @@ pub enum StoreError {
     /// that crashed and left it, in which case it must be removed by hand.
     #[error("{} is held by another writer, or was left by one that crashed: remove it if no writer runs", .file.display())]
     Locked { file: PathBuf },
+    /// No git repository holds the directory.
+    #[error("no git repository here: {reason}")]
+    NoRepository { reason: String },
+    /// A name given as the authority that no configured remote has.
+    #[error("{name:?} is not a configured remote (remotes: {})", if .remotes.is_empty() { "none".to_owned() } else { .remotes.join(", ") })]
+    NotARemote { name: String, remotes: Vec<String> },
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {
@@ -110,7 +116,9 @@ impl StoreError {
             | StoreError::Conflict { .. }
             | StoreError::Transport { .. }
             | StoreError::Rejected { .. }
-            | StoreError::Locked { .. } => false,
+            | StoreError::Locked { .. }
+            | StoreError::NoRepository { .. }
+            | StoreError::NotARemote { .. } => false,
         }
     }
 

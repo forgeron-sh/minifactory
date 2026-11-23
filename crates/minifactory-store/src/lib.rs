@@ -7,6 +7,7 @@
 //! `minifactory-model`.
 
 mod allocate;
+mod config;
 mod error;
 mod group;
 pub mod layout;
@@ -21,6 +22,7 @@ use std::path::Path;
 
 use gix::ObjectId;
 
+pub use config::AUTHORITY_KEY;
 pub use error::StoreError;
 pub use read::{BoardRead, Entry, Listing, Mismatch, Stray, StrayReason};
 pub use stored::{Record, RecordOf, Stored};

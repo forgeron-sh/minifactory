@@ -7,7 +7,10 @@ fn init_records_origin_when_it_exists_and_says_where_it_writes() {
     let pair = Pair::new();
     let run = run(&pair.a, &["init"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(git(&pair.a, &["config", "--get", "minifactory.authority"]), "origin");
+    assert_eq!(
+        git(&pair.a, &["config", "--get", "minifactory.authority"]),
+        "origin"
+    );
     assert_eq!(run.stdout.trim_end().lines().count(), 1, "{}", run.stdout);
     assert!(run.stdout.contains("refs/minifactory/"), "{}", run.stdout);
     assert!(run.stdout.contains("origin"), "{}", run.stdout);
@@ -52,7 +55,12 @@ fn init_records_another_remote_by_name() {
     let pair = Pair::new();
     git(
         &pair.a,
-        &["remote", "add", "upstream", pair.authority.to_str().unwrap()],
+        &[
+            "remote",
+            "add",
+            "upstream",
+            pair.authority.to_str().unwrap(),
+        ],
     );
     let run = run(&pair.a, &["init", "--authority", "upstream"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -68,13 +76,21 @@ fn init_refuses_a_remote_that_does_not_exist_and_names_those_that_do() {
     let pair = Pair::new();
     git(
         &pair.a,
-        &["remote", "add", "upstream", pair.authority.to_str().unwrap()],
+        &[
+            "remote",
+            "add",
+            "upstream",
+            pair.authority.to_str().unwrap(),
+        ],
     );
     let config = std::fs::read(pair.a.join(".git/config")).unwrap();
     let run = run(&pair.a, &["init", "--authority", "nowhere"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("nowhere"), "{line}");
-    assert!(line.contains("origin") && line.contains("upstream"), "{line}");
+    assert!(
+        line.contains("origin") && line.contains("upstream"),
+        "{line}"
+    );
     assert!(line.contains("git remote add"), "the fix is named: {line}");
     assert_eq!(std::fs::read(pair.a.join(".git/config")).unwrap(), config);
 }
@@ -129,7 +145,10 @@ fn the_repository_is_found_from_a_subdirectory() {
     std::fs::create_dir_all(&sub).unwrap();
     let run = run(&sub, &["init"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(git(&pair.a, &["config", "--get", "minifactory.authority"]), "origin");
+    assert_eq!(
+        git(&pair.a, &["config", "--get", "minifactory.authority"]),
+        "origin"
+    );
 }
 
 #[test]
