@@ -102,7 +102,21 @@ fn reason(stderr: &[u8]) -> String {
 
 impl Store {
     pub(crate) fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
-        let output = Command::new("git")
+        // DIAGNOSTIC (MIS-0009, removed before the final commit): every call traces git,
+        // and the local receive-pack or upload-pack it starts, into a file of its own, so
+        // a failing push in CI shows both sides.
+        static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let trace = self.repo.git_dir().join(format!(
+            "minifactory-trace-{}-{}",
+            std::process::id(),
+            CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let mut git = Command::new("git");
+        // DIAGNOSTIC: a caller's own trace wins, as tests of the CLI read it.
+        if std::env::var_os("GIT_TRACE").is_none() {
+            git.env("GIT_TRACE", &trace).env("GIT_TRACE_PACKET", &trace);
+        }
+        let output = git
             // A fetch runs `git maintenance run --auto`, which can pack refs and objects
             // in this repository while another writer of the store reads or writes
             // them: loose refs vanish mid-listing and objects move. The store's own
@@ -130,9 +144,34 @@ impl Store {
             .env("LC_ALL", "C")
             .output()
             .map_err(|source| StoreError::Transport { command, source })?;
+        let traced = std::fs::read_to_string(&trace).unwrap_or_default();
+        if std::fs::remove_file(&trace).is_err() {
+            // DIAGNOSTIC: a call that traced nothing left no file.
+        }
         if output.status.success() {
             Ok(())
         } else {
+            let lines: Vec<&str> = traced.lines().collect();
+            let tail = lines.get(lines.len().saturating_sub(400)..).unwrap_or(&[]);
+            // DIAGNOSTIC: appended to a file the lock test prints when a push fails, so
+            // the error, the binary's output and every assertion stay as they are.
+            let dump = format!(
+                "=== DIAGNOSTIC git {command} {args:?} status {:?}\n=== stdout\n{}\n=== stderr\n{}\n=== trace tail\n{}\n=== end\n",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+                tail.join("\n")
+            );
+            let log = self.repo.git_dir().join("minifactory-diagnostic.log");
+            if std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .and_then(|mut file| std::io::Write::write_all(&mut file, dump.as_bytes()))
+                .is_err()
+            {
+                // DIAGNOSTIC: a dump that cannot be written changes nothing else.
+            }
             Err(StoreError::Rejected {
                 command,
                 reason: reason(&output.stderr),
