@@ -27,8 +27,22 @@ fn identifiers_built_from_numbers_print_padded() {
 fn identifiers_refuse_wrong_prefix_and_shapes() {
     assert!("DEC-0001".parse::<MissionId>().is_err());
     assert!("MIS-0001".parse::<DecisionId>().is_err());
-    for text in ["", "MIS", "MIS-", "MIS-1", "MIS-00001", "MIS-00a1", "mis-0001", "MIS-0001 ", "MIS--001", "MIS-+001"] {
-        assert!(text.parse::<MissionId>().is_err(), "{text:?} must be refused");
+    for text in [
+        "",
+        "MIS",
+        "MIS-",
+        "MIS-1",
+        "MIS-00001",
+        "MIS-00a1",
+        "mis-0001",
+        "MIS-0001 ",
+        "MIS--001",
+        "MIS-+001",
+    ] {
+        assert!(
+            text.parse::<MissionId>().is_err(),
+            "{text:?} must be refused"
+        );
     }
 }
 

@@ -8,7 +8,10 @@ fn decision_status_round_trips() {
         DecisionStatus::Rejected,
         DecisionStatus::Superseded,
     ] {
-        assert_eq!(status.to_string().parse::<DecisionStatus>().unwrap(), status);
+        assert_eq!(
+            status.to_string().parse::<DecisionStatus>().unwrap(),
+            status
+        );
     }
     assert!("draft".parse::<DecisionStatus>().is_err());
 }
