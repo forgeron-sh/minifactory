@@ -1,7 +1,7 @@
 +++
 id = "MIS-0007"
 title = "CLI: the write commands and the whole flow from the command line"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "opus"
@@ -41,3 +41,5 @@ Every step of the flow of DEC-0002 can be taken from the command line, by the ro
 ## Notes for the coder
 
 Tests first, then code, at every milestone. The CLI stays a thin layer: rules come from the model, ref access from the store. Do not build a confirmation prompt, an MCP server, drive synchronization or the orchestration of agent sessions: they belong to later missions. If a command needs a model or store behaviour that does not exist, add it with its tests inside the touches and say so in the report.
+
+Two things from the reviews of MIS-0005 and MIS-0006 are part of this mission. NB-0023: a fix item whose latest commit cannot be read must never let a board read as complete, so a write that advances a mission (the last `fix done`, a `review valid`) refuses when any item of its board is unreadable, with a test that fails before the code. NB-0028: when `sync` prints a fix for a diverged counter it names a `log` command that fails, so give a counter only the `git update-ref` line and take the first diverged entity ref for `log`, with a test that diverges a counter.
