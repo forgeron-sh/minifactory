@@ -1,7 +1,7 @@
 +++
 id = "DEC-0002"
 title = "One flow with four roles: author, coder, reviewer, fixer"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

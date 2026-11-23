@@ -1,7 +1,7 @@
 +++
 id = "DEC-0006"
 title = "Missions, decisions and conversation live in git refs, like an external service"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
