@@ -300,3 +300,27 @@ fn a_remote_named_like_an_option_runs_nothing() {
     }
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+/// A clone with no ref under `refs/minifactory/` has nothing to send. Since git 2.49,
+/// `git push --atomic --porcelain` with a refspec that matches no local ref fails: it
+/// prints "No refs in common", hangs up on receive-pack and exits 1 (MIS-0009). A push
+/// or a sync that races ahead of the first write must still succeed and move nothing,
+/// whether the authority is empty or already holds refs of another clone.
+#[test]
+fn a_push_with_nothing_to_send_succeeds_and_moves_nothing() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    a.push("origin").unwrap();
+    a.sync("origin").unwrap();
+    assert_eq!(refs_of(&authority.path), []);
+    assert_eq!(refs_of(&authority.a), []);
+
+    let b = open(&authority.b);
+    created(&b, &authority.b);
+    b.push("origin").unwrap();
+    let on_authority = refs_of(&authority.path);
+    assert_eq!(on_authority, refs_of(&authority.b));
+    a.push("origin").unwrap();
+    assert_eq!(refs_of(&authority.path), on_authority);
+    assert_eq!(refs_of(&authority.a), []);
+}
