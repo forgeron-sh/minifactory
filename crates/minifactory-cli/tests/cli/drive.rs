@@ -172,18 +172,16 @@ fn drive_create_records_the_fields_given() {
         ("--layout", "loose"),
         ("--writer", "robot"),
     ] {
-        let mut args = vec![
-            "drive",
-            "create",
-            "--name",
-            "bad",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-        ];
+        let mut args = vec!["drive", "create", "--name", "bad"];
+        for (name, good) in [
+            ("--scope", "shared"),
+            ("--lifetime", "permanent"),
+            ("--layout", "free"),
+        ] {
+            if name != option {
+                args.extend([name, good]);
+            }
+        }
         args.extend([option, value]);
         let run = repo.run(&args);
         let line = run.assert_one_line_error();

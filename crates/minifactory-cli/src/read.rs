@@ -82,10 +82,30 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         EntityKind::Decision => listed::<Decision>(&store)?,
         EntityKind::Drive => listed::<Drive>(&store)?,
     };
-    let rows: Vec<Row> = rows
+    let mut rows: Vec<Row> = rows
         .into_iter()
         .filter(|row| state.is_none_or(|state| row.state == Some(state)))
         .collect();
+    let mut strays = strays;
+    match kind {
+        EntityKind::Drive => {
+            for row in &mut rows {
+                if let Ok(id) = row.id.parse::<DriveId>() {
+                    row.detail = Some(shown::drive_detail(&store, id));
+                }
+            }
+            // Content refs that cannot be restored are reported, not a failure.
+            let contents = store
+                .verify_contents()
+                .map_err(|err| Failure::store("cannot list drives", &err))?;
+            strays.extend(
+                contents
+                    .into_iter()
+                    .map(|flag| (flag.reference, flag.reason)),
+            );
+        }
+        EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {}
+    }
     let mut text: Vec<String> = rows.iter().map(Row::line).collect();
     if rows.is_empty() {
         text.push(format!("no {}", plural(kind)));
@@ -163,11 +183,13 @@ fn link<S: Shown>(store: &Store, relation: &'static str, id: S::Id) -> Link {
             id: id.to_string(),
             title: String::new(),
             state: Some("missing"),
+            detail: None,
         },
         Err(_) => Row {
             id: id.to_string(),
             title: String::new(),
             state: Some("unreadable"),
+            detail: None,
         },
     };
     Link { relation, row }
@@ -206,6 +228,7 @@ fn shown<S: Shown>(
     store: &Store,
     id: S::Id,
     links: impl FnOnce(&Store, &S) -> Result<Vec<Link>, Failure>,
+    detail: impl FnOnce(&Store) -> Option<(String, serde_json::Map<String, Value>)>,
 ) -> Result<Output> {
     let snapshot = shown::read::<S>(store, id)?;
     let links = links(store, &snapshot)?;
@@ -215,6 +238,10 @@ fn shown<S: Shown>(
         format!("{}  {}  {}", row.id, kind, row.state_text()),
         format!("title: {}", row.title),
     ];
+    let detail = detail(store);
+    if let Some((line, _)) = &detail {
+        text.push(format!("content: {line}"));
+    }
     if let Some(body) = snapshot.body().filter(|body| !body.is_empty()) {
         text.push(String::new());
         text.extend(body.lines().map(str::to_owned));
@@ -226,7 +253,7 @@ fn shown<S: Shown>(
     }
     let snapshot_json = serde_json::to_value(&snapshot)
         .map_err(|err| Failure::new(format!("cannot print {id}"), err, None))?;
-    Ok(Output::new(
+    let mut output = Output::new(
         text,
         json!({
             "id": row.id,
@@ -237,30 +264,51 @@ fn shown<S: Shown>(
             "snapshot": snapshot_json,
             "links": links.iter().map(Link::json).collect::<Vec<_>>(),
         }),
-    ))
+    );
+    if let Some((_, fields)) = detail {
+        for (key, value) in fields {
+            output.insert(&key, value);
+        }
+    }
+    Ok(output)
 }
 
 pub fn show(input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     let store = crate::init::open()?;
     match id {
-        EntityId::Mission(id) => shown::<MissionSnapshot>(&store, id, links_of_mission),
-        EntityId::Milestone(id) => shown::<MilestoneSnapshot>(&store, id, |store, snapshot| {
-            Ok(vec![link::<MissionSnapshot>(
-                store,
-                "mission",
-                snapshot.milestone.mission,
-            )])
-        }),
-        EntityId::Fix(id) => shown::<FixSnapshot>(&store, id, |store, snapshot| {
-            Ok(vec![link::<MissionSnapshot>(
-                store,
-                "mission",
-                snapshot.item.mission,
-            )])
-        }),
-        EntityId::Decision(id) => shown::<Decision>(&store, id, |_, _| Ok(Vec::new())),
-        EntityId::Drive(id) => shown::<Drive>(&store, id, |_, _| Ok(Vec::new())),
+        EntityId::Mission(id) => shown::<MissionSnapshot>(&store, id, links_of_mission, |_| None),
+        EntityId::Milestone(id) => shown::<MilestoneSnapshot>(
+            &store,
+            id,
+            |store, snapshot| {
+                Ok(vec![link::<MissionSnapshot>(
+                    store,
+                    "mission",
+                    snapshot.milestone.mission,
+                )])
+            },
+            |_| None,
+        ),
+        EntityId::Fix(id) => shown::<FixSnapshot>(
+            &store,
+            id,
+            |store, snapshot| {
+                Ok(vec![link::<MissionSnapshot>(
+                    store,
+                    "mission",
+                    snapshot.item.mission,
+                )])
+            },
+            |_| None,
+        ),
+        EntityId::Decision(id) => shown::<Decision>(&store, id, |_, _| Ok(Vec::new()), |_| None),
+        EntityId::Drive(id) => shown::<Drive>(
+            &store,
+            id,
+            |_, _| Ok(Vec::new()),
+            |store| Some(shown::drive_detail(store, id)),
+        ),
     }
 }
 

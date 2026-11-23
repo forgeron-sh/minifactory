@@ -51,7 +51,9 @@ impl std::str::FromStr for Head {
     type Err = HeadError;
 
     fn from_str(text: &str) -> Result<Self, HeadError> {
-        Err(HeadError(text.to_owned()))
+        ObjectId::from_hex(text.as_bytes())
+            .map(Head)
+            .map_err(|_| HeadError(text.to_owned()))
     }
 }
 

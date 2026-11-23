@@ -22,6 +22,42 @@ impl Store {
         self.repo.common_dir()
     }
 
+    /// The root of this worktree, where `.minifactory/` lives; `None` for a bare
+    /// repository.
+    pub fn workdir(&self) -> Option<&Path> {
+        self.repo.workdir()
+    }
+
+    /// Adds `/.minifactory/` to `info/exclude` in the directory every worktree shares,
+    /// so the drives' folders stay out of the code's history in each of them. Returns
+    /// whether the line was added; it is added once.
+    pub fn exclude_local_dir(&self) -> Result<bool, StoreError> {
+        let line = format!("/{}/", crate::layout::LOCAL_DIR);
+        let info = self.repo.common_dir().join("info");
+        let file = info.join("exclude");
+        let fail = |err: std::io::Error| StoreError::DriveFolder {
+            path: file.clone(),
+            reason: err.to_string(),
+        };
+        let current = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(err) => return Err(fail(err)),
+        };
+        if current.lines().any(|existing| existing.trim() == line) {
+            return Ok(false);
+        }
+        let mut text = current;
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&line);
+        text.push('\n');
+        std::fs::create_dir_all(&info).map_err(fail)?;
+        std::fs::write(&file, text).map_err(fail)?;
+        Ok(true)
+    }
+
     /// The names of the configured remotes, in name order.
     pub fn remotes(&self) -> Vec<String> {
         self.repo

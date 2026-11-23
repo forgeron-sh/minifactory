@@ -133,7 +133,8 @@ pub enum StoreError {
         expected: Option<Head>,
         actual: Option<Head>,
     },
-    /// A drive's folder that cannot be read or written.
+    /// A drive's folder, or the file that excludes the drives' folders from the code,
+    /// that cannot be read or written.
     #[error("{}: {reason}", .path.display())]
     DriveFolder { path: PathBuf, reason: String },
 }

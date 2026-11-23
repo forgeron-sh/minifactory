@@ -1,39 +1,458 @@
-//! `minifactory drive`: create a drive, and save, restore and compare its folder.
+//! `minifactory drive`: create a drive, and save, restore and compare its folder
+//! (DEC-0004). A drive's folder is `.minifactory/drives/<DRV>/` at the root of the
+//! working tree; the head it was restored at is kept in `.minifactory/heads/<DRV>`, so
+//! a save knows which head to expect.
+
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use minifactory_model::{Layout, Lifetime, Role, Scope};
+use minifactory_model::{
+    Drive, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers, Role, Scope,
+};
+use minifactory_store::layout::LOCAL_DIR;
+use minifactory_store::{Head, Record, Saved, Store, StoreError, Writer};
+use serde_json::json;
 
+use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::shown;
+use crate::write::{retried, writer};
 
-fn not_built(command: &str) -> anyhow::Error {
-    Failure::new(
-        format!("cannot run minifactory {command}"),
-        "not built yet",
-        None,
-    )
-    .into()
+/// The role a command acts as, for a drive's rules: the human, or the agent's role.
+pub const fn role_of(actor: Actor) -> Role {
+    match actor {
+        Actor::Human => Role::Human(HumanForm::Terminal),
+        Actor::Agent(role) => role,
+    }
+}
+
+/// The root of the working tree, where `.minifactory/` lives.
+fn root(store: &Store) -> Result<PathBuf, Failure> {
+    store.workdir().map(Path::to_path_buf).ok_or_else(|| {
+        Failure::new(
+            "cannot find a drive's folder",
+            "the repository has no working tree",
+            Some("run minifactory drive in a clone with a working tree".to_owned()),
+        )
+    })
+}
+
+/// The folder of drive `id` in this working tree.
+pub fn folder(store: &Store, id: DriveId) -> Result<PathBuf, Failure> {
+    Ok(root(store)?
+        .join(LOCAL_DIR)
+        .join("drives")
+        .join(id.to_string()))
+}
+
+/// The file that keeps the head the folder was last restored or saved at.
+fn marker(store: &Store, id: DriveId) -> Result<PathBuf, Failure> {
+    Ok(root(store)?
+        .join(LOCAL_DIR)
+        .join("heads")
+        .join(id.to_string()))
+}
+
+/// The head the folder of `id` was last restored or saved at; `None` when it never was,
+/// or when nothing was saved then.
+fn restored_at(store: &Store, id: DriveId) -> Result<Option<Head>, Failure> {
+    let path = marker(store, id)?;
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(err) => {
+            return Err(Failure::new(
+                format!("cannot read {}", path.display()),
+                err,
+                None,
+            ));
+        }
+    };
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    text.parse().map(Some).map_err(|err| {
+        Failure::new(
+            format!("cannot read {}", path.display()),
+            err,
+            Some(format!(
+                "remove it, then minifactory drive restore {id} before saving"
+            )),
+        )
+    })
+}
+
+fn record(store: &Store, id: DriveId, head: Option<Head>) -> Result<(), Failure> {
+    let path = marker(store, id)?;
+    let fail =
+        |err: std::io::Error| Failure::new(format!("cannot write {}", path.display()), err, None);
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(fail)?;
+    }
+    let text = head.map_or_else(String::new, |head| format!("{head}\n"));
+    std::fs::write(&path, text).map_err(fail)
+}
+
+/// The drive, or the failure that says it does not exist or cannot be read.
+fn read_drive(store: &Store, id: DriveId) -> Result<Drive, Failure> {
+    shown::read::<Drive>(store, id)
+}
+
+fn roles(roles: &[Role]) -> Vec<String> {
+    roles.iter().map(ToString::to_string).collect()
+}
+
+fn readers_json(readers: &Readers) -> serde_json::Value {
+    match readers {
+        Readers::Everyone => json!("everyone"),
+        Readers::Only(only) => json!(roles(only)),
+    }
+}
+
+fn readers_text(readers: &Readers) -> String {
+    match readers {
+        Readers::Everyone => "everyone".to_owned(),
+        Readers::Only(only) if only.is_empty() => "nobody".to_owned(),
+        Readers::Only(only) => roles(only).join(", "),
+    }
+}
+
+/// A head as a line shows it.
+fn shown_head(head: Option<Head>) -> String {
+    head.map_or_else(|| "nothing".to_owned(), |head| head.to_string())
 }
 
 pub fn create(
-    _name: &str,
-    _scope: Scope,
-    _lifetime: Lifetime,
-    _layout: Layout,
-    _writers: Vec<Role>,
-    _readers: Vec<Role>,
+    name: &str,
+    scope: Scope,
+    lifetime: Lifetime,
+    layout: Layout,
+    writers: Vec<Role>,
+    readers: Vec<Role>,
 ) -> Result<Output> {
-    Err(not_built("drive create"))
+    require_human(Actor::from_env(), "drive create")?;
+    let what = format!("cannot create drive {name:?}");
+    if name.trim().is_empty() {
+        return Err(
+            Failure::new(&what, "its name is empty", Some("give --name".to_owned())).into(),
+        );
+    }
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let drive = retried(&what, "minifactory list drives", || {
+        let id = writer.allocate::<DriveId>()?;
+        let mut drive = Drive::new(id, name, scope, lifetime, layout);
+        drive.writers.clone_from(&writers);
+        if !readers.is_empty() {
+            drive.readers = Readers::Only(readers.clone());
+        }
+        writer.append::<Drive>(id, None, &Record::Created(drive.clone()))?;
+        Ok(drive)
+    })?;
+    let issues: Vec<String> = drive.issues().iter().map(ToString::to_string).collect();
+    let mut line = format!(
+        "{} created: {} ({}, {}, {}; writers {}; readers {})",
+        drive.id,
+        drive.name,
+        drive.scope,
+        drive.lifetime,
+        drive.layout,
+        if drive.writers.is_empty() {
+            "none".to_owned()
+        } else {
+            roles(&drive.writers).join(", ")
+        },
+        readers_text(&drive.readers)
+    );
+    if !issues.is_empty() {
+        line = format!("{line}; note: {}", issues.join("; "));
+    }
+    Ok(Output::new(
+        vec![line],
+        json!({
+            "id": drive.id.to_string(),
+            "name": drive.name,
+            "scope": drive.scope.as_str(),
+            "lifetime": drive.lifetime.as_str(),
+            "layout": drive.layout.as_str(),
+            "writers": roles(&drive.writers),
+            "readers": readers_json(&drive.readers),
+            "issues": issues,
+        }),
+    ))
 }
 
-pub fn save(_input: &str, _message: Option<&str>) -> Result<Output> {
-    Err(not_built("drive save"))
+/// Why a save failed, with the command that fixes it.
+pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
+    let what = format!("cannot save {id}");
+    match err {
+        StoreError::DriveRefused { .. } => Failure::new(
+            format!("cannot run minifactory drive save as {actor}"),
+            err,
+            Some(format!(
+                "a writer of {id} runs minifactory drive save {id}, or the human does; minifactory show {id} lists its writers"
+            )),
+        ),
+        StoreError::DriveMoved { .. } => Failure::new(
+            what,
+            err,
+            Some(format!(
+                "minifactory drive status {id} lists the changes here; keep them aside, run minifactory drive restore {id}, then apply them and save again"
+            )),
+        ),
+        StoreError::DriveContent { .. } => Failure::new(
+            what,
+            err,
+            Some(format!(
+                "remove or rename the files named, then minifactory drive save {id}"
+            )),
+        ),
+        StoreError::DriveFolder { .. } => Failure::new(
+            what,
+            err,
+            Some(format!(
+                "minifactory drive restore {id} makes the folder, then write in it"
+            )),
+        ),
+        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. }
+        | StoreError::UnreadableItem { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::WrongRecord { .. } => Failure::store_or(
+            what,
+            err,
+            format!("minifactory show {id}, then minifactory drive status {id}"),
+        ),
+    }
 }
 
-pub fn restore(_input: &str) -> Result<Output> {
-    Err(not_built("drive restore"))
+/// Saves the folder of `id` as `actor`, from the head it was restored at, and records
+/// the new head. The caller holds the store lock.
+pub fn save_folder(
+    writer: &Writer<'_>,
+    id: DriveId,
+    actor: Actor,
+    message: &str,
+) -> Result<Saved, Failure> {
+    let store = writer.store();
+    let folder = folder(store, id)?;
+    let expected = restored_at(store, id)?;
+    let saved = writer
+        .save_drive(id, &folder, role_of(actor), expected, message)
+        .map_err(|err| save_failure(id, actor, &err))?;
+    record(store, id, Some(saved.head))?;
+    Ok(saved)
 }
 
-pub fn status(_input: &str) -> Result<Output> {
-    Err(not_built("drive status"))
+pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
+    let actor = Actor::from_env();
+    let id: DriveId = shown::parse(input, EntityKind::Drive)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let saved = save_folder(&writer, id, actor, message.unwrap_or("saved"))?;
+    let line = format!(
+        "{id} {} at {}: {} file{}, {} bytes",
+        if saved.written { "saved" } else { "unchanged" },
+        saved.head,
+        saved.size.files,
+        if saved.size.files == 1 { "" } else { "s" },
+        saved.size.bytes
+    );
+    Ok(Output::new(
+        vec![line],
+        json!({
+            "id": id.to_string(),
+            "head": saved.head.to_string(),
+            "written": saved.written,
+            "files": saved.size.files,
+            "bytes": saved.size.bytes,
+        }),
+    ))
+}
+
+/// The files the folder holds that are not in the head it was restored at.
+fn unsaved(store: &Store, folder: &Path, since: Option<Head>) -> Result<Vec<String>, StoreError> {
+    if !folder.exists() {
+        return Ok(Vec::new());
+    }
+    let changes = store.drive_changes(folder, since)?;
+    let mut paths = changes.added;
+    paths.extend(changes.modified);
+    paths.extend(changes.removed);
+    paths.sort();
+    Ok(paths)
+}
+
+pub fn restore(input: &str) -> Result<Output> {
+    let actor = Actor::from_env();
+    let id: DriveId = shown::parse(input, EntityKind::Drive)?;
+    let store = crate::init::open()?;
+    let drive = read_drive(&store, id)?;
+    let role = role_of(actor);
+    let what = format!("cannot restore {id}");
+    if !drive.may_restore(role) {
+        return Err(Failure::new(
+            format!("cannot run minifactory drive restore as {actor}"),
+            format!(
+                "{role} may not restore {id}: its readers are {}",
+                readers_text(&drive.readers)
+            ),
+            Some(format!(
+                "a reader of {id} runs minifactory drive restore {id}, or the human does"
+            )),
+        )
+        .into());
+    }
+    let folder = folder(&store, id)?;
+    let since = restored_at(&store, id)?;
+    let changes = unsaved(&store, &folder, since)
+        .map_err(|err| Failure::store_or(&what, &err, format!("minifactory drive status {id}")))?;
+    if !changes.is_empty() {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "its folder holds changes that were never saved, which a restore would drop: {}",
+                changes.join(", ")
+            ),
+            Some(format!(
+                "minifactory drive save {id}, or remove {} to drop them",
+                folder.display()
+            )),
+        )
+        .into());
+    }
+    // A role that may read but not write gets a folder it cannot change (DEC-0004).
+    let read_only = !drive.may_save(role);
+    let head = store
+        .restore_drive(id, &folder, role, read_only)
+        .map_err(|err| match err {
+            StoreError::DriveRefused { .. } => Failure::new(
+                format!("cannot run minifactory drive restore as {actor}"),
+                &err,
+                None,
+            ),
+            other => Failure::store_or(
+                &what,
+                &other,
+                format!("minifactory show {id}; minifactory list drives reports a content ref that cannot be restored"),
+            ),
+        })?;
+    record(&store, id, head)?;
+    let size = store
+        .drive_size(id)
+        .map_err(|err| Failure::store(&what, &err))?;
+    let files = size.map_or(0, |size| size.files);
+    let line = format!(
+        "{id} restored at {} in {}: {files} file{}{}",
+        shown_head(head),
+        folder.display(),
+        if files == 1 { "" } else { "s" },
+        if read_only { ", read-only" } else { "" }
+    );
+    Ok(Output::new(
+        vec![line],
+        json!({
+            "id": id.to_string(),
+            "head": head.map(|head| head.to_string()),
+            "folder": folder.display().to_string(),
+            "files": files,
+            "read_only": read_only,
+        }),
+    ))
+}
+
+pub fn status(input: &str) -> Result<Output> {
+    let actor = Actor::from_env();
+    let id: DriveId = shown::parse(input, EntityKind::Drive)?;
+    let store = crate::init::open()?;
+    let drive = read_drive(&store, id)?;
+    let role = role_of(actor);
+    if !drive.may_restore(role) {
+        return Err(Failure::new(
+            format!("cannot run minifactory drive status as {actor}"),
+            format!(
+                "{role} may not read {id}: its readers are {}",
+                readers_text(&drive.readers)
+            ),
+            None,
+        )
+        .into());
+    }
+    let what = format!("cannot compare the folder of {id}");
+    let folder = folder(&store, id)?;
+    if !folder.is_dir() {
+        return Err(Failure::new(
+            &what,
+            format!("{} does not exist", folder.display()),
+            Some(format!("minifactory drive restore {id}")),
+        )
+        .into());
+    }
+    let since = restored_at(&store, id)?;
+    let changes = store
+        .drive_changes(&folder, since)
+        .map_err(|err| Failure::store(&what, &err))?;
+    let head = store
+        .drive_head(id)
+        .map_err(|err| Failure::store(&what, &err))?;
+    let moved = head != since;
+    let list = |label: &str, paths: &[String]| {
+        if paths.is_empty() {
+            None
+        } else {
+            Some(format!("{label} {}", paths.join(", ")))
+        }
+    };
+    let parts: Vec<String> = [
+        list("added", &changes.added),
+        list("modified", &changes.modified),
+        list("removed", &changes.removed),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let changed = if parts.is_empty() {
+        "no change".to_owned()
+    } else {
+        parts.join("; ")
+    };
+    let ref_line = if moved {
+        format!(
+            "the ref moved to {}: minifactory drive restore {id} before saving",
+            shown_head(head)
+        )
+    } else {
+        "the ref has not moved".to_owned()
+    };
+    Ok(Output::new(
+        vec![format!(
+            "{id}: {changed} since {}; {ref_line}",
+            shown_head(since)
+        )],
+        json!({
+            "id": id.to_string(),
+            "since": since.map(|head| head.to_string()),
+            "head": head.map(|head| head.to_string()),
+            "moved": moved,
+            "added": changes.added,
+            "modified": changes.modified,
+            "removed": changes.removed,
+        }),
+    ))
 }
