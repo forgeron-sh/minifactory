@@ -386,3 +386,32 @@ fn nothing_writes_a_ref_but_the_one_transaction() {
     assert_eq!(writes.len(), 1, "{writes:?}");
     assert!(writes[0].starts_with("write.rs:"), "{writes:?}");
 }
+
+/// Racers writing the same creation in the same second would write byte-identical
+/// commits if nothing set them apart, and a ref that must not exist would then accept
+/// the second as already written.
+#[test]
+fn of_racing_identical_creations_exactly_one_wins() {
+    for _ in 0..10 {
+        let repo = Repo::new();
+        let results = race(&repo, |store, _| {
+            store.append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        });
+        let winners: Vec<Head> = results
+            .iter()
+            .filter_map(|r| r.as_ref().ok().copied())
+            .collect();
+        assert_eq!(winners.len(), 1, "{results:?}");
+        for result in &results {
+            match result {
+                Ok(_) => {}
+                Err(StoreError::Conflict {
+                    expected: None,
+                    actual,
+                    ..
+                }) => assert_eq!(*actual, Some(winners[0])),
+                Err(other) => panic!("expected a conflict, got {other}"),
+            }
+        }
+    }
+}
