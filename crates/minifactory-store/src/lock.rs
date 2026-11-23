@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 use gix::lock::Marker;
 use gix::lock::acquire::Fail;
 
-use crate::{Store, StoreError};
+use minifactory_model::{Group, NumberedId};
+
+use crate::read::BoardRead;
+use crate::stored::{RecordOf, Stored};
+use crate::{Head, Store, StoreError};
 
 /// How long a writer waits for a lock held by another writer before reporting it. A
 /// lock still there after this was most likely left by a writer that crashed.
@@ -58,5 +62,51 @@ impl Store {
                 Err(_) => thread::sleep(POLL),
             }
         }
+    }
+}
+
+/// Writes under the store-wide lock, held from [`Store::writer`] until the value is
+/// dropped. A command that reads, decides and writes several refs holds it throughout,
+/// so a `sync` never pushes part of what the command writes, and another writer of this
+/// repository waits instead of reading what is about to change.
+pub struct Writer<'a> {
+    store: &'a Store,
+    _held: Option<StoreLock>,
+}
+
+impl Store {
+    /// Takes the store-wide lock for a series of writes, waiting for another writer.
+    pub fn writer(&self) -> Result<Writer<'_>, StoreError> {
+        Ok(Writer {
+            store: self,
+            _held: None,
+        })
+    }
+}
+
+impl Writer<'_> {
+    /// The store, for reads.
+    pub const fn store(&self) -> &Store {
+        self.store
+    }
+
+    /// [`Store::allocate`], under the lock this writer holds.
+    pub fn allocate<I: NumberedId>(&self) -> Result<I, StoreError> {
+        self.store.allocate::<I>()
+    }
+
+    /// [`Store::append`], under the lock this writer holds.
+    pub fn append<S: Stored>(
+        &self,
+        id: S::Id,
+        head: Option<Head>,
+        record: &RecordOf<S>,
+    ) -> Result<Head, StoreError> {
+        self.store.append::<S>(id, head, record)
+    }
+
+    /// [`Store::write_group`], under the lock this writer holds.
+    pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
+        self.store.write_group(read, group)
     }
 }

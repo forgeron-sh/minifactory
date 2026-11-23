@@ -336,3 +336,85 @@ fn collect(dir: &Path, files: &mut Vec<String>) {
         }
     }
 }
+
+// MIS-0007: the write commands.
+
+/// The binary with `MINIFACTORY_ROLE` set, as in an agent session launched for a role.
+pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
+    let output = minifactory(dir)
+        .env("MINIFACTORY_ROLE", role)
+        .args(args)
+        .output()
+        .unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// Asserts a write succeeded and printed one line, or one JSON value with `--json`.
+pub fn assert_one_line(run: &Run, args: &[&str]) {
+    assert_eq!(run.code, 0, "{args:?}: {}\n{}", run.stderr, run.stdout);
+    assert_eq!(
+        run.stdout.trim_end().lines().count(),
+        1,
+        "{args:?} printed more than one line: {}",
+        run.stdout
+    );
+    if args.contains(&"--json") {
+        run.json();
+    }
+}
+
+/// A write run as the human, which must succeed with one line.
+pub fn step(dir: &Path, args: &[&str]) -> Run {
+    let run = run(dir, args);
+    assert_one_line(&run, args);
+    run
+}
+
+/// A write run as an agent of `role`, which must succeed with one line.
+pub fn step_as(dir: &Path, role: &str, args: &[&str]) -> Run {
+    let run = run_as(dir, role, args);
+    assert_one_line(&run, args);
+    run
+}
+
+/// Every ref under `refs/minifactory/`, counters included, with its target.
+pub fn refs(dir: &Path) -> Vec<String> {
+    Pair::refs(dir)
+}
+
+/// A plan with two milestones, deciding `decided`.
+pub fn plan_text(title: &str, decided: &[&str]) -> String {
+    let decided: Vec<String> = decided.iter().map(|id| format!("{id:?}")).collect();
+    format!(
+        r#"title = "{title}"
+body = """
+## Objective
+
+{title}, through the binary.
+"""
+decided = [{}]
+
+[[milestones]]
+position = 1
+title = "First"
+body = "The first milestone."
+
+[[milestones]]
+position = 2
+title = "Second"
+body = "The second milestone."
+"#,
+        decided.join(", ")
+    )
+}
+
+/// Writes `text` to a plan file outside the repository and returns its path as text.
+pub fn plan_file(dir: &Path, name: &str, text: &str) -> String {
+    let path = dir.join(format!("{name}.toml"));
+    std::fs::write(&path, text).unwrap();
+    path.to_str().unwrap().to_owned()
+}

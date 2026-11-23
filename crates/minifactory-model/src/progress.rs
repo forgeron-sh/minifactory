@@ -268,6 +268,13 @@ pub enum Refusal {
         status: DecisionStatus,
         got: DecisionStatus,
     },
+    #[error("{decision} cannot be superseded by itself")]
+    SupersededByItself { decision: DecisionId },
+    #[error("{by} is {status}: only an accepted decision supersedes another")]
+    SupersederNotAccepted {
+        by: DecisionId,
+        status: DecisionStatus,
+    },
     #[error("an event of {got} cannot apply to {expected}")]
     OtherDecision {
         expected: DecisionId,

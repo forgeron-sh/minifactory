@@ -22,3 +22,5 @@ mod objects;
 mod sync;
 #[cfg(test)]
 mod verify;
+#[cfg(test)]
+mod writer;

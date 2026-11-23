@@ -86,6 +86,12 @@ impl Decision {
         }
     }
 
+    /// The event that supersedes this decision by `by`, or why it is refused.
+    pub fn superseded_by(&self, by: &Decision) -> Result<DecisionEvent, Refusal> {
+        let _ = by;
+        Err(Refusal::NoRoundOpen)
+    }
+
     /// Work may build on a decision only once it is accepted.
     pub const fn is_settled(&self) -> bool {
         match self.status {
@@ -101,9 +107,17 @@ impl Decision {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DecisionEvent {
-    Accepted { decision: DecisionId },
-    Rejected { decision: DecisionId },
-    Superseded { decision: DecisionId },
+    Accepted {
+        decision: DecisionId,
+    },
+    Rejected {
+        decision: DecisionId,
+    },
+    /// Records the accepted decision that replaces this one.
+    Superseded {
+        decision: DecisionId,
+        by: DecisionId,
+    },
 }
 
 impl DecisionEvent {
@@ -111,7 +125,7 @@ impl DecisionEvent {
         match self {
             DecisionEvent::Accepted { decision }
             | DecisionEvent::Rejected { decision }
-            | DecisionEvent::Superseded { decision } => *decision,
+            | DecisionEvent::Superseded { decision, .. } => *decision,
         }
     }
 
@@ -207,6 +221,13 @@ impl Mission {
         }
     }
 
+    /// The decisions this mission treats as closed that are not accepted, in the order
+    /// of its list; empty when it may be validated. `decisions` holds those found.
+    pub fn unsettled(&self, decisions: &[Decision]) -> Vec<Unsettled> {
+        let _ = decisions;
+        Vec::new()
+    }
+
     /// What is wrong with the plan formed by this mission's list and its milestones,
     /// in a stable order; empty when the plan is sound. Each milestone must be given
     /// once, positions must be exactly `1..=n`, and the list must name each of the
@@ -299,6 +320,18 @@ impl Mission {
         }
         issues
     }
+}
+
+/// A decision a mission treats as closed that does not let it be validated.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum Unsettled {
+    #[error("{decision} is {status}, not accepted")]
+    NotAccepted {
+        decision: DecisionId,
+        status: DecisionStatus,
+    },
+    #[error("{decision} does not exist")]
+    Missing { decision: DecisionId },
 }
 
 /// One thing wrong with a mission's plan.

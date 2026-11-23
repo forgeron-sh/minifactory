@@ -24,6 +24,7 @@ use gix::ObjectId;
 
 pub use config::AUTHORITY_KEY;
 pub use error::StoreError;
+pub use lock::Writer;
 pub use read::{BoardRead, Entry, Listing, Logged, Mismatch, Stray, StrayReason};
 pub use stored::{Record, RecordOf, Stored};
 pub use transport::{Fetched, Flagged, Pushed, Synced};
