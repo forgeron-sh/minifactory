@@ -88,7 +88,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 /// }
 /// ```
 pub trait Stored:
-    Snapshot<Event: Serialize + DeserializeOwned> + Serialize + DeserializeOwned
+    sealed::Sealed + Snapshot<Event: Serialize + DeserializeOwned> + Serialize + DeserializeOwned
 {
     type Id: NumberedId;
     type Definition: Clone + Serialize + DeserializeOwned;
@@ -104,6 +104,17 @@ pub trait Stored:
     /// mission's board decides is written only by a group on that board, so that every
     /// rule between entities applies to it (DEC-0009).
     fn written_alone(record: &RecordOf<Self>) -> bool;
+}
+
+/// Public in a private module: callers can name `Stored` but cannot implement it.
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for minifactory_model::MissionSnapshot {}
+    impl Sealed for minifactory_model::MilestoneSnapshot {}
+    impl Sealed for minifactory_model::FixSnapshot {}
+    impl Sealed for minifactory_model::Decision {}
+    impl Sealed for minifactory_model::Drive {}
 }
 
 impl Stored for MissionSnapshot {
