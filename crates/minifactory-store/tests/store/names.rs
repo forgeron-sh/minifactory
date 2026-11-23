@@ -264,3 +264,226 @@ fn a_fix_ref_holding_another_items_commit_does_not_stop_a_board_from_reading() {
 
     assert_eq!(store.read_board(mis(1)).unwrap(), read);
 }
+
+/// Refs under a good name pointing at an entity of another type, each as
+/// `(name, target)`, in name order: what review 2 found crosses folders the same way a
+/// symbolic ref inside a folder does.
+const ACROSS: [(&str, &str); 7] = [
+    (
+        "refs/minifactory/decisions/DEC-0009",
+        "refs/minifactory/missions/MIS-0001",
+    ),
+    (
+        "refs/minifactory/drives/DRV-0009",
+        "refs/minifactory/decisions/DEC-0001",
+    ),
+    (
+        "refs/minifactory/fixes/FIX-0006",
+        "refs/minifactory/missions/MIS-0001",
+    ),
+    (
+        "refs/minifactory/fixes/FIX-0007",
+        "refs/minifactory/decisions/DEC-0001",
+    ),
+    (
+        "refs/minifactory/fixes/FIX-0008",
+        "refs/minifactory/milestones/MIL-0001",
+    ),
+    (
+        "refs/minifactory/milestones/MIL-0009",
+        "refs/minifactory/fixes/FIX-0001",
+    ),
+    (
+        "refs/minifactory/missions/MIS-0009",
+        "refs/minifactory/milestones/MIL-0001",
+    ),
+];
+
+/// MIS-0001 in round 1 with FIX-0001; MIS-0002 with MIL-0003 and no fix item; and
+/// DEC-0001, all through the store.
+fn two_boards_and_a_decision(store: &Store) {
+    board_with_a_fix(store);
+    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(2));
+    assert_eq!(store.allocate::<MilestoneId>().unwrap(), mil(3));
+    let mut second = minifactory_model::Mission::new(mis(2), "Second");
+    second.milestones = vec![mil(3)];
+    store
+        .append::<minifactory_model::MissionSnapshot>(
+            mis(2),
+            None,
+            &minifactory_store::Record::Created(second),
+        )
+        .unwrap();
+    store
+        .append::<minifactory_model::MilestoneSnapshot>(
+            mil(3),
+            None,
+            &minifactory_store::Record::Created(minifactory_model::Milestone::new(
+                mil(3),
+                mis(2),
+                std::num::NonZeroU32::new(1).unwrap(),
+                "the second board's milestone",
+            )),
+        )
+        .unwrap();
+    let id = store.allocate::<minifactory_model::DecisionId>().unwrap();
+    store
+        .append::<minifactory_model::Decision>(
+            id,
+            None,
+            &minifactory_store::Record::Created(decision(1)),
+        )
+        .unwrap();
+}
+
+/// Every board and the decision read in `reader` as they do in `writer`, which wrote
+/// them.
+fn assert_every_board_reads(writer: &Store, reader: &Store) {
+    for id in [mis(1), mis(2)] {
+        assert_eq!(
+            reader.read_board(id).unwrap(),
+            writer.read_board(id).unwrap(),
+            "{id}"
+        );
+    }
+    let decision = minifactory_model::DecisionId::new(1);
+    assert_eq!(
+        reader
+            .read::<minifactory_model::Decision>(decision)
+            .unwrap()
+            .unwrap()
+            .snapshot,
+        writer
+            .read::<minifactory_model::Decision>(decision)
+            .unwrap()
+            .unwrap()
+            .snapshot
+    );
+}
+
+/// The fetching clone holds none of `ACROSS`, reports each as another entity, and every
+/// board reads there.
+fn assert_across_kept_out(
+    fetched: &minifactory_store::Fetched,
+    other: &std::path::Path,
+    writer: &Store,
+    fetching: &Store,
+) {
+    assert_every_board_reads(writer, fetching);
+    let local: Vec<String> = refs_of(other).into_iter().map(|(name, _)| name).collect();
+    for (name, _) in ACROSS {
+        assert!(
+            fetched
+                .refused
+                .contains(&stray(name, StrayReason::OtherEntity)),
+            "{name} not reported: {:?}",
+            fetched.refused
+        );
+        assert!(
+            !local.iter().any(|local| local == name),
+            "{name} was created"
+        );
+    }
+    assert_eq!(fetched.tampered, []);
+}
+
+#[test]
+fn refs_holding_another_kind_of_entity_on_the_authority_do_not_stop_a_board_from_reading() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    two_boards_and_a_decision(&store);
+    store.push("origin").unwrap();
+    for (name, target) in ACROSS {
+        symbolic(&pair.authority, name, target);
+    }
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_across_kept_out(&fetched, &other, &store, &fetching);
+}
+
+#[test]
+fn refs_holding_another_kind_of_entity_pushed_by_a_clone_do_not_stop_a_board_from_reading() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    two_boards_and_a_decision(&store);
+    for (name, target) in ACROSS {
+        symbolic(&pair.clone, name, target);
+    }
+    // The clone that holds them still reads, pushes, and fetches.
+    assert_every_board_reads(&store, &store);
+    store.push("origin").unwrap();
+    store.fetch("origin").unwrap();
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_across_kept_out(&fetched, &other, &store, &fetching);
+}
+
+/// The same refs stored as direct refs, by another hand or an older store: every board
+/// reads, and each type's listing returns them among its strays, not as entities.
+#[test]
+fn refs_holding_another_kind_of_entity_stored_by_hand_do_not_stop_a_board_from_reading() {
+    let repo = Repo::new();
+    let store = repo.store();
+    two_boards_and_a_decision(&store);
+    let before = Repo::new();
+    let reference = before.store();
+    two_boards_and_a_decision(&reference);
+    for (name, target) in ACROSS {
+        let commit = repo.ref_target(target).unwrap();
+        repo.git(&["update-ref", name, &commit]);
+    }
+
+    for id in [mis(1), mis(2)] {
+        assert_eq!(
+            store.read_board(id).unwrap().board(),
+            reference.read_board(id).unwrap().board(),
+            "{id}"
+        );
+    }
+    let across = |folder: &str| -> Vec<Stray> {
+        ACROSS
+            .iter()
+            .filter(|(name, _)| name.starts_with(folder))
+            .map(|(name, _)| stray(name, StrayReason::OtherEntity))
+            .collect()
+    };
+    assert_eq!(
+        store.list::<FixId>().unwrap(),
+        Listing {
+            ids: vec![fix(1)],
+            strays: across("refs/minifactory/fixes/"),
+        }
+    );
+    assert_eq!(
+        store.list::<MilestoneId>().unwrap(),
+        Listing {
+            ids: vec![mil(1), mil(2), mil(3)],
+            strays: across("refs/minifactory/milestones/"),
+        }
+    );
+    assert_eq!(
+        store.list::<MissionId>().unwrap(),
+        Listing {
+            ids: vec![mis(1), mis(2)],
+            strays: across("refs/minifactory/missions/"),
+        }
+    );
+    assert_eq!(
+        store.list::<minifactory_model::DecisionId>().unwrap(),
+        Listing {
+            ids: vec![minifactory_model::DecisionId::new(1)],
+            strays: across("refs/minifactory/decisions/"),
+        }
+    );
+    assert_eq!(
+        store.list::<minifactory_model::DriveId>().unwrap(),
+        Listing {
+            ids: vec![],
+            strays: across("refs/minifactory/drives/"),
+        }
+    );
+}
