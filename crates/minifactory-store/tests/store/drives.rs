@@ -109,6 +109,15 @@ fn objects(repo: &Path) -> String {
     git(repo, &["count-objects", "-v"])
 }
 
+/// Whether a read-only folder refuses a new file here: not for root.
+pub fn permissions_enforced(probe: &Path) -> bool {
+    std::fs::create_dir(probe).unwrap();
+    let mut permissions = std::fs::metadata(probe).unwrap().permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(probe, permissions).unwrap();
+    std::fs::write(probe.join("x"), "x").is_err()
+}
+
 /// A folder in its own temporary directory.
 pub struct Folder {
     _dir: tempfile::TempDir,
@@ -252,7 +261,11 @@ fn a_restore_asked_read_only_leaves_no_file_or_folder_writable() {
         let metadata = std::fs::metadata(destination.join(path)).unwrap();
         assert!(metadata.permissions().readonly(), "{path:?}");
     }
-    assert!(std::fs::write(destination.join("new.md"), "x").is_err());
+    // Root writes through permissions, so the write is tried where they are enforced.
+    if permissions_enforced(&folder.sibling("probe")) {
+        assert!(std::fs::write(destination.join("new.md"), "x").is_err());
+        assert!(std::fs::write(destination.join("notes.md"), "x").is_err());
+    }
 
     // A later restore replaces a read-only folder all the same.
     store

@@ -57,10 +57,19 @@ pub enum Named {
     Content(DriveId),
 }
 
+/// The folder, at the root of a working tree, that holds what Minifactory materializes
+/// there: `drives/<DRV-NNNN>/` for each drive. `init` excludes it from the code's history.
+pub const LOCAL_DIR: &str = ".minifactory";
+
 /// What `reference` names, if the layout would produce it exactly: an entity's ref in
-/// its own type's folder, or a counter. Anything else under [`ROOT`] (a nested name, a
-/// non-canonical identifier, an identifier in another type's folder) names nothing.
+/// its own type's folder, a counter, or a drive's content. Anything else under [`ROOT`]
+/// (a nested name, a non-canonical identifier, an identifier in another type's folder)
+/// names nothing.
 pub fn named(reference: &str) -> Option<Named> {
+    if let Some(rest) = reference.strip_prefix(&format!("{ROOT}{CONTENT_FOLDER}/")) {
+        let id = rest.parse::<DriveId>().ok()?;
+        return (content_ref(id) == reference).then_some(Named::Content(id));
+    }
     EntityKind::ALL.into_iter().find_map(|kind| {
         if reference == counter_ref(kind) {
             return Some(Named::Counter(kind));

@@ -1,12 +1,26 @@
 //! A drive's content (DEC-0004): a chain of commits on its content ref, one per save,
-//! whose tree is the drive's folder.
+//! whose tree is the drive's folder. The entity ref keeps the drive's definition, so
+//! listing drives never reads a folder, and a folder that cannot be read never stops a
+//! board (NB-0021).
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
-use minifactory_model::{DriveId, Role, Timestamp};
+use gix::ObjectId;
+use gix::object::Kind;
+use gix::objs::tree::EntryKind as TreeKind;
+use minifactory_model::{
+    Drive, DriveEntry, DriveId, DriveLimits, EntryKind, Readers, Role, Timestamp,
+};
 
+use crate::layout::{self, Named};
 use crate::transport::Flagged;
+use crate::write::Move;
 use crate::{Head, Store, StoreError};
+
+/// The directory git keeps its own files in: a drive holding one is refused, so it is
+/// listed as one entry and never walked.
+const GIT_DIR: &str = ".git";
 
 /// How much a drive's content holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,25 +61,416 @@ impl Changes {
     }
 }
 
-fn todo(id: DriveId) -> StoreError {
-    StoreError::Missing {
-        reference: crate::layout::content_ref(id),
+/// One file of a folder or of a tree: how the limits see it, and its bytes when it is
+/// a regular file that was read.
+struct File {
+    entry: DriveEntry,
+    bytes: Option<Vec<u8>>,
+}
+
+/// What a walk of a folder finds at one path, before any file is read.
+enum Found {
+    File(PathBuf, u64),
+    Link(PathBuf),
+    /// A `.git` directory, or anything that is neither a file, a link nor a directory.
+    Other(EntryKind),
+}
+
+fn folder_error(path: &Path, reason: impl ToString) -> StoreError {
+    StoreError::DriveFolder {
+        path: path.to_path_buf(),
+        reason: reason.to_string(),
+    }
+}
+
+/// Every path under `dir`, named from the folder's root with `/`, in name order.
+fn walk(dir: &Path, prefix: &str, found: &mut Vec<(String, Found)>) -> Result<(), StoreError> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|err| folder_error(dir, err))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()
+        .map_err(|err| folder_error(dir, err))?;
+    entries.sort();
+    for path in entries {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| folder_error(&path, "its name is not UTF-8"))?;
+        let relative = if prefix.is_empty() {
+            name.to_owned()
+        } else {
+            format!("{prefix}/{name}")
+        };
+        let metadata = std::fs::symlink_metadata(&path).map_err(|err| folder_error(&path, err))?;
+        if metadata.is_symlink() {
+            found.push((relative, Found::Link(path)));
+        } else if metadata.is_dir() && name.eq_ignore_ascii_case(GIT_DIR) {
+            // Text, so the issue it gets is the one about git's directory.
+            found.push((relative, Found::Other(EntryKind::Text)));
+        } else if metadata.is_dir() {
+            walk(&path, &relative, found)?;
+        } else if metadata.is_file() {
+            found.push((relative, Found::File(path, metadata.len())));
+        } else {
+            found.push((relative, Found::Other(EntryKind::NotAFile)));
+        }
+    }
+    Ok(())
+}
+
+/// Reads the folder for a save. Its files are read only when their sizes fit the cap,
+/// so a folder holding a huge file is refused for its size without reading it.
+fn read_folder(folder: &Path, limits: &DriveLimits) -> Result<Vec<File>, StoreError> {
+    let metadata = std::fs::metadata(folder).map_err(|err| folder_error(folder, err))?;
+    if !metadata.is_dir() {
+        return Err(folder_error(folder, "it is not a folder"));
+    }
+    let mut found = Vec::new();
+    walk(folder, "", &mut found)?;
+    let total: u64 = found
+        .iter()
+        .map(|(_, found)| match found {
+            Found::File(_, size) => *size,
+            Found::Link(_) | Found::Other(_) => 0,
+        })
+        .fold(0, u64::saturating_add);
+    let read = total <= limits.max_bytes;
+    found
+        .into_iter()
+        .map(|(path, found)| {
+            Ok(match found {
+                Found::File(file, _) if read => {
+                    let bytes = std::fs::read(&file).map_err(|err| folder_error(&file, err))?;
+                    File {
+                        entry: DriveEntry::file(path, &bytes),
+                        bytes: Some(bytes),
+                    }
+                }
+                Found::File(_, size) => File {
+                    entry: DriveEntry {
+                        path,
+                        size,
+                        kind: EntryKind::Unread,
+                    },
+                    bytes: None,
+                },
+                Found::Link(link) => {
+                    // Read for `status`, which compares a link by the path it holds.
+                    let target =
+                        std::fs::read_link(&link).map_err(|err| folder_error(&link, err))?;
+                    File {
+                        entry: DriveEntry {
+                            path,
+                            size: 0,
+                            kind: EntryKind::Symlink,
+                        },
+                        bytes: Some(target.to_string_lossy().into_owned().into_bytes()),
+                    }
+                }
+                Found::Other(kind) => File {
+                    entry: DriveEntry {
+                        path,
+                        size: 0,
+                        kind,
+                    },
+                    bytes: None,
+                },
+            })
+        })
+        .collect()
+}
+
+fn size_of(files: &[File]) -> DriveSize {
+    DriveSize {
+        files: files.len(),
+        bytes: files
+            .iter()
+            .map(|file| file.entry.size)
+            .fold(0, u64::saturating_add),
+    }
+}
+
+/// The rule a refused role did not meet, for the one-line error.
+fn writers_rule(drive: &Drive) -> String {
+    if drive.writers.is_empty() {
+        "it has no writer".to_owned()
+    } else {
+        format!("its writers are {}", roles(&drive.writers))
+    }
+}
+
+fn readers_rule(drive: &Drive) -> String {
+    match &drive.readers {
+        Readers::Everyone => "everyone reads it".to_owned(),
+        Readers::Only(only) if only.is_empty() => "it has no reader".to_owned(),
+        Readers::Only(only) => format!("its readers are {}", roles(only)),
+    }
+}
+
+fn roles(roles: &[Role]) -> String {
+    roles
+        .iter()
+        .map(|role| role.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// A folder of a nested tree being built from a folder's files.
+#[derive(Default)]
+struct Dir {
+    files: BTreeMap<String, ObjectId>,
+    dirs: BTreeMap<String, Dir>,
+}
+
+impl Dir {
+    fn insert(&mut self, path: &str, blob: ObjectId) {
+        match path.split_once('/') {
+            None => {
+                self.files.insert(path.to_owned(), blob);
+            }
+            Some((first, rest)) => self
+                .dirs
+                .entry(first.to_owned())
+                .or_default()
+                .insert(rest, blob),
+        }
+    }
+}
+
+/// Makes every directory under `path`, and `path` itself, writable by its owner again,
+/// so a read-only restore can be replaced.
+fn make_writable(path: &Path) -> Result<(), StoreError> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|err| folder_error(path, err))?;
+    if !metadata.is_dir() {
+        return Ok(());
+    }
+    let mut permissions = metadata.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        permissions.set_mode(permissions.mode() | 0o700);
+    }
+    #[cfg(not(unix))]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(path, permissions).map_err(|err| folder_error(path, err))?;
+    for entry in std::fs::read_dir(path).map_err(|err| folder_error(path, err))? {
+        let entry = entry.map_err(|err| folder_error(path, err))?;
+        make_writable(&entry.path())?;
+    }
+    Ok(())
+}
+
+/// Takes write permission away from everything under `path`, children before their
+/// directory, since a read-only directory takes no new file.
+fn make_read_only(path: &Path) -> Result<(), StoreError> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|err| folder_error(path, err))?;
+    if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).map_err(|err| folder_error(path, err))? {
+            let entry = entry.map_err(|err| folder_error(path, err))?;
+            make_read_only(&entry.path())?;
+        }
+    }
+    let mut permissions = metadata.permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions).map_err(|err| folder_error(path, err))
+}
+
+/// Removes whatever is at `path`, a read-only folder included.
+fn remove(path: &Path) -> Result<(), StoreError> {
+    let Ok(metadata) = std::fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    if metadata.is_dir() {
+        make_writable(path)?;
+        std::fs::remove_dir_all(path).map_err(|err| folder_error(path, err))
+    } else {
+        std::fs::remove_file(path).map_err(|err| folder_error(path, err))
     }
 }
 
 impl Store {
+    /// The head of a drive's content ref, or `None` when it was never saved.
     pub fn drive_head(&self, id: DriveId) -> Result<Option<Head>, StoreError> {
-        Err(todo(id))
+        self.head_of(&layout::content_ref(id))
     }
 
+    /// The tree of a content commit, refusing anything that is not a commit.
+    fn content_tree(&self, reference: &str, head: Head) -> Result<ObjectId, StoreError> {
+        let object = self
+            .repo
+            .find_object(head.0)
+            .map_err(StoreError::git("cannot read an object"))?;
+        if object.kind != Kind::Commit {
+            return Err(StoreError::corrupt(
+                reference,
+                format!("{head} is not a commit"),
+            ));
+        }
+        let commit = object
+            .try_into_commit()
+            .map_err(|err| StoreError::corrupt(reference, err.to_string()))?;
+        commit
+            .tree_id()
+            .map(gix::Id::detach)
+            .map_err(|err| StoreError::corrupt(reference, err.to_string()))
+    }
+
+    /// Every file of `tree`, named from its root, with what the limits see and its blob.
+    fn tree_files(
+        &self,
+        reference: &str,
+        tree: ObjectId,
+        prefix: &str,
+        files: &mut Vec<(DriveEntry, Option<ObjectId>)>,
+    ) -> Result<(), StoreError> {
+        let tree = self
+            .repo
+            .find_tree(tree)
+            .map_err(|err| StoreError::corrupt(reference, err.to_string()))?;
+        let decoded = tree
+            .decode()
+            .map_err(|err| StoreError::corrupt(reference, err.to_string()))?;
+        let entries: Vec<(String, TreeKind, ObjectId)> = decoded
+            .entries
+            .iter()
+            .map(|entry| {
+                let name = std::str::from_utf8(entry.filename)
+                    .ok()
+                    .filter(|name| !name.contains('/') && !name.contains('\0'))
+                    .ok_or_else(|| {
+                        StoreError::corrupt(
+                            reference,
+                            format!("holds a file named {:?}", entry.filename),
+                        )
+                    })?;
+                Ok((name.to_owned(), entry.mode.kind(), entry.oid.to_owned()))
+            })
+            .collect::<Result<_, StoreError>>()?;
+        for (name, kind, oid) in entries {
+            let path = if prefix.is_empty() {
+                name
+            } else {
+                format!("{prefix}/{name}")
+            };
+            let entry = |kind| DriveEntry {
+                path: path.clone(),
+                size: 0,
+                kind,
+            };
+            match kind {
+                TreeKind::Tree => self.tree_files(reference, oid, &path, files)?,
+                TreeKind::Blob | TreeKind::BlobExecutable => {
+                    let blob = self
+                        .repo
+                        .find_object(oid)
+                        .map_err(|err| StoreError::corrupt(reference, err.to_string()))?;
+                    files.push((DriveEntry::file(path, &blob.data), Some(oid)));
+                }
+                TreeKind::Link => files.push((entry(EntryKind::Symlink), None)),
+                TreeKind::Commit => files.push((entry(EntryKind::NotAFile), None)),
+            }
+        }
+        Ok(())
+    }
+
+    /// The files of the content commit `head` of drive `drive`, refused when one of
+    /// them breaks the drive's rules: what a restore would write.
+    fn checked_files(
+        &self,
+        drive: &Drive,
+        reference: &str,
+        head: Head,
+    ) -> Result<Vec<(String, ObjectId)>, StoreError> {
+        let tree = self.content_tree(reference, head)?;
+        let mut files = Vec::new();
+        self.tree_files(reference, tree, "", &mut files)?;
+        let entries: Vec<DriveEntry> = files.iter().map(|(entry, _)| entry.clone()).collect();
+        let issues = drive.content_issues(&DriveLimits::default(), &entries);
+        if !issues.is_empty() {
+            return Err(StoreError::DriveContent {
+                what: format!("{reference} at {head} cannot be restored"),
+                issues,
+            });
+        }
+        files
+            .into_iter()
+            .map(|(entry, blob)| {
+                blob.map(|blob| (entry.path, blob))
+                    .ok_or_else(|| StoreError::corrupt(reference, "holds a file that is no blob"))
+            })
+            .collect()
+    }
+
+    /// How many files and bytes the drive's latest save holds; `None` when it was never
+    /// saved.
     pub fn drive_size(&self, id: DriveId) -> Result<Option<DriveSize>, StoreError> {
-        Err(todo(id))
+        let reference = layout::content_ref(id);
+        let Some(head) = self.head_of(&reference)? else {
+            return Ok(None);
+        };
+        let tree = self.content_tree(&reference, head)?;
+        let mut files = Vec::new();
+        self.tree_files(&reference, tree, "", &mut files)?;
+        Ok(Some(DriveSize {
+            files: files.len(),
+            bytes: files
+                .iter()
+                .map(|(entry, _)| entry.size)
+                .fold(0, u64::saturating_add),
+        }))
     }
 
+    /// The saves of a drive, oldest first; empty when it was never saved.
     pub fn drive_history(&self, id: DriveId) -> Result<Vec<DriveSave>, StoreError> {
-        Err(todo(id))
+        let reference = layout::content_ref(id);
+        let prefix = format!("{id}: ");
+        let mut saves = Vec::new();
+        let mut next = self.head_of(&reference)?;
+        while let Some(head) = next {
+            self.content_tree(&reference, head)?;
+            let commit = self
+                .repo
+                .find_commit(head.0)
+                .map_err(StoreError::git("cannot read a commit"))?;
+            let parents: Vec<Head> = commit.parent_ids().map(|id| Head(id.detach())).collect();
+            next = match parents.as_slice() {
+                [] => None,
+                [parent] => Some(*parent),
+                [_, _, ..] => {
+                    return Err(StoreError::corrupt(
+                        &reference,
+                        format!("{head} is a merge"),
+                    ));
+                }
+            };
+            let raw = String::from_utf8_lossy(commit.message_raw_sloppy()).into_owned();
+            let subject = raw.lines().next().unwrap_or_default();
+            saves.push(DriveSave {
+                head,
+                at: self.written_at(head)?,
+                message: subject.strip_prefix(&prefix).unwrap_or(subject).to_owned(),
+            });
+        }
+        saves.reverse();
+        Ok(saves)
     }
 
+    /// The drive `id`, or the error that says it does not exist.
+    fn drive(&self, id: DriveId) -> Result<Drive, StoreError> {
+        self.read::<Drive>(id)?
+            .map(|entry| entry.snapshot)
+            .ok_or_else(|| StoreError::Missing {
+                reference: layout::ref_of(id),
+            })
+    }
+
+    /// Saves `folder` as the content of drive `id`, as `role`, under the store-wide
+    /// lock. The role must be one the drive lets save. `expected` is the head the folder
+    /// was restored at (`None`: nothing was restored); a content ref that moved since is
+    /// refused with its new head and nothing is written, since a drive has one writer at
+    /// a time and nothing is merged (DEC-0004). The folder is then judged by the drive's
+    /// layout and limits, every issue named. A folder equal to the head's tree writes no
+    /// commit; any other writes one commit, after the head, whose tree is the folder.
     pub fn save_drive(
         &self,
         id: DriveId,
@@ -74,39 +479,317 @@ impl Store {
         expected: Option<Head>,
         message: &str,
     ) -> Result<Saved, StoreError> {
+        let _held = self.lock()?;
         self.save_drive_held(id, folder, role, expected, message)
     }
 
     pub(crate) fn save_drive_held(
         &self,
         id: DriveId,
-        _folder: &Path,
-        _role: Role,
-        _expected: Option<Head>,
-        _message: &str,
+        folder: &Path,
+        role: Role,
+        expected: Option<Head>,
+        message: &str,
     ) -> Result<Saved, StoreError> {
-        Err(todo(id))
+        let reference = layout::content_ref(id);
+        let drive = self.drive(id)?;
+        if !drive.may_save(role) {
+            return Err(StoreError::DriveRefused {
+                drive: id,
+                role,
+                action: "save",
+                rule: writers_rule(&drive),
+            });
+        }
+        let actual = self.head_of(&reference)?;
+        if actual != expected {
+            return Err(StoreError::DriveMoved {
+                reference,
+                expected,
+                actual,
+            });
+        }
+        let limits = DriveLimits::default();
+        let files = read_folder(folder, &limits)?;
+        let entries: Vec<DriveEntry> = files.iter().map(|file| file.entry.clone()).collect();
+        let issues = drive.content_issues(&limits, &entries);
+        if !issues.is_empty() {
+            return Err(StoreError::DriveContent {
+                what: format!("cannot save {id} from {}", folder.display()),
+                issues,
+            });
+        }
+        let size = size_of(&files);
+        let mut root = Dir::default();
+        for file in &files {
+            let bytes = file
+                .bytes
+                .as_deref()
+                .ok_or_else(|| folder_error(folder, format!("{} was not read", file.entry.path)))?;
+            let blob = self
+                .repo
+                .write_blob(bytes)
+                .map_err(StoreError::git("cannot write a blob"))?
+                .detach();
+            root.insert(&file.entry.path, blob);
+        }
+        let tree = self.write_dir(&root)?;
+        if let Some(head) = actual
+            && self.content_tree(&reference, head)? == tree
+        {
+            return Ok(Saved {
+                head,
+                written: false,
+                size,
+            });
+        }
+        let new = self.write_commit_of(actual, &format!("{id}: {message}"), tree)?;
+        match self.transact(&[Move {
+            reference: reference.clone(),
+            expected: actual,
+            new,
+        }]) {
+            Ok(()) => Ok(Saved {
+                head: new,
+                written: true,
+                size,
+            }),
+            // A writer outside the store moved it between the check and the move.
+            Err(StoreError::Conflict { actual, .. }) => Err(StoreError::DriveMoved {
+                reference,
+                expected,
+                actual,
+            }),
+            Err(err) => Err(err),
+        }
     }
 
+    fn write_dir(&self, dir: &Dir) -> Result<ObjectId, StoreError> {
+        let mut entries = Vec::new();
+        for (name, blob) in &dir.files {
+            entries.push(gix::objs::tree::Entry {
+                mode: TreeKind::Blob.into(),
+                filename: name.as_str().into(),
+                oid: *blob,
+            });
+        }
+        for (name, sub) in &dir.dirs {
+            entries.push(gix::objs::tree::Entry {
+                mode: TreeKind::Tree.into(),
+                filename: name.as_str().into(),
+                oid: self.write_dir(sub)?,
+            });
+        }
+        entries.sort();
+        Ok(self
+            .repo
+            .write_object(&gix::objs::Tree { entries })
+            .map_err(StoreError::git("cannot write a tree"))?
+            .detach())
+    }
+
+    /// Writes the files of drive `id`'s latest save at `destination`, which then holds
+    /// exactly them: what it held before is removed. The role must be one the drive
+    /// lets restore. A content ref whose tree breaks the drive's rules is refused before
+    /// anything is written, so a restore never writes outside `destination`, a link or
+    /// a binary file included. With `read_only`, no file or folder of it is writable.
+    /// The files are written next to `destination` first, then moved in place. Returns
+    /// the head restored; a drive never saved restores as an empty folder.
     pub fn restore_drive(
         &self,
         id: DriveId,
-        _destination: &Path,
-        _role: Role,
-        _read_only: bool,
+        destination: &Path,
+        role: Role,
+        read_only: bool,
     ) -> Result<Option<Head>, StoreError> {
-        Err(todo(id))
+        let reference = layout::content_ref(id);
+        let drive = self.drive(id)?;
+        if !drive.may_restore(role) {
+            return Err(StoreError::DriveRefused {
+                drive: id,
+                role,
+                action: "restore",
+                rule: readers_rule(&drive),
+            });
+        }
+        let head = self.head_of(&reference)?;
+        let files = match head {
+            None => Vec::new(),
+            Some(head) => self.checked_files(&drive, &reference, head)?,
+        };
+        let parent = destination
+            .parent()
+            .ok_or_else(|| folder_error(destination, "it has no parent folder"))?;
+        let name = destination
+            .file_name()
+            .ok_or_else(|| folder_error(destination, "it has no name"))?;
+        std::fs::create_dir_all(parent).map_err(|err| folder_error(parent, err))?;
+        let staging = parent.join(format!(
+            ".{}.restoring-{}",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        remove(&staging)?;
+        let written = self
+            .write_files(&staging, &files, read_only)
+            .and_then(|()| {
+                remove(destination)?;
+                std::fs::rename(&staging, destination).map_err(|err| folder_error(destination, err))
+            });
+        match written {
+            Ok(()) => Ok(head),
+            Err(err) => match remove(&staging) {
+                Ok(()) => Err(err),
+                Err(cleanup) => Err(folder_error(
+                    destination,
+                    format!(
+                        "{err}, and {} could not be removed: {cleanup}",
+                        staging.display()
+                    ),
+                )),
+            },
+        }
     }
 
-    pub fn drive_changes(
+    fn write_files(
         &self,
-        _folder: &Path,
-        _since: Option<Head>,
-    ) -> Result<Changes, StoreError> {
-        Ok(Changes::default())
+        root: &Path,
+        files: &[(String, ObjectId)],
+        read_only: bool,
+    ) -> Result<(), StoreError> {
+        std::fs::create_dir(root).map_err(|err| folder_error(root, err))?;
+        for (path, blob) in files {
+            // Each path was checked by the model: relative, without `..` or an empty
+            // segment, so it stays under `root`.
+            let target = path
+                .split('/')
+                .fold(root.to_path_buf(), |dir, part| dir.join(part));
+            if let Some(dir) = target.parent() {
+                std::fs::create_dir_all(dir).map_err(|err| folder_error(dir, err))?;
+            }
+            let data = self
+                .repo
+                .find_object(*blob)
+                .map_err(StoreError::git("cannot read a blob"))?
+                .data
+                .clone();
+            std::fs::write(&target, data).map_err(|err| folder_error(&target, err))?;
+        }
+        if read_only {
+            make_read_only(root)?;
+        }
+        Ok(())
     }
 
+    /// What `folder` holds that differs from the tree of `since`: files added, modified
+    /// or removed. `None` compares with nothing saved.
+    pub fn drive_changes(&self, folder: &Path, since: Option<Head>) -> Result<Changes, StoreError> {
+        let limits = DriveLimits {
+            max_bytes: u64::MAX,
+            max_files: usize::MAX,
+        };
+        let mut here = BTreeMap::new();
+        for file in read_folder(folder, &limits)? {
+            let blob = match &file.bytes {
+                Some(bytes) => Some(
+                    gix::objs::compute_hash(self.repo.object_hash(), Kind::Blob, bytes)
+                        .map_err(|err| folder_error(folder, err))?,
+                ),
+                None => None,
+            };
+            here.insert(file.entry.path, blob);
+        }
+        let mut saved = BTreeMap::new();
+        if let Some(head) = since {
+            let reference = head.to_string();
+            let tree = self.content_tree(&reference, head)?;
+            let mut files = Vec::new();
+            self.tree_files(&reference, tree, "", &mut files)?;
+            for (entry, blob) in files {
+                saved.insert(entry.path, blob);
+            }
+        }
+        let mut changes = Changes::default();
+        for (path, blob) in &here {
+            match saved.get(path) {
+                None => changes.added.push(path.clone()),
+                Some(old) if old.is_none() || old != blob => changes.modified.push(path.clone()),
+                Some(_) => {}
+            }
+        }
+        changes.removed = saved
+            .keys()
+            .filter(|path| !here.contains_key(*path))
+            .cloned()
+            .collect();
+        Ok(changes)
+    }
+
+    /// Why the content commit `head` of drive `id` cannot be restored, if it cannot:
+    /// the drive does not exist or cannot be read, or the tree breaks its rules.
+    pub(crate) fn content_problem(
+        &self,
+        id: DriveId,
+        head: Head,
+    ) -> Result<Option<String>, StoreError> {
+        let reference = layout::content_ref(id);
+        let drive = match self.read::<Drive>(id) {
+            Ok(Some(entry)) => entry.snapshot,
+            Ok(None) => return Ok(Some(format!("its drive {id} does not exist"))),
+            Err(err) if err.is_about_content() => {
+                return Ok(Some(format!("its drive {id} cannot be read: {err}")));
+            }
+            Err(err) => return Err(err),
+        };
+        match self.checked_files(&drive, &reference, head) {
+            Ok(_) => Ok(None),
+            Err(err) if err.is_about_content() => Ok(Some(err.to_string())),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Every ref under the content folder that cannot be restored, in name order, with
+    /// why: a name the layout would not write, a symbolic ref, no commit, no drive, or a
+    /// tree that breaks its drive's rules. A good content ref is not listed.
     pub fn verify_contents(&self) -> Result<Vec<Flagged>, StoreError> {
-        Ok(Vec::new())
+        let prefix = format!("{}{}/", layout::ROOT, layout::CONTENT_FOLDER);
+        let platform = self
+            .repo
+            .references()
+            .map_err(StoreError::git("cannot list refs"))?;
+        let mut flagged = Vec::new();
+        for found in platform
+            .prefixed(prefix.as_str())
+            .map_err(StoreError::git("cannot list refs"))?
+        {
+            let found = found.map_err(|err| StoreError::corrupt(&prefix, err.to_string()))?;
+            let name = found.name().as_bstr().to_string();
+            let reason = match (layout::named(&name), found.target().try_id()) {
+                (Some(Named::Content(id)), Some(target)) => {
+                    let head = Head(target.to_owned());
+                    let object = self
+                        .repo
+                        .find_object(head.0)
+                        .map_err(StoreError::git("cannot read an object"))?;
+                    if object.kind == Kind::Commit {
+                        self.content_problem(id, head)?
+                    } else {
+                        Some("it holds no commit".to_owned())
+                    }
+                }
+                (Some(Named::Content(_)), None) => Some("it is a symbolic ref".to_owned()),
+                (Some(Named::Entity(_) | Named::Counter(_)) | None, _) => {
+                    Some("its name is not one the store writes".to_owned())
+                }
+            };
+            if let Some(reason) = reason {
+                flagged.push(Flagged {
+                    reference: name,
+                    reason,
+                });
+            }
+        }
+        flagged.sort_by(|a, b| a.reference.cmp(&b.reference));
+        Ok(flagged)
     }
 }

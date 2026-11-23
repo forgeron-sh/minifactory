@@ -234,16 +234,20 @@ impl Store {
             // entity, or an object that is no commit, is kept out. A commit that holds no
             // snapshot is stored and reported as tampered, as any other bad commit of an
             // entity's ref is.
-            if let Named::Entity(id) = named {
-                let reason = match self.holds(&reference, id, theirs)? {
+            let reason = match named {
+                Named::Entity(id) => match self.holds(&reference, id, theirs)? {
                     Holds::Other => Some(StrayReason::OtherEntity),
                     Holds::NotACommit => Some(StrayReason::Unreadable),
                     Holds::Own | Holds::NoSnapshot => None,
-                };
-                if let Some(reason) = reason {
-                    fetched.refused.push(Stray { reference, reason });
-                    continue;
-                }
+                },
+                // A content commit holds any folder, so only what is no commit is kept
+                // out; a tree that breaks its drive's rules is stored and reported.
+                Named::Content(_) => (!self.is_commit(theirs)?).then_some(StrayReason::Unreadable),
+                Named::Counter(_) => None,
+            };
+            if let Some(reason) = reason {
+                fetched.refused.push(Stray { reference, reason });
+                continue;
             }
             // A local ref that is symbolic, as in the clone that pushed one, is left as
             // it is and reported: the fetch goes on with the others.
@@ -258,6 +262,17 @@ impl Store {
                 }
                 Err(err) => return Err(err),
             };
+            // A local ref at an object that is no commit has no history to compare: it is
+            // left as it is and reported, and the fetch goes on with the others.
+            if let Some(ours) = ours
+                && !self.is_commit(ours)?
+            {
+                fetched.refused.push(Stray {
+                    reference,
+                    reason: StrayReason::Unreadable,
+                });
+                continue;
+            }
             let forward = match ours {
                 None => true,
                 Some(ours) if ours == theirs => false,
@@ -284,14 +299,39 @@ impl Store {
         Ok(fetched)
     }
 
+    /// Whether `head` is a commit, rather than a blob, a tree or a tag.
+    fn is_commit(&self, head: Head) -> Result<bool, StoreError> {
+        Ok(self
+            .repo
+            .find_object(head.0)
+            .map_err(StoreError::git("cannot read an object"))?
+            .kind
+            == gix::object::Kind::Commit)
+    }
+
     /// Checks what a fetch moved, after storing it: each ref against its own history,
-    /// then the board of every mission one of them belongs to.
+    /// then the board of every mission one of them belongs to, and each content ref
+    /// against its drive's rules.
     fn report(&self, fetched: &mut Fetched) -> Result<(), StoreError> {
         let mut missions = BTreeSet::new();
         for reference in &fetched.forwarded {
             let Some(named) = layout::named(reference) else {
                 continue;
             };
+            if let Named::Content(id) = named {
+                let problem = match self.head_of(reference) {
+                    Ok(Some(head)) => self.content_problem(id, head),
+                    Ok(None) => Ok(None),
+                    Err(err) => Err(err),
+                };
+                if let Some(reason) = content(problem)? {
+                    fetched.contents.push(Flagged {
+                        reference: reference.clone(),
+                        reason,
+                    });
+                }
+                continue;
+            }
             if let Some(reason) = content(self.tampering(named))? {
                 fetched.tampered.push(Flagged {
                     reference: reference.clone(),

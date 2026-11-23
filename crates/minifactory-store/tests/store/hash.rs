@@ -132,18 +132,27 @@ fn the_drives_folder_at_the_root_is_not_hashed() {
     let repo = Repo::new();
     let store = repo.store();
     write(&repo.path, "src/a.rs", "fn a() {}\n");
-    let before = store.content_hash(&[repo.path.clone()]).unwrap();
+    let before = store
+        .content_hash(std::slice::from_ref(&repo.path))
+        .unwrap();
     write(
         &repo.path,
         ".minifactory/drives/DRV-0001/notes.md",
         "notes\n",
     );
-    assert_eq!(store.content_hash(&[repo.path.clone()]).unwrap(), before);
+    assert_eq!(
+        store
+            .content_hash(std::slice::from_ref(&repo.path))
+            .unwrap(),
+        before
+    );
     assert_eq!(before, expected(&repo, &["src/a.rs"]));
     // Elsewhere than at the root, a folder of that name is code like any other.
     write(&repo.path, "src/.minifactory/x", "x\n");
     assert_eq!(
-        store.content_hash(&[repo.path.clone()]).unwrap(),
+        store
+            .content_hash(std::slice::from_ref(&repo.path))
+            .unwrap(),
         expected(&repo, &["src/.minifactory/x", "src/a.rs"])
     );
     assert!(matches!(

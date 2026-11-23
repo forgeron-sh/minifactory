@@ -79,6 +79,12 @@ impl Store {
         message: &str,
         files: &[(&str, &[u8])],
     ) -> Result<Head, StoreError> {
+        let tree = self.write_flat_tree(files)?;
+        self.write_commit_of(parent, message, tree)
+    }
+
+    /// Writes a tree of the blobs `files`, by name.
+    fn write_flat_tree(&self, files: &[(&str, &[u8])]) -> Result<gix::ObjectId, StoreError> {
         let mut entries = Vec::new();
         for (name, bytes) in files {
             let oid = self
@@ -93,11 +99,20 @@ impl Store {
             });
         }
         entries.sort();
-        let tree = self
+        Ok(self
             .repo
             .write_object(&gix::objs::Tree { entries })
             .map_err(StoreError::git("cannot write a tree"))?
-            .detach();
+            .detach())
+    }
+
+    /// Writes a commit of `tree` after `parent`, by the store, with a nonce.
+    pub(crate) fn write_commit_of(
+        &self,
+        parent: Option<Head>,
+        message: &str,
+        tree: gix::ObjectId,
+    ) -> Result<Head, StoreError> {
         let signature = signature();
         let commit = gix::objs::Commit {
             tree,
