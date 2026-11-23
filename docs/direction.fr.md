@@ -127,14 +127,13 @@ Tout l'état étant dans des refs git standard, un outil externe peut le lire sa
 
 **Supervision multi-repos, en lecture.** Une application garde une liste de repos, récupère `refs/minifactory/*` (par `git fetch` ou par l'API GitHub `matching-refs`), puis rejoue les logs. Elle réutilise la crate `minifactory-model` (sans I/O) ou appelle `minifactory inbox --json`, plutôt que réimplémenter les règles. Un webhook GitHub sur les `push` évite le polling. Les repos en mode `solo` ne poussent rien et restent invisibles.
 
-**Un MCP pour gouverner depuis Claude.**
+**Les portes humaines.** Une porte (`accept`, `answer`, `approve`, `ready`) est passée par l'humain, qu'il tape la commande lui-même ou qu'il demande à l'agent qu'il pilote de la lancer : dans les deux cas l'acteur du log est `human`. Une seule règle reste : une session d'agent lancée par l'orchestrateur pour un rôle (`author`, `coder`, `reviewer`, `fixer`) porte un marqueur de rôle et le CLI lui refuse toute porte humaine, pour qu'un coder ne puisse pas valider son propre travail. Le log distingue donc `human` et `agent:<role>`, rien d'autre (DEC-0010).
 
-- **Lecture libre** : `inbox`, `show`, `explain`.
-- **Écriture humaine** : `accept`, `answer`, `approve`. Chacun exige une confirmation de ta part que l'agent ne peut pas fournir : le prompt d'approbation du client, jamais en autorisation automatique, lié au hash de ce qui est accepté.
+La garantie est plus faible qu'une confirmation sur un vrai terminal : un agent qui retire son marqueur ou qui écrit les refs avec `git` peut passer une porte. On le détecte après coup, on ne l'empêche pas, ce qui est acceptable pour une personne ou une petite équipe de confiance.
 
-Le log distingue `human` (commande tapée dans un terminal) et `human via mcp` (tu as dit oui à Claude). La garantie est plus faible dans le second cas : un client en autorisation automatique la ruinerait. Cette limite est écrite dans la décision.
+Un serveur MCP, si on en fait un un jour, n'est qu'un transport de plus pour les mêmes commandes, sans confirmation propre.
 
-Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écriture ensuite.
+Ordre conseillé : application de supervision en lecture seule d'abord.
 
 ## Ce qu'on retire, ce qu'on garde, ce qu'on perd
 
@@ -162,7 +161,7 @@ Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écritu
 - **Pas de protection réelle des refs.** Les gardes tournent côté client ; on détecte après coup.
 - **Taille et secrets des drives.** Texte court, taille plafonnée, rien de secret.
 - **Findings périmés.** Sans statut ni lien vers un commit, le carnet se remplit de remarques fausses.
-- **MCP en autorisation automatique.** La décision impose une confirmation non contournable et l'écrit comme limite connue.
+- **Portes humaines contournables.** Un agent de rôle qui retire son marqueur ou écrit les refs avec `git` passe une porte. Détection après coup seulement (DEC-0010).
 
 ## Tranché et encore ouvert
 
@@ -170,7 +169,7 @@ Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écritu
 
 - Le rejeu des checks en worktree propre est abandonné : trop lourd, délégué au reviewer.
 - Les rondes de fix sont limitées à 3, puis la mission passe dans un état "problème".
-- L'acteur `human via mcp` est retenu.
+- Il n'y a qu'un acteur humain : agir par le CLI ou par un agent qu'il pilote revient au même (DEC-0010). Seules les sessions d'agents de rôle se voient refuser les portes humaines.
 - Les missions en brouillon vont directement dans les refs, sans état intermédiaire.
 - Tous les champs, rôles et commandes sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
 - Le reviewer d'une autre famille de modèle est abandonné.
@@ -182,6 +181,5 @@ Ordre conseillé : MCP et application en lecture seule d'abord, outils d'écritu
 **Encore ouvert.**
 
 - [ ] Spike de synchronisation : daemon `drive watch` avec signaux de début et de fin d'édition, hook seul, ou les deux ?
-- [ ] Comment garantir qu'un agent ne peut pas fournir lui-même la confirmation de `human via mcp` ?
 - [ ] Quelle taille maximale par drive, comment séquencer deux missions qui écrivent un même drive partagé, et qui nettoie quand une mission est annulée ?
 - [ ] Comment les missions sont-elles matérialisées dans un environnement de travail, et qui les met à jour ?
