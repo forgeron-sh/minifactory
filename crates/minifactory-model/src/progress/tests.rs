@@ -415,3 +415,42 @@ fn snapshot_issues_read_as_one_line_naming_the_entity() {
         assert!(!text.contains('\n'));
     }
 }
+
+// Events are what each commit of an entity's ref records (DEC-0009).
+
+#[test]
+fn work_item_events_round_trip_through_their_format() {
+    for event in milestone_events("MIL-0001") {
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains("\"MIL-0001\""), "{text}");
+        assert_eq!(
+            serde_json::from_str::<MilestoneEvent>(&text).unwrap(),
+            event
+        );
+    }
+    let text = serde_json::to_string(&MilestoneEvent::TestsWritten {
+        milestone: mil("MIL-0001"),
+        tests: hash("aa"),
+    })
+    .unwrap();
+    assert!(text.contains("tests_written"), "{text}");
+    assert!(text.contains("\"aa\""), "{text}");
+    for event in [
+        FixEvent::Started {
+            item: fix("FIX-0001"),
+        },
+        FixEvent::Done {
+            item: fix("FIX-0001"),
+            at: at(4),
+        },
+    ] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains("\"FIX-0001\""), "{text}");
+        assert_eq!(serde_json::from_str::<FixEvent>(&text).unwrap(), event);
+    }
+    // An event read back goes through the same parsers as a snapshot.
+    let text = serde_json::to_string(&milestone_events("MIL-0001")[0])
+        .unwrap()
+        .replace("MIL-0001", "MIL-0000");
+    assert!(serde_json::from_str::<MilestoneEvent>(&text).is_err());
+}

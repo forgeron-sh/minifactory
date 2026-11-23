@@ -1438,3 +1438,30 @@ fn a_fix_item_given_twice_is_refused_by_from_snapshots() {
         })
     );
 }
+
+#[test]
+fn mission_events_round_trip_through_their_format() {
+    for event in [
+        MissionEvent::Validated { mission: mission() },
+        MissionEvent::Started { mission: mission() },
+        MissionEvent::ReviewRequested { mission: mission() },
+        MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::Valid,
+        },
+        MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::NotValid,
+        },
+    ] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains("\"MIS-0001\""), "{text}");
+        assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+    }
+    let text = serde_json::to_string(&MissionEvent::Verdict {
+        mission: mission(),
+        verdict: Verdict::NotValid,
+    })
+    .unwrap();
+    assert!(text.contains("not_valid"), "{text}");
+}

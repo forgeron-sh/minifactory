@@ -1,0 +1,26 @@
+[package]
+name = "minifactory-store"
+version = "0.1.0"
+description = "Minifactory's model in git refs: one ref per entity, each event a commit."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+minifactory-model = { path = "../minifactory-model" }
+# Reads and writes objects and refs, and moves several refs by compare-and-swap in one
+# transaction. Transport is the `git` binary, since gix does not implement push.
+gix.workspace = true
+# Every commit holds event.json and state.json, the format the model derives.
+serde.workspace = true
+serde_json.workspace = true
+# Typed errors, as the code rules ask of libraries.
+thiserror.workspace = true
+
+[dev-dependencies]
+# Each test works in its own repositories, in a directory removed afterwards.
+tempfile.workspace = true
