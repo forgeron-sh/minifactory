@@ -13,8 +13,8 @@ pub mod role;
 pub use drive::{Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
 pub use entity::{Decision, DecisionEvent, DecisionStatus, FixItem, Milestone, Mission, PlanIssue};
 pub use flow::{
-    Board, BoardError, Change, Declaration, Group, MissionEvent, MissionSnapshot, MissionState,
-    MissionStep, Verdict,
+    Board, BoardError, Change, Declaration, FlowIssue, Group, MissionEvent, MissionSnapshot,
+    MissionState, MissionStep, Verdict,
 };
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,

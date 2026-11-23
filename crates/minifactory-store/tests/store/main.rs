@@ -16,3 +16,5 @@ mod names;
 mod objects;
 #[cfg(test)]
 mod sync;
+#[cfg(test)]
+mod verify;

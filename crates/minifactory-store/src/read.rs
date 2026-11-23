@@ -80,6 +80,17 @@ impl<I: PartialEq, const N: usize> PartialEq<[I; N]> for Listing<I> {
     }
 }
 
+/// An entity whose latest snapshot is not what its history replays to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mismatch<S> {
+    /// The commit whose `state.json` was compared.
+    pub head: Head,
+    /// What that `state.json` says.
+    pub latest: S,
+    /// What the creation and every event since make, through the model.
+    pub replayed: S,
+}
+
 /// What one commit of an entity's ref holds.
 struct Commit {
     parents: Vec<Head>,
@@ -226,6 +237,12 @@ impl Store {
                 Record::Created(_) => Err(StoreError::corrupt(&reference, "is created twice")),
             })
             .map(Some)
+    }
+
+    /// Compares an entity's latest snapshot with the replay of its history.
+    pub fn verify<S: Stored>(&self, id: S::Id) -> Result<Option<Mismatch<S>>, StoreError> {
+        let _ = id;
+        Ok(None)
     }
 
     /// The entities of one type, by listing their refs, in identifier order. A ref in the

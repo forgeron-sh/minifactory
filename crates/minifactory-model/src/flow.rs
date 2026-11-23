@@ -310,6 +310,31 @@ pub enum BoardError {
     Plan(Vec<PlanIssue>),
     #[error(transparent)]
     Snapshot(SnapshotIssue),
+    #[error(transparent)]
+    Flow(FlowIssue),
+}
+
+/// A board that no sequence of whole groups produces: one change of a transition was
+/// written without the others, so the flow cannot go on from it.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum FlowIssue {
+    #[error("{mission} is {state} but {milestone} has moved")]
+    MovedBeforeStart {
+        mission: MissionId,
+        state: MissionState,
+        milestone: MilestoneId,
+    },
+    #[error("{mission} is running with every item done and no review requested")]
+    ReviewNotRequested { mission: MissionId },
+    #[error("{mission} is running round {round} without any item of it")]
+    EmptyRound { mission: MissionId, round: u8 },
+    #[error("{mission} is {state} at round {round} while {item} is not done")]
+    Unfinished {
+        mission: MissionId,
+        state: MissionState,
+        round: u8,
+        item: WorkItemId,
+    },
 }
 
 /// The snapshots of one mission, its milestones and its fix items: everything a

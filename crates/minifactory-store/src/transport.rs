@@ -20,6 +20,19 @@ pub struct Fetched {
     pub diverged: Vec<String>,
     /// Refs of the remote that the layout would not name, so not created here.
     pub refused: Vec<Stray>,
+    /// Refs moved here whose latest commit does not hold what their history makes: an
+    /// entity whose snapshot differs from its replay, or a counter moved back. They are
+    /// stored all the same, so the misuse stays visible.
+    pub tampered: Vec<Flagged>,
+    /// Missions whose refs moved here and whose board no longer reads back.
+    pub boards: Vec<Flagged>,
+}
+
+/// A ref a fetch reports, and why, on one line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flagged {
+    pub reference: String,
+    pub reason: String,
 }
 
 /// Where a fetch records what `remote` holds, apart from the local refs, so that a
