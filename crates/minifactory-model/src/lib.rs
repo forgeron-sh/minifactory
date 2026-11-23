@@ -10,6 +10,9 @@ pub mod id;
 pub mod progress;
 pub mod role;
 
+pub use drive::content::{
+    ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, PathIssue, check_path,
+};
 pub use drive::{Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
 pub use entity::{
     Decision, DecisionEvent, DecisionStatus, FixItem, Milestone, Mission, PlanIssue, Unsettled,

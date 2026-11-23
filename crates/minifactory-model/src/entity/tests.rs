@@ -39,6 +39,24 @@ fn a_mission_links_decisions_and_drives() {
     assert_eq!(mission.drives, [DriveId::new(2)]);
 }
 
+/// MIS-0008: a mission records its own drive, and a mission written before it had one
+/// still reads, without one.
+#[test]
+fn a_mission_records_its_own_drive_and_an_older_one_reads_without() {
+    let mut mission = Mission::new(MissionId::new(1), "Model");
+    assert_eq!(mission.drive, None);
+    mission.drive = Some(DriveId::new(3));
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(text.contains("\"drive\":\"DRV-0003\""), "{text}");
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+
+    let older = serde_json::to_string(&Mission::new(MissionId::new(2), "Older")).unwrap();
+    assert!(!older.contains("\"drive\""), "{older}");
+    let read: Mission = serde_json::from_str(&older).unwrap();
+    assert_eq!(read.drive, None);
+    assert_eq!(read.drives, []);
+}
+
 // Milestones and fix items are entities whose links are fields (DEC-0009).
 
 fn pos(n: u32) -> NonZeroU32 {
