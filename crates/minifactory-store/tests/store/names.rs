@@ -487,3 +487,170 @@ fn refs_holding_another_kind_of_entity_stored_by_hand_do_not_stop_a_board_from_r
         }
     );
 }
+
+/// Fix refs whose commit no entity's snapshot is in, each as `(name, target)`: the
+/// fix items' counter, and a branch of the code.
+const UNREADABLE: [(&str, &str); 2] = [
+    (
+        "refs/minifactory/fixes/FIX-0006",
+        "refs/minifactory/counters/fixes",
+    ),
+    ("refs/minifactory/fixes/FIX-0007", "refs/heads/codebranch"),
+];
+
+/// A commit of code, outside `refs/minifactory/`, on `refs/heads/codebranch`.
+fn code_branch(path: &std::path::Path) {
+    let blob = git_with_input(path, &["hash-object", "-w", "--stdin"], b"fn main() {}\n");
+    let tree = git_with_input(
+        path,
+        &["mktree"],
+        format!("100644 blob {blob}\tmain.rs\n").as_bytes(),
+    );
+    let commit = git(path, &["commit-tree", &tree, "-m", "code"]);
+    git(path, &["update-ref", "refs/heads/codebranch", &commit]);
+}
+
+/// Every board reads in `clone`, and its fix listing holds FIX-0001 with each of
+/// `names` among its strays as unreadable.
+fn assert_fixes_contained(writer: &Store, clone: &Store, names: &[&str]) {
+    assert_every_board_reads(writer, clone);
+    let listing = clone.list::<FixId>().unwrap();
+    assert_eq!(listing.ids, [fix(1)]);
+    for name in names {
+        assert!(
+            listing.strays.iter().any(|stray| stray.reference == *name),
+            "{name} not among the strays: {:?}",
+            listing.strays
+        );
+    }
+}
+
+/// Each of `names` is reported by the fetch, whether refused or stored as tampered.
+fn assert_reported(fetched: &minifactory_store::Fetched, names: &[&str]) {
+    for name in names {
+        assert!(
+            fetched.refused.iter().any(|stray| stray.reference == *name)
+                || fetched
+                    .tampered
+                    .iter()
+                    .any(|flagged| flagged.reference == *name),
+            "{name} not reported: {fetched:?}"
+        );
+    }
+}
+
+fn unreadable_names() -> Vec<&'static str> {
+    UNREADABLE.iter().map(|(name, _)| *name).collect()
+}
+
+#[test]
+fn fix_refs_to_a_counter_or_a_branch_on_the_authority_do_not_stop_a_board_from_reading() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    two_boards_and_a_decision(&store);
+    store.push("origin").unwrap();
+    code_branch(&pair.authority);
+    for (name, target) in UNREADABLE {
+        symbolic(&pair.authority, name, target);
+    }
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_reported(&fetched, &unreadable_names());
+    assert_fixes_contained(&store, &fetching, &unreadable_names());
+    // The writer fetches them too, and still reads and pushes.
+    let fetched = store.fetch("origin").unwrap();
+    assert_reported(&fetched, &unreadable_names());
+    assert_fixes_contained(&store, &store, &unreadable_names());
+    store.push("origin").unwrap();
+}
+
+#[test]
+fn fix_refs_to_a_counter_or_a_branch_pushed_by_a_clone_do_not_stop_a_board_from_reading() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    two_boards_and_a_decision(&store);
+    code_branch(&pair.clone);
+    for (name, target) in UNREADABLE {
+        symbolic(&pair.clone, name, target);
+    }
+    assert_every_board_reads(&store, &store);
+    store.push("origin").unwrap();
+    // The clone that pushed them can still fetch, and push again.
+    store.fetch("origin").unwrap();
+    store.push("origin").unwrap();
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_reported(&fetched, &unreadable_names());
+    assert_fixes_contained(&store, &fetching, &unreadable_names());
+}
+
+#[test]
+fn fix_refs_to_a_counter_or_a_branch_stored_by_hand_do_not_stop_a_board_from_reading() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    two_boards_and_a_decision(&store);
+    code_branch(&pair.clone);
+    for (name, target) in UNREADABLE {
+        let commit = git(&pair.clone, &["rev-parse", target]);
+        git(&pair.clone, &["update-ref", name, &commit]);
+    }
+    assert_fixes_contained(&store, &store, &unreadable_names());
+    store.push("origin").unwrap();
+    store.fetch("origin").unwrap();
+    store.push("origin").unwrap();
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_reported(&fetched, &unreadable_names());
+    assert_fixes_contained(&store, &fetching, &unreadable_names());
+}
+
+/// A ref at an object that is not a commit (a blob, a tree, an annotated tag) under
+/// a good name: no listing fails, every board reads, and a fetch reports it.
+#[test]
+fn refs_at_a_blob_a_tree_or_a_tag_do_not_stop_a_listing_or_a_board() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    two_boards_and_a_decision(&store);
+    let path = &pair.clone;
+    let blob = git_with_input(path, &["hash-object", "-w", "--stdin"], b"not a commit\n");
+    let tree = git_with_input(
+        path,
+        &["mktree"],
+        format!("100644 blob {blob}\tfile\n").as_bytes(),
+    );
+    let head = git(path, &["rev-parse", &ref_of(fix(1))]);
+    git(path, &["tag", "-a", "-m", "a tag", "annotated", &head]);
+    let tag = git(path, &["rev-parse", "refs/tags/annotated"]);
+    let refs = [
+        ("refs/minifactory/fixes/FIX-0009", blob.as_str()),
+        ("refs/minifactory/missions/MIS-0009", tree.as_str()),
+        ("refs/minifactory/decisions/DEC-0009", tag.as_str()),
+    ];
+    for (name, object) in refs {
+        git(path, &["update-ref", name, object]);
+    }
+    let names: Vec<&str> = refs.iter().map(|(name, _)| *name).collect();
+
+    assert_fixes_contained(&store, &store, &names[..1]);
+    let missions = store.list::<MissionId>().unwrap();
+    assert_eq!(missions.ids, [mis(1), mis(2)]);
+    assert!(missions.strays.iter().any(|s| s.reference == names[1]));
+    let decisions = store.list::<minifactory_model::DecisionId>().unwrap();
+    assert_eq!(decisions.ids, [minifactory_model::DecisionId::new(1)]);
+    assert!(decisions.strays.iter().any(|s| s.reference == names[2]));
+
+    store.push("origin").unwrap();
+    store.fetch("origin").unwrap();
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_reported(&fetched, &names);
+    assert_every_board_reads(&store, &fetching);
+    assert_eq!(fetching.list::<MissionId>().unwrap().ids, [mis(1), mis(2)]);
+}

@@ -59,6 +59,9 @@ pub enum StrayReason {
     /// Its name is good, but its commit holds another entity: what a symbolic ref
     /// becomes once git has sent it to another repository.
     OtherEntity,
+    /// Its name is good, but what it points at is no entity's snapshot: not a commit, a
+    /// commit without `event.json` or `state.json`, or a state that names no entity.
+    Unreadable,
 }
 
 /// A ref under `refs/minifactory/` that the store skips, for the caller to report.
