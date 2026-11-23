@@ -1,7 +1,7 @@
 +++
 id = "MIS-0006"
 title = "CLI: text on entities, init, sync and the read commands"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "medium"
 model = "opus"
@@ -41,3 +41,5 @@ This mission starts from `main` after MIS-0003 and MIS-0005 are merged. The stor
 ## Notes for the coder
 
 Tests first, then code, at every milestone, and do not weaken an assertion in a code commit. The CLI is a thin layer: every rule is the model's, every ref access is the store's, so the CLI calls them and never reimplements a rule or opens a ref itself. Do not build any write command, any prompt or confirmation, any MCP server, or any drive synchronization: they belong to other missions.
+
+What `sync` must handle, found by the reviews of MIS-0005 (notebook NB-0024 to NB-0027): a mission whose creation is still in progress is flagged by `fetch` and is not tampering; Ctrl-C during a push leaves `minifactory.lock` behind, so the CLI names the file to remove; junk that readers skip can still block writes and `push` spreads it, so `sync` reports it; a diverged ref blocks every later push of its clone, and counters diverge when two clones allocate between syncs, so `sync` names the ref and fetches before it allocates. NB-0023 (a fix item that cannot be read must not read as complete) is for MIS-0007.
