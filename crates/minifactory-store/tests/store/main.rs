@@ -9,6 +9,8 @@ mod common;
 #[cfg(test)]
 mod group;
 #[cfg(test)]
+mod lock;
+#[cfg(test)]
 mod objects;
 #[cfg(test)]
 mod sync;

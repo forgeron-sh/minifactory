@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use minifactory_model::{BoardError, IdsExhausted, Refusal, SnapshotIssue};
 use thiserror::Error;
 
@@ -59,6 +61,10 @@ pub enum StoreError {
     /// applies the rules between its entities, so `append` does not write it.
     #[error("{reference}: a flow record is written with write_group, on its mission's board")]
     NeedsGroup { reference: String },
+    /// A lock file is held: by another writer, which the store waited for, or by one
+    /// that crashed and left it, in which case it must be removed by hand.
+    #[error("{} is held by another writer, or was left by one that crashed: remove it if no writer runs", .file.display())]
+    Locked { file: PathBuf },
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {
