@@ -155,3 +155,112 @@ fn fetch_creates_no_ref_the_layout_would_not_name_and_reports_it() {
         store.read_board(mis(1)).unwrap()
     );
 }
+
+/// A symbolic ref under a name the layout produces, pointing at another entity's ref.
+/// Git sends it as a direct ref, so it arrives elsewhere under a good name holding the
+/// other entity's commit.
+fn symbolic(path: &std::path::Path, name: &str, target: &str) {
+    git(path, &["symbolic-ref", name, target]);
+}
+
+/// What the fetching clone must hold after a fetch that carried such refs: none of
+/// them, each reported, and every board reading.
+fn assert_kept_out(
+    fetched: &minifactory_store::Fetched,
+    other: &std::path::Path,
+    store: &Store,
+    fetching: &Store,
+    names: &[&str],
+) {
+    assert_eq!(
+        fetching.read_board(mis(1)).unwrap(),
+        store.read_board(mis(1)).unwrap()
+    );
+    assert_eq!(fetching.list::<FixId>().unwrap(), [fix(1)]);
+    for name in names {
+        assert!(
+            fetched
+                .refused
+                .contains(&stray(name, StrayReason::OtherEntity)),
+            "{name} not reported: {:?}",
+            fetched.refused
+        );
+        assert!(
+            !refs_of(other).iter().any(|(local, _)| local == name),
+            "{name} was created"
+        );
+    }
+}
+
+#[test]
+fn symbolic_refs_on_the_authority_do_not_stop_a_board_from_reading_after_fetch() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    board_with_a_fix(&store);
+    store.push("origin").unwrap();
+    symbolic(
+        &pair.authority,
+        "refs/minifactory/fixes/FIX-0005",
+        "refs/minifactory/fixes/FIX-0001",
+    );
+    symbolic(
+        &pair.authority,
+        "refs/minifactory/milestones/MIL-0009",
+        "refs/minifactory/milestones/MIL-0001",
+    );
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_kept_out(
+        &fetched,
+        &other,
+        &store,
+        &fetching,
+        &[
+            "refs/minifactory/fixes/FIX-0005",
+            "refs/minifactory/milestones/MIL-0009",
+        ],
+    );
+}
+
+#[test]
+fn a_symbolic_ref_pushed_by_a_clone_does_not_stop_a_board_from_reading_in_another() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    board_with_a_fix(&store);
+    symbolic(
+        &pair.clone,
+        "refs/minifactory/fixes/FIX-0005",
+        "refs/minifactory/fixes/FIX-0001",
+    );
+    // The clone that holds it still reads its board.
+    let read = store.read_board(mis(1)).unwrap();
+    store.push("origin").unwrap();
+    let other = pair.second_clone();
+    let fetching = Store::open(&other).unwrap();
+
+    let fetched = fetching.fetch("origin").unwrap();
+    assert_kept_out(
+        &fetched,
+        &other,
+        &store,
+        &fetching,
+        &["refs/minifactory/fixes/FIX-0005"],
+    );
+    assert_eq!(fetching.read_board(mis(1)).unwrap(), read);
+}
+
+/// The same damage already stored, by a version of the store before this check or by
+/// another hand: a fix ref holding another fix item's commit is left out of every board.
+#[test]
+fn a_fix_ref_holding_another_items_commit_does_not_stop_a_board_from_reading() {
+    let repo = Repo::new();
+    let store = repo.store();
+    board_with_a_fix(&store);
+    let read = store.read_board(mis(1)).unwrap();
+    let commit = repo.ref_target(&ref_of(fix(1))).unwrap();
+    repo.git(&["update-ref", "refs/minifactory/fixes/FIX-0005", &commit]);
+
+    assert_eq!(store.read_board(mis(1)).unwrap(), read);
+}

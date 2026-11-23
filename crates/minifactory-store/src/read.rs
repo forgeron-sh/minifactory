@@ -55,6 +55,9 @@ pub enum StrayReason {
     Misnamed,
     /// It points at another ref, not at a commit.
     Symbolic,
+    /// Its name is good, but its commit holds another entity: what a symbolic ref
+    /// becomes once git has sent it to another repository.
+    OtherEntity,
 }
 
 /// A ref under `refs/minifactory/` that the store skips, for the caller to report.
