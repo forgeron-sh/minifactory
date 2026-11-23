@@ -1,0 +1,586 @@
+//! MIS-0008 milestone 2: a drive's content is a chain of commits on its own ref, one per
+//! save, whose tree is the folder. A save is a compare-and-swap against the head the
+//! folder was restored at, and a restore writes the head's files and nothing else.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use minifactory_model::{
+    ContentIssue, Drive, DriveId, HumanForm, Layout, Lifetime, MissionId, Readers, Role, Scope,
+};
+use minifactory_store::layout::{content_ref, ref_of};
+use minifactory_store::{Record, Store, StoreError};
+
+use crate::common::*;
+
+pub const HUMAN: Role = Role::Human(HumanForm::Terminal);
+
+pub fn drv(n: u32) -> DriveId {
+    DriveId::new(n)
+}
+
+/// Creates `drive` through the store, allocating its identifier first.
+pub fn create_drive(store: &Store, drive: Drive) {
+    allocated_up_to(store, drive.id);
+    store
+        .append::<Drive>(drive.id, None, &Record::Created(drive))
+        .unwrap();
+}
+
+/// A free drive DRV-0001 that the coder writes and everyone reads.
+pub fn free_drive(store: &Store) -> DriveId {
+    let mut drive = Drive::new(
+        drv(1),
+        "scratch",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    drive.writers = vec![Role::Coder];
+    create_drive(store, drive);
+    drv(1)
+}
+
+/// The mission drive of MIS-0001, DRV-0001.
+pub fn mission_drive(store: &Store) -> DriveId {
+    create_drive(store, Drive::for_mission(drv(1), MissionId::new(1)));
+    drv(1)
+}
+
+/// Writes each `(path, text)` under `folder`.
+pub fn fill(folder: &Path, files: &[(&str, &[u8])]) {
+    for (path, bytes) in files {
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+}
+
+/// Every file under `folder`, by its path from it with `/`, and its bytes.
+pub fn files_of(folder: &Path) -> BTreeMap<String, Vec<u8>> {
+    fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, files);
+            } else {
+                let relative = path.strip_prefix(root).unwrap();
+                let name = relative
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/");
+                files.insert(name, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    walk(folder, folder, &mut files);
+    files
+}
+
+/// Every file of the tree of `reference`, by path, and its bytes, read with git.
+pub fn files_at(repo: &Path, reference: &str) -> BTreeMap<String, Vec<u8>> {
+    let listing = git(repo, &["ls-tree", "-r", "--name-only", "-z", reference]);
+    listing
+        .split('\0')
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            let bytes = std::process::Command::new("git")
+                .arg("-C")
+                .arg(repo)
+                .args(["cat-file", "blob", &format!("{reference}:{name}")])
+                .output()
+                .unwrap()
+                .stdout;
+            (name.to_owned(), bytes)
+        })
+        .collect()
+}
+
+pub fn count_commits(repo: &Path, reference: &str) -> usize {
+    git(repo, &["rev-list", "--count", reference])
+        .parse()
+        .unwrap()
+}
+
+/// The number of objects in the repository, loose and packed.
+fn objects(repo: &Path) -> String {
+    git(repo, &["count-objects", "-v"])
+}
+
+/// A folder in its own temporary directory.
+pub struct Folder {
+    _dir: tempfile::TempDir,
+    pub path: PathBuf,
+}
+
+impl Folder {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("DRV-0001");
+        std::fs::create_dir(&path).unwrap();
+        Self { _dir: dir, path }
+    }
+
+    /// A path next to the folder, which does not exist yet.
+    pub fn sibling(&self, name: &str) -> PathBuf {
+        self.path.parent().unwrap().join(name)
+    }
+}
+
+const NOTES: &[(&str, &[u8])] = &[
+    ("notes.md", b"# Notes\n"),
+    ("a/b/deep.txt", "\u{e9}t\u{e9}\n".as_bytes()),
+    ("a/empty.md", b""),
+];
+
+#[test]
+fn a_save_writes_one_commit_whose_tree_equals_the_folder() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, NOTES);
+    assert_eq!(store.drive_head(id).unwrap(), None);
+
+    let saved = store
+        .save_drive(id, &folder.path, Role::Coder, None, "first notes")
+        .unwrap();
+    assert!(saved.written);
+    let reference = content_ref(id);
+    assert_eq!(reference, "refs/minifactory/drive-content/DRV-0001");
+    assert_eq!(repo.ref_target(&reference).unwrap(), saved.head.to_string());
+    assert_eq!(store.drive_head(id).unwrap(), Some(saved.head));
+    assert_eq!(count_commits(&repo.path, &reference), 1);
+    assert_eq!(files_at(&repo.path, &reference), files_of(&folder.path));
+    // The tree holds the folder only: no event.json or state.json.
+    assert_eq!(
+        git(&repo.path, &["ls-tree", "--name-only", &reference]),
+        "a\nnotes.md"
+    );
+    assert_eq!(saved.size.files, 3);
+    assert_eq!(saved.size.bytes, 8 + 6);
+    // The drive's entity ref is untouched.
+    assert_eq!(count_commits(&repo.path, &ref_of(id)), 1);
+
+    // Unchanged: no second commit, same head.
+    let again = store
+        .save_drive(id, &folder.path, Role::Coder, Some(saved.head), "again")
+        .unwrap();
+    assert!(!again.written);
+    assert_eq!(again.head, saved.head);
+    assert_eq!(count_commits(&repo.path, &reference), 1);
+
+    // Changed: one more commit, after the first.
+    fill(&folder.path, &[("notes.md", b"# Notes\n\nMore.\n")]);
+    std::fs::remove_file(folder.path.join("a/empty.md")).unwrap();
+    let second = store
+        .save_drive(id, &folder.path, Role::Coder, Some(saved.head), "more")
+        .unwrap();
+    assert!(second.written);
+    assert_eq!(count_commits(&repo.path, &reference), 2);
+    assert_eq!(
+        git(&repo.path, &["rev-parse", &format!("{reference}^")]),
+        saved.head.to_string()
+    );
+    assert_eq!(files_at(&repo.path, &reference), files_of(&folder.path));
+
+    let history = store.drive_history(id).unwrap();
+    let heads: Vec<_> = history.iter().map(|save| save.head).collect();
+    assert_eq!(heads, [saved.head, second.head]);
+    let messages: Vec<&str> = history.iter().map(|save| save.message.as_str()).collect();
+    assert_eq!(messages, ["first notes", "more"]);
+    let size = store.drive_size(id).unwrap().unwrap();
+    assert_eq!((size.files, size.bytes), (2, 15 + 6));
+}
+
+#[test]
+fn a_restore_reproduces_the_folder_byte_for_byte() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, NOTES);
+    let saved = store
+        .save_drive(id, &folder.path, Role::Coder, None, "notes")
+        .unwrap();
+
+    let destination = folder.sibling("restored");
+    assert_eq!(
+        store
+            .restore_drive(id, &destination, Role::Coder, false)
+            .unwrap(),
+        Some(saved.head)
+    );
+    assert_eq!(files_of(&destination), files_of(&folder.path));
+
+    // Over a folder that holds other files: they are gone, the saved ones are back.
+    fill(
+        &destination,
+        &[("stale.md", b"stale"), ("notes.md", b"changed")],
+    );
+    store
+        .restore_drive(id, &destination, Role::Coder, false)
+        .unwrap();
+    assert_eq!(files_of(&destination), files_of(&folder.path));
+    assert!(
+        !std::fs::metadata(destination.join("notes.md"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+}
+
+#[test]
+fn a_restore_asked_read_only_leaves_no_file_or_folder_writable() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, NOTES);
+    store
+        .save_drive(id, &folder.path, Role::Coder, None, "notes")
+        .unwrap();
+
+    let destination = folder.sibling("read-only");
+    store
+        .restore_drive(id, &destination, Role::Reviewer, true)
+        .unwrap();
+    assert_eq!(files_of(&destination), files_of(&folder.path));
+    for path in ["notes.md", "a/b/deep.txt", "a/empty.md", "a", "a/b", ""] {
+        let metadata = std::fs::metadata(destination.join(path)).unwrap();
+        assert!(metadata.permissions().readonly(), "{path:?}");
+    }
+    assert!(std::fs::write(destination.join("new.md"), "x").is_err());
+
+    // A later restore replaces a read-only folder all the same.
+    store
+        .restore_drive(id, &destination, Role::Coder, false)
+        .unwrap();
+    assert!(
+        !std::fs::metadata(destination.join("notes.md"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+}
+
+#[test]
+fn a_restore_of_a_drive_never_saved_makes_an_empty_folder() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let destination = folder.sibling("nothing");
+    assert_eq!(
+        store
+            .restore_drive(id, &destination, Role::Coder, false)
+            .unwrap(),
+        None
+    );
+    assert!(destination.is_dir());
+    assert_eq!(files_of(&destination), BTreeMap::new());
+}
+
+#[test]
+fn a_save_whose_expected_head_is_stale_is_refused_naming_the_new_head_and_writes_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let first = Folder::new();
+    fill(&first.path, &[("a.md", b"first writer\n")]);
+    let won = store
+        .save_drive(id, &first.path, Role::Coder, None, "first")
+        .unwrap();
+
+    // A second writer restored nothing, then wrote: its expected head is stale.
+    let second = Folder::new();
+    fill(&second.path, &[("b.md", b"second writer\n")]);
+    let refs = repo.minifactory_refs();
+    let before = objects(&repo.path);
+    let err = store
+        .save_drive(id, &second.path, Role::Coder, None, "second")
+        .unwrap_err();
+    match &err {
+        StoreError::DriveMoved {
+            reference,
+            expected,
+            actual,
+        } => {
+            assert_eq!(reference, &content_ref(id));
+            assert_eq!(*expected, None);
+            assert_eq!(*actual, Some(won.head));
+        }
+        other => panic!("not a moved drive: {other}"),
+    }
+    let line = err.to_string();
+    assert!(line.contains(&won.head.to_string()), "{line}");
+    assert_eq!(line.lines().count(), 1);
+    assert_eq!(repo.minifactory_refs(), refs);
+    assert_eq!(objects(&repo.path), before);
+
+    // Also when the stale head is a real one.
+    fill(&first.path, &[("a.md", b"first writer, again\n")]);
+    let moved = store
+        .save_drive(id, &first.path, Role::Coder, Some(won.head), "again")
+        .unwrap();
+    let err = store
+        .save_drive(id, &second.path, Role::Coder, Some(won.head), "late")
+        .unwrap_err();
+    assert!(
+        matches!(err, StoreError::DriveMoved { actual: Some(actual), .. } if actual == moved.head),
+        "{err}"
+    );
+    assert_eq!(
+        files_at(&repo.path, &content_ref(id)),
+        files_of(&first.path)
+    );
+}
+
+#[test]
+fn a_role_outside_writers_cannot_save_and_one_outside_readers_cannot_restore() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let mut drive = Drive::new(
+        drv(1),
+        "scratch",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    drive.writers = vec![Role::Coder];
+    drive.readers = Readers::Only(vec![Role::Coder, Role::Reviewer]);
+    create_drive(&store, drive);
+    let folder = Folder::new();
+    fill(&folder.path, &[("a.md", b"a\n")]);
+
+    for role in [Role::Reviewer, Role::Fixer, Role::Author] {
+        let err = store
+            .save_drive(drv(1), &folder.path, role, None, "no")
+            .unwrap_err();
+        assert!(
+            matches!(err, StoreError::DriveRefused { drive, role: refused, .. } if drive == drv(1) && refused == role),
+            "{err}"
+        );
+        let line = err.to_string();
+        assert!(
+            line.contains(role.as_str()) && line.contains("DRV-0001"),
+            "{line}"
+        );
+    }
+    assert_eq!(store.drive_head(drv(1)).unwrap(), None);
+    let saved = store
+        .save_drive(drv(1), &folder.path, HUMAN, None, "the human")
+        .unwrap();
+    fill(&folder.path, &[("b.md", b"b\n")]);
+    store
+        .save_drive(
+            drv(1),
+            &folder.path,
+            Role::Coder,
+            Some(saved.head),
+            "the coder",
+        )
+        .unwrap();
+
+    for role in [Role::Fixer, Role::Author] {
+        let destination = folder.sibling(role.as_str());
+        let err = store
+            .restore_drive(drv(1), &destination, role, false)
+            .unwrap_err();
+        assert!(
+            matches!(err, StoreError::DriveRefused { role: refused, .. } if refused == role),
+            "{err}"
+        );
+        assert!(!destination.exists());
+    }
+    for role in [Role::Reviewer, Role::Coder, HUMAN] {
+        let destination = folder.sibling(&format!("as-{role}"));
+        store
+            .restore_drive(drv(1), &destination, role, false)
+            .unwrap();
+        assert_eq!(files_of(&destination), files_of(&folder.path));
+    }
+}
+
+#[test]
+fn a_save_or_restore_of_a_drive_that_does_not_exist_is_refused() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let folder = Folder::new();
+    fill(&folder.path, &[("a.md", b"a\n")]);
+    let err = store
+        .save_drive(drv(1), &folder.path, HUMAN, None, "no")
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Missing { .. }), "{err}");
+    let err = store
+        .restore_drive(drv(1), &folder.sibling("x"), HUMAN, false)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Missing { .. }), "{err}");
+    assert_eq!(repo.minifactory_refs(), []);
+}
+
+/// What a refused save must leave: no ref moved, and the error naming every issue.
+fn refused(repo: &Repo, store: &Store, id: DriveId, folder: &Path) -> Vec<ContentIssue> {
+    let refs = repo.minifactory_refs();
+    let err = store
+        .save_drive(id, folder, HUMAN, store.drive_head(id).unwrap(), "refused")
+        .unwrap_err();
+    assert_eq!(repo.minifactory_refs(), refs);
+    let line = err.to_string();
+    assert_eq!(line.lines().count(), 1, "{line}");
+    match err {
+        StoreError::DriveContent { issues, .. } => {
+            for issue in &issues {
+                assert!(line.contains(&issue.to_string()), "{line}");
+            }
+            issues
+        }
+        other => panic!("not a content refusal: {other}"),
+    }
+}
+
+#[test]
+fn a_save_is_refused_naming_every_file_outside_the_rules() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = mission_drive(&store);
+    let folder = Folder::new();
+    fill(
+        &folder.path,
+        &[
+            ("findings/fine.md", b"fine\n"),
+            ("notes.md", b"outside the layout\n"),
+            ("findings/.env", b"TOKEN=1\n"),
+            ("findings/blob.bin", b"\0\x01"),
+            ("findings/latin1.txt", b"caf\xe9"),
+            ("findings/.git/config", b"[core]\n"),
+        ],
+    );
+    std::os::unix::fs::symlink("fine.md", folder.path.join("findings/link.md")).unwrap();
+
+    let issues = refused(&repo, &store, id, &folder.path);
+    let named = |path: &str| issues.iter().any(|issue| issue.to_string().contains(path));
+    for path in [
+        "notes.md",
+        "findings/.env",
+        "findings/blob.bin",
+        "findings/latin1.txt",
+        "findings/.git",
+        "findings/link.md",
+    ] {
+        assert!(named(path), "{path} not named: {issues:?}");
+    }
+    assert!(!named("findings/fine.md"), "{issues:?}");
+    assert!(issues.contains(&ContentIssue::Symlink {
+        path: "findings/link.md".to_owned()
+    }));
+    assert!(issues.contains(&ContentIssue::NulByte {
+        path: "findings/blob.bin".to_owned()
+    }));
+}
+
+#[test]
+fn a_save_at_the_size_cap_is_written_and_one_byte_over_is_refused() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let half = vec![b'a'; 1024 * 1024];
+    fill(&folder.path, &[("one.txt", &half), ("two.txt", &half)]);
+    let saved = store
+        .save_drive(id, &folder.path, HUMAN, None, "at the cap")
+        .unwrap();
+    assert_eq!(saved.size.bytes, 2 * 1024 * 1024);
+
+    fill(&folder.path, &[("three.txt", b"a")]);
+    assert_eq!(
+        refused(&repo, &store, id, &folder.path),
+        [ContentIssue::TooLarge {
+            bytes: 2 * 1024 * 1024 + 1,
+            max: 2 * 1024 * 1024,
+        }]
+    );
+}
+
+#[test]
+fn a_save_of_two_hundred_files_is_written_and_one_more_is_refused() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    for n in 0..200 {
+        fill(&folder.path, &[(&format!("f/{n:03}.md"), b"x")]);
+    }
+    let saved = store
+        .save_drive(id, &folder.path, HUMAN, None, "at the cap")
+        .unwrap();
+    assert_eq!(saved.size.files, 200);
+
+    fill(&folder.path, &[("f/200.md", b"x")]);
+    assert_eq!(
+        refused(&repo, &store, id, &folder.path),
+        [ContentIssue::TooManyFiles {
+            files: 201,
+            max: 200,
+        }]
+    );
+}
+
+#[test]
+fn a_save_of_a_folder_that_does_not_exist_is_refused() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let err = store
+        .save_drive(id, &folder.sibling("missing"), HUMAN, None, "no")
+        .unwrap_err();
+    assert!(matches!(err, StoreError::DriveFolder { .. }), "{err}");
+    assert!(err.to_string().contains("missing"), "{err}");
+    assert_eq!(store.drive_head(id).unwrap(), None);
+}
+
+#[test]
+fn the_changes_since_a_head_name_each_file_added_modified_or_removed() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, NOTES);
+    let saved = store
+        .save_drive(id, &folder.path, HUMAN, None, "notes")
+        .unwrap();
+    let none = store.drive_changes(&folder.path, Some(saved.head)).unwrap();
+    assert!(none.is_empty(), "{none:?}");
+
+    fill(
+        &folder.path,
+        &[("notes.md", b"changed\n"), ("new.md", b"new\n")],
+    );
+    std::fs::remove_file(folder.path.join("a/empty.md")).unwrap();
+    let changes = store.drive_changes(&folder.path, Some(saved.head)).unwrap();
+    assert_eq!(changes.added, ["new.md"]);
+    assert_eq!(changes.modified, ["notes.md"]);
+    assert_eq!(changes.removed, ["a/empty.md"]);
+
+    let fresh = store.drive_changes(&folder.path, None).unwrap();
+    assert_eq!(fresh.added, ["a/b/deep.txt", "new.md", "notes.md"]);
+    assert!(fresh.modified.is_empty() && fresh.removed.is_empty());
+}
+
+#[test]
+fn a_writer_saves_under_the_store_lock() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, &[("a.md", b"a\n")]);
+    let writer = store.writer().unwrap();
+    let saved = writer
+        .save_drive(id, &folder.path, Role::Coder, None, "held")
+        .unwrap();
+    drop(writer);
+    assert_eq!(store.drive_head(id).unwrap(), Some(saved.head));
+}

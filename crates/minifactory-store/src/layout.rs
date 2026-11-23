@@ -1,7 +1,7 @@
 //! Ref names of DEC-0009: one ref per entity under its global identifier, and one
 //! counter ref per type.
 
-use minifactory_model::{EntityId, EntityKind, NumberedId};
+use minifactory_model::{DriveId, EntityId, EntityKind, NumberedId};
 
 /// Every ref the store reads or writes is under this prefix.
 pub const ROOT: &str = "refs/minifactory/";
@@ -38,11 +38,23 @@ pub fn counter_ref(kind: EntityKind) -> String {
     format!("{ROOT}counters/{}", folder(kind))
 }
 
+/// The folder of the drives' content refs, under [`ROOT`]. It is no entity's folder:
+/// a content ref holds a folder's files, not events.
+pub const CONTENT_FOLDER: &str = "drive-content";
+
+/// The content ref of a drive, such as `refs/minifactory/drive-content/DRV-0001`: a
+/// chain of commits whose tree is the drive's folder, one per save.
+pub fn content_ref(id: DriveId) -> String {
+    format!("{ROOT}{CONTENT_FOLDER}/{id}")
+}
+
 /// What a ref the layout produces names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named {
     Entity(EntityId),
     Counter(EntityKind),
+    /// The content of a drive.
+    Content(DriveId),
 }
 
 /// What `reference` names, if the layout would produce it exactly: an entity's ref in

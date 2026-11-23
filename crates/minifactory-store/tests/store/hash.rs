@@ -124,3 +124,30 @@ fn a_path_that_is_missing_outside_the_tree_or_empty_is_refused() {
         .unwrap();
     assert_eq!(all, expected(&repo, &["src/lib.rs"]));
 }
+
+/// MIS-0008: the drives' folders at the root of the working tree are excluded from the
+/// code's history, so the hash of the code does not cover them either.
+#[test]
+fn the_drives_folder_at_the_root_is_not_hashed() {
+    let repo = Repo::new();
+    let store = repo.store();
+    write(&repo.path, "src/a.rs", "fn a() {}\n");
+    let before = store.content_hash(&[repo.path.clone()]).unwrap();
+    write(
+        &repo.path,
+        ".minifactory/drives/DRV-0001/notes.md",
+        "notes\n",
+    );
+    assert_eq!(store.content_hash(&[repo.path.clone()]).unwrap(), before);
+    assert_eq!(before, expected(&repo, &["src/a.rs"]));
+    // Elsewhere than at the root, a folder of that name is code like any other.
+    write(&repo.path, "src/.minifactory/x", "x\n");
+    assert_eq!(
+        store.content_hash(&[repo.path.clone()]).unwrap(),
+        expected(&repo, &["src/.minifactory/x", "src/a.rs"])
+    );
+    assert!(matches!(
+        store.content_hash(&[repo.path.join(".minifactory")]),
+        Err(StoreError::Unhashable { .. })
+    ));
+}

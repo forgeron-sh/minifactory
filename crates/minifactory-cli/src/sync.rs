@@ -172,7 +172,7 @@ fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
         .iter()
         .find_map(|reference| match layout::named(reference) {
             Some(Named::Entity(id)) => Some((reference, id)),
-            Some(Named::Counter(_)) | None => None,
+            Some(Named::Counter(_) | Named::Content(_)) | None => None,
         });
     let counter = diverged
         .iter()

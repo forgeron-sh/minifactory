@@ -8,6 +8,7 @@
 
 mod allocate;
 mod config;
+mod drive;
 mod error;
 mod group;
 mod hash;
@@ -24,6 +25,7 @@ use std::path::Path;
 use gix::ObjectId;
 
 pub use config::AUTHORITY_KEY;
+pub use drive::{Changes, DriveSave, DriveSize, Saved};
 pub use error::StoreError;
 pub use lock::Writer;
 pub use read::{BoardRead, Entry, Listing, Logged, Mismatch, Stray, StrayReason};

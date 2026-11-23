@@ -437,7 +437,7 @@ impl Store {
                     let head = Head(target.to_owned());
                     let holds = match layout::named(&name) {
                         Some(Named::Entity(entity)) => self.holds(&name, entity, head)?,
-                        Some(Named::Counter(_)) | None => Holds::Own,
+                        Some(Named::Counter(_) | Named::Content(_)) | None => Holds::Own,
                     };
                     match holds {
                         Holds::Own => ids.push(id),

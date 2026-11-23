@@ -33,6 +33,10 @@ pub struct Fetched {
     pub tampered: Vec<Flagged>,
     /// Missions whose refs moved here and whose board no longer reads back.
     pub boards: Vec<Flagged>,
+    /// Content refs moved here that cannot be restored: a file outside the rules of
+    /// DEC-0004, or no drive. They are stored, as a tampered ref is, and a restore
+    /// refuses them.
+    pub contents: Vec<Flagged>,
 }
 
 /// What a sync did: the fetch, then the push.
@@ -324,6 +328,7 @@ impl Store {
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
             Named::Counter(EntityKind::Decision) => self.counter_moved_back::<DecisionId>(),
             Named::Counter(EntityKind::Drive) => self.counter_moved_back::<DriveId>(),
+            Named::Content(_) => Ok(None),
         }
     }
 

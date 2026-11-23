@@ -9,6 +9,10 @@ mod bodies;
 #[cfg(test)]
 mod common;
 #[cfg(test)]
+mod contents;
+#[cfg(test)]
+mod drives;
+#[cfg(test)]
 mod group;
 #[cfg(test)]
 mod hash;

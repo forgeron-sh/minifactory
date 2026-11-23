@@ -86,7 +86,11 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         | StoreError::NoRepository { .. }
         | StoreError::WrongRecord { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::UnreadableItem { .. } => {
+        | StoreError::UnreadableItem { .. }
+        | StoreError::DriveRefused { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::DriveFolder { .. } => {
             Failure::store(format!("cannot record {name:?} as the authority"), err)
         }
     };

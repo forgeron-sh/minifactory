@@ -416,7 +416,11 @@ pub fn board(input: &str) -> Result<Output> {
         | StoreError::Unhashable { .. }
         | StoreError::UnreadableItem { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. } => Failure::new(
+        | StoreError::NotARemote { .. }
+        | StoreError::DriveRefused { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::DriveFolder { .. } => Failure::new(
             format!("cannot read the board of {id}"),
             &err,
             Some(format!("minifactory show {id}, then minifactory log {id}")),
