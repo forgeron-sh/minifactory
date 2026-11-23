@@ -136,7 +136,8 @@ impl Store {
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is
     /// left as it is and reported. A ref of the remote whose name the layout would not
-    /// produce, or that is symbolic, is not created or moved here, and is reported. Every
+    /// produce, that is symbolic, or whose commit holds another entity, is not created or
+    /// moved here, and is reported. Every
     /// ref moved is then verified against its history, and the board of every mission
     /// one belongs to is read: what does not hold is reported, not refused, so a ref
     /// tampered with, or half a transition, carried from another clone shows at once. It holds the store-wide lock, as every write of
@@ -179,13 +180,13 @@ impl Store {
                 continue;
             };
             let reference = format!("{}{suffix}", layout::ROOT);
-            if layout::named(&reference).is_none() {
+            let Some(named) = layout::named(&reference) else {
                 fetched.refused.push(Stray {
                     reference,
                     reason: StrayReason::Misnamed,
                 });
                 continue;
-            }
+            };
             let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
                 fetched.refused.push(Stray {
                     reference,
@@ -193,6 +194,17 @@ impl Store {
                 });
                 continue;
             };
+            // Git sends a symbolic ref as a direct one, so the remote's symbolic ref
+            // arrives here as a good name holding another entity's commit.
+            if let Named::Entity(id) = named
+                && self.holds_other_entity(&reference, id, theirs)?
+            {
+                fetched.refused.push(Stray {
+                    reference,
+                    reason: StrayReason::OtherEntity,
+                });
+                continue;
+            }
             let ours = self.head_of(&reference)?;
             let forward = match ours {
                 None => true,

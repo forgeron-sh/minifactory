@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use minifactory_model::{
-    Board, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId,
+    Board, Decision, Drive, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NumberedId,
 };
 use serde::de::DeserializeOwned;
 
@@ -156,6 +157,39 @@ impl Store {
             [] | [_] => Ok(()),
             [_, _, ..] => Err(StoreError::corrupt(reference, format!("{head} is a merge"))),
         }
+    }
+
+    /// Whether `head`, under the ref of `id`, holds the state of another entity: what a
+    /// symbolic ref becomes once git has sent it to another repository, under a good
+    /// name. A `state.json` that does not parse, or a commit without one, is not that:
+    /// it is the entity's own ref, tampered, which `verify` reports.
+    pub(crate) fn holds_other_entity(
+        &self,
+        reference: &str,
+        id: EntityId,
+        head: Head,
+    ) -> Result<bool, StoreError> {
+        match id {
+            EntityId::Mission(id) => self.holds_other::<MissionSnapshot>(reference, id, head),
+            EntityId::Milestone(id) => self.holds_other::<MilestoneSnapshot>(reference, id, head),
+            EntityId::Fix(id) => self.holds_other::<FixSnapshot>(reference, id, head),
+            EntityId::Decision(id) => self.holds_other::<Decision>(reference, id, head),
+            EntityId::Drive(id) => self.holds_other::<Drive>(reference, id, head),
+        }
+    }
+
+    fn holds_other<S: Stored>(
+        &self,
+        reference: &str,
+        id: S::Id,
+        head: Head,
+    ) -> Result<bool, StoreError> {
+        let state = match self.commit(reference, head) {
+            Ok(commit) => commit.state,
+            Err(err) if err.is_about_content() => return Ok(false),
+            Err(err) => return Err(err),
+        };
+        Ok(serde_json::from_slice::<S>(&state).is_ok_and(|snapshot| snapshot.id() != id))
     }
 
     /// The snapshot held by `head` in the ref of `id`, checked against the ref's name and
@@ -339,7 +373,8 @@ impl Store {
     }
 
     /// The board of a mission: the mission, the milestones its plan lists, and every fix
-    /// item whose `mission` field names it, each from its latest commit. Every snapshot
+    /// item whose `mission` field names it, each from its latest commit. A fix ref that
+    /// holds another item's commit is skipped. Every snapshot
     /// is validated, then the board as a whole.
     pub fn read_board(&self, mission: MissionId) -> Result<BoardRead, StoreError> {
         let mut heads = BTreeMap::new();
@@ -361,7 +396,15 @@ impl Store {
         }
 
         let mut fixes = Vec::new();
+        // A fix ref holding another item's commit is left out: it belongs to no board,
+        // and reading it would stop every board of the repository.
         for id in self.list::<FixId>()?.ids {
+            let reference = layout::ref_of(id);
+            if let Some(head) = self.head_of(&reference)?
+                && self.holds_other_entity(&reference, EntityId::Fix(id), head)?
+            {
+                continue;
+            }
             if let Some(fix) = self.read::<FixSnapshot>(id)?
                 && fix.snapshot.item.mission == mission
             {
