@@ -11,7 +11,9 @@ use tempfile::TempDir;
 
 use crate::common::*;
 
-/// A bare authority that refuses any ref that does not move forward, and two clones.
+/// A bare authority and two clones. The authority is stock git, as GitHub is: it moves
+/// a ref only if it still holds the value the pusher saw, and the pusher refuses to
+/// send a ref that does not move forward unless forced.
 struct Authority {
     _dir: TempDir,
     path: PathBuf,
@@ -25,7 +27,6 @@ impl Authority {
         let path = dir.path().join("authority.git");
         std::fs::create_dir(&path).unwrap();
         git(&path, &["init", "-q", "--bare"]);
-        git(&path, &["config", "receive.denyNonFastForwards", "true"]);
         let clone = |name: &str| {
             git(dir.path(), &["clone", "-q", path.to_str().unwrap(), name]);
             dir.path().join(name)
@@ -133,30 +134,55 @@ fn a_push_over_a_stale_head_is_refused_as_a_whole() {
             .any(|(name, _)| *name == ref_of(mil(2)))
     );
 
-    // A sync fetches first, and the fetch refuses to move B's MIL-0001 back: it fails
-    // before pushing, and nothing moves either.
+    // A sync fetches first, leaves B's diverged MIL-0001 as it is, and its push is
+    // refused as a whole: nothing moves either.
     let local = refs_of(&authority.b);
     let err = b.sync("origin").unwrap_err();
     assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
     assert_eq!(authority.refs(), after_a);
     assert_eq!(refs_of(&authority.b), local, "B keeps its own head");
+    assert_eq!(b.fetch("origin").unwrap().diverged, [ref_of(mil(1))]);
+}
 
-    // Even a forced push, which the store never sends, is refused by the authority
-    // itself as a whole.
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(&authority.b)
-        .args([
+/// A forced push, which the store never sends, is not refused by a stock authority:
+/// `receive.denyNonFastForwards` covers `refs/heads/` only. DEC-0006 already says
+/// misuse is detected afterwards: the other clone's fetch reports the ref as diverged
+/// and leaves its own head.
+#[test]
+fn a_forced_push_is_not_refused_but_the_other_clone_sees_it() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let head = created(&a);
+    a.sync("origin").unwrap();
+    b.sync("origin").unwrap();
+    let a_head = start(&a, head).unwrap();
+    a.sync("origin").unwrap();
+    start(&b, head).unwrap();
+
+    git(
+        &authority.path,
+        &["config", "receive.denyNonFastForwards", "true"],
+    );
+    git(
+        &authority.b,
+        &[
             "push",
+            "-q",
             "--atomic",
             "--force",
             "origin",
             "refs/minifactory/*:refs/minifactory/*",
-        ])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert_eq!(authority.refs(), after_a);
+        ],
+    );
+    assert_ne!(
+        git(&authority.path, &["rev-parse", &ref_of(mil(1))]),
+        a_head.to_string()
+    );
+
+    let fetched = a.fetch("origin").unwrap();
+    assert_eq!(fetched.diverged, [ref_of(mil(1))]);
+    assert_eq!(a.head(mil(1)).unwrap(), Some(a_head));
 }
 
 #[test]
