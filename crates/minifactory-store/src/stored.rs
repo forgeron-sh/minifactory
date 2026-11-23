@@ -208,7 +208,7 @@ impl Stored for Decision {
     /// A decision is created proposed whatever its definition says: only an event, which
     /// the CLI lets a human alone send, accepts it.
     fn create(definition: Decision) -> Self {
-        Decision::new(definition.id, definition.title)
+        Decision::new(definition.id, definition.title).with_body(definition.body)
     }
 
     /// A decision belongs to no board.

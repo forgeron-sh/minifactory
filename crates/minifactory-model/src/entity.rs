@@ -79,8 +79,11 @@ impl Decision {
 
     /// The decision with its reasoning.
     #[must_use]
-    pub fn with_body(self, _body: impl Into<String>) -> Self {
-        self
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
+        }
     }
 
     /// Work may build on a decision only once it is accepted.
@@ -197,8 +200,11 @@ impl Mission {
 
     /// The mission with its objective and checklist.
     #[must_use]
-    pub fn with_body(self, _body: impl Into<String>) -> Self {
-        self
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
+        }
     }
 
     /// What is wrong with the plan formed by this mission's list and its milestones,
@@ -358,8 +364,11 @@ impl Milestone {
 
     /// The milestone with its objective and checklist.
     #[must_use]
-    pub fn with_body(self, _body: impl Into<String>) -> Self {
-        self
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
+        }
     }
 }
 
@@ -388,8 +397,11 @@ impl FixItem {
 
     /// The fix item with its finding.
     #[must_use]
-    pub fn with_body(self, _body: impl Into<String>) -> Self {
-        self
+    pub fn with_body(self, body: impl Into<String>) -> Self {
+        Self {
+            body: body.into(),
+            ..self
+        }
     }
 }
 
