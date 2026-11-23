@@ -4,8 +4,8 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, EntityKind, Group, MilestoneId, MilestoneSnapshot,
-    MissionId, MissionSnapshot, Resolution, Unsettled,
+    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, MilestoneId,
+    MilestoneSnapshot, MissionId, MissionSnapshot, Resolution, Unsettled,
 };
 use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
@@ -112,8 +112,11 @@ fn create(writer: &Writer<'_>, plan: &Plan) -> Result<Created, Fault> {
             }
         }
     }
-    let definition = plan.mission(mission, ids);
-    writer.append::<MissionSnapshot>(mission, None, &Record::Created(definition.clone()))?;
+    // The mission's own drive (DEC-0004) is created with it, in one transaction.
+    let drive = writer.allocate::<DriveId>()?;
+    let mut definition = plan.mission(mission, ids);
+    definition.drive = Some(drive);
+    writer.create_mission_with_drive(&definition, &Drive::for_mission(drive, mission))?;
     Ok(Created {
         mission: MissionSnapshot::new(definition),
         reused,
@@ -150,8 +153,11 @@ pub fn new(path: &Path) -> Result<Output> {
         create(&writer, &plan)
     })?;
     let mission = &created.mission.mission;
+    let drive = mission
+        .drive
+        .map_or_else(|| "none".to_owned(), |drive| drive.to_string());
     let mut line = format!(
-        "{} created as a draft with {}: {}",
+        "{} created as a draft with {} and drive {drive}: {}",
         mission.id,
         joined(&mission.milestones),
         mission.title
@@ -170,6 +176,7 @@ pub fn new(path: &Path) -> Result<Output> {
             "title": mission.title,
             "milestones": mission.milestones.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "drive": mission.drive.map(|drive| drive.to_string()),
         }),
     ))
 }

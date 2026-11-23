@@ -10,10 +10,12 @@ use gix::ObjectId;
 use gix::object::Kind;
 use gix::objs::tree::EntryKind as TreeKind;
 use minifactory_model::{
-    Drive, DriveEntry, DriveId, DriveLimits, EntryKind, Readers, Role, Timestamp,
+    Drive, DriveEntry, DriveId, DriveLimits, EntryKind, MissionSnapshot, Readers, Role, Snapshot,
+    Timestamp,
 };
 
 use crate::layout::{self, Named};
+use crate::stored::{Record, Stored};
 use crate::transport::Flagged;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
@@ -305,10 +307,51 @@ impl Store {
         mission: &minifactory_model::Mission,
         drive: &Drive,
     ) -> Result<(Head, Head), StoreError> {
-        let _ = (mission, drive);
-        Err(StoreError::Missing {
-            reference: layout::ref_of(drive.id),
-        })
+        let mission_ref = layout::ref_of(mission.id);
+        if mission.drive != Some(drive.id) {
+            return Err(StoreError::WrongRecord {
+                reference: mission_ref,
+                reason: "the mission does not name the drive created with it as its own",
+            });
+        }
+        self.check_allocated(mission.id)?;
+        self.check_allocated(drive.id)?;
+        let mission_snapshot = MissionSnapshot::create(mission.clone());
+        let drive_snapshot = Drive::create(drive.clone());
+        for (reference, checked) in [
+            (&mission_ref, mission_snapshot.validate()),
+            (&layout::ref_of(drive.id), drive_snapshot.validate()),
+        ] {
+            checked.map_err(|issue| StoreError::Invalid {
+                reference: reference.clone(),
+                issue,
+            })?;
+        }
+        let mission_head = self.write_record::<MissionSnapshot>(
+            mission.id,
+            None,
+            &Record::Created(mission.clone()),
+            &mission_snapshot,
+        )?;
+        let drive_head = self.write_record::<Drive>(
+            drive.id,
+            None,
+            &Record::Created(drive.clone()),
+            &drive_snapshot,
+        )?;
+        self.transact(&[
+            Move {
+                reference: mission_ref,
+                expected: None,
+                new: mission_head,
+            },
+            Move {
+                reference: layout::ref_of(drive.id),
+                expected: None,
+                new: drive_head,
+            },
+        ])?;
+        Ok((mission_head, drive_head))
     }
 
     /// The head of a drive's content ref, or `None` when it was never saved.

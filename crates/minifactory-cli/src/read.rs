@@ -72,6 +72,23 @@ fn listed<S: Shown>(store: &Store) -> Result<Listed, Failure> {
     Ok(Listed { rows, strays })
 }
 
+/// The missions that have no drive of their own, in identifier order. One that cannot
+/// be read is left to the listing, which reports it.
+fn without_drive(store: &Store) -> Result<Vec<MissionId>, Failure> {
+    let listing = store
+        .list::<MissionId>()
+        .map_err(|err| Failure::store("cannot list missions", &err))?;
+    let mut found = Vec::new();
+    for id in listing.ids {
+        if let Ok(Some(entry)) = store.read::<MissionSnapshot>(id)
+            && entry.snapshot.mission.drive.is_none()
+        {
+            found.push(id);
+        }
+    }
+    Ok(found)
+}
+
 pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
     let state = filter(kind, where_)?;
     let store = crate::init::open()?;
@@ -124,6 +141,21 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
             Vec::new()
         }
     };
+    // A mission created before missions had drives has none: reported, never refused.
+    let without_drive: Vec<MissionId> = match kind {
+        EntityKind::Mission => without_drive(&store)?
+            .into_iter()
+            .filter(|id| rows.iter().any(|row| row.id == id.to_string()))
+            .collect(),
+        EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision | EntityKind::Drive => {
+            Vec::new()
+        }
+    };
+    text.extend(
+        without_drive
+            .iter()
+            .map(|id| format!("no drive {id}: it was created before missions had their own")),
+    );
     text.extend(orphans.iter().map(|orphan| {
         format!(
             "orphan {}: its mission {} does not exist yet; minifactory mission new --from <plan> with the same plan finishes the creation",
@@ -140,6 +172,7 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
                 .iter()
                 .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
                 .collect::<Vec<_>>(),
+            "without_drive": without_drive.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "orphans": orphans
                 .iter()
                 .map(|orphan| json!({
@@ -477,11 +510,13 @@ pub fn board(input: &str) -> Result<Output> {
     let board = read.board();
     let mission = board.mission();
     let head = Row::of(mission);
+    let drive = mission.mission.drive.map(|drive| drive.to_string());
     let mut text = vec![format!(
-        "{}  {}  round {}  {}",
+        "{}  {}  round {}  drive {}  {}",
         head.id,
         head.state_text(),
         mission.round,
+        drive.as_deref().unwrap_or("none"),
         head.title
     )];
     let milestones: Vec<(u32, Row)> = board
@@ -513,6 +548,7 @@ pub fn board(input: &str) -> Result<Output> {
     let mut mission_json = head.json();
     if let Value::Object(map) = &mut mission_json {
         map.insert("round".to_owned(), json!(mission.round));
+        map.insert("drive".to_owned(), json!(drive));
     }
     Ok(Output::new(
         text,
