@@ -2,9 +2,17 @@
 //! because gix does not implement push; refs and objects are still read and written
 //! with gix.
 
+use std::collections::BTreeSet;
 use std::process::Command;
 
-use crate::layout;
+use minifactory_model::{
+    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId,
+};
+
+use crate::layout::{self, Named};
+use crate::read::{Holds, Stray, StrayReason};
+use crate::stored::Stored;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
 
@@ -17,12 +25,37 @@ pub struct Fetched {
     /// they are: a push of them is refused, and the work on them must be done again on
     /// the remote's head.
     pub diverged: Vec<String>,
+    /// Refs of the remote that the layout would not name, so not created here.
+    pub refused: Vec<Stray>,
+    /// Refs moved here whose latest commit does not hold what their history makes: an
+    /// entity whose snapshot differs from its replay, or a counter moved back. They are
+    /// stored all the same, so the misuse stays visible.
+    pub tampered: Vec<Flagged>,
+    /// Missions whose refs moved here and whose board no longer reads back.
+    pub boards: Vec<Flagged>,
+}
+
+/// A ref a fetch reports, and why, on one line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flagged {
+    pub reference: String,
+    pub reason: String,
 }
 
 /// Where a fetch records what `remote` holds, apart from the local refs, so that a
 /// local ref ahead of the remote is neither refused nor moved back by the fetch.
 fn tracking_root(remote: &str) -> String {
     format!("refs/remotes/{remote}/minifactory/")
+}
+
+/// What a check found wrong in the refs, as a reason to report; an error that is not
+/// about what the refs hold is returned as it is.
+fn content(checked: Result<Option<String>, StoreError>) -> Result<Option<String>, StoreError> {
+    match checked {
+        Ok(reason) => Ok(reason),
+        Err(err) if err.is_about_content() => Ok(Some(err.to_string())),
+        Err(err) => Err(err),
+    }
 }
 
 /// The lines of git's error output that say why, on one line.
@@ -53,6 +86,11 @@ fn reason(stderr: &[u8]) -> String {
 impl Store {
     fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
         let output = Command::new("git")
+            // A fetch runs `git maintenance run --auto`, which can pack refs and objects
+            // in this repository while another writer of the store reads or writes
+            // them: loose refs vanish mid-listing and objects move. The store's own
+            // transport never starts that work; a human runs it when no writer does.
+            .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
             .arg("--git-dir")
             .arg(self.repo.git_dir())
             .arg(command)
@@ -71,19 +109,25 @@ impl Store {
         }
     }
 
-    /// Whether `ancestor` is `head` or one of its ancestors. The store writes linear
-    /// histories, so following the first parent is enough.
+    /// Whether `ancestor` is `head` or one of its ancestors, through every parent. The
+    /// store writes linear histories, but a ref written by another hand can hold a
+    /// merge, and following first parents alone would then take a ref that is behind
+    /// or ahead for one that diverged.
     fn leads_to(&self, ancestor: Head, head: Head) -> Result<bool, StoreError> {
-        let mut next = Some(head);
-        while let Some(current) = next {
+        let mut seen = BTreeSet::new();
+        let mut next = vec![head];
+        while let Some(current) = next.pop() {
             if current == ancestor {
                 return Ok(true);
+            }
+            if !seen.insert(current) {
+                continue;
             }
             let commit = self
                 .repo
                 .find_commit(current.0)
                 .map_err(StoreError::git("cannot read a commit"))?;
-            next = commit.parent_ids().next().map(|id| Head(id.detach()));
+            next.extend(commit.parent_ids().map(|id| Head(id.detach())));
         }
         Ok(false)
     }
@@ -91,8 +135,19 @@ impl Store {
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is
-    /// left as it is and reported.
+    /// left as it is and reported. A ref of the remote whose name the layout would not
+    /// produce, that is symbolic, or whose commit holds another entity, is not created or
+    /// moved here, and is reported. Every
+    /// ref moved is then verified against its history, and the board of every mission
+    /// one belongs to is read: what does not hold is reported, not refused, so a ref
+    /// tampered with, or half a transition, carried from another clone shows at once. It holds the store-wide lock, as every write of
+    /// several refs does.
     pub fn fetch(&self, remote: &str) -> Result<Fetched, StoreError> {
+        let _held = self.lock()?;
+        self.fetch_locked(remote)
+    }
+
+    fn fetch_locked(&self, remote: &str) -> Result<Fetched, StoreError> {
         let tracking = tracking_root(remote);
         // Forced and pruned: these refs only mirror the remote, nothing is written on them.
         let refspec = format!("+{root}*:{tracking}*", root = layout::ROOT);
@@ -121,14 +176,53 @@ impl Store {
         {
             let found = found.map_err(|err| StoreError::corrupt(&tracking, err.to_string()))?;
             let name = found.name().as_bstr().to_string();
-            let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
-                return Err(StoreError::corrupt(&name, "is a symbolic ref"));
-            };
             let Some(suffix) = name.strip_prefix(&tracking) else {
                 continue;
             };
             let reference = format!("{}{suffix}", layout::ROOT);
-            let ours = self.head_of(&reference)?;
+            let Some(named) = layout::named(&reference) else {
+                fetched.refused.push(Stray {
+                    reference,
+                    reason: StrayReason::Misnamed,
+                });
+                continue;
+            };
+            let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
+                fetched.refused.push(Stray {
+                    reference,
+                    reason: StrayReason::Symbolic,
+                });
+                continue;
+            };
+            // Git sends a symbolic ref as a direct one, so the remote's symbolic ref
+            // arrives here as a good name holding whatever its target held. Another
+            // entity, or an object that is no commit, is kept out. A commit that holds no
+            // snapshot is stored and reported as tampered, as any other bad commit of an
+            // entity's ref is.
+            if let Named::Entity(id) = named {
+                let reason = match self.holds(&reference, id, theirs)? {
+                    Holds::Other => Some(StrayReason::OtherEntity),
+                    Holds::NotACommit => Some(StrayReason::Unreadable),
+                    Holds::Own | Holds::NoSnapshot => None,
+                };
+                if let Some(reason) = reason {
+                    fetched.refused.push(Stray { reference, reason });
+                    continue;
+                }
+            }
+            // A local ref that is symbolic, as in the clone that pushed one, is left as
+            // it is and reported: the fetch goes on with the others.
+            let ours = match self.head_of(&reference) {
+                Ok(ours) => ours,
+                Err(err) if err.is_about_content() => {
+                    fetched.refused.push(Stray {
+                        reference,
+                        reason: StrayReason::Symbolic,
+                    });
+                    continue;
+                }
+                Err(err) => return Err(err),
+            };
             let forward = match ours {
                 None => true,
                 Some(ours) if ours == theirs => false,
@@ -151,14 +245,99 @@ impl Store {
         if !moves.is_empty() {
             self.transact(&moves)?;
         }
+        self.report(&mut fetched)?;
         Ok(fetched)
+    }
+
+    /// Checks what a fetch moved, after storing it: each ref against its own history,
+    /// then the board of every mission one of them belongs to.
+    fn report(&self, fetched: &mut Fetched) -> Result<(), StoreError> {
+        let mut missions = BTreeSet::new();
+        for reference in &fetched.forwarded {
+            let Some(named) = layout::named(reference) else {
+                continue;
+            };
+            if let Some(reason) = content(self.tampering(named))? {
+                fetched.tampered.push(Flagged {
+                    reference: reference.clone(),
+                    reason,
+                });
+            }
+            if let Named::Entity(id) = named
+                && let Ok(Some(mission)) = self.mission_of(id)
+            {
+                missions.insert(mission);
+            }
+        }
+        for mission in missions {
+            if let Some(reason) = content(self.read_board(mission).map(|_| None))? {
+                fetched.boards.push(Flagged {
+                    reference: layout::ref_of(mission),
+                    reason,
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// Why a ref does not hold what its history makes, if it does not.
+    fn tampering(&self, named: Named) -> Result<Option<String>, StoreError> {
+        match named {
+            Named::Entity(EntityId::Mission(id)) => self.mismatch::<MissionSnapshot>(id),
+            Named::Entity(EntityId::Milestone(id)) => self.mismatch::<MilestoneSnapshot>(id),
+            Named::Entity(EntityId::Fix(id)) => self.mismatch::<FixSnapshot>(id),
+            Named::Entity(EntityId::Decision(id)) => self.mismatch::<Decision>(id),
+            Named::Entity(EntityId::Drive(id)) => self.mismatch::<Drive>(id),
+            Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
+            Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
+            Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
+            Named::Counter(EntityKind::Decision) => self.counter_moved_back::<DecisionId>(),
+            Named::Counter(EntityKind::Drive) => self.counter_moved_back::<DriveId>(),
+        }
+    }
+
+    fn mismatch<S: Stored + PartialEq>(&self, id: S::Id) -> Result<Option<String>, StoreError> {
+        Ok(self.verify::<S>(id)?.map(|mismatch| {
+            format!(
+                "state.json of {} is not what its history replays to",
+                mismatch.head
+            )
+        }))
+    }
+
+    fn counter_moved_back<I: NumberedId>(&self) -> Result<Option<String>, StoreError> {
+        let reference = layout::counter_ref(I::KIND);
+        match self.head_of(&reference)? {
+            Some(head) => self.counter_last::<I>(&reference, head).map(|_| None),
+            None => Ok(None),
+        }
+    }
+
+    /// The mission whose board an entity belongs to, if any.
+    fn mission_of(&self, id: EntityId) -> Result<Option<MissionId>, StoreError> {
+        Ok(match id {
+            EntityId::Mission(id) => Some(id),
+            EntityId::Milestone(id) => self
+                .read::<MilestoneSnapshot>(id)?
+                .map(|entry| entry.snapshot.milestone.mission),
+            EntityId::Fix(id) => self
+                .read::<FixSnapshot>(id)?
+                .map(|entry| entry.snapshot.item.mission),
+            EntityId::Decision(_) | EntityId::Drive(_) => None,
+        })
     }
 
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
     /// moves all of them or none, and refuses any that does not move forward, so a push
     /// over a stale head fails as a whole. Each ref is moved by compare-and-swap on the
-    /// remote, against the value it advertised when the push began.
+    /// remote, against the value it advertised when the push began. It holds the
+    /// store-wide lock, so it never reads a group that is being written.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
+        let _held = self.lock()?;
+        self.push_locked(remote)
+    }
+
+    fn push_locked(&self, remote: &str) -> Result<(), StoreError> {
         // No `+`: a ref that does not move forward is refused.
         let refspec = format!("{root}*:{root}*", root = layout::ROOT);
         self.run_git(
@@ -174,10 +353,12 @@ impl Store {
     }
 
     /// Fetches from the authority, then pushes to it. When a ref diverged, the push is
-    /// refused as a whole and nothing moves on the authority.
+    /// refused as a whole and nothing moves on the authority. The store-wide lock is held
+    /// from the fetch to the end of the push.
     pub fn sync(&self, remote: &str) -> Result<Fetched, StoreError> {
-        let fetched = self.fetch(remote)?;
-        self.push(remote)?;
+        let _held = self.lock()?;
+        let fetched = self.fetch_locked(remote)?;
+        self.push_locked(remote)?;
         Ok(fetched)
     }
 }

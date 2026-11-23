@@ -1439,6 +1439,112 @@ fn a_fix_item_given_twice_is_refused_by_from_snapshots() {
     );
 }
 
+/// What only whole groups produce is checked too: a board that holds one change of a
+/// transition and not the others is refused, whichever entity was written alone.
+#[test]
+fn a_board_left_half_way_through_a_transition_is_refused_by_from_snapshots() {
+    fn alone<S: Snapshot>(snapshot: &mut S, event: &S::Event) {
+        *snapshot = snapshot.apply(event).unwrap();
+    }
+    fn rebuilt(board: &Board) -> Result<Board, BoardError> {
+        rebuild(
+            board.mission().clone(),
+            board.milestones().to_vec(),
+            board.fixes().to_vec(),
+        )
+    }
+
+    // The first milestone started without the mission.
+    let mut board = planned();
+    alone(
+        &mut board.milestones[0],
+        &MilestoneEvent::Started {
+            milestone: mil("MIL-0001"),
+        },
+    );
+    assert_eq!(
+        rebuilt(&board).unwrap_err(),
+        BoardError::Flow(FlowIssue::MovedBeforeStart {
+            mission: mission(),
+            state: MissionState::Ready,
+            milestone: mil("MIL-0001"),
+        })
+    );
+
+    // The last milestone done without the review request.
+    let mut declarations = after_milestones();
+    declarations.pop();
+    let mut board = run(declarations);
+    alone(
+        &mut board.milestones[2],
+        &MilestoneEvent::Done {
+            milestone: mil("MIL-0003"),
+            at: at(10),
+        },
+    );
+    assert_eq!(
+        rebuilt(&board).unwrap_err(),
+        BoardError::Flow(FlowIssue::ReviewNotRequested { mission: mission() })
+    );
+
+    // The review requested while a milestone is still open.
+    let mut board = run(full_milestone("MIL-0001"));
+    alone(
+        &mut board.mission,
+        &MissionEvent::ReviewRequested { mission: mission() },
+    );
+    assert_eq!(
+        rebuilt(&board).unwrap_err(),
+        BoardError::Flow(FlowIssue::Unfinished {
+            mission: mission(),
+            state: MissionState::Review,
+            round: 0,
+            item: item("MIL-0002"),
+        })
+    );
+
+    // A not-valid verdict without the items of the round it opens.
+    let mut board = run(after_milestones());
+    alone(
+        &mut board.mission,
+        &MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::NotValid,
+        },
+    );
+    assert_eq!(
+        rebuilt(&board).unwrap_err(),
+        BoardError::Flow(FlowIssue::EmptyRound {
+            mission: mission(),
+            round: 1,
+        })
+    );
+
+    // The last item of a round done without the review request.
+    let mut board = in_round_one();
+    alone(
+        &mut board.fixes[0],
+        &FixEvent::Started {
+            item: fix("FIX-0001"),
+        },
+    );
+    alone(
+        &mut board.fixes[0],
+        &FixEvent::Done {
+            item: fix("FIX-0001"),
+            at: at(20),
+        },
+    );
+    assert_eq!(
+        rebuilt(&board).unwrap_err(),
+        BoardError::Flow(FlowIssue::ReviewNotRequested { mission: mission() })
+    );
+
+    // The message names the mission on one line.
+    let text = BoardError::Flow(FlowIssue::ReviewNotRequested { mission: mission() }).to_string();
+    assert!(text.contains("MIS-0001") && !text.contains('\n'), "{text}");
+}
+
 #[test]
 fn mission_events_round_trip_through_their_format() {
     for event in [

@@ -10,6 +10,7 @@ mod allocate;
 mod error;
 mod group;
 pub mod layout;
+mod lock;
 mod read;
 mod stored;
 mod transport;
@@ -21,9 +22,9 @@ use std::path::Path;
 use gix::ObjectId;
 
 pub use error::StoreError;
-pub use read::{BoardRead, Entry};
+pub use read::{BoardRead, Entry, Listing, Mismatch, Stray, StrayReason};
 pub use stored::{Record, RecordOf, Stored};
-pub use transport::Fetched;
+pub use transport::{Fetched, Flagged};
 
 /// The commit a ref points to, as read by a caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

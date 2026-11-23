@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use minifactory_model::{
     ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, FixEvent, FixId,
     FixItem, FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent, MilestoneId,
-    MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, Scope, Timestamp,
-    Verdict,
+    MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId, Scope,
+    Timestamp, Verdict,
 };
 use minifactory_store::layout::ref_of;
 use minifactory_store::{BoardRead, Record, RecordOf, Store, Stored};
@@ -120,27 +120,34 @@ impl Repo {
     /// Writes a whole history in the store's format, folding the records with the model,
     /// and returns the last snapshot.
     pub fn write_history<S: Stored>(&self, reference: &str, records: &[RecordOf<S>]) -> S {
-        let mut parent: Option<String> = None;
-        let mut snapshot: Option<S> = None;
-        for record in records {
-            let next = match (record, &snapshot) {
-                (Record::Created(definition), None) => S::create(definition.clone()),
-                (Record::Event(event), Some(current)) => current.apply(event).unwrap(),
-                (Record::Created(_), Some(_)) | (Record::Event(_), None) => {
-                    panic!("a history starts with its creation, then events")
-                }
-            };
-            let commit = self.write_commit(
-                reference,
-                parent.as_deref(),
-                &serde_json::to_string(record).unwrap(),
-                &serde_json::to_string(&next).unwrap(),
-            );
-            parent = Some(commit);
-            snapshot = Some(next);
-        }
-        snapshot.unwrap()
+        write_history_at(&self.path, reference, records)
     }
+}
+
+/// [`Repo::write_history`] in the repository at `path`.
+pub fn write_history_at<S: Stored>(path: &Path, reference: &str, records: &[RecordOf<S>]) -> S {
+    let mut parent: Option<String> = None;
+    let mut snapshot: Option<S> = None;
+    for record in records {
+        let next = match (record, &snapshot) {
+            (Record::Created(definition), None) => S::create(definition.clone()),
+            (Record::Event(event), Some(current)) => current.apply(event).unwrap(),
+            (Record::Created(_), Some(_)) | (Record::Event(_), None) => {
+                panic!("a history starts with its creation, then events")
+            }
+        };
+        let commit = write_commit_at(
+            path,
+            reference,
+            parent.as_deref(),
+            &serde_json::to_string(record).unwrap(),
+            &serde_json::to_string(&next).unwrap(),
+            "written by a test",
+        );
+        parent = Some(commit);
+        snapshot = Some(next);
+    }
+    snapshot.unwrap()
 }
 
 /// [`Repo::write_commit`] in the repository at `path`, with the commit message given.
@@ -209,6 +216,45 @@ pub fn refs_of(path: &Path) -> Vec<(String, String)> {
         .filter_map(|line| line.split_once(' '))
         .map(|(name, target)| (name.to_owned(), target.to_owned()))
         .collect()
+}
+
+/// A bare authority and one clone of it.
+pub struct Pair {
+    dir: TempDir,
+    pub authority: PathBuf,
+    pub clone: PathBuf,
+}
+
+impl Pair {
+    pub fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let authority = dir.path().join("authority.git");
+        std::fs::create_dir(&authority).unwrap();
+        git(&authority, &["init", "-q", "--bare"]);
+        // Every small push lands as loose objects, and receive-pack then starts a
+        // detached `gc --auto` that can race the next push inside git itself. The store
+        // does not run the authority's maintenance, so these tests keep it off.
+        git(&authority, &["config", "gc.auto", "0"]);
+        git(
+            dir.path(),
+            &["clone", "-q", authority.to_str().unwrap(), "clone"],
+        );
+        let clone = dir.path().join("clone");
+        Self {
+            dir,
+            authority,
+            clone,
+        }
+    }
+
+    /// Another clone of the authority, as of now.
+    pub fn second_clone(&self) -> PathBuf {
+        git(
+            self.dir.path(),
+            &["clone", "-q", self.authority.to_str().unwrap(), "other"],
+        );
+        self.dir.path().join("other")
+    }
 }
 
 // Entities of a small mission: MIS-0001 with milestones MIL-0001 and MIL-0002.
@@ -327,6 +373,12 @@ pub fn decision_history(n: u32) -> Vec<RecordOf<Decision>> {
 
 pub fn drive_history(n: u32) -> Vec<RecordOf<Drive>> {
     vec![Record::Created(drive(n))]
+}
+
+/// Allocates identifiers of `id`'s type until its counter has handed `id` out, so the
+/// store accepts its creation.
+pub fn allocated_up_to<I: NumberedId>(store: &Store, id: I) {
+    while store.allocate::<I>().unwrap() < id {}
 }
 
 // Boards written through the store, the one path for flow events.

@@ -43,6 +43,7 @@ impl Store {
                 let (head, snapshot) = start.ok_or(StoreError::Missing {
                     reference: reference.clone(),
                 })?;
+                self.check_linear(&reference, head)?;
                 (Some(head), Some(head), snapshot.apply(event)?)
             }
             (None, Record::Created(definition)) if S::definition_id(definition) == id => {
@@ -79,10 +80,12 @@ impl Store {
 
     /// Writes a group of changes, such as the last milestone done with the review
     /// request, on the board `read`. The board applies the group first, with every rule
-    /// that spans entities, and its refusal is returned with nothing moved. Each change
+    /// that spans entities, and its refusal is returned with nothing moved, as is a new
+    /// fix item whose identifier was never allocated. Each change
     /// becomes a commit on its entity's ref, and every ref moves in one transaction that
     /// expects the head the board was read at: a conflict on any of them leaves all of
-    /// them as they were. Returns the board after the group, with the new heads.
+    /// them as they were. The refs move under the store-wide lock, so a push never
+    /// sends part of the group. Returns the board after the group, with the new heads.
     pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
         let after = read.board().apply(group)?;
         let board = read.board();
@@ -109,6 +112,7 @@ impl Store {
                     self.chain(&mut fixes, id, start, &Record::Event(event.clone()))?;
                 }
                 Change::NewFix(item) => {
+                    self.check_allocated(item.id)?;
                     self.chain(&mut fixes, item.id, None, &Record::Created(item.clone()))?;
                 }
             }
@@ -119,6 +123,7 @@ impl Store {
         collect(&missions, EntityId::Mission, &mut moves, &mut heads);
         collect(&milestones, EntityId::Milestone, &mut moves, &mut heads);
         collect(&fixes, EntityId::Fix, &mut moves, &mut heads);
+        let _held = self.lock()?;
         self.transact(&moves)?;
         Ok(read.after(after, heads))
     }

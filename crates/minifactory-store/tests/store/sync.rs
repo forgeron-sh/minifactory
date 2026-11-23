@@ -50,14 +50,14 @@ fn open(path: &PathBuf) -> Store {
     Store::open(path).unwrap()
 }
 
-/// MIS-0001 and MIL-0001 created in `store`.
-fn created(store: &Store) -> Head {
-    store
-        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
-        .unwrap();
-    store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
-        .unwrap()
+/// MIS-0001 and MIL-0001 created in `store`, the clone at `path`. They are written with
+/// plumbing, as by another writer: transport is under test here, these tests count the
+/// refs and numbers their own allocations make, and the store creates only identifiers
+/// its counters handed out.
+fn created(store: &Store, path: &Path) -> Head {
+    write_history_at::<MissionSnapshot>(path, &ref_of(mis(1)), &[Record::Created(mission(&[1]))]);
+    write_history_at::<MilestoneSnapshot>(path, &ref_of(mil(1)), &[Record::Created(milestone(1))]);
+    store.head(mil(1)).unwrap().unwrap()
 }
 
 /// MIL-0001 started after `head` in the clone at `path`. Each clone stands for another
@@ -82,7 +82,7 @@ fn sync_moves_refs_to_and_from_the_authority() {
     let authority = Authority::new();
     let a = open(&authority.a);
     let b = open(&authority.b);
-    created(&a);
+    created(&a, &authority.a);
     assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
     a.sync("origin").unwrap();
     assert_eq!(authority.refs(), refs_of(&authority.a));
@@ -119,7 +119,7 @@ fn a_push_over_a_stale_head_is_refused_as_a_whole() {
     let authority = Authority::new();
     let a = open(&authority.a);
     let b = open(&authority.b);
-    let head = created(&a);
+    let head = created(&a, &authority.a);
     a.sync("origin").unwrap();
     b.sync("origin").unwrap();
 
@@ -131,8 +131,11 @@ fn a_push_over_a_stale_head_is_refused_as_a_whole() {
     // B, still on the old head, moves MIL-0001 too and creates MIL-0002, which alone
     // would be accepted.
     start(&b, &authority.b, head).unwrap();
-    b.append::<MilestoneSnapshot>(mil(2), None, &Record::Created(milestone(2)))
-        .unwrap();
+    write_history_at::<MilestoneSnapshot>(
+        &authority.b,
+        &ref_of(mil(2)),
+        &[Record::Created(milestone(2))],
+    );
     let err = b.push("origin").unwrap_err();
     assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
     assert_eq!(authority.refs(), after_a, "nothing moves on the authority");
@@ -162,7 +165,7 @@ fn a_forced_push_is_not_refused_but_the_other_clone_sees_it() {
     let authority = Authority::new();
     let a = open(&authority.a);
     let b = open(&authority.b);
-    let head = created(&a);
+    let head = created(&a, &authority.a);
     a.sync("origin").unwrap();
     b.sync("origin").unwrap();
     let a_head = start(&a, &authority.a, head).unwrap();
@@ -200,7 +203,7 @@ fn two_clones_racing_to_push_one_ref_exactly_one_wins() {
         let authority = Authority::new();
         let a = open(&authority.a);
         let b = open(&authority.b);
-        let head = created(&a);
+        let head = created(&a, &authority.a);
         a.sync("origin").unwrap();
         b.sync("origin").unwrap();
         // Each clone moves MIL-0001 from the same head, then both push at once.
@@ -273,7 +276,7 @@ fn a_remote_named_like_an_option_runs_nothing() {
     let repo = Repo::new();
     let store = repo.store();
     // Something to send, so the push reaches the transport.
-    created(&store);
+    created(&store, &repo.path);
     let dir = tempfile::tempdir().unwrap();
     for (n, option) in ["--upload-pack", "--receive-pack", "--exec"]
         .into_iter()

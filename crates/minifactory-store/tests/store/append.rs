@@ -16,7 +16,9 @@ use minifactory_store::{BoardRead, Head, Record, RecordOf, Store, StoreError, St
 use crate::common::*;
 
 /// Writes `records` through `append`, one after the other, and returns the last head.
+/// The entity's identifier is allocated first, as the store requires of a creation.
 fn append_all<S: Stored>(store: &Store, id: S::Id, records: &[RecordOf<S>]) -> Head {
+    allocated_up_to(store, id);
     let mut head = None;
     for record in records {
         head = Some(store.append::<S>(id, head, record).unwrap());
@@ -36,6 +38,8 @@ fn running_before_mil1(store: &Store) -> BoardRead {
             format!("milestone {n}"),
         )
     };
+    allocated_up_to(store, mis(1));
+    allocated_up_to(store, mil(2));
     store
         .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[2, 1])))
         .unwrap();
@@ -73,6 +77,8 @@ fn folded<S: Stored>(records: &[RecordOf<S>]) -> S {
 fn an_entity_is_created_then_appended_to() {
     let repo = Repo::new();
     let store = repo.store();
+    allocated_up_to(&store, mil(1));
+    allocated_up_to(&store, mis(1));
     let created = store
         .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
         .unwrap();
@@ -143,6 +149,7 @@ fn the_latest_state_equals_the_replay_for_every_entity_type_written_by_append() 
     // written through the board: the declarations below write exactly the records of
     // `mission_history`, `milestone_history` and `fix_history`.
     mission_in(&store);
+    allocated_up_to(&store, fix(1));
     let mut declarations = vec![Declaration::Validate];
     declarations.extend(steps(1));
     declarations.extend(steps(2));
@@ -230,6 +237,7 @@ fn an_event_the_model_refuses_is_not_written() {
     assert_eq!(repo.git(&["count-objects", "-v"]), objects);
 
     // And for a decision that cannot be superseded before it is accepted.
+    allocated_up_to(&store, DecisionId::new(1));
     let err = store
         .append::<Decision>(DecisionId::new(1), None, &Record::Created(decision(1)))
         .and_then(|head| {
@@ -294,6 +302,7 @@ fn a_stale_head_is_a_conflict_carrying_the_new_head() {
 fn a_record_that_does_not_fit_the_head_is_refused() {
     let repo = Repo::new();
     let store = repo.store();
+    allocated_up_to(&store, mil(1));
     // An event needs the head it applies to.
     let err = store
         .append::<MilestoneSnapshot>(
@@ -397,6 +406,7 @@ fn of_racing_appends_to_one_entity_exactly_one_wins() {
 fn of_racing_creations_of_one_entity_exactly_one_wins() {
     for _ in 0..10 {
         let repo = Repo::new();
+        allocated_up_to(&repo.store(), mil(1));
         // Titles differ, so each racer writes a different commit.
         let results = race(&repo, |store, n| {
             let mut definition = milestone(1);
@@ -474,6 +484,7 @@ fn nothing_writes_a_ref_but_the_one_transaction() {
 fn of_racing_identical_creations_exactly_one_wins() {
     for _ in 0..10 {
         let repo = Repo::new();
+        allocated_up_to(&repo.store(), mil(1));
         let results = race(&repo, |store, _| {
             store.append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
         });
@@ -573,6 +584,7 @@ fn a_fix_item_outside_its_verdicts_group_is_refused_by_append() {
     let repo = Repo::new();
     let store = repo.store();
     mission_in(&store);
+    allocated_up_to(&store, fix(1));
     let mut declarations = before_the_last_done();
     declarations.push(last_done());
     declarations.push(Declaration::NotValid {
@@ -647,6 +659,10 @@ fn a_review_request_then_a_verdict_with_milestones_planned_is_refused_by_append(
 fn creations_and_decision_events_still_go_through_append() {
     let repo = Repo::new();
     let store = repo.store();
+    allocated_up_to(&store, mis(1));
+    allocated_up_to(&store, mil(1));
+    allocated_up_to(&store, DriveId::new(1));
+    allocated_up_to(&store, DecisionId::new(1));
     store
         .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
         .unwrap();

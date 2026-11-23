@@ -219,6 +219,7 @@ fn a_fix_item_created_by_another_writer_meanwhile_is_a_conflict() {
     let mut declarations = before_the_last_done();
     declarations.push(last_done());
     let read = declare(&store, declarations);
+    allocated_up_to(&store, fix(1));
     let group = read
         .board()
         .decide(&Declaration::NotValid {

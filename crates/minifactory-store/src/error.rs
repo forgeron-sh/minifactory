@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use minifactory_model::{BoardError, IdsExhausted, Refusal, SnapshotIssue};
 use thiserror::Error;
 
@@ -59,6 +61,24 @@ pub enum StoreError {
     /// applies the rules between its entities, so `append` does not write it.
     #[error("{reference}: a flow record is written with write_group, on its mission's board")]
     NeedsGroup { reference: String },
+    /// A counter whose last identifier does not exceed its parent commit's: it was moved
+    /// back, so it would hand out numbers again.
+    #[error("{reference}: last {last} does not exceed {parent}, the last of its parent commit")]
+    CounterLowered {
+        reference: String,
+        last: String,
+        parent: String,
+    },
+    /// A creation of an identifier its counter never handed out.
+    #[error("{reference} was never allocated: its counter's last is {}", .last.as_deref().unwrap_or("nothing"))]
+    NotAllocated {
+        reference: String,
+        last: Option<String>,
+    },
+    /// A lock file is held: by another writer, which the store waited for, or by one
+    /// that crashed and left it, in which case it must be removed by hand.
+    #[error("{} is held by another writer, or was left by one that crashed: remove it if no writer runs", .file.display())]
+    Locked { file: PathBuf },
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {
@@ -70,6 +90,28 @@ pub enum StoreError {
 impl StoreError {
     pub(crate) fn git(context: &'static str) -> impl FnOnce(gix::Error) -> Self {
         move |source| StoreError::Git { context, source }
+    }
+
+    /// Whether the error says what the refs hold is wrong, as opposed to the repository,
+    /// git or the lock failing: a fetch reports the first kind and stops on the second.
+    pub(crate) const fn is_about_content(&self) -> bool {
+        match self {
+            StoreError::Corrupt { .. }
+            | StoreError::Invalid { .. }
+            | StoreError::Missing { .. }
+            | StoreError::Board(_)
+            | StoreError::Refused(_)
+            | StoreError::Exhausted(_)
+            | StoreError::NeedsGroup { .. }
+            | StoreError::CounterLowered { .. }
+            | StoreError::NotAllocated { .. }
+            | StoreError::WrongRecord { .. } => true,
+            StoreError::Git { .. }
+            | StoreError::Conflict { .. }
+            | StoreError::Transport { .. }
+            | StoreError::Rejected { .. }
+            | StoreError::Locked { .. } => false,
+        }
     }
 
     pub(crate) fn corrupt(reference: &str, reason: impl Into<String>) -> Self {

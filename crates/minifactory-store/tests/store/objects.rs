@@ -6,7 +6,7 @@ use minifactory_model::{
     SnapshotIssue,
 };
 use minifactory_store::layout::{counter_ref, entity_ref};
-use minifactory_store::{Record, StoreError};
+use minifactory_store::{Record, StoreError, Stray, StrayReason};
 
 use crate::common::*;
 
@@ -113,11 +113,17 @@ fn a_ref_that_names_no_entity_is_reported_by_listing() {
         "refs/minifactory/milestones/MIL-0000",
         &commit,
     ]);
-    let err = repo.store().list::<MilestoneId>().unwrap_err();
-    assert!(
-        matches!(&err, StoreError::Corrupt { reference, .. } if reference == "refs/minifactory/milestones/MIL-0000"),
-        "{err}"
+    // Reported in the listing's strays, by name, rather than as an error that would
+    // stop every read of the type.
+    let listing = repo.store().list::<MilestoneId>().unwrap();
+    assert_eq!(
+        listing.strays,
+        [Stray {
+            reference: "refs/minifactory/milestones/MIL-0000".to_owned(),
+            reason: StrayReason::Misnamed,
+        }]
     );
+    assert_eq!(listing.ids, [mil(1), mil(2)]);
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use gix::bstr::BString;
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
@@ -13,14 +13,10 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::layout;
+use crate::lock::LOCK_WAIT;
 use crate::read::{EVENT_FILE, STATE_FILE};
 use crate::stored::{Record, RecordOf, Stored};
 use crate::{Head, Store, StoreError};
-
-/// How long a writer waits for another writer's lock on a ref before giving up. A lock
-/// is held only while refs are checked and renamed, so this is rarely reached; past it,
-/// the ref is reported as a conflict if it moved, as a git error otherwise.
-const LOCK_WAIT: Duration = Duration::from_secs(10);
 
 /// One ref to move from the head its writer read (`None`: it must not exist yet) to a
 /// new commit.
@@ -145,7 +141,9 @@ impl Store {
 
     /// Moves every ref of `moves` or none. A ref that no longer points at the head its
     /// writer read makes the whole transaction fail with a conflict carrying the head
-    /// found, and nothing moves.
+    /// found, and nothing moves. A writer waits [`LOCK_WAIT`] for another writer's lock
+    /// on a ref; a lock still there after that is reported with its file, since a
+    /// writer that crashed between preparing and committing leaves it behind.
     pub(crate) fn transact(&self, moves: &[Move]) -> Result<(), StoreError> {
         let mut edits = Vec::new();
         for step in moves {
@@ -192,9 +190,17 @@ impl Store {
                         });
                     }
                 }
-                Err(StoreError::Git {
-                    context: "cannot move refs",
-                    source,
+                let held = moves
+                    .iter()
+                    .map(|step| self.lock_file(&step.reference))
+                    .chain([self.lock_file("packed-refs")])
+                    .find(|file| file.exists());
+                Err(match held {
+                    Some(file) => StoreError::Locked { file },
+                    None => StoreError::Git {
+                        context: "cannot move refs",
+                        source,
+                    },
                 })
             }
         }
@@ -204,8 +210,9 @@ impl Store {
     /// event after `head`, the commit the caller read. The model applies the event first
     /// and its refusal is returned with nothing written. A record of a mission's flow
     /// (any event of a mission, milestone or fix item, and a fix item's creation) is
-    /// then refused with nothing written: it goes through [`Store::write_group`]. The
-    /// ref moves only if it still points at `head`; otherwise the error is a conflict
+    /// then refused with nothing written: it goes through [`Store::write_group`]. A
+    /// creation of an identifier its counter never handed out is refused too. The ref
+    /// moves only if it still points at `head`; otherwise the error is a conflict
     /// carrying the head found.
     pub fn append<S: Stored>(
         &self,
@@ -226,6 +233,7 @@ impl Store {
                 S::create(definition.clone())
             }
             (Some(head), Record::Event(event)) => {
+                self.check_linear(&reference, head)?;
                 self.snapshot_at::<S>(&reference, id, head)?.apply(event)?
             }
             (None, Record::Event(_)) => return Err(wrong("an event needs the head it follows")),
@@ -239,6 +247,9 @@ impl Store {
         // whatever path it would take.
         if !S::written_alone(record) {
             return Err(StoreError::NeedsGroup { reference });
+        }
+        if let Record::Created(_) = record {
+            self.check_allocated(id)?;
         }
         let new = self.write_record(id, head, record, &snapshot)?;
         self.transact(&[Move {

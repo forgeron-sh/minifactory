@@ -15,8 +15,8 @@ use thiserror::Error;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
-    ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot, Refusal,
-    Snapshot, SnapshotIssue, Step,
+    ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot,
+    MilestoneState, Refusal, Snapshot, SnapshotIssue, Step,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -310,6 +310,31 @@ pub enum BoardError {
     Plan(Vec<PlanIssue>),
     #[error(transparent)]
     Snapshot(SnapshotIssue),
+    #[error(transparent)]
+    Flow(FlowIssue),
+}
+
+/// A board that no sequence of whole groups produces: one change of a transition was
+/// written without the others, so the flow cannot go on from it.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum FlowIssue {
+    #[error("{mission} is {state} but {milestone} has moved")]
+    MovedBeforeStart {
+        mission: MissionId,
+        state: MissionState,
+        milestone: MilestoneId,
+    },
+    #[error("{mission} is running with every item done and no review requested")]
+    ReviewNotRequested { mission: MissionId },
+    #[error("{mission} is running round {round} without any item of it")]
+    EmptyRound { mission: MissionId, round: u8 },
+    #[error("{mission} is {state} at round {round} while {item} is not done")]
+    Unfinished {
+        mission: MissionId,
+        state: MissionState,
+        round: u8,
+        item: WorkItemId,
+    },
 }
 
 /// The snapshots of one mission, its milestones and its fix items: everything a
@@ -335,7 +360,9 @@ impl Board {
     /// A board rebuilt from the latest snapshot of each entity, as read from its ref.
     /// Deserialization does not check the rules between fields that the fold of events
     /// guarantees, so each snapshot is validated, then every fix item against the
-    /// mission, then the plan, since every rule of order depends on it.
+    /// mission, then the plan, since every rule of order depends on it. Last, the board
+    /// must be one that whole groups make: each entity can be valid on its own while
+    /// one change of a transition is missing from another.
     pub fn from_snapshots(
         mission: MissionSnapshot,
         milestones: Vec<MilestoneSnapshot>,
@@ -371,7 +398,68 @@ impl Board {
                 return Err(BoardError::Snapshot(SnapshotIssue::DuplicateFix { item }));
             }
         }
-        Self::planned(mission, milestones, fixes).map_err(BoardError::Plan)
+        let board = Self::planned(mission, milestones, fixes).map_err(BoardError::Plan)?;
+        match board.flow_issue() {
+            Some(issue) => Err(BoardError::Flow(issue)),
+            None => Ok(board),
+        }
+    }
+
+    /// What makes this board one no sequence of whole groups produces, if anything. Each
+    /// case is a rule [`Board::apply`] enforces on a group, seen from its result.
+    fn flow_issue(&self) -> Option<FlowIssue> {
+        let mission = self.mission.mission.id;
+        let state = self.mission.state;
+        let round = self.mission.round;
+        let unfinished_milestone = || {
+            self.milestones
+                .iter()
+                .find(|m| !m.state.is_done())
+                .map(|m| WorkItemId::from(m.milestone.id))
+        };
+        let unfinished_item = || {
+            self.fixes
+                .iter()
+                .find(|f| f.item.round == round && !f.state.is_done())
+                .map(|f| WorkItemId::from(f.item.id))
+        };
+        let unfinished = |item| FlowIssue::Unfinished {
+            mission,
+            state,
+            round,
+            item,
+        };
+        match state {
+            // The first milestone starts in the group that starts the mission.
+            MissionState::Draft | MissionState::Ready => self
+                .milestones
+                .iter()
+                .find(|m| m.state != MilestoneState::Planned)
+                .map(|m| FlowIssue::MovedBeforeStart {
+                    mission,
+                    state,
+                    milestone: m.milestone.id,
+                }),
+            MissionState::Running => {
+                if self.awaits_review() {
+                    Some(FlowIssue::ReviewNotRequested { mission })
+                } else if round > 0 && !self.fixes.iter().any(|f| f.item.round == round) {
+                    Some(FlowIssue::EmptyRound { mission, round })
+                } else if round > 0 {
+                    // A round opens only after a review, which needs every milestone.
+                    unfinished_milestone().map(unfinished)
+                } else {
+                    None
+                }
+            }
+            // The review is requested once every milestone, and every item of the round,
+            // is done; a verdict changes neither.
+            MissionState::Review | MissionState::Done | MissionState::Problem => {
+                unfinished_milestone()
+                    .or_else(|| if round > 0 { unfinished_item() } else { None })
+                    .map(unfinished)
+            }
+        }
     }
 
     fn planned(
