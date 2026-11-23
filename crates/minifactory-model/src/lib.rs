@@ -15,5 +15,8 @@ pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
     MissionId, NumberedId, WorkItemId, next,
 };
-pub use progress::{ContentHash, Event, Progress, Refusal, Step, WorkItem, WorkKind, WorkState};
+pub use progress::{
+    ContentHash, Event, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent,
+    MilestoneSnapshot, MilestoneState, Progress, Refusal, Round, Snapshot, Step, Timestamp,
+};
 pub use role::{HumanForm, Role, RoleError};

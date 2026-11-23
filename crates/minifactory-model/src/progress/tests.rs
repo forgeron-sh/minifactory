@@ -157,13 +157,22 @@ fn item_ids_hashes_and_steps_round_trip() {
 #[test]
 fn a_milestone_goes_through_its_four_steps() {
     let progress = run([started("MIL-0001")]);
-    assert_eq!(milestone_state(&progress, "MIL-0001"), &MilestoneState::Started);
-    assert_eq!(progress.open_milestone().unwrap().milestone.id, mil("MIL-0001"));
+    assert_eq!(
+        milestone_state(&progress, "MIL-0001"),
+        &MilestoneState::Started
+    );
+    assert_eq!(
+        progress.open_milestone().unwrap().milestone.id,
+        mil("MIL-0001")
+    );
 
     assert_eq!(progress.tests_hash(mil("MIL-0001")), None);
 
     let progress = progress.apply(&tests_written("MIL-0001", "aa")).unwrap();
-    assert_eq!(milestone_state(&progress, "MIL-0001"), &MilestoneState::TestsWritten);
+    assert_eq!(
+        milestone_state(&progress, "MIL-0001"),
+        &MilestoneState::TestsWritten
+    );
     // Finding 2 of the MIS-0001 review: the hash is checked at every state.
     assert_eq!(progress.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
     assert_eq!(progress.tree_hash(mil("MIL-0001")), None);
@@ -191,7 +200,10 @@ fn the_next_milestone_may_start_after_the_close() {
     let mut events = full_milestone("MIL-0001");
     events.push(started("MIL-0002"));
     let progress = run(events);
-    assert_eq!(progress.open_milestone().unwrap().milestone.id, mil("MIL-0002"));
+    assert_eq!(
+        progress.open_milestone().unwrap().milestone.id,
+        mil("MIL-0002")
+    );
     assert_eq!(begun(&progress), 2);
 }
 
@@ -219,7 +231,10 @@ fn implementation_before_tests_is_refused() {
     );
     assert!(err.to_string().contains("tests written"));
     // A refusal leaves the state as it was.
-    assert_eq!(milestone_state(&progress, "MIL-0001"), &MilestoneState::Started);
+    assert_eq!(
+        milestone_state(&progress, "MIL-0001"),
+        &MilestoneState::Started
+    );
 }
 
 #[test]
@@ -532,7 +547,10 @@ fn an_item_cannot_be_done_before_it_is_started() {
 fn a_pending_item_cannot_be_done_while_another_is_in_progress() {
     let progress = run(with(
         after_milestone(),
-        [open_round(1, &["FIX-0001", "FIX-0002"]), item_started("FIX-0001")],
+        [
+            open_round(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+        ],
     ));
     assert_eq!(
         refusal(&progress, item_done("FIX-0002")),
@@ -700,10 +718,7 @@ fn a_fourth_round_is_refused() {
 
 #[test]
 fn a_problem_item_after_the_third_round_is_representable() {
-    let progress = run(with(
-        three_rounds(),
-        [problem("FIX-0003")],
-    ));
+    let progress = run(with(three_rounds(), [problem("FIX-0003")]));
     assert_eq!(fix_state(&progress, "FIX-0003"), &FixState::Problem);
     assert!(progress.has_problem());
     assert_eq!(
@@ -718,10 +733,7 @@ fn no_problem_before_the_third_round_is_closed() {
     events.extend(through_round(1, "FIX-0001"));
     let progress = run(events);
     assert_eq!(
-        refusal(
-            &progress,
-            problem("FIX-0001")
-        ),
+        refusal(&progress, problem("FIX-0001")),
         Refusal::ProblemTooEarly {
             rounds: 1,
             required: MAX_FIX_ROUNDS
@@ -734,10 +746,7 @@ fn no_problem_before_the_third_round_is_closed() {
 fn a_problem_must_name_an_item_of_the_last_round() {
     let progress = run(three_rounds());
     assert_eq!(
-        refusal(
-            &progress,
-            problem("FIX-0001")
-        ),
+        refusal(&progress, problem("FIX-0001")),
         Refusal::UnknownItem {
             item: item("FIX-0001")
         }
@@ -746,15 +755,9 @@ fn a_problem_must_name_an_item_of_the_last_round() {
 
 #[test]
 fn a_problem_cannot_be_declared_twice() {
-    let progress = run(with(
-        three_rounds(),
-        [problem("FIX-0003")],
-    ));
+    let progress = run(with(three_rounds(), [problem("FIX-0003")]));
     assert_eq!(
-        refusal(
-            &progress,
-            problem("FIX-0003")
-        ),
+        refusal(&progress, problem("FIX-0003")),
         Refusal::AlreadyRecorded {
             item: item("FIX-0003")
         }
@@ -769,10 +772,7 @@ fn a_problem_waits_for_the_round_to_be_closed() {
     events.extend([open_round(3, &["FIX-0003"])]);
     let progress = run(events);
     assert_eq!(
-        refusal(
-            &progress,
-            problem("FIX-0003")
-        ),
+        refusal(&progress, problem("FIX-0003")),
         Refusal::RoundOpen { round: 3 }
     );
 }
@@ -821,7 +821,9 @@ fn events_carry_the_entity_they_concern() {
             Step::MilestoneDone
         ]
     );
-    let started = FixEvent::Started { item: fix("FIX-0004") };
+    let started = FixEvent::Started {
+        item: fix("FIX-0004"),
+    };
     assert_eq!(started.item(), fix("FIX-0004"));
     assert_eq!(started.step(), Step::ItemStarted);
 }
@@ -854,7 +856,9 @@ fn folding_a_fix_item_gives_the_snapshot_of_incremental_application() {
     let start = FixSnapshot::new(fix_item("FIX-0001", 1));
     assert_eq!(start.state, FixState::Pending);
     let events = [
-        FixEvent::Started { item: fix("FIX-0001") },
+        FixEvent::Started {
+            item: fix("FIX-0001"),
+        },
         FixEvent::Done {
             item: fix("FIX-0001"),
             at: at(30),
@@ -900,7 +904,9 @@ fn a_snapshot_refuses_the_event_of_another_entity() {
     let snapshot = FixSnapshot::new(fix_item("FIX-0001", 1));
     assert_eq!(
         snapshot
-            .apply(&FixEvent::Started { item: fix("FIX-0002") })
+            .apply(&FixEvent::Started {
+                item: fix("FIX-0002")
+            })
             .unwrap_err(),
         Refusal::WrongEntity {
             expected: item("FIX-0001"),

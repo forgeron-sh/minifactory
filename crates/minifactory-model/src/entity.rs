@@ -5,6 +5,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::id::{DecisionId, DriveId, FixId, MilestoneId, MissionId};
@@ -218,7 +219,7 @@ pub enum PlanIssue {
 
 /// A step of a mission. Its mission and its place in it are fields, so a dashboard
 /// shows "MIS-0001, milestone 2" without parsing a name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Milestone {
     pub id: MilestoneId,
     pub mission: MissionId,
@@ -244,7 +245,7 @@ impl Milestone {
 }
 
 /// A finding of a reviewer's refusal, handled by the fixer in a numbered round.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FixItem {
     pub id: FixId,
     pub mission: MissionId,
