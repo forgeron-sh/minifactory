@@ -1,9 +1,10 @@
 //! `minifactory review`: the reviewer's verdict on a mission in review (DEC-0002).
 
 use anyhow::Result;
-use minifactory_model::{Declaration, EntityKind, FixId, FixItem, MissionId};
+use minifactory_model::{Declaration, EntityKind, FixId, FixItem, MissionId, Role};
 use serde_json::json;
 
+use crate::actor::owned_by;
 use crate::failure::Failure;
 use crate::mission::{board, declare, moved};
 use crate::output::Output;
@@ -11,6 +12,7 @@ use crate::shown;
 use crate::write::{Fault, retried, writer};
 
 pub fn valid(input: &str) -> Result<Output> {
+    owned_by(Role::Reviewer, "review valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
@@ -41,6 +43,7 @@ fn item(id: FixId, mission: MissionId, round: u8, finding: &str) -> FixItem {
 }
 
 pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
+    owned_by(Role::Reviewer, "review not-valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let what = format!("cannot record {id} not valid");
     let fix = format!("minifactory board {id}");

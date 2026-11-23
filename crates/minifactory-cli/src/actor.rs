@@ -60,8 +60,21 @@ pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
 /// Refuses a role-owned command to an agent of another role. The human may take any
 /// step (DEC-0010): only a role marker restricts.
 pub fn require_role(actor: Actor, owner: Role, command: &str) -> Result<(), Failure> {
-    let _ = (actor, owner, command);
-    Ok(())
+    match actor {
+        Actor::Agent(role) if role != owner => Err(Failure::new(
+            format!("cannot run minifactory {command} as {actor}"),
+            format!("{command} is a step of the {owner}, and this session's role is {role}"),
+            Some(format!(
+                "the {owner}'s session runs minifactory {command}, or the human does"
+            )),
+        )),
+        Actor::Human | Actor::Agent(_) => Ok(()),
+    }
+}
+
+/// [`require_role`] for this process's actor.
+pub fn owned_by(owner: Role, command: &str) -> Result<(), Failure> {
+    require_role(Actor::from_env(), owner, command)
 }
 
 #[cfg(test)]

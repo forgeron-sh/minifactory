@@ -2,9 +2,10 @@
 //! item done requests the review in the same group.
 
 use anyhow::Result;
-use minifactory_model::{Declaration, EntityKind, FixEvent, FixId, FixSnapshot};
+use minifactory_model::{Declaration, EntityKind, FixEvent, FixId, FixSnapshot, Role};
 use serde_json::json;
 
+use crate::actor::owned_by;
 use crate::mission::{declare, moved};
 use crate::output::Output;
 use crate::shown;
@@ -40,10 +41,12 @@ fn step(input: &str, verb: &str, event: impl Fn(FixId) -> FixEvent) -> Result<Ou
 }
 
 pub fn start(input: &str) -> Result<Output> {
+    owned_by(Role::Fixer, "fix start")?;
     step(input, "started", |item| FixEvent::Started { item })
 }
 
 pub fn done(input: &str) -> Result<Output> {
+    owned_by(Role::Fixer, "fix done")?;
     let at = now();
     step(input, "done", |item| FixEvent::Done { item, at })
 }

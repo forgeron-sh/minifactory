@@ -6,10 +6,11 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use minifactory_model::{
-    ContentHash, Declaration, EntityKind, MilestoneEvent, MilestoneId, MilestoneSnapshot,
+    ContentHash, Declaration, EntityKind, MilestoneEvent, MilestoneId, MilestoneSnapshot, Role,
 };
 use serde_json::json;
 
+use crate::actor::owned_by;
 use crate::failure::Failure;
 use crate::mission::{declare as declare_on, moved};
 use crate::output::Output;
@@ -74,12 +75,14 @@ fn hash(input: &str, files: &[PathBuf]) -> Result<ContentHash> {
 }
 
 pub fn start(input: &str) -> Result<Output> {
+    owned_by(Role::Coder, "milestone start")?;
     declare(input, "started", None, |milestone| {
         MilestoneEvent::Started { milestone }
     })
 }
 
 pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
+    owned_by(Role::Coder, "milestone tests-written")?;
     let tests = hash(input, files)?;
     declare(input, "tests written", Some(&tests), |milestone| {
         MilestoneEvent::TestsWritten {
@@ -90,6 +93,7 @@ pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
 }
 
 pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
+    owned_by(Role::Coder, "milestone implementation-done")?;
     let tree = hash(input, files)?;
     declare(input, "implementation done", Some(&tree), |milestone| {
         MilestoneEvent::ImplementationDone {
@@ -100,6 +104,7 @@ pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
 }
 
 pub fn done(input: &str) -> Result<Output> {
+    owned_by(Role::Coder, "milestone done")?;
     let at = now();
     declare(input, "done", None, |milestone| MilestoneEvent::Done {
         milestone,
