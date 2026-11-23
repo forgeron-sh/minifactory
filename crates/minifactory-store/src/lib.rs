@@ -8,9 +8,11 @@
 
 mod allocate;
 mod error;
+mod group;
 pub mod layout;
 mod read;
 mod stored;
+mod transport;
 mod write;
 
 use std::fmt;
@@ -21,6 +23,7 @@ use gix::ObjectId;
 pub use error::StoreError;
 pub use read::{BoardRead, Entry};
 pub use stored::{Record, RecordOf, Stored};
+pub use transport::Fetched;
 
 /// The commit a ref points to, as read by a caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

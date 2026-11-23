@@ -42,6 +42,19 @@ pub enum StoreError {
     },
     #[error(transparent)]
     Exhausted(#[from] IdsExhausted),
+    /// The `git` binary could not be run.
+    #[error("cannot run git {command}: {source}")]
+    Transport {
+        command: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+    /// `git fetch` or `git push` failed: for a push, nothing moved on the remote.
+    #[error("git {command} refused: {reason}")]
+    Rejected {
+        command: &'static str,
+        reason: String,
+    },
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {

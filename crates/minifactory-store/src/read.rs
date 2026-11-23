@@ -39,6 +39,13 @@ impl BoardRead {
     pub fn head(&self, id: EntityId) -> Option<Head> {
         self.heads.get(&id).copied()
     }
+
+    /// The board after a group was written, with the heads it moved.
+    pub(crate) fn after(&self, board: Board, moved: Vec<(EntityId, Head)>) -> Self {
+        let mut heads = self.heads.clone();
+        heads.extend(moved);
+        Self { board, heads }
+    }
 }
 
 /// What one commit of an entity's ref holds.
