@@ -481,6 +481,70 @@ impl Store {
         Ok(fixes)
     }
 
+    /// The fix refs that may hold an item of `mission` but cannot be read: refs under a
+    /// fix item's name that the listing skips, whose history does not show them to be
+    /// another mission's item. A board leaves them out, so one of them may be an item
+    /// it should wait for (NB-0023).
+    pub fn unreadable_items(&self, mission: MissionId) -> Result<Vec<String>, StoreError> {
+        let mut found = Vec::new();
+        for stray in self.list::<FixId>()?.strays {
+            // A name the layout would not produce is no fix item's ref.
+            let Some(Named::Entity(EntityId::Fix(id))) = layout::named(&stray.reference) else {
+                continue;
+            };
+            match self.mission_in_history(&stray.reference, id)? {
+                Some(other) if other != mission => {}
+                Some(_) | None => found.push(stray.reference),
+            }
+        }
+        Ok(found)
+    }
+
+    /// The mission named by the latest snapshot of fix item `id` found in the history
+    /// of `reference`, following every parent; `None` when none can be read, as for a
+    /// symbolic ref or a commit that is no fix item's.
+    fn mission_in_history(
+        &self,
+        reference: &str,
+        id: FixId,
+    ) -> Result<Option<MissionId>, StoreError> {
+        let head = match self.head_of(reference) {
+            Ok(Some(head)) => head,
+            Ok(None) => return Ok(None),
+            Err(err) if err.is_about_content() => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        let mut next = vec![head];
+        while let Some(current) = next.pop() {
+            if !seen.insert(current) {
+                continue;
+            }
+            let Ok(object) = self.repo.find_object(current.0) else {
+                continue;
+            };
+            let Ok(commit) = object.try_into_commit() else {
+                continue;
+            };
+            let state = commit
+                .tree()
+                .ok()
+                .and_then(|tree| {
+                    tree.find_entry(STATE_FILE)
+                        .map(|entry| entry.oid().to_owned())
+                })
+                .and_then(|oid| self.repo.find_object(oid).ok())
+                .and_then(|blob| serde_json::from_slice::<FixSnapshot>(&blob.data).ok());
+            if let Some(snapshot) = state
+                && snapshot.item.id == id
+            {
+                return Ok(Some(snapshot.item.mission));
+            }
+            next.extend(commit.parent_ids().map(|parent| Head(parent.detach())));
+        }
+        Ok(None)
+    }
+
     /// The board of a mission: the mission, the milestones its plan lists, and every fix
     /// item whose `mission` field names it, each from its latest commit. A fix ref that
     /// holds another entity's commit, or no entity's, is not listed, so it is not read. Every snapshot

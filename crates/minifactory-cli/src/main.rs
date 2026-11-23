@@ -5,6 +5,7 @@ mod actor;
 mod cli;
 mod decision;
 mod failure;
+mod fix;
 mod inbox;
 mod init;
 mod milestone;
@@ -12,6 +13,7 @@ mod mission;
 mod output;
 mod plan;
 mod read;
+mod review;
 mod shown;
 mod sync;
 mod time;
@@ -24,7 +26,9 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 
-use crate::cli::{Cli, Command, DecisionCommand, MilestoneCommand, MissionCommand};
+use crate::cli::{
+    Cli, Command, DecisionCommand, FixCommand, MilestoneCommand, MissionCommand, ReviewCommand,
+};
 use crate::failure::Failure;
 use crate::output::Output;
 
@@ -62,6 +66,9 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Mission(command) => match command {
             MissionCommand::New { from } => mission::new(&from),
             MissionCommand::Ready { id } => mission::ready(&id),
+            MissionCommand::Resolve { id, resolution } => {
+                mission::resolve(&id, resolution.resolution())
+            }
         },
         Command::Milestone(command) => match command {
             MilestoneCommand::Start { id } => milestone::start(&id),
@@ -70,6 +77,14 @@ fn execute(command: Command) -> anyhow::Result<Output> {
                 milestone::implementation_done(&id, &files)
             }
             MilestoneCommand::Done { id } => milestone::done(&id),
+        },
+        Command::Review(command) => match command {
+            ReviewCommand::Valid { id } => review::valid(&id),
+            ReviewCommand::NotValid { id, findings } => review::not_valid(&id, &findings),
+        },
+        Command::Fix(command) => match command {
+            FixCommand::Start { id } => fix::start(&id),
+            FixCommand::Done { id } => fix::done(&id),
         },
     }
 }

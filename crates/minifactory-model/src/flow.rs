@@ -53,13 +53,14 @@ impl MissionState {
 }
 
 impl MissionState {
-    pub const ALL: [MissionState; 6] = [
+    pub const ALL: [MissionState; 7] = [
         MissionState::Draft,
         MissionState::Ready,
         MissionState::Running,
         MissionState::Review,
         MissionState::Done,
         MissionState::Problem,
+        MissionState::Abandoned,
     ];
 }
 
@@ -75,7 +76,15 @@ pub struct StateError {
 /// The names of a type's states, as its snapshot writes them.
 pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
     match kind {
-        EntityKind::Mission => &["draft", "ready", "running", "review", "done", "problem"],
+        EntityKind::Mission => &[
+            "draft",
+            "ready",
+            "running",
+            "review",
+            "done",
+            "problem",
+            "abandoned",
+        ],
         EntityKind::Milestone => &[
             "planned",
             "started",
@@ -278,13 +287,18 @@ impl Snapshot for MissionSnapshot {
                 }
                 Verdict::NotValid => (MissionState::Problem, self.round),
             },
+            (MissionState::Problem, MissionEvent::Resolved { resolution, .. }) => {
+                match resolution {
+                    Resolution::Done => (MissionState::Done, self.round),
+                    Resolution::Abandoned => (MissionState::Abandoned, self.round),
+                }
+            }
             (
                 MissionState::Draft
                 | MissionState::Ready
                 | MissionState::Running
                 | MissionState::Review
                 | MissionState::Done
-                | MissionState::Problem
                 | MissionState::Abandoned,
                 MissionEvent::Resolved { .. },
             )
@@ -613,7 +627,7 @@ impl Board {
     /// sends the mission to problem instead. A caller knows from it whether findings
     /// need identifiers before it allocates any.
     pub fn next_round(&self) -> Option<u8> {
-        None
+        (self.mission.round < MAX_FIX_ROUNDS).then(|| self.mission.round.saturating_add(1))
     }
 
     /// The milestone that is started and not yet closed, if any.

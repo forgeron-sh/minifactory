@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use minifactory_model::EntityKind;
+use minifactory_model::{EntityKind, Resolution};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -65,6 +65,62 @@ pub enum Command {
     /// The coder's steps on a milestone.
     #[command(subcommand)]
     Milestone(MilestoneCommand),
+    /// The reviewer's verdict on a mission in review.
+    #[command(subcommand)]
+    Review(ReviewCommand),
+    /// The fixer's steps on the items of a round.
+    #[command(subcommand)]
+    Fix(FixCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReviewCommand {
+    /// The mission is valid: it is done.
+    Valid {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
+    /// The mission is not valid: each finding becomes a fix item of the next round.
+    /// After the last round, the mission goes to problem and a human decides.
+    NotValid {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// One finding: its first line is the item's title, the whole text its body.
+        #[arg(long = "finding", value_name = "TEXT", allow_hyphen_values = true)]
+        findings: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FixCommand {
+    /// Start an item of the open round.
+    Start {
+        #[arg(value_name = "FIX-ID")]
+        id: String,
+    },
+    /// Close an item; the last one of the round also requests the review.
+    Done {
+        #[arg(value_name = "FIX-ID")]
+        id: String,
+    },
+}
+
+/// What a human decides for a mission in problem.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ResolutionArg {
+    /// The work stands as it is.
+    Done,
+    /// The work is given up.
+    Abandoned,
+}
+
+impl ResolutionArg {
+    pub const fn resolution(self) -> Resolution {
+        match self {
+            ResolutionArg::Done => Resolution::Done,
+            ResolutionArg::Abandoned => Resolution::Abandoned,
+        }
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -140,6 +196,13 @@ pub enum MissionCommand {
     Ready {
         #[arg(value_name = "MIS-ID")]
         id: String,
+    },
+    /// Decide what becomes of a mission in problem. A human gate.
+    Resolve {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        #[arg(value_name = "RESOLUTION")]
+        resolution: ResolutionArg,
     },
 }
 

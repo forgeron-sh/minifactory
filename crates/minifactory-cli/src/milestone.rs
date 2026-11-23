@@ -11,10 +11,10 @@ use minifactory_model::{
 use serde_json::json;
 
 use crate::failure::Failure;
-use crate::mission::{board, moved};
+use crate::mission::{declare as declare_on, moved};
 use crate::output::Output;
 use crate::shown;
-use crate::write::{Fault, now, retried, writer};
+use crate::write::{Fault, now, writer};
 
 /// Declares the event `make` builds on the board of the milestone's mission.
 fn declare(
@@ -26,16 +26,18 @@ fn declare(
     let id: MilestoneId = shown::parse(input, EntityKind::Milestone)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
-    let what = format!("cannot record {step} on {id}");
-    let (read, group) = retried(&what, &format!("minifactory show {id}"), || {
-        let milestone = writer
-            .store()
-            .read::<MilestoneSnapshot>(id)?
-            .ok_or_else(|| Fault::Stop(shown::missing(&id, EntityKind::Milestone)))?;
-        let read = board(writer.store(), milestone.snapshot.milestone.mission, &what)?;
-        let group = read.board().decide(&Declaration::Milestone(make(id)))?;
-        Ok((writer.write_group(&read, &group)?, group))
-    })?;
+    let (read, group) = declare_on(
+        &writer,
+        &format!("cannot record {step} on {id}"),
+        &format!("minifactory show {id}"),
+        |store| {
+            store
+                .read::<MilestoneSnapshot>(id)?
+                .map(|milestone| milestone.snapshot.milestone.mission)
+                .ok_or_else(|| Fault::Stop(shown::missing(&id, EntityKind::Milestone)))
+        },
+        &Declaration::Milestone(make(id)),
+    )?;
     let state = read
         .board()
         .milestone(id)

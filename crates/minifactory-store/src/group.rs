@@ -2,7 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use minifactory_model::{Change, EntityId, FixSnapshot, Group, MilestoneSnapshot, MissionSnapshot};
+use minifactory_model::{
+    Change, EntityId, FixSnapshot, Group, MilestoneSnapshot, MissionEvent, MissionId,
+    MissionSnapshot,
+};
 
 use crate::layout;
 use crate::read::BoardRead;
@@ -98,6 +101,12 @@ impl Store {
         group: &Group,
     ) -> Result<BoardRead, StoreError> {
         let after = read.board().apply(group)?;
+        // After the model, so its refusal is the one reported.
+        if let Some(mission) = advanced(group)
+            && let Some(reference) = self.unreadable_items(mission)?.into_iter().next()
+        {
+            return Err(StoreError::UnreadableItem { reference, mission });
+        }
         let board = read.board();
         let mut missions: Chains<MissionSnapshot> = BTreeMap::new();
         let mut milestones: Chains<MilestoneSnapshot> = BTreeMap::new();
@@ -136,6 +145,22 @@ impl Store {
         self.transact(&moves)?;
         Ok(read.after(after, heads))
     }
+}
+
+/// The mission a group moves past its items, if it does: a review request, a verdict or
+/// a resolution. A board that misses an item would let these through as if it were done.
+fn advanced(group: &Group) -> Option<MissionId> {
+    group.changes().iter().find_map(|change| match change {
+        Change::Mission(
+            event @ (MissionEvent::ReviewRequested { .. }
+            | MissionEvent::Verdict { .. }
+            | MissionEvent::Resolved { .. }),
+        ) => Some(event.mission()),
+        Change::Mission(MissionEvent::Validated { .. } | MissionEvent::Started { .. })
+        | Change::Milestone(_)
+        | Change::Fix(_)
+        | Change::NewFix(_) => None,
+    })
 }
 
 fn collect<S: Stored>(

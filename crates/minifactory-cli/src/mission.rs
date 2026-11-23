@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::Result;
 use minifactory_model::{
     BoardError, Decision, Declaration, EntityKind, Group, MilestoneId, MilestoneSnapshot,
-    MissionId, MissionSnapshot, Unsettled,
+    MissionId, MissionSnapshot, Resolution, Unsettled,
 };
 use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
@@ -220,6 +220,43 @@ pub fn moved(read: &BoardRead, group: &Group, line: String, extra: serde_json::V
         }
     }
     output
+}
+
+/// Declares `declaration` on the board of the mission `mission_of` finds, and writes
+/// the group the model decides, reading and deciding again after a conflict.
+pub fn declare(
+    writer: &Writer<'_>,
+    what: &str,
+    fix: &str,
+    mission_of: impl Fn(&Store) -> Result<MissionId, Fault>,
+    declaration: &Declaration,
+) -> Result<(BoardRead, Group), Failure> {
+    retried(what, fix, || {
+        let read = board(writer.store(), mission_of(writer.store())?, what)?;
+        let group = read.board().decide(declaration)?;
+        Ok((writer.write_group(&read, &group)?, group))
+    })
+}
+
+pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
+    require_human(Actor::from_env(), "mission resolve")?;
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let (read, group) = declare(
+        &writer,
+        &format!("cannot resolve {id} as {resolution}"),
+        &format!("minifactory board {id}"),
+        |_| Ok(id),
+        &Declaration::Resolve { resolution },
+    )?;
+    let mission = read.board().mission();
+    Ok(moved(
+        &read,
+        &group,
+        format!("{id} resolved as {resolution}: {}", mission.mission.title),
+        json!({ "id": id.to_string(), "state": mission.state.as_str() }),
+    ))
 }
 
 pub fn ready(input: &str) -> Result<Output> {
