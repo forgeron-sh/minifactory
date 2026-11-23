@@ -1424,3 +1424,17 @@ fn a_valid_board_is_rebuilt_at_every_step_of_the_flow() {
     }
     assert_eq!(state(&board), MissionState::Done);
 }
+
+/// NB-0005: a check over a list of records also reports two records of one identifier.
+#[test]
+fn a_fix_item_given_twice_is_refused_by_from_snapshots() {
+    let board = in_round_one();
+    let mut fixes = board.fixes().to_vec();
+    fixes.push(FixSnapshot::new(fix_item("FIX-0001", 1)));
+    assert_eq!(
+        rebuild(board.mission().clone(), board.milestones().to_vec(), fixes).unwrap_err(),
+        BoardError::Snapshot(SnapshotIssue::DuplicateFix {
+            item: fix("FIX-0001")
+        })
+    );
+}
