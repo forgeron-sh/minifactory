@@ -1,20 +1,20 @@
 +++
-id = "MIS-0005"
+id = "MIS-0006"
 title = "CLI: text on entities, init, sync and the read commands"
 status = "draft"
 difficulty = "medium"
 model = "opus"
 decided = ["DEC-0002", "DEC-0003", "DEC-0006", "DEC-0009", "DEC-0010"]
-context = ["CLAUDE.md", "docs/direction.fr.md", "work/decisions/DEC-0006-content-and-state-in-refs.md", "work/decisions/DEC-0009-one-ref-per-entity.md", "work/decisions/DEC-0010-human-gates-have-one-actor.md", "work/missions/MIS-0003-store/mission.md", "work/missions/MIS-0003-store/report.md", "work/missions/MIS-0003-store/review.md"]
+context = ["CLAUDE.md", "docs/direction.fr.md", "work/decisions/DEC-0006-content-and-state-in-refs.md", "work/decisions/DEC-0009-one-ref-per-entity.md", "work/decisions/DEC-0010-human-gates-have-one-actor.md", "work/missions/MIS-0003-store/mission.md", "work/missions/MIS-0003-store/report.md", "work/missions/MIS-0003-store/review.md", "work/missions/MIS-0005-store-hardening/mission.md"]
 touches = ["crates/minifactory-cli/**", "crates/minifactory-model/**", "crates/minifactory-store/**", "Cargo.lock"]
 drives = []
 +++
 
 ## Objective
 
-The `minifactory` binary can open a repository whose refs hold Minifactory's entities (written by `minifactory-store`), set it up, synchronize it with an authority, and show what is in it, for a human and for an agent (`--json`). It writes nothing but its own setup and the synchronization: every command that changes an entity is MIS-0006. After this mission a human can run `minifactory inbox` on a repository and see what waits on them.
+The `minifactory` binary can open a repository whose refs hold Minifactory's entities (written by `minifactory-store`), set it up, synchronize it with an authority, and show what is in it, for a human and for an agent (`--json`). It writes nothing but its own setup and the synchronization: every command that changes an entity is MIS-0007. After this mission a human can run `minifactory inbox` on a repository and see what waits on them.
 
-This mission starts from `main` after MIS-0003 is merged. The store's public API is described in the MIS-0003 report: `Store::open`, `read`, `history`, `replay`, `list`, `read_board`, `head`, `append`, `allocate`, `write_group`, `fetch`, `push`, `sync`.
+This mission starts from `main` after MIS-0003 and MIS-0005 are merged. The store's public API is described in the MIS-0003 report: `Store::open`, `read`, `history`, `replay`, `list`, `read_board`, `head`, `append`, `allocate`, `write_group`, `fetch`, `push`, `sync`.
 
 ## Milestones
 
@@ -22,7 +22,7 @@ This mission starts from `main` after MIS-0003 is merged. The store's public API
 2. **The binary and `init`.** `minifactory-cli` uses clap and anyhow, finds the git repository from the current directory, and opens it with the store. `minifactory init [--authority <remote>]` records the authority remote name in the repository's git config under `minifactory.authority`, defaulting to `origin` only when that remote exists, and prints one line saying where it will write. Every command prints short text by default and one JSON value with `--json`. An error prints one line: what failed, why, and the command that fixes it. Exit codes: 0 on success, 1 on a refusal or an error.
 3. **Read commands.** `minifactory list <type>` (`missions`, `milestones`, `fixes`, `decisions`, `drives`) with `--where state=<state>`; `minifactory show <ID>` (the snapshot, the body and the entities it links to); `minifactory log [<ID>]` (the events of one entity, oldest first); `minifactory board <MIS-ID>` (the mission, its milestones in order and its fix items by round, each with its state). Identifiers are the model's, parsed by the model.
 4. **`inbox` and `sync`.** `minifactory inbox` lists what waits on a human, sorted by age: decisions in `proposed`, missions in `draft` (waiting for `ready`), and missions in `problem` (waiting for a decision on what to do). `minifactory sync` calls the store's `sync` with the configured authority and prints what moved and what diverged; with no authority configured it says so and does nothing.
-5. **The actor.** The CLI derives who calls it (DEC-0010): `MINIFACTORY_ROLE` set to `author`, `coder`, `reviewer` or `fixer` makes the actor `agent:<role>`; anything else is `human`. A function `require_human(actor, command)` returns an error naming the command and the role for an agent actor, in the one-line form of milestone 2. No command of this mission uses it yet; MIS-0006 does. It is tested here.
+5. **The actor.** The CLI derives who calls it (DEC-0010): `MINIFACTORY_ROLE` set to `author`, `coder`, `reviewer` or `fixer` makes the actor `agent:<role>`; anything else is `human`. A function `require_human(actor, command)` returns an error naming the command and the role for an agent actor, in the one-line form of milestone 2. No command of this mission uses it yet; MIS-0007 does. It is tested here.
 
 ## Checklist
 
