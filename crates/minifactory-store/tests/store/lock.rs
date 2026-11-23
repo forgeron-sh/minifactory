@@ -130,16 +130,6 @@ fn half_group(steps: &[Step], refs: &BTreeMap<String, String>) -> Option<String>
     None
 }
 
-/// DIAGNOSTIC (MIS-0009, removed before the final commit): unwraps as before, after
-/// printing what the store logged of every git call that failed in this clone.
-fn diagnosed<T>(clone: &Path, result: Result<T, StoreError>) -> T {
-    if result.is_err() {
-        let log = std::fs::read_to_string(clone.join(".git/minifactory-diagnostic.log"));
-        eprintln!("{}", log.unwrap_or_default());
-    }
-    result.unwrap()
-}
-
 /// Group writes in one clone while another `Store` on the same clone pushes and syncs
 /// it to the authority as fast as it can. Every state the authority was left in after a
 /// push must hold each group whole or not at all.
@@ -175,14 +165,14 @@ fn a_push_during_group_writes_never_sends_part_of_a_group() {
                     // Mostly pushes, the fastest way to send local refs, and a sync now
                     // and then, which sends them too.
                     if round % 4 != 3 {
-                        diagnosed(&path, store.push("origin"));
+                        store.push("origin").unwrap();
                     } else {
-                        diagnosed(&path, store.sync("origin"));
+                        store.sync("origin").unwrap();
                     }
                     round += 1;
                     seen.push(listing(&authority));
                 }
-                diagnosed(&path, store.push("origin"));
+                store.push("origin").unwrap();
                 seen.push(listing(&authority));
                 seen
             })
