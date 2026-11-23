@@ -1,7 +1,7 @@
 +++
 id = "MIS-0008"
 title = "Drives: real folders saved in git refs, created and synchronized from the CLI"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"

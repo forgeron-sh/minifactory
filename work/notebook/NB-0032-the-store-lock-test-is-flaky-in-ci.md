@@ -1,6 +1,6 @@
 +++
 id = "NB-0032"
-status = "open"
+status = "fixed"
 source = "PR 15 CI run 45240907646"
 file = "crates/minifactory-store/tests/store/lock.rs"
 commit = "c91776c"
