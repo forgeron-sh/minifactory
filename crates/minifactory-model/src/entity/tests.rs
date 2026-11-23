@@ -308,3 +308,105 @@ fn definitions_round_trip_through_their_format() {
     let text = serde_json::to_string(&item).unwrap();
     assert_eq!(serde_json::from_str::<FixItem>(&text).unwrap(), item);
 }
+
+const BODY: &str = "## Objective\n\nRead what waits.\n\n- [ ] a line\n";
+
+#[test]
+fn a_body_written_at_creation_is_kept_by_every_event() {
+    use crate::flow::{MissionEvent, MissionSnapshot, Verdict};
+    use crate::progress::{FixEvent, FixSnapshot, MilestoneEvent, MilestoneSnapshot, Timestamp};
+
+    let mission = MissionSnapshot::new(Mission::new(MissionId::new(1), "CLI").with_body(BODY));
+    assert_eq!(mission.mission.body, BODY);
+    let mission = mission
+        .replay(&[
+            MissionEvent::Validated {
+                mission: MissionId::new(1),
+            },
+            MissionEvent::Started {
+                mission: MissionId::new(1),
+            },
+            MissionEvent::ReviewRequested {
+                mission: MissionId::new(1),
+            },
+            MissionEvent::Verdict {
+                mission: MissionId::new(1),
+                verdict: Verdict::NotValid,
+            },
+        ])
+        .unwrap();
+    assert_eq!(mission.mission.body, BODY);
+
+    let id = MilestoneId::new(1);
+    let milestone = MilestoneSnapshot::new(
+        Milestone::new(id, MissionId::new(1), pos(1), "Read").with_body(BODY),
+    )
+    .replay(&[
+        MilestoneEvent::Started { milestone: id },
+        MilestoneEvent::TestsWritten {
+            milestone: id,
+            tests: "aa".parse().unwrap(),
+        },
+        MilestoneEvent::ImplementationDone {
+            milestone: id,
+            tree: "bb".parse().unwrap(),
+        },
+        MilestoneEvent::Done {
+            milestone: id,
+            at: Timestamp::from_unix_seconds(1),
+        },
+    ])
+    .unwrap();
+    assert_eq!(milestone.milestone.body, BODY);
+
+    let item = FixId::new(1);
+    let fix = FixSnapshot::new(FixItem::new(item, MissionId::new(1), 1, "finding").with_body(BODY))
+        .replay(&[
+            FixEvent::Started { item },
+            FixEvent::Done {
+                item,
+                at: Timestamp::from_unix_seconds(2),
+            },
+        ])
+        .unwrap();
+    assert_eq!(fix.item.body, BODY);
+
+    let decision = Decision::new(dec(1), "One ref per entity")
+        .with_body(BODY)
+        .replay(&[
+            DecisionEvent::Accepted { decision: dec(1) },
+            DecisionEvent::Superseded { decision: dec(1) },
+        ])
+        .unwrap();
+    assert_eq!(decision.body, BODY);
+}
+
+#[test]
+fn bodies_round_trip_through_their_format() {
+    let mission = planned(&[1]).with_body(BODY);
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(text.contains("\"body\""), "{text}");
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap().body, BODY,);
+
+    let milestone = milestone(1, 1, 1).with_body(BODY);
+    let text = serde_json::to_string(&milestone).unwrap();
+    assert_eq!(serde_json::from_str::<Milestone>(&text).unwrap().body, BODY);
+
+    let item = FixItem::new(FixId::new(2), MissionId::new(1), 1, "finding").with_body(BODY);
+    let text = serde_json::to_string(&item).unwrap();
+    assert_eq!(serde_json::from_str::<FixItem>(&text).unwrap().body, BODY);
+
+    let decision = Decision::new(dec(2), "Reasons").with_body(BODY);
+    let text = serde_json::to_string(&decision).unwrap();
+    assert_eq!(serde_json::from_str::<Decision>(&text).unwrap().body, BODY);
+}
+
+#[test]
+fn a_definition_without_its_body_does_not_parse() {
+    // The body is part of the format: a snapshot that lost it is not read as empty.
+    let text = r#"{"id":"DEC-0001","title":"t","status":"proposed"}"#;
+    assert!(serde_json::from_str::<Decision>(text).is_err());
+    let text = r#"{"id":"FIX-0001","mission":"MIS-0001","round":1,"title":"t"}"#;
+    assert!(serde_json::from_str::<FixItem>(text).is_err());
+}

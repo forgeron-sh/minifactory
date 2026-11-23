@@ -5,6 +5,8 @@ mod allocate;
 #[cfg(test)]
 mod append;
 #[cfg(test)]
+mod bodies;
+#[cfg(test)]
 mod common;
 #[cfg(test)]
 mod group;
