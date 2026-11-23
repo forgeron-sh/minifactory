@@ -11,6 +11,8 @@ mod group;
 #[cfg(test)]
 mod lock;
 #[cfg(test)]
+mod merges;
+#[cfg(test)]
 mod names;
 #[cfg(test)]
 mod objects;
