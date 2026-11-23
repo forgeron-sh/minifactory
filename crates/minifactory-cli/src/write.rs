@@ -9,7 +9,7 @@ use minifactory_store::{Store, StoreError, Writer};
 use crate::failure::Failure;
 
 /// How many times a command reads and decides again after a conflict before it fails.
-pub const ATTEMPTS: u32 = 1;
+pub const ATTEMPTS: u32 = 3;
 
 /// Why one attempt of a write stopped.
 #[derive(Debug)]
