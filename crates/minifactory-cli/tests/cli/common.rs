@@ -336,3 +336,160 @@ fn collect(dir: &Path, files: &mut Vec<String>) {
         }
     }
 }
+
+// MIS-0007: the write commands.
+
+/// The binary with `MINIFACTORY_ROLE` set, as in an agent session launched for a role.
+pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
+    let output = minifactory(dir)
+        .env("MINIFACTORY_ROLE", role)
+        .args(args)
+        .output()
+        .unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// Asserts a write succeeded and printed one line, or one JSON value with `--json`.
+pub fn assert_one_line(run: &Run, args: &[&str]) {
+    assert_eq!(run.code, 0, "{args:?}: {}\n{}", run.stderr, run.stdout);
+    assert_eq!(
+        run.stdout.trim_end().lines().count(),
+        1,
+        "{args:?} printed more than one line: {}",
+        run.stdout
+    );
+    if args.contains(&"--json") {
+        run.json();
+    }
+}
+
+/// A write run as the human, which must succeed with one line.
+pub fn step(dir: &Path, args: &[&str]) -> Run {
+    let run = run(dir, args);
+    assert_one_line(&run, args);
+    run
+}
+
+/// A write run as an agent of `role`, which must succeed with one line.
+pub fn step_as(dir: &Path, role: &str, args: &[&str]) -> Run {
+    let run = run_as(dir, role, args);
+    assert_one_line(&run, args);
+    run
+}
+
+/// Every ref under `refs/minifactory/`, counters included, with its target.
+pub fn refs(dir: &Path) -> Vec<String> {
+    Pair::refs(dir)
+}
+
+/// A plan with two milestones, deciding `decided`.
+pub fn plan_text(title: &str, decided: &[&str]) -> String {
+    let decided: Vec<String> = decided.iter().map(|id| format!("{id:?}")).collect();
+    format!(
+        r#"title = "{title}"
+body = """
+## Objective
+
+{title}, through the binary.
+"""
+decided = [{}]
+
+[[milestones]]
+position = 1
+title = "First"
+body = "The first milestone."
+
+[[milestones]]
+position = 2
+title = "Second"
+body = "The second milestone."
+"#,
+        decided.join(", ")
+    )
+}
+
+/// Writes `text` to a plan file outside the repository and returns its path as text.
+pub fn plan_file(dir: &Path, name: &str, text: &str) -> String {
+    let path = dir.join(format!("{name}.toml"));
+    std::fs::write(&path, text).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
+/// MIS-0001 created from a two-milestone plan and made ready by the human, in `dir`.
+pub fn ready_mission(dir: &Path) {
+    let outside = dir.parent().unwrap();
+    let plan = plan_file(outside, "ready-plan", &plan_text("Ready", &[]));
+    step(dir, &["mission", "new", "--from", &plan]);
+    step(dir, &["mission", "ready", "MIS-0001"]);
+}
+
+/// Writes a file of the working tree at `dir`.
+pub fn write_file(dir: &Path, path: &str, text: &str) {
+    let path = dir.join(path);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// The content hash of `files`, as git's own binary computes it: the blob id of a
+/// manifest listing each file's path from the root, a NUL, and its blob id.
+pub fn expected_hash(dir: &Path, files: &[&str]) -> String {
+    let mut sorted = files.to_vec();
+    sorted.sort_unstable();
+    let manifest: String = sorted
+        .iter()
+        .map(|file| format!("{file}\0{}\n", git(dir, &["hash-object", "--", file])))
+        .collect();
+    let mut child = Process::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["hash-object", "--stdin"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), manifest.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// Every step of a milestone, run by the coder, with `tests` as its test files.
+pub fn run_milestone(dir: &Path, milestone: &str, tests: &str) {
+    step_as(dir, "coder", &["milestone", "start", milestone]);
+    step_as(
+        dir,
+        "coder",
+        &["milestone", "tests-written", milestone, "--files", tests],
+    );
+    step_as(
+        dir,
+        "coder",
+        &[
+            "milestone",
+            "implementation-done",
+            milestone,
+            "--files",
+            ".",
+        ],
+    );
+    step_as(dir, "coder", &["milestone", "done", milestone]);
+}
+
+/// MIS-0001 of [`ready_mission`], with both milestones run by the coder: in review.
+pub fn in_review(dir: &Path) {
+    ready_mission(dir);
+    write_file(dir, "tests/a.rs", "#[test] fn a() {}\n");
+    run_milestone(dir, "MIL-0001", "tests");
+    run_milestone(dir, "MIL-0002", "tests");
+}
+
+/// The fixer handles each item, in turn.
+pub fn fix_all(dir: &Path, items: &[&str]) {
+    for item in items {
+        step_as(dir, "fixer", &["fix", "start", item]);
+        step_as(dir, "fixer", &["fix", "done", item]);
+    }
+}

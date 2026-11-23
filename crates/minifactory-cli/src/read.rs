@@ -95,6 +95,22 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
             .iter()
             .map(|(reference, reason)| format!("stray {reference}: {reason}")),
     );
+    // Milestones are created before their mission, so a creation that stopped half way
+    // leaves some whose mission does not exist yet.
+    let orphans = match kind {
+        EntityKind::Milestone => crate::mission::orphans(&store)
+            .map_err(|err| Failure::store("cannot list milestones", &err))?,
+        EntityKind::Mission | EntityKind::Fix | EntityKind::Decision | EntityKind::Drive => {
+            Vec::new()
+        }
+    };
+    text.extend(orphans.iter().map(|orphan| {
+        format!(
+            "orphan {}: its mission {} does not exist yet; minifactory mission new --from <plan> with the same plan finishes the creation",
+            orphan.milestone.milestone.id,
+            orphan.mission()
+        )
+    }));
     Ok(Output::new(
         text,
         json!({
@@ -103,6 +119,13 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
             "strays": strays
                 .iter()
                 .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
+                .collect::<Vec<_>>(),
+            "orphans": orphans
+                .iter()
+                .map(|orphan| json!({
+                    "id": orphan.milestone.milestone.id.to_string(),
+                    "mission": orphan.mission().to_string(),
+                }))
                 .collect::<Vec<_>>(),
         }),
     ))
@@ -390,6 +413,8 @@ pub fn board(input: &str) -> Result<Output> {
         | StoreError::NotAllocated { .. }
         | StoreError::Locked { .. }
         | StoreError::WrongRecord { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::UnreadableItem { .. }
         | StoreError::NoRepository { .. }
         | StoreError::NotARemote { .. } => Failure::new(
             format!("cannot read the board of {id}"),

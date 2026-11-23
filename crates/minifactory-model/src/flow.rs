@@ -34,6 +34,8 @@ pub enum MissionState {
     Done,
     /// Refused after the last round of fix: a human decides.
     Problem,
+    /// A human gave up a mission in problem; a new mission takes the work up.
+    Abandoned,
 }
 
 impl MissionState {
@@ -45,18 +47,20 @@ impl MissionState {
             MissionState::Review => "review",
             MissionState::Done => "done",
             MissionState::Problem => "problem",
+            MissionState::Abandoned => "abandoned",
         }
     }
 }
 
 impl MissionState {
-    pub const ALL: [MissionState; 6] = [
+    pub const ALL: [MissionState; 7] = [
         MissionState::Draft,
         MissionState::Ready,
         MissionState::Running,
         MissionState::Review,
         MissionState::Done,
         MissionState::Problem,
+        MissionState::Abandoned,
     ];
 }
 
@@ -72,7 +76,15 @@ pub struct StateError {
 /// The names of a type's states, as its snapshot writes them.
 pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
     match kind {
-        EntityKind::Mission => &["draft", "ready", "running", "review", "done", "problem"],
+        EntityKind::Mission => &[
+            "draft",
+            "ready",
+            "running",
+            "review",
+            "done",
+            "problem",
+            "abandoned",
+        ],
         EntityKind::Milestone => &[
             "planned",
             "started",
@@ -129,6 +141,31 @@ impl fmt::Display for Verdict {
     }
 }
 
+/// What a human decides for a mission in problem.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Resolution {
+    /// The work stands as it is, despite the reviewer.
+    Done,
+    /// The work is given up.
+    Abandoned,
+}
+
+impl Resolution {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Resolution::Done => "done",
+            Resolution::Abandoned => "abandoned",
+        }
+    }
+}
+
+impl fmt::Display for Resolution {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 /// An event on a mission's own ref.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -143,6 +180,11 @@ pub enum MissionEvent {
         mission: MissionId,
         verdict: Verdict,
     },
+    /// A human decided what becomes of a mission in problem.
+    Resolved {
+        mission: MissionId,
+        resolution: Resolution,
+    },
 }
 
 /// What a mission event does, for refusals.
@@ -152,6 +194,7 @@ pub enum MissionStep {
     Started,
     ReviewRequested,
     Verdict,
+    Resolved,
 }
 
 impl MissionStep {
@@ -161,6 +204,7 @@ impl MissionStep {
             MissionStep::Started => "start",
             MissionStep::ReviewRequested => "review request",
             MissionStep::Verdict => "verdict",
+            MissionStep::Resolved => "resolution",
         }
     }
 }
@@ -177,7 +221,8 @@ impl MissionEvent {
             MissionEvent::Validated { mission }
             | MissionEvent::Started { mission }
             | MissionEvent::ReviewRequested { mission }
-            | MissionEvent::Verdict { mission, .. } => *mission,
+            | MissionEvent::Verdict { mission, .. }
+            | MissionEvent::Resolved { mission, .. } => *mission,
         }
     }
 
@@ -187,6 +232,7 @@ impl MissionEvent {
             MissionEvent::Started { .. } => MissionStep::Started,
             MissionEvent::ReviewRequested { .. } => MissionStep::ReviewRequested,
             MissionEvent::Verdict { .. } => MissionStep::Verdict,
+            MissionEvent::Resolved { .. } => MissionStep::Resolved,
         }
     }
 }
@@ -241,7 +287,29 @@ impl Snapshot for MissionSnapshot {
                 }
                 Verdict::NotValid => (MissionState::Problem, self.round),
             },
+            (MissionState::Problem, MissionEvent::Resolved { resolution, .. }) => {
+                match resolution {
+                    Resolution::Done => (MissionState::Done, self.round),
+                    Resolution::Abandoned => (MissionState::Abandoned, self.round),
+                }
+            }
             (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done
+                | MissionState::Abandoned,
+                MissionEvent::Resolved { .. },
+            )
+            | (
+                MissionState::Abandoned,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. },
+            )
+            | (
                 MissionState::Draft,
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
@@ -353,6 +421,8 @@ pub enum Declaration {
     /// The reviewer refuses, with findings that become the fix items of the next round.
     /// After the last round they open no round: the mission goes to problem.
     NotValid { findings: Vec<FixItem> },
+    /// A human decides what becomes of a mission in problem.
+    Resolve { resolution: Resolution },
 }
 
 /// Why snapshots read from storage do not make a board.
@@ -506,11 +576,12 @@ impl Board {
             }
             // The review is requested once every milestone, and every item of the round,
             // is done; a verdict changes neither.
-            MissionState::Review | MissionState::Done | MissionState::Problem => {
-                unfinished_milestone()
-                    .or_else(|| if round > 0 { unfinished_item() } else { None })
-                    .map(unfinished)
-            }
+            MissionState::Review
+            | MissionState::Done
+            | MissionState::Problem
+            | MissionState::Abandoned => unfinished_milestone()
+                .or_else(|| if round > 0 { unfinished_item() } else { None })
+                .map(unfinished),
         }
     }
 
@@ -550,6 +621,13 @@ impl Board {
 
     pub fn fix(&self, id: FixId) -> Option<&FixSnapshot> {
         self.fixes.iter().find(|f| f.item.id == id)
+    }
+
+    /// The round a `not valid` verdict would open; `None` after the last round, when it
+    /// sends the mission to problem instead. A caller knows from it whether findings
+    /// need identifiers before it allocates any.
+    pub fn next_round(&self) -> Option<u8> {
+        (self.mission.round < MAX_FIX_ROUNDS).then(|| self.mission.round.saturating_add(1))
     }
 
     /// The milestone that is started and not yet closed, if any.
@@ -615,6 +693,12 @@ impl Board {
                     changes.extend(findings.iter().cloned().map(Change::NewFix));
                 }
                 changes
+            }
+            Declaration::Resolve { resolution } => {
+                vec![Change::Mission(MissionEvent::Resolved {
+                    mission,
+                    resolution: *resolution,
+                })]
             }
         };
         let mut after = self.apply_changes(&changes)?;
@@ -693,7 +777,8 @@ impl Board {
             MissionEvent::ReviewRequested { .. } => self.check_ready_for_review()?,
             MissionEvent::Validated { .. }
             | MissionEvent::Started { .. }
-            | MissionEvent::Verdict { .. } => {}
+            | MissionEvent::Verdict { .. }
+            | MissionEvent::Resolved { .. } => {}
         }
         self.mission = next;
         Ok(())
@@ -728,7 +813,8 @@ impl Board {
             | MissionState::Ready
             | MissionState::Review
             | MissionState::Done
-            | MissionState::Problem) => Err(Refusal::MissionNotRunning {
+            | MissionState::Problem
+            | MissionState::Abandoned) => Err(Refusal::MissionNotRunning {
                 mission: self.mission.mission.id,
                 state,
             }),

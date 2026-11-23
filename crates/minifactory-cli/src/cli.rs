@@ -1,7 +1,9 @@
 //! The commands and their options.
 
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, ValueEnum};
-use minifactory_model::EntityKind;
+use minifactory_model::{EntityKind, Resolution};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -54,6 +56,154 @@ pub enum Command {
     Inbox,
     /// Fetch from the authority, then push to it.
     Sync,
+    /// Propose a decision, or pass one of its human gates.
+    #[command(subcommand)]
+    Decision(DecisionCommand),
+    /// Create a mission from a plan, or pass one of its human gates.
+    #[command(subcommand)]
+    Mission(MissionCommand),
+    /// The coder's steps on a milestone.
+    #[command(subcommand)]
+    Milestone(MilestoneCommand),
+    /// The reviewer's verdict on a mission in review.
+    #[command(subcommand)]
+    Review(ReviewCommand),
+    /// The fixer's steps on the items of a round.
+    #[command(subcommand)]
+    Fix(FixCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ReviewCommand {
+    /// The mission is valid: it is done.
+    Valid {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
+    /// The mission is not valid: each finding becomes a fix item of the next round.
+    /// After the last round, the mission goes to problem and a human decides.
+    NotValid {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// One finding: its first line is the item's title, the whole text its body.
+        #[arg(long = "finding", value_name = "TEXT", allow_hyphen_values = true)]
+        findings: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FixCommand {
+    /// Start an item of the open round.
+    Start {
+        #[arg(value_name = "FIX-ID")]
+        id: String,
+    },
+    /// Close an item; the last one of the round also requests the review.
+    Done {
+        #[arg(value_name = "FIX-ID")]
+        id: String,
+    },
+}
+
+/// What a human decides for a mission in problem.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum ResolutionArg {
+    /// The work stands as it is.
+    Done,
+    /// The work is given up.
+    Abandoned,
+}
+
+impl ResolutionArg {
+    pub const fn resolution(self) -> Resolution {
+        match self {
+            ResolutionArg::Done => Resolution::Done,
+            ResolutionArg::Abandoned => Resolution::Abandoned,
+        }
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MilestoneCommand {
+    /// Start the next milestone of the plan; the first also starts the mission.
+    Start {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+    },
+    /// Record that the tests are written, with the hash of the test files.
+    TestsWritten {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+        /// The test files, or directories of them, whose content is hashed.
+        #[arg(long, required = true, num_args = 1.., value_name = "PATH")]
+        files: Vec<PathBuf>,
+    },
+    /// Record that the implementation is done, with the hash of the files.
+    ImplementationDone {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+        /// The files, or directories of them, whose content is hashed.
+        #[arg(long, required = true, num_args = 1.., value_name = "PATH")]
+        files: Vec<PathBuf>,
+    },
+    /// Close the milestone; the last one also requests the review.
+    Done {
+        #[arg(value_name = "MIL-ID")]
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum DecisionCommand {
+    /// Allocate a decision identifier and create the decision, proposed.
+    Propose {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// The reasoning, in markdown.
+        #[arg(long, allow_hyphen_values = true)]
+        body: String,
+    },
+    /// Accept a proposed decision. A human gate.
+    Accept {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+    },
+    /// Reject a proposed decision. A human gate.
+    Reject {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+    },
+    /// Supersede an accepted decision by another accepted one. A human gate.
+    Supersede {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+        /// The accepted decision that replaces it.
+        #[arg(long, value_name = "DEC-ID")]
+        by: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MissionCommand {
+    /// Create a mission and its milestones from a plan file, as a draft. The plan is
+    /// fixed once created: changing it is a new mission.
+    New {
+        /// A TOML file: title, body, decided, and [[milestones]] with position, title, body.
+        #[arg(long, value_name = "PLAN")]
+        from: PathBuf,
+    },
+    /// Validate a draft mission so the coder may start. A human gate.
+    Ready {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
+    /// Decide what becomes of a mission in problem. A human gate.
+    Resolve {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        #[arg(value_name = "RESOLUTION")]
+        resolution: ResolutionArg,
+    },
 }
 
 /// The types `list` takes, by the plural of their folder.

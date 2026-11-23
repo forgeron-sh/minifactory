@@ -3,6 +3,7 @@
 
 use anyhow::Result;
 use minifactory_model::{DecisionId, DriveId, FixId, MilestoneId, MissionId, NumberedId};
+use minifactory_store::layout::{self, Named};
 use minifactory_store::{Flagged, Pushed, Store, Stray, Synced};
 use serde_json::{Value, json};
 
@@ -158,23 +159,52 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
 /// work on it is redone on the authority's head, so it is named (NB-0027).
 fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
     let what = format!("cannot push to {authority}");
+    let tracking = |reference: &str| {
+        reference.replacen(
+            minifactory_store::layout::ROOT,
+            &format!("refs/remotes/{authority}/minifactory/"),
+            1,
+        )
+    };
+    // A counter has no events to look at, and `log` takes an entity: it is named only
+    // for an entity, and a counter gets its update-ref alone (NB-0028).
+    let entity = diverged
+        .iter()
+        .find_map(|reference| match layout::named(reference) {
+            Some(Named::Entity(id)) => Some((reference, id)),
+            Some(Named::Counter(_)) | None => None,
+        });
+    let counter = diverged
+        .iter()
+        .find(|reference| matches!(layout::named(reference), Some(Named::Counter(_))));
+    let mut fixes = Vec::new();
+    if let Some((reference, id)) = entity {
+        fixes.push(format!(
+            "minifactory log {id} shows the events written here; git update-ref {reference} {} takes the authority's head and drops them",
+            tracking(reference)
+        ));
+    }
+    if let Some(reference) = counter {
+        fixes.push(format!(
+            "git update-ref {reference} {} takes the authority's counter",
+            tracking(reference)
+        ));
+    }
     match diverged.first() {
         Some(first) => {
-            let tracking = first.replacen(
-                minifactory_store::layout::ROOT,
-                &format!("refs/remotes/{authority}/minifactory/"),
-                1,
-            );
+            if fixes.is_empty() {
+                fixes.push(format!(
+                    "git update-ref {first} {} takes the authority's head",
+                    tracking(first)
+                ));
+            }
             Failure::new(
                 what,
                 format!(
                     "{} diverged: written here and on the authority since the last sync, so the push is refused as a whole and nothing moved",
                     diverged.join(", ")
                 ),
-                Some(format!(
-                    "minifactory log {} shows the events written here; git update-ref {first} {tracking} takes the authority's head and drops them",
-                    id_of(first)
-                )),
+                Some(fixes.join("; ")),
             )
         }
         None => Failure::new(

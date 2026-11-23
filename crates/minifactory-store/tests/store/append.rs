@@ -246,6 +246,7 @@ fn an_event_the_model_refuses_is_not_written() {
                 Some(head),
                 &Record::Event(DecisionEvent::Superseded {
                     decision: DecisionId::new(1),
+                    by: DecisionId::new(9),
                 }),
             )
         })
@@ -687,7 +688,10 @@ fn creations_and_decision_events_still_go_through_append() {
         .append::<Decision>(
             id,
             Some(accepted),
-            &Record::Event(DecisionEvent::Superseded { decision: id }),
+            &Record::Event(DecisionEvent::Superseded {
+                decision: id,
+                by: DecisionId::new(9),
+            }),
         )
         .unwrap();
 

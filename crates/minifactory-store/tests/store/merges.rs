@@ -209,7 +209,10 @@ fn append_refuses_to_extend_a_merge_head() {
         .append::<Decision>(
             id,
             head,
-            &Record::Event(DecisionEvent::Superseded { decision: id }),
+            &Record::Event(DecisionEvent::Superseded {
+                decision: id,
+                by: minifactory_model::DecisionId::new(9),
+            }),
         )
         .unwrap_err();
     assert!(

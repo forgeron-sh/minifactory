@@ -213,7 +213,10 @@ fn a_decision_is_accepted_then_superseded_or_rejected() {
         .unwrap();
     assert_eq!(accepted.status, DecisionStatus::Accepted);
     let superseded = accepted
-        .apply(&DecisionEvent::Superseded { decision: dec(3) })
+        .apply(&DecisionEvent::Superseded {
+            decision: dec(3),
+            by: dec(9),
+        })
         .unwrap();
     assert_eq!(superseded.status, DecisionStatus::Superseded);
     let rejected = proposed
@@ -224,7 +227,10 @@ fn a_decision_is_accepted_then_superseded_or_rejected() {
         proposed
             .replay(&[
                 DecisionEvent::Accepted { decision: dec(3) },
-                DecisionEvent::Superseded { decision: dec(3) },
+                DecisionEvent::Superseded {
+                    decision: dec(3),
+                    by: dec(9)
+                },
             ])
             .unwrap(),
         superseded
@@ -245,11 +251,23 @@ fn a_decision_moves_only_along_its_statuses() {
         .apply(&DecisionEvent::Rejected { decision: dec(3) })
         .unwrap();
     for (decision, event) in [
-        (&proposed, DecisionEvent::Superseded { decision: dec(3) }),
+        (
+            &proposed,
+            DecisionEvent::Superseded {
+                decision: dec(3),
+                by: dec(9),
+            },
+        ),
         (&accepted, DecisionEvent::Accepted { decision: dec(3) }),
         (&accepted, DecisionEvent::Rejected { decision: dec(3) }),
         (&rejected, DecisionEvent::Accepted { decision: dec(3) }),
-        (&rejected, DecisionEvent::Superseded { decision: dec(3) }),
+        (
+            &rejected,
+            DecisionEvent::Superseded {
+                decision: dec(3),
+                by: dec(9),
+            },
+        ),
     ] {
         assert_eq!(
             decision.apply(&event).unwrap_err(),
@@ -289,7 +307,10 @@ fn decisions_and_their_events_round_trip_through_their_format() {
     for event in [
         DecisionEvent::Accepted { decision: dec(3) },
         DecisionEvent::Rejected { decision: dec(3) },
-        DecisionEvent::Superseded { decision: dec(3) },
+        DecisionEvent::Superseded {
+            decision: dec(3),
+            by: dec(9),
+        },
     ] {
         let text = serde_json::to_string(&event).unwrap();
         assert!(text.contains(event.status().as_str()), "{text}");
@@ -375,7 +396,10 @@ fn a_body_written_at_creation_is_kept_by_every_event() {
         .with_body(BODY)
         .replay(&[
             DecisionEvent::Accepted { decision: dec(1) },
-            DecisionEvent::Superseded { decision: dec(1) },
+            DecisionEvent::Superseded {
+                decision: dec(1),
+                by: dec(9),
+            },
         ])
         .unwrap();
     assert_eq!(decision.body, BODY);
@@ -409,4 +433,123 @@ fn a_definition_without_its_body_does_not_parse() {
     assert!(serde_json::from_str::<Decision>(text).is_err());
     let text = r#"{"id":"FIX-0001","mission":"MIS-0001","round":1,"title":"t"}"#;
     assert!(serde_json::from_str::<FixItem>(text).is_err());
+}
+
+// MIS-0007: a decision names the one that supersedes it, and a mission is validated only
+// once every decision it treats as closed is accepted.
+
+fn accepted(n: u32) -> Decision {
+    Decision::new(dec(n), format!("Decision {n}"))
+        .apply(&DecisionEvent::Accepted { decision: dec(n) })
+        .unwrap()
+}
+
+#[test]
+fn a_decision_is_superseded_by_another_accepted_decision() {
+    let old = accepted(3);
+    let new = accepted(4);
+    let event = old.superseded_by(&new).unwrap();
+    assert_eq!(
+        event,
+        DecisionEvent::Superseded {
+            decision: dec(3),
+            by: dec(4)
+        }
+    );
+    assert_eq!(
+        old.apply(&event).unwrap().status,
+        DecisionStatus::Superseded
+    );
+    let text = serde_json::to_string(&event).unwrap();
+    assert!(text.contains("\"DEC-0004\""), "{text}");
+    assert_eq!(serde_json::from_str::<DecisionEvent>(&text).unwrap(), event);
+}
+
+#[test]
+fn a_decision_is_not_superseded_by_itself_or_by_one_not_accepted() {
+    let old = accepted(3);
+    assert_eq!(
+        old.superseded_by(&old).unwrap_err(),
+        Refusal::SupersededByItself { decision: dec(3) }
+    );
+    // The fold refuses it too, so a replay of a hand-written event does.
+    assert_eq!(
+        old.apply(&DecisionEvent::Superseded {
+            decision: dec(3),
+            by: dec(3)
+        })
+        .unwrap_err(),
+        Refusal::SupersededByItself { decision: dec(3) }
+    );
+    let proposed = Decision::new(dec(4), "Proposed");
+    let rejected = proposed
+        .apply(&DecisionEvent::Rejected { decision: dec(4) })
+        .unwrap();
+    let superseded = accepted(4)
+        .apply(&DecisionEvent::Superseded {
+            decision: dec(4),
+            by: dec(5),
+        })
+        .unwrap();
+    for by in [&proposed, &rejected, &superseded] {
+        assert_eq!(
+            old.superseded_by(by).unwrap_err(),
+            Refusal::SupersederNotAccepted {
+                by: dec(4),
+                status: by.status
+            }
+        );
+    }
+    // Only an accepted decision is superseded: the refusal names its status.
+    let draft = Decision::new(dec(3), "Not accepted yet");
+    assert_eq!(
+        draft.superseded_by(&accepted(4)).unwrap_err(),
+        Refusal::DecisionOutOfOrder {
+            decision: dec(3),
+            status: DecisionStatus::Proposed,
+            got: DecisionStatus::Superseded,
+        }
+    );
+    let text = Refusal::SupersederNotAccepted {
+        by: dec(4),
+        status: DecisionStatus::Proposed,
+    }
+    .to_string();
+    assert!(
+        text.contains("DEC-0004") && text.contains("proposed"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_mission_is_settled_once_every_decided_decision_is_accepted() {
+    let mut mission = Mission::new(MissionId::new(1), "Settled");
+    mission.decided = vec![dec(1), dec(2), dec(3), dec(4)];
+    let rejected = Decision::new(dec(3), "Rejected")
+        .apply(&DecisionEvent::Rejected { decision: dec(3) })
+        .unwrap();
+    let decisions = [accepted(1), Decision::new(dec(2), "Proposed"), rejected];
+    let unsettled = mission.unsettled(&decisions);
+    assert_eq!(
+        unsettled,
+        vec![
+            Unsettled::NotAccepted {
+                decision: dec(2),
+                status: DecisionStatus::Proposed
+            },
+            Unsettled::NotAccepted {
+                decision: dec(3),
+                status: DecisionStatus::Rejected
+            },
+            Unsettled::Missing { decision: dec(4) },
+        ]
+    );
+    let texts: Vec<String> = unsettled.iter().map(ToString::to_string).collect();
+    assert!(texts[0].contains("DEC-0002") && texts[0].contains("proposed"));
+    assert!(texts[2].contains("DEC-0004") && texts[2].contains("does not exist"));
+
+    mission.decided = vec![dec(1)];
+    assert_eq!(mission.unsettled(&decisions), Vec::new());
+    // A decision given that the mission does not list changes nothing.
+    assert_eq!(mission.unsettled(&[accepted(1), accepted(7)]), Vec::new());
 }

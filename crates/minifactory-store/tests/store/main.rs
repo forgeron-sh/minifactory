@@ -11,6 +11,8 @@ mod common;
 #[cfg(test)]
 mod group;
 #[cfg(test)]
+mod hash;
+#[cfg(test)]
 mod lock;
 #[cfg(test)]
 mod merges;
@@ -21,4 +23,8 @@ mod objects;
 #[cfg(test)]
 mod sync;
 #[cfg(test)]
+mod unreadable;
+#[cfg(test)]
 mod verify;
+#[cfg(test)]
+mod writer;

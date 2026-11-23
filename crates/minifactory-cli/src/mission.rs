@@ -1,0 +1,311 @@
+//! `minifactory mission`: create a mission from a plan, and the human gates on it.
+
+use std::path::Path;
+
+use anyhow::Result;
+use minifactory_model::{
+    BoardError, Decision, Declaration, EntityKind, Group, MilestoneId, MilestoneSnapshot,
+    MissionId, MissionSnapshot, Resolution, Unsettled,
+};
+use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
+use serde_json::json;
+
+use crate::actor::{Actor, require_human};
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::plan::{self, Plan};
+use crate::shown;
+use crate::write::{Fault, retried, writer};
+
+/// A milestone whose mission does not exist: what a `mission new` that stopped half way
+/// leaves, since the milestones are created before the mission that lists them.
+#[derive(Debug, Clone)]
+pub struct Orphan {
+    pub milestone: MilestoneSnapshot,
+}
+
+impl Orphan {
+    pub fn mission(&self) -> MissionId {
+        self.milestone.milestone.mission
+    }
+}
+
+/// Every milestone whose mission does not exist, in identifier order. A milestone that
+/// cannot be read is left to the listing, which reports it.
+pub fn orphans(store: &Store) -> Result<Vec<Orphan>, StoreError> {
+    let mut orphans = Vec::new();
+    for id in store.list::<MilestoneId>()?.ids {
+        let entry = match store.read::<MilestoneSnapshot>(id) {
+            Ok(Some(entry)) => entry,
+            Ok(None) => continue,
+            Err(err) if err.is_about_content() => continue,
+            Err(err) => return Err(err),
+        };
+        if store.head(entry.snapshot.milestone.mission)?.is_none() {
+            orphans.push(Orphan {
+                milestone: entry.snapshot,
+            });
+        }
+    }
+    Ok(orphans)
+}
+
+/// The mission identifier of an earlier creation of this same plan that stopped half
+/// way, with the milestone already created for each entry: every orphan of that mission
+/// is one entry of the plan, each entry at most once.
+fn resumable(plan: &Plan, orphans: &[Orphan]) -> Option<(MissionId, Vec<Option<MilestoneId>>)> {
+    let mut missions: Vec<MissionId> = orphans.iter().map(Orphan::mission).collect();
+    missions.sort();
+    missions.dedup();
+    missions.into_iter().find_map(|mission| {
+        let mut reused: Vec<Option<MilestoneId>> = vec![None; plan.milestones.len()];
+        for orphan in orphans.iter().filter(|orphan| orphan.mission() == mission) {
+            let definition = &orphan.milestone.milestone;
+            let index = plan
+                .milestones
+                .iter()
+                .position(|planned| planned.is(definition))?;
+            let slot = reused.get_mut(index)?;
+            if slot.is_some() {
+                return None;
+            }
+            *slot = Some(definition.id);
+        }
+        Some((mission, reused))
+    })
+}
+
+/// What a creation wrote.
+struct Created {
+    mission: MissionSnapshot,
+    reused: Vec<MilestoneId>,
+}
+
+/// Creates the plan's milestones, then the mission that lists them, so a mission never
+/// lists a milestone that does not exist. A creation that stopped half way is finished
+/// rather than started again.
+fn create(writer: &Writer<'_>, plan: &Plan) -> Result<Created, Fault> {
+    let orphans = orphans(writer.store())?;
+    let (mission, slots) = match resumable(plan, &orphans) {
+        Some(found) => found,
+        None => (
+            writer.allocate::<MissionId>()?,
+            vec![None; plan.milestones.len()],
+        ),
+    };
+    let mut ids = Vec::new();
+    let mut reused = Vec::new();
+    for (planned, slot) in plan.milestones.iter().zip(slots) {
+        match slot {
+            Some(id) => {
+                reused.push(id);
+                ids.push(id);
+            }
+            None => {
+                let id = writer.allocate::<MilestoneId>()?;
+                writer.append::<MilestoneSnapshot>(
+                    id,
+                    None,
+                    &Record::Created(planned.milestone(id, mission)),
+                )?;
+                ids.push(id);
+            }
+        }
+    }
+    let definition = plan.mission(mission, ids);
+    writer.append::<MissionSnapshot>(mission, None, &Record::Created(definition.clone()))?;
+    Ok(Created {
+        mission: MissionSnapshot::new(definition),
+        reused,
+    })
+}
+
+fn joined(ids: &[MilestoneId]) -> String {
+    ids.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn new(path: &Path) -> Result<Output> {
+    let plan = plan::read(path)?;
+    let store = crate::init::open()?;
+    let what = format!("cannot create a mission from {}", path.display());
+    for id in &plan.decided {
+        if store
+            .head(*id)
+            .map_err(|err| shown::unreadable(id, &err))?
+            .is_none()
+        {
+            return Err(Failure::new(
+                &what,
+                format!("it decides {id}, which does not exist"),
+                Some("minifactory decision propose, or minifactory sync to fetch it".to_owned()),
+            )
+            .into());
+        }
+    }
+    let writer = writer(&store)?;
+    let created = retried(&what, "minifactory list milestones", || {
+        create(&writer, &plan)
+    })?;
+    let mission = &created.mission.mission;
+    let mut line = format!(
+        "{} created as a draft with {}: {}",
+        mission.id,
+        joined(&mission.milestones),
+        mission.title
+    );
+    if !created.reused.is_empty() {
+        line = format!(
+            "{line} ({} reused from a creation that stopped half way)",
+            joined(&created.reused)
+        );
+    }
+    Ok(Output::new(
+        vec![line],
+        json!({
+            "id": mission.id.to_string(),
+            "state": created.mission.state.as_str(),
+            "title": mission.title,
+            "milestones": mission.milestones.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        }),
+    ))
+}
+
+/// A mission's board read for a write, or the failure that names why it cannot be: a
+/// plan with issues names every one of them.
+pub fn board(store: &Store, id: MissionId, what: &str) -> Result<BoardRead, Fault> {
+    store.read_board(id).map_err(|err| match err {
+        StoreError::Missing { reference } if reference == minifactory_store::layout::ref_of(id) => {
+            Fault::Stop(shown::missing(&id, EntityKind::Mission))
+        }
+        StoreError::Board(BoardError::Plan(issues)) => Fault::Stop(Failure::new(
+            what,
+            format!(
+                "its plan has {} issue{}: {}",
+                issues.len(),
+                if issues.len() == 1 { "" } else { "s" },
+                issues
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            ),
+            Some(format!(
+                "minifactory show {id}; a plan is fixed once created, so write a new mission"
+            )),
+        )),
+        other => Fault::Store(other),
+    })
+}
+
+/// The output of a group written on a mission's board: the mission after it, and the
+/// entities it changed, in the order of its changes.
+pub fn moved(read: &BoardRead, group: &Group, line: String, extra: serde_json::Value) -> Output {
+    let mission = read.board().mission();
+    let mut output = Output::new(
+        vec![line],
+        json!({
+            "mission": mission.mission.id.to_string(),
+            "mission_state": mission.state.as_str(),
+            "round": mission.round,
+            "changed": group.entities().iter().map(ToString::to_string).collect::<Vec<_>>(),
+        }),
+    );
+    if let serde_json::Value::Object(map) = extra {
+        for (key, value) in map {
+            output.insert(&key, value);
+        }
+    }
+    output
+}
+
+/// Declares `declaration` on the board of the mission `mission_of` finds, and writes
+/// the group the model decides, reading and deciding again after a conflict.
+pub fn declare(
+    writer: &Writer<'_>,
+    what: &str,
+    fix: &str,
+    mission_of: impl Fn(&Store) -> Result<MissionId, Fault>,
+    declaration: &Declaration,
+) -> Result<(BoardRead, Group), Failure> {
+    retried(what, fix, || {
+        let read = board(writer.store(), mission_of(writer.store())?, what)?;
+        let group = read.board().decide(declaration)?;
+        Ok((writer.write_group(&read, &group)?, group))
+    })
+}
+
+pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
+    require_human(Actor::from_env(), "mission resolve")?;
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let (read, group) = declare(
+        &writer,
+        &format!("cannot resolve {id} as {resolution}"),
+        &format!("minifactory board {id}"),
+        |_| Ok(id),
+        &Declaration::Resolve { resolution },
+    )?;
+    let mission = read.board().mission();
+    Ok(moved(
+        &read,
+        &group,
+        format!("{id} resolved as {resolution}: {}", mission.mission.title),
+        json!({ "id": id.to_string(), "state": mission.state.as_str() }),
+    ))
+}
+
+pub fn ready(input: &str) -> Result<Output> {
+    require_human(Actor::from_env(), "mission ready")?;
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let what = format!("cannot validate {id}");
+    let fix = format!("minifactory board {id}");
+    let (read, group) = retried(&what, &fix, || {
+        let read = board(writer.store(), id, &what)?;
+        let group = read.board().decide(&Declaration::Validate)?;
+        let mission = &read.board().mission().mission;
+        let mut decisions = Vec::new();
+        for decision in &mission.decided {
+            if let Some(entry) = writer.store().read::<Decision>(*decision)? {
+                decisions.push(entry.snapshot);
+            }
+        }
+        let unsettled = mission.unsettled(&decisions);
+        if let Some(first) = unsettled.first() {
+            let decision = match first {
+                Unsettled::NotAccepted { decision, .. } | Unsettled::Missing { decision } => {
+                    *decision
+                }
+            };
+            return Err(Failure::new(
+                &what,
+                format!(
+                    "the decisions it treats as closed are not all accepted: {}",
+                    unsettled
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ),
+                Some(format!(
+                    "minifactory decision accept {decision}, then minifactory mission ready {id}"
+                )),
+            )
+            .into());
+        }
+        Ok((writer.write_group(&read, &group)?, group))
+    })?;
+    let mission = read.board().mission();
+    Ok(moved(
+        &read,
+        &group,
+        format!("{} ready: {}", id, mission.mission.title),
+        json!({ "id": id.to_string(), "state": mission.state.as_str() }),
+    ))
+}

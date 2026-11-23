@@ -65,9 +65,24 @@ impl Failure {
             | StoreError::NeedsGroup { .. }
             | StoreError::CounterLowered { .. }
             | StoreError::NotAllocated { .. }
-            | StoreError::WrongRecord { .. } => None,
+            | StoreError::WrongRecord { .. }
+            | StoreError::Unhashable { .. }
+            | StoreError::UnreadableItem { .. } => None,
         };
         Self::new(what, err, fix)
+    }
+
+    /// A store error, with the store's own fix when it has one, else `fix`: a refusal
+    /// of the model is fixed by looking at where the entity is, not by the store.
+    pub fn store_or(what: impl Into<String>, err: &StoreError, fix: String) -> Self {
+        let failure = Self::store(what, err);
+        match failure.fix {
+            Some(_) => failure,
+            None => Self {
+                fix: Some(one_line(&fix)),
+                ..failure
+            },
+        }
     }
 
     /// A command line clap cannot parse.

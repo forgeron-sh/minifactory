@@ -19,7 +19,6 @@ pub enum Actor {
 
 impl Actor {
     /// The actor of this process, from its role marker.
-    #[expect(dead_code, reason = "the write commands of MIS-0007 call it")]
     pub fn from_env() -> Self {
         Self::from_marker(std::env::var(ROLE_VAR).ok().as_deref())
     }
@@ -43,10 +42,6 @@ impl fmt::Display for Actor {
 }
 
 /// Refuses a human gate to an agent actor, naming the command and the role.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the write commands of MIS-0007 call it")
-)]
 pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
     match actor {
         Actor::Human => Ok(()),
@@ -60,6 +55,26 @@ pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
             )),
         )),
     }
+}
+
+/// Refuses a role-owned command to an agent of another role. The human may take any
+/// step (DEC-0010): only a role marker restricts.
+pub fn require_role(actor: Actor, owner: Role, command: &str) -> Result<(), Failure> {
+    match actor {
+        Actor::Agent(role) if role != owner => Err(Failure::new(
+            format!("cannot run minifactory {command} as {actor}"),
+            format!("{command} is a step of the {owner}, and this session's role is {role}"),
+            Some(format!(
+                "the {owner}'s session runs minifactory {command}, or the human does"
+            )),
+        )),
+        Actor::Human | Actor::Agent(_) => Ok(()),
+    }
+}
+
+/// [`require_role`] for this process's actor.
+pub fn owned_by(owner: Role, command: &str) -> Result<(), Failure> {
+    require_role(Actor::from_env(), owner, command)
 }
 
 #[cfg(test)]
@@ -122,5 +137,25 @@ mod tests {
             require_human(Actor::from_marker(Some("human")), "accept"),
             Ok(())
         );
+    }
+
+    #[test]
+    fn require_role_accepts_the_owner_and_the_human_and_refuses_the_others() {
+        for (owner_marker, owner) in AGENTS {
+            assert_eq!(require_role(Actor::Human, owner, "step"), Ok(()));
+            for (marker, role) in AGENTS {
+                let result = require_role(Actor::Agent(role), owner, "step");
+                if role == owner {
+                    assert_eq!(result, Ok(()), "{marker}");
+                } else {
+                    let line = result.unwrap_err().to_string();
+                    assert!(line.contains("minifactory step"), "{line}");
+                    assert!(line.contains(&format!("agent:{marker}")), "{line}");
+                    assert!(line.contains(owner_marker), "{line}");
+                    assert!(line.contains("fix:"), "{line}");
+                    assert_eq!(line.lines().count(), 1, "{line}");
+                }
+            }
+        }
     }
 }

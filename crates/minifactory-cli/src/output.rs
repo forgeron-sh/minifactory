@@ -29,6 +29,13 @@ impl Output {
         }
     }
 
+    /// Adds a field to the JSON object.
+    pub fn insert(&mut self, key: &str, value: Value) {
+        if let Value::Object(map) = &mut self.json {
+            map.insert(key.to_owned(), value);
+        }
+    }
+
     pub const fn failure(&self) -> Option<&Failure> {
         self.failure.as_ref()
     }
