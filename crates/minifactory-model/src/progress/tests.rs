@@ -21,10 +21,15 @@ fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
+/// The plan of every test: three milestones, in this order.
+fn planned() -> Progress {
+    Progress::new(vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")])
+}
+
 fn run(events: impl IntoIterator<Item = Event>) -> Progress {
     events
         .into_iter()
-        .try_fold(Progress::new(), |progress, event| progress.apply(&event))
+        .try_fold(planned(), |progress, event| progress.apply(&event))
         .unwrap()
 }
 
@@ -210,12 +215,23 @@ fn a_second_open_milestone_is_refused() {
     let progress = run([started("MIL-0001")]);
     assert_eq!(
         refusal(&progress, started("MIL-0002")),
-        Refusal::OutOfOrder {
-            item: item("MIL-0001"),
-            got: Step::MilestoneStarted,
+        Refusal::MilestoneOpen {
+            open: mil("MIL-0001"),
             expected: Step::TestsWritten,
+            rejected: mil("MIL-0002"),
         }
     );
+}
+
+/// Finding 9 of the MIS-0001 review: the refusal names the rejected milestone too.
+#[test]
+fn the_refusal_of_a_second_open_milestone_names_both() {
+    let progress = run([started("MIL-0001")]);
+    let text = refusal(&progress, started("MIL-0002")).to_string();
+    assert!(text.contains("MIL-0001"), "{text}");
+    assert!(text.contains("MIL-0002"), "{text}");
+    assert!(text.contains("tests written"), "{text}");
+    assert!(!text.contains('\n'));
 }
 
 #[test]
@@ -227,10 +243,10 @@ fn starting_the_next_milestone_before_the_close_is_refused() {
     ]);
     assert_eq!(
         refusal(&progress, started("MIL-0002")),
-        Refusal::OutOfOrder {
-            item: item("MIL-0001"),
-            got: Step::MilestoneStarted,
+        Refusal::MilestoneOpen {
+            open: mil("MIL-0001"),
             expected: Step::MilestoneDone,
+            rejected: mil("MIL-0002"),
         }
     );
 }
@@ -250,7 +266,7 @@ fn a_step_for_another_milestone_than_the_open_one_is_refused() {
 
 #[test]
 fn a_step_with_no_open_milestone_expects_a_start() {
-    let progress = Progress::new();
+    let progress = planned();
     assert_eq!(
         refusal(&progress, tests_written("MIL-0001", "aa")),
         Refusal::OutOfOrder {
@@ -277,6 +293,54 @@ fn a_closed_milestone_cannot_start_again() {
             item: item("MIL-0001")
         }
     );
+}
+
+// Plan order (finding 7 of the MIS-0001 review)
+
+#[test]
+fn a_milestone_started_out_of_order_is_refused_naming_the_expected_one() {
+    let progress = planned();
+    let err = refusal(&progress, started("MIL-0002"));
+    assert_eq!(
+        err,
+        Refusal::OutOfPlan {
+            got: mil("MIL-0002"),
+            expected: mil("MIL-0001"),
+        }
+    );
+    let text = err.to_string();
+    assert!(text.contains("MIL-0001") && text.contains("MIL-0002"), "{text}");
+
+    let progress = run(full_milestone("MIL-0001"));
+    assert_eq!(
+        refusal(&progress, started("MIL-0003")),
+        Refusal::OutOfPlan {
+            got: mil("MIL-0003"),
+            expected: mil("MIL-0002"),
+        }
+    );
+    assert!(progress.apply(&started("MIL-0002")).is_ok());
+}
+
+#[test]
+fn a_milestone_outside_the_plan_is_refused() {
+    let progress = planned();
+    assert_eq!(
+        refusal(&progress, started("MIL-0009")),
+        Refusal::NotInPlan {
+            milestone: mil("MIL-0009")
+        }
+    );
+}
+
+#[test]
+fn every_planned_milestone_can_run_in_order() {
+    let mut events = full_milestone("MIL-0001");
+    events.extend(full_milestone("MIL-0002"));
+    events.extend(full_milestone("MIL-0003"));
+    let progress = run(events);
+    assert_eq!(progress.milestones().len(), 3);
+    assert!(progress.open_milestone().is_none());
 }
 
 // Test hash
@@ -470,7 +534,7 @@ fn a_round_cannot_open_while_a_milestone_is_open() {
 #[test]
 fn a_round_needs_a_finished_milestone_and_items() {
     assert_eq!(
-        refusal(&Progress::new(), open_round(1, &["FIX-0001"])),
+        refusal(&planned(), open_round(1, &["FIX-0001"])),
         Refusal::NothingToReview
     );
     let progress = run(after_milestone());

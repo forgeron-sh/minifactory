@@ -1,4 +1,7 @@
+use std::num::NonZeroU32;
+
 use super::*;
+use crate::id::{FixId, MilestoneId};
 
 #[test]
 fn decision_status_round_trips() {
@@ -33,4 +36,142 @@ fn a_mission_links_decisions_and_drives() {
     mission.drives.push("DRV-0002".parse().unwrap());
     assert_eq!(mission.decided, [DecisionId::new(2)]);
     assert_eq!(mission.drives, [DriveId::new(2)]);
+}
+
+// Milestones and fix items are entities whose links are fields (DEC-0009).
+
+fn pos(n: u32) -> NonZeroU32 {
+    NonZeroU32::new(n).unwrap()
+}
+
+fn milestone(id: u32, mission: u32, position: u32) -> Milestone {
+    Milestone::new(
+        MilestoneId::new(id),
+        MissionId::new(mission),
+        pos(position),
+        format!("milestone {position}"),
+    )
+}
+
+fn planned(ids: &[u32]) -> Mission {
+    let mut mission = Mission::new(MissionId::new(1), "Model");
+    mission.milestones = ids.iter().copied().map(MilestoneId::new).collect();
+    mission
+}
+
+#[test]
+fn links_are_fields() {
+    let milestone = milestone(7, 1, 2);
+    assert_eq!(milestone.mission, MissionId::new(1));
+    assert_eq!(milestone.position, pos(2));
+    let fix = FixItem::new(FixId::new(3), MissionId::new(1), 2, "rename");
+    assert_eq!(fix.mission, MissionId::new(1));
+    assert_eq!(fix.round, 2);
+    assert_eq!(fix.title, "rename");
+    let mission = planned(&[7, 8]);
+    assert_eq!(mission.milestones, [MilestoneId::new(7), MilestoneId::new(8)]);
+}
+
+#[test]
+fn a_sound_plan_has_no_issue() {
+    let mission = planned(&[4, 5, 6]);
+    let milestones = [milestone(6, 1, 3), milestone(4, 1, 1), milestone(5, 1, 2)];
+    assert_eq!(mission.plan_issues(&milestones), []);
+}
+
+#[test]
+fn a_gap_in_positions_is_reported() {
+    let mission = planned(&[4, 6]);
+    let milestones = [milestone(4, 1, 1), milestone(6, 1, 3)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [PlanIssue::Gap { missing: pos(2) }]
+    );
+}
+
+#[test]
+fn a_plan_that_does_not_start_at_one_has_a_gap() {
+    let mission = planned(&[4]);
+    assert_eq!(
+        mission.plan_issues(&[milestone(4, 1, 2)]),
+        [PlanIssue::Gap { missing: pos(1) }]
+    );
+}
+
+#[test]
+fn a_duplicate_position_is_reported() {
+    let mission = planned(&[4, 5]);
+    let milestones = [milestone(4, 1, 1), milestone(5, 1, 1)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [
+            PlanIssue::DuplicatePosition {
+                position: pos(1),
+                first: MilestoneId::new(4),
+                second: MilestoneId::new(5),
+            },
+            PlanIssue::Gap { missing: pos(2) },
+        ]
+    );
+}
+
+#[test]
+fn a_milestone_of_another_mission_is_reported() {
+    let mission = planned(&[4]);
+    let milestones = [milestone(4, 1, 1), milestone(9, 2, 2)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [PlanIssue::OtherMission {
+            milestone: MilestoneId::new(9),
+            mission: MissionId::new(2),
+        }]
+    );
+}
+
+#[test]
+fn the_mission_list_and_the_milestones_must_agree() {
+    let mission = planned(&[4, 5, 5]);
+    let milestones = [milestone(4, 1, 1), milestone(6, 1, 2)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [
+            PlanIssue::ListedTwice {
+                milestone: MilestoneId::new(5)
+            },
+            PlanIssue::Missing {
+                milestone: MilestoneId::new(5)
+            },
+            PlanIssue::NotListed {
+                milestone: MilestoneId::new(6)
+            },
+        ]
+    );
+}
+
+#[test]
+fn the_mission_list_follows_positions() {
+    let mission = planned(&[5, 4]);
+    let milestones = [milestone(4, 1, 1), milestone(5, 1, 2)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [
+            PlanIssue::ListOrder {
+                position: pos(1),
+                listed: MilestoneId::new(5),
+                expected: MilestoneId::new(4),
+            },
+            PlanIssue::ListOrder {
+                position: pos(2),
+                listed: MilestoneId::new(4),
+                expected: MilestoneId::new(5),
+            },
+        ]
+    );
+}
+
+#[test]
+fn plan_issues_read_as_one_line() {
+    let text = PlanIssue::Gap { missing: pos(2) }.to_string();
+    assert!(text.contains('2'));
+    assert!(!text.contains('\n'));
 }
