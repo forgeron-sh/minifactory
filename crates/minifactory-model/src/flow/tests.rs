@@ -622,7 +622,10 @@ fn a_finished_item_cannot_be_started_or_done_again() {
 #[test]
 fn item_steps_need_an_open_round() {
     let board = run(after_milestones());
-    assert_eq!(refusal(&board, item_started("FIX-0001")), Refusal::NoRoundOpen);
+    assert_eq!(
+        refusal(&board, item_started("FIX-0001")),
+        Refusal::NoRoundOpen
+    );
     // Already in review: there is no round to close.
     assert_eq!(
         apply_raw(&board, vec![review_requested()]).unwrap_err(),
@@ -688,7 +691,9 @@ fn review_needs_a_milestone() {
         .1;
     empty = apply_raw(
         &empty,
-        vec![Change::Mission(MissionEvent::Started { mission: mission() })],
+        vec![Change::Mission(MissionEvent::Started {
+            mission: mission(),
+        })],
     )
     .unwrap();
     assert_eq!(
@@ -823,7 +828,10 @@ fn a_not_valid_verdict_opens_a_fix_round() {
             Change::NewFix(fix_item("FIX-0002", 1)),
         ]
     );
-    let board = board.declare(&not_valid(1, &["FIX-0001", "FIX-0002"])).unwrap().1;
+    let board = board
+        .declare(&not_valid(1, &["FIX-0001", "FIX-0002"]))
+        .unwrap()
+        .1;
     assert_eq!(state(&board), MissionState::Running);
     assert_eq!(board.mission().round, 1);
     assert_eq!(fix_state(&board, "FIX-0001"), &FixState::Pending);
@@ -1160,10 +1168,7 @@ fn a_refused_group_changes_nothing() {
 
 #[test]
 fn a_change_names_its_entity() {
-    assert_eq!(
-        review_requested().entity(),
-        EntityId::Mission(mission())
-    );
+    assert_eq!(review_requested().entity(), EntityId::Mission(mission()));
     assert_eq!(
         Change::NewFix(fix_item("FIX-0007", 1)).entity(),
         EntityId::Fix(fix("FIX-0007"))

@@ -145,7 +145,10 @@ fn a_drive_whose_writers_cannot_read_it_is_reported() {
         }]
     );
     let text = drive.issues().first().unwrap().to_string();
-    assert!(text.contains("DRV-0001") && text.contains("coder"), "{text}");
+    assert!(
+        text.contains("DRV-0001") && text.contains("coder"),
+        "{text}"
+    );
 }
 
 #[test]

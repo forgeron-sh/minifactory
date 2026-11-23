@@ -2,9 +2,8 @@
 //!
 //! A work item is a milestone, handled by the coder, or a fix item, handled by the
 //! fixer. Each is an entity with its own events and a [`Snapshot`] folded from them.
-//! [`Progress`] holds the snapshots of one mission and applies the rules that span
-//! several of them. Every function is pure and returns the next state or a [`Refusal`]
-//! that says which step was expected. The clock and the hashing belong to the caller:
+//! The rules that span several entities are in [`crate::flow`]. Every function is pure
+//! and returns the next state or a [`Refusal`] that says which step was expected. The clock and the hashing belong to the caller:
 //! events carry the values.
 
 use std::fmt;
@@ -14,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::entity::{FixItem, Milestone};
-use crate::id::{FixId, IdError, MilestoneId, WorkItemId};
+use crate::flow::{MissionState, MissionStep};
+use crate::id::{FixId, IdError, MilestoneId, MissionId, WorkItemId};
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
 /// human (DEC-0002).
@@ -83,24 +83,18 @@ pub enum Step {
     TestsWritten,
     ImplementationDone,
     MilestoneDone,
-    RoundOpened,
     ItemStarted,
     ItemDone,
-    RoundClosed,
-    ProblemDeclared,
 }
 
 impl Step {
-    pub const ALL: [Step; 9] = [
+    pub const ALL: [Step; 6] = [
         Step::MilestoneStarted,
         Step::TestsWritten,
         Step::ImplementationDone,
         Step::MilestoneDone,
-        Step::RoundOpened,
         Step::ItemStarted,
         Step::ItemDone,
-        Step::RoundClosed,
-        Step::ProblemDeclared,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -109,11 +103,8 @@ impl Step {
             Step::TestsWritten => "tests written",
             Step::ImplementationDone => "implementation done",
             Step::MilestoneDone => "milestone done",
-            Step::RoundOpened => "round opened",
             Step::ItemStarted => "review item started",
             Step::ItemDone => "review item done",
-            Step::RoundClosed => "round closed",
-            Step::ProblemDeclared => "problem declared",
         }
     }
 }
@@ -180,25 +171,14 @@ impl MilestoneEvent {
 /// An event on a fix item's own ref. Each one names the fix item it concerns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FixEvent {
-    Started {
-        item: FixId,
-    },
-    Done {
-        item: FixId,
-        at: Timestamp,
-    },
-    /// The reviewer still refuses this item after the last round.
-    ProblemDeclared {
-        item: FixId,
-    },
+    Started { item: FixId },
+    Done { item: FixId, at: Timestamp },
 }
 
 impl FixEvent {
     pub const fn item(&self) -> FixId {
         match self {
-            FixEvent::Started { item }
-            | FixEvent::Done { item, .. }
-            | FixEvent::ProblemDeclared { item } => *item,
+            FixEvent::Started { item } | FixEvent::Done { item, .. } => *item,
         }
     }
 
@@ -206,7 +186,6 @@ impl FixEvent {
         match self {
             FixEvent::Started { .. } => Step::ItemStarted,
             FixEvent::Done { .. } => Step::ItemDone,
-            FixEvent::ProblemDeclared { .. } => Step::ProblemDeclared,
         }
     }
 }
@@ -252,8 +231,6 @@ pub enum Refusal {
     UntreatedItem { item: WorkItemId },
     #[error("no round is open")]
     NoRoundOpen,
-    #[error("round {round} is still open")]
-    RoundOpen { round: u8 },
     #[error("expected round {expected}, got {got}")]
     RoundOutOfSequence { expected: u8, got: u8 },
     #[error("at most {max} rounds of fix")]
@@ -264,8 +241,21 @@ pub enum Refusal {
     NothingToReview,
     #[error("milestones are over once a round of fix has begun")]
     MilestonePhaseOver,
-    #[error("only {rounds} rounds closed, a problem needs {required}")]
-    ProblemTooEarly { rounds: u8, required: u8 },
+    #[error("{milestone} is not done: review needs every milestone of the plan")]
+    UnfinishedMilestone { milestone: MilestoneId },
+    #[error("{mission}: cannot record {got}, the mission is {state}")]
+    MissionOutOfOrder {
+        mission: MissionId,
+        got: MissionStep,
+        state: MissionState,
+    },
+    #[error("{mission} is {state}: work steps need it running")]
+    MissionNotRunning {
+        mission: MissionId,
+        state: MissionState,
+    },
+    #[error("this concerns {got}, not {expected}")]
+    OtherMission { expected: MissionId, got: MissionId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,24 +310,20 @@ impl MilestoneState {
 pub enum FixState {
     Pending,
     Started,
-    Done {
-        at: Timestamp,
-    },
-    /// Refused again after the last round: a human decides.
-    Problem,
+    Done { at: Timestamp },
 }
 
 impl FixState {
-    const fn is_started(&self) -> bool {
+    pub const fn is_started(&self) -> bool {
         match self {
             FixState::Started => true,
-            FixState::Pending | FixState::Done { .. } | FixState::Problem => false,
+            FixState::Pending | FixState::Done { .. } => false,
         }
     }
 
-    const fn is_finished(&self) -> bool {
+    pub const fn is_done(&self) -> bool {
         match self {
-            FixState::Done { .. } | FixState::Problem => true,
+            FixState::Done { .. } => true,
             FixState::Pending | FixState::Started => false,
         }
     }
@@ -458,339 +444,28 @@ impl Snapshot for FixSnapshot {
         let state = match (&self.state, event) {
             (FixState::Pending, FixEvent::Started { .. }) => FixState::Started,
             (FixState::Started, FixEvent::Done { at, .. }) => FixState::Done { at: *at },
-            (FixState::Done { .. }, FixEvent::ProblemDeclared { .. }) => FixState::Problem,
-            (FixState::Pending, FixEvent::Done { .. } | FixEvent::ProblemDeclared { .. }) => {
+            (FixState::Pending, FixEvent::Done { .. }) => {
                 return Err(Refusal::OutOfOrder {
                     item,
                     got: event.step(),
                     expected: Step::ItemStarted,
                 });
             }
-            (FixState::Started, FixEvent::Started { .. } | FixEvent::ProblemDeclared { .. }) => {
+            (FixState::Started, FixEvent::Started { .. }) => {
                 return Err(Refusal::OutOfOrder {
                     item,
                     got: event.step(),
                     expected: Step::ItemDone,
                 });
             }
-            (FixState::Done { .. }, FixEvent::Started { .. } | FixEvent::Done { .. })
-            | (
-                FixState::Problem,
-                FixEvent::Started { .. } | FixEvent::Done { .. } | FixEvent::ProblemDeclared { .. },
-            ) => return Err(Refusal::AlreadyRecorded { item }),
+            (FixState::Done { .. }, FixEvent::Started { .. } | FixEvent::Done { .. }) => {
+                return Err(Refusal::AlreadyRecorded { item });
+            }
         };
         Ok(Self {
             item: self.item.clone(),
             state,
         })
-    }
-}
-
-/// What may be declared on a mission's work items. Milestone and fix item steps are
-/// the events of those entities; rounds span several fix items.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Event {
-    Milestone(MilestoneEvent),
-    Fix(FixEvent),
-    /// The reviewer refused: the fixer gets these items, in a numbered round.
-    RoundOpened {
-        round: u8,
-        items: Vec<FixItem>,
-    },
-    RoundClosed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Round {
-    number: u8,
-    closed: bool,
-}
-
-impl Round {
-    pub const fn number(&self) -> u8 {
-        self.number
-    }
-
-    pub const fn is_closed(&self) -> bool {
-        self.closed
-    }
-}
-
-/// The snapshots of a mission's milestones and fix items, and the rules that span
-/// several of them: one open milestone at a time, in the order of the plan, one fix
-/// item in progress at a time, and rounds that close only when every item is treated.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Progress {
-    /// In the order of the plan.
-    milestones: Vec<MilestoneSnapshot>,
-    rounds: Vec<Round>,
-    fixes: Vec<FixSnapshot>,
-}
-
-impl Progress {
-    /// Starts from the mission's milestones, in the order of its plan.
-    pub fn new(plan: Vec<Milestone>) -> Self {
-        Self {
-            milestones: plan.into_iter().map(MilestoneSnapshot::new).collect(),
-            rounds: Vec::new(),
-            fixes: Vec::new(),
-        }
-    }
-
-    pub fn milestones(&self) -> &[MilestoneSnapshot] {
-        &self.milestones
-    }
-
-    pub fn milestone(&self, id: MilestoneId) -> Option<&MilestoneSnapshot> {
-        self.milestones.iter().find(|m| m.milestone.id == id)
-    }
-
-    pub fn fixes(&self) -> &[FixSnapshot] {
-        &self.fixes
-    }
-
-    pub fn fix(&self, id: FixId) -> Option<&FixSnapshot> {
-        self.fixes.iter().find(|f| f.item.id == id)
-    }
-
-    pub fn rounds(&self) -> &[Round] {
-        &self.rounds
-    }
-
-    /// The milestone that is started and not yet closed, if any.
-    pub fn open_milestone(&self) -> Option<&MilestoneSnapshot> {
-        self.open_milestone_step().map(|(milestone, _)| milestone)
-    }
-
-    fn open_milestone_step(&self) -> Option<(&MilestoneSnapshot, Step)> {
-        self.milestones
-            .iter()
-            .find_map(|m| m.state.open_step().map(|step| (m, step)))
-    }
-
-    /// The hash of the test files recorded at "tests written", for the reviewer to
-    /// compare with the tests as they are now.
-    pub fn tests_hash(&self, milestone: MilestoneId) -> Option<&ContentHash> {
-        self.milestone(milestone)?.tests.as_ref()
-    }
-
-    /// The hash of the tree recorded at "implementation done".
-    pub fn tree_hash(&self, milestone: MilestoneId) -> Option<&ContentHash> {
-        self.milestone(milestone)?.tree.as_ref()
-    }
-
-    /// Whether the tests now differ from those recorded; `None` when none was recorded.
-    pub fn tests_changed(&self, milestone: MilestoneId, current: &ContentHash) -> Option<bool> {
-        self.milestone(milestone)?.tests_changed(current)
-    }
-
-    pub fn problems(&self) -> impl Iterator<Item = &FixSnapshot> {
-        self.fixes.iter().filter(|f| f.state == FixState::Problem)
-    }
-
-    pub fn has_problem(&self) -> bool {
-        self.problems().next().is_some()
-    }
-
-    /// Applies an event, or says why it comes out of order. Nothing is changed on refusal.
-    pub fn apply(&self, event: &Event) -> Result<Progress, Refusal> {
-        let mut next = self.clone();
-        match event {
-            Event::Milestone(event) => next.apply_milestone(event)?,
-            Event::Fix(FixEvent::ProblemDeclared { item }) => next.declare_problem(*item)?,
-            Event::Fix(event @ (FixEvent::Started { .. } | FixEvent::Done { .. })) => {
-                next.apply_fix(event)?;
-            }
-            Event::RoundOpened { round, items } => next.open_round(*round, items)?,
-            Event::RoundClosed => next.close_round()?,
-        }
-        Ok(next)
-    }
-
-    fn apply_milestone(&mut self, event: &MilestoneEvent) -> Result<(), Refusal> {
-        if !self.rounds.is_empty() {
-            return Err(Refusal::MilestonePhaseOver);
-        }
-        let id = event.milestone();
-        if let Some((open, expected)) = self.open_milestone_step() {
-            let open = open.milestone.id;
-            match event {
-                MilestoneEvent::Started { .. } => {
-                    return Err(Refusal::MilestoneOpen {
-                        open,
-                        expected,
-                        rejected: id,
-                    });
-                }
-                MilestoneEvent::TestsWritten { .. }
-                | MilestoneEvent::ImplementationDone { .. }
-                | MilestoneEvent::Done { .. } => {
-                    if open != id {
-                        return Err(Refusal::WrongItem {
-                            open: open.into(),
-                            got: id.into(),
-                            expected,
-                        });
-                    }
-                }
-            }
-        }
-        let next_planned = self
-            .milestones
-            .iter()
-            .find(|m| !m.state.is_done())
-            .map(|m| m.milestone.id);
-        let snapshot = self
-            .milestones
-            .iter_mut()
-            .find(|m| m.milestone.id == id)
-            .ok_or(Refusal::NotInPlan { milestone: id })?;
-        if let MilestoneEvent::Started { .. } = event
-            && !snapshot.state.is_done()
-            && let Some(expected) = next_planned
-            && expected != id
-        {
-            return Err(Refusal::OutOfPlan { got: id, expected });
-        }
-        *snapshot = snapshot.apply(event)?;
-        Ok(())
-    }
-
-    fn open_round_number(&self) -> Result<u8, Refusal> {
-        self.rounds
-            .iter()
-            .find(|r| !r.closed)
-            .map(Round::number)
-            .ok_or(Refusal::NoRoundOpen)
-    }
-
-    fn apply_fix(&mut self, event: &FixEvent) -> Result<(), Refusal> {
-        let round = self.open_round_number()?;
-        let id = event.item();
-        let item = WorkItemId::from(id);
-        let in_progress = self
-            .fixes
-            .iter()
-            .find(|f| f.item.round == round && f.state.is_started())
-            .map(|f| f.item.id);
-        let snapshot = self
-            .fixes
-            .iter_mut()
-            .find(|f| f.item.id == id && f.item.round == round)
-            .ok_or(Refusal::UnknownItem { item })?;
-        if snapshot.state.is_finished() {
-            return Err(Refusal::AlreadyRecorded { item });
-        }
-        if let Some(open) = in_progress
-            && open != id
-        {
-            return Err(match event {
-                FixEvent::Started { .. } => Refusal::OutOfOrder {
-                    item: open.into(),
-                    got: Step::ItemStarted,
-                    expected: Step::ItemDone,
-                },
-                FixEvent::Done { .. } | FixEvent::ProblemDeclared { .. } => Refusal::WrongItem {
-                    open: open.into(),
-                    got: item,
-                    expected: Step::ItemDone,
-                },
-            });
-        }
-        *snapshot = snapshot.apply(event)?;
-        Ok(())
-    }
-
-    fn open_round(&mut self, number: u8, items: &[FixItem]) -> Result<(), Refusal> {
-        if let Some(open) = self.rounds.iter().find(|r| !r.closed) {
-            return Err(Refusal::RoundOpen { round: open.number });
-        }
-        if let Some((open, expected)) = self.open_milestone_step() {
-            return Err(Refusal::OutOfOrder {
-                item: open.milestone.id.into(),
-                got: Step::RoundOpened,
-                expected,
-            });
-        }
-        if self.milestones.iter().all(|m| !m.state.is_done()) {
-            return Err(Refusal::NothingToReview);
-        }
-        if self.rounds.len() >= usize::from(MAX_FIX_ROUNDS) {
-            return Err(Refusal::FixRoundsExhausted {
-                max: MAX_FIX_ROUNDS,
-            });
-        }
-        let expected = u8::try_from(self.rounds.len() + 1).unwrap_or(u8::MAX);
-        if number != expected {
-            return Err(Refusal::RoundOutOfSequence {
-                expected,
-                got: number,
-            });
-        }
-        if items.is_empty() {
-            return Err(Refusal::EmptyRound);
-        }
-        for (position, item) in items.iter().enumerate() {
-            let repeated = items
-                .iter()
-                .skip(position + 1)
-                .any(|other| other.id == item.id);
-            if repeated || self.fix(item.id).is_some() {
-                return Err(Refusal::AlreadyRecorded {
-                    item: item.id.into(),
-                });
-            }
-            if item.round != number {
-                return Err(Refusal::RoundOutOfSequence {
-                    expected: number,
-                    got: item.round,
-                });
-            }
-        }
-        self.rounds.push(Round {
-            number,
-            closed: false,
-        });
-        self.fixes
-            .extend(items.iter().cloned().map(FixSnapshot::new));
-        Ok(())
-    }
-
-    fn close_round(&mut self) -> Result<(), Refusal> {
-        let number = self.open_round_number()?;
-        if let Some(untreated) = self
-            .fixes
-            .iter()
-            .find(|f| f.item.round == number && !f.state.is_finished())
-        {
-            return Err(Refusal::UntreatedItem {
-                item: untreated.item.id.into(),
-            });
-        }
-        if let Some(round) = self.rounds.iter_mut().find(|r| r.number == number) {
-            round.closed = true;
-        }
-        Ok(())
-    }
-
-    fn declare_problem(&mut self, id: FixId) -> Result<(), Refusal> {
-        if let Some(open) = self.rounds.iter().find(|r| !r.closed) {
-            return Err(Refusal::RoundOpen { round: open.number });
-        }
-        if self.rounds.len() < usize::from(MAX_FIX_ROUNDS) {
-            return Err(Refusal::ProblemTooEarly {
-                rounds: u8::try_from(self.rounds.len()).unwrap_or(u8::MAX),
-                required: MAX_FIX_ROUNDS,
-            });
-        }
-        let last = self.rounds.last().map(Round::number);
-        let snapshot = self
-            .fixes
-            .iter_mut()
-            .find(|f| f.item.id == id && Some(f.item.round) == last)
-            .ok_or(Refusal::UnknownItem { item: id.into() })?;
-        *snapshot = snapshot.apply(&FixEvent::ProblemDeclared { item: id })?;
-        Ok(())
     }
 }
 
