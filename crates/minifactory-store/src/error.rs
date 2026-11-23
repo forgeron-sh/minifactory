@@ -55,6 +55,10 @@ pub enum StoreError {
         command: &'static str,
         reason: String,
     },
+    /// A record that spans a mission's board: only a group written on that board
+    /// applies the rules between its entities, so `append` does not write it.
+    #[error("{reference}: a flow record is written with write_group, on its mission's board")]
+    NeedsGroup { reference: String },
     /// A record that cannot follow the head it is given.
     #[error("{reference}: {reason}")]
     WrongRecord {

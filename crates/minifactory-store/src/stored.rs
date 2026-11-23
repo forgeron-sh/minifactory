@@ -33,6 +33,11 @@ pub trait Stored:
 
     /// The snapshot right after creation, before any event.
     fn create(definition: Self::Definition) -> Self;
+
+    /// Whether `append` may write the record on its own. A record that changes what a
+    /// mission's board decides is written only by a group on that board, so that every
+    /// rule between entities applies to it (DEC-0009).
+    fn written_alone(record: &RecordOf<Self>) -> bool;
 }
 
 impl Stored for MissionSnapshot {
@@ -49,6 +54,14 @@ impl Stored for MissionSnapshot {
 
     fn create(definition: Mission) -> Self {
         Self::new(definition)
+    }
+
+    /// A mission is created alone; every event of its flow is part of its board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) => true,
+            Record::Event(_) => false,
+        }
     }
 }
 
@@ -67,6 +80,15 @@ impl Stored for MilestoneSnapshot {
     fn create(definition: Milestone) -> Self {
         Self::new(definition)
     }
+
+    /// A milestone is created alone; its steps can start the mission or request its
+    /// review.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) => true,
+            Record::Event(_) => false,
+        }
+    }
 }
 
 impl Stored for FixSnapshot {
@@ -83,6 +105,14 @@ impl Stored for FixSnapshot {
 
     fn create(definition: FixItem) -> Self {
         Self::new(definition)
+    }
+
+    /// A fix item comes with the verdict that opens its round, and its last step
+    /// requests the review.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => false,
+        }
     }
 }
 
@@ -103,6 +133,13 @@ impl Stored for Decision {
     fn create(definition: Decision) -> Self {
         Decision::new(definition.id, definition.title)
     }
+
+    /// A decision belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
 }
 
 impl Stored for Drive {
@@ -119,5 +156,12 @@ impl Stored for Drive {
 
     fn create(definition: Drive) -> Self {
         definition
+    }
+
+    /// A drive belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
     }
 }

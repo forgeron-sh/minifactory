@@ -202,8 +202,11 @@ impl Store {
 
     /// Writes one record on an entity's ref: its creation when `head` is `None`, or an
     /// event after `head`, the commit the caller read. The model applies the event first
-    /// and its refusal is returned with nothing written. The ref moves only if it still
-    /// points at `head`; otherwise the error is a conflict carrying the head found.
+    /// and its refusal is returned with nothing written. A record of a mission's flow
+    /// (any event of a mission, milestone or fix item, and a fix item's creation) is
+    /// then refused with nothing written: it goes through [`Store::write_group`]. The
+    /// ref moves only if it still points at `head`; otherwise the error is a conflict
+    /// carrying the head found.
     pub fn append<S: Stored>(
         &self,
         id: S::Id,
@@ -232,6 +235,11 @@ impl Store {
             reference: reference.clone(),
             issue,
         })?;
+        // After the model, so a record the model refuses gets the model's refusal
+        // whatever path it would take.
+        if !S::written_alone(record) {
+            return Err(StoreError::NeedsGroup { reference });
+        }
         let new = self.write_record(id, head, record, &snapshot)?;
         self.transact(&[Move {
             reference,
