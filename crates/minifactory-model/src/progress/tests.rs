@@ -286,3 +286,171 @@ fn the_clock_type_is_exported_with_the_events() {
     let at: crate::Timestamp = crate::Timestamp::from_unix_seconds(5);
     assert_eq!(at.as_unix_seconds(), 5);
 }
+
+// Snapshots read from storage carry invariants that deserialization does not check
+// (finding 7 of the MIS-0002 review).
+
+fn finished(id: &str) -> MilestoneSnapshot {
+    MilestoneSnapshot::new(definition(id))
+        .replay(&milestone_events(id))
+        .unwrap()
+}
+
+#[test]
+fn every_snapshot_reached_by_a_fold_is_valid() {
+    let start = MilestoneSnapshot::new(definition("MIL-0001"));
+    assert_eq!(start.validate(), Ok(()));
+    let events = milestone_events("MIL-0001");
+    for n in 1..=events.len() {
+        let prefix = events.get(..n).unwrap();
+        assert_eq!(start.replay(prefix).unwrap().validate(), Ok(()), "{n}");
+    }
+    let item = FixSnapshot::new(fix_item("FIX-0001", 1));
+    assert_eq!(item.validate(), Ok(()));
+    let started = item
+        .apply(&FixEvent::Started {
+            item: fix("FIX-0001"),
+        })
+        .unwrap();
+    assert_eq!(started.validate(), Ok(()));
+    let done = started
+        .apply(&FixEvent::Done {
+            item: fix("FIX-0001"),
+            at: at(3),
+        })
+        .unwrap();
+    assert_eq!(done.validate(), Ok(()));
+}
+
+#[test]
+fn a_milestone_past_tests_written_needs_its_test_hash() {
+    for state in [
+        MilestoneState::TestsWritten,
+        MilestoneState::ImplementationDone,
+        MilestoneState::Done { at: at(10) },
+    ] {
+        let mut snapshot = finished("MIL-0001");
+        snapshot.state = state.clone();
+        snapshot.tests = None;
+        assert_eq!(
+            snapshot.validate(),
+            Err(SnapshotIssue::MissingTestHash {
+                milestone: mil("MIL-0001")
+            }),
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn a_milestone_past_implementation_needs_its_tree_hash() {
+    for state in [
+        MilestoneState::ImplementationDone,
+        MilestoneState::Done { at: at(10) },
+    ] {
+        let mut snapshot = finished("MIL-0001");
+        snapshot.state = state.clone();
+        snapshot.tree = None;
+        assert_eq!(
+            snapshot.validate(),
+            Err(SnapshotIssue::MissingTreeHash {
+                milestone: mil("MIL-0001")
+            }),
+            "{state:?}"
+        );
+    }
+    // Before "implementation done" no tree is expected.
+    let mut snapshot = finished("MIL-0001");
+    snapshot.state = MilestoneState::TestsWritten;
+    snapshot.tree = None;
+    assert_eq!(snapshot.validate(), Ok(()));
+}
+
+#[test]
+fn a_done_milestone_without_test_hash_read_from_its_format_is_refused() {
+    let text = serde_json::to_string(&finished("MIL-0001"))
+        .unwrap()
+        .replace("\"tests\":\"aa\"", "\"tests\":null");
+    let read: MilestoneSnapshot = serde_json::from_str(&text).unwrap();
+    assert!(read.state.is_done());
+    assert_eq!(
+        read.validate(),
+        Err(SnapshotIssue::MissingTestHash {
+            milestone: mil("MIL-0001")
+        })
+    );
+}
+
+#[test]
+fn a_fix_item_outside_the_rounds_is_refused() {
+    for round in [0, MAX_FIX_ROUNDS + 1, 9] {
+        assert_eq!(
+            FixSnapshot::new(fix_item("FIX-0001", round)).validate(),
+            Err(SnapshotIssue::FixRoundOutOfRange {
+                item: fix("FIX-0001"),
+                round
+            })
+        );
+    }
+    for round in 1..=MAX_FIX_ROUNDS {
+        assert_eq!(
+            FixSnapshot::new(fix_item("FIX-0001", round)).validate(),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn snapshot_issues_read_as_one_line_naming_the_entity() {
+    for issue in [
+        SnapshotIssue::MissingTestHash {
+            milestone: mil("MIL-0001"),
+        },
+        SnapshotIssue::MissingTreeHash {
+            milestone: mil("MIL-0001"),
+        },
+    ] {
+        let text = issue.to_string();
+        assert!(text.contains("MIL-0001"), "{text}");
+        assert!(!text.contains('\n'));
+    }
+}
+
+// Events are what each commit of an entity's ref records (DEC-0009).
+
+#[test]
+fn work_item_events_round_trip_through_their_format() {
+    for event in milestone_events("MIL-0001") {
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains("\"MIL-0001\""), "{text}");
+        assert_eq!(
+            serde_json::from_str::<MilestoneEvent>(&text).unwrap(),
+            event
+        );
+    }
+    let text = serde_json::to_string(&MilestoneEvent::TestsWritten {
+        milestone: mil("MIL-0001"),
+        tests: hash("aa"),
+    })
+    .unwrap();
+    assert!(text.contains("tests_written"), "{text}");
+    assert!(text.contains("\"aa\""), "{text}");
+    for event in [
+        FixEvent::Started {
+            item: fix("FIX-0001"),
+        },
+        FixEvent::Done {
+            item: fix("FIX-0001"),
+            at: at(4),
+        },
+    ] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert!(text.contains("\"FIX-0001\""), "{text}");
+        assert_eq!(serde_json::from_str::<FixEvent>(&text).unwrap(), event);
+    }
+    // An event read back goes through the same parsers as a snapshot.
+    let text = serde_json::to_string(&milestone_events("MIL-0001")[0])
+        .unwrap()
+        .replace("MIL-0001", "MIL-0000");
+    assert!(serde_json::from_str::<MilestoneEvent>(&text).is_err());
+}

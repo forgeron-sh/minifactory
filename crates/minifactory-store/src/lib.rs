@@ -1,0 +1,50 @@
+//! Minifactory's model in git refs (DEC-0006, DEC-0009).
+//!
+//! Every entity has its own ref under `refs/minifactory/`. Each event is a commit whose
+//! tree holds `event.json` and `state.json`, the snapshot after that event, so a reader
+//! shows an entity from its latest commit and the parent chain is its history. This
+//! crate and the CLI are the only ones that do I/O: every rule comes from
+//! `minifactory-model`.
+
+mod allocate;
+mod error;
+mod group;
+pub mod layout;
+mod read;
+mod stored;
+mod transport;
+mod write;
+
+use std::fmt;
+use std::path::Path;
+
+use gix::ObjectId;
+
+pub use error::StoreError;
+pub use read::{BoardRead, Entry};
+pub use stored::{Record, RecordOf, Stored};
+pub use transport::Fetched;
+
+/// The commit a ref points to, as read by a caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Head(ObjectId);
+
+impl fmt::Display for Head {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// One git repository holding Minifactory's refs.
+pub struct Store {
+    repo: gix::Repository,
+}
+
+impl Store {
+    /// Opens the repository at `path`, its working tree or its git directory.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
+        let repo =
+            gix::open(path.as_ref()).map_err(StoreError::git("cannot open the repository"))?;
+        Ok(Self { repo })
+    }
+}

@@ -7,17 +7,36 @@
 use std::fmt;
 use std::str::FromStr;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::id::{DriveId, MissionId};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 use crate::role::Role;
 
 macro_rules! text_enum {
     ($(#[$doc:meta])* $name:ident, $kind:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
         $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        ///
+        /// Written as its text in a snapshot, and read back through the same parser.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        #[serde(try_from = "String", into = "String")]
         pub enum $name {
             $($variant),+
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = DriveFieldError;
+
+            fn try_from(text: String) -> Result<Self, DriveFieldError> {
+                text.parse()
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(value: $name) -> Self {
+                value.as_str().to_owned()
+            }
         }
 
         impl $name {
@@ -72,13 +91,14 @@ text_enum!(
 );
 
 /// Who may read. Unset means everyone, which is the default of DEC-0004.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Readers {
     Everyone,
     Only(Vec<Role>),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drive {
     pub id: DriveId,
     pub name: String,
@@ -147,6 +167,26 @@ impl Drive {
                 role: *role,
             })
             .collect()
+    }
+}
+
+/// An event on a drive's own ref. The model defines none yet: a drive's ref holds its
+/// creation, and its content belongs to the drive mission (DEC-0004).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DriveEvent {}
+
+/// A drive is its own snapshot until it has events.
+impl Snapshot for Drive {
+    type Event = DriveEvent;
+
+    fn apply(&self, event: &DriveEvent) -> Result<Self, Refusal> {
+        match *event {}
+    }
+
+    /// Writers that cannot read are reported by [`Drive::issues`], not refused
+    /// (DEC-0004 is silent on them), so a drive read back has nothing to refuse.
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        Ok(())
     }
 }
 

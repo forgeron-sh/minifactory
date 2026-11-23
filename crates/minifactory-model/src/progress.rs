@@ -12,9 +12,9 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::entity::{FixItem, Milestone};
+use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
-use crate::id::{FixId, IdError, MilestoneId, MissionId, WorkItemId};
+use crate::id::{DecisionId, FixId, IdError, MilestoneId, MissionId, WorkItemId};
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
 /// human (DEC-0002).
@@ -127,7 +127,8 @@ impl FromStr for Step {
 }
 
 /// An event on a milestone's own ref. Each one names the milestone it concerns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MilestoneEvent {
     Started {
         milestone: MilestoneId,
@@ -169,7 +170,8 @@ impl MilestoneEvent {
 }
 
 /// An event on a fix item's own ref. Each one names the fix item it concerns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FixEvent {
     Started { item: FixId },
     Done { item: FixId, at: Timestamp },
@@ -256,6 +258,45 @@ pub enum Refusal {
     },
     #[error("this concerns {got}, not {expected}")]
     OtherMission { expected: MissionId, got: MissionId },
+    #[error("every item of {mission} is done: the same group must request its review")]
+    ReviewNotRequested { mission: MissionId },
+    #[error("{item} must be created in the group of the verdict that opens its round")]
+    FixOutsideVerdict { item: FixId },
+    #[error("{decision} is {status}: it cannot become {got}")]
+    DecisionOutOfOrder {
+        decision: DecisionId,
+        status: DecisionStatus,
+        got: DecisionStatus,
+    },
+    #[error("an event of {got} cannot apply to {expected}")]
+    OtherDecision {
+        expected: DecisionId,
+        got: DecisionId,
+    },
+}
+
+/// Why a snapshot read from storage cannot be one the fold of its events produced.
+/// Deserialization checks the shape of a snapshot; these are the rules between fields.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum SnapshotIssue {
+    #[error("{mission} is at round {round}, past the last round {max}", max = MAX_FIX_ROUNDS)]
+    RoundOutOfRange { mission: MissionId, round: u8 },
+    #[error("{milestone} is past tests written without a test hash")]
+    MissingTestHash { milestone: MilestoneId },
+    #[error("{milestone} is past implementation done without a tree hash")]
+    MissingTreeHash { milestone: MilestoneId },
+    #[error("{item} claims round {round}, outside rounds 1 to {max}", max = MAX_FIX_ROUNDS)]
+    FixRoundOutOfRange { item: FixId, round: u8 },
+    #[error("{item} belongs to {mission}, not {expected}")]
+    FixOfOtherMission {
+        item: FixId,
+        mission: MissionId,
+        expected: MissionId,
+    },
+    #[error("{item} claims round {round}, but only {opened} rounds are opened")]
+    FixRoundNotOpened { item: FixId, round: u8, opened: u8 },
+    #[error("{item} is given twice")]
+    DuplicateFix { item: FixId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -338,6 +379,10 @@ pub trait Snapshot: Clone {
     /// The snapshot after one more event, or why the event is refused.
     fn apply(&self, event: &Self::Event) -> Result<Self, Refusal>;
 
+    /// Whether this snapshot, read from storage, is one the fold could produce, as far
+    /// as the entity alone can tell. A reader checks it before trusting the snapshot.
+    fn validate(&self) -> Result<(), SnapshotIssue>;
+
     /// Folds events in order. Stops at the first refusal.
     fn replay<'a>(&self, events: impl IntoIterator<Item = &'a Self::Event>) -> Result<Self, Refusal>
     where
@@ -413,6 +458,22 @@ impl Snapshot for MilestoneSnapshot {
         }
         Ok(next)
     }
+
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        let milestone = self.milestone.id;
+        let (tested, implemented) = match self.state {
+            MilestoneState::Planned | MilestoneState::Started => (false, false),
+            MilestoneState::TestsWritten => (true, false),
+            MilestoneState::ImplementationDone | MilestoneState::Done { .. } => (true, true),
+        };
+        if tested && self.tests.is_none() {
+            return Err(SnapshotIssue::MissingTestHash { milestone });
+        }
+        if implemented && self.tree.is_none() {
+            return Err(SnapshotIssue::MissingTreeHash { milestone });
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -466,6 +527,19 @@ impl Snapshot for FixSnapshot {
             item: self.item.clone(),
             state,
         })
+    }
+
+    /// Whether the item belongs to its mission and to a round it opened needs the
+    /// mission: [`crate::flow::Board::from_snapshots`] checks it.
+    fn validate(&self) -> Result<(), SnapshotIssue> {
+        let round = self.item.round;
+        if round == 0 || round > MAX_FIX_ROUNDS {
+            return Err(SnapshotIssue::FixRoundOutOfRange {
+                item: self.item.id,
+                round,
+            });
+        }
+        Ok(())
     }
 }
 
