@@ -178,6 +178,19 @@ pub enum Refusal {
         got: Step,
         expected: Step,
     },
+    #[error("{rejected} cannot start: {open} is open, expected {expected} on it")]
+    MilestoneOpen {
+        open: MilestoneId,
+        expected: Step,
+        rejected: MilestoneId,
+    },
+    #[error("{got} cannot start before {expected}, the next milestone of the plan")]
+    OutOfPlan {
+        got: MilestoneId,
+        expected: MilestoneId,
+    },
+    #[error("{milestone} is not a milestone of the plan")]
+    NotInPlan { milestone: MilestoneId },
     #[error("{got}: {open} is the open item, expected {expected} on it")]
     WrongItem {
         open: WorkItemId,
@@ -307,15 +320,21 @@ impl Round {
 }
 
 /// Everything recorded about a mission's work items.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Progress {
+    /// The mission's milestones, in the order they must run.
+    plan: Vec<MilestoneId>,
     milestones: Vec<WorkItem>,
     rounds: Vec<Round>,
 }
 
 impl Progress {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(plan: Vec<MilestoneId>) -> Self {
+        Self {
+            plan,
+            milestones: Vec::new(),
+            rounds: Vec::new(),
+        }
     }
 
     pub fn milestones(&self) -> &[WorkItem] {
@@ -372,7 +391,7 @@ impl Progress {
     pub fn apply(&self, event: &Event) -> Result<Progress, Refusal> {
         let mut next = self.clone();
         match event {
-            Event::MilestoneStarted { milestone } => next.start_milestone(&(*milestone).into())?,
+            Event::MilestoneStarted { milestone } => next.start_milestone(*milestone)?,
             Event::TestsWritten { milestone, tests } => {
                 let item = next.advance_milestone(&(*milestone).into(), Step::TestsWritten)?;
                 item.state = WorkState::TestsWritten;
@@ -408,23 +427,37 @@ impl Progress {
         }
     }
 
-    fn start_milestone(&mut self, id: &WorkItemId) -> Result<(), Refusal> {
+    fn start_milestone(&mut self, id: MilestoneId) -> Result<(), Refusal> {
         self.check_milestone_phase()?;
         if let Some((open, expected)) = self
             .open_milestone()
             .and_then(|m| Some((m.id, m.state.next_milestone_step()?)))
+            && let WorkItemId::Milestone(open) = open
         {
-            return Err(Refusal::OutOfOrder {
-                item: open,
-                got: Step::MilestoneStarted,
+            return Err(Refusal::MilestoneOpen {
+                open,
                 expected,
+                rejected: id,
             });
         }
-        if self.work_item(id).is_some() {
-            return Err(Refusal::AlreadyRecorded { item: *id });
+        let item = WorkItemId::from(id);
+        if self.work_item(&item).is_some() {
+            return Err(Refusal::AlreadyRecorded { item });
+        }
+        if !self.plan.contains(&id) {
+            return Err(Refusal::NotInPlan { milestone: id });
+        }
+        if let Some(expected) = self
+            .plan
+            .iter()
+            .copied()
+            .find(|planned| self.work_item(&WorkItemId::from(*planned)).is_none())
+            && expected != id
+        {
+            return Err(Refusal::OutOfPlan { got: id, expected });
         }
         self.milestones
-            .push(WorkItem::new(*id, WorkKind::Milestone, WorkState::Started));
+            .push(WorkItem::new(item, WorkKind::Milestone, WorkState::Started));
         Ok(())
     }
 

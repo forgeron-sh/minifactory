@@ -10,7 +10,7 @@ pub mod progress;
 pub mod role;
 
 pub use drive::{Drive, DriveFieldError, Layout, Lifetime, Readers, Scope};
-pub use entity::{Decision, DecisionStatus, Mission};
+pub use entity::{Decision, DecisionStatus, FixItem, Milestone, Mission, PlanIssue};
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
     MissionId, NumberedId, WorkItemId, next,

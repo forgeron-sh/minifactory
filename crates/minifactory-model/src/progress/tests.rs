@@ -309,7 +309,10 @@ fn a_milestone_started_out_of_order_is_refused_naming_the_expected_one() {
         }
     );
     let text = err.to_string();
-    assert!(text.contains("MIL-0001") && text.contains("MIL-0002"), "{text}");
+    assert!(
+        text.contains("MIL-0001") && text.contains("MIL-0002"),
+        "{text}"
+    );
 
     let progress = run(full_milestone("MIL-0001"));
     assert_eq!(

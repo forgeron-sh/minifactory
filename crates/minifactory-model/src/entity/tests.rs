@@ -69,7 +69,10 @@ fn links_are_fields() {
     assert_eq!(fix.round, 2);
     assert_eq!(fix.title, "rename");
     let mission = planned(&[7, 8]);
-    assert_eq!(mission.milestones, [MilestoneId::new(7), MilestoneId::new(8)]);
+    assert_eq!(
+        mission.milestones,
+        [MilestoneId::new(7), MilestoneId::new(8)]
+    );
 }
 
 #[test]
