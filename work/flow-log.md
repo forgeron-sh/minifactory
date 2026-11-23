@@ -9,3 +9,4 @@ One row per mission. Minutes are from the coder's launch to the merge. "Blocking
 | MIS-0003 | full (before lanes) | 6 | about 145 | 2 | 3 | store, 4 distinct defects found across the reviews |
 | MIS-0004 | none | 1 | about 20 | 0 | 0 | CI, no review; the one failure was the runner label, found by the CI itself |
 | MIS-0005 | full | 7 | about 270 | 2 + 1 in round 4 accepted | 4 reviews, 3 fix rounds | store hardening; the resumed coder fixed in about 8 minutes per round against 13 for a new fixer; round 4 left two crafted-ref cases, accepted on a human's decision (NB-0021) |
+| MIS-0006 | light | 2 | about 31 | 0 | 1 | CLI read, 1 non-blocking finding (NB-0028); one coder, one reviewer pass, no fix round. Against MIS-0005 (full, about 270 minutes, 4 reviews) the light lane gave the same kind of result for a smaller, less adversarial scope |
