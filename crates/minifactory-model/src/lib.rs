@@ -14,7 +14,7 @@ pub use drive::{Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime
 pub use entity::{Decision, DecisionEvent, DecisionStatus, FixItem, Milestone, Mission, PlanIssue};
 pub use flow::{
     Board, BoardError, Change, Declaration, FlowIssue, Group, MissionEvent, MissionSnapshot,
-    MissionState, MissionStep, Verdict,
+    MissionState, MissionStep, StateError, Verdict, parse_state, state_names,
 };
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,

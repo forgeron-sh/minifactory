@@ -5,3 +5,5 @@
 mod common;
 #[cfg(test)]
 mod init;
+#[cfg(test)]
+mod read;
