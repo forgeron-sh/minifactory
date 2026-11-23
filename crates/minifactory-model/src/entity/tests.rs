@@ -118,6 +118,25 @@ fn a_duplicate_position_is_reported() {
     );
 }
 
+/// Finding 2 of the MIS-0002 review: two records of one milestone at two positions
+/// used to pass, and the second could never leave the planned state.
+#[test]
+fn a_duplicated_milestone_identifier_is_reported() {
+    let mission = planned(&[4]);
+    let milestones = [milestone(4, 1, 1), milestone(4, 1, 2)];
+    assert_eq!(
+        mission.plan_issues(&milestones),
+        [PlanIssue::DuplicateMilestone {
+            milestone: MilestoneId::new(4)
+        }]
+    );
+    let text = PlanIssue::DuplicateMilestone {
+        milestone: MilestoneId::new(4),
+    }
+    .to_string();
+    assert!(text.contains("MIL-0004"), "{text}");
+}
+
 #[test]
 fn a_milestone_of_another_mission_is_reported() {
     let mission = planned(&[4]);

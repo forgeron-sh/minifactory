@@ -4,8 +4,8 @@ use super::*;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
-    ContentHash, FixEvent, FixState, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneState, Refusal,
-    Snapshot, Step, Timestamp,
+    ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneState,
+    Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
 
 fn item(text: &str) -> WorkItemId {
@@ -1180,4 +1180,247 @@ fn a_change_names_its_entity() {
         .entity(),
         EntityId::Fix(fix("FIX-0007"))
     );
+}
+
+// Groups read back from the refs: a group must not leave the mission in a state that
+// only its missing half could exit (finding 3 of the MIS-0002 review).
+
+#[test]
+fn a_group_that_leaves_every_milestone_done_without_review_is_refused() {
+    let mut declarations = after_milestones();
+    declarations.pop();
+    let board = run(declarations);
+    let before = board.clone();
+    let last_done = Change::Milestone(MilestoneEvent::Done {
+        milestone: mil("MIL-0003"),
+        at: at(30),
+    });
+    assert_eq!(
+        apply_raw(&board, vec![last_done.clone()]).unwrap_err(),
+        Refusal::ReviewNotRequested { mission: mission() }
+    );
+    assert_eq!(board, before);
+    assert_eq!(state(&board), MissionState::Running);
+    // With the review request in the same group, the same change is accepted.
+    let after = apply_raw(&board, vec![last_done, review_requested()]).unwrap();
+    assert_eq!(state(&after), MissionState::Review);
+}
+
+#[test]
+fn a_group_that_leaves_every_fix_item_done_without_review_is_refused() {
+    let board = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001"]), item_started("FIX-0001")],
+    ));
+    let last_done = Change::Fix(FixEvent::Done {
+        item: fix("FIX-0001"),
+        at: at(20),
+    });
+    assert_eq!(
+        apply_raw(&board, vec![last_done.clone()]).unwrap_err(),
+        Refusal::ReviewNotRequested { mission: mission() }
+    );
+    let after = apply_raw(&board, vec![last_done, review_requested()]).unwrap();
+    assert_eq!(state(&after), MissionState::Review);
+}
+
+#[test]
+fn the_refusal_of_a_missing_review_names_the_mission() {
+    let text = Refusal::ReviewNotRequested { mission: mission() }.to_string();
+    assert!(text.contains("MIS-0001"), "{text}");
+    assert!(text.contains("review"), "{text}");
+}
+
+// A fix item is created only with the verdict that opens its round (finding 4).
+
+#[test]
+fn a_fix_item_outside_the_opening_verdicts_group_is_refused() {
+    let opened = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    assert_eq!(
+        apply_raw(&opened, vec![Change::NewFix(fix_item("FIX-0002", 1))]).unwrap_err(),
+        Refusal::FixOutsideVerdict {
+            item: fix("FIX-0002")
+        }
+    );
+    let treating = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001"]), item_started("FIX-0001")],
+    ));
+    assert_eq!(
+        apply_raw(&treating, vec![Change::NewFix(fix_item("FIX-0002", 1))]).unwrap_err(),
+        Refusal::FixOutsideVerdict {
+            item: fix("FIX-0002")
+        }
+    );
+    // In the verdict's own group, read back from the refs, items are accepted.
+    let in_review = run(after_milestones());
+    let after = apply_raw(
+        &in_review,
+        vec![
+            Change::Mission(MissionEvent::Verdict {
+                mission: mission(),
+                verdict: Verdict::NotValid,
+            }),
+            Change::NewFix(fix_item("FIX-0001", 1)),
+            Change::NewFix(fix_item("FIX-0002", 1)),
+        ],
+    )
+    .unwrap();
+    assert_eq!(after.fixes().len(), 2);
+    let text = Refusal::FixOutsideVerdict {
+        item: fix("FIX-0002"),
+    }
+    .to_string();
+    assert!(text.contains("FIX-0002"), "{text}");
+}
+
+// Snapshots read from storage are checked before a board is built from them
+// (finding 7 of the MIS-0002 review).
+
+fn in_round_one() -> Board {
+    run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]))
+}
+
+fn rebuild(
+    mission: MissionSnapshot,
+    milestones: Vec<crate::progress::MilestoneSnapshot>,
+    fixes: Vec<FixSnapshot>,
+) -> Result<Board, BoardError> {
+    Board::from_snapshots(mission, milestones, fixes)
+}
+
+#[test]
+fn a_mission_snapshot_with_round_9_is_refused() {
+    let board = in_round_one();
+    let mut snapshot = board.mission().clone();
+    snapshot.round = 9;
+    let issue = SnapshotIssue::RoundOutOfRange {
+        mission: mission(),
+        round: 9,
+    };
+    assert_eq!(snapshot.validate(), Err(issue.clone()));
+    assert_eq!(
+        rebuild(
+            snapshot,
+            board.milestones().to_vec(),
+            board.fixes().to_vec()
+        )
+        .unwrap_err(),
+        BoardError::Snapshot(issue.clone())
+    );
+    // The format reads it back as it is: only validation refuses it.
+    let text = serde_json::to_string(board.mission())
+        .unwrap()
+        .replace("\"round\":1", "\"round\":9");
+    let read: MissionSnapshot = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.validate(), Err(issue));
+    // Every round the flow can reach is valid.
+    for round in 0..=MAX_FIX_ROUNDS {
+        let mut snapshot = board.mission().clone();
+        snapshot.round = round;
+        assert_eq!(snapshot.validate(), Ok(()), "{round}");
+    }
+}
+
+#[test]
+fn a_done_milestone_without_test_hash_is_refused_by_from_snapshots() {
+    let board = in_round_one();
+    let mut milestones = board.milestones().to_vec();
+    if let Some(first) = milestones.first_mut() {
+        first.tests = None;
+    }
+    assert_eq!(
+        rebuild(board.mission().clone(), milestones, board.fixes().to_vec()).unwrap_err(),
+        BoardError::Snapshot(SnapshotIssue::MissingTestHash {
+            milestone: mil("MIL-0001")
+        })
+    );
+}
+
+#[test]
+fn a_fix_item_of_another_mission_is_refused_by_from_snapshots() {
+    let board = in_round_one();
+    let mut fixes = board.fixes().to_vec();
+    fixes.push(FixSnapshot::new(FixItem::new(
+        fix("FIX-0009"),
+        MissionId::new(2),
+        1,
+        "elsewhere",
+    )));
+    assert_eq!(
+        rebuild(board.mission().clone(), board.milestones().to_vec(), fixes).unwrap_err(),
+        BoardError::Snapshot(SnapshotIssue::FixOfOtherMission {
+            item: fix("FIX-0009"),
+            mission: MissionId::new(2),
+            expected: mission(),
+        })
+    );
+}
+
+#[test]
+fn a_fix_item_of_a_round_not_opened_is_refused_by_from_snapshots() {
+    let board = in_round_one();
+    let mut fixes = board.fixes().to_vec();
+    fixes.push(FixSnapshot::new(fix_item("FIX-0002", 2)));
+    assert_eq!(
+        rebuild(board.mission().clone(), board.milestones().to_vec(), fixes).unwrap_err(),
+        BoardError::Snapshot(SnapshotIssue::FixRoundNotOpened {
+            item: fix("FIX-0002"),
+            round: 2,
+            opened: 1,
+        })
+    );
+    // Before any round, no fix item belongs.
+    let running = run(full_milestone("MIL-0001"));
+    assert_eq!(
+        rebuild(
+            running.mission().clone(),
+            running.milestones().to_vec(),
+            vec![FixSnapshot::new(fix_item("FIX-0001", 1))]
+        )
+        .unwrap_err(),
+        BoardError::Snapshot(SnapshotIssue::FixRoundNotOpened {
+            item: fix("FIX-0001"),
+            round: 1,
+            opened: 0,
+        })
+    );
+}
+
+#[test]
+fn a_plan_issue_is_still_reported_by_from_snapshots() {
+    let board = in_round_one();
+    let mut milestones = board.milestones().to_vec();
+    milestones.pop();
+    assert_eq!(
+        rebuild(board.mission().clone(), milestones, board.fixes().to_vec()).unwrap_err(),
+        BoardError::Plan(vec![PlanIssue::Missing {
+            milestone: mil("MIL-0003")
+        }])
+    );
+}
+
+#[test]
+fn a_valid_board_is_rebuilt_at_every_step_of_the_flow() {
+    let mut declarations = with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+            Declaration::Valid,
+        ],
+    );
+    let mut board = planned();
+    for declaration in declarations.drain(..) {
+        board = board.declare(&declaration).unwrap().1;
+        let rebuilt = rebuild(
+            board.mission().clone(),
+            board.milestones().to_vec(),
+            board.fixes().to_vec(),
+        )
+        .unwrap();
+        assert_eq!(rebuilt, board);
+    }
+    assert_eq!(state(&board), MissionState::Done);
 }
