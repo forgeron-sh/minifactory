@@ -56,11 +56,7 @@ fn open(path: &PathBuf) -> Store {
 /// its counters handed out.
 fn created(store: &Store, path: &Path) -> Head {
     write_history_at::<MissionSnapshot>(path, &ref_of(mis(1)), &[Record::Created(mission(&[1]))]);
-    write_history_at::<MilestoneSnapshot>(
-        path,
-        &ref_of(mil(1)),
-        &[Record::Created(milestone(1))],
-    );
+    write_history_at::<MilestoneSnapshot>(path, &ref_of(mil(1)), &[Record::Created(milestone(1))]);
     store.head(mil(1)).unwrap().unwrap()
 }
 

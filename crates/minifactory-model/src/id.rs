@@ -98,12 +98,21 @@ impl fmt::Display for EntityKind {
 }
 
 /// A global identifier `PREFIX-NNNN`, allocated in sequence per kind.
-pub trait NumberedId: Copy + Ord + fmt::Display + FromStr<Err = IdError> {
+///
+/// Only the five identifier types of this crate implement it. A counter records an
+/// identifier as its `Display` prints it, so a caller's own type could print a lower
+/// number than the one it was given and move a counter back.
+pub trait NumberedId: sealed::Sealed + Copy + Ord + fmt::Display + FromStr<Err = IdError> {
     const KIND: EntityKind;
 
     fn from_number(number: u32) -> Self;
 
     fn to_number(self) -> u32;
+}
+
+/// Public in a private module: callers can name `NumberedId` but cannot implement it.
+mod sealed {
+    pub trait Sealed {}
 }
 
 /// Every number of this kind is taken.
@@ -162,6 +171,8 @@ macro_rules! numbered_id {
                 self.0
             }
         }
+
+        impl sealed::Sealed for $name {}
 
         impl NumberedId for $name {
             const KIND: EntityKind = $kind;

@@ -10,12 +10,17 @@ use crate::{Head, Store, StoreError};
 const LAST_FILE: &str = "last";
 
 impl Store {
-    /// The last identifier a counter handed out, read from its head.
-    fn counter_last<I: NumberedId>(&self, reference: &str, head: Head) -> Result<I, StoreError> {
+    /// The last identifier a counter commit records, and the commit's parents.
+    fn counter_at<I: NumberedId>(
+        &self,
+        reference: &str,
+        head: Head,
+    ) -> Result<(I, Vec<Head>), StoreError> {
         let commit = self
             .repo
             .find_commit(head.0)
             .map_err(StoreError::git("cannot read a counter"))?;
+        let parents = commit.parent_ids().map(|id| Head(id.detach())).collect();
         let tree = commit
             .tree()
             .map_err(StoreError::git("cannot read a tree"))?;
@@ -26,19 +31,63 @@ impl Store {
             .repo
             .find_object(entry.oid())
             .map_err(StoreError::git("cannot read a blob"))?;
-        std::str::from_utf8(&blob.data)
+        let last = std::str::from_utf8(&blob.data)
             .ok()
             .and_then(|text| text.trim_end().parse::<I>().ok())
             .ok_or_else(|| {
                 StoreError::corrupt(reference, format!("{LAST_FILE} holds no {}", I::KIND))
+            })?;
+        Ok((last, parents))
+    }
+
+    /// The last identifier a counter handed out, read from its head, which must record
+    /// more than each of its parents. A counter commit is a fast-forward whatever it
+    /// holds, so neither the local ref transaction nor the authority refuses one that
+    /// was moved back; this check is what does.
+    pub(crate) fn counter_last<I: NumberedId>(
+        &self,
+        reference: &str,
+        head: Head,
+    ) -> Result<I, StoreError> {
+        let (last, parents) = self.counter_at::<I>(reference, head)?;
+        for parent in parents {
+            let (before, _) = self.counter_at::<I>(reference, parent)?;
+            if last <= before {
+                return Err(StoreError::CounterLowered {
+                    reference: reference.to_owned(),
+                    last: last.to_string(),
+                    parent: before.to_string(),
+                });
+            }
+        }
+        Ok(last)
+    }
+
+    /// Refuses the creation of `id` unless its type's counter has handed it out. Without
+    /// this, an entity created under a number never allocated would later be handed
+    /// that number by `allocate`, whose creation would then fail.
+    pub(crate) fn check_allocated<I: NumberedId>(&self, id: I) -> Result<(), StoreError> {
+        let counter = layout::counter_ref(I::KIND);
+        let last = self
+            .head_of(&counter)?
+            .map(|head| self.counter_last::<I>(&counter, head))
+            .transpose()?;
+        if last.is_some_and(|last| id <= last) {
+            Ok(())
+        } else {
+            Err(StoreError::NotAllocated {
+                reference: layout::ref_of(id),
+                last: last.map(|last| last.to_string()),
             })
+        }
     }
 
     /// The next identifier of a type. Its counter ref moves by compare-and-swap from the
     /// head read to a commit recording the new number: the writer that wins takes the
     /// number, and one that loses reads the counter again and retries. The counter only
     /// moves forward, so a number is never handed out twice, whatever became of the
-    /// entity that held it.
+    /// entity that held it. A counter whose head records no more than its parent was
+    /// moved back by hand and is refused, naming both values.
     ///
     /// `I` is one of the model's five identifier types: `NumberedId` is sealed, since a
     /// caller's type that printed a lower number than the one it was given would move

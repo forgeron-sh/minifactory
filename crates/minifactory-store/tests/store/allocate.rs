@@ -5,8 +5,8 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use minifactory_model::{
-    DecisionId, Declaration, DriveId, EntityKind, FixId, MilestoneId, MilestoneSnapshot,
-    MissionId, MissionSnapshot,
+    DecisionId, Declaration, DriveId, EntityKind, FixId, MilestoneId, MilestoneSnapshot, MissionId,
+    MissionSnapshot,
 };
 use minifactory_store::layout::{counter_ref, ref_of};
 use minifactory_store::{Record, Store, StoreError};
@@ -259,6 +259,10 @@ fn a_fix_item_above_the_counter_is_refused_in_its_group() {
 
     let err = store.write_group(&read, &group).unwrap_err();
     assert_not_allocated(err, &ref_of(fix(2)), Some("FIX-0001"));
-    assert_eq!(repo.minifactory_refs(), before, "nothing of the group moved");
+    assert_eq!(
+        repo.minifactory_refs(),
+        before,
+        "nothing of the group moved"
+    );
     assert_eq!(store.read_board(mis(1)).unwrap(), read);
 }
