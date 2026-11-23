@@ -61,7 +61,7 @@ The test was committed alone, first (`ba8b7f6`). It passes on git 2.43, which ex
 | The report names the cause with evidence from a failing run | "The cause" and "How it was found" above: the dump of CI run 45283117341, and the git 2.43 comparison |
 | A new or changed test fails before the fix and passes after | `sync::a_push_with_nothing_to_send_succeeds_and_moves_nothing`: fails on `ba8b7f6` in CI run 45283731956 (git 2.55), passes with `aa4be97`. On git 2.43 it passes either way, as explained above |
 | Every assertion of `a_push_during_group_writes_never_sends_part_of_a_group` is kept, and `half_group` still runs against every state | `crates/minifactory-store/tests/store/lock.rs` is identical to `main` |
-| Thirty runs of `cargo test -p minifactory-store` in a row pass | In progress: the local loop (git 2.43, two CPU-bound loops beside it) is running, and the count goes here when it ends |
+| Thirty runs of `cargo test -p minifactory-store` in a row pass | **30 of 30 passed**, in a row, with the fix: on this machine (git 2.43.0, 4 CPUs, two CPU-bound shell loops running throughout), each run 85 of 85 store tests plus 1 unit and 2 doc tests, about 50 s of tests in a run. On git 2.55.0: CI run 45284325589 on `2da4c52` (the fix plus this report) passed four attempts in a row (jobs 138076714218, 138078819612, 138082141166, 138085170092), each the whole workspace |
 | `fmt`, `clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass | Run locally on `aa4be97`: all pass (store 85 tests, model 153, CLI 72 + 9, doc tests) |
 
 ## Where the mission left room
