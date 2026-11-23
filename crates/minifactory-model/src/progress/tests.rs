@@ -1,5 +1,8 @@
+use std::num::NonZeroU32;
+
 use super::*;
-use crate::id::{FixId, MilestoneId, WorkItemId};
+use crate::entity::{FixItem, Milestone};
+use crate::id::{FixId, MilestoneId, MissionId, WorkItemId};
 
 fn item(text: &str) -> WorkItemId {
     text.parse().unwrap()
@@ -21,9 +24,27 @@ fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
+fn mission() -> MissionId {
+    MissionId::new(1)
+}
+
+fn definition(id: &str) -> Milestone {
+    let id = mil(id);
+    Milestone::new(
+        id,
+        mission(),
+        NonZeroU32::new(id.number()).unwrap(),
+        format!("milestone {}", id.number()),
+    )
+}
+
 /// The plan of every test: three milestones, in this order.
 fn planned() -> Progress {
-    Progress::new(vec![mil("MIL-0001"), mil("MIL-0002"), mil("MIL-0003")])
+    Progress::new(vec![
+        definition("MIL-0001"),
+        definition("MIL-0002"),
+        definition("MIL-0003"),
+    ])
 }
 
 fn run(events: impl IntoIterator<Item = Event>) -> Progress {
@@ -38,28 +59,28 @@ fn refusal(progress: &Progress, event: Event) -> Refusal {
 }
 
 fn started(id: &str) -> Event {
-    Event::MilestoneStarted { milestone: mil(id) }
+    Event::Milestone(MilestoneEvent::Started { milestone: mil(id) })
 }
 
 fn tests_written(id: &str, tests: &str) -> Event {
-    Event::TestsWritten {
+    Event::Milestone(MilestoneEvent::TestsWritten {
         milestone: mil(id),
         tests: hash(tests),
-    }
+    })
 }
 
 fn implemented(id: &str, tree: &str) -> Event {
-    Event::ImplementationDone {
+    Event::Milestone(MilestoneEvent::ImplementationDone {
         milestone: mil(id),
         tree: hash(tree),
-    }
+    })
 }
 
 fn done(id: &str, seconds: u64) -> Event {
-    Event::MilestoneDone {
+    Event::Milestone(MilestoneEvent::Done {
         milestone: mil(id),
         at: at(seconds),
-    }
+    })
 }
 
 fn full_milestone(id: &str) -> Vec<Event> {
@@ -71,26 +92,47 @@ fn full_milestone(id: &str) -> Vec<Event> {
     ]
 }
 
+fn fix_item(id: &str, round: u8) -> FixItem {
+    FixItem::new(fix(id), mission(), round, format!("finding {id}"))
+}
+
 fn open_round(round: u8, items: &[&str]) -> Event {
     Event::RoundOpened {
         round,
-        items: items.iter().map(|i| fix(i)).collect(),
+        items: items.iter().map(|i| fix_item(i, round)).collect(),
     }
 }
 
 fn item_started(id: &str) -> Event {
-    Event::ItemStarted { item: fix(id) }
+    Event::Fix(FixEvent::Started { item: fix(id) })
 }
 
 fn item_done(id: &str) -> Event {
-    Event::ItemDone {
+    Event::Fix(FixEvent::Done {
         item: fix(id),
         at: at(20),
-    }
+    })
 }
 
-fn state_of<'a>(progress: &'a Progress, id: &str) -> &'a WorkState {
-    &progress.work_item(&item(id)).unwrap().state
+fn problem(id: &str) -> Event {
+    Event::Fix(FixEvent::ProblemDeclared { item: fix(id) })
+}
+
+fn milestone_state<'a>(progress: &'a Progress, id: &str) -> &'a MilestoneState {
+    &progress.milestone(mil(id)).unwrap().state
+}
+
+fn fix_state<'a>(progress: &'a Progress, id: &str) -> &'a FixState {
+    &progress.fix(fix(id)).unwrap().state
+}
+
+/// The milestones that have left the planned state.
+fn begun(progress: &Progress) -> usize {
+    progress
+        .milestones()
+        .iter()
+        .filter(|m| m.state != MilestoneState::Planned)
+        .count()
 }
 
 // Text forms
@@ -115,23 +157,32 @@ fn item_ids_hashes_and_steps_round_trip() {
 #[test]
 fn a_milestone_goes_through_its_four_steps() {
     let progress = run([started("MIL-0001")]);
-    assert_eq!(state_of(&progress, "MIL-0001"), &WorkState::Started);
-    assert_eq!(progress.open_milestone().unwrap().id, item("MIL-0001"));
+    assert_eq!(milestone_state(&progress, "MIL-0001"), &MilestoneState::Started);
+    assert_eq!(progress.open_milestone().unwrap().milestone.id, mil("MIL-0001"));
+
+    assert_eq!(progress.tests_hash(mil("MIL-0001")), None);
 
     let progress = progress.apply(&tests_written("MIL-0001", "aa")).unwrap();
-    assert_eq!(state_of(&progress, "MIL-0001"), &WorkState::TestsWritten);
+    assert_eq!(milestone_state(&progress, "MIL-0001"), &MilestoneState::TestsWritten);
+    // Finding 2 of the MIS-0001 review: the hash is checked at every state.
+    assert_eq!(progress.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(progress.tree_hash(mil("MIL-0001")), None);
 
     let progress = progress.apply(&implemented("MIL-0001", "bb")).unwrap();
     assert_eq!(
-        state_of(&progress, "MIL-0001"),
-        &WorkState::ImplementationDone
+        milestone_state(&progress, "MIL-0001"),
+        &MilestoneState::ImplementationDone
     );
+    assert_eq!(progress.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(progress.tree_hash(mil("MIL-0001")), Some(&hash("bb")));
 
     let progress = progress.apply(&done("MIL-0001", 10)).unwrap();
     assert_eq!(
-        state_of(&progress, "MIL-0001"),
-        &WorkState::Done { at: at(10) }
+        milestone_state(&progress, "MIL-0001"),
+        &MilestoneState::Done { at: at(10) }
     );
+    assert_eq!(progress.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(progress.tree_hash(mil("MIL-0001")), Some(&hash("bb")));
     assert!(progress.open_milestone().is_none());
 }
 
@@ -140,8 +191,8 @@ fn the_next_milestone_may_start_after_the_close() {
     let mut events = full_milestone("MIL-0001");
     events.push(started("MIL-0002"));
     let progress = run(events);
-    assert_eq!(progress.open_milestone().unwrap().id, item("MIL-0002"));
-    assert_eq!(progress.milestones().len(), 2);
+    assert_eq!(progress.open_milestone().unwrap().milestone.id, mil("MIL-0002"));
+    assert_eq!(begun(&progress), 2);
 }
 
 #[test]
@@ -168,7 +219,7 @@ fn implementation_before_tests_is_refused() {
     );
     assert!(err.to_string().contains("tests written"));
     // A refusal leaves the state as it was.
-    assert_eq!(state_of(&progress, "MIL-0001"), &WorkState::Started);
+    assert_eq!(milestone_state(&progress, "MIL-0001"), &MilestoneState::Started);
 }
 
 #[test]
@@ -342,7 +393,7 @@ fn every_planned_milestone_can_run_in_order() {
     events.extend(full_milestone("MIL-0002"));
     events.extend(full_milestone("MIL-0003"));
     let progress = run(events);
-    assert_eq!(progress.milestones().len(), 3);
+    assert_eq!(begun(&progress), 3);
     assert!(progress.open_milestone().is_none());
 }
 
@@ -351,13 +402,13 @@ fn every_planned_milestone_can_run_in_order() {
 #[test]
 fn the_test_hash_is_kept_so_a_later_change_is_detected() {
     let progress = run(full_milestone("MIL-0001"));
-    assert_eq!(progress.tests_hash(&item("MIL-0001")), Some(&hash("aa")));
+    assert_eq!(progress.tests_hash(mil("MIL-0001")), Some(&hash("aa")));
     assert_eq!(
-        progress.tests_changed(&item("MIL-0001"), &hash("aa")),
+        progress.tests_changed(mil("MIL-0001"), &hash("aa")),
         Some(false)
     );
     assert_eq!(
-        progress.tests_changed(&item("MIL-0001"), &hash("ab")),
+        progress.tests_changed(mil("MIL-0001"), &hash("ab")),
         Some(true)
     );
 }
@@ -365,9 +416,9 @@ fn the_test_hash_is_kept_so_a_later_change_is_detected() {
 #[test]
 fn there_is_no_test_hash_before_tests_are_written() {
     let progress = run([started("MIL-0001")]);
-    assert_eq!(progress.tests_hash(&item("MIL-0001")), None);
-    assert_eq!(progress.tests_changed(&item("MIL-0001"), &hash("aa")), None);
-    assert_eq!(progress.tests_hash(&item("MIL-0009")), None);
+    assert_eq!(progress.tests_hash(mil("MIL-0001")), None);
+    assert_eq!(progress.tests_changed(mil("MIL-0001"), &hash("aa")), None);
+    assert_eq!(progress.tests_hash(mil("MIL-0009")), None);
 }
 
 #[test]
@@ -377,7 +428,7 @@ fn the_tree_hash_is_kept_with_the_implementation() {
         tests_written("MIL-0001", "aa"),
         implemented("MIL-0001", "bb"),
     ]);
-    assert_eq!(progress.tree_hash(&item("MIL-0001")), Some(&hash("bb")));
+    assert_eq!(progress.tree_hash(mil("MIL-0001")), Some(&hash("bb")));
 }
 
 // Rounds of fix
@@ -407,8 +458,8 @@ fn a_round_handles_its_items_one_at_a_time_then_closes() {
     assert_eq!(progress.rounds().len(), 1);
     assert!(progress.rounds().iter().all(Round::is_closed));
     assert!(matches!(
-        state_of(&progress, "FIX-0002"),
-        WorkState::Done { .. }
+        fix_state(&progress, "FIX-0002"),
+        FixState::Done { .. }
     ));
 }
 
@@ -474,6 +525,24 @@ fn an_item_cannot_be_done_before_it_is_started() {
             expected: Step::ItemStarted,
         }
     );
+}
+
+/// Finding 3 of the MIS-0001 review: this refusal path had no test.
+#[test]
+fn a_pending_item_cannot_be_done_while_another_is_in_progress() {
+    let progress = run(with(
+        after_milestone(),
+        [open_round(1, &["FIX-0001", "FIX-0002"]), item_started("FIX-0001")],
+    ));
+    assert_eq!(
+        refusal(&progress, item_done("FIX-0002")),
+        Refusal::WrongItem {
+            open: item("FIX-0001"),
+            got: item("FIX-0002"),
+            expected: Step::ItemDone,
+        }
+    );
+    assert_eq!(fix_state(&progress, "FIX-0002"), &FixState::Pending);
 }
 
 #[test]
@@ -633,15 +702,13 @@ fn a_fourth_round_is_refused() {
 fn a_problem_item_after_the_third_round_is_representable() {
     let progress = run(with(
         three_rounds(),
-        [Event::ProblemDeclared {
-            item: fix("FIX-0003"),
-        }],
+        [problem("FIX-0003")],
     ));
-    assert_eq!(state_of(&progress, "FIX-0003"), &WorkState::Problem);
+    assert_eq!(fix_state(&progress, "FIX-0003"), &FixState::Problem);
     assert!(progress.has_problem());
     assert_eq!(
-        progress.problems().map(|i| i.id).collect::<Vec<_>>(),
-        [item("FIX-0003")]
+        progress.problems().map(|f| f.item.id).collect::<Vec<_>>(),
+        [fix("FIX-0003")]
     );
 }
 
@@ -653,9 +720,7 @@ fn no_problem_before_the_third_round_is_closed() {
     assert_eq!(
         refusal(
             &progress,
-            Event::ProblemDeclared {
-                item: fix("FIX-0001")
-            }
+            problem("FIX-0001")
         ),
         Refusal::ProblemTooEarly {
             rounds: 1,
@@ -671,9 +736,7 @@ fn a_problem_must_name_an_item_of_the_last_round() {
     assert_eq!(
         refusal(
             &progress,
-            Event::ProblemDeclared {
-                item: fix("FIX-0001")
-            }
+            problem("FIX-0001")
         ),
         Refusal::UnknownItem {
             item: item("FIX-0001")
@@ -685,16 +748,12 @@ fn a_problem_must_name_an_item_of_the_last_round() {
 fn a_problem_cannot_be_declared_twice() {
     let progress = run(with(
         three_rounds(),
-        [Event::ProblemDeclared {
-            item: fix("FIX-0003"),
-        }],
+        [problem("FIX-0003")],
     ));
     assert_eq!(
         refusal(
             &progress,
-            Event::ProblemDeclared {
-                item: fix("FIX-0003")
-            }
+            problem("FIX-0003")
         ),
         Refusal::AlreadyRecorded {
             item: item("FIX-0003")
@@ -712,9 +771,7 @@ fn a_problem_waits_for_the_round_to_be_closed() {
     assert_eq!(
         refusal(
             &progress,
-            Event::ProblemDeclared {
-                item: fix("FIX-0003")
-            }
+            problem("FIX-0003")
         ),
         Refusal::RoundOpen { round: 3 }
     );
@@ -732,4 +789,203 @@ fn refusals_read_as_one_line_naming_the_expected_step() {
     assert!(text.contains("MIL-0001"));
     assert!(text.contains("implementation done"));
     assert!(text.contains("tests written"));
+}
+
+// Per-entity events and snapshots (DEC-0009)
+
+fn milestone_events(id: &str) -> Vec<MilestoneEvent> {
+    full_milestone(id)
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Milestone(event) => Some(event),
+            Event::Fix(_) | Event::RoundOpened { .. } | Event::RoundClosed => None,
+        })
+        .collect()
+}
+
+#[test]
+fn events_carry_the_entity_they_concern() {
+    for event in milestone_events("MIL-0002") {
+        assert_eq!(event.milestone(), mil("MIL-0002"));
+    }
+    let steps: Vec<Step> = milestone_events("MIL-0002")
+        .iter()
+        .map(MilestoneEvent::step)
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            Step::MilestoneStarted,
+            Step::TestsWritten,
+            Step::ImplementationDone,
+            Step::MilestoneDone
+        ]
+    );
+    let started = FixEvent::Started { item: fix("FIX-0004") };
+    assert_eq!(started.item(), fix("FIX-0004"));
+    assert_eq!(started.step(), Step::ItemStarted);
+}
+
+#[test]
+fn a_new_milestone_snapshot_is_planned() {
+    let snapshot = MilestoneSnapshot::new(definition("MIL-0002"));
+    assert_eq!(snapshot.state, MilestoneState::Planned);
+    assert_eq!(snapshot.milestone.mission, mission());
+    assert_eq!(snapshot.tests, None);
+    assert_eq!(snapshot.tree, None);
+}
+
+#[test]
+fn folding_a_milestone_gives_the_snapshot_of_incremental_application() {
+    let start = MilestoneSnapshot::new(definition("MIL-0001"));
+    let events = milestone_events("MIL-0001");
+    let mut incremental = start.clone();
+    for (count, event) in events.iter().enumerate() {
+        incremental = incremental.apply(event).unwrap();
+        let folded = start.replay(events.iter().take(count + 1)).unwrap();
+        assert_eq!(folded, incremental, "after {} events", count + 1);
+    }
+    assert_eq!(start.replay(&events).unwrap(), incremental);
+    assert_eq!(start.replay([]).unwrap(), start);
+}
+
+#[test]
+fn folding_a_fix_item_gives_the_snapshot_of_incremental_application() {
+    let start = FixSnapshot::new(fix_item("FIX-0001", 1));
+    assert_eq!(start.state, FixState::Pending);
+    let events = [
+        FixEvent::Started { item: fix("FIX-0001") },
+        FixEvent::Done {
+            item: fix("FIX-0001"),
+            at: at(30),
+        },
+    ];
+    let mut incremental = start.clone();
+    for (count, event) in events.iter().enumerate() {
+        incremental = incremental.apply(event).unwrap();
+        assert_eq!(
+            start.replay(events.iter().take(count + 1)).unwrap(),
+            incremental
+        );
+    }
+    assert_eq!(incremental.state, FixState::Done { at: at(30) });
+}
+
+#[test]
+fn the_test_hash_survives_the_close_of_its_milestone() {
+    let snapshot = MilestoneSnapshot::new(definition("MIL-0001"))
+        .replay(&milestone_events("MIL-0001"))
+        .unwrap();
+    assert_eq!(snapshot.state, MilestoneState::Done { at: at(10) });
+    assert_eq!(snapshot.tests, Some(hash("aa")));
+    assert_eq!(snapshot.tree, Some(hash("bb")));
+    assert_eq!(snapshot.tests_changed(&hash("aa")), Some(false));
+    assert_eq!(snapshot.tests_changed(&hash("ab")), Some(true));
+}
+
+#[test]
+fn a_snapshot_refuses_the_event_of_another_entity() {
+    let snapshot = MilestoneSnapshot::new(definition("MIL-0001"));
+    assert_eq!(
+        snapshot
+            .apply(&MilestoneEvent::Started {
+                milestone: mil("MIL-0002")
+            })
+            .unwrap_err(),
+        Refusal::WrongEntity {
+            expected: item("MIL-0001"),
+            got: item("MIL-0002"),
+        }
+    );
+    let snapshot = FixSnapshot::new(fix_item("FIX-0001", 1));
+    assert_eq!(
+        snapshot
+            .apply(&FixEvent::Started { item: fix("FIX-0002") })
+            .unwrap_err(),
+        Refusal::WrongEntity {
+            expected: item("FIX-0001"),
+            got: item("FIX-0002"),
+        }
+    );
+}
+
+#[test]
+fn a_snapshot_refuses_steps_out_of_order() {
+    let snapshot = MilestoneSnapshot::new(definition("MIL-0001"));
+    assert_eq!(
+        snapshot
+            .apply(&MilestoneEvent::Done {
+                milestone: mil("MIL-0001"),
+                at: at(1)
+            })
+            .unwrap_err(),
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::MilestoneDone,
+            expected: Step::MilestoneStarted,
+        }
+    );
+    let closed = snapshot.replay(&milestone_events("MIL-0001")).unwrap();
+    assert_eq!(
+        closed
+            .apply(&MilestoneEvent::Started {
+                milestone: mil("MIL-0001")
+            })
+            .unwrap_err(),
+        Refusal::AlreadyRecorded {
+            item: item("MIL-0001")
+        }
+    );
+    // A refused replay names the first event out of order.
+    let mut events = milestone_events("MIL-0001");
+    events.swap(1, 2);
+    assert_eq!(
+        snapshot.replay(&events).unwrap_err(),
+        Refusal::OutOfOrder {
+            item: item("MIL-0001"),
+            got: Step::ImplementationDone,
+            expected: Step::TestsWritten,
+        }
+    );
+}
+
+#[test]
+fn a_snapshot_round_trips_through_its_format() {
+    let snapshot = MilestoneSnapshot::new(definition("MIL-0001"))
+        .replay(&milestone_events("MIL-0001"))
+        .unwrap();
+    let text = serde_json::to_string(&snapshot).unwrap();
+    assert!(text.contains("\"MIL-0001\""), "{text}");
+    assert!(text.contains("\"MIS-0001\""), "{text}");
+    let read: MilestoneSnapshot = serde_json::from_str(&text).unwrap();
+    assert_eq!(read, snapshot);
+
+    let fix = FixSnapshot::new(fix_item("FIX-0001", 2));
+    let read: FixSnapshot = serde_json::from_str(&serde_json::to_string(&fix).unwrap()).unwrap();
+    assert_eq!(read, fix);
+}
+
+#[test]
+fn a_snapshot_read_from_its_format_continues_like_a_replay() {
+    let start = MilestoneSnapshot::new(definition("MIL-0001"));
+    let events = milestone_events("MIL-0001");
+    let (first, rest) = events.split_at(2);
+    let saved = serde_json::to_string(&start.replay(first).unwrap()).unwrap();
+    let read: MilestoneSnapshot = serde_json::from_str(&saved).unwrap();
+    assert_eq!(read.replay(rest).unwrap(), start.replay(&events).unwrap());
+}
+
+#[test]
+fn the_format_refuses_an_unsafe_identifier() {
+    let snapshot = MilestoneSnapshot::new(definition("MIL-0001"));
+    let text = serde_json::to_string(&snapshot)
+        .unwrap()
+        .replace("MIL-0001", "..");
+    assert!(serde_json::from_str::<MilestoneSnapshot>(&text).is_err());
+}
+
+#[test]
+fn the_clock_type_is_exported_with_the_events() {
+    let at: crate::Timestamp = crate::Timestamp::from_unix_seconds(5);
+    assert_eq!(at.as_unix_seconds(), 5);
 }
