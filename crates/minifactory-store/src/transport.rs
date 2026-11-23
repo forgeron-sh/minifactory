@@ -102,6 +102,8 @@ impl Store {
                 "--no-write-fetch-head",
                 "--no-tags",
                 "--prune",
+                // The remote is the caller's string: never an option, whatever it starts with.
+                "--end-of-options",
                 remote,
                 &refspec,
             ],
@@ -159,7 +161,16 @@ impl Store {
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
         // No `+`: a ref that does not move forward is refused.
         let refspec = format!("{root}*:{root}*", root = layout::ROOT);
-        self.run_git("push", &["--atomic", "--porcelain", remote, &refspec])
+        self.run_git(
+            "push",
+            &[
+                "--atomic",
+                "--porcelain",
+                "--end-of-options",
+                remote,
+                &refspec,
+            ],
+        )
     }
 
     /// Fetches from the authority, then pushes to it. When a ref diverged, the push is
