@@ -1,7 +1,7 @@
 +++
 id = "MIS-0005"
 title = "Store: what the MIS-0003 review left, before the CLI relies on it"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"
