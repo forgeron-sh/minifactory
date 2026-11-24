@@ -5,7 +5,7 @@
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::ValueEnum;
@@ -391,6 +391,25 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         )
         .into());
     }
+    // Computed before anything is spawned: a deadline the clock cannot hold is refused
+    // while no session exists. The few milliseconds until the spawn count against it.
+    let deadline = match request.timeout {
+        None => None,
+        Some(seconds) => Some(
+            Instant::now()
+                .checked_add(Duration::from_secs(seconds.get()))
+                .ok_or_else(|| {
+                    Failure::new(
+                        &what,
+                        format!("--timeout {seconds} is past what this system's clock can hold"),
+                        Some(
+                            "give --timeout a number of seconds this side of a few centuries"
+                                .to_owned(),
+                        ),
+                    )
+                })?,
+        ),
+    };
     let id: MissionId = shown::parse(request.mission, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
@@ -405,11 +424,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     if request.dry_run {
         return Ok(dry_run(id, &plan));
     }
-    let ended = spawn_and_wait(
-        plan.command(),
-        request.timeout.map(|s| Duration::from_secs(s.get())),
-    )
-    .map_err(|err| {
+    let ended = spawn_and_wait(plan.command(), deadline).map_err(|err| {
         Failure::new(
             &what,
             format!("cannot launch or wait for {}: {err}", plan.program),

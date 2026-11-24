@@ -25,9 +25,11 @@ pub enum Ended {
     TimedOut,
 }
 
-/// Spawns `command` and waits for it, at most `timeout`.
-pub fn spawn_and_wait(command: Command, timeout: Option<Duration>) -> io::Result<Ended> {
-    imp::spawn_and_wait(command, timeout)
+/// Spawns `command` and waits for it, until `deadline` at most. The caller computes the
+/// deadline before anything is spawned, so a time the clock cannot hold is refused while
+/// there is still no session to leave behind.
+pub fn spawn_and_wait(command: Command, deadline: Option<Instant>) -> io::Result<Ended> {
+    imp::spawn_and_wait(command, deadline)
 }
 
 /// The exit status of a session as `run`'s own: its code, or 128 and the signal that
@@ -72,7 +74,7 @@ mod imp {
     use std::process::{Child, Command};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use rustix::io::Errno;
     use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process_group};
@@ -118,15 +120,14 @@ mod imp {
         }
     }
 
-    pub fn spawn_and_wait(mut command: Command, timeout: Option<Duration>) -> io::Result<Ended> {
-        let own_group = timeout.is_some();
+    pub fn spawn_and_wait(mut command: Command, deadline: Option<Instant>) -> io::Result<Ended> {
+        let own_group = deadline.is_some();
         if own_group {
             command.process_group(0);
         }
         let caught = catch()?;
         let result = command.spawn().and_then(|mut child| {
             let pid = Pid::from_child(&child);
-            let deadline = timeout.map(|timeout| Instant::now() + timeout);
             let forward = || -> io::Result<()> {
                 for each in &caught {
                     if !each.flag.swap(false, Ordering::SeqCst) {
@@ -158,8 +159,9 @@ mod imp {
     /// Stops the session's group: TERM, a grace for it to end, then KILL for what is left.
     fn stop_group(child: &mut Child, group: Pid) -> io::Result<()> {
         sent(kill_process_group(group, Signal::TERM))?;
-        let deadline = Instant::now() + GRACE;
-        while Instant::now() < deadline {
+        // A clock that cannot hold the grace skips it: KILL comes at once.
+        let grace = Instant::now().checked_add(GRACE);
+        while grace.is_some_and(|grace| Instant::now() < grace) {
             // Reaped, the leader no longer counts in its group.
             child.try_wait()?;
             match test_kill_process_group(group) {
@@ -178,14 +180,13 @@ mod imp {
 mod imp {
     use std::io;
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
     use super::{Ended, wait_until};
 
     /// Without process groups, the timeout stops the session's own process only.
-    pub fn spawn_and_wait(mut command: Command, timeout: Option<Duration>) -> io::Result<Ended> {
+    pub fn spawn_and_wait(mut command: Command, deadline: Option<Instant>) -> io::Result<Ended> {
         let mut child = command.spawn()?;
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
         match wait_until(&mut child, deadline, || Ok(()))? {
             Some(status) => Ok(Ended::Exited(status)),
             None => {
