@@ -1,5 +1,7 @@
 use std::process::Command;
 
+use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState};
+
 use super::*;
 
 const AGENTS: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer];
@@ -245,6 +247,93 @@ fn the_child_gets_the_exact_role_word_whatever_the_caller_had() {
                 format!("[{role}]"),
                 "{caller:?}"
             );
+        }
+    }
+}
+
+// Milestone 2: which role fits which state.
+
+fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
+    MissionSnapshot {
+        mission: Mission::new(MissionId::new(3), "Fit"),
+        state,
+        round,
+    }
+}
+
+/// Every state a mission can be in, with the rounds it can have there, and whose turn
+/// it is.
+fn turns() -> Vec<(MissionState, u8, Turn)> {
+    let mut turns = vec![
+        (MissionState::Draft, 0, Turn::Agent(Role::Author)),
+        (MissionState::Ready, 0, Turn::Agent(Role::Coder)),
+        (MissionState::Running, 0, Turn::Milestones),
+    ];
+    for round in 0..=MAX_FIX_ROUNDS {
+        turns.push((MissionState::Review, round, Turn::Agent(Role::Reviewer)));
+        turns.push((MissionState::Done, round, Turn::Closed));
+    }
+    for round in 1..=MAX_FIX_ROUNDS {
+        turns.push((MissionState::Running, round, Turn::Agent(Role::Fixer)));
+    }
+    turns.push((MissionState::Problem, MAX_FIX_ROUNDS, Turn::Human));
+    turns.push((MissionState::Abandoned, MAX_FIX_ROUNDS, Turn::Closed));
+    turns
+}
+
+#[test]
+fn the_turn_is_read_from_the_state_and_the_round() {
+    for (state, round, expected) in turns() {
+        assert_eq!(
+            turn(&snapshot(state, round)),
+            expected,
+            "{state} round {round}"
+        );
+    }
+}
+
+#[test]
+fn every_state_is_covered() {
+    for state in MissionState::ALL {
+        assert!(
+            turns().iter().any(|(covered, _, _)| *covered == state),
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn a_role_is_accepted_only_on_its_turn() {
+    for (state, round, expected) in turns() {
+        let mission = snapshot(state, round);
+        for role in AGENTS {
+            let result = fits(&mission, role);
+            if expected == Turn::Agent(role) {
+                assert_eq!(result, Ok(()), "{role} on {state} round {round}");
+            } else {
+                let (why, fix) = result.unwrap_err();
+                assert!(why.contains(state.as_str()), "{role} on {state}: {why}");
+                assert!(why.contains("MIS-0003"), "{role} on {state}: {why}");
+                assert!(!fix.is_empty(), "{role} on {state}");
+                if let Turn::Agent(fitting) = expected {
+                    assert!(
+                        fix.contains(&format!("minifactory run MIS-0003 {fitting}")),
+                        "{role} on {state}: {fix}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_human_role_never_fits() {
+    for (state, round, _) in turns() {
+        for role in [
+            Role::Human(HumanForm::Terminal),
+            Role::Human(HumanForm::Mcp),
+        ] {
+            assert!(fits(&snapshot(state, round), role).is_err(), "{state}");
         }
     }
 }

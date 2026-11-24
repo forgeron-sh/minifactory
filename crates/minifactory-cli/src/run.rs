@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::Result;
 use clap::ValueEnum;
-use minifactory_model::{EntityKind, MissionId, Role};
+use minifactory_model::{EntityKind, MissionId, MissionSnapshot, Role};
 use minifactory_store::Store;
 use minifactory_store::layout::LOCAL_DIR;
 use serde_json::json;
@@ -249,6 +249,28 @@ pub fn plan(
         args,
         role,
     })
+}
+
+/// Who has the next step on a mission, read from its board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// A session of this agent role has the next step.
+    Agent(Role),
+    /// The coder's milestones are under way.
+    Milestones,
+    /// A human decides.
+    Human,
+    /// Nothing is left to do.
+    Closed,
+}
+
+pub fn turn(_mission: &MissionSnapshot) -> Turn {
+    Turn::Closed
+}
+
+/// Refuses a role the mission is not ready for: why, and the command that fits.
+pub fn fits(_mission: &MissionSnapshot, _role: Role) -> Result<(), (String, String)> {
+    Ok(())
 }
 
 /// The configuration file of the working tree `store` opens.
