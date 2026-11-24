@@ -1,0 +1,483 @@
+//! `minifactory run`: launch one agent session for a role on a mission, and wait for it.
+//! No vendor is decided: the program comes from `.minifactory/agent.toml`, a local file
+//! the human writes and git never sees.
+
+use std::num::NonZeroU64;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use clap::ValueEnum;
+use minifactory_model::{EntityKind, MissionId, MissionSnapshot, MissionState, Role};
+use minifactory_store::Store;
+use minifactory_store::layout::LOCAL_DIR;
+use serde_json::json;
+
+use crate::actor::{Actor, ROLE_VAR, require_human};
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::session::{Ended, exit_code, spawn_and_wait};
+use crate::shown;
+use crate::write::Fault;
+
+/// `run`'s exit code when the session timed out, as `timeout(1)`'s.
+const TIMED_OUT: u8 = 124;
+
+/// The agent configuration file, under `.minifactory/` at the root of the working tree.
+pub const CONFIG: &str = "agent.toml";
+
+/// What a configuration looks like, for the fix of a failure.
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role} and {lane}>\"";
+
+/// The lane of a mission, which the prompt template may name. The model does not hold
+/// it, so the human gives it to `run`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum Lane {
+    Light,
+    Full,
+}
+
+impl Lane {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Lane::Light => "light",
+            Lane::Full => "full",
+        }
+    }
+}
+
+/// What `.minifactory/agent.toml` holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentConfig {
+    /// The program, then its arguments; never empty.
+    pub command: Vec<String>,
+    /// The template of the prompt, given to the program as its last argument.
+    pub prompt: String,
+}
+
+/// Why the configuration cannot be used: the key at fault, or the line of a syntax error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigIssue {
+    pub key: Option<String>,
+    pub why: String,
+    /// The fix when it is not in the file, such as a lane to give.
+    pub fix: Option<String>,
+}
+
+impl ConfigIssue {
+    fn key(key: &str, why: impl Into<String>) -> Self {
+        Self {
+            key: Some(key.to_owned()),
+            why: why.into(),
+            fix: None,
+        }
+    }
+}
+
+/// The line a byte offset of `text` is on, counted from 1.
+fn line_of(text: &str, offset: usize) -> usize {
+    text.char_indices()
+        .take_while(|(index, _)| *index < offset)
+        .filter(|(_, c)| *c == '\n')
+        .count()
+        .saturating_add(1)
+}
+
+impl AgentConfig {
+    /// Reads the configuration. Each key is checked by hand rather than through serde,
+    /// so a failure names the key at fault, not only the line.
+    pub fn parse(text: &str) -> Result<Self, ConfigIssue> {
+        let table: toml::Table = text.parse().map_err(|err: toml::de::Error| {
+            let line = err.span().map_or_else(String::new, |span| {
+                format!("line {}: ", line_of(text, span.start))
+            });
+            ConfigIssue {
+                key: None,
+                why: format!("{line}{}", err.message()),
+                fix: None,
+            }
+        })?;
+        if let Some(unknown) = table
+            .keys()
+            .find(|key| !matches!(key.as_str(), "command" | "prompt"))
+        {
+            return Err(ConfigIssue::key(
+                unknown,
+                "is unknown: only command and prompt are read",
+            ));
+        }
+        let command = match table.get("command") {
+            None => return Err(ConfigIssue::key("command", "is missing")),
+            Some(toml::Value::Array(items)) => items
+                .iter()
+                .map(|item| item.as_str().map(str::to_owned))
+                .collect::<Option<Vec<String>>>()
+                .ok_or_else(|| {
+                    ConfigIssue::key("command", "must hold only strings, the program first")
+                })?,
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "command",
+                    format!(
+                        "must be a list of strings, the program first, not a {}",
+                        other.type_str()
+                    ),
+                ));
+            }
+        };
+        if command
+            .first()
+            .is_none_or(|program| program.trim().is_empty())
+        {
+            return Err(ConfigIssue::key(
+                "command",
+                "must start with the program to launch",
+            ));
+        }
+        let prompt = match table.get("prompt") {
+            None => return Err(ConfigIssue::key("prompt", "is missing")),
+            Some(toml::Value::String(prompt)) => prompt.clone(),
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "prompt",
+                    format!("must be a string, not a {}", other.type_str()),
+                ));
+            }
+        };
+        if prompt.trim().is_empty() {
+            return Err(ConfigIssue::key("prompt", "is empty"));
+        }
+        Ok(Self { command, prompt })
+    }
+}
+
+/// The prompt with each placeholder replaced. A `{word}` that is no known placeholder
+/// is refused, since it is most likely a typo; other braces stay as they are.
+fn render(
+    template: &str,
+    mission: MissionId,
+    role: Role,
+    lane: Option<Lane>,
+) -> Result<String, ConfigIssue> {
+    let mut rendered = String::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let (before, from_open) = rest.split_at(open);
+        rendered.push_str(before);
+        let name = from_open.get(1..).and_then(|after| {
+            let close = after.find('}')?;
+            let name = after.get(..close)?;
+            (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                .then_some(name)
+        });
+        let Some(name) = name else {
+            rendered.push('{');
+            rest = from_open.get(1..).unwrap_or_default();
+            continue;
+        };
+        let value = match name {
+            "mission" => mission.to_string(),
+            "role" => role.as_str().to_owned(),
+            "lane" => match lane {
+                Some(lane) => lane.as_str().to_owned(),
+                None => {
+                    return Err(ConfigIssue {
+                        fix: Some(format!(
+                            "minifactory run {mission} {role} --lane light|full"
+                        )),
+                        ..ConfigIssue::key("prompt", "uses {lane}, and no --lane was given")
+                    });
+                }
+            },
+            unknown => {
+                return Err(ConfigIssue::key(
+                    "prompt",
+                    format!("uses {{{unknown}}}, which is not {{mission}}, {{role}} or {{lane}}"),
+                ));
+            }
+        };
+        rendered.push_str(&value);
+        rest = from_open
+            .get(name.len().saturating_add(2)..)
+            .unwrap_or_default();
+    }
+    rendered.push_str(rest);
+    Ok(rendered)
+}
+
+/// The program to launch, its arguments and the one environment change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchPlan {
+    pub program: String,
+    pub args: Vec<String>,
+    pub role: Role,
+}
+
+impl LaunchPlan {
+    /// The one change to the inherited environment: the role marker, set to the exact
+    /// role word (NB-0035), whatever the caller's value was.
+    pub fn environment(&self) -> (&'static str, &'static str) {
+        (ROLE_VAR, self.role.as_str())
+    }
+
+    /// Replaces whatever role marker `command` would pass on by this plan's.
+    pub fn set_environment(&self, command: &mut Command) {
+        let (name, value) = self.environment();
+        command.env(name, value);
+    }
+
+    /// The command, ready to spawn and not spawned.
+    pub fn command(&self) -> Command {
+        let mut command = Command::new(&self.program);
+        command.args(&self.args);
+        self.set_environment(&mut command);
+        command
+    }
+}
+
+/// Turns the configuration, the mission and the role into what to launch. Spawns nothing.
+pub fn plan(
+    config: &AgentConfig,
+    mission: MissionId,
+    role: Role,
+    lane: Option<Lane>,
+) -> Result<LaunchPlan, ConfigIssue> {
+    let prompt = render(&config.prompt, mission, role, lane)?;
+    let (program, args) = config
+        .command
+        .split_first()
+        .ok_or_else(|| ConfigIssue::key("command", "must start with the program to launch"))?;
+    let mut args = args.to_vec();
+    args.push(prompt);
+    Ok(LaunchPlan {
+        program: program.clone(),
+        args,
+        role,
+    })
+}
+
+/// Who has the next step on a mission, read from its board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// A session of this agent role has the next step.
+    Agent(Role),
+    /// The coder's milestones are under way.
+    Milestones,
+    /// A human decides.
+    Human,
+    /// Nothing is left to do.
+    Closed,
+}
+
+/// Whose turn it is on `mission`. The round tells a fix round from the milestones: a
+/// mission back to running after a verdict has a round, so its last verdict was not valid.
+pub fn turn(mission: &MissionSnapshot) -> Turn {
+    match mission.state {
+        MissionState::Draft => Turn::Agent(Role::Author),
+        MissionState::Ready => Turn::Agent(Role::Coder),
+        MissionState::Running if mission.round == 0 => Turn::Milestones,
+        MissionState::Running => Turn::Agent(Role::Fixer),
+        MissionState::Review => Turn::Agent(Role::Reviewer),
+        MissionState::Problem => Turn::Human,
+        MissionState::Done | MissionState::Abandoned => Turn::Closed,
+    }
+}
+
+/// Refuses a role the mission is not ready for: why, naming the state, and the command
+/// that fits instead.
+pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String)> {
+    let id = mission.mission.id;
+    let state = mission.state;
+    let turn = turn(mission);
+    if turn == Turn::Agent(role) {
+        return Ok(());
+    }
+    let refused = format!("{id} is {state}, which is not the {role}'s turn");
+    Err(match turn {
+        Turn::Agent(fitting) => (
+            format!("{refused} but the {fitting}'s"),
+            format!("minifactory run {id} {fitting}"),
+        ),
+        Turn::Milestones => (
+            format!(
+                "{refused}: its milestones are under way, and a coder starts only on a ready mission"
+            ),
+            format!(
+                "minifactory board {id}; the reviewer's turn comes when the last milestone is done"
+            ),
+        ),
+        Turn::Human => (
+            format!("{refused}: a human decides"),
+            format!("minifactory mission resolve {id} done|abandoned"),
+        ),
+        Turn::Closed => (
+            format!("{refused}: no role has work left on it"),
+            format!("minifactory board {id}"),
+        ),
+    })
+}
+
+/// The configuration file of the working tree `store` opens.
+fn config_path(store: &Store) -> Result<PathBuf, Failure> {
+    store
+        .workdir()
+        .map(|root| root.join(LOCAL_DIR).join(CONFIG))
+        .ok_or_else(|| {
+            Failure::new(
+                "cannot find .minifactory/agent.toml",
+                "the repository has no working tree",
+                Some("run minifactory run in a clone with a working tree".to_owned()),
+            )
+        })
+}
+
+/// Reads the configuration at `path`, or the failure that names the file and the key.
+fn read_config(path: &Path, what: &str) -> Result<AgentConfig, Failure> {
+    let file = path.display();
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Failure::new(
+                what,
+                format!("{file} does not exist"),
+                Some(format!("{CONFIG_FORMAT} in {file}")),
+            ));
+        }
+        Err(err) => {
+            return Err(Failure::new(
+                what,
+                format!("cannot read {file}: {err}"),
+                Some(format!("make {file} a readable file")),
+            ));
+        }
+    };
+    AgentConfig::parse(&text).map_err(|issue| config_failure(what, path, &issue))
+}
+
+fn config_failure(what: &str, path: &Path, issue: &ConfigIssue) -> Failure {
+    let file = path.display();
+    let why = match &issue.key {
+        Some(key) => format!("in {file}, key {key} {}", issue.why),
+        None => format!("{file} is not TOML: {}", issue.why),
+    };
+    let fix = issue
+        .fix
+        .clone()
+        .unwrap_or_else(|| format!("{CONFIG_FORMAT} in {file}"));
+    Failure::new(what, why, Some(fix))
+}
+
+/// What `minifactory run` was asked.
+pub struct Request<'a> {
+    pub mission: &'a str,
+    pub role: Role,
+    pub lane: Option<Lane>,
+    pub timeout: Option<NonZeroU64>,
+    pub dry_run: bool,
+}
+
+pub fn run(request: &Request<'_>) -> Result<Output> {
+    // An agent never launches another role, or a coder could start the reviewer of its
+    // own work (DEC-0010).
+    require_human(Actor::from_env(), "run")?;
+    let role = request.role;
+    let what = format!("cannot run {} as {role}", request.mission);
+    if role.is_human() {
+        return Err(Failure::new(
+            &what,
+            format!("{role} is not an agent role"),
+            Some("give one of author, coder, reviewer, fixer".to_owned()),
+        )
+        .into());
+    }
+    // Computed before anything is spawned: a deadline the clock cannot hold is refused
+    // while no session exists. The few milliseconds until the spawn count against it.
+    let deadline = match request.timeout {
+        None => None,
+        Some(seconds) => Some(
+            Instant::now()
+                .checked_add(Duration::from_secs(seconds.get()))
+                .ok_or_else(|| {
+                    Failure::new(
+                        &what,
+                        format!("--timeout {seconds} is past what this system's clock can hold"),
+                        Some(
+                            "give --timeout a number of seconds this side of a few centuries"
+                                .to_owned(),
+                        ),
+                    )
+                })?,
+        ),
+    };
+    let id: MissionId = shown::parse(request.mission, EntityKind::Mission)?;
+    let store = crate::init::open()?;
+    let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
+        Fault::Stop(failure) => failure,
+        Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
+    })?;
+    fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
+    let path = config_path(&store)?;
+    let config = read_config(&path, &what)?;
+    let plan = plan(&config, id, role, request.lane)
+        .map_err(|issue| config_failure(&what, &path, &issue))?;
+    if request.dry_run {
+        return Ok(dry_run(id, &plan));
+    }
+    let ended = spawn_and_wait(plan.command(), deadline).map_err(|err| {
+        Failure::new(
+            &what,
+            format!("cannot launch or wait for {}: {err}", plan.program),
+            Some(format!("check command in {}", path.display())),
+        )
+    })?;
+    let summary = |status: serde_json::Value| json!({ "mission": id.to_string(), "role": role.as_str(), "status": status });
+    match ended {
+        Ended::Exited(status) => {
+            let code = exit_code(status);
+            Ok(Output::new(Vec::new(), summary(json!(code))).with_code(code))
+        }
+        Ended::TimedOut => {
+            let seconds = request.timeout.map_or(0, NonZeroU64::get);
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            Ok(Output::new(Vec::new(), summary(json!("timed out")))
+                .failed(Failure::new(
+                    format!("{id} {role} session stopped"),
+                    format!(
+                        "it timed out after {seconds} {unit}, so it was stopped with its children"
+                    ),
+                    Some(format!(
+                        "minifactory run {id} {role} with a longer --timeout"
+                    )),
+                ))
+                .with_code(TIMED_OUT))
+        }
+    }
+}
+
+fn dry_run(id: MissionId, plan: &LaunchPlan) -> Output {
+    let (name, value) = plan.environment();
+    let arguments = plan
+        .args
+        .iter()
+        .map(|arg| format!("{arg:?}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Output::new(
+        vec![
+            format!("command: {}", plan.program),
+            format!("arguments: {arguments}"),
+            format!("environment: {name}={value}"),
+        ],
+        json!({
+            "mission": id.to_string(),
+            "role": plan.role.as_str(),
+            "command": plan.program,
+            "arguments": plan.args,
+            "environment": { name: value },
+        }),
+    )
+}
+
+#[cfg(test)]
+mod tests;

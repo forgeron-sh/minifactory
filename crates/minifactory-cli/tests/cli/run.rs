@@ -1,0 +1,745 @@
+//! MIS-0010: `minifactory run` launches one agent session for a role on a mission. The
+//! agent is a fake: a shell script that prints what it was given.
+
+use std::path::{Path, PathBuf};
+
+use crate::common::*;
+
+/// The fake agent: prints its role marker, its arguments and its directory, touches the
+/// file `AGENT_MARK` names so a test can tell it ran, and exits with `AGENT_EXIT`. The
+/// other variables make it copy its stdin, run a human gate, hang with children, or end
+/// by a signal.
+const AGENT: &str = r#"#!/bin/sh
+printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
+for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
+printf 'pwd=[%s]\n' "$(pwd -P)"
+if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
+if [ -n "$AGENT_STDIO" ]; then cat; printf 'on stderr\n' >&2; fi
+if [ -n "$AGENT_GATE" ]; then
+    "$AGENT_GATE" mission ready MIS-0002 >/dev/null 2>&1
+    printf 'gate=[%s]\n' "$?"
+fi
+if [ -n "$AGENT_HANG" ]; then
+    (trap '' TERM; exec sleep 300) &
+    printf '%s\n' "$!" > "$AGENT_HANG.deaf"
+    sleep 300 &
+    printf '%s\n' "$!" > "$AGENT_HANG.sleep"
+    printf '%s\n' "$$" > "$AGENT_HANG.leader"
+    wait
+fi
+if [ -n "$AGENT_TRAP" ]; then
+    sleep 300 &
+    # The sleep of a list run with & ignores INT, as a shell starts it.
+    trap 'kill "$!"; printf "trapped\n"; exit 9' INT
+    : > "$AGENT_TRAP"
+    wait
+fi
+if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
+exit "${AGENT_EXIT:-0}"
+"#;
+
+const PROMPT: &str = "You are the {role} of {mission}, lane {lane}.";
+
+/// A repository with a ready MIS-0001, the fake agent outside it, and the configuration
+/// that launches it.
+struct Setup {
+    repo: Repo,
+    agent: PathBuf,
+    /// The file the agent touches when it runs.
+    mark: PathBuf,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let setup = Self::bare();
+        ready_mission(&setup.repo.path);
+        setup
+    }
+
+    /// The agent and its configuration, with no mission.
+    fn bare() -> Self {
+        let repo = Repo::new();
+        let outside = repo.outside();
+        let agent = outside.join("agent.sh");
+        std::fs::write(&agent, AGENT).unwrap();
+        let setup = Self {
+            mark: outside.join("ran"),
+            agent,
+            repo,
+        };
+        setup.config(&format!(
+            "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\n",
+            setup.agent.to_str().unwrap()
+        ));
+        setup
+    }
+
+    fn config_path(&self) -> PathBuf {
+        self.repo.path.join(".minifactory").join("agent.toml")
+    }
+
+    fn config(&self, text: &str) {
+        write_file(&self.repo.path, ".minifactory/agent.toml", text);
+    }
+
+    fn agent(&self) -> &str {
+        self.agent.to_str().unwrap()
+    }
+
+    /// `minifactory run` with `args`, as the human, in `dir`, with the caller's role
+    /// marker set to `marker` or unset.
+    fn run_in(&self, dir: &Path, marker: Option<&str>, args: &[&str]) -> Run {
+        self.run_with(dir, marker, &[], args)
+    }
+
+    /// [`Setup::run_in`] with more variables for the agent.
+    fn run_with(
+        &self,
+        dir: &Path,
+        marker: Option<&str>,
+        envs: &[(&str, &str)],
+        args: &[&str],
+    ) -> Run {
+        let mut command = minifactory(dir);
+        command.env("AGENT_MARK", &self.mark);
+        if let Some(marker) = marker {
+            command.env("MINIFACTORY_ROLE", marker);
+        }
+        for (name, value) in envs {
+            command.env(name, value);
+        }
+        let output = command.args(args).output().unwrap();
+        Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    fn run(&self, args: &[&str]) -> Run {
+        self.run_in(&self.repo.path, None, args)
+    }
+
+    fn ran(&self) -> bool {
+        self.mark.exists()
+    }
+}
+
+// Milestone 1: the launch plan.
+
+#[test]
+fn dry_run_prints_the_command_the_arguments_and_the_one_environment_change() {
+    let setup = Setup::new();
+    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "command: /bin/sh".to_owned(),
+            format!(
+                "arguments: {:?} {:?}",
+                setup.agent(),
+                "You are the coder of MIS-0001, lane full."
+            ),
+            "environment: MINIFACTORY_ROLE=coder".to_owned(),
+        ],
+        "{}",
+        run.stdout
+    );
+    assert!(!setup.ran(), "a dry run launched the agent");
+}
+
+#[test]
+fn dry_run_with_json_prints_the_plan_as_one_value() {
+    let setup = Setup::new();
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "coder",
+        "--lane",
+        "light",
+        "--dry-run",
+        "--json",
+    ]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let value = run.json();
+    assert_eq!(value["mission"], "MIS-0001");
+    assert_eq!(value["role"], "coder");
+    assert_eq!(value["command"], "/bin/sh");
+    assert_eq!(
+        value["arguments"],
+        serde_json::json!([setup.agent(), "You are the coder of MIS-0001, lane light."])
+    );
+    assert_eq!(
+        value["environment"],
+        serde_json::json!({ "MINIFACTORY_ROLE": "coder" })
+    );
+    assert!(!setup.ran(), "a dry run launched the agent");
+}
+
+#[test]
+fn dry_run_shows_the_exact_role_word_whatever_marker_the_human_caller_has() {
+    let setup = Setup::new();
+    // Each of these is the human (NB-0035): none is an agent role word.
+    for marker in [
+        None,
+        Some(""),
+        Some("agent:reviewer"),
+        Some("Reviewer"),
+        Some("human"),
+    ] {
+        let run = setup.run_in(
+            &setup.repo.path,
+            marker,
+            &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+        );
+        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
+        assert!(
+            run.stdout
+                .lines()
+                .any(|line| line == "environment: MINIFACTORY_ROLE=coder"),
+            "{marker:?}: {}",
+            run.stdout
+        );
+    }
+    assert!(!setup.ran());
+}
+
+/// Asserts `run` failed on one line naming the configuration file and `names`, and
+/// launched nothing.
+fn config_refused(setup: &Setup, run: &Run, names: &[&str]) {
+    let line = run.assert_one_line_error();
+    let file = setup.config_path();
+    assert!(
+        line.contains(&file.display().to_string()),
+        "the file is not named: {line}"
+    );
+    for name in names {
+        assert!(line.contains(name), "{name} is not named: {line}");
+    }
+    assert!(line.contains("fix:"), "{line}");
+    assert!(!setup.ran(), "the agent ran: {line}");
+}
+
+#[test]
+fn a_missing_config_names_the_file_and_launches_nothing() {
+    let setup = Setup::new();
+    std::fs::remove_file(setup.config_path()).unwrap();
+    for args in [
+        &["run", "MIS-0001", "coder", "--lane", "full"][..],
+        &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"][..],
+    ] {
+        let run = setup.run(args);
+        config_refused(&setup, &run, &["does not exist"]);
+    }
+}
+
+#[test]
+fn a_malformed_config_names_the_file_and_the_key_and_launches_nothing() {
+    let setup = Setup::new();
+    let agent = format!("{:?}", setup.agent());
+    let cases: [(String, &[&str]); 7] = [
+        (format!("prompt = {PROMPT:?}\n"), &["command", "missing"]),
+        (
+            format!("command = [\"/bin/sh\", {agent}]\n"),
+            &["prompt", "missing"],
+        ),
+        (
+            format!(
+                "command = \"/bin/sh {}\"\nprompt = {PROMPT:?}\n",
+                setup.agent()
+            ),
+            &["command"],
+        ),
+        (format!("command = []\nprompt = {PROMPT:?}\n"), &["command"]),
+        (
+            format!("command = [\"/bin/sh\", {agent}]\nprompt = 3\n"),
+            &["prompt"],
+        ),
+        (
+            format!("command = [\"/bin/sh\", {agent}]\nprompt = {PROMPT:?}\nmodel = \"opus\"\n"),
+            &["model", "unknown"],
+        ),
+        (
+            format!("command = [\"/bin/sh\", {agent}]\nprompt = \"{{role}} of {{mision}}\"\n"),
+            &["prompt", "{mision}"],
+        ),
+    ];
+    for (text, names) in cases {
+        setup.config(&text);
+        for dry in [false, true] {
+            let mut args = vec!["run", "MIS-0001", "coder", "--lane", "full"];
+            if dry {
+                args.push("--dry-run");
+            }
+            let run = setup.run(&args);
+            config_refused(&setup, &run, names);
+        }
+    }
+}
+
+#[test]
+fn a_config_that_is_not_toml_names_the_file_and_the_line() {
+    let setup = Setup::new();
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = \n",
+        setup.agent()
+    ));
+    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full"]);
+    config_refused(&setup, &run, &["line 2"]);
+}
+
+#[test]
+fn a_prompt_naming_the_lane_needs_the_lane() {
+    let setup = Setup::new();
+    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run"]);
+    config_refused(&setup, &run, &["prompt", "{lane}", "--lane"]);
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = \"{{role}} of {{mission}}\"\n",
+        setup.agent()
+    ));
+    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("\"coder of MIS-0001\""),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn run_on_a_mission_that_does_not_exist_launches_nothing() {
+    let setup = Setup::bare();
+    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("MIS-0001"), "{line}");
+    assert!(!setup.ran());
+    let run = setup.run(&["run", "MIL-0001", "coder", "--lane", "full"]);
+    run.assert_one_line_error();
+    assert!(!setup.ran());
+}
+
+#[test]
+fn run_takes_only_an_agent_role() {
+    let setup = Setup::new();
+    for role in ["human", "human via mcp"] {
+        let run = setup.run(&["run", "MIS-0001", role, "--lane", "full", "--dry-run"]);
+        let line = run.assert_one_line_error();
+        assert!(line.contains("author, coder, reviewer, fixer"), "{line}");
+    }
+    let run = setup.run(&["run", "MIS-0001", "orchestrator", "--lane", "full"]);
+    run.assert_one_line_error();
+    assert!(!setup.ran());
+}
+
+// Milestone 2: which role fits which state.
+
+const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
+
+/// One mission in each state, written through the store, with the role that fits it.
+fn missions_in_every_state(repo: &Repo) -> Vec<(String, &'static str, Option<&'static str>)> {
+    use minifactory_model::{Declaration, FixItem, Resolution};
+
+    let store = repo.store();
+    let mut found = Vec::new();
+
+    let (draft, _) = mission(&store, "Draft", 1);
+    found.push((draft, "draft", Some("author")));
+
+    let (ready, _) = mission(&store, "Ready", 1);
+    declare(&store, ready, vec![Declaration::Validate]);
+    found.push((ready, "ready", Some("coder")));
+
+    let (running, milestones) = mission(&store, "Running", 1);
+    let mut started = vec![Declaration::Validate];
+    started.extend(steps(milestones[0]).into_iter().take(1));
+    declare(&store, running, started);
+    found.push((running, "running", None));
+
+    let (review, milestones) = mission(&store, "Review", 1);
+    to_review(&store, review, &milestones);
+    found.push((review, "review", Some("reviewer")));
+
+    let (fixing, milestones) = mission(&store, "Fixing", 1);
+    to_review(&store, fixing, &milestones);
+    let item = store.allocate::<minifactory_model::FixId>().unwrap();
+    declare(
+        &store,
+        fixing,
+        vec![Declaration::NotValid {
+            findings: vec![FixItem::new(item, fixing, 1, "wrong").with_body(BODY)],
+        }],
+    );
+    found.push((fixing, "running", Some("fixer")));
+
+    // Back in review after a round: the reviewer's turn again.
+    let (again, milestones) = mission(&store, "Again", 1);
+    to_review(&store, again, &milestones);
+    round(&store, again, 1);
+    found.push((again, "review", Some("reviewer")));
+
+    let problem = in_problem(&store, "Problem");
+    found.push((problem, "problem", None));
+
+    let (done, milestones) = mission(&store, "Done", 1);
+    to_review(&store, done, &milestones);
+    declare(&store, done, vec![Declaration::Valid]);
+    found.push((done, "done", None));
+
+    let abandoned = in_problem(&store, "Abandoned");
+    declare(
+        &store,
+        abandoned,
+        vec![Declaration::Resolve {
+            resolution: Resolution::Abandoned,
+        }],
+    );
+    found.push((abandoned, "abandoned", None));
+
+    found
+        .into_iter()
+        .map(|(id, state, fit)| (id.to_string(), state, fit))
+        .collect()
+}
+
+#[test]
+fn each_role_is_accepted_only_in_the_state_that_fits_it() {
+    let setup = Setup::bare();
+    let missions = missions_in_every_state(&setup.repo);
+    for (id, state, fit) in &missions {
+        let shown = setup.repo.run(&["show", id, "--json"]).json();
+        assert_eq!(shown["state"], *state, "{id}");
+        for role in ROLES {
+            let run = setup.run(&["run", id, role, "--lane", "full", "--dry-run"]);
+            if *fit == Some(role) {
+                assert_eq!(run.code, 0, "{role} on {id} ({state}): {}", run.stderr);
+                assert!(
+                    run.stdout.contains(&format!("MINIFACTORY_ROLE={role}")),
+                    "{}",
+                    run.stdout
+                );
+                continue;
+            }
+            let line = run.assert_one_line_error();
+            assert!(line.contains(id.as_str()), "{role} on {state}: {line}");
+            assert!(
+                line.contains(&format!("is {state}")),
+                "the state is not named: {line}"
+            );
+            match fit {
+                Some(fitting) => assert!(
+                    line.contains(&format!("minifactory run {id} {fitting}")),
+                    "the fitting role is not named: {line}"
+                ),
+                None => assert!(line.contains("fix:"), "{line}"),
+            }
+        }
+    }
+    // The refusals launch nothing either.
+    for (id, _, fit) in &missions {
+        for role in ROLES.iter().filter(|role| Some(**role) != *fit) {
+            setup.run(&["run", id, role, "--lane", "full"]);
+        }
+    }
+    assert!(!setup.ran(), "a refused role launched the agent");
+}
+
+#[test]
+fn a_refused_role_is_refused_before_the_config_is_read() {
+    let setup = Setup::new();
+    std::fs::remove_file(setup.config_path()).unwrap();
+    let run = setup.run(&["run", "MIS-0001", "reviewer", "--lane", "full"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("is ready"), "{line}");
+    assert!(line.contains("minifactory run MIS-0001 coder"), "{line}");
+}
+
+// Milestone 3: spawn and wait.
+
+const CODER: [&str; 5] = ["run", "MIS-0001", "coder", "--lane", "full"];
+
+#[test]
+fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
+    let setup = Setup::new();
+    let dir = setup.repo.path.join("deep").join("down");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    // Each of these is the human (NB-0035), so run is not refused; the child still gets
+    // the exact role word.
+    for marker in [
+        None,
+        Some(""),
+        Some("agent:coder"),
+        Some("Coder"),
+        Some("human"),
+    ] {
+        std::fs::remove_file(&setup.mark).ok();
+        let run = setup.run_in(&dir, marker, &CODER);
+        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
+        let lines: Vec<&str> = run.stdout.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "role=[coder]".to_owned(),
+                format!("arg=[{}]", "You are the coder of MIS-0001, lane full."),
+                format!("pwd=[{}]", dir.display()),
+            ],
+            "{marker:?}"
+        );
+        assert!(setup.ran(), "{marker:?}");
+    }
+}
+
+#[test]
+fn the_session_inherits_stdin_stdout_and_stderr() {
+    let setup = Setup::new();
+    let output = minifactory(&setup.repo.path)
+        .env("AGENT_STDIO", "1")
+        .args(CODER)
+        .write_stdin("from the caller\n")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("from the caller\n"), "{stdout}");
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "on stderr\n");
+}
+
+#[test]
+fn the_exit_status_of_the_session_is_the_exit_status_of_run() {
+    let setup = Setup::new();
+    for code in ["0", "1", "3", "7", "124", "255"] {
+        for timeout in [None, Some("60")] {
+            let mut args = CODER.to_vec();
+            if let Some(seconds) = timeout {
+                args.extend(["--timeout", seconds]);
+            }
+            let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", code)], &args);
+            assert_eq!(run.code.to_string(), code, "{timeout:?}: {}", run.stderr);
+            assert_eq!(run.stderr, "", "run printed something of its own");
+        }
+    }
+}
+
+#[test]
+fn a_session_ended_by_a_signal_exits_as_a_shell_reports_it() {
+    let setup = Setup::new();
+    for (signal, code) in [("TERM", 143), ("KILL", 137), ("INT", 130)] {
+        for timeout in [None, Some("60")] {
+            let mut args = CODER.to_vec();
+            if let Some(seconds) = timeout {
+                args.extend(["--timeout", seconds]);
+            }
+            let run = setup.run_with(&setup.repo.path, None, &[("AGENT_SIGNAL", signal)], &args);
+            assert_eq!(run.code, code, "{signal} {timeout:?}: {}", run.stderr);
+        }
+    }
+}
+
+#[test]
+fn the_role_marker_reaches_the_session_and_never_runs_later_commands() {
+    let setup = Setup::new();
+    let plan = plan_file(&setup.repo.outside(), "second", &plan_text("Second", &[]));
+    step(&setup.repo.path, &["mission", "new", "--from", &plan]);
+    let bin = assert_cmd::cargo::cargo_bin("minifactory");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_GATE", bin.to_str().unwrap())],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // Inside the session, the human gate is refused: the session is agent:coder.
+    assert!(run.stdout.contains("gate=[1]"), "{}", run.stdout);
+    let shown = setup.repo.run(&["show", "MIS-0002", "--json"]).json();
+    assert_eq!(shown["state"], "draft");
+    // The same caller, after run, is still the human.
+    step(&setup.repo.path, &["mission", "ready", "MIS-0002"]);
+}
+
+/// Whether process `pid` still runs: a zombie has ended.
+#[cfg(target_os = "linux")]
+fn alive(pid: &str) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let state = stat.rsplit(')').next().unwrap().trim_start().chars().next();
+    !matches!(state, Some('Z' | 'X'))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_timeout_kills_the_session_and_its_children_and_leaves_no_process() {
+    let setup = Setup::new();
+    let hang = setup.repo.outside().join("hang");
+    let hang = hang.to_str().unwrap();
+    let started = std::time::Instant::now();
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1"]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_HANG", hang)], &args);
+    let elapsed = started.elapsed();
+    assert_ne!(run.code, 0);
+    assert!(
+        elapsed < std::time::Duration::from_secs(30),
+        "run took {elapsed:?}"
+    );
+    let line = run.stderr.trim_end();
+    assert_eq!(line.lines().count(), 1, "{line}");
+    assert!(line.contains("timed out after 1 second"), "{line}");
+    assert!(line.contains("MIS-0001"), "{line}");
+    let pids: Vec<String> = ["leader", "sleep", "deaf"]
+        .iter()
+        .map(|name| {
+            std::fs::read_to_string(format!("{hang}.{name}"))
+                .unwrap()
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    // Killed processes are gone at once; their parent may take a moment to reap them.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while pids.iter().any(|pid| alive(pid)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    for (name, pid) in ["leader", "sleep", "deaf"].iter().zip(&pids) {
+        assert!(!alive(pid), "the {name} process {pid} is left");
+    }
+}
+
+#[test]
+fn the_timeout_fails_with_json_too() {
+    let setup = Setup::new();
+    let hang = setup.repo.outside().join("hang");
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1", "--json"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_HANG", hang.to_str().unwrap())],
+        &args,
+    );
+    assert_ne!(run.code, 0);
+    // The session shares stdout: run's own value is the last line.
+    let last: serde_json::Value = serde_json::from_str(run.stdout.lines().last().unwrap()).unwrap();
+    assert!(last["error"]["why"].as_str().unwrap().contains("timed out"));
+}
+
+#[test]
+fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
+    let setup = Setup::new();
+    let trapping = setup.repo.outside().join("trapping");
+    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env("AGENT_TRAP", &trapping)
+        .args(CODER)
+        .args(["--timeout", "60"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !trapping.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(trapping.exists(), "the session never started");
+    // Sent to run alone, as a terminal would not: the session is in a group of its own.
+    let killed = std::process::Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(9), "{output:?}");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("trapped")
+    );
+}
+
+// Milestone 4: run is a human gate.
+
+/// Runs `run` as an agent session of `role`, for each role and with or without a dry
+/// run: refused on one line naming the command and the actor, as the other human gates
+/// are, with nothing launched.
+fn refused_to_an_agent(role: &str) {
+    let setup = Setup::new();
+    for target in ROLES {
+        for dry in [false, true] {
+            let mut args = vec!["run", "MIS-0001", target, "--lane", "full"];
+            if dry {
+                args.push("--dry-run");
+            }
+            let run = setup.run_in(&setup.repo.path, Some(role), &args);
+            let line = run.assert_one_line_error();
+            assert!(
+                line.starts_with("minifactory: cannot run minifactory run as "),
+                "{line}"
+            );
+            assert!(line.contains(&format!("agent:{role}")), "{line}");
+            assert!(line.contains("human gate"), "{line}");
+            assert!(line.contains("fix:"), "{line}");
+            args.push("--json");
+            let run = setup.run_in(&setup.repo.path, Some(role), &args);
+            assert_eq!(run.code, 1);
+            assert!(run.json()["error"]["what"].is_string(), "{}", run.stdout);
+        }
+    }
+    assert!(!setup.ran(), "an agent session launched another");
+    // The human launches it.
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
+}
+
+#[test]
+fn run_is_refused_to_an_author_session() {
+    refused_to_an_agent("author");
+}
+
+#[test]
+fn run_is_refused_to_a_coder_session() {
+    refused_to_an_agent("coder");
+}
+
+#[test]
+fn run_is_refused_to_a_reviewer_session() {
+    refused_to_an_agent("reviewer");
+}
+
+#[test]
+fn run_is_refused_to_a_fixer_session() {
+    refused_to_an_agent("fixer");
+}
+
+// Fix round 1, B1: a timeout past what the clock can hold.
+
+#[test]
+fn a_timeout_too_large_for_the_clock_is_refused_before_anything_launches() {
+    let setup = Setup::new();
+    for seconds in ["18446744073709551615", "9223372036854775807"] {
+        for dry in [false, true] {
+            let mut args = CODER.to_vec();
+            args.extend(["--timeout", seconds]);
+            if dry {
+                args.push("--dry-run");
+            }
+            let run = setup.run(&args);
+            // One line, exit code 1, no panic.
+            let line = run.assert_one_line_error();
+            assert!(line.contains("--timeout"), "{line}");
+            assert!(line.contains(seconds), "{line}");
+            assert!(line.contains("fix:"), "{line}");
+            // Refused before the spawn: no session ran, so none is left.
+            assert!(!setup.ran(), "{seconds}: the agent ran");
+        }
+    }
+    // A long timeout the clock holds still launches and passes the status on.
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "31536000"]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "4")], &args);
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(setup.ran());
+}
