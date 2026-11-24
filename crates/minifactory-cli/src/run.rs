@@ -7,7 +7,7 @@ use std::process::Command;
 
 use anyhow::Result;
 use clap::ValueEnum;
-use minifactory_model::{EntityKind, MissionId, MissionSnapshot, Role};
+use minifactory_model::{EntityKind, MissionId, MissionSnapshot, MissionState, Role};
 use minifactory_store::Store;
 use minifactory_store::layout::LOCAL_DIR;
 use serde_json::json;
@@ -264,13 +264,52 @@ pub enum Turn {
     Closed,
 }
 
-pub fn turn(_mission: &MissionSnapshot) -> Turn {
-    Turn::Closed
+/// Whose turn it is on `mission`. The round tells a fix round from the milestones: a
+/// mission back to running after a verdict has a round, so its last verdict was not valid.
+pub fn turn(mission: &MissionSnapshot) -> Turn {
+    match mission.state {
+        MissionState::Draft => Turn::Agent(Role::Author),
+        MissionState::Ready => Turn::Agent(Role::Coder),
+        MissionState::Running if mission.round == 0 => Turn::Milestones,
+        MissionState::Running => Turn::Agent(Role::Fixer),
+        MissionState::Review => Turn::Agent(Role::Reviewer),
+        MissionState::Problem => Turn::Human,
+        MissionState::Done | MissionState::Abandoned => Turn::Closed,
+    }
 }
 
-/// Refuses a role the mission is not ready for: why, and the command that fits.
-pub fn fits(_mission: &MissionSnapshot, _role: Role) -> Result<(), (String, String)> {
-    Ok(())
+/// Refuses a role the mission is not ready for: why, naming the state, and the command
+/// that fits instead.
+pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String)> {
+    let id = mission.mission.id;
+    let state = mission.state;
+    let turn = turn(mission);
+    if turn == Turn::Agent(role) {
+        return Ok(());
+    }
+    let refused = format!("{id} is {state}, which is not the {role}'s turn");
+    Err(match turn {
+        Turn::Agent(fitting) => (
+            format!("{refused} but the {fitting}'s"),
+            format!("minifactory run {id} {fitting}"),
+        ),
+        Turn::Milestones => (
+            format!(
+                "{refused}: its milestones are under way, and a coder starts only on a ready mission"
+            ),
+            format!(
+                "minifactory board {id}; the reviewer's turn comes when the last milestone is done"
+            ),
+        ),
+        Turn::Human => (
+            format!("{refused}: a human decides"),
+            format!("minifactory mission resolve {id} done|abandoned"),
+        ),
+        Turn::Closed => (
+            format!("{refused}: no role has work left on it"),
+            format!("minifactory board {id}"),
+        ),
+    })
 }
 
 /// The configuration file of the working tree `store` opens.
@@ -344,10 +383,11 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     }
     let id: MissionId = shown::parse(request.mission, EntityKind::Mission)?;
     let store = crate::init::open()?;
-    crate::mission::board(&store, id, &what).map_err(|fault| match fault {
+    let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
         Fault::Stop(failure) => failure,
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
     })?;
+    fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let path = config_path(&store)?;
     let config = read_config(&path, &what)?;
     let plan = plan(&config, id, role, request.lane)
