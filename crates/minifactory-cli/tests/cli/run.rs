@@ -27,6 +27,13 @@ if [ -n "$AGENT_HANG" ]; then
     printf '%s\n' "$$" > "$AGENT_HANG.leader"
     wait
 fi
+if [ -n "$AGENT_TRAP" ]; then
+    sleep 300 &
+    # The sleep of a list run with & ignores INT, as a shell starts it.
+    trap 'kill "$!"; printf "trapped\n"; exit 9' INT
+    : > "$AGENT_TRAP"
+    wait
+fi
 if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
 exit "${AGENT_EXIT:-0}"
 "#;
@@ -616,4 +623,38 @@ fn the_timeout_fails_with_json_too() {
     // The session shares stdout: run's own value is the last line.
     let last: serde_json::Value = serde_json::from_str(run.stdout.lines().last().unwrap()).unwrap();
     assert!(last["error"]["why"].as_str().unwrap().contains("timed out"));
+}
+
+#[test]
+fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
+    let setup = Setup::new();
+    let trapping = setup.repo.outside().join("trapping");
+    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env("AGENT_TRAP", &trapping)
+        .args(CODER)
+        .args(["--timeout", "60"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !trapping.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(trapping.exists(), "the session never started");
+    // Sent to run alone, as a terminal would not: the session is in a group of its own.
+    let killed = std::process::Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(9), "{output:?}");
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("trapped")
+    );
 }
