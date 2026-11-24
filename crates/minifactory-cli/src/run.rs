@@ -14,7 +14,7 @@ use minifactory_store::Store;
 use minifactory_store::layout::LOCAL_DIR;
 use serde_json::json;
 
-use crate::actor::ROLE_VAR;
+use crate::actor::{Actor, ROLE_VAR, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::session::{Ended, exit_code, spawn_and_wait};
@@ -378,6 +378,9 @@ pub struct Request<'a> {
 }
 
 pub fn run(request: &Request<'_>) -> Result<Output> {
+    // An agent never launches another role, or a coder could start the reviewer of its
+    // own work (DEC-0010).
+    require_human(Actor::from_env(), "run")?;
     let role = request.role;
     let what = format!("cannot run {} as {role}", request.mission);
     if role.is_human() {
