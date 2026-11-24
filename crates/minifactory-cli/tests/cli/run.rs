@@ -6,12 +6,28 @@ use std::path::{Path, PathBuf};
 use crate::common::*;
 
 /// The fake agent: prints its role marker, its arguments and its directory, touches the
-/// file `AGENT_MARK` names so a test can tell it ran, and exits with `AGENT_EXIT`.
+/// file `AGENT_MARK` names so a test can tell it ran, and exits with `AGENT_EXIT`. The
+/// other variables make it copy its stdin, run a human gate, hang with children, or end
+/// by a signal.
 const AGENT: &str = r#"#!/bin/sh
 printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
 printf 'pwd=[%s]\n' "$(pwd -P)"
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
+if [ -n "$AGENT_STDIO" ]; then cat; printf 'on stderr\n' >&2; fi
+if [ -n "$AGENT_GATE" ]; then
+    "$AGENT_GATE" mission ready MIS-0002 >/dev/null 2>&1
+    printf 'gate=[%s]\n' "$?"
+fi
+if [ -n "$AGENT_HANG" ]; then
+    (trap '' TERM; exec sleep 300) &
+    printf '%s\n' "$!" > "$AGENT_HANG.deaf"
+    sleep 300 &
+    printf '%s\n' "$!" > "$AGENT_HANG.sleep"
+    printf '%s\n' "$$" > "$AGENT_HANG.leader"
+    wait
+fi
+if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
 exit "${AGENT_EXIT:-0}"
 "#;
 
@@ -66,10 +82,24 @@ impl Setup {
     /// `minifactory run` with `args`, as the human, in `dir`, with the caller's role
     /// marker set to `marker` or unset.
     fn run_in(&self, dir: &Path, marker: Option<&str>, args: &[&str]) -> Run {
+        self.run_with(dir, marker, &[], args)
+    }
+
+    /// [`Setup::run_in`] with more variables for the agent.
+    fn run_with(
+        &self,
+        dir: &Path,
+        marker: Option<&str>,
+        envs: &[(&str, &str)],
+        args: &[&str],
+    ) -> Run {
         let mut command = minifactory(dir);
         command.env("AGENT_MARK", &self.mark);
         if let Some(marker) = marker {
             command.env("MINIFACTORY_ROLE", marker);
+        }
+        for (name, value) in envs {
+            command.env(name, value);
         }
         let output = command.args(args).output().unwrap();
         Run {
@@ -416,4 +446,177 @@ fn a_refused_role_is_refused_before_the_config_is_read() {
     let line = run.assert_one_line_error();
     assert!(line.contains("is ready"), "{line}");
     assert!(line.contains("minifactory run MIS-0001 coder"), "{line}");
+}
+
+// Milestone 3: spawn and wait.
+
+const CODER: [&str; 5] = ["run", "MIS-0001", "coder", "--lane", "full"];
+
+#[test]
+fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
+    let setup = Setup::new();
+    let dir = setup.repo.path.join("deep").join("down");
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    // Each of these is the human (NB-0035), so run is not refused; the child still gets
+    // the exact role word.
+    for marker in [
+        None,
+        Some(""),
+        Some("agent:coder"),
+        Some("Coder"),
+        Some("human"),
+    ] {
+        std::fs::remove_file(&setup.mark).ok();
+        let run = setup.run_in(&dir, marker, &CODER);
+        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
+        let lines: Vec<&str> = run.stdout.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                "role=[coder]".to_owned(),
+                format!("arg=[{}]", "You are the coder of MIS-0001, lane full."),
+                format!("pwd=[{}]", dir.display()),
+            ],
+            "{marker:?}"
+        );
+        assert!(setup.ran(), "{marker:?}");
+    }
+}
+
+#[test]
+fn the_session_inherits_stdin_stdout_and_stderr() {
+    let setup = Setup::new();
+    let output = minifactory(&setup.repo.path)
+        .env("AGENT_STDIO", "1")
+        .args(CODER)
+        .write_stdin("from the caller\n")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("from the caller\n"), "{stdout}");
+    assert_eq!(String::from_utf8(output.stderr).unwrap(), "on stderr\n");
+}
+
+#[test]
+fn the_exit_status_of_the_session_is_the_exit_status_of_run() {
+    let setup = Setup::new();
+    for code in ["0", "1", "3", "7", "124", "255"] {
+        for timeout in [None, Some("60")] {
+            let mut args = CODER.to_vec();
+            if let Some(seconds) = timeout {
+                args.extend(["--timeout", seconds]);
+            }
+            let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", code)], &args);
+            assert_eq!(run.code.to_string(), code, "{timeout:?}: {}", run.stderr);
+            assert_eq!(run.stderr, "", "run printed something of its own");
+        }
+    }
+}
+
+#[test]
+fn a_session_ended_by_a_signal_exits_as_a_shell_reports_it() {
+    let setup = Setup::new();
+    for (signal, code) in [("TERM", 143), ("KILL", 137), ("INT", 130)] {
+        for timeout in [None, Some("60")] {
+            let mut args = CODER.to_vec();
+            if let Some(seconds) = timeout {
+                args.extend(["--timeout", seconds]);
+            }
+            let run = setup.run_with(&setup.repo.path, None, &[("AGENT_SIGNAL", signal)], &args);
+            assert_eq!(run.code, code, "{signal} {timeout:?}: {}", run.stderr);
+        }
+    }
+}
+
+#[test]
+fn the_role_marker_reaches_the_session_and_never_runs_later_commands() {
+    let setup = Setup::new();
+    let plan = plan_file(&setup.repo.outside(), "second", &plan_text("Second", &[]));
+    step(&setup.repo.path, &["mission", "new", "--from", &plan]);
+    let bin = assert_cmd::cargo::cargo_bin("minifactory");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_GATE", bin.to_str().unwrap())],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // Inside the session, the human gate is refused: the session is agent:coder.
+    assert!(run.stdout.contains("gate=[1]"), "{}", run.stdout);
+    let shown = setup.repo.run(&["show", "MIS-0002", "--json"]).json();
+    assert_eq!(shown["state"], "draft");
+    // The same caller, after run, is still the human.
+    step(&setup.repo.path, &["mission", "ready", "MIS-0002"]);
+}
+
+/// Whether process `pid` still runs: a zombie has ended.
+#[cfg(target_os = "linux")]
+fn alive(pid: &str) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let state = stat.rsplit(')').next().unwrap().trim_start().chars().next();
+    !matches!(state, Some('Z' | 'X'))
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_timeout_kills_the_session_and_its_children_and_leaves_no_process() {
+    let setup = Setup::new();
+    let hang = setup.repo.outside().join("hang");
+    let hang = hang.to_str().unwrap();
+    let started = std::time::Instant::now();
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1"]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_HANG", hang)], &args);
+    let elapsed = started.elapsed();
+    assert_ne!(run.code, 0);
+    assert!(
+        elapsed < std::time::Duration::from_secs(30),
+        "run took {elapsed:?}"
+    );
+    let line = run.stderr.trim_end();
+    assert_eq!(line.lines().count(), 1, "{line}");
+    assert!(line.contains("timed out after 1 second"), "{line}");
+    assert!(line.contains("MIS-0001"), "{line}");
+    let pids: Vec<String> = ["leader", "sleep", "deaf"]
+        .iter()
+        .map(|name| {
+            std::fs::read_to_string(format!("{hang}.{name}"))
+                .unwrap()
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    // Killed processes are gone at once; their parent may take a moment to reap them.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while pids.iter().any(|pid| alive(pid)) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    for (name, pid) in ["leader", "sleep", "deaf"].iter().zip(&pids) {
+        assert!(!alive(pid), "the {name} process {pid} is left");
+    }
+}
+
+#[test]
+fn the_timeout_fails_with_json_too() {
+    let setup = Setup::new();
+    let hang = setup.repo.outside().join("hang");
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1", "--json"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_HANG", hang.to_str().unwrap())],
+        &args,
+    );
+    assert_ne!(run.code, 0);
+    assert!(
+        run.json()["error"]["why"]
+            .as_str()
+            .unwrap()
+            .contains("timed out")
+    );
 }
