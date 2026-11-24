@@ -1,5 +1,6 @@
 //! The commands and their options.
 
+use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -69,6 +70,10 @@ pub enum Command {
         /// The mission's lane, for a prompt that uses {lane}.
         #[arg(long)]
         lane: Option<Lane>,
+        /// Stop the session and its children after this many seconds. The session then
+        /// runs in a process group of its own, so it cannot read the terminal.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<NonZeroU64>,
         /// Print the command, its arguments and the environment change; launch nothing.
         #[arg(long)]
         dry_run: bool,

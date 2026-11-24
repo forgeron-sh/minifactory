@@ -613,10 +613,7 @@ fn the_timeout_fails_with_json_too() {
         &args,
     );
     assert_ne!(run.code, 0);
-    assert!(
-        run.json()["error"]["why"]
-            .as_str()
-            .unwrap()
-            .contains("timed out")
-    );
+    // The session shares stdout: run's own value is the last line.
+    let last: serde_json::Value = serde_json::from_str(run.stdout.lines().last().unwrap()).unwrap();
+    assert!(last["error"]["why"].as_str().unwrap().contains("timed out"));
 }

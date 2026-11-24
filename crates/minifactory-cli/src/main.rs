@@ -16,6 +16,7 @@ mod plan;
 mod read;
 mod review;
 mod run;
+mod session;
 mod shown;
 mod sync;
 mod time;
@@ -64,11 +65,13 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             id,
             role,
             lane,
+            timeout,
             dry_run,
         } => run::run(&run::Request {
             mission: &id,
             role,
             lane,
+            timeout,
             dry_run,
         }),
         Command::Decision(command) => match command {

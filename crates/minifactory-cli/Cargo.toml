@@ -25,6 +25,13 @@ serde_json.workspace = true
 # Reads the plan `mission new --from` takes: TOML, as the missions of this repository are.
 toml.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+# Signals the process group of a session that timed out, with no unsafe code. Already in
+# the dependency tree through tempfile.
+rustix = { version = "1", features = ["process"] }
+# Catches an interrupt while a session runs, so run outlives it and passes it on.
+signal-hook = "0.3"
+
 [dev-dependencies]
 # Runs the compiled binary, as a human or an agent would, in the end-to-end tests.
 assert_cmd = "2"

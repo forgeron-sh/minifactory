@@ -2,8 +2,10 @@
 //! No vendor is decided: the program comes from `.minifactory/agent.toml`, a local file
 //! the human writes and git never sees.
 
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use anyhow::Result;
 use clap::ValueEnum;
@@ -15,8 +17,12 @@ use serde_json::json;
 use crate::actor::ROLE_VAR;
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::session::{Ended, exit_code, spawn_and_wait};
 use crate::shown;
 use crate::write::Fault;
+
+/// `run`'s exit code when the session timed out, as `timeout(1)`'s.
+const TIMED_OUT: u8 = 124;
 
 /// The agent configuration file, under `.minifactory/` at the root of the working tree.
 pub const CONFIG: &str = "agent.toml";
@@ -367,6 +373,7 @@ pub struct Request<'a> {
     pub mission: &'a str,
     pub role: Role,
     pub lane: Option<Lane>,
+    pub timeout: Option<NonZeroU64>,
     pub dry_run: bool,
 }
 
@@ -395,35 +402,39 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     if request.dry_run {
         return Ok(dry_run(id, &plan));
     }
-    let status = plan.command().status().map_err(|err| {
+    let ended = spawn_and_wait(
+        plan.command(),
+        request.timeout.map(|s| Duration::from_secs(s.get())),
+    )
+    .map_err(|err| {
         Failure::new(
             &what,
-            format!("cannot launch {}: {err}", plan.program),
+            format!("cannot launch or wait for {}: {err}", plan.program),
             Some(format!("check command in {}", path.display())),
         )
     })?;
-    let code = exit_code(status);
-    Ok(Output::new(
-        Vec::new(),
-        json!({ "mission": id.to_string(), "role": role.as_str(), "status": code }),
-    )
-    .with_code(code))
-}
-
-/// The exit status of a session as `run`'s own: its code, or 128 and the signal that
-/// ended it, as a shell reports it.
-fn exit_code(status: std::process::ExitStatus) -> u8 {
-    if let Some(code) = status.code() {
-        return u8::try_from(code).unwrap_or(1);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(signal) = status.signal() {
-            return u8::try_from(signal.saturating_add(128)).unwrap_or(1);
+    let summary = |status: serde_json::Value| json!({ "mission": id.to_string(), "role": role.as_str(), "status": status });
+    match ended {
+        Ended::Exited(status) => {
+            let code = exit_code(status);
+            Ok(Output::new(Vec::new(), summary(json!(code))).with_code(code))
+        }
+        Ended::TimedOut => {
+            let seconds = request.timeout.map_or(0, NonZeroU64::get);
+            let unit = if seconds == 1 { "second" } else { "seconds" };
+            Ok(Output::new(Vec::new(), summary(json!("timed out")))
+                .failed(Failure::new(
+                    format!("{id} {role} session stopped"),
+                    format!(
+                        "it timed out after {seconds} {unit}, so it was stopped with its children"
+                    ),
+                    Some(format!(
+                        "minifactory run {id} {role} with a longer --timeout"
+                    )),
+                ))
+                .with_code(TIMED_OUT))
         }
     }
-    1
 }
 
 fn dry_run(id: MissionId, plan: &LaunchPlan) -> Output {
