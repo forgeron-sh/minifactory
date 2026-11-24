@@ -26,7 +26,8 @@ mod review;
 #[cfg(test)]
 mod roles;
 // The fake agent is a shell script.
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod run;
 #[cfg(test)]
 mod sync;
