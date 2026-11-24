@@ -15,6 +15,7 @@ mod output;
 mod plan;
 mod read;
 mod review;
+mod run;
 mod shown;
 mod sync;
 mod time;
