@@ -60,6 +60,17 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Board { id } => read::board(&id),
         Command::Inbox => inbox::run(),
         Command::Sync => sync::run(),
+        Command::Run {
+            id,
+            role,
+            lane,
+            dry_run,
+        } => run::run(&run::Request {
+            mission: &id,
+            role,
+            lane,
+            dry_run,
+        }),
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),
@@ -131,10 +142,10 @@ fn print(output: &Output, json: bool) -> ExitCode {
         eprintln!("minifactory: {warning}");
     }
     match (written, output.failure()) {
-        (Ok(()), None) => ExitCode::SUCCESS,
+        (Ok(()), None) => output.code().map_or(ExitCode::SUCCESS, ExitCode::from),
         (Ok(()), Some(failure)) => {
             eprintln!("minifactory: {failure}");
-            ExitCode::FAILURE
+            output.code().map_or(ExitCode::FAILURE, ExitCode::from)
         }
         // Nowhere left to say it: a closed pipe or a full disk.
         (Err(_), _) => ExitCode::FAILURE,

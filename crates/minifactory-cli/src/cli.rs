@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand, ValueEnum};
 use minifactory_model::{EntityKind, Layout, Lifetime, Resolution, Role, Scope};
 
+use crate::run::Lane;
+
 #[derive(Debug, Parser)]
 #[command(
     name = "minifactory",
@@ -56,6 +58,21 @@ pub enum Command {
     Inbox,
     /// Fetch from the authority, then push to it.
     Sync,
+    /// Launch an agent session for a role on a mission, from .minifactory/agent.toml,
+    /// and wait for it: its exit status is run's. A human gate.
+    Run {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// author, coder, reviewer or fixer: the session's role marker.
+        #[arg(value_name = "ROLE")]
+        role: Role,
+        /// The mission's lane, for a prompt that uses {lane}.
+        #[arg(long)]
+        lane: Option<Lane>,
+        /// Print the command, its arguments and the environment change; launch nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),

@@ -13,6 +13,9 @@ pub struct Output {
     /// What went wrong beside the command's own work, such as a drive save at its
     /// boundary: one line each on stderr, with neither stdout nor the exit code changed.
     warnings: Vec<String>,
+    /// The exit code when it is not 0 on success and 1 on failure, as `run` passing on
+    /// its session's.
+    code: Option<u8>,
 }
 
 impl Output {
@@ -22,7 +25,20 @@ impl Output {
             json,
             failure: None,
             warnings: Vec::new(),
+            code: None,
         }
+    }
+
+    #[must_use]
+    pub fn with_code(self, code: u8) -> Self {
+        Self {
+            code: Some(code),
+            ..self
+        }
+    }
+
+    pub const fn code(&self) -> Option<u8> {
+        self.code
     }
 
     /// Adds a line for stderr.

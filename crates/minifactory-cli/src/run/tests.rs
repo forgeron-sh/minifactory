@@ -180,8 +180,9 @@ prompt = "{role} on {mision}""#,
 #[test]
 fn braces_that_are_no_placeholder_stay_as_they_are() {
     let config = AgentConfig::parse(
-        r#"command = ["agent"]
-prompt = "{role}: answer as { \"done\": true }, or {"#,
+        r##"command = ["agent"]
+prompt = "{role}: answer as { \"done\": true }, or {"
+"##,
     )
     .unwrap();
     let plan = plan(&config, MissionId::new(1), Role::Fixer, None).unwrap();
