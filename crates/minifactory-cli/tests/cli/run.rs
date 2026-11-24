@@ -658,3 +658,58 @@ fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
             .contains("trapped")
     );
 }
+
+// Milestone 4: run is a human gate.
+
+/// Runs `run` as an agent session of `role`, for each role and with or without a dry
+/// run: refused on one line naming the command and the actor, as the other human gates
+/// are, with nothing launched.
+fn refused_to_an_agent(role: &str) {
+    let setup = Setup::new();
+    for target in ROLES {
+        for dry in [false, true] {
+            let mut args = vec!["run", "MIS-0001", target, "--lane", "full"];
+            if dry {
+                args.push("--dry-run");
+            }
+            let run = setup.run_in(&setup.repo.path, Some(role), &args);
+            let line = run.assert_one_line_error();
+            assert!(
+                line.starts_with("minifactory: cannot run minifactory run as "),
+                "{line}"
+            );
+            assert!(line.contains(&format!("agent:{role}")), "{line}");
+            assert!(line.contains("human gate"), "{line}");
+            assert!(line.contains("fix:"), "{line}");
+            args.push("--json");
+            let run = setup.run_in(&setup.repo.path, Some(role), &args);
+            assert_eq!(run.code, 1);
+            assert!(run.json()["error"]["what"].is_string(), "{}", run.stdout);
+        }
+    }
+    assert!(!setup.ran(), "an agent session launched another");
+    // The human launches it.
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
+}
+
+#[test]
+fn run_is_refused_to_an_author_session() {
+    refused_to_an_agent("author");
+}
+
+#[test]
+fn run_is_refused_to_a_coder_session() {
+    refused_to_an_agent("coder");
+}
+
+#[test]
+fn run_is_refused_to_a_reviewer_session() {
+    refused_to_an_agent("reviewer");
+}
+
+#[test]
+fn run_is_refused_to_a_fixer_session() {
+    refused_to_an_agent("fixer");
+}
