@@ -713,3 +713,33 @@ fn run_is_refused_to_a_reviewer_session() {
 fn run_is_refused_to_a_fixer_session() {
     refused_to_an_agent("fixer");
 }
+
+// Fix round 1, B1: a timeout past what the clock can hold.
+
+#[test]
+fn a_timeout_too_large_for_the_clock_is_refused_before_anything_launches() {
+    let setup = Setup::new();
+    for seconds in ["18446744073709551615", "9223372036854775807"] {
+        for dry in [false, true] {
+            let mut args = CODER.to_vec();
+            args.extend(["--timeout", seconds]);
+            if dry {
+                args.push("--dry-run");
+            }
+            let run = setup.run(&args);
+            // One line, exit code 1, no panic.
+            let line = run.assert_one_line_error();
+            assert!(line.contains("--timeout"), "{line}");
+            assert!(line.contains(seconds), "{line}");
+            assert!(line.contains("fix:"), "{line}");
+            // Refused before the spawn: no session ran, so none is left.
+            assert!(!setup.ran(), "{seconds}: the agent ran");
+        }
+    }
+    // A long timeout the clock holds still launches and passes the status on.
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "31536000"]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "4")], &args);
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(setup.ran());
+}
