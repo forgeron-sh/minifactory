@@ -1,7 +1,7 @@
 +++
 id = "MIS-0010"
 title = "minifactory run: launch an agent session for a role on a mission"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"
