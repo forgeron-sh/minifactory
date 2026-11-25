@@ -1,7 +1,7 @@
 +++
 id = "MIS-0026"
 title = "search: a search without --type finds questions"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
