@@ -190,7 +190,10 @@ fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
             )),
         ),
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
+        StoreError::DriveCleaned { at, .. } => crate::drive::cleaned(&what, id, *at),
         StoreError::NoSuchSave { .. }
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. }
         | StoreError::Git { .. }
         | StoreError::Corrupt { .. }
         | StoreError::Invalid { .. }
