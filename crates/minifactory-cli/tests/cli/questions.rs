@@ -20,7 +20,7 @@ const AGENTS: [(&str, Role); 4] = [
     ("fixer", Role::Fixer),
 ];
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -28,7 +28,12 @@ fn now() -> u64 {
 }
 
 /// A session of `role` on `mission`, started a minute ago, then `events`.
-fn session(store: &Store, mission: MissionId, role: Role, events: &[SessionEvent]) -> SessionId {
+pub fn session(
+    store: &Store,
+    mission: MissionId,
+    role: Role,
+    events: &[SessionEvent],
+) -> SessionId {
     let id = store.allocate::<SessionId>().unwrap();
     let definition = Session::start(id, mission, role, "laptop", at(now() - 60), 300).unwrap();
     let mut head = store
@@ -62,7 +67,7 @@ fn with(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) ->
 }
 
 /// `question ask` run by the session `session` of `role`, which must succeed.
-fn ask(dir: &Path, role: &str, session: SessionId, args: &[&str]) -> Run {
+pub fn ask(dir: &Path, role: &str, session: SessionId, args: &[&str]) -> Run {
     let mut all = vec!["question", "ask"];
     all.extend_from_slice(args);
     let run = with(dir, Some(role), Some(&session.to_string()), &all);
@@ -90,7 +95,7 @@ fn seeded() -> (Repo, SessionId) {
     (repo, coder)
 }
 
-fn read(repo: &Repo, id: &str) -> Question {
+pub fn read(repo: &Repo, id: &str) -> Question {
     repo.store()
         .read::<Question>(id.parse::<QuestionId>().unwrap())
         .unwrap()
@@ -391,4 +396,256 @@ fn ask_and_answer_push_nothing() {
             .iter()
             .any(|line| line.starts_with("refs/minifactory/questions/QST-0001 "))
     );
+}
+
+// Milestone 4: the read commands.
+
+/// MIS-0001 with a coder session, MIS-0002 with a reviewer session, MIS-0003 with none.
+///
+/// - QST-0001 on MIS-0001, two lines and two options, answered `yes`.
+/// - QST-0002 on MIS-0002, open.
+/// - QST-0003 on MIS-0001, open.
+///
+/// Returns the time of the answer as `question answer` printed it.
+fn asked_and_answered() -> (Repo, String) {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (first, _) = mission(&store, "First", 1);
+    let (second, _) = mission(&store, "Second", 1);
+    mission(&store, "Third", 1);
+    let coder = session(&store, first, Role::Coder, &[]);
+    let reviewer = session(&store, second, Role::Reviewer, &[]);
+    ask(
+        &repo.path,
+        "coder",
+        coder,
+        &[
+            "Keep the old flag?\nIt is read by two tools.",
+            "--option",
+            "yes",
+            "--option",
+            "no",
+        ],
+    );
+    ask(&repo.path, "reviewer", reviewer, &["Other mission?"]);
+    ask(&repo.path, "coder", coder, &["Still open?"]);
+    let run = step(&repo.path, &["question", "answer", "QST-0001", "yes"]);
+    let when = run
+        .stdout
+        .split_whitespace()
+        .find(|word| word.ends_with('Z') && word.contains('T'))
+        .unwrap_or_else(|| panic!("no time in {}", run.stdout))
+        .to_owned();
+    (repo, when)
+}
+
+fn ok(repo: &Repo, args: &[&str]) -> Run {
+    let run = repo.run(args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    assert!(run.stderr.is_empty(), "{args:?}: {}", run.stderr);
+    run
+}
+
+fn ids(value: &serde_json::Value) -> Vec<String> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entity| entity["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn list_filters_by_state_and_mission() {
+    let (repo, _) = asked_and_answered();
+    for (filter, expected) in [
+        (None, &["QST-0001", "QST-0002", "QST-0003"][..]),
+        (Some("state=open"), &["QST-0002", "QST-0003"][..]),
+        (Some("state=answered"), &["QST-0001"][..]),
+        (Some("mission=MIS-0001"), &["QST-0001", "QST-0003"][..]),
+        (Some("mission=MIS-0002"), &["QST-0002"][..]),
+        (Some("mission=MIS-0003"), &[][..]),
+    ] {
+        let mut args = vec!["list", "questions"];
+        if let Some(filter) = filter {
+            args.extend(["--where", filter]);
+        }
+        let text = ok(&repo, &args).stdout;
+        let lines: Vec<&str> = text.lines().filter(|line| line.contains("QST-")).collect();
+        assert_eq!(lines.len(), expected.len(), "{filter:?}: {text}");
+        for (line, id) in lines.iter().zip(expected) {
+            assert!(line.starts_with(id), "{filter:?}: {line}");
+        }
+        args.push("--json");
+        let value = ok(&repo, &args).json();
+        assert_eq!(ids(&value["entities"]), expected, "{filter:?}");
+        for entity in value["entities"].as_array().unwrap() {
+            let id = entity["id"].as_str().unwrap();
+            let state = if id == "QST-0001" { "answered" } else { "open" };
+            assert_eq!(entity["state"], state, "{id}");
+            assert!(text.contains(&format!("{id}  {state}")), "{text}");
+        }
+    }
+    for bad in ["state=closed", "mission=MIS-1", "role=coder", "mission"] {
+        let before = state_of(&repo.path);
+        let run = repo.run(&["list", "questions", "--where", bad]);
+        run.assert_one_line_error();
+        assert_eq!(state_of(&repo.path), before);
+    }
+}
+
+#[test]
+fn show_an_open_and_an_answered_question() {
+    let (repo, when) = asked_and_answered();
+    let text = ok(&repo, &["show", "QST-0001"]).stdout;
+    for expected in [
+        "QST-0001  question  answered",
+        "Keep the old flag?",
+        "It is read by two tools.",
+        "  1. yes",
+        "  2. no",
+        "session: SES-0001",
+        "MIS-0001",
+        "answer: yes",
+        &when,
+    ] {
+        assert!(text.contains(expected), "lacks {expected:?}:\n{text}");
+    }
+    let value = ok(&repo, &["show", "QST-0001", "--json"]).json();
+    assert_eq!(value["id"], "QST-0001");
+    assert_eq!(value["kind"], "question");
+    assert_eq!(value["state"], "answered");
+    assert_eq!(
+        value["text"],
+        "Keep the old flag?\nIt is read by two tools."
+    );
+    assert_eq!(value["options"], serde_json::json!(["yes", "no"]));
+    assert_eq!(value["session"], "SES-0001");
+    assert_eq!(value["mission"], "MIS-0001");
+    assert_eq!(value["role"], "coder");
+    assert_eq!(value["answer"]["text"], "yes");
+    let at = read(&repo, "QST-0001").answer.unwrap().at.as_unix_seconds();
+    assert_eq!(value["answer"]["at"], at);
+    let relations: Vec<(&str, &str)> = value["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| {
+            (
+                link["relation"].as_str().unwrap(),
+                link["id"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        relations,
+        [("mission", "MIS-0001"), ("session", "SES-0001")]
+    );
+
+    let text = ok(&repo, &["show", "QST-0003"]).stdout;
+    for expected in [
+        "QST-0003  question  open",
+        "Still open?",
+        "options: none",
+        "answer: none",
+        "session: SES-0001",
+    ] {
+        assert!(text.contains(expected), "lacks {expected:?}:\n{text}");
+    }
+    let value = ok(&repo, &["show", "QST-0003", "--json"]).json();
+    assert_eq!(value["state"], "open");
+    assert_eq!(value["options"], serde_json::json!([]));
+    assert_eq!(value["answer"], serde_json::Value::Null);
+}
+
+#[test]
+fn log_gives_the_question_and_its_answer() {
+    let (repo, _) = asked_and_answered();
+    let value = ok(&repo, &["log", "QST-0001", "--json"]).json();
+    let events: Vec<&str> = value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(events, ["created", "answered"]);
+    assert_eq!(
+        value[0]["record"]["created"]["text"],
+        "Keep the old flag?\nIt is read by two tools."
+    );
+    assert_eq!(value[1]["record"]["event"]["answered"]["text"], "yes");
+    let text = ok(&repo, &["log", "QST-0001"]).stdout;
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(lines[0].contains("QST-0001") && lines[0].contains("created"));
+    assert!(lines[1].contains("QST-0001") && lines[1].contains("answered"));
+
+    let value = ok(&repo, &["log", "QST-0003", "--json"]).json();
+    assert_eq!(value.as_array().unwrap().len(), 1);
+    assert_eq!(value[0]["event"], "created");
+    let text = ok(&repo, &["log", "QST-0003"]).stdout;
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.contains("created"), "{text}");
+}
+
+#[test]
+fn board_lists_the_mission_questions() {
+    let (repo, _) = asked_and_answered();
+    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines
+        .iter()
+        .position(|line| *line == "questions")
+        .unwrap_or_else(|| panic!("no questions section:\n{text}"));
+    let section: Vec<&str> = lines[start + 1..]
+        .iter()
+        .copied()
+        .take_while(|line| line.starts_with("  "))
+        .collect();
+    assert_eq!(section.len(), 2, "{text}");
+    assert!(section[0].contains("QST-0001") && section[0].contains("answered"));
+    assert!(section[0].contains("Keep the old flag?"), "{}", section[0]);
+    assert!(section[1].contains("QST-0003") && section[1].contains("open"));
+    assert!(!text.contains("QST-0002"), "{text}");
+    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    assert_eq!(ids(&value["questions"]), ["QST-0001", "QST-0003"]);
+    let states: Vec<&str> = value["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|question| question["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["answered", "open"]);
+
+    let value = ok(&repo, &["board", "MIS-0002", "--json"]).json();
+    assert_eq!(ids(&value["questions"]), ["QST-0002"]);
+    assert_eq!(value["questions"][0]["state"], "open");
+
+    let text = ok(&repo, &["board", "MIS-0003"]).stdout;
+    assert!(text.lines().any(|line| line == "questions: none"), "{text}");
+    let value = ok(&repo, &["board", "MIS-0003", "--json"]).json();
+    assert_eq!(value["questions"], serde_json::json!([]));
+}
+
+#[test]
+fn reading_questions_writes_nothing() {
+    let (repo, _) = asked_and_answered();
+    let before = state_of(&repo.path);
+    for args in [
+        &["list", "questions"][..],
+        &["list", "questions", "--where", "state=open"],
+        &["list", "questions", "--where", "mission=MIS-0001", "--json"],
+        &["show", "QST-0001"],
+        &["show", "QST-0003", "--json"],
+        &["log", "QST-0001"],
+        &["log", "QST-0001", "--json"],
+        &["log"],
+        &["board", "MIS-0001"],
+        &["board", "MIS-0001", "--json"],
+        &["inbox"],
+        &["inbox", "--json"],
+    ] {
+        ok(&repo, args);
+        assert_eq!(state_of(&repo.path), before, "{args:?}");
+    }
 }

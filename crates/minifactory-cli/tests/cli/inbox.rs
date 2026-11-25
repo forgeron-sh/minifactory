@@ -113,3 +113,135 @@ fn inbox_writes_nothing() {
     repo.run(&["inbox", "--json"]);
     assert_eq!(state_of(&repo.path), before);
 }
+
+// MIS-0022 milestone 4: questions wait in the inbox until answered.
+
+use minifactory_model::{MissionId, Question, QuestionId, Role, SessionId};
+
+use crate::questions::{ask, now, session};
+
+/// MIS-0001 ready with a coder session, then DEC-0001 proposed, then QST-0001 asked
+/// on MIS-0001, then MIS-0002 in draft. Each step a second apart.
+fn with_a_question() -> (Repo, SessionId) {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (ready, _) = mission(&store, "Ready", 1);
+    declare(&store, ready, vec![Declaration::Validate]);
+    let coder = session(&store, ready, Role::Coder, &[]);
+    decision(&store, "Proposed first");
+    next_second();
+    ask(
+        &repo.path,
+        "coder",
+        coder,
+        &["Keep the old flag?\nIt is read by two tools."],
+    );
+    next_second();
+    mission(&store, "Draft last", 1);
+    (repo, coder)
+}
+
+fn items(repo: &Repo) -> Vec<Value> {
+    let run = repo.run(&["inbox", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    run.json()["items"].as_array().unwrap().clone()
+}
+
+fn item_ids(items: &[Value]) -> Vec<&str> {
+    items
+        .iter()
+        .map(|item| item["id"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn an_open_question_waits_between_older_and_newer_items() {
+    let (repo, _) = with_a_question();
+    let items = items(&repo);
+    assert_eq!(item_ids(&items), ["DEC-0001", "QST-0001", "MIS-0002"]);
+    let question = &items[1];
+    assert_eq!(question["state"], "open");
+    assert_eq!(question["waits_for"], "an answer");
+    assert_eq!(question["mission"], "MIS-0001");
+    assert_eq!(question["title"], "Keep the old flag?");
+    let asked = crate::questions::read(&repo, "QST-0001").asked_at;
+    assert_eq!(question["since"], asked.as_unix_seconds());
+    let since: Vec<u64> = items
+        .iter()
+        .map(|item| item["since"].as_u64().unwrap())
+        .collect();
+    assert!(since.windows(2).all(|pair| pair[0] < pair[1]), "{since:?}");
+
+    let run = repo.run(&["inbox"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines.len(), 3, "{}", run.stdout);
+    assert!(lines[0].contains("DEC-0001"), "{}", lines[0]);
+    for expected in [
+        "QST-0001",
+        "open",
+        "waits for an answer",
+        "MIS-0001",
+        "Keep the old flag?",
+    ] {
+        assert!(lines[1].contains(expected), "{} lacks {expected}", lines[1]);
+    }
+    assert!(!run.stdout.contains("two tools"), "{}", run.stdout);
+    assert!(lines[2].contains("MIS-0002"), "{}", lines[2]);
+}
+
+#[test]
+fn an_answered_question_leaves_the_inbox() {
+    let (repo, _) = with_a_question();
+    step(&repo.path, &["question", "answer", "QST-0001", "yes"]);
+    assert_eq!(item_ids(&items(&repo)), ["DEC-0001", "MIS-0002"]);
+    let run = repo.run(&["inbox"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
+    assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
+}
+
+/// QST-0001 asked after QST-0002: the inbox follows the asking, not the numbers.
+#[test]
+fn two_questions_in_their_asking_order() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (ready, _) = mission(&store, "Ready", 1);
+    declare(&store, ready, vec![Declaration::Validate]);
+    let coder = session(&store, ready, Role::Coder, &[]);
+    let now = now();
+    for (asked, text) in [(now - 10, "Asked last"), (now - 100, "Asked first")] {
+        let id = store.allocate::<QuestionId>().unwrap();
+        let question = Question::ask(
+            id,
+            MissionId::new(1),
+            coder,
+            Role::Coder,
+            text,
+            Vec::new(),
+            at(asked),
+        )
+        .unwrap();
+        store
+            .append::<Question>(id, None, &Record::Created(question))
+            .unwrap();
+    }
+    let items = items(&repo);
+    assert_eq!(item_ids(&items), ["QST-0002", "QST-0001"]);
+    assert_eq!(items[0]["since"], now - 100);
+    assert_eq!(items[1]["since"], now - 10);
+    let run = repo.run(&["inbox"]);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines.len(), 2, "{}", run.stdout);
+    assert!(lines[0].contains("QST-0002") && lines[0].contains("Asked first"));
+    assert!(lines[1].contains("QST-0001") && lines[1].contains("Asked last"));
+}
+
+#[test]
+fn inbox_with_questions_writes_nothing() {
+    let (repo, _) = with_a_question();
+    let before = state_of(&repo.path);
+    repo.run(&["inbox"]);
+    repo.run(&["inbox", "--json"]);
+    assert_eq!(state_of(&repo.path), before);
+}
