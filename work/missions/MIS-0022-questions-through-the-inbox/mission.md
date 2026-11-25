@@ -1,7 +1,7 @@
 +++
 id = "MIS-0022"
 title = "Questions: an agent session asks, the question waits in the inbox, the human answers"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"

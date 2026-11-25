@@ -31,6 +31,8 @@ mod names;
 #[cfg(test)]
 mod objects;
 #[cfg(test)]
+mod questions;
+#[cfg(test)]
 mod sessions;
 #[cfg(test)]
 mod sync;
