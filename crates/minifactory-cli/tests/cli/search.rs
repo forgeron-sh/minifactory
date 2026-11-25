@@ -3,12 +3,13 @@
 
 use minifactory_model::{
     Decision, DecisionId, Declaration, Drive, DriveId, FixId, FixItem, Layout, Lifetime,
-    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Scope,
+    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role, Scope,
 };
 use minifactory_store::{Record, Store};
 use serde_json::Value;
 
 use crate::common::*;
+use crate::questions::{ask, session};
 
 const QUERY: &str = "needle";
 
@@ -411,4 +412,50 @@ fn search_writes_nothing() {
         repo.run(&with_json);
     }
     assert_eq!(state_of(&repo.path), before);
+}
+
+/// MIS-0026: a decision, a question and a drive that each hold "zebra", and a live
+/// coder session whose title holds "coder".
+fn with_question() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = mission(&store, "First", 1);
+    decision_with(&store, "A zebra rule", BODY);
+    drive_named(&store, "zebra-store");
+    let coder = session(&store, mission, Role::Coder, &[]);
+    ask(&repo.path, "coder", coder, &["Is the zebra striped?"]);
+    repo
+}
+
+#[test]
+fn a_search_without_type_finds_an_open_question_in_text_and_json() {
+    let repo = with_question();
+    let value = ok(&repo, &["search", "striped", "--json"]).json();
+    assert_eq!(ids(&value), ["QST-0001"]);
+    assert_eq!(matches(&value)[0]["kind"], "question");
+    let text = ok(&repo, &["search", "striped"]).stdout;
+    assert!(text.starts_with("QST-0001"), "{text}");
+}
+
+#[test]
+fn a_search_without_type_prints_decisions_then_questions_then_drives() {
+    let repo = with_question();
+    let value = ok(&repo, &["search", "zebra", "--json"]).json();
+    assert_eq!(ids(&value), ["DEC-0001", "QST-0001", "DRV-0001"]);
+    let text = ok(&repo, &["search", "zebra"]).stdout;
+    let firsts: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|word| word.contains('-') && word.len() == 8)
+        .collect();
+    assert_eq!(firsts, ["DEC-0001", "QST-0001", "DRV-0001"], "{text}");
+}
+
+#[test]
+fn a_search_without_type_leaves_sessions_out_and_type_sessions_finds_them() {
+    let repo = with_question();
+    let value = ok(&repo, &["search", "coder", "--json"]).json();
+    assert!(ids(&value).is_empty(), "{value}");
+    let value = ok(&repo, &["search", "coder", "--type", "sessions", "--json"]).json();
+    assert_eq!(ids(&value), ["SES-0001"]);
 }
