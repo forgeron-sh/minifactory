@@ -1,7 +1,7 @@
 +++
 id = "MIS-0015"
 title = "CLI: help, version and failures into a closed pipe end without a panic"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
