@@ -1,7 +1,7 @@
 +++
 id = "MIS-0013"
 title = "CLI: refuse a role marker that is set but is not an agent role"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"

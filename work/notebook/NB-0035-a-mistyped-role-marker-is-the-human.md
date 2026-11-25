@@ -1,6 +1,7 @@
 +++
 id = "NB-0035"
-status = "open"
+status = "fixed"
+fixed_by = "9b05501, MIS-0013"
 source = "MIS-0007 review and the hand test"
 file = "crates/minifactory-cli/src/actor.rs"
 commit = "c91776c"
