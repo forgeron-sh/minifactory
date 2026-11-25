@@ -14,7 +14,7 @@ use thiserror::Error;
 
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
-use crate::id::{DecisionId, FixId, IdError, MilestoneId, MissionId, WorkItemId};
+use crate::id::{DecisionId, DriveId, FixId, IdError, MilestoneId, MissionId, WorkItemId};
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
 /// human (DEC-0002).
@@ -280,6 +280,10 @@ pub enum Refusal {
         expected: DecisionId,
         got: DecisionId,
     },
+    /// A drive's content is cleaned once (DEC-0014). `at` is the first clean, in seconds
+    /// since the Unix epoch.
+    #[error("{drive} was already cleaned at {} (Unix seconds)", .at.as_unix_seconds())]
+    DriveCleaned { drive: DriveId, at: Timestamp },
 }
 
 /// Why a snapshot read from storage cannot be one the fold of its events produced.

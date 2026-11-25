@@ -371,3 +371,26 @@ fn a_cleaned_drive_is_refused_as_already_cleaned() {
         );
     }
 }
+
+#[test]
+fn a_second_cleaned_event_is_refused_naming_the_first() {
+    let cleaned = cleaned_at(&mission_drive(), 40);
+    assert_eq!(
+        cleaned.apply(&DriveEvent::Cleaned {
+            at: Timestamp::from_unix_seconds(41),
+        }),
+        Err(Refusal::DriveCleaned {
+            drive: DriveId::new(1),
+            at: Timestamp::from_unix_seconds(40),
+        })
+    );
+    assert_eq!(
+        cleaned.replay(&[DriveEvent::Cleaned {
+            at: Timestamp::from_unix_seconds(41),
+        }]),
+        Err(Refusal::DriveCleaned {
+            drive: DriveId::new(1),
+            at: Timestamp::from_unix_seconds(40),
+        })
+    );
+}
