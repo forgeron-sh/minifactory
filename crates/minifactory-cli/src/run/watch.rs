@@ -27,18 +27,18 @@ pub struct Entry {
 pub type Listing = Option<Vec<Entry>>;
 
 /// Whether the folder changed between two listings.
-pub fn changed(_previous: &Listing, _new: &Listing) -> bool {
-    false
+pub fn changed(previous: &Listing, new: &Listing) -> bool {
+    previous != new
 }
 
 /// Whether the folders are to be listed again, the last listing having been at `last`.
-pub fn scan_due(_last: Instant, _now: Instant) -> bool {
-    false
+pub fn scan_due(last: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(last) >= SCAN
 }
 
 /// Whether a folder whose last unsaved change was seen at `last_change` is to be saved.
-pub fn save_due(_last_change: Option<Instant>, _now: Instant) -> bool {
-    false
+pub fn save_due(last_change: Option<Instant>, now: Instant) -> bool {
+    last_change.is_some_and(|last| now.saturating_duration_since(last) >= QUIET)
 }
 
 /// What `run` knows of one watched folder.
@@ -59,23 +59,74 @@ impl Watch {
     }
 
     /// Takes the listing seen at `now`; whether it is a change.
-    pub fn observe(&mut self, _listing: Listing, _now: Instant) -> bool {
-        false
+    pub fn observe(&mut self, listing: Listing, now: Instant) -> bool {
+        if !changed(&self.listing, &listing) {
+            return false;
+        }
+        self.listing = listing;
+        self.changed_at = Some(now);
+        true
     }
 
     /// Whether the folder is to be saved at `now`.
-    pub fn due(&self, _now: Instant) -> bool {
-        false
+    pub fn due(&self, now: Instant) -> bool {
+        save_due(self.changed_at, now)
     }
 
-    /// A save was attempted, whatever its outcome.
-    pub fn attempted(&mut self) {}
+    /// A save was attempted, whatever its outcome: a refused one is tried again only
+    /// after the next change, so an unchanged folder does not repeat its refusal.
+    pub fn attempted(&mut self) {
+        self.changed_at = None;
+    }
 }
 
 /// Lists `folder` recursively by path, size and modification time, without reading a
 /// file and without following a symbolic link.
-pub fn list(_folder: &Path) -> io::Result<Listing> {
-    Ok(None)
+pub fn list(folder: &Path) -> io::Result<Listing> {
+    let mut entries = Vec::new();
+    match walk(folder, Path::new(""), &mut entries) {
+        Ok(()) => {}
+        Err(err) if absent(&err) => return Ok(None),
+        Err(err) => return Err(err),
+    }
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(Some(entries))
+}
+
+/// A folder that is not there, or is not a folder: nothing a save could read.
+fn absent(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
+}
+
+fn walk(dir: &Path, relative: &Path, entries: &mut Vec<Entry>) -> io::Result<()> {
+    for each in std::fs::read_dir(dir)? {
+        let each = each?;
+        let path = relative.join(each.file_name());
+        // Not followed: a link out of the folder must not make `run` walk the disk.
+        let metadata = match each.path().symlink_metadata() {
+            Ok(metadata) => metadata,
+            // Removed since the folder was read: the next listing tells.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err),
+        };
+        if metadata.is_dir() {
+            match walk(&each.path(), &path, entries) {
+                Ok(()) => {}
+                Err(err) if absent(&err) => {}
+                Err(err) => return Err(err),
+            }
+        } else {
+            entries.push(Entry {
+                path,
+                size: metadata.len(),
+                modified: metadata.modified().ok(),
+            });
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
