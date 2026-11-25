@@ -16,6 +16,7 @@ mod plan;
 mod read;
 mod review;
 mod run;
+mod search;
 mod session;
 mod shown;
 mod sync;
