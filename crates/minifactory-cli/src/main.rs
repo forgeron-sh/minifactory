@@ -64,6 +64,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
+        Command::Diff { id, from, to } => diff::run(&id, from, to),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Board { id } => read::board(&id),
         Command::Inbox => inbox::run(),

@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use similar::{ChangeTag, DiffOp, TextDiff};
 
+use crate::output::Output;
+
 /// Lines of context around a change, as git prints by default.
 const CONTEXT: usize = 3;
 
@@ -90,6 +92,10 @@ fn by_path(files: &[(String, Vec<u8>)]) -> BTreeMap<&str, &[u8]> {
         .iter()
         .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
         .collect()
+}
+
+pub fn run(_input: &str, _from: Option<usize>, _to: Option<usize>) -> anyhow::Result<Output> {
+    Ok(Output::new(Vec::new(), serde_json::Value::Null))
 }
 
 /// The files that differ between `old` and `new`, in path order; an unchanged file is
