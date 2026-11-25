@@ -391,25 +391,6 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         )
         .into());
     }
-    // Computed before anything is spawned: a deadline the clock cannot hold is refused
-    // while no session exists. The few milliseconds until the spawn count against it.
-    let deadline = match request.timeout {
-        None => None,
-        Some(seconds) => Some(
-            Instant::now()
-                .checked_add(Duration::from_secs(seconds.get()))
-                .ok_or_else(|| {
-                    Failure::new(
-                        &what,
-                        format!("--timeout {seconds} is past what this system's clock can hold"),
-                        Some(
-                            "give --timeout a number of seconds this side of a few centuries"
-                                .to_owned(),
-                        ),
-                    )
-                })?,
-        ),
-    };
     let id: MissionId = shown::parse(request.mission, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
@@ -422,6 +403,8 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let plan = plan(&config, id, role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
     if request.dry_run {
+        // Refused the same way as a launch, so a dry run shows what a launch would do.
+        deadline(request.timeout, &what)?;
         return Ok(dry_run(id, &plan));
     }
     let ignored = ignored_signals().map_err(|why| {
@@ -434,6 +417,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             ),
         )
     })?;
+    // Last before the spawn: a refusal about the role or the mission is more useful than
+    // one about the clock, and the reads do not count against the session's time.
+    let deadline = deadline(request.timeout, &what)?;
     let ended = spawn_and_wait(plan.command(), deadline, ignored).map_err(|err| {
         Failure::new(
             &what,
@@ -463,6 +449,24 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
                 .with_code(TIMED_OUT))
         }
     }
+}
+
+/// The instant `timeout` seconds from now, refused when the clock cannot hold it, so no
+/// session is left behind by an addition that overflows.
+fn deadline(timeout: Option<NonZeroU64>, what: &str) -> Result<Option<Instant>, Failure> {
+    let Some(seconds) = timeout else {
+        return Ok(None);
+    };
+    Instant::now()
+        .checked_add(Duration::from_secs(seconds.get()))
+        .map(Some)
+        .ok_or_else(|| {
+            Failure::new(
+                what,
+                format!("--timeout {seconds} is past what this system's clock can hold"),
+                Some("give --timeout a smaller number of seconds".to_owned()),
+            )
+        })
 }
 
 fn dry_run(id: MissionId, plan: &LaunchPlan) -> Output {
