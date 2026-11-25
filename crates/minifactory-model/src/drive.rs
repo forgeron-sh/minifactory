@@ -126,7 +126,8 @@ pub struct Drive {
 }
 
 impl Drive {
-    /// A drive with the defaults of DEC-0004: no writer, everyone reads.
+    /// A drive with the defaults of DEC-0004, no writer and everyone reads, and the caps
+    /// of its name (DEC-0018).
     pub fn new(
         id: DriveId,
         name: impl Into<String>,
@@ -134,22 +135,24 @@ impl Drive {
         lifetime: Lifetime,
         layout: Layout,
     ) -> Self {
+        let name = name.into();
+        let caps = Some(DriveCaps::for_name(&name));
         Self {
             id,
-            name: name.into(),
+            name,
             scope,
             lifetime,
             layout,
             writers: Vec::new(),
             readers: Readers::Everyone,
             cleaned: None,
-            caps: None,
+            caps,
         }
     }
 
     /// The caps its content is judged by.
     pub fn caps(&self) -> DriveCaps {
-        DriveCaps::for_name(&self.name)
+        self.caps.unwrap_or_else(|| DriveCaps::for_name(&self.name))
     }
 
     /// The drive every mission gets automatically (DEC-0004). Its identifier comes from
@@ -274,7 +277,27 @@ impl Snapshot for Drive {
                     ..self.clone()
                 }),
             },
-            DriveEvent::CapsChanged { .. } => Ok(self.clone()),
+            DriveEvent::CapsChanged { bytes, files } => {
+                let zero = |cap| {
+                    Err(Refusal::ZeroCap {
+                        drive: self.id,
+                        cap,
+                    })
+                };
+                if *bytes == 0 {
+                    return zero("bytes");
+                }
+                if *files == 0 {
+                    return zero("files");
+                }
+                Ok(Self {
+                    caps: Some(DriveCaps {
+                        bytes: *bytes,
+                        files: *files,
+                    }),
+                    ..self.clone()
+                })
+            }
         }
     }
 

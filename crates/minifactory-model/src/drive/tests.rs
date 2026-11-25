@@ -477,7 +477,12 @@ fn a_snapshot_without_caps_reads_with_the_defaults_of_its_name_and_writes_back_w
         let read: Drive = serde_json::from_str(&old).unwrap();
         assert_eq!(read.caps, None, "{old}");
         assert_eq!(read.caps(), caps, "{old}");
-        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let written = serde_json::to_string(&read).unwrap();
+        assert!(!written.contains("caps"), "{written}");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+            serde_json::from_str::<serde_json::Value>(&old).unwrap()
+        );
         let none: [DriveEvent; 0] = [];
         assert_eq!(read.replay(&none).unwrap(), read);
         let cleaned = read
@@ -518,7 +523,7 @@ fn a_caps_changed_event_replaces_the_caps() {
         );
         let text = serde_json::to_string(&changed).unwrap();
         assert_eq!(serde_json::from_str::<Drive>(&text).unwrap(), changed);
-        assert_eq!(drive.replay(&[event.clone()]).unwrap(), changed);
+        assert_eq!(drive.replay(std::slice::from_ref(&event)).unwrap(), changed);
     }
     assert_eq!(
         serde_json::to_string(&event).unwrap(),
