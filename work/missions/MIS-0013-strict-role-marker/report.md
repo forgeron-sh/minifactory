@@ -1,8 +1,6 @@
-Blocked: "cargo test --workspace passes" (checklist line 8); question: may `crates/minifactory-cli/tests/cli/boundary.rs`, outside the mission's touches, change so that `a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged` runs its human case (`review not-valid`, line 191) with `MINIFACTORY_ROLE` unset instead of set to `human`?
+Complete: 9 of 9 checklist lines covered; format, lint and tests pass on `33943ee`.
 
-Started 2026-11-25T15:01:16Z, finished 2026-11-25T15:09:04Z (UTC, `date -u`).
-
-Every other checklist line is covered. Format and lint pass on `9b05501`. The workspace's tests pass except that one test, which fails because DEC-0012 now refuses the marker `human` it sets.
+Started 2026-11-25T15:01:16Z. First stopped at 2026-11-25T15:09:04Z, blocked on `tests/cli/boundary.rs`, which was outside touches. Resumed after `abf8dfe` added that file to `touches` for a setup-only change. I merged that commit into this branch. Finished 2026-11-25T15:29Z (UTC, `date -u`).
 
 ## What was built
 
@@ -21,16 +19,16 @@ Every other checklist line is covered. Format and lint pass on `9b05501`. The wo
 | `Coder` with `list missions` exits 0 and prints the same as unset | `marker.rs` `a_read_command_ignores_a_malformed_marker` | stdout and stderr compared | Passes on both commits (preserved behaviour). |
 | `run`: unset still gives the child the exact role word; `Coder` is refused before any session starts | `run.rs` `the_session_runs_in_the_current_directory_with_the_exact_role_marker`, `dry_run_shows_the_exact_role_word_and_refuses_a_malformed_marker` | Unset; `""`, `agent:coder`, `Coder`, `human` (`agent:reviewer`, `Reviewer` in the dry run) | Both tests fail on `08a2820` and pass on `9b05501`. In both, `setup.ran()` is false after a refusal. |
 | The replaced tests are listed with the rule that replaces them | See "Commits that changed tests" | - | - |
-| `cargo fmt`, clippy and `cargo test --workspace` pass | - | - | fmt and clippy pass. Tests: **blocked**, 1 failure outside touches (see the first line). |
+| `cargo fmt`, clippy and `cargo test --workspace` pass | - | - | All pass on `33943ee` (see below). |
 | The report maps each line to evidence | This table | - | - |
 
-## Commands on the final commit (`9b05501`)
+## Commands on the final commit (`33943ee`)
 
 - `cargo fmt --all -- --check`: exit 0.
 - `cargo clippy --workspace --all-targets -- -D warnings`: exit 0.
-- `cargo test --workspace --no-fail-fast`: exit 101.
+- `cargo test --workspace --no-fail-fast`: exit 0.
   - minifactory unit tests: 48 passed.
-  - cli: 139 passed, 1 failed (`boundary::a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged`).
+  - cli: 140 passed.
   - model: 174 passed.
   - store: 121 passed.
   - doc tests: 0, 1 and 2 passed.
@@ -69,6 +67,12 @@ Each of these changed assertions that encoded the rule DEC-0012 reverses. Every 
   - The malformed markers are refused.
   - The mission did not name this test. It encoded the same reversed rule, and `run.rs` is inside touches.
 
+- **`boundary.rs` `a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged`** (`33943ee`): setup only.
+  - `same_but_warned` takes `Option<&str>` for the marker. `None` runs the binary with the variable unset.
+  - The `review not-valid` case passes `None` instead of the marker `"human"`, which DEC-0012 refuses.
+  - The other callers pass `Some` of the role they passed before.
+  - Every assertion of the file is unchanged.
+
 ## Decisions where the mission left room
 
 - **The value is quoted with Rust's `{:?}`.** Why: `""`, ` coder` and `coder ` stay visible on one line, and a newline is escaped. Cost if wrong: an odd value is shown with backslash escapes, which is cosmetic.
@@ -79,15 +83,18 @@ Each of these changed assertions that encoded the rule DEC-0012 reverses. Every 
 
 - The mission names three tests that encode the old rule. Two more do inside touches (`require_human_accepts_the_human` and the `run.rs` dry-run test), and one does outside touches: `boundary.rs` `a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged`, line 191, runs `review not-valid` with `MINIFACTORY_ROLE=human`.
   - I tried `reviewer` in place of `human`: the test still fails, because no boundary warning is printed then.
-  - So the case needs the marker unset. That means changing its helper `same_but_warned`, which always sets a marker through `run_as`.
-  - It is a setup change, but outside touches, so I left the file unchanged.
+  - So the case needs the marker unset. That means changing its helper `same_but_warned`, which always set a marker through `run_as`.
+  - The file was outside touches until `abf8dfe`, which widened them. The change is in `33943ee`.
 - `mission new` creates DRV-0001 as the mission's drive, with the imposed layout. The `marker.rs` setup therefore saves `findings/a.md` there.
+
+## Scope widened during the mission
+
+`abf8dfe` on the base branch added `crates/minifactory-cli/tests/cli/boundary.rs` to `touches`, for a setup change only: the human runs with the variable unset. I merged it into this branch, and `33943ee` is that change.
 
 ## Not done, and why
 
-- `boundary.rs`: outside touches, see the first line. The change I propose: let `same_but_warned` take `Option<&str>` for the marker, and pass `None` at line 191.
+Nothing.
 
 ## Notebook candidates
 
 - NB-0035 and NB-0058 are settled by this mission. The reviewer can propose them `fixed`.
-- `crates/minifactory-cli/tests/cli/boundary.rs` at `9b05501`: its helper `same_but_warned` can only run with a marker set, so it cannot express "the human". This is the cause of the block above.
