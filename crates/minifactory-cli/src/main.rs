@@ -2,6 +2,7 @@
 //! is read or written by the store; this binary parses, calls them and prints.
 
 mod actor;
+mod agents;
 mod cli;
 mod decision;
 mod diff;
@@ -63,6 +64,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Diff { id, from, to } => diff::run(&id, from, to),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Board { id } => read::board(&id),
+        Command::Agents { check } => agents::run(check),
         Command::Inbox => inbox::run(),
         Command::Sync => sync::run(),
         Command::Run {

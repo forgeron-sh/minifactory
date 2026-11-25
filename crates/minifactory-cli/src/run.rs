@@ -1,7 +1,8 @@
 //! `minifactory run`: launch one agent session for a role on a mission, and wait for it.
-//! No vendor is decided: the program comes from `.minifactory/agent.toml`, a local file
-//! the human writes and git never sees.
+//! No vendor is decided: the program comes from `agent.toml` in the user's configuration
+//! directory (DEC-0013), which no repository holds and no session's working tree reaches.
 
+use std::ffi::OsStr;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -24,7 +25,7 @@ use crate::write::Fault;
 /// `run`'s exit code when the session timed out, as `timeout(1)`'s.
 const TIMED_OUT: u8 = 124;
 
-/// The agent configuration file, under `.minifactory/` at the root of the working tree.
+/// The agent configuration file, under `minifactory` in the user's configuration directory.
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
@@ -47,7 +48,7 @@ impl Lane {
     }
 }
 
-/// What `.minifactory/agent.toml` holds.
+/// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
     /// The program, then its arguments; never empty.
@@ -318,30 +319,132 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
     })
 }
 
-/// The configuration file of the working tree `store` opens.
-fn config_path(store: &Store) -> Result<PathBuf, Failure> {
+/// The system whose rules place the configuration directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Unix,
+    Windows,
+}
+
+/// The variables that place the configuration directory, as the process sees them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ConfigVars<'a> {
+    pub xdg_config_home: Option<&'a OsStr>,
+    pub home: Option<&'a OsStr>,
+    pub appdata: Option<&'a OsStr>,
+}
+
+impl Platform {
+    /// The platform this binary was built for.
+    pub const CURRENT: Self = if cfg!(windows) {
+        Self::Windows
+    } else {
+        Self::Unix
+    };
+}
+
+/// A variable's value, with an empty one counted as unset.
+fn set(value: Option<&OsStr>) -> Option<&OsStr> {
+    value.filter(|value| !value.is_empty())
+}
+
+/// Judged on the bytes rather than with `Path::is_absolute`, so the Windows rule holds,
+/// and is tested, on any host.
+fn absolute_on(platform: Platform, value: &OsStr) -> bool {
+    let bytes = value.as_encoded_bytes();
+    match platform {
+        Platform::Unix => bytes.first() == Some(&b'/'),
+        Platform::Windows => match bytes {
+            [b'\\', b'\\', ..] | [b'/', b'/', ..] => true,
+            [drive, b':', separator, ..] => {
+                drive.is_ascii_alphabetic() && matches!(separator, b'\\' | b'/')
+            }
+            _ => false,
+        },
+    }
+}
+
+/// Where the agent configuration is on `platform` (DEC-0013), or why it cannot be placed.
+/// Never in the working tree, and no variable of Minifactory moves it: a session could
+/// set one for the commands it runs.
+pub fn config_location<'a>(platform: Platform, vars: &ConfigVars<'a>) -> Result<PathBuf, String> {
+    let absolute =
+        |value: Option<&'a OsStr>| set(value).filter(|value| absolute_on(platform, value));
+    match platform {
+        Platform::Unix => {
+            if let Some(xdg) = absolute(vars.xdg_config_home) {
+                Ok(Path::new(xdg).join("minifactory").join(CONFIG))
+            } else if let Some(home) = absolute(vars.home) {
+                Ok(Path::new(home)
+                    .join(".config")
+                    .join("minifactory")
+                    .join(CONFIG))
+            } else {
+                Err("neither XDG_CONFIG_HOME nor HOME is set to an absolute path".to_owned())
+            }
+        }
+        Platform::Windows => {
+            let appdata = absolute(vars.appdata)
+                .ok_or_else(|| "APPDATA is not set to an absolute path".to_owned())?;
+            // Joined by hand, so the separator is Windows' whatever the host.
+            let mut path = appdata.to_os_string();
+            if !appdata
+                .as_encoded_bytes()
+                .last()
+                .is_some_and(|last| matches!(last, b'\\' | b'/'))
+            {
+                path.push("\\");
+            }
+            path.push("minifactory\\");
+            path.push(CONFIG);
+            Ok(PathBuf::from(path))
+        }
+    }
+}
+
+/// The configuration file in the user's configuration directory, from this process's
+/// environment.
+fn config_path(what: &str) -> Result<PathBuf, Failure> {
+    let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME");
+    let home = std::env::var_os("HOME");
+    let appdata = std::env::var_os("APPDATA");
+    let vars = ConfigVars {
+        xdg_config_home: xdg_config_home.as_deref(),
+        home: home.as_deref(),
+        appdata: appdata.as_deref(),
+    };
+    config_location(Platform::CURRENT, &vars).map_err(|why| {
+        let fix = match Platform::CURRENT {
+            Platform::Unix => "set HOME, or XDG_CONFIG_HOME, to an absolute path",
+            Platform::Windows => "set APPDATA to an absolute path",
+        };
+        Failure::new(what, why, Some(fix.to_owned()))
+    })
+}
+
+/// The configuration a session could have written in the working tree `store` opens,
+/// when one is there. It is never read: only named, so the human moves it.
+fn planted_config(store: &Store) -> Option<PathBuf> {
     store
         .workdir()
         .map(|root| root.join(LOCAL_DIR).join(CONFIG))
-        .ok_or_else(|| {
-            Failure::new(
-                "cannot find .minifactory/agent.toml",
-                "the repository has no working tree",
-                Some("run minifactory run in a clone with a working tree".to_owned()),
-            )
-        })
+        .filter(|path| path.symlink_metadata().is_ok())
 }
 
 /// Reads the configuration at `path`, or the failure that names the file and the key.
-fn read_config(path: &Path, what: &str) -> Result<AgentConfig, Failure> {
+/// A missing file stays one line: the fix names the `planted` file, if any, as not read.
+fn read_config(path: &Path, what: &str, planted: Option<&Path>) -> Result<AgentConfig, Failure> {
     let file = path.display();
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            let unread = planted.map_or_else(String::new, |planted| {
+                format!(" ({} is not read)", planted.display())
+            });
             return Err(Failure::new(
                 what,
                 format!("{file} does not exist"),
-                Some(format!("{CONFIG_FORMAT} in {file}")),
+                Some(format!("{CONFIG_FORMAT} in {file}{unread}")),
             ));
         }
         Err(err) => {
@@ -398,14 +501,25 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
-    let path = config_path(&store)?;
-    let config = read_config(&path, &what)?;
+    let path = config_path(&what)?;
+    let planted = planted_config(&store);
+    let config = read_config(&path, &what, planted.as_deref())?;
     let plan = plan(&config, id, role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
+    let warn = |mut output: Output| {
+        if let Some(planted) = &planted {
+            output.warn(format!(
+                "{} is not read: the configuration is read from {}; delete it, or move it there",
+                planted.display(),
+                path.display()
+            ));
+        }
+        output
+    };
     if request.dry_run {
         // Refused the same way as a launch, so a dry run shows what a launch would do.
         deadline(request.timeout, &what)?;
-        return Ok(dry_run(id, &plan));
+        return Ok(warn(dry_run(id, &plan)));
     }
     let ignored = ignored_signals().map_err(|why| {
         Failure::new(
@@ -431,12 +545,14 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     match ended {
         Ended::Exited(status) => {
             let code = exit_code(status);
-            Ok(Output::new(Vec::new(), summary(json!(code))).with_code(code))
+            Ok(warn(
+                Output::new(Vec::new(), summary(json!(code))).with_code(code),
+            ))
         }
         Ended::TimedOut => {
             let seconds = request.timeout.map_or(0, NonZeroU64::get);
             let unit = if seconds == 1 { "second" } else { "seconds" };
-            Ok(Output::new(Vec::new(), summary(json!("timed out")))
+            Ok(warn(Output::new(Vec::new(), summary(json!("timed out"))))
                 .failed(Failure::new(
                     format!("{id} {role} session stopped"),
                     format!(

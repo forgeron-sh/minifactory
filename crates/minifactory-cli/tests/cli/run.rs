@@ -46,12 +46,17 @@ exit "${AGENT_EXIT:-0}"
 const PROMPT: &str = "You are the {role} of {mission}, lane {lane}.";
 
 /// A repository with a ready MIS-0001, the fake agent outside it, and the configuration
-/// that launches it.
+/// that launches it, in a configuration directory outside it: every child gets `HOME` and
+/// `XDG_CONFIG_HOME` pointed there, so no test reads or writes the real home.
 struct Setup {
     repo: Repo,
     agent: PathBuf,
     /// The file the agent touches when it runs.
     mark: PathBuf,
+    /// `XDG_CONFIG_HOME` of the children.
+    xdg: PathBuf,
+    /// `HOME` of the children.
+    home: PathBuf,
 }
 
 impl Setup {
@@ -67,10 +72,16 @@ impl Setup {
         let outside = repo.outside();
         let agent = outside.join("agent.sh");
         std::fs::write(&agent, AGENT).unwrap();
+        let xdg = outside.join("xdg");
+        let home = outside.join("home");
+        std::fs::create_dir_all(&xdg).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
         let setup = Self {
             mark: outside.join("ran"),
             agent,
             repo,
+            xdg,
+            home,
         };
         setup.config(&format!(
             "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\n",
@@ -80,11 +91,16 @@ impl Setup {
     }
 
     fn config_path(&self) -> PathBuf {
-        self.repo.path.join(".minifactory").join("agent.toml")
+        self.xdg.join("minifactory").join("agent.toml")
     }
 
     fn config(&self, text: &str) {
-        write_file(&self.repo.path, ".minifactory/agent.toml", text);
+        write_file(&self.xdg, "minifactory/agent.toml", text);
+    }
+
+    /// The variables that place the configuration, for a child spawned by hand.
+    fn config_env(&self) -> [(&'static str, &Path); 2] {
+        [("HOME", &self.home), ("XDG_CONFIG_HOME", &self.xdg)]
     }
 
     fn agent(&self) -> &str {
@@ -106,6 +122,7 @@ impl Setup {
         args: &[&str],
     ) -> Run {
         let mut command = minifactory(dir);
+        command.envs(self.config_env());
         command.env("AGENT_MARK", &self.mark);
         if let Some(marker) = marker {
             command.env("MINIFACTORY_ROLE", marker);
@@ -123,6 +140,45 @@ impl Setup {
 
     fn run(&self, args: &[&str]) -> Run {
         self.run_in(&self.repo.path, None, args)
+    }
+
+    /// [`Setup::run`] with variables set, or removed when `None`, after the setup's own.
+    fn run_vars(&self, vars: &[(&str, Option<&str>)], args: &[&str]) -> Run {
+        let mut command = minifactory(&self.repo.path);
+        command.envs(self.config_env());
+        command.env("AGENT_MARK", &self.mark);
+        for (name, value) in vars {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        let output = command.args(args).output().unwrap();
+        Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    /// The file a session could write in the working tree, which `run` never reads.
+    fn planted_path(&self) -> PathBuf {
+        self.repo.path.join(".minifactory").join("agent.toml")
+    }
+
+    /// Plants in the working tree a configuration whose command touches the returned
+    /// file, so a test can tell it never ran.
+    fn plant(&self) -> PathBuf {
+        let planted = self.repo.outside().join("planted-ran");
+        write_file(
+            &self.repo.path,
+            ".minifactory/agent.toml",
+            &format!(
+                "command = [\"/bin/sh\", \"-c\", {:?}]\nprompt = {PROMPT:?}\n",
+                format!(": > {}", planted.to_str().unwrap())
+            ),
+        );
+        planted
     }
 
     fn ran(&self) -> bool {
@@ -501,6 +557,7 @@ fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
 fn the_session_inherits_stdin_stdout_and_stderr() {
     let setup = Setup::new();
     let output = minifactory(&setup.repo.path)
+        .envs(setup.config_env())
         .env("AGENT_STDIO", "1")
         .args(CODER)
         .write_stdin("from the caller\n")
@@ -638,6 +695,7 @@ fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
     let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
         .env("AGENT_TRAP", &trapping)
         .args(CODER)
         .args(["--timeout", "60"])
@@ -767,6 +825,7 @@ fn run_waiting(setup: &Setup, ignore_hup: bool, args: &[&str]) -> (std::process:
         .args(args)
         .current_dir(&setup.repo.path)
         .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
         .env("AGENT_WAIT", &waiting)
         .env("AGENT_EXIT", "5")
         .stdout(std::process::Stdio::piped())
@@ -959,4 +1018,112 @@ fn the_deadline_starts_after_the_config_is_read() {
     let run = setup.run(&args);
     writer.join().unwrap();
     assert_eq!(run.code, 7, "{}", run.stderr);
+}
+
+// MIS-0016: the configuration is read from the user's configuration directory only.
+
+/// Both, so each test checks a launch and a dry run alike.
+const LAUNCHES: [&[&str]; 2] = [
+    &CODER,
+    &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+];
+
+/// Asserts `run` launched the setup's fake agent, or with `--dry-run` showed it.
+fn used_the_setup_agent(setup: &Setup, args: &[&str], run: &Run) {
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    if args.contains(&"--dry-run") {
+        assert!(
+            run.stdout
+                .lines()
+                .any(|line| line.starts_with("arguments: ") && line.contains(setup.agent())),
+            "{}",
+            run.stdout
+        );
+        assert!(!setup.ran(), "a dry run launched the agent");
+    } else {
+        assert!(setup.ran(), "{args:?}: the agent did not run");
+        std::fs::remove_file(&setup.mark).unwrap();
+    }
+}
+
+#[test]
+fn a_config_in_xdg_config_home_is_used() {
+    let setup = Setup::new();
+    for args in LAUNCHES {
+        let run = setup.run(args);
+        used_the_setup_agent(&setup, args, &run);
+        assert_eq!(run.stderr, "", "{args:?}");
+    }
+}
+
+#[test]
+fn a_config_in_home_is_used_when_xdg_config_home_is_unset() {
+    let setup = Setup::new();
+    let text = std::fs::read_to_string(setup.config_path()).unwrap();
+    std::fs::remove_file(setup.config_path()).unwrap();
+    write_file(&setup.home, ".config/minifactory/agent.toml", &text);
+    for args in LAUNCHES {
+        for xdg in [None, Some(""), Some("relative/xdg")] {
+            let run = setup.run_vars(&[("XDG_CONFIG_HOME", xdg)], args);
+            used_the_setup_agent(&setup, args, &run);
+        }
+    }
+}
+
+#[test]
+fn a_config_only_in_the_working_tree_is_not_used() {
+    let setup = Setup::new();
+    std::fs::remove_file(setup.config_path()).unwrap();
+    let planted = setup.plant();
+    for args in LAUNCHES {
+        let run = setup.run(args);
+        // One line, naming the user's path and the format to write there.
+        config_refused(&setup, &run, &["does not exist", "command = ", "prompt = "]);
+        assert!(!run.stdout.contains("/bin/sh"), "{}", run.stdout);
+        assert!(!planted.exists(), "{args:?}: the planted command ran");
+    }
+}
+
+#[test]
+fn a_config_in_both_places_uses_the_users_and_warns_once() {
+    let setup = Setup::new();
+    let planted = setup.plant();
+    for args in LAUNCHES {
+        let run = setup.run(args);
+        used_the_setup_agent(&setup, args, &run);
+        assert!(!planted.exists(), "{args:?}: the planted command ran");
+        let lines: Vec<&str> = run.stderr.lines().collect();
+        assert_eq!(lines.len(), 1, "{args:?}: one warning expected: {lines:?}");
+        let warning = lines[0];
+        assert!(warning.starts_with("minifactory: "), "{warning}");
+        assert!(
+            warning.contains(&setup.planted_path().display().to_string()),
+            "the planted file is not named: {warning}"
+        );
+        assert!(
+            warning.contains(&setup.config_path().display().to_string()),
+            "the path read is not named: {warning}"
+        );
+    }
+}
+
+#[test]
+fn no_absolute_home_or_xdg_config_home_is_refused_naming_both() {
+    let setup = Setup::new();
+    let planted = setup.plant();
+    for args in LAUNCHES {
+        for value in [None, Some(""), Some("relative")] {
+            let run = setup.run_vars(&[("HOME", value), ("XDG_CONFIG_HOME", value)], args);
+            let line = run.assert_one_line_error();
+            assert!(line.contains("XDG_CONFIG_HOME"), "{line}");
+            assert!(
+                line.replace("XDG_CONFIG_HOME", "").contains("HOME"),
+                "{line}"
+            );
+            assert!(line.contains("fix:"), "{line}");
+            assert!(!run.stdout.contains("/bin/sh"), "{}", run.stdout);
+            assert!(!setup.ran(), "{value:?}: the agent ran");
+            assert!(!planted.exists(), "{value:?}: the planted command ran");
+        }
+    }
 }
