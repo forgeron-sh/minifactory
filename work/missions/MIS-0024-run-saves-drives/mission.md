@@ -1,7 +1,7 @@
 +++
 id = "MIS-0024"
 title = "run: save the drives a session may write once writing stops, and at the end"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "opus"
@@ -25,8 +25,10 @@ Today a drive is saved only at the CLI's boundaries (DEC-0004) or when an agent 
 - Platform file watchers (inotify and the like): DEC-0020 polls.
 - Any change to `drive save`, `drive restore`, the boundary saves or the store: this mission calls them.
 - NB-0044 (a save follows a drive folder that is a symbolic link) and NB-0043: open, not settled here.
+- NB-0083 (pushes run on the poll loop, so a slow authority delays the timeout and signal forwarding) and NB-0084 (`run` pushes every Minifactory ref): open, a later mission moves pushes off the poll loop; the drive pushes here use the same push as the session's records, in the same place.
 
 **Accepted risks.**
+- With a slow authority, each drive push delays the next check of the agent as the session's own pushes already do (NB-0083): accepted until the later mission that moves pushes off the poll loop.
 - Up to five seconds of writes lost if the machine itself stops during the quiet period: DEC-0020 accepts it.
 - A file written while a save reads the folder may be saved half written; the next change and the end save write it whole: accepted, the end save is the last word.
 - A change that keeps a file's size and modification time within the clock's resolution is not seen until the end save: accepted, the end save reads contents.
