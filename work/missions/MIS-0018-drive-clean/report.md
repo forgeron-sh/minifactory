@@ -1,69 +1,101 @@
-Blocked: milestone 2's "then deletes the content ref" (and with it milestones 3 and 4); question: may MIS-0018 change `crates/minifactory-store/src/write.rs` so the store's one ref transaction can delete a ref, and `crates/minifactory-model/src/progress.rs` to add a `Refusal` variant for a second `Cleaned`?
+Complete: 10 of 10 checklist lines covered; format, lint and tests pass on `6c51e2b`.
 
-Started 2026-11-25T16:45:59Z, stopped 2026-11-25T16:58Z. Branch `claude/mis-0018-drive-clean`, last code commit `881896d`.
+Started 2026-11-25T16:45:59Z. Blocked at 16:58Z. Resumed at 17:00Z after the widening. Finished at 17:15Z.
 
-## Why it is blocked
+## Widening of `touches`
 
-Two changes the mission needs are in files outside its `touches`:
+The first pass stopped on two files outside `touches`:
+- `crates/minifactory-store/src/write.rs`: the guard test `nothing_writes_a_ref_but_the_one_transaction` (`tests/store/append.rs`) keeps every ref write in its one transaction, and that transaction could not delete a ref.
+- `crates/minifactory-model/src/progress.rs`: `Snapshot::apply` returns `Refusal`, and no variant of it names a drive.
 
-1. **Deleting a ref.** `crates/minifactory-store/tests/store/append.rs` `nothing_writes_a_ref_but_the_one_transaction` allows ref writes (`update-ref`, `.transaction()`, `edit_reference`…) only in `write.rs`. That transaction, `Store::transact`, takes `Move`s whose `new` is a head: it can create or move a ref but cannot delete one. Deleting the content ref here (milestone 2), dropping a stale one on `fetch` (milestone 3), and therefore the command end to end (milestone 4) all need it. I tried `git update-ref -d` from `drive.rs` first: the guard test failed (`["drive.rs:623", "write.rs:190"]`), so I removed it. A `git push . :ref` would pass the guard's text but not its intent, so I did not use it.
-2. **Refusing a second `Cleaned`.** `Snapshot::apply` returns `progress::Refusal`, defined in `progress.rs`. None of its variants names a drive, so a refusal needs a new one.
-
-The smallest change for each, if allowed: let `Move` carry `new: Option<Head>` (or a separate deletion list) and map `None` to `Change::Delete` with `PreviousValue::MustExistAndMatch`; add `Refusal::DriveCleaned { drive: DriveId, at: Timestamp }`.
+Commit `5a1a0c0` on the base branch added both files to `touches`. I merged it (`5bb734d`) and read the mission file there before relying on it. The guard test is unchanged and passes.
 
 ## What was built
 
-**Milestone 1 (model), all but one line.** `Drive` gains `cleaned: Option<Timestamp>`. It is not written when `None`, so drives stored before read back and write back the same. `DriveEvent` gains `Cleaned { at }`, and applying it records the time. `Drive::may_clean(&[(MissionId, MissionState)])` returns `CleanRefusal`: `Permanent`, `Cleaned { at }`, `NoMission` or `Unfinished { mission, state }`, checked in that order. A second `Cleaned` is accepted and keeps the first time, because it cannot be refused (see above).
+**Milestone 1, the model** (`crates/minifactory-model/src/drive.rs`, `progress.rs`).
+- `Drive` gains `cleaned: Option<Timestamp>`. It is not written when `None`, so drives stored before read back and write back the same.
+- `DriveEvent` gains `Cleaned { at }`. Applying it records the time; applying it to a drive already cleaned returns the new `Refusal::DriveCleaned { drive, at }`, which names the first clean.
+- `Drive::may_clean(&[(MissionId, MissionState)])` returns a `CleanRefusal`: `Permanent`, `Cleaned { at }`, `NoMission` or `Unfinished { mission, state }`, checked in that order.
 
-**Milestone 2 (store), all but the deletion.** `Store::clean_drive(id, at, remote)` takes the store-wide lock and reads every mission that owns the drive (its own drive or one in its `drives` list). It checks `may_clean`, refuses with `StoreError::NotCleanable` and writes nothing, otherwise appends `Cleaned` to the drive's ref. `save_drive`, `restore_drive` and `drive_save_files` refuse a cleaned drive with `StoreError::DriveCleaned { drive, at }`, after the role check. Both new variants have an arm in every exhaustive match in the CLI (`failure.rs`, `drive.rs`, `init.rs`, `read.rs`, `diff.rs`); `drive save` and `diff` print "DRV-… was cleaned on <UTC>". `remote` is not used yet.
+**Milestone 2, the store** (`drive.rs`, `write.rs`, `error.rs`).
+- `Store::clean_drive(id, at, remote)` takes the store-wide lock and reads every mission that owns the drive (its own drive or one in its `drives` list). It checks `may_clean`, appends `Cleaned`, then deletes the content ref.
+- Deletion goes through the store's one transaction. `write.rs`'s `transact` and the new `delete_refs` both build steps for one private `apply_steps`, the only place the transaction is used.
+- `save_drive`, `restore_drive` and `drive_save_files` refuse a cleaned drive with `StoreError::DriveCleaned { drive, at }`, after the role check.
+- New `StoreError` variants `DriveCleaned`, `NotCleanable` and `CleanNotPushed` each have an arm in every exhaustive match in the CLI (`failure.rs`, `drive.rs`, `init.rs`, `read.rs`, `diff.rs`).
 
-**Milestones 3 and 4.** Not started: both depend on deleting a ref.
+**Milestone 3, the authority and the other clones** (`transport.rs`, `drive.rs`).
+- With an authority, `clean_drive` fetches first. It then pushes the drive ref alone (`push_clean`), then deletes the content ref there in a second push, then deletes it here.
+- If either push fails, `CleanNotPushed` says which one, and the content ref here is kept. A refused first push deletes nothing anywhere.
+- `fetch` (and so `sync`) deletes the local content ref of every cleaned drive in one transaction, and reports it in the new `Fetched::dropped` rather than in `forwarded`.
+- `push` excludes the local content ref of a cleaned drive with a negative refspec.
+- `sync`, after its fetch, also deletes on the authority the content ref of any drive cleaned here, in the same atomic push as the drive refs. This finishes a clean the authority did not see.
+
+**Milestone 4, the command** (`crates/minifactory-cli/src/drive.rs`, `cli.rs`, `main.rs`, `sync.rs`, `failure.rs`).
+- `minifactory drive clean [<DRV-ID>]` is a human gate.
+- With an identifier, a refused drive exits 1 with one line giving the reason.
+- Without one, it cleans every eligible drive and lists each other drive as `skipped` with its reason.
+- Each cleaned line names the content ref deleted, the folder left on disk, and either "`<authority>` reached" or "no authority configured, so it was cleaned in this clone only". `--json` carries `cleaned`, `skipped`, `authority` and `reached`.
+- `drive restore` refuses a cleaned drive before comparing its folder. `drive save` and `diff` print "DRV-… was cleaned on <UTC>".
+- `sync` lists the content refs it dropped.
 
 ## Checklist, line by line
 
-| Line | Tests | Variants | Evidence |
+| Line | Tests | Variants covered | Evidence |
 | --- | --- | --- | --- |
-| Model allows only a `mission` drive of a done/abandoned mission, refuses each other case with its reason, refuses a second `Cleaned` | `drive/tests.rs`: `a_mission_drive_of_a_done_or_abandoned_mission_may_be_cleaned`, `a_permanent_drive_is_never_cleaned`, `a_drive_of_an_unfinished_mission_is_refused_with_its_state`, `a_drive_no_mission_owns_is_refused`, `a_cleaned_drive_is_refused_as_already_cleaned`, `a_cleaned_event_records_when_the_drive_was_cleaned`, `a_drive_never_cleaned_reads_and_writes_as_before` | done, abandoned; permanent with and without an owner; draft, ready, running, review, problem; no owner; one unfinished among finished owners; already cleaned | 5 of the 7 failed at `90ea54c`, and all pass at `65b783a`. **Second `Cleaned` refused: blocked**, no test. |
-| Cleaning records `Cleaned` and deletes the content ref; history kept | `clean.rs`: `a_done_missions_drive_is_cleaned_and_its_history_kept`, `an_abandoned_missions_drive_is_cleaned`, `a_drive_never_saved_is_cleaned_too` | done, abandoned, never saved | Event and history: pass. **Deletion: blocked.** The first two fail at `881896d` on `ref_target(content_ref) == None` only (lines 110 and 132). |
-| Every refused clean writes nothing | `clean.rs`: `every_refused_clean_writes_nothing`, `every_mission_state_but_done_and_abandoned_is_refused` | permanent (notebook, and a declared permanent drive with a done owner); no owner; each of 5 unfinished states; already cleaned | Refs compared before and after. Fail at `9624bac`, pass at `881896d`. |
-| `drive save`, `drive restore`, `diff` refuse a cleaned drive, in the store and through the binary | `clean.rs`: `save_restore_and_reading_a_save_refuse_a_cleaned_drive`, `a_drive_cleaned_by_its_event_alone_is_refused_too` | save from a head and from nothing, as coder and human; restore as reviewer and human; save 0 and 1 | Store: fail at `9624bac`, pass at `881896d`. **Through the binary: not done** (milestone 4). |
-| With an authority: event before deletion; other clone drops; authority never gets it back | — | — | Not done: milestone 3 depends on deleting a local ref. |
-| `drive clean` refused to each agent role | — | — | Not done (milestone 4). |
-| `drive clean` with no id; permanent drives never cleaned | Store and model only, as above | — | Command not done (milestone 4). |
-| Preserved behaviour: existing drive tests unchanged and passing | The whole workspace | — | No existing test changed, except one comment line in `drive/tests.rs` (below). All earlier tests pass. |
-| fmt, clippy, test | — | — | fmt and clippy pass. Tests: 2 failures, both on the blocked deletion. The sync and race tests were not run five times, since milestone 3 was not built. |
+| Model allows only a `mission` drive of a done/abandoned mission, refuses each other case with its reason, refuses a second `Cleaned` | `drive/tests.rs`: `a_mission_drive_of_a_done_or_abandoned_mission_may_be_cleaned`, `a_permanent_drive_is_never_cleaned`, `a_drive_of_an_unfinished_mission_is_refused_with_its_state`, `a_drive_no_mission_owns_is_refused`, `a_cleaned_drive_is_refused_as_already_cleaned`, `a_second_cleaned_event_is_refused_naming_the_first`, `a_cleaned_event_records_when_the_drive_was_cleaned`, `a_drive_never_cleaned_reads_and_writes_as_before` | done, abandoned; a shared drive whose lifetime is the mission's; permanent with and without an owner; draft, ready, running, review, problem; no owner; one unfinished owner among finished ones; already cleaned; a second `Cleaned` through `apply` and `replay` | 5 failed at `90ea54c`; 1 failed at `88fb394`. All 8 pass from `1a306ee`. `a_drive_never_cleaned_…` passed on the stub, since it guards preserved behaviour. |
+| Cleaning records `Cleaned`, deletes the content ref; history kept | `clean.rs`: `a_done_missions_drive_is_cleaned_and_its_history_kept`, `an_abandoned_missions_drive_is_cleaned`, `a_drive_never_saved_is_cleaned_too` | done, abandoned, never saved; history count +1, first record the creation, last `Cleaned`, `verify` clean | Failed at `9624bac`; pass from `1a50452`. |
+| Every refused clean writes nothing | `clean.rs`: `every_refused_clean_writes_nothing`, `every_mission_state_but_done_and_abandoned_is_refused`; `cli/clean.rs`: `a_permanent_drive_is_refused`, `a_drive_of_a_ready_mission_is_refused` | permanent (notebook, and a declared permanent drive with a done owner); no owner; each of the 5 unfinished states; already cleaned | All refs compared before and after. Failed at `9624bac`; pass from `881896d`. |
+| `drive save`, `drive restore`, `diff` refuse a cleaned drive with one line, in the store and through the binary | `clean.rs`: `save_restore_and_reading_a_save_refuse_a_cleaned_drive`, `a_drive_cleaned_by_its_event_alone_is_refused_too`; `cli/clean.rs`: `restore_save_and_diff_refuse_a_cleaned_drive` | store: save from a head and from nothing, as coder and human; restore as reviewer and human; save 0 and 1. Binary: `drive restore`, `drive save`, `diff`, and `diff --from 0 --to 1`, each exiting 1 with one line | Store failed at `9624bac`; binary failed at `805a535`. All pass at `6c51e2b`. |
+| With an authority: the event reaches it before the content is deleted there; another clone's sync drops its content ref; the authority never gets it back | `clean.rs`: `a_clean_with_an_authority_sends_the_event_then_deletes_the_content_there`, `a_refused_event_push_deletes_nothing_and_a_sync_finishes_the_clean`, `a_clean_here_alone_is_finished_on_the_authority_by_the_next_sync`, `a_fetch_drops_the_content_of_a_cleaned_drive`, `another_clone_syncs_and_loses_the_content_and_the_authority_never_gets_it_back`, `a_push_never_sends_the_content_of_a_cleaned_drive`; `cli/clean.rs`: `with_an_authority_the_clean_reaches_it` | Order checked by an `update` hook on the bare authority logging each update: the drive ref, then the deletion. First push refused: nothing deleted. Clone B: fetch, sync, then save refused, then sync again with the authority still empty. Plain push from a clone holding the stale ref. | Real git, two clones, bare authority. 6 failed at `a37ddb3`; pass at `a6c240b`. |
+| `drive clean` refused to `author`, `coder`, `reviewer`, `fixer`, nothing written | `cli/clean.rs`: `drive_clean_is_a_human_gate_refused_to_every_agent_role` | 4 roles × (with an id, without) | Refs compared; one line naming the command, the role and the gate. Failed at `805a535`, passes at `6c51e2b`. |
+| `drive clean` with no id cleans every eligible drive and lists each skipped one with its reason; permanent drives, the notebook included, are never cleaned | `cli/clean.rs`: `all_eligible_drives_are_cleaned_and_the_others_listed`, `a_permanent_drive_is_refused` | done and abandoned cleaned; ready and notebook skipped with their reasons; a second run lists all four as skipped (two already cleaned), in text and JSON | Failed at `805a535`, pass at `6c51e2b`. |
+| Preserved behaviour: existing drive tests pass, assertions unchanged | The whole suite | — | No existing assertion changed (see "Commits that changed tests"). |
+| fmt, clippy, tests; sync and race tests 5 times | — | — | See "Commands". |
 | Report maps each line to evidence | This table | — | — |
 
-## Commands on the final commit (`881896d`)
+## Commands on the final commit (`6c51e2b`)
 
 | Command | Result |
 | --- | --- |
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass |
-| `cargo test --workspace` | cli: 71 unit and 171 end-to-end pass; model: 181 pass; store: 126 pass and 2 fail (`clean::a_done_missions_drive_is_cleaned_and_its_history_kept`, `clean::an_abandoned_missions_drive_is_cleaned`, both on the content ref still existing); store doc tests: 1 and 2 pass |
+| `cargo test --workspace --no-fail-fast` | pass. CLI: 71 unit, 178 end-to-end. Model: 182. Store: 134, plus 1 and 2 doc tests. |
+| Store `sync:: clean:: lock::` and CLI `sync:: race:: clean::`, 5 runs in a row | 5 × (24 store, 26 CLI) pass; `notes/five-runs.txt` |
+
+28 tests are new: 8 in the model, 13 in the store, 7 through the binary.
+
+## Tests run against the code before the change
+
+No test guards a fix of earlier behaviour, so no old-code run was required. Each tests commit compiles alone on stubs, and its new tests fail there for the reason their requirement gives: `90ea54c`, `88fb394`, `9624bac`, `a37ddb3`, `805a535`.
 
 ## Commits that changed tests
 
-`90ea54c` changes one comment in `crates/minifactory-model/src/drive/tests.rs`: "The model defines no drive event yet" became untrue. No assertion changed. Every other test change adds new tests.
+- `90ea54c`: one comment in `drive/tests.rs` that had become untrue ("The model defines no drive event yet"). No assertion changed.
+- `a6c240b`: in my own new test `a_refused_event_push_deletes_nothing_and_a_sync_finishes_the_clean`, written at `a37ddb3`, one assertion expected the authority hook's own message in the error. The store's existing `reason()` keeps only git's `error:`, `fatal:` and rejected lines, and no requirement asks for the hook's text. It now asserts that the line names the drive and the authority, next to the existing check for "deleted nowhere". This narrows a check of my own test; no requirement's assertion was weakened.
+- Every other test change adds a new test.
 
 ## Decisions where the mission left room
 
-- **Several owners must all be finished.** If one is unfinished, the first such mission is named. Why: content a running mission still reads is never deleted, and the Scope excludes shared drives whose missions differ. Cost if wrong: such a drive is refused when it could have been cleaned.
+- **Several owners must all be finished**; otherwise the first unfinished one is named. Why: content a running mission still reads is never deleted, and the Scope excludes shared drives whose missions differ. Cost if wrong: such a drive is refused when it could have been cleaned.
 - **Order of reasons: permanent, already cleaned, no owner, unfinished.** A second human is told the drive was cleaned whatever the missions are now.
-- **`Cleaned` carries `at`.** DEC-0014 asks the refusal to say when the drive was cleaned.
-- **The cleaned check comes after the role check** in save, restore and read. A role refused before keeps its refusal.
-- **A mission that cannot be read stops `clean_drive`.** It does not decide without that mission.
-- **Not done, but planned for milestone 3 (contract in `notes/milestones/3/contract.md`).** `clean` with an authority fetches first. When an authority step fails, the local content is kept and `sync` deletes the authority's content ref of a drive cleaned here, in the same atomic push. Git 2.43 accepts negative refspecs in a push, for `push` to skip a stale content ref (checked by hand).
+- **`Cleaned` carries `at`**, since DEC-0014 asks the refusal to say when.
+- **A clean with an authority fetches first**, so a second human is refused as "already cleaned", which is the accepted risk's outcome. Cost: a refused clean with an authority may have forwarded refs from the authority, as `sync` does. The clean itself writes nothing, and the refused-clean tests run without an authority.
+- **When an authority step fails, the content ref here is kept**, and `sync` finishes the clean. It deletes the authority's content ref of a drive cleaned here, in the same atomic push as the drive ref. Why: otherwise an interrupted clean would leave the content on the authority for good, against DEC-0014. Cost if wrong: `sync` does one kind of deletion the mission does not name.
+- **The deletion on the authority runs only when the last fetch saw the ref there** (its tracking ref). Some git versions refuse to delete a remote ref that does not exist.
+- **The `drive clean` gate checks the role before anything is read**, so an agent learns nothing of the drives.
+- **The cleaned check follows the role check** in save, restore and read, so a role refused before keeps its refusal.
+- **Without an identifier, already-cleaned drives are listed as skipped**, since the mission asks to list every other drive. Cost: that list grows with every mission.
 
 ## Assumptions that turned out false
 
-- The mission's `touches` assume a ref can be deleted from `drive.rs` and `transport.rs`. The store's guard puts every ref write in `write.rs`.
-- The mission assumes `Drive`'s `apply` can refuse within `drive.rs`. Its error type is in `progress.rs`.
+- The first `touches` assumed a ref could be deleted from `drive.rs` and `transport.rs`, and that a drive event could be refused within `drive.rs`. Both needed the files added at `5a1a0c0`.
 
 ## Not done, and why
 
-- The second-`Cleaned` refusal, the content-ref deletion, all of milestone 3 and all of milestone 4: blocked, as above.
+Nothing in the mission. `drive status` on a cleaned drive was not changed, since the mission does not name it. It reports the folder against a head that no longer exists.
 
 ## Notebook candidates
 
-- `Stored for Drive` uses the definition as the snapshot (`stored.rs`, `create` returns it as it is). A creation record whose `cleaned` is set would create a drive that is cleaned already. Every creation path builds the drive with `Drive::new`, so none does today. (`stored.rs`, commit `881896d`)
+- `Stored for Drive` uses the definition as the snapshot (`crates/minifactory-store/src/stored.rs`, `create`). A creation record whose `cleaned` is set would create a drive that is cleaned already. Every creation path builds drives with `Drive::new`, so none does today. (`6c51e2b`)
+- `reason()` in `transport.rs` drops a remote hook's own message (`remote: …` lines) and keeps only git's summary, so a refusal by an authority hook reads as "failed to push some refs". (`6c51e2b`)
+- `minifactory drive status` on a cleaned drive does not say it was cleaned. (`crates/minifactory-cli/src/drive.rs`, `6c51e2b`)
