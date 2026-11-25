@@ -52,6 +52,9 @@ impl Failure {
             StoreError::NotARemote { .. } => Some(
                 "git remote add <name> <url>, then minifactory init --authority <name>".to_owned(),
             ),
+            StoreError::CleanNotPushed { remote, .. } => Some(format!(
+                "minifactory sync once {remote} takes it finishes the clean"
+            )),
             StoreError::Git { .. }
             | StoreError::Corrupt { .. }
             | StoreError::Invalid { .. }
@@ -72,7 +75,9 @@ impl Failure {
             | StoreError::DriveContent { .. }
             | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
-            | StoreError::NoSuchSave { .. } => None,
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
+            | StoreError::NotCleanable(_) => None,
         };
         Self::new(what, err, fix)
     }

@@ -10,7 +10,7 @@ use serde::Deserialize;
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"] and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], optionally touches = [\"<path glob>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +20,8 @@ struct PlanFile {
     body: String,
     #[serde(default)]
     decided: Vec<DecisionId>,
+    #[serde(default)]
+    touches: Vec<String>,
     milestones: Vec<PlannedFile>,
 }
 
@@ -60,6 +62,8 @@ pub struct Plan {
     pub title: String,
     pub body: String,
     pub decided: Vec<DecisionId>,
+    /// The path globs the mission may change (DEC-0015).
+    pub touches: Vec<String>,
     pub milestones: Vec<Planned>,
 }
 
@@ -68,6 +72,7 @@ impl Plan {
     pub fn mission(&self, id: MissionId, milestones: Vec<MilestoneId>) -> Mission {
         let mut mission = Mission::new(id, self.title.clone()).with_body(self.body.clone());
         mission.decided.clone_from(&self.decided);
+        mission.touches.clone_from(&self.touches);
         mission.milestones = milestones;
         mission
     }
@@ -159,6 +164,7 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         title: file.title,
         body: file.body,
         decided: file.decided,
+        touches: file.touches,
         milestones,
     };
     // The model checks the plan on provisional identifiers, one per entry, the mission

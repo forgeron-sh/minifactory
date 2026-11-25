@@ -66,6 +66,16 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         to: Option<usize>,
     },
+    /// The notes of the drive named notebook, from its last save: the open ones, or
+    /// those a mission's touches match.
+    Notebook {
+        /// Only the notes whose file matches one of this mission's touches.
+        #[arg(long = "for", value_name = "MIS-ID")]
+        mission: Option<String>,
+        /// Fixed and obsolete notes too.
+        #[arg(long)]
+        all: bool,
+    },
     /// The events of one entity, or of every entity, oldest first.
     Log {
         #[arg(value_name = "ID")]
@@ -165,6 +175,12 @@ pub enum DriveCommand {
     Status {
         #[arg(value_name = "DRV-ID")]
         id: String,
+    },
+    /// Delete the content of a drive whose mission is done or abandoned, or of every
+    /// such drive when no identifier is given. A human gate (DEC-0014).
+    Clean {
+        #[arg(value_name = "DRV-ID")]
+        id: Option<String>,
     },
 }
 

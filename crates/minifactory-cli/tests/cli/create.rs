@@ -400,3 +400,44 @@ fn mission_ready_refuses_a_plan_with_issues_naming_them() {
     assert!(line.contains("MIL-0002"), "{line}");
     assert_eq!(refs(&repo.path), before);
 }
+
+/// MIS-0019 milestone 1: a plan's `touches` are kept by the mission and printed by `show`,
+/// as a `touches:` line and a JSON field; a plan without them gives a mission with none.
+#[test]
+fn a_plan_with_touches_shows_them_and_one_without_shows_none() {
+    let repo = Repo::new();
+    let text = plan_text("Touching", &[]).replacen(
+        "decided = []",
+        "decided = []\ntouches = [\"crates/a/src/lib.rs\", \"docs/**\"]",
+        1,
+    );
+    let plan = plan_file(&repo.outside(), "touching", &text);
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let plan = plan_file(&repo.outside(), "plain", &plan_text("Plain", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+
+    let shown = repo.run(&["show", "MIS-0001", "--json"]).json();
+    let touches = serde_json::json!(["crates/a/src/lib.rs", "docs/**"]);
+    assert_eq!(shown["touches"], touches, "{shown}");
+    assert_eq!(shown["snapshot"]["mission"]["touches"], touches, "{shown}");
+    let run = repo.run(&["show", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert!(
+        lines.contains(&"touches: crates/a/src/lib.rs, docs/**"),
+        "{}",
+        run.stdout
+    );
+
+    let shown = repo.run(&["show", "MIS-0002", "--json"]).json();
+    assert_eq!(shown["touches"], serde_json::json!([]), "{shown}");
+    // The snapshot of a mission without touches does not write the field.
+    assert!(
+        shown["snapshot"]["mission"].get("touches").is_none(),
+        "{shown}"
+    );
+    let run = repo.run(&["show", "MIS-0002"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert!(lines.contains(&"touches: none"), "{}", run.stdout);
+}

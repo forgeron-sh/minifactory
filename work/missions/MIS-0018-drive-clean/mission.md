@@ -1,13 +1,13 @@
 +++
 id = "MIS-0018"
 title = "Drives: the human cleans the content of finished mission drives"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"
 decided = ["DEC-0004", "DEC-0009", "DEC-0010", "DEC-0014"]
 context = ["CLAUDE.md", "work/decisions/DEC-0004-drives.md", "work/decisions/DEC-0014-cleaning-mission-drives.md", "work/missions/MIS-0008-drives/mission.md", "crates/minifactory-model/src/drive.rs", "crates/minifactory-store/src/drive.rs", "crates/minifactory-store/src/transport.rs", "crates/minifactory-cli/src/drive.rs"]
-touches = ["crates/minifactory-model/src/drive.rs", "crates/minifactory-model/src/drive/**", "crates/minifactory-store/src/drive.rs", "crates/minifactory-store/src/transport.rs", "crates/minifactory-store/src/error.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-store/tests/store/main.rs", "crates/minifactory-cli/src/**", "crates/minifactory-cli/tests/cli/clean.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/tests/cli/common.rs"]
+touches = ["crates/minifactory-model/src/drive.rs", "crates/minifactory-model/src/drive/**", "crates/minifactory-store/src/drive.rs", "crates/minifactory-store/src/transport.rs", "crates/minifactory-store/src/error.rs", "crates/minifactory-store/src/write.rs", "crates/minifactory-model/src/progress.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-store/tests/store/main.rs", "crates/minifactory-cli/src/**", "crates/minifactory-cli/tests/cli/clean.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/tests/cli/common.rs"]
 drives = []
 +++
 
@@ -65,4 +65,4 @@ Choices made by the author:
 - A clone drops a stale content ref on fetch rather than refusing to sync: the human decided to clean, the clone follows.
 - The folder on disk is left alone: deleting user files is not the CLI's call.
 
-If a change is needed outside `touches`, stop and say so in the report.
+Widened on 2026-11-25 after the coder stopped: `crates/minifactory-store/src/write.rs`, so the store's one write transaction can delete a ref (ref deletion goes through it like every other ref write, and the guard test `nothing_writes_a_ref_but_the_one_transaction` in `tests/store/append.rs` stays as it is); and `crates/minifactory-model/src/progress.rs`, for one new `Refusal` variant naming a drive. A new `Refusal` variant gets its arm in each exhaustive match the compiler names inside `touches`. If a change is needed outside `touches`, stop and say so in the report.

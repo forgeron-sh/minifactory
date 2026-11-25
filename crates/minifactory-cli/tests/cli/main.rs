@@ -6,6 +6,8 @@ mod agents;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod clean;
+#[cfg(test)]
 mod coder;
 #[cfg(test)]
 mod common;
@@ -23,6 +25,8 @@ mod inbox;
 mod init;
 #[cfg(test)]
 mod marker;
+#[cfg(test)]
+mod notebook;
 #[cfg(test)]
 mod pipe;
 #[cfg(test)]
