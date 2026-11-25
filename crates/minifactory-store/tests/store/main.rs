@@ -11,6 +11,8 @@ mod common;
 #[cfg(test)]
 mod contents;
 #[cfg(test)]
+mod diffs;
+#[cfg(test)]
 mod drives;
 #[cfg(test)]
 mod group;

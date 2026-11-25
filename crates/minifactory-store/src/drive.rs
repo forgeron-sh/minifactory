@@ -520,6 +520,53 @@ impl Store {
         Ok(saves)
     }
 
+    /// Every file of save number `save` of drive `id`, with its bytes, sorted by path, as
+    /// `role` may read them. Saves are numbered from 1 in `drive_history` order, and save
+    /// 0 is the content before the first, which holds no file.
+    pub fn drive_save_files(
+        &self,
+        id: DriveId,
+        save: usize,
+        role: Role,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let reference = layout::content_ref(id);
+        let drive = self.drive(id)?;
+        // Before the save number, so a refused role learns nothing of the saves.
+        if !drive.may_restore(role) {
+            return Err(StoreError::DriveRefused {
+                drive: id,
+                role,
+                action: "read",
+                rule: readers_rule(&drive),
+            });
+        }
+        let Some(index) = save.checked_sub(1) else {
+            return Ok(Vec::new());
+        };
+        let history = self.drive_history(id)?;
+        let head = history
+            .get(index)
+            .ok_or(StoreError::NoSuchSave {
+                drive: id,
+                save,
+                saves: history.len(),
+            })?
+            .head;
+        let mut files = self
+            .checked_files(&drive, &reference, head)?
+            .into_iter()
+            .map(|(path, blob)| {
+                let object = self
+                    .repo
+                    .find_object(blob)
+                    .map_err(StoreError::git("cannot read a blob"))?;
+                Ok((path, object.data.clone()))
+            })
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        files.sort_by(|(a, _), (b, _)| a.cmp(b));
+        Ok(files)
+    }
+
     /// The drive `id`, or the error that says it does not exist.
     fn drive(&self, id: DriveId) -> Result<Drive, StoreError> {
         self.read::<Drive>(id)?

@@ -137,6 +137,14 @@ pub enum StoreError {
     /// that cannot be read or written.
     #[error("{}: {reason}", .path.display())]
     DriveFolder { path: PathBuf, reason: String },
+    /// A save number past a drive's last save: saves are numbered from 1, and 0 is the
+    /// content before the first.
+    #[error("{drive} has no save {save}: it has {saves} save{}", if *.saves == 1 { "" } else { "s" })]
+    NoSuchSave {
+        drive: DriveId,
+        save: usize,
+        saves: usize,
+    },
 }
 
 impl StoreError {
@@ -170,7 +178,8 @@ impl StoreError {
             | StoreError::Unhashable { .. }
             | StoreError::DriveRefused { .. }
             | StoreError::DriveMoved { .. }
-            | StoreError::DriveFolder { .. } => false,
+            | StoreError::DriveFolder { .. }
+            | StoreError::NoSuchSave { .. } => false,
         }
     }
 

@@ -95,7 +95,8 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         | StoreError::DriveRefused { .. }
         | StoreError::DriveContent { .. }
         | StoreError::DriveMoved { .. }
-        | StoreError::DriveFolder { .. } => {
+        | StoreError::DriveFolder { .. }
+        | StoreError::NoSuchSave { .. } => {
             Failure::store(format!("cannot record {name:?} as the authority"), err)
         }
     };
