@@ -23,3 +23,4 @@ Agent minutes are the sum of the session times; elapsed minutes run from the cod
 
 | Mission | Instructions | Model | Lane | Sessions | Agent min | Elapsed min | Reviews | Fix rounds | Blocks | First review | Escaped later | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| MIS-0011 | 1.0.1 | claude-opus-5-5 | light | 2 | about 11 (coder 7, reviewer 4) | 37 to the verdict, not merged | 1 | 0 | 0 / 0 | 12 of 12 | | search; valid at the first review, no chore; 3 notes (NB-0055 to NB-0057, one pre-existing defect); orchestrator delay of about 27 min between the coder and the reviewer, from worker restarts on its side |

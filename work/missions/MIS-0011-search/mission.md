@@ -1,7 +1,7 @@
 +++
 id = "MIS-0011"
 title = "CLI: search the titles and bodies of the entities"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "opus"
