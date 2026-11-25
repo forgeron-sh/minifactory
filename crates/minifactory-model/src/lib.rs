@@ -9,6 +9,7 @@ pub mod flow;
 pub mod glob;
 pub mod id;
 pub mod progress;
+pub mod question;
 pub mod role;
 pub mod session;
 
@@ -25,11 +26,12 @@ pub use flow::{
 };
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
-    MissionId, NumberedId, SessionId, WorkItemId, next,
+    MissionId, NumberedId, QuestionId, SessionId, WorkItemId, next,
 };
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
+pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
 pub use role::{HumanForm, Role, RoleError};
 pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};

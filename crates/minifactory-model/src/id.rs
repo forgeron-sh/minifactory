@@ -60,16 +60,18 @@ pub enum EntityKind {
     Decision,
     Drive,
     Session,
+    Question,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 6] = [
+    pub const ALL: [EntityKind; 7] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
         EntityKind::Decision,
         EntityKind::Drive,
         EntityKind::Session,
+        EntityKind::Question,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -80,6 +82,7 @@ impl EntityKind {
             EntityKind::Decision => "DEC",
             EntityKind::Drive => "DRV",
             EntityKind::Session => "SES",
+            EntityKind::Question => "QST",
         }
     }
 
@@ -91,6 +94,7 @@ impl EntityKind {
             EntityKind::Decision => "decision",
             EntityKind::Drive => "drive",
             EntityKind::Session => "session",
+            EntityKind::Question => "question",
         }
     }
 }
@@ -103,7 +107,7 @@ impl fmt::Display for EntityKind {
 
 /// A global identifier `PREFIX-NNNN`, allocated in sequence per kind.
 ///
-/// Only the six identifier types of this crate implement it. A counter records an
+/// Only the seven identifier types of this crate implement it. A counter records an
 /// identifier as its `Display` prints it, so a caller's own type could print a lower
 /// number than the one it was given and move a counter back.
 pub trait NumberedId: sealed::Sealed + Copy + Ord + fmt::Display + FromStr<Err = IdError> {
@@ -236,6 +240,12 @@ numbered_id!(
     SessionId,
     EntityKind::Session
 );
+numbered_id!(
+    /// `QST-0001`. An agent's question to the human (DEC-0017); its mission and session
+    /// are fields.
+    QuestionId,
+    EntityKind::Question
+);
 
 /// Any global identifier, read by its prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -246,6 +256,7 @@ pub enum EntityId {
     Decision(DecisionId),
     Drive(DriveId),
     Session(SessionId),
+    Question(QuestionId),
 }
 
 impl EntityId {
@@ -257,6 +268,7 @@ impl EntityId {
             EntityId::Decision(_) => EntityKind::Decision,
             EntityId::Drive(_) => EntityKind::Drive,
             EntityId::Session(_) => EntityKind::Session,
+            EntityId::Question(_) => EntityKind::Question,
         }
     }
 }
@@ -270,6 +282,7 @@ impl fmt::Display for EntityId {
             EntityId::Decision(id) => id.fmt(f),
             EntityId::Drive(id) => id.fmt(f),
             EntityId::Session(id) => id.fmt(f),
+            EntityId::Question(id) => id.fmt(f),
         }
     }
 }
@@ -290,6 +303,7 @@ impl FromStr for EntityId {
             EntityKind::Decision => EntityId::Decision(DecisionId(number)),
             EntityKind::Drive => EntityId::Drive(DriveId(number)),
             EntityKind::Session => EntityId::Session(SessionId(number)),
+            EntityKind::Question => EntityId::Question(QuestionId(number)),
         })
     }
 }
@@ -333,7 +347,8 @@ impl FromStr for WorkItemId {
                 EntityId::Mission(_)
                 | EntityId::Decision(_)
                 | EntityId::Drive(_)
-                | EntityId::Session(_),
+                | EntityId::Session(_)
+                | EntityId::Question(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

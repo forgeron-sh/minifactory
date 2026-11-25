@@ -15,8 +15,9 @@ use thiserror::Error;
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
-    DecisionId, DriveId, FixId, IdError, MilestoneId, MissionId, SessionId, WorkItemId,
+    DecisionId, DriveId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId, WorkItemId,
 };
+use crate::question::QuestionError;
 use crate::role::Role;
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
@@ -303,6 +304,21 @@ pub enum Refusal {
         at: Timestamp,
         last: Timestamp,
     },
+    /// Times are in seconds since the Unix epoch.
+    #[error("{question} was already answered at {} (Unix seconds): a question is answered once", .at.as_unix_seconds())]
+    QuestionAnswered { question: QuestionId, at: Timestamp },
+    #[error(
+        "{question}: an answer at {} cannot come before the question, asked at {} (Unix seconds)",
+        .at.as_unix_seconds(),
+        .asked.as_unix_seconds()
+    )]
+    AnswerBeforeQuestion {
+        question: QuestionId,
+        at: Timestamp,
+        asked: Timestamp,
+    },
+    #[error("{question}: an answer cannot be blank")]
+    BlankAnswer { question: QuestionId },
 }
 
 /// Why a snapshot read from storage cannot be one the fold of its events produced.
@@ -333,6 +349,15 @@ pub enum SnapshotIssue {
     SessionZeroInterval { session: SessionId },
     #[error("{session} has a time earlier than the one before it")]
     SessionBackwards { session: SessionId },
+    #[error("{question}: {error}")]
+    Question {
+        question: QuestionId,
+        error: QuestionError,
+    },
+    #[error("{question} has a blank answer")]
+    QuestionBlankAnswer { question: QuestionId },
+    #[error("{question} is answered before it was asked")]
+    QuestionAnsweredBefore { question: QuestionId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
