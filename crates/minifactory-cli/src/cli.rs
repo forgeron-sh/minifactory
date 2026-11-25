@@ -166,6 +166,12 @@ pub enum DriveCommand {
         #[arg(value_name = "DRV-ID")]
         id: String,
     },
+    /// Delete the content of a drive whose mission is done or abandoned, or of every
+    /// such drive when no identifier is given. A human gate (DEC-0014).
+    Clean {
+        #[arg(value_name = "DRV-ID")]
+        id: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

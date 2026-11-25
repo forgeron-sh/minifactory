@@ -121,6 +121,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             DriveCommand::Save { id, message } => drive::save(&id, message.as_deref()),
             DriveCommand::Restore { id } => drive::restore(&id),
             DriveCommand::Status { id } => drive::status(&id),
+            DriveCommand::Clean { id } => drive::clean(id.as_deref()),
         },
     }
 }

@@ -1,0 +1,284 @@
+//! MIS-0018 milestone 4: `minifactory drive clean`, through the binary (DEC-0014).
+
+use std::path::Path;
+
+use minifactory_model::{
+    Declaration, MAX_FIX_ROUNDS, MilestoneId, MissionId, MissionSnapshot, Resolution,
+};
+
+use crate::common::*;
+use crate::drive::{files_of, folder};
+
+const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
+
+fn content(id: &str) -> String {
+    format!("refs/minifactory/drive-content/{id}")
+}
+
+/// Mission `n`, created from a plan with its own drive DRV-000n, its drive saved once by
+/// the human. Returns its milestones.
+fn mission_with_drive(dir: &Path, n: u32) -> Vec<MilestoneId> {
+    let outside = dir.parent().unwrap();
+    let plan = plan_file(outside, &format!("plan-{n}"), &plan_text("Clean", &[]));
+    step(dir, &["mission", "new", "--from", &plan]);
+    let drive = format!("DRV-{n:04}");
+    write_file(&folder(dir, &drive), "findings/a.md", "# A\n");
+    step(dir, &["drive", "save", &drive]);
+    let store = minifactory_store::Store::open(dir).unwrap();
+    store
+        .read::<MissionSnapshot>(MissionId::new(n))
+        .unwrap()
+        .unwrap()
+        .snapshot
+        .mission
+        .milestones
+}
+
+/// Mission `n` with its drive, found valid: done.
+fn done(dir: &Path, n: u32) {
+    let milestones = mission_with_drive(dir, n);
+    let store = minifactory_store::Store::open(dir).unwrap();
+    to_review(&store, MissionId::new(n), &milestones);
+    declare(&store, MissionId::new(n), vec![Declaration::Valid]);
+}
+
+/// Mission `n` with its drive, refused after its last round and given up: abandoned.
+fn abandoned(dir: &Path, n: u32) {
+    let milestones = mission_with_drive(dir, n);
+    let store = minifactory_store::Store::open(dir).unwrap();
+    let id = MissionId::new(n);
+    to_review(&store, id, &milestones);
+    for round_number in 1..=MAX_FIX_ROUNDS {
+        round(&store, id, round_number);
+    }
+    declare(
+        &store,
+        id,
+        vec![
+            Declaration::NotValid {
+                findings: Vec::new(),
+            },
+            Declaration::Resolve {
+                resolution: Resolution::Abandoned,
+            },
+        ],
+    );
+}
+
+/// Mission `n` with its drive, validated by the human: ready.
+fn ready(dir: &Path, n: u32) {
+    mission_with_drive(dir, n);
+    step(dir, &["mission", "ready", &format!("MIS-{n:04}")]);
+}
+
+/// The permanent notebook drive, created by the human.
+fn notebook(dir: &Path) {
+    step(
+        dir,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "notebook",
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+        ],
+    );
+}
+
+fn lines(run: &Run) -> Vec<&str> {
+    run.stdout.lines().collect()
+}
+
+#[test]
+fn one_drive_is_cleaned_and_its_folder_left() {
+    let repo = Repo::new();
+    done(&repo.path, 1);
+    let drive_folder = folder(&repo.path, "DRV-0001");
+    let before = files_of(&drive_folder);
+    assert!(
+        refs(&repo.path)
+            .iter()
+            .any(|r| r.starts_with(&content("DRV-0001")))
+    );
+
+    let run = step(&repo.path, &["drive", "clean", "DRV-0001"]);
+
+    let line = run.stdout.trim_end();
+    assert!(line.starts_with("DRV-0001 cleaned"), "{line}");
+    assert!(line.contains(&drive_folder.display().to_string()), "{line}");
+    assert!(line.contains("no authority"), "{line}");
+    assert!(
+        !refs(&repo.path)
+            .iter()
+            .any(|r| r.starts_with(&content("DRV-0001")))
+    );
+    // The folder is the user's: it is left as it was.
+    assert_eq!(files_of(&drive_folder), before);
+
+    let repo = Repo::new();
+    done(&repo.path, 1);
+    let run = step(&repo.path, &["--json", "drive", "clean", "DRV-0001"]);
+    let json = run.json();
+    assert_eq!(json["cleaned"][0]["id"], "DRV-0001");
+    assert_eq!(
+        json["cleaned"][0]["folder"],
+        folder(&repo.path, "DRV-0001").display().to_string()
+    );
+    assert!(json["cleaned"][0]["content"].is_string(), "{json}");
+    assert_eq!(json["skipped"], serde_json::json!([]));
+    assert_eq!(json["authority"], serde_json::Value::Null);
+    assert_eq!(json["reached"], false);
+}
+
+#[test]
+fn with_an_authority_the_clean_reaches_it() {
+    let pair = Pair::new();
+    step(&pair.a, &["init", "--authority", "origin"]);
+    done(&pair.a, 1);
+    step(&pair.a, &["sync"]);
+    assert!(
+        Pair::refs(&pair.authority)
+            .iter()
+            .any(|r| r.starts_with(&content("DRV-0001")))
+    );
+
+    let run = step(&pair.a, &["--json", "drive", "clean", "DRV-0001"]);
+
+    let json = run.json();
+    assert_eq!(json["cleaned"][0]["id"], "DRV-0001");
+    assert_eq!(json["authority"], "origin");
+    assert_eq!(json["reached"], true);
+    assert!(
+        !Pair::refs(&pair.authority)
+            .iter()
+            .any(|r| r.starts_with(&content("DRV-0001")))
+    );
+    assert!(
+        !refs(&pair.a)
+            .iter()
+            .any(|r| r.starts_with(&content("DRV-0001")))
+    );
+
+    // The text says so too, for a drive cleaned the same way.
+    let pair = Pair::new();
+    step(&pair.a, &["init", "--authority", "origin"]);
+    done(&pair.a, 1);
+    step(&pair.a, &["sync"]);
+    let run = step(&pair.a, &["drive", "clean", "DRV-0001"]);
+    assert!(run.stdout.contains("origin reached"), "{}", run.stdout);
+}
+
+#[test]
+fn all_eligible_drives_are_cleaned_and_the_others_listed() {
+    let repo = Repo::new();
+    done(&repo.path, 1);
+    abandoned(&repo.path, 2);
+    ready(&repo.path, 3);
+    notebook(&repo.path);
+
+    let run = crate::common::run(&repo.path, &["drive", "clean"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let text = lines(&run);
+    assert_eq!(text.len(), 4, "{text:?}");
+    assert!(text[0].starts_with("DRV-0001 cleaned"), "{text:?}");
+    assert!(text[1].starts_with("DRV-0002 cleaned"), "{text:?}");
+    assert!(text[2].starts_with("DRV-0003 skipped"), "{text:?}");
+    assert!(
+        text[2].contains("MIS-0003") && text[2].contains("ready"),
+        "{text:?}"
+    );
+    assert!(text[3].starts_with("DRV-0004 skipped"), "{text:?}");
+    assert!(text[3].contains("permanent"), "{text:?}");
+    let left: Vec<String> = refs(&repo.path)
+        .into_iter()
+        .filter(|r| r.starts_with("refs/minifactory/drive-content/"))
+        .map(|r| r.split(' ').next().unwrap().to_owned())
+        .collect();
+    assert_eq!(left, [content("DRV-0003")]);
+
+    // Again: nothing left to clean, each drive listed with why.
+    let run = crate::common::run(&repo.path, &["--json", "drive", "clean"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["cleaned"], serde_json::json!([]));
+    let skipped: Vec<(String, String)> = json["skipped"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["id"].as_str().unwrap().to_owned(),
+                entry["reason"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let ids: Vec<&str> = skipped.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["DRV-0001", "DRV-0002", "DRV-0003", "DRV-0004"]);
+    assert!(skipped[0].1.contains("already cleaned"), "{skipped:?}");
+    assert!(skipped[1].1.contains("already cleaned"), "{skipped:?}");
+    assert!(skipped[3].1.contains("permanent"), "{skipped:?}");
+}
+
+/// Asserts the clean of `id` exits 1 with one line containing `expected`, writing nothing.
+fn refused(dir: &Path, id: &str, expected: &str) {
+    let before = refs(dir);
+    let run = run(dir, &["drive", "clean", id]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(id) && line.contains(expected), "{line}");
+    assert_eq!(refs(dir), before);
+}
+
+#[test]
+fn a_permanent_drive_is_refused() {
+    let repo = Repo::new();
+    notebook(&repo.path);
+    refused(&repo.path, "DRV-0001", "permanent");
+}
+
+#[test]
+fn a_drive_of_a_ready_mission_is_refused() {
+    let repo = Repo::new();
+    ready(&repo.path, 1);
+    refused(&repo.path, "DRV-0001", "ready");
+}
+
+#[test]
+fn drive_clean_is_a_human_gate_refused_to_every_agent_role() {
+    let repo = Repo::new();
+    done(&repo.path, 1);
+    let before = refs(&repo.path);
+    for role in ROLES {
+        for args in [&["drive", "clean", "DRV-0001"][..], &["drive", "clean"][..]] {
+            let run = run_as(&repo.path, role, args);
+            let line = run.assert_one_line_error();
+            assert!(line.contains("minifactory drive clean"), "{role}: {line}");
+            assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
+            assert!(line.contains("human gate"), "{role}: {line}");
+            assert_eq!(refs(&repo.path), before, "{role} {args:?} wrote something");
+        }
+    }
+}
+
+#[test]
+fn restore_save_and_diff_refuse_a_cleaned_drive() {
+    let repo = Repo::new();
+    done(&repo.path, 1);
+    step(&repo.path, &["drive", "clean", "DRV-0001"]);
+    let before = refs(&repo.path);
+    for args in [
+        &["drive", "restore", "DRV-0001"][..],
+        &["drive", "save", "DRV-0001"][..],
+        &["diff", "DRV-0001"][..],
+        &["diff", "DRV-0001", "--from", "0", "--to", "1"][..],
+    ] {
+        let run = run(&repo.path, args);
+        let line = run.assert_one_line_error();
+        assert!(line.contains("DRV-0001 was cleaned on"), "{args:?}: {line}");
+        assert_eq!(refs(&repo.path), before, "{args:?}");
+    }
+}

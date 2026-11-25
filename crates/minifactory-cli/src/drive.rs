@@ -504,3 +504,7 @@ pub fn status(input: &str) -> Result<Output> {
         }),
     ))
 }
+
+pub fn clean(_input: Option<&str>) -> Result<Output> {
+    Ok(Output::new(Vec::new(), json!({})))
+}
