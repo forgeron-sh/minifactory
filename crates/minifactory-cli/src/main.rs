@@ -13,6 +13,7 @@ mod inbox;
 mod init;
 mod milestone;
 mod mission;
+mod notebook;
 mod output;
 mod plan;
 mod read;
@@ -62,6 +63,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
+        Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Board { id } => read::board(&id),
         Command::Agents { check } => agents::run(check),
