@@ -178,7 +178,9 @@ fn an_interrupt_during_a_heartbeat_push_reaches_the_agent_at_once() {
         "2",
         "the heartbeat's push is not in progress"
     );
-    let sent = SystemTime::now();
+    // A file's time, like the trap's: the clock of file times can lag the system's by
+    // a few milliseconds.
+    std::fs::write(dir.join("sent"), "").unwrap();
     let killed = Command::new("kill")
         .args(["-INT", &child.id().to_string()])
         .status()
@@ -187,7 +189,7 @@ fn an_interrupt_during_a_heartbeat_push_reaches_the_agent_at_once() {
     let output = child.wait_with_output().unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(130), "{stderr}");
-    let waited = between(sent, touched(&dir, "int"));
+    let waited = between(touched(&dir, "sent"), touched(&dir, "int"));
     assert!(waited < Duration::from_secs(1), "INT after {waited:?}");
     assert_eq!(end_of(&session(&setup)), Some(Ending::Interrupted));
     assert!(sync_warnings(&stderr) >= 1, "{stderr}");
