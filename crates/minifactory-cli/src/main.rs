@@ -2,6 +2,7 @@
 //! is read or written by the store; this binary parses, calls them and prints.
 
 mod actor;
+mod agents;
 mod cli;
 mod decision;
 mod diff;
