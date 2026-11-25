@@ -13,11 +13,12 @@ use crate::output::Output;
 use crate::shown::{self, Row, Shown, plural};
 
 /// The kinds a search without `--type` reads, in the order it prints them.
-const KINDS: [EntityKind; 5] = [
+const KINDS: [EntityKind; 6] = [
     EntityKind::Mission,
     EntityKind::Milestone,
     EntityKind::Fix,
     EntityKind::Decision,
+    EntityKind::Question,
     EntityKind::Drive,
 ];
 
