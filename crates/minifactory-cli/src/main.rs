@@ -4,6 +4,11 @@
 mod actor;
 mod cli;
 mod decision;
+#[expect(
+    dead_code,
+    reason = "the diff command is blocked on a new StoreError variant (MIS-0012 report)"
+)]
+mod diff;
 mod drive;
 mod failure;
 mod fix;
