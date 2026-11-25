@@ -12,11 +12,26 @@ use crate::common::*;
 /// session refs of its directory to; `AGENT_AUTHORITY` a bare repository whose session
 /// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping;
 /// `AGENT_PAUSE` a number of seconds it sleeps before it exits with `AGENT_EXIT`.
+/// `AGENT_WRITE` lists files, separated by spaces, it writes first, before it touches
+/// `AGENT_MARK`; `AGENT_SAVED` names a file where, nine seconds later, it lists the
+/// files of DRV-0001's content ref, and of the authority's when `AGENT_AUTHORITY` is set.
 const AGENT: &str = r#"#!/bin/sh
 printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
 printf 'pwd=[%s]\n' "$(pwd -P)"
+for file in $AGENT_WRITE; do
+    mkdir -p "$(dirname "$file")"
+    printf 'written\n' > "$file"
+done
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
+if [ -n "$AGENT_SAVED" ]; then
+    sleep 9
+    git ls-tree -r --name-only refs/minifactory/drive-content/DRV-0001 > "$AGENT_SAVED" 2>/dev/null
+    if [ -n "$AGENT_AUTHORITY" ]; then
+        git --git-dir="$AGENT_AUTHORITY" ls-tree -r --name-only \
+            refs/minifactory/drive-content/DRV-0001 2>/dev/null | sed 's/^/authority /' >> "$AGENT_SAVED"
+    fi
+fi
 if [ -n "$AGENT_STDIO" ]; then cat; printf 'on stderr\n' >&2; fi
 if [ -n "$AGENT_GATE" ]; then
     "$AGENT_GATE" mission ready MIS-0002 >/dev/null 2>&1

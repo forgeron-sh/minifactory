@@ -1,13 +1,16 @@
 //! MIS-0021 milestone 2: `run` records each session it launches (DEC-0016): created
 //! before the agent, a heartbeat at the interval, the end however it stops, pushed to
 //! the authority when there is one, and a second running session of a role refused.
+//! MIS-0024 milestone 2, at the end: the drives the session may write, saved by `run`.
 
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use minifactory_model::{
-    Ending, MissionId, Role, Session, SessionEnd, SessionEvent, SessionId, Timestamp,
+    Drive, DriveId, Ending, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId,
+    MissionSnapshot, Role, Session, SessionEnd, SessionEvent, SessionId, Timestamp,
 };
 use minifactory_store::Record;
 
@@ -447,4 +450,430 @@ fn a_slow_authority_still_lets_the_timeout_stop_a_hanging_agent() {
     );
     assert_eq!(run.code, 124, "{}", run.stderr);
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::TimedOut));
+}
+
+// MIS-0024 milestone 2: `run` saves the drives its session may write once writing stops,
+// and at the end (DEC-0020).
+
+const CONTENT: &str = "refs/minifactory/drive-content/DRV-0001";
+
+/// The file the agent writes in a mission drive, whose layout is imposed.
+const NOTES: &str = "milestones/MIL-0001/notes.md";
+
+fn drive_folder(setup: &Setup, id: &str) -> PathBuf {
+    setup.repo.path.join(".minifactory/drives").join(id)
+}
+
+/// Restores drive `id` as the human, which makes its folder; returns the folder.
+fn restored(setup: &Setup, id: &str) -> PathBuf {
+    step(&setup.repo.path, &["drive", "restore", id]);
+    drive_folder(setup, id)
+}
+
+fn has_ref(dir: &Path, reference: &str) -> bool {
+    !git(dir, &["for-each-ref", "--format=%(refname)", reference]).is_empty()
+}
+
+/// The subjects of the commits of `reference`, oldest first; none when it is absent.
+fn subjects(dir: &Path, reference: &str) -> Vec<String> {
+    if !has_ref(dir, reference) {
+        return Vec::new();
+    }
+    let mut subjects: Vec<String> = git(dir, &["log", "--format=%s", reference])
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    subjects.reverse();
+    subjects
+}
+
+/// The files of the tree `reference` points to.
+fn files_at(dir: &Path, reference: &str) -> Vec<String> {
+    git(dir, &["ls-tree", "-r", "--name-only", reference])
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// When the loose ref `reference` of the repository was last written.
+fn written_at(setup: &Setup, reference: &str) -> SystemTime {
+    std::fs::metadata(setup.repo.path.join(".git").join(reference))
+        .unwrap_or_else(|err| panic!("{reference} is not a loose ref: {err}"))
+        .modified()
+        .unwrap()
+}
+
+/// The end save was written before the session's end.
+fn saved_before_the_end(setup: &Setup) {
+    let content = written_at(setup, CONTENT);
+    let session = written_at(setup, "refs/minifactory/sessions/SES-0001");
+    assert!(content < session, "{content:?} {session:?}");
+}
+
+#[test]
+fn a_file_left_unchanged_for_five_seconds_is_saved_while_the_agent_runs() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let saved = setup.repo.outside().join("saved");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_SAVED", path(&saved)),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    // Nine seconds after the write, before the agent exited, the content ref held it.
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        format!("{NOTES}\n")
+    );
+    let subjects = subjects(&setup.repo.path, CONTENT);
+    assert_eq!(
+        subjects.first().map(String::as_str),
+        Some("DRV-0001: SES-0001 while running"),
+        "{subjects:?}"
+    );
+    let running = subjects
+        .iter()
+        .filter(|subject| subject.ends_with("while running"))
+        .count();
+    assert_eq!(running, 1, "{subjects:?}");
+    assert!(
+        subjects
+            .iter()
+            .skip(1)
+            .all(|subject| subject == "DRV-0001: SES-0001 at its end"),
+        "{subjects:?}"
+    );
+    assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
+}
+
+#[test]
+fn a_file_written_just_before_the_exit_is_saved_at_the_end() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_EXIT", "3"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 at its end"]
+    );
+    assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 3 })
+    );
+    saved_before_the_end(&setup);
+}
+
+#[test]
+fn a_file_written_before_a_timeout_is_saved_at_the_end() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let hang = setup.repo.outside().join("hang");
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_HANG", path(&hang)),
+        ],
+        &args,
+    );
+    assert_eq!(run.code, 124, "{}", run.stderr);
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 at its end"]
+    );
+    assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
+    assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::TimedOut));
+    saved_before_the_end(&setup);
+}
+
+#[test]
+fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let started = setup.repo.outside().join("started");
+    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
+        .env("AGENT_WRITE", folder.join(NOTES))
+        .env("AGENT_MARK", &started)
+        .env("AGENT_SLEEP", "60")
+        .args(CODER)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&started);
+    let killed = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(143), "{output:?}");
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 at its end"]
+    );
+    assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::Interrupted));
+    saved_before_the_end(&setup);
+}
+
+#[test]
+fn a_launch_that_fails_still_saves_the_drive_at_the_end() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    write_file(&folder, NOTES, "before the launch\n");
+    let missing = setup.repo.outside().join("no-such-agent");
+    setup.config(&format!(
+        "command = [{:?}]\nprompt = {PROMPT:?}\nheartbeat_seconds = 1\n",
+        path(&missing)
+    ));
+    let run = setup.run(&CODER);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("cannot launch"), "{line}");
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 at its end"]
+    );
+    saved_before_the_end(&setup);
+}
+
+fn drv(number: u32) -> DriveId {
+    DriveId::new(number)
+}
+
+/// Creates, through the store, mission MIS-0002 ready with one milestone, its own drive
+/// when `own` and the declared drives `drives`.
+fn second_mission(setup: &Setup, own: bool, drives: Vec<DriveId>) {
+    let store = setup.repo.store();
+    let id = store.allocate::<MissionId>().unwrap();
+    let milestone = store.allocate::<MilestoneId>().unwrap();
+    store
+        .append::<MilestoneSnapshot>(
+            milestone,
+            None,
+            &Record::Created(Milestone::new(
+                milestone,
+                id,
+                NonZeroU32::MIN,
+                "Only".to_owned(),
+            )),
+        )
+        .unwrap();
+    let mut mission = Mission::new(id, "Linked");
+    mission.milestones = vec![milestone];
+    mission.drives = drives;
+    if own {
+        let drive = store.allocate::<DriveId>().unwrap();
+        mission.drive = Some(drive);
+        store
+            .create_mission_with_drive(&mission, &Drive::for_mission(drive, id))
+            .unwrap();
+    } else {
+        store
+            .append::<MissionSnapshot>(id, None, &Record::Created(mission))
+            .unwrap();
+    }
+    step(&setup.repo.path, &["mission", "ready", &id.to_string()]);
+}
+
+/// The human creates a free shared drive written by `writer`.
+fn shared_drive(setup: &Setup, name: &str, writer: &str) {
+    step(
+        &setup.repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            name,
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+            "--writer",
+            writer,
+        ],
+    );
+}
+
+const SECOND: [&str; 5] = ["run", "MIS-0002", "coder", "--lane", "full"];
+
+#[test]
+fn only_the_drives_the_role_may_write_are_saved() {
+    let setup = sessioned();
+    // DRV-0001 is MIS-0001's; DRV-0002 the coder writes, DRV-0003 only the reviewer.
+    shared_drive(&setup, "coded", "coder");
+    shared_drive(&setup, "reviewed", "reviewer");
+    // DRV-0009 does not exist: it cannot be read.
+    second_mission(&setup, true, vec![drv(2), drv(3), drv(9)]);
+    let own = restored(&setup, "DRV-0004");
+    let coded = restored(&setup, "DRV-0002");
+    let reviewed = restored(&setup, "DRV-0003");
+    let written = [
+        own.join("milestones/MIL-0003/notes.md"),
+        coded.join("notes.md"),
+        reviewed.join("notes.md"),
+    ];
+    let written: Vec<&str> = written.iter().map(|file| path(file)).collect();
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_WRITE", &written.join(" "))],
+        &SECOND,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(lines[0].contains("DRV-0009"), "{}", lines[0]);
+    let content = |id: &str| format!("refs/minifactory/drive-content/{id}");
+    for (id, file) in [
+        ("DRV-0004", "milestones/MIL-0003/notes.md"),
+        ("DRV-0002", "notes.md"),
+    ] {
+        assert_eq!(
+            subjects(&setup.repo.path, &content(id)),
+            [format!("{id}: SES-0001 at its end")],
+            "{id}"
+        );
+        assert_eq!(files_at(&setup.repo.path, &content(id)), [file], "{id}");
+    }
+    assert!(!has_ref(&setup.repo.path, &content("DRV-0003")));
+    // MIS-0001's drive is no drive of this mission.
+    assert!(!has_ref(&setup.repo.path, CONTENT));
+}
+
+#[test]
+fn with_an_authority_the_drive_saves_reach_it() {
+    let setup = sessioned();
+    let bare = with_authority(&setup, true);
+    let folder = restored(&setup, "DRV-0001");
+    let saved = setup.repo.outside().join("saved");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_SAVED", path(&saved)),
+            ("AGENT_AUTHORITY", path(&bare)),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    // The save while running reached the authority before the agent exited.
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        format!("{NOTES}\nauthority {NOTES}\n")
+    );
+    assert_eq!(
+        git(&bare, &["rev-parse", CONTENT]),
+        setup.repo.git(&["rev-parse", CONTENT])
+    );
+}
+
+#[test]
+fn an_unreachable_authority_with_a_drive_warns_once_and_keeps_the_agents_code() {
+    let setup = sessioned();
+    with_authority(&setup, false);
+    let folder = restored(&setup, "DRV-0001");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_EXIT", "5"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(lines[0].contains("origin"), "{}", lines[0]);
+    assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+}
+
+#[test]
+fn a_refused_save_warns_once_and_keeps_the_agents_code() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let saved = setup.repo.outside().join("saved");
+    // Refused while running, five seconds after the write, and again at the end.
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(".env"))),
+            ("AGENT_SAVED", path(&saved)),
+            ("AGENT_EXIT", "5"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(lines[0].contains("DRV-0001"), "{}", lines[0]);
+    assert!(lines[0].contains(".env"), "{}", lines[0]);
+    assert!(!has_ref(&setup.repo.path, CONTENT));
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+}
+
+#[test]
+fn a_mission_without_a_drive_runs_as_before() {
+    let setup = sessioned();
+    second_mission(&setup, false, Vec::new());
+    let run = setup.run(&SECOND);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert!(setup.ran());
+    assert!(!has_ref(
+        &setup.repo.path,
+        "refs/minifactory/drive-content/"
+    ));
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 0 })
+    );
+}
+
+#[test]
+fn a_dry_run_saves_no_drive() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    write_file(&folder, NOTES, "unsaved\n");
+    let before = Pair::refs(&setup.repo.path);
+    let mut args = CODER.to_vec();
+    args.push("--dry-run");
+    let run = setup.run(&args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(Pair::refs(&setup.repo.path), before);
+    assert!(!has_ref(&setup.repo.path, CONTENT));
 }
