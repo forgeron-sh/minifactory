@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::{
-    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState, Role,
-    Session, SessionEvent, SessionId, SessionState, Timestamp,
+    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState,
+    Question, QuestionId, QuestionState, Role, Session, SessionEnd, SessionEvent, SessionId,
+    SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -27,6 +28,10 @@ use crate::write::Fault;
 
 /// The variable that gives the agent its session's identifier, beside the role marker.
 pub const SESSION_VAR: &str = "MINIFACTORY_SESSION";
+
+/// The variable that gives the agent the questions its role's previous session waited
+/// on, now answered (DEC-0017): identifiers only, so no answer text is read from it.
+pub const ANSWERS_VAR: &str = "MINIFACTORY_ANSWERS";
 
 /// The end recorded for a session whose agent could not be launched or waited for: the
 /// code `run` itself exits with then.
@@ -421,6 +426,89 @@ pub fn ending(ended: Ended) -> Ending {
     }
 }
 
+/// How the session ended, from how its agent stopped and the questions of the store
+/// (DEC-0017): an agent that stopped on its own with a question of its session still open
+/// waits for the answer. A timeout or an interrupt says what happened instead.
+pub fn session_ending(ended: Ended, session: SessionId, questions: &[Question]) -> Ending {
+    let asked = questions
+        .iter()
+        .any(|question| question.session == session && question.state() == QuestionState::Open);
+    match ended {
+        Ended::Exited(_) if asked => Ending::Waiting,
+        Ended::Exited(_) | Ended::TimedOut | Ended::Interrupted(_) => ending(ended),
+    }
+}
+
+/// The oldest open question asked by `role` on `mission`, which the role waits on
+/// (DEC-0017): blocked by role and mission, whichever session asked.
+pub fn waiting_on(questions: &[Question], mission: MissionId, role: Role) -> Option<&Question> {
+    questions
+        .iter()
+        .filter(|question| {
+            question.mission == mission
+                && question.role == role
+                && question.state() == QuestionState::Open
+        })
+        .min_by_key(|question| (question.asked_at, question.id))
+}
+
+/// The value of [`ANSWERS_VAR`] for a session of `role` on `mission`: the questions its
+/// role's most recent session there asked, in identifier order, when that session ended
+/// waiting; `None` otherwise. Sessions started in the same second are told apart by
+/// their identifiers, allocated in order.
+pub fn answers(
+    sessions: &[Session],
+    questions: &[Question],
+    mission: MissionId,
+    role: Role,
+) -> Option<String> {
+    let previous = sessions
+        .iter()
+        .filter(|session| session.mission == mission && session.role == role)
+        .max_by_key(|session| (session.started_at, session.id))?;
+    let waited = matches!(
+        previous.end,
+        Some(SessionEnd::Ended {
+            how: Ending::Waiting,
+            ..
+        })
+    );
+    if !waited {
+        return None;
+    }
+    let mut asked: Vec<QuestionId> = questions
+        .iter()
+        .filter(|question| question.session == previous.id)
+        .map(|question| question.id)
+        .collect();
+    asked.sort_unstable();
+    let asked: Vec<String> = asked.iter().map(ToString::to_string).collect();
+    Some(asked.join(" "))
+}
+
+/// Every session of the store, as [`questions`] reads them.
+fn sessions(store: &Store) -> Result<Vec<Session>, StoreError> {
+    let mut sessions = Vec::new();
+    for id in store.list::<SessionId>()?.ids {
+        if let Ok(Some(entry)) = store.read::<Session>(id) {
+            sessions.push(entry.snapshot);
+        }
+    }
+    Ok(sessions)
+}
+
+/// Every question of the store. One that cannot be read is left to `list questions`,
+/// which reports it.
+fn questions(store: &Store) -> Result<Vec<Question>, StoreError> {
+    let mut questions = Vec::new();
+    for id in store.list::<QuestionId>()?.ids {
+        if let Ok(Some(entry)) = store.read::<Question>(id) {
+            questions.push(entry.snapshot);
+        }
+    }
+    Ok(questions)
+}
+
 /// The machine's name as the system gave it, or `unknown`: the host is free text that
 /// tells a human where a session runs, never an identity.
 pub fn host_name(raw: Option<&str>) -> String {
@@ -626,6 +714,24 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
+    let asked = questions(&store).map_err(|err| Failure::store(&what, &err))?;
+    if let Some(question) = waiting_on(&asked, id, role) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "the {role} waits for the answer to {}: {}",
+                question.id,
+                question.first_line()
+            ),
+            Some(format!(
+                "minifactory question answer {} <TEXT>",
+                question.id
+            )),
+        )
+        .into());
+    }
+    let ran = sessions(&store).map_err(|err| Failure::store(&what, &err))?;
+    let answered = answers(&ran, &asked, id, role);
     let path = config_path(&what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
@@ -644,7 +750,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     if request.dry_run {
         // Refused the same way as a launch, so a dry run shows what a launch would do.
         deadline(request.timeout, &what)?;
-        return Ok(warn(dry_run(id, &plan)));
+        return Ok(warn(dry_run(id, &plan, answered.as_deref())));
     }
     let ignored = ignored_signals().map_err(|why| {
         Failure::new(
@@ -674,6 +780,12 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     };
     let mut command = plan.command();
     command.env(SESSION_VAR, recorder.id.to_string());
+    // Never inherited: a value left in the caller's shell would name answers that are
+    // not this session's.
+    match &answered {
+        Some(answered) => command.env(ANSWERS_VAR, answered),
+        None => command.env_remove(ANSWERS_VAR),
+    };
     let ended = spawn_and_wait(command, deadline, ignored, &mut || recorder.tick());
     let ended = match ended {
         Ok(ended) => ended,
@@ -690,7 +802,16 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             .into());
         }
     };
-    recorder.end(ending(ended));
+    // Read once the agent stopped, so the questions it asked are there.
+    let asked = questions(&store).unwrap_or_else(|err| {
+        recorder.warnings.push(one_line(&format!(
+            "cannot read the questions of {}, so it is not recorded as waiting: {err}",
+            recorder.id
+        )));
+        Vec::new()
+    });
+    let how = session_ending(ended, recorder.id, &asked);
+    recorder.end(how);
     let session = recorder.id.to_string();
     let warn = |output: Output| {
         let mut output = warn(output);
@@ -703,8 +824,12 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     match ended {
         Ended::Exited(status) | Ended::Interrupted(status) => {
             let code = exit_code(status);
+            let status = match how {
+                Ending::Waiting => json!("waiting"),
+                Ending::Exited { .. } | Ending::TimedOut | Ending::Interrupted => json!(code),
+            };
             Ok(warn(
-                Output::new(Vec::new(), summary(json!(code))).with_code(code),
+                Output::new(Vec::new(), summary(status)).with_code(code),
             ))
         }
         Ended::TimedOut => {
@@ -1081,7 +1206,7 @@ fn deadline(timeout: Option<NonZeroU64>, what: &str) -> Result<Option<Instant>, 
         })
 }
 
-fn dry_run(id: MissionId, plan: &LaunchPlan) -> Output {
+fn dry_run(id: MissionId, plan: &LaunchPlan, answers: Option<&str>) -> Output {
     let (name, value) = plan.environment();
     let arguments = plan
         .args
@@ -1089,18 +1214,25 @@ fn dry_run(id: MissionId, plan: &LaunchPlan) -> Output {
         .map(|arg| format!("{arg:?}"))
         .collect::<Vec<_>>()
         .join(" ");
+    let mut lines = vec![
+        format!("command: {}", plan.program),
+        format!("arguments: {arguments}"),
+        format!("environment: {name}={value}"),
+    ];
+    let mut environment = serde_json::Map::new();
+    environment.insert(name.to_owned(), json!(value));
+    if let Some(answers) = answers {
+        lines.push(format!("environment: {ANSWERS_VAR}={answers}"));
+        environment.insert(ANSWERS_VAR.to_owned(), json!(answers));
+    }
     Output::new(
-        vec![
-            format!("command: {}", plan.program),
-            format!("arguments: {arguments}"),
-            format!("environment: {name}={value}"),
-        ],
+        lines,
         json!({
             "mission": id.to_string(),
             "role": plan.role.as_str(),
             "command": plan.program,
             "arguments": plan.args,
-            "environment": { name: value },
+            "environment": environment,
         }),
     )
 }

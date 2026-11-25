@@ -652,3 +652,157 @@ fn the_host_is_the_name_given_or_unknown() {
         assert_eq!(host_name(absent), "unknown", "{absent:?}");
     }
 }
+
+// MIS-0025 milestone 1: a session that asked ends waiting.
+
+/// A question asked by `session` on MIS-0001, answered or not.
+fn question_of(number: u32, session: SessionId, answered: bool) -> Question {
+    let mut question = Question::ask(
+        format!("QST-{number:04}").parse().unwrap(),
+        mis(1),
+        session,
+        Role::Coder,
+        "Which name?",
+        Vec::new(),
+        Timestamp::from_unix_seconds(NOW - 60),
+    )
+    .unwrap();
+    if answered {
+        question.answer = Some(minifactory_model::Answer {
+            text: "This one".to_owned(),
+            at: Timestamp::from_unix_seconds(NOW - 30),
+        });
+    }
+    question
+}
+
+#[cfg(unix)]
+#[test]
+fn the_end_is_waiting_only_for_an_agent_that_exited_with_an_open_question() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+    let exited = |code: i32| Ended::Exited(ExitStatus::from_raw(code << 8));
+    let open = [question_of(1, ses(1), false)];
+    let answered = [question_of(1, ses(1), true)];
+    let other = [question_of(1, ses(2), false)];
+    // Exited with an open question of this session: waiting, whatever its code.
+    assert_eq!(session_ending(exited(0), ses(1), &open), Ending::Waiting);
+    assert_eq!(session_ending(exited(3), ses(1), &open), Ending::Waiting);
+    assert_eq!(
+        session_ending(Ended::Exited(ExitStatus::from_raw(15)), ses(1), &open),
+        Ending::Waiting
+    );
+    // Exited without one.
+    assert_eq!(
+        session_ending(exited(0), ses(1), &[]),
+        Ending::Exited { code: 0 }
+    );
+    assert_eq!(
+        session_ending(exited(3), ses(1), &answered),
+        Ending::Exited { code: 3 }
+    );
+    assert_eq!(
+        session_ending(exited(0), ses(1), &other),
+        Ending::Exited { code: 0 }
+    );
+    // A timeout or an interrupt says what happened, even after a question.
+    assert_eq!(
+        session_ending(Ended::TimedOut, ses(1), &open),
+        Ending::TimedOut
+    );
+    assert_eq!(
+        session_ending(Ended::Interrupted(ExitStatus::from_raw(15)), ses(1), &open),
+        Ending::Interrupted
+    );
+}
+
+// MIS-0025 milestone 2: the role waits on its oldest open question.
+
+#[test]
+fn a_role_waits_on_its_oldest_open_question_on_its_mission() {
+    let asked = |number: u32, mission: MissionId, role: Role, seconds: u64| {
+        let mut question = question_of(number, ses(1), false);
+        question.mission = mission;
+        question.role = role;
+        question.asked_at = Timestamp::from_unix_seconds(NOW - seconds);
+        question
+    };
+    // QST-0002 was asked before QST-0001; QST-0003 is answered; the others are another
+    // role's or another mission's.
+    let mut answered = asked(3, mis(1), Role::Coder, 500);
+    answered.answer = question_of(3, ses(1), true).answer;
+    let questions = [
+        asked(1, mis(1), Role::Coder, 100),
+        asked(2, mis(1), Role::Coder, 200),
+        answered,
+        asked(4, mis(1), Role::Reviewer, 900),
+        asked(5, mis(2), Role::Coder, 900),
+    ];
+    let id = |question: Option<&Question>| question.map(|question| question.id.to_string());
+    assert_eq!(
+        id(waiting_on(&questions, mis(1), Role::Coder)),
+        Some("QST-0002".to_owned())
+    );
+    assert_eq!(
+        id(waiting_on(&questions, mis(1), Role::Reviewer)),
+        Some("QST-0004".to_owned())
+    );
+    assert_eq!(id(waiting_on(&questions, mis(1), Role::Fixer)), None);
+    assert_eq!(id(waiting_on(&questions[..3], mis(2), Role::Coder)), None);
+    // Asked in the same second: the lower identifier first.
+    let same = [
+        asked(7, mis(1), Role::Coder, 100),
+        asked(6, mis(1), Role::Coder, 100),
+    ];
+    assert_eq!(
+        id(waiting_on(&same, mis(1), Role::Coder)),
+        Some("QST-0006".to_owned())
+    );
+}
+
+// MIS-0025 milestone 3: the answers of the role's previous session.
+
+#[test]
+fn the_answers_are_those_of_the_previous_session_when_it_waited() {
+    let ended = |number: u32, role: Role, started: u64, how: Ending| {
+        let mut session = session_of(number, mis(1), role, 0);
+        session.started_at = Timestamp::from_unix_seconds(NOW - started);
+        session.end = Some(SessionEnd::Ended { at: now(), how });
+        session
+    };
+    let exited = Ending::Exited { code: 0 };
+    let questions = [
+        question_of(3, ses(2), true),
+        question_of(1, ses(2), true),
+        question_of(2, ses(1), true),
+    ];
+    // SES-0002 is the coder's latest and waited: its questions, in identifier order.
+    let waited = [
+        ended(1, Role::Coder, 900, exited),
+        ended(2, Role::Coder, 100, Ending::Waiting),
+        ended(3, Role::Reviewer, 10, exited),
+    ];
+    assert_eq!(
+        answers(&waited, &questions, mis(1), Role::Coder),
+        Some("QST-0001 QST-0003".to_owned())
+    );
+    assert_eq!(answers(&waited, &questions, mis(1), Role::Reviewer), None);
+    assert_eq!(answers(&waited, &questions, mis(2), Role::Coder), None);
+    // A waiting session followed by one that exited: none.
+    let after = [
+        ended(2, Role::Coder, 900, Ending::Waiting),
+        ended(4, Role::Coder, 100, exited),
+    ];
+    assert_eq!(answers(&after, &questions, mis(1), Role::Coder), None);
+    // Started in the same second: the higher identifier is the later.
+    let same = [
+        ended(2, Role::Coder, 100, Ending::Waiting),
+        ended(4, Role::Coder, 100, exited),
+    ];
+    assert_eq!(answers(&same, &questions, mis(1), Role::Coder), None);
+    for how in [Ending::TimedOut, Ending::Interrupted] {
+        let stopped = [ended(2, Role::Coder, 100, how)];
+        assert_eq!(answers(&stopped, &questions, mis(1), Role::Coder), None);
+    }
+    assert_eq!(answers(&[], &questions, mis(1), Role::Coder), None);
+}
