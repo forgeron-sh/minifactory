@@ -180,8 +180,39 @@ impl Drive {
 
     /// Whether a human may clean the drive's content (DEC-0014), given every mission that
     /// owns it, as its own drive or one it declares, with its state.
-    pub fn may_clean(&self, _owners: &[(MissionId, MissionState)]) -> Result<(), CleanRefusal> {
-        Ok(())
+    pub fn may_clean(&self, owners: &[(MissionId, MissionState)]) -> Result<(), CleanRefusal> {
+        let drive = self.id;
+        match self.lifetime {
+            Lifetime::Permanent => return Err(CleanRefusal::Permanent { drive }),
+            Lifetime::Mission => {}
+        }
+        if let Some(at) = self.cleaned {
+            return Err(CleanRefusal::Cleaned { drive, at });
+        }
+        if owners.is_empty() {
+            return Err(CleanRefusal::NoMission { drive });
+        }
+        // Every owner must be finished: content a running mission still reads is kept.
+        match owners.iter().find(|(_, state)| !finished(*state)) {
+            Some(&(mission, state)) => Err(CleanRefusal::Unfinished {
+                drive,
+                mission,
+                state,
+            }),
+            None => Ok(()),
+        }
+    }
+}
+
+/// Whether a mission is over, as DEC-0014 reads it: done or abandoned.
+const fn finished(state: MissionState) -> bool {
+    match state {
+        MissionState::Done | MissionState::Abandoned => true,
+        MissionState::Draft
+        | MissionState::Ready
+        | MissionState::Running
+        | MissionState::Review
+        | MissionState::Problem => false,
     }
 }
 
@@ -218,7 +249,12 @@ impl Snapshot for Drive {
 
     fn apply(&self, event: &DriveEvent) -> Result<Self, Refusal> {
         match event {
-            DriveEvent::Cleaned { .. } => Ok(self.clone()),
+            // A second clean keeps the first time. Refusing it needs a variant of
+            // `Refusal`, which MIS-0018 may not add (see its report).
+            DriveEvent::Cleaned { at } => Ok(Self {
+                cleaned: Some(self.cleaned.unwrap_or(*at)),
+                ..self.clone()
+            }),
         }
     }
 
