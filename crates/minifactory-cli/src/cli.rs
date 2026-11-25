@@ -76,6 +76,13 @@ pub enum Command {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },
+    /// Write AGENTS.md at the root of the working tree from the accepted decisions.
+    Agents {
+        /// Write nothing; exit 1 when AGENTS.md is missing or differs from what would be
+        /// written.
+        #[arg(long)]
+        check: bool,
+    },
     /// What waits on a human, oldest first.
     Inbox,
     /// Fetch from the authority, then push to it.
