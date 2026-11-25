@@ -127,8 +127,14 @@ fn execute(command: Command) -> anyhow::Result<Output> {
 fn usage(err: &clap::Error) -> ExitCode {
     match err.kind() {
         ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-            print!("{err}");
-            ExitCode::SUCCESS
+            let mut stdout = std::io::stdout().lock();
+            let written = write!(stdout, "{err}").and_then(|()| stdout.flush());
+            // A closed pipe is an end like any other write error here: code 1, no panic.
+            if written.is_ok() {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
         }
         // clap's enum is not exhaustive: every other kind is a usage error.
         _ => fail(&Failure::usage(err), false),
@@ -146,12 +152,12 @@ fn print(output: &Output, json: bool) -> ExitCode {
         .write_all(text.as_bytes())
         .and_then(|()| stdout.flush());
     for warning in output.warnings() {
-        eprintln!("minifactory: {warning}");
+        say(&format!("minifactory: {warning}"));
     }
     match (written, output.failure()) {
         (Ok(()), None) => output.code().map_or(ExitCode::SUCCESS, ExitCode::from),
         (Ok(()), Some(failure)) => {
-            eprintln!("minifactory: {failure}");
+            say(&format!("minifactory: {failure}"));
             output.code().map_or(ExitCode::FAILURE, ExitCode::from)
         }
         // Nowhere left to say it: a closed pipe or a full disk.
@@ -161,9 +167,20 @@ fn print(output: &Output, json: bool) -> ExitCode {
 
 /// One line on stderr, and with `--json` the same failure as one value on stdout.
 fn fail(failure: &Failure, json: bool) -> ExitCode {
-    eprintln!("minifactory: {failure}");
+    say(&format!("minifactory: {failure}"));
     if json {
-        println!("{}", failure.json());
+        let mut stdout = std::io::stdout().lock();
+        let written = writeln!(stdout, "{}", failure.json()).and_then(|()| stdout.flush());
+        if written.is_err() {
+            return ExitCode::FAILURE;
+        }
     }
     ExitCode::FAILURE
+}
+
+/// One line on stderr. A write error has nowhere to be reported, so it is dropped.
+fn say(line: &str) {
+    let mut stderr = std::io::stderr().lock();
+    // Nowhere left to say it: a closed pipe or a full disk.
+    writeln!(stderr, "{line}").ok();
 }
