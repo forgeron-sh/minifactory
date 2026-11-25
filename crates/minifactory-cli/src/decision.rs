@@ -59,7 +59,7 @@ fn gate(
     verb: &str,
     make: impl Fn(&Store, &Decision) -> Result<DecisionEvent, Fault>,
 ) -> Result<(Decision, DecisionEvent)> {
-    require_human(Actor::from_env(), command)?;
+    require_human(Actor::from_env()?, command)?;
     let id: DecisionId = shown::parse(input, EntityKind::Decision)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;

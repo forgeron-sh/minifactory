@@ -380,7 +380,7 @@ pub struct Request<'a> {
 pub fn run(request: &Request<'_>) -> Result<Output> {
     // An agent never launches another role, or a coder could start the reviewer of its
     // own work (DEC-0010).
-    require_human(Actor::from_env(), "run")?;
+    require_human(Actor::from_env()?, "run")?;
     let role = request.role;
     let what = format!("cannot run {} as {role}", request.mission);
     if role.is_human() {

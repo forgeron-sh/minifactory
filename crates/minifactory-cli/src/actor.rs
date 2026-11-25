@@ -18,11 +18,12 @@ pub enum Actor {
 }
 
 impl Actor {
-    /// The actor of this process, from its role marker.
-    pub fn from_env() -> Self {
-        match Self::from_marker(std::env::var(ROLE_VAR).ok().as_deref()) {
-            Ok(actor) => actor,
-            Err(_) => Actor::Human,
+    /// The actor of this process, from its role marker. A value that is not UTF-8 is
+    /// refused like any other unknown value, shown lossily.
+    pub fn from_env() -> Result<Self, Failure> {
+        match std::env::var_os(ROLE_VAR) {
+            None => Self::from_marker(None),
+            Some(value) => Self::from_marker(Some(&value.to_string_lossy())),
         }
     }
 
@@ -85,9 +86,12 @@ pub fn require_role(actor: Actor, owner: Role, command: &str) -> Result<(), Fail
     }
 }
 
-/// [`require_role`] for this process's actor.
-pub fn owned_by(owner: Role, command: &str) -> Result<(), Failure> {
-    require_role(Actor::from_env(), owner, command)
+/// [`require_role`] for this process's actor, which it returns so the command reads the
+/// marker once.
+pub fn owned_by(owner: Role, command: &str) -> Result<Actor, Failure> {
+    let actor = Actor::from_env()?;
+    require_role(actor, owner, command)?;
+    Ok(actor)
 }
 
 #[cfg(test)]

@@ -132,7 +132,7 @@ pub fn create(
     writers: Vec<Role>,
     readers: Vec<Role>,
 ) -> Result<Output> {
-    require_human(Actor::from_env(), "drive create")?;
+    require_human(Actor::from_env()?, "drive create")?;
     let what = format!("cannot create drive {name:?}");
     if name.trim().is_empty() {
         return Err(
@@ -294,7 +294,7 @@ pub fn at_boundary(
 }
 
 pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
-    let actor = Actor::from_env();
+    let actor = Actor::from_env()?;
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
@@ -333,7 +333,7 @@ fn unsaved(store: &Store, folder: &Path, since: Option<Head>) -> Result<Vec<Stri
 }
 
 pub fn restore(input: &str) -> Result<Output> {
-    let actor = Actor::from_env();
+    let actor = Actor::from_env()?;
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
     let store = crate::init::open()?;
     let drive = read_drive(&store, id)?;
@@ -411,7 +411,7 @@ pub fn restore(input: &str) -> Result<Output> {
 }
 
 pub fn status(input: &str) -> Result<Output> {
-    let actor = Actor::from_env();
+    let actor = Actor::from_env()?;
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
     let store = crate::init::open()?;
     let drive = read_drive(&store, id)?;
