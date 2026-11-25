@@ -1,11 +1,21 @@
-//! What changed between two saves of a drive, file by file and line by line. Pure: the
-//! command reads the two saves from the store and hands their files here.
+//! `diff`: what changed between two saves of a drive, file by file and line by line.
+//! It writes nothing. The comparison is pure: `run` reads the two saves from the store,
+//! under the drive's readers rule, and hands their files to `compare`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use similar::{ChangeTag, DiffOp, TextDiff};
 
+use anyhow::Result;
+use minifactory_model::{DriveId, EntityKind};
+use minifactory_store::{DriveSave, Store, StoreError};
+use serde_json::{Value, json};
+
+use crate::actor::Actor;
+use crate::drive::role_of;
+use crate::failure::Failure;
 use crate::output::Output;
+use crate::shown;
 
 /// Lines of context around a change, as git prints by default.
 const CONTEXT: usize = 3;
@@ -94,8 +104,132 @@ fn by_path(files: &[(String, Vec<u8>)]) -> BTreeMap<&str, &[u8]> {
         .collect()
 }
 
-pub fn run(_input: &str, _from: Option<usize>, _to: Option<usize>) -> anyhow::Result<Output> {
-    Ok(Output::new(Vec::new(), serde_json::Value::Null))
+/// Why reading a save failed, with the command that fixes it.
+fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
+    let what = format!("cannot diff {id}");
+    match err {
+        StoreError::DriveRefused { .. } => Failure::new(
+            format!("cannot run minifactory diff as {actor}"),
+            err,
+            Some(format!(
+                "a reader of {id} runs minifactory diff {id}, or the human does"
+            )),
+        ),
+        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
+        StoreError::NoSuchSave { saves, .. } => Failure::new(
+            what,
+            err,
+            Some(format!("give --from and --to from 0 to {saves}")),
+        ),
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. }
+        | StoreError::UnreadableItem { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::WrongRecord { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::DriveFolder { .. } => Failure::store_or(
+            what,
+            err,
+            format!(
+                "minifactory show {id}; minifactory list drives reports a content ref that cannot be read"
+            ),
+        ),
+    }
+}
+
+/// A save as the JSON names it: its number, and its time and message above 0.
+fn save_json(number: usize, history: &[DriveSave]) -> Value {
+    match number.checked_sub(1).and_then(|index| history.get(index)) {
+        Some(save) => json!({
+            "save": number,
+            "at": crate::time::utc(save.at),
+            "message": save.message,
+        }),
+        None => json!({ "save": number }),
+    }
+}
+
+fn file_json(file: &FileDiff) -> Value {
+    json!({
+        "path": file.path,
+        "change": file.change.as_str(),
+        "binary": file.binary,
+        "hunks": file.hunks.iter().map(|hunk| json!({
+            "old_start": hunk.old_start,
+            "old_lines": hunk.old_lines,
+            "new_start": hunk.new_start,
+            "new_lines": hunk.new_lines,
+            "lines": hunk.lines.iter().map(|line| json!({
+                "kind": line.kind.as_str(),
+                "text": line.text,
+                "no_newline": line.no_newline,
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output> {
+    let actor = Actor::from_env();
+    let id: DriveId = shown::parse(input, EntityKind::Drive)?;
+    let store = crate::init::open()?;
+    let role = role_of(actor);
+    let read = |save: usize| {
+        store
+            .drive_save_files(id, save, role)
+            .map_err(|err| failure(id, actor, &err))
+    };
+    // Save 0 reads nothing, so this checks only that the drive exists and that the
+    // role may read it, before its saves are counted.
+    read(0)?;
+    let history = history(&store, id, actor)?;
+    let to = to.unwrap_or(history.len());
+    let from = from.unwrap_or_else(|| to.saturating_sub(1));
+    if history.is_empty() && from == 0 && to == 0 {
+        return Ok(Output::new(
+            vec![format!("{id} was never saved")],
+            json!({
+                "drive": id.to_string(),
+                "from": save_json(0, &history),
+                "to": save_json(0, &history),
+                "files": [],
+            }),
+        ));
+    }
+    let files = compare(&read(from)?, &read(to)?);
+    let mut text = vec![format!("{id}: save {from} -> save {to}")];
+    if files.is_empty() {
+        text.push(format!("no change between save {from} and save {to}"));
+    }
+    text.extend(files.iter().flat_map(self::text));
+    Ok(Output::new(
+        text,
+        json!({
+            "drive": id.to_string(),
+            "from": save_json(from, &history),
+            "to": save_json(to, &history),
+            "files": files.iter().map(file_json).collect::<Vec<_>>(),
+        }),
+    ))
+}
+
+fn history(store: &Store, id: DriveId, actor: Actor) -> Result<Vec<DriveSave>, Failure> {
+    store
+        .drive_history(id)
+        .map_err(|err| failure(id, actor, &err))
 }
 
 /// The files that differ between `old` and `new`, in path order; an unchanged file is
