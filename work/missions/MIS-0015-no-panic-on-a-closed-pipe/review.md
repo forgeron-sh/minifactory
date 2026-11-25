@@ -2,7 +2,7 @@
 
 Reviewed head: `0a3089a8e360f4f871d04b849f676b56ecbaf9c1` on `claude/mis-0015-closed-pipe` (base `claude/charming-keller-nq6s5p`). The standard is `mission.md` at that head. Lane `light`.
 
-Review started 2026-11-25 16:07 UTC, finished 16:13 UTC.
+Review started 2026-11-25 16:07 UTC, finished 16:11 UTC.
 
 ## Verdict: valid
 
