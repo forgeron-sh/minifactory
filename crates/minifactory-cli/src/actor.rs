@@ -26,12 +26,22 @@ impl Actor {
         }
     }
 
-    /// The actor a role marker names. Anything but an agent role is the human.
+    /// The actor a role marker names (DEC-0012): no marker is the human, an agent role
+    /// is that agent, and anything else is refused, since a session whose marker is
+    /// mistyped would otherwise pass every human gate.
     pub fn from_marker(marker: Option<&str>) -> Result<Self, Failure> {
-        Ok(match marker.map(str::parse::<Role>) {
-            Some(Ok(role)) if !role.is_human() => Actor::Agent(role),
-            Some(Ok(_) | Err(_)) | None => Actor::Human,
-        })
+        let Some(marker) = marker else {
+            return Ok(Actor::Human);
+        };
+        match marker.parse::<Role>() {
+            Ok(role) if !role.is_human() => Ok(Actor::Agent(role)),
+            Ok(_) | Err(_) => Err(Failure::new(
+                format!("cannot run with {ROLE_VAR}={marker:?}"),
+                "a role marker that is set must be exactly one of author, coder, reviewer, \
+                 fixer (DEC-0012)",
+                Some(format!("unset {ROLE_VAR}, or set it to one of them")),
+            )),
+        }
     }
 }
 
