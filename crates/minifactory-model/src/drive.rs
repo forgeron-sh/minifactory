@@ -15,7 +15,10 @@ use crate::id::{DriveId, MissionId};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
+pub mod caps;
 pub mod content;
+
+pub use caps::DriveCaps;
 
 macro_rules! text_enum {
     ($(#[$doc:meta])* $name:ident, $kind:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
@@ -116,10 +119,15 @@ pub struct Drive {
     /// and write back the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleaned: Option<Timestamp>,
+    /// Its size caps (DEC-0018), read through [`Drive::caps`]. `None` only for a drive
+    /// stored before caps were recorded: it is written back without the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caps: Option<DriveCaps>,
 }
 
 impl Drive {
-    /// A drive with the defaults of DEC-0004: no writer, everyone reads.
+    /// A drive with the defaults of DEC-0004, no writer and everyone reads, and the caps
+    /// of its name (DEC-0018).
     pub fn new(
         id: DriveId,
         name: impl Into<String>,
@@ -127,16 +135,24 @@ impl Drive {
         lifetime: Lifetime,
         layout: Layout,
     ) -> Self {
+        let name = name.into();
+        let caps = Some(DriveCaps::for_name(&name));
         Self {
             id,
-            name: name.into(),
+            name,
             scope,
             lifetime,
             layout,
             writers: Vec::new(),
             readers: Readers::Everyone,
             cleaned: None,
+            caps,
         }
+    }
+
+    /// The caps its content is judged by.
+    pub fn caps(&self) -> DriveCaps {
+        self.caps.unwrap_or_else(|| DriveCaps::for_name(&self.name))
     }
 
     /// The drive every mission gets automatically (DEC-0004). Its identifier comes from
@@ -242,6 +258,8 @@ pub enum CleanRefusal {
 pub enum DriveEvent {
     /// A human cleaned the drive's content (DEC-0014).
     Cleaned { at: Timestamp },
+    /// The human set the drive's caps (DEC-0018).
+    CapsChanged { bytes: u64, files: u64 },
 }
 
 impl Snapshot for Drive {
@@ -259,6 +277,27 @@ impl Snapshot for Drive {
                     ..self.clone()
                 }),
             },
+            DriveEvent::CapsChanged { bytes, files } => {
+                let zero = |cap| {
+                    Err(Refusal::ZeroCap {
+                        drive: self.id,
+                        cap,
+                    })
+                };
+                if *bytes == 0 {
+                    return zero("bytes");
+                }
+                if *files == 0 {
+                    return zero("files");
+                }
+                Ok(Self {
+                    caps: Some(DriveCaps {
+                        bytes: *bytes,
+                        files: *files,
+                    }),
+                    ..self.clone()
+                })
+            }
         }
     }
 

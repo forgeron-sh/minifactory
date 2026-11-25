@@ -23,6 +23,9 @@ pub enum Ended {
     Exited(ExitStatus),
     /// Its time was up: it was stopped with its children.
     TimedOut,
+    /// It ended after `run` caught an interrupt, a termination or a hangup: its exit
+    /// status.
+    Interrupted(ExitStatus),
 }
 
 /// The signals `run`'s caller started it with ignored, as the `SigIgn` mask of
@@ -88,13 +91,15 @@ pub fn ignored_signals() -> Result<Ignored, String> {
 /// Spawns `command` and waits for it, until `deadline` at most. The caller computes the
 /// deadline before anything is spawned, so a time the clock cannot hold is refused while
 /// there is still no session to leave behind. A signal in `ignored` is left alone, so the
-/// session inherits it ignored, as `nohup` means.
+/// session inherits it ignored, as `nohup` means. `tick` runs between two checks of the
+/// session; it cannot fail, so nothing it does stops or fails the session.
 pub fn spawn_and_wait(
     command: Command,
     deadline: Option<Instant>,
     ignored: Ignored,
+    tick: &mut dyn FnMut(),
 ) -> io::Result<Ended> {
-    imp::spawn_and_wait(command, deadline, ignored)
+    imp::spawn_and_wait(command, deadline, ignored, tick)
 }
 
 /// The exit status of a session as `run`'s own: its code, or 128 and the signal that
@@ -114,7 +119,8 @@ pub fn exit_code(status: ExitStatus) -> u8 {
 }
 
 /// Waits for `child` until `deadline`; `None` when the deadline passed first. `tick` runs
-/// between two checks.
+/// between two checks, and the session is checked once more after it before the deadline
+/// is judged.
 fn wait_until(
     child: &mut Child,
     deadline: Option<Instant>,
@@ -126,7 +132,9 @@ fn wait_until(
         }
         tick()?;
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            return Ok(None);
+            // `tick` may have taken long, as a heartbeat pushed to a slow authority: a
+            // session that ended meanwhile ended on its own, not by its time.
+            return child.try_wait();
         }
         std::thread::sleep(POLL);
     }
@@ -194,6 +202,7 @@ mod imp {
         mut command: Command,
         deadline: Option<Instant>,
         ignored: Ignored,
+        tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
         let own_group = deadline.is_some();
         if own_group {
@@ -202,11 +211,15 @@ mod imp {
         let caught = catch(ignored)?;
         let result = command.spawn().and_then(|mut child| {
             let pid = Pid::from_child(&child);
+            let mut interrupted = false;
             let forward = || -> io::Result<()> {
                 for each in &caught {
                     if !each.flag.swap(false, Ordering::SeqCst) {
                         continue;
                     }
+                    // Counted whether passed on or not: without a group of its own, the
+                    // session got the terminal's interrupt or hangup directly.
+                    interrupted = true;
                     if own_group {
                         sent(kill_process_group(pid, each.signal))?;
                     } else if each.signal == Signal::TERM {
@@ -216,9 +229,12 @@ mod imp {
                         sent(kill_process(pid, each.signal))?;
                     }
                 }
+                tick();
                 Ok(())
             };
-            match wait_until(&mut child, deadline, forward)? {
+            let waited = wait_until(&mut child, deadline, forward)?;
+            match waited {
+                Some(status) if interrupted => Ok(Ended::Interrupted(status)),
                 Some(status) => Ok(Ended::Exited(status)),
                 None => {
                     stop_group(&mut child, pid)?;
@@ -283,9 +299,14 @@ mod imp {
         mut command: Command,
         deadline: Option<Instant>,
         _ignored: Ignored,
+        tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
         let mut child = command.spawn()?;
-        match wait_until(&mut child, deadline, || Ok(()))? {
+        let waited = wait_until(&mut child, deadline, || {
+            tick();
+            Ok(())
+        })?;
+        match waited {
             Some(status) => Ok(Ended::Exited(status)),
             None => {
                 child.kill()?;

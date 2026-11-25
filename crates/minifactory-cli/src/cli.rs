@@ -176,6 +176,16 @@ pub enum DriveCommand {
         #[arg(value_name = "DRV-ID")]
         id: String,
     },
+    /// Set the drive's size caps, in bytes and in files; either or both. A human gate
+    /// (DEC-0018).
+    Caps {
+        #[arg(value_name = "DRV-ID")]
+        id: String,
+        #[arg(long, value_name = "N")]
+        bytes: Option<u64>,
+        #[arg(long, value_name = "N")]
+        files: Option<u64>,
+    },
     /// Delete the content of a drive whose mission is done or abandoned, or of every
     /// such drive when no identifier is given. A human gate (DEC-0014).
     Clean {

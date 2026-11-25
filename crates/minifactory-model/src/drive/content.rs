@@ -137,13 +137,17 @@ impl DriveEntry {
     }
 }
 
-/// The caps on a drive's content and the secret-name rule.
+/// The caps on a drive's content and the secret-name rule. A drive's come from its
+/// [`crate::drive::DriveCaps`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DriveLimits {
     pub max_bytes: u64,
     pub max_files: usize,
 }
 
+/// The fixed caps the limits' own tests were written against. Tests only: a drive is
+/// judged by its own caps (DEC-0018), never by a fixed default.
+#[cfg(test)]
 impl Default for DriveLimits {
     fn default() -> Self {
         Self {
@@ -236,12 +240,9 @@ pub enum ContentIssue {
 }
 
 impl Drive {
-    /// Every issue of `entries` in this drive: its layout's, then the limits'.
-    pub fn content_issues(
-        &self,
-        limits: &DriveLimits,
-        entries: &[DriveEntry],
-    ) -> Vec<ContentIssue> {
+    /// Every issue of `entries` in this drive: its layout's, then its caps'.
+    pub fn content_issues(&self, entries: &[DriveEntry]) -> Vec<ContentIssue> {
+        let limits = self.caps().limits();
         let mut issues: Vec<ContentIssue> = entries
             .iter()
             .filter_map(|entry| self.layout.allows(&entry.path).err())

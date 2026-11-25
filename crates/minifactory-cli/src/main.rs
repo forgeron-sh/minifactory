@@ -124,6 +124,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             DriveCommand::Restore { id } => drive::restore(&id),
             DriveCommand::Status { id } => drive::status(&id),
             DriveCommand::Clean { id } => drive::clean(id.as_deref()),
+            DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
         },
     }
 }

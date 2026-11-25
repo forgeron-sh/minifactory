@@ -6,9 +6,10 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
-use minifactory_model::drive::CleanRefusal;
+use minifactory_model::drive::{CleanRefusal, DriveCaps};
 use minifactory_model::{
-    Drive, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers, Role, Scope, Timestamp,
+    ContentIssue, Drive, DriveEvent, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers,
+    Role, Scope, Snapshot, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Saved, Store, StoreError, Writer};
@@ -215,13 +216,18 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
                 "minifactory drive status {id} lists the changes here; keep them aside, run minifactory drive restore {id}, then apply them and save again"
             )),
         ),
-        StoreError::DriveContent { .. } => Failure::new(
-            what,
-            err,
-            Some(format!(
-                "remove or rename the files named, then minifactory drive save {id}"
-            )),
-        ),
+        StoreError::DriveContent { issues, .. } => {
+            let options = exceeded_caps(issues);
+            let fix = if options.is_empty() {
+                format!("remove or rename the files named, then minifactory drive save {id}")
+            } else {
+                format!(
+                    "remove files, or the human raises the cap with minifactory drive caps {id} {}, then minifactory drive save {id}",
+                    options.join(" ")
+                )
+            };
+            Failure::new(what, err, Some(fix))
+        }
         StoreError::DriveFolder { .. } => Failure::new(
             what,
             err,
@@ -631,4 +637,74 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
             "reached": authority.is_some(),
         }),
     ))
+}
+
+/// A drive's caps as `show` and `drive caps` print them.
+pub fn caps_text(caps: DriveCaps) -> String {
+    format!("{} bytes, {} files", caps.bytes, caps.files)
+}
+
+pub fn caps_json(caps: DriveCaps) -> serde_json::Value {
+    json!({ "bytes": caps.bytes, "files": caps.files })
+}
+
+/// `minifactory drive caps`: sets a drive's size caps, either or both (DEC-0018). A
+/// human gate: raising a cap is the human's logged decision.
+pub fn caps(input: &str, bytes: Option<u64>, files: Option<u64>) -> Result<Output> {
+    require_human(Actor::from_env()?, "drive caps")?;
+    let id: DriveId = shown::parse(input, EntityKind::Drive)?;
+    let what = format!("cannot set the caps of {id}");
+    if bytes.is_none() && files.is_none() {
+        return Err(Failure::new(
+            &what,
+            "no cap was given",
+            Some(format!(
+                "minifactory drive caps {id} --bytes <N>, --files <N>, or both"
+            )),
+        )
+        .into());
+    }
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let drive = retried(&what, &format!("minifactory show {id}"), || {
+        let Some(entry) = writer.store().read::<Drive>(id)? else {
+            return Err(shown::missing(&id, EntityKind::Drive).into());
+        };
+        let current = entry.snapshot.caps();
+        let event = DriveEvent::CapsChanged {
+            bytes: bytes.unwrap_or(current.bytes),
+            files: files.unwrap_or(current.files),
+        };
+        let after = entry.snapshot.apply(&event)?;
+        writer.append::<Drive>(id, Some(entry.head), &Record::Event(event))?;
+        Ok(after)
+    })?;
+    let caps = drive.caps();
+    Ok(Output::new(
+        vec![format!("{id} caps: {}", caps_text(caps))],
+        json!({ "id": id.to_string(), "caps": caps_json(caps) }),
+    ))
+}
+
+/// The options of `drive caps` that raise the caps `issues` exceed; empty when none.
+fn exceeded_caps(issues: &[ContentIssue]) -> Vec<&'static str> {
+    let mut options = Vec::new();
+    for issue in issues {
+        let option = match issue {
+            ContentIssue::TooLarge { .. } => "--bytes <N>",
+            ContentIssue::TooManyFiles { .. } => "--files <N>",
+            ContentIssue::BadPath { .. }
+            | ContentIssue::OutsideLayout { .. }
+            | ContentIssue::GitDir { .. }
+            | ContentIssue::Symlink { .. }
+            | ContentIssue::NotAFile { .. }
+            | ContentIssue::NotUtf8 { .. }
+            | ContentIssue::NulByte { .. }
+            | ContentIssue::Secret { .. } => continue,
+        };
+        if !options.contains(&option) {
+            options.push(option);
+        }
+    }
+    options
 }

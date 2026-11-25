@@ -6,6 +6,8 @@ mod agents;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod caps;
+#[cfg(test)]
 mod clean;
 #[cfg(test)]
 mod coder;
@@ -41,6 +43,10 @@ mod roles;
 #[cfg(test)]
 #[cfg(unix)]
 mod run;
+// Through the fake agent of `run`.
+#[cfg(test)]
+#[cfg(unix)]
+mod run_sessions;
 #[cfg(test)]
 mod search;
 #[cfg(test)]

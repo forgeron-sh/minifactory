@@ -287,6 +287,9 @@ pub enum Refusal {
     /// since the Unix epoch.
     #[error("{drive} was already cleaned at {} (Unix seconds)", .at.as_unix_seconds())]
     DriveCleaned { drive: DriveId, at: Timestamp },
+    /// A drive's caps are positive (DEC-0018); `cap` is `bytes` or `files`.
+    #[error("{drive}: a cap of zero {cap} is refused, since a drive's caps are positive")]
+    ZeroCap { drive: DriveId, cap: &'static str },
     /// Times are in seconds since the Unix epoch.
     #[error("{session} has ended: nothing follows its end")]
     SessionOver { session: SessionId },
