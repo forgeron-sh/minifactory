@@ -40,6 +40,15 @@ const LAUNCH_FAILED: i32 = 1;
 /// `run`'s exit code when the session timed out, as `timeout(1)`'s.
 const TIMED_OUT: u8 = 124;
 
+/// The end of the warning of a push `run` gave up on. The store lock it holds is not
+/// removed when `run` exits, so the next command that takes it reports it.
+const UNENDED: &str = " (if sync finds the store lock that push left, remove it once no git push of this repository runs)";
+
+/// How long `run` waits for its last pushes once the agent stopped: long enough for a
+/// push that works, short enough that a human is not left waiting on a dead network.
+/// `minifactory sync` sends what is left.
+const LAST_PUSH: Duration = Duration::from_secs(10);
+
 /// The agent configuration file, under `minifactory` in the user's configuration directory.
 pub const CONFIG: &str = "agent.toml";
 
@@ -769,13 +778,22 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     recorder.watch(&read.board().mission().mission);
     // Taken again at the spawn: the session's creation and its push are `run`'s time,
     // not the agent's.
+    // A launch that fails once the session exists still prints the session's warnings
+    // (NB-0092), before the failure.
+    let failed = |recorder: &Recorder<'_>, failure: Failure| {
+        let mut output = warn(Output::new(Vec::new(), json!({})));
+        for warning in &recorder.warnings {
+            output.warn(warning.clone());
+        }
+        output.failed(failure)
+    };
     let deadline = match deadline(request.timeout, &what) {
         Ok(deadline) => deadline,
         Err(failure) => {
             recorder.end(Ending::Exited {
                 code: LAUNCH_FAILED,
             });
-            return Err(failure.into());
+            return Ok(failed(&recorder, failure));
         }
     };
     let mut command = plan.command();
@@ -794,12 +812,14 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             recorder.end(Ending::Exited {
                 code: LAUNCH_FAILED,
             });
-            return Err(Failure::new(
-                &what,
-                format!("cannot launch or wait for {}: {err}", plan.program),
-                Some(format!("check command in {}", path.display())),
-            )
-            .into());
+            return Ok(failed(
+                &recorder,
+                Failure::new(
+                    &what,
+                    format!("cannot launch or wait for {}: {err}", plan.program),
+                    Some(format!("check command in {}", path.display())),
+                ),
+            ));
         }
     };
     // Read once the agent stopped, so the questions it asked are there.
@@ -861,7 +881,8 @@ struct Watched {
 /// heartbeat at its interval, its end, each pushed to the authority when there is one.
 /// It also saves the drives the session's role may write, once writing stops and at the
 /// end (DEC-0020). Once the session exists, no write, save or push stops the agent: a
-/// failure is one warning.
+/// failure is one warning. Pushes run on a thread of their own (NB-0083), so none holds
+/// the poll loop.
 struct Recorder<'a> {
     store: &'a Store,
     id: SessionId,
@@ -874,8 +895,11 @@ struct Recorder<'a> {
     /// refuse a heartbeat or the end.
     last_at: Timestamp,
     authority: Option<String>,
+    /// Set when there is an authority and its thread could start.
+    pusher: Option<push::Pusher>,
     warnings: Vec<String>,
-    push_warned: bool,
+    /// Why the first push failed, for the one push warning given at the end.
+    push_failed: Option<String>,
     write_warned: bool,
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
@@ -948,6 +972,7 @@ impl<'a> Recorder<'a> {
             .append::<Session>(id, None, &Record::Created(session))
             .map_err(stored)?;
         drop(writer);
+        let authority = store.authority();
         let mut recorder = Self {
             store,
             id,
@@ -956,18 +981,45 @@ impl<'a> Recorder<'a> {
             interval: Duration::from_secs(interval.get()),
             last: Instant::now(),
             last_at: now,
-            authority: store.authority(),
+            pusher: None,
+            authority,
             warnings: Vec::new(),
-            push_warned: false,
+            push_failed: None,
             write_warned: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
             save_warned: Vec::new(),
         };
+        recorder.pusher = recorder.pusher();
         recorder.push();
-        // The first heartbeat is an interval after the spawn, however long the push took.
+        // The first heartbeat is an interval after the spawn.
         recorder.last = Instant::now();
         Ok(recorder)
+    }
+
+    /// The thread that pushes to the authority. A `Store` cannot move to another thread
+    /// (its repository holds `Rc`s), so each push opens its own handle on the same
+    /// repository, there: a matter of milliseconds beside a push. `None`, with the push
+    /// warning, when the thread cannot start.
+    fn pusher(&mut self) -> Option<push::Pusher> {
+        let authority = self.authority.clone()?;
+        let dir = self
+            .store
+            .workdir()
+            .unwrap_or_else(|| self.store.common_dir())
+            .to_path_buf();
+        let started = push::Pusher::spawn(move || {
+            Store::open(&dir)
+                .and_then(|own| own.push(&authority))
+                .map_err(|err| err.to_string())
+        });
+        match started {
+            Ok(pusher) => Some(pusher),
+            Err(err) => {
+                self.push_warning(&format!("cannot start the thread that pushes: {err}"));
+                None
+            }
+        }
     }
 
     /// Watches the mission's own drive and the drives it declares, each one the
@@ -1027,6 +1079,7 @@ impl<'a> Recorder<'a> {
     fn tick(&mut self) {
         self.heartbeat();
         self.scan();
+        self.push_failures();
     }
 
     fn heartbeat(&mut self) {
@@ -1043,7 +1096,13 @@ impl<'a> Recorder<'a> {
 
     fn scan(&mut self) {
         let now = Instant::now();
-        if self.watched.is_empty() || !watch::scan_due(self.last_scan, now) {
+        // A save takes the store lock, which this session's own push holds while it
+        // runs: the scan, still due, waits for the next check after the push, so the
+        // poll loop never waits for a push.
+        if self.watched.is_empty()
+            || !watch::scan_due(self.last_scan, now)
+            || self.pusher.as_ref().is_some_and(push::Pusher::busy)
+        {
             return;
         }
         self.last_scan = now;
@@ -1116,8 +1175,11 @@ impl<'a> Recorder<'a> {
     }
 
     /// Saves every watched folder that exists and pushes, then writes the end: a reader
-    /// that sees the session ended sees its drives saved.
+    /// that sees the session ended sees its drives saved. The end save's push is waited
+    /// for before the end is written, so the authority gets the end in a later push. That
+    /// wait and the last push share [`LAST_PUSH`].
     fn end(&mut self, how: Ending) {
+        let limit = Instant::now().checked_add(LAST_PUSH);
         let existing: Vec<DriveId> = self
             .watched
             .iter()
@@ -1128,10 +1190,46 @@ impl<'a> Recorder<'a> {
             let message = format!("{} at its end", self.id);
             if self.save(&existing, &message) {
                 self.push();
+                if let (Some(pusher), Some(limit)) = (&self.pusher, limit) {
+                    pusher.wait(limit);
+                }
             }
         }
         let at = self.at();
         self.write(SessionEvent::Ended { at, how }, "its end");
+        self.finish(limit);
+    }
+
+    /// Waits for the last push until `limit`, then warns of what may not have reached
+    /// the authority.
+    fn finish(&mut self, limit: Option<Instant>) {
+        let left = limit.map_or(LAST_PUSH, |limit| {
+            limit.saturating_duration_since(Instant::now())
+        });
+        // With no thread, nothing is waited for; a thread that could not start was
+        // recorded as a failed push.
+        let complete = self
+            .pusher
+            .as_mut()
+            .is_none_or(|pusher| pusher.finish(left));
+        self.push_failures();
+        let authority = self.authority.as_deref().unwrap_or_default();
+        let id = self.id;
+        let seconds = LAST_PUSH.as_secs();
+        // One warning for everything the authority may lack, however many pushes failed.
+        let warning = match (&self.push_failed, complete) {
+            (None, true) => return,
+            (Some(why), true) => format!(
+                "cannot push {id} to {authority}: {why}; it is recorded here, and minifactory sync sends it"
+            ),
+            (Some(why), false) => format!(
+                "cannot push {id} to {authority}: {why}, and its last push did not end within {seconds} seconds; it is recorded here, and minifactory sync sends it{UNENDED}"
+            ),
+            (None, false) => format!(
+                "the last push of {id} to {authority} did not end within {seconds} seconds, so the authority may lack its latest records and drive saves; they are recorded here, and minifactory sync sends them{UNENDED}"
+            ),
+        };
+        self.warnings.push(warning);
     }
 
     fn at(&self) -> Timestamp {
@@ -1144,9 +1242,11 @@ impl<'a> Recorder<'a> {
             | SessionEvent::Ended { at, .. }
             | SessionEvent::Lost { at } => at,
         };
-        let written = self.store.writer().and_then(|writer| {
-            writer.append::<Session>(self.id, Some(self.head), &Record::Event(event))
-        });
+        // One record on the session's own ref, moved by compare-and-swap: it needs no
+        // store lock, which a push in progress holds for as long as the authority takes.
+        let written = self
+            .store
+            .append::<Session>(self.id, Some(self.head), &Record::Event(event));
         match written {
             Ok(head) => {
                 self.head = head;
@@ -1166,19 +1266,27 @@ impl<'a> Recorder<'a> {
     }
 
     /// Best effort, as for drives: the session is recorded here whatever the authority
-    /// says, and a later `sync` sends it.
+    /// says, and a later `sync` sends it. Asks for a push and never waits for it.
     fn push(&mut self) {
-        let Some(authority) = &self.authority else {
+        if let Some(pusher) = &self.pusher {
+            pusher.request();
+        }
+        self.push_failures();
+    }
+
+    /// The pushes that failed since the last call: one warning for the whole session.
+    fn push_failures(&mut self) {
+        let Some(pusher) = &self.pusher else {
             return;
         };
-        if let Err(err) = self.store.push(authority)
-            && !self.push_warned
-        {
-            self.push_warned = true;
-            self.warnings.push(one_line(&format!(
-                "cannot push {} to {authority}: {err}; it is recorded here, and minifactory sync sends it",
-                self.id
-            )));
+        if let Some(why) = pusher.failures().first() {
+            self.push_warning(why);
+        }
+    }
+
+    fn push_warning(&mut self, why: &str) {
+        if self.push_failed.is_none() {
+            self.push_failed = Some(one_line(why));
         }
     }
 }
