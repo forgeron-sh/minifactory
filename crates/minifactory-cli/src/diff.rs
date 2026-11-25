@@ -1,6 +1,16 @@
 //! What changed between two saves of a drive, file by file and line by line. Pure: the
 //! command reads the two saves from the store and hands their files here.
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use similar::{ChangeTag, DiffOp, TextDiff};
+
+/// Lines of context around a change, as git prints by default.
+const CONTEXT: usize = 3;
+
+/// What git prints after a last line that has no line break.
+const NO_NEWLINE: &str = "\\ No newline at end of file";
+
 /// How a file differs between the two saves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
@@ -75,15 +85,111 @@ pub struct FileDiff {
     pub hunks: Vec<Hunk>,
 }
 
+fn by_path(files: &[(String, Vec<u8>)]) -> BTreeMap<&str, &[u8]> {
+    files
+        .iter()
+        .map(|(path, bytes)| (path.as_str(), bytes.as_slice()))
+        .collect()
+}
+
 /// The files that differ between `old` and `new`, in path order; an unchanged file is
 /// absent.
-pub fn compare(_old: &[(String, Vec<u8>)], _new: &[(String, Vec<u8>)]) -> Vec<FileDiff> {
-    Vec::new()
+pub fn compare(old: &[(String, Vec<u8>)], new: &[(String, Vec<u8>)]) -> Vec<FileDiff> {
+    let old = by_path(old);
+    let new = by_path(new);
+    let paths: BTreeSet<&str> = old.keys().chain(new.keys()).copied().collect();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let (change, before, after) = match (old.get(path), new.get(path)) {
+                (None, None) => return None,
+                (None, Some(&after)) => (Change::Added, &[][..], after),
+                (Some(&before), None) => (Change::Removed, before, &[][..]),
+                (Some(before), Some(after)) if before == after => return None,
+                (Some(&before), Some(&after)) => (Change::Modified, before, after),
+            };
+            let (binary, hunks) = match (std::str::from_utf8(before), std::str::from_utf8(after)) {
+                (Ok(before), Ok(after)) => (false, hunks(before, after)),
+                // Bytes that are not text are never split into lines, so never printed.
+                (Err(_), _) | (_, Err(_)) => (true, Vec::new()),
+            };
+            Some(FileDiff {
+                path: path.to_owned(),
+                change,
+                binary,
+                hunks,
+            })
+        })
+        .collect()
+}
+
+/// The first line of a range, from 1; for an empty range the line before it, as git
+/// numbers it.
+const fn start(range: &std::ops::Range<usize>) -> usize {
+    if range.start == range.end {
+        range.start
+    } else {
+        range.start + 1
+    }
+}
+
+fn hunks(old: &str, new: &str) -> Vec<Hunk> {
+    let diff = TextDiff::from_lines(old, new);
+    diff.grouped_ops(CONTEXT)
+        .iter()
+        .filter_map(|group| {
+            let (first, last) = (group.first()?, group.last()?);
+            let old_range = first.old_range().start..last.old_range().end;
+            let new_range = first.new_range().start..last.new_range().end;
+            let lines = group
+                .iter()
+                .flat_map(|op: &DiffOp| diff.iter_changes(op))
+                .map(|change| Line {
+                    kind: match change.tag() {
+                        ChangeTag::Equal => LineKind::Context,
+                        ChangeTag::Delete => LineKind::Removed,
+                        ChangeTag::Insert => LineKind::Added,
+                    },
+                    text: change
+                        .value()
+                        .strip_suffix('\n')
+                        .unwrap_or(change.value())
+                        .to_owned(),
+                    no_newline: change.missing_newline(),
+                })
+                .collect();
+            Some(Hunk {
+                old_start: start(&old_range),
+                old_lines: old_range.len(),
+                new_start: start(&new_range),
+                new_lines: new_range.len(),
+                lines,
+            })
+        })
+        .collect()
 }
 
 /// The lines the text output prints for `file`: its own line, then its hunks.
-pub fn text(_file: &FileDiff) -> Vec<String> {
-    Vec::new()
+pub fn text(file: &FileDiff) -> Vec<String> {
+    let head = if file.binary {
+        format!("binary {} differs", file.path)
+    } else {
+        format!("{} {}", file.change.as_str(), file.path)
+    };
+    let mut lines = vec![head];
+    for hunk in &file.hunks {
+        lines.push(format!(
+            "@@ -{},{} +{},{} @@",
+            hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
+        ));
+        for line in &hunk.lines {
+            lines.push(format!("{}{}", line.kind.mark(), line.text));
+            if line.no_newline {
+                lines.push(NO_NEWLINE.to_owned());
+            }
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
