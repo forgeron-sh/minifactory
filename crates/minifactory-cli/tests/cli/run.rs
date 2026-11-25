@@ -8,7 +8,9 @@ use crate::common::*;
 /// The fake agent: prints its role marker, its arguments and its directory, touches the
 /// file `AGENT_MARK` names so a test can tell it ran, and exits with `AGENT_EXIT`. The
 /// other variables make it copy its stdin, run a human gate, hang with children, or end
-/// by a signal.
+/// by a signal. `AGENT_SESSION` names a file it writes its session variable and the
+/// session refs of its directory to; `AGENT_AUTHORITY` a bare repository whose session
+/// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping.
 const AGENT: &str = r#"#!/bin/sh
 printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
@@ -39,20 +41,29 @@ if [ -n "$AGENT_WAIT" ]; then
     sleep 3
     printf 'waited\n'
 fi
+if [ -n "$AGENT_SESSION" ]; then
+    printf '%s\n' "${MINIFACTORY_SESSION-unset}" > "$AGENT_SESSION"
+    git for-each-ref --format='%(refname)' refs/minifactory/sessions/ >> "$AGENT_SESSION"
+    if [ -n "$AGENT_AUTHORITY" ]; then
+        git --git-dir="$AGENT_AUTHORITY" for-each-ref --format='authority %(refname)' \
+            refs/minifactory/sessions/ >> "$AGENT_SESSION"
+    fi
+fi
 if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
+if [ -n "$AGENT_SLEEP" ]; then exec sleep "$AGENT_SLEEP"; fi
 exit "${AGENT_EXIT:-0}"
 "#;
 
-const PROMPT: &str = "You are the {role} of {mission}, lane {lane}.";
+pub(crate) const PROMPT: &str = "You are the {role} of {mission}, lane {lane}.";
 
 /// A repository with a ready MIS-0001, the fake agent outside it, and the configuration
 /// that launches it, in a configuration directory outside it: every child gets `HOME` and
 /// `XDG_CONFIG_HOME` pointed there, so no test reads or writes the real home.
-struct Setup {
-    repo: Repo,
+pub(crate) struct Setup {
+    pub(crate) repo: Repo,
     agent: PathBuf,
     /// The file the agent touches when it runs.
-    mark: PathBuf,
+    pub(crate) mark: PathBuf,
     /// `XDG_CONFIG_HOME` of the children.
     xdg: PathBuf,
     /// `HOME` of the children.
@@ -60,7 +71,7 @@ struct Setup {
 }
 
 impl Setup {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let setup = Self::bare();
         ready_mission(&setup.repo.path);
         setup
@@ -94,16 +105,16 @@ impl Setup {
         self.xdg.join("minifactory").join("agent.toml")
     }
 
-    fn config(&self, text: &str) {
+    pub(crate) fn config(&self, text: &str) {
         write_file(&self.xdg, "minifactory/agent.toml", text);
     }
 
     /// The variables that place the configuration, for a child spawned by hand.
-    fn config_env(&self) -> [(&'static str, &Path); 2] {
+    pub(crate) fn config_env(&self) -> [(&'static str, &Path); 2] {
         [("HOME", &self.home), ("XDG_CONFIG_HOME", &self.xdg)]
     }
 
-    fn agent(&self) -> &str {
+    pub(crate) fn agent(&self) -> &str {
         self.agent.to_str().unwrap()
     }
 
@@ -114,7 +125,7 @@ impl Setup {
     }
 
     /// [`Setup::run_in`] with more variables for the agent.
-    fn run_with(
+    pub(crate) fn run_with(
         &self,
         dir: &Path,
         marker: Option<&str>,
@@ -138,7 +149,7 @@ impl Setup {
         }
     }
 
-    fn run(&self, args: &[&str]) -> Run {
+    pub(crate) fn run(&self, args: &[&str]) -> Run {
         self.run_in(&self.repo.path, None, args)
     }
 
@@ -181,7 +192,7 @@ impl Setup {
         planted
     }
 
-    fn ran(&self) -> bool {
+    pub(crate) fn ran(&self) -> bool {
         self.mark.exists()
     }
 }
@@ -516,7 +527,7 @@ fn a_refused_role_is_refused_before_the_config_is_read() {
 
 // Milestone 3: spawn and wait.
 
-const CODER: [&str; 5] = ["run", "MIS-0001", "coder", "--lane", "full"];
+pub(crate) const CODER: [&str; 5] = ["run", "MIS-0001", "coder", "--lane", "full"];
 
 #[test]
 fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
