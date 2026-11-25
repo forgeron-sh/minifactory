@@ -109,7 +109,12 @@ impl Session {
         started_at: Timestamp,
         interval_seconds: u64,
     ) -> Result<Self, SessionError> {
-        let _ = (role, interval_seconds);
+        if role.is_human() {
+            return Err(SessionError::NotAnAgent { role });
+        }
+        if interval_seconds == 0 {
+            return Err(SessionError::ZeroInterval);
+        }
         Ok(Self {
             id,
             mission,
@@ -124,8 +129,22 @@ impl Session {
 
     /// The state at `now`, by the reader's clock.
     pub fn state(&self, now: Timestamp) -> SessionState {
-        let _ = now;
-        SessionState::Running
+        match self.end {
+            Some(SessionEnd::Ended { .. }) => SessionState::Ended,
+            Some(SessionEnd::Lost { .. }) => SessionState::Lost,
+            None => {
+                // A reader whose clock is behind the heartbeat sees no silence: the skew
+                // is the accepted risk of MIS-0020, not a dead session.
+                let silent = now
+                    .as_unix_seconds()
+                    .saturating_sub(self.last_heartbeat.as_unix_seconds());
+                if silent < self.interval_seconds.saturating_mul(STALE_AFTER_INTERVALS) {
+                    SessionState::Running
+                } else {
+                    SessionState::Stale
+                }
+            }
+        }
     }
 }
 
@@ -142,11 +161,47 @@ impl Snapshot for Session {
     type Event = SessionEvent;
 
     fn apply(&self, event: &SessionEvent) -> Result<Self, Refusal> {
-        let _ = event;
-        Ok(self.clone())
+        if self.end.is_some() {
+            return Err(Refusal::SessionOver { session: self.id });
+        }
+        let at = match event {
+            SessionEvent::Heartbeat { at }
+            | SessionEvent::Ended { at, .. }
+            | SessionEvent::Lost { at } => *at,
+        };
+        if at < self.last_heartbeat {
+            return Err(Refusal::SessionBackwards {
+                session: self.id,
+                at,
+                last: self.last_heartbeat,
+            });
+        }
+        let mut next = self.clone();
+        match event {
+            SessionEvent::Heartbeat { .. } => next.last_heartbeat = at,
+            SessionEvent::Ended { how, .. } => {
+                next.end = Some(SessionEnd::Ended { at, how: *how });
+            }
+            SessionEvent::Lost { .. } => next.end = Some(SessionEnd::Lost { at }),
+        }
+        Ok(next)
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
+        let session = self.id;
+        if self.role.is_human() {
+            return Err(SnapshotIssue::SessionNotAnAgent {
+                session,
+                role: self.role,
+            });
+        }
+        if self.interval_seconds == 0 {
+            return Err(SnapshotIssue::SessionZeroInterval { session });
+        }
+        let ends_before = self.end.is_some_and(|end| end.at() < self.last_heartbeat);
+        if self.last_heartbeat < self.started_at || ends_before {
+            return Err(SnapshotIssue::SessionBackwards { session });
+        }
         Ok(())
     }
 }
