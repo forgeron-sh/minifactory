@@ -10,7 +10,7 @@ use minifactory_model::{
     MissionState, Resolution, Role, Scope, Snapshot, Timestamp, Verdict,
 };
 use minifactory_store::layout::{content_ref, ref_of};
-use minifactory_store::{Head, Record, RecordOf, StoreError};
+use minifactory_store::{Head, Record, RecordOf, Store, StoreError};
 
 use crate::common::*;
 use crate::drives::{Folder, HUMAN, count_commits, create_drive, drv, fill};
@@ -81,10 +81,14 @@ fn mission_owning(path: &Path, n: u32, drive: DriveId, state: MissionState) {
 
 /// The mission drive DRV-000n of MIS-000n, in `state`, saved once from a folder.
 fn saved_mission_drive(repo: &Repo, n: u32, state: MissionState) -> (DriveId, Head, Folder) {
-    let store = repo.store();
+    saved_mission_drive_at(&repo.path, n, state)
+}
+
+fn saved_mission_drive_at(path: &Path, n: u32, state: MissionState) -> (DriveId, Head, Folder) {
+    let store = Store::open(path).unwrap();
     let id = drv(n);
     create_drive(&store, Drive::for_mission(id, MissionId::new(n)));
-    mission_owning(&repo.path, n, id, state);
+    mission_owning(path, n, id, state);
     let folder = Folder::new();
     fill(&folder.path, &[("findings/one.md", b"# One\n")]);
     let saved = store
@@ -321,4 +325,224 @@ fn a_drive_cleaned_by_its_event_alone_is_refused_too() {
         id,
         at(7),
     );
+}
+
+// Milestone 3: the authority and the other clones.
+
+/// An `update` hook on the bare authority at `path`: it logs each ref update as
+/// `<ref> <new>` and refuses those whose ref is `refuse`, if any.
+fn hook(path: &Path, refuse: Option<&str>) {
+    let hooks = path.join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let log = path.join("updates.log");
+    let refuse = refuse.map_or(String::new(), |reference| {
+        format!("if [ \"$1\" = \"{reference}\" ]; then echo refused by a test >&2; exit 1; fi\n")
+    });
+    let script = hooks.join("update");
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\n{refuse}echo \"$1 $3\" >> {}\n", log.display()),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// The ref updates the authority's hook logged, in order.
+fn updates(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path.join("updates.log"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+const ZERO: &str = "0000000000000000000000000000000000000000";
+
+/// Where `reference` points in the repository at `path`.
+fn target(path: &Path, reference: &str) -> Option<String> {
+    let out = git(path, &["for-each-ref", "--format=%(objectname)", reference]);
+    (!out.is_empty()).then_some(out)
+}
+
+/// Clone A of `pair` holds MIS-0001, done, and its drive DRV-0001 saved once; both are
+/// on the authority, and clone B fetched them, content included.
+fn shared(pair: &Pair) -> (DriveId, Head, Folder, std::path::PathBuf) {
+    let (id, head, folder) = saved_mission_drive_at(&pair.clone, 1, MissionState::Done);
+    Store::open(&pair.clone).unwrap().push("origin").unwrap();
+    let b = pair.second_clone();
+    Store::open(&b).unwrap().fetch("origin").unwrap();
+    assert_eq!(target(&b, &content_ref(id)), Some(head.to_string()));
+    (id, head, folder, b)
+}
+
+#[test]
+fn a_clean_with_an_authority_sends_the_event_then_deletes_the_content_there() {
+    let pair = Pair::new();
+    let (id, head, _folder, _b) = shared(&pair);
+    assert_eq!(
+        target(&pair.authority, &content_ref(id)),
+        Some(head.to_string())
+    );
+    hook(&pair.authority, None);
+    let a = Store::open(&pair.clone).unwrap();
+
+    assert_eq!(
+        a.clean_drive(id, at(500), Some("origin")).unwrap(),
+        Some(head)
+    );
+
+    let drive_ref = ref_of(id);
+    let event = target(&pair.clone, &drive_ref).unwrap();
+    assert_eq!(target(&pair.authority, &drive_ref), Some(event.clone()));
+    assert_eq!(target(&pair.authority, &content_ref(id)), None);
+    assert_eq!(target(&pair.clone, &content_ref(id)), None);
+    // The event reached the authority in a push of its own, before the deletion.
+    assert_eq!(
+        updates(&pair.authority),
+        [
+            format!("{drive_ref} {event}"),
+            format!("{} {ZERO}", content_ref(id))
+        ]
+    );
+}
+
+#[test]
+fn a_refused_event_push_deletes_nothing_and_a_sync_finishes_the_clean() {
+    let pair = Pair::new();
+    let (id, head, _folder, _b) = shared(&pair);
+    hook(&pair.authority, Some(&ref_of(id)));
+    let a = Store::open(&pair.clone).unwrap();
+    let authority_drive = target(&pair.authority, &ref_of(id));
+
+    let err = a.clean_drive(id, at(500), Some("origin")).unwrap_err();
+    match &err {
+        StoreError::CleanNotPushed { drive, sent, .. } => {
+            assert_eq!((*drive, *sent), (id, false));
+        }
+        other => panic!("expected the event refused, got {other:?}"),
+    }
+    let line = err.to_string();
+    assert!(line.contains("deleted nowhere"), "{line}");
+    assert!(line.contains("refused by a test"), "{line}");
+    // Nothing deleted, here or on the authority; the authority's drive did not move.
+    assert_eq!(
+        target(&pair.clone, &content_ref(id)),
+        Some(head.to_string())
+    );
+    assert_eq!(
+        target(&pair.authority, &content_ref(id)),
+        Some(head.to_string())
+    );
+    assert_eq!(target(&pair.authority, &ref_of(id)), authority_drive);
+    assert!(updates(&pair.authority).is_empty());
+    // The clean is recorded here: the drive is not saved or restored again.
+    says_cleaned(a.drive_save_files(id, 1, HUMAN), id, at(500));
+
+    // Once the authority takes it, a sync carries the event and deletes the content
+    // in the same push, here and there.
+    hook(&pair.authority, None);
+    let fetched = a.sync("origin").unwrap();
+    assert_eq!(fetched.dropped, [content_ref(id)]);
+    assert_eq!(target(&pair.clone, &content_ref(id)), None);
+    assert_eq!(target(&pair.authority, &content_ref(id)), None);
+    assert_eq!(
+        target(&pair.authority, &ref_of(id)),
+        target(&pair.clone, &ref_of(id))
+    );
+}
+
+#[test]
+fn a_clean_here_alone_is_finished_on_the_authority_by_the_next_sync() {
+    let pair = Pair::new();
+    let (id, _, _folder, _b) = shared(&pair);
+    let a = Store::open(&pair.clone).unwrap();
+    a.clean_drive(id, at(500), None).unwrap();
+    assert!(target(&pair.authority, &content_ref(id)).is_some());
+    hook(&pair.authority, None);
+
+    a.sync("origin").unwrap();
+
+    assert_eq!(target(&pair.authority, &content_ref(id)), None);
+    let drive_ref = ref_of(id);
+    let event = target(&pair.clone, &drive_ref).unwrap();
+    assert_eq!(target(&pair.authority, &drive_ref), Some(event));
+    // One atomic push: the event and the deletion together.
+    let logged = updates(&pair.authority);
+    assert!(
+        logged.contains(&format!("{} {ZERO}", content_ref(id))),
+        "{logged:?}"
+    );
+}
+
+#[test]
+fn a_fetch_drops_the_content_of_a_cleaned_drive() {
+    let pair = Pair::new();
+    let (id, _, _folder, b) = shared(&pair);
+    Store::open(&pair.clone)
+        .unwrap()
+        .clean_drive(id, at(500), Some("origin"))
+        .unwrap();
+    let b_store = Store::open(&b).unwrap();
+
+    let fetched = b_store.fetch("origin").unwrap();
+
+    assert_eq!(fetched.dropped, [content_ref(id)]);
+    assert!(fetched.forwarded.contains(&ref_of(id)), "{fetched:?}");
+    assert!(!fetched.forwarded.contains(&content_ref(id)), "{fetched:?}");
+    assert_eq!(target(&b, &content_ref(id)), None);
+    assert_eq!(b_store.drive_head(id).unwrap(), None);
+}
+
+#[test]
+fn another_clone_syncs_and_loses_the_content_and_the_authority_never_gets_it_back() {
+    let pair = Pair::new();
+    let (id, head, _folder, b) = shared(&pair);
+    Store::open(&pair.clone)
+        .unwrap()
+        .clean_drive(id, at(500), Some("origin"))
+        .unwrap();
+    let b_store = Store::open(&b).unwrap();
+    assert_eq!(target(&b, &content_ref(id)), Some(head.to_string()));
+
+    let fetched = b_store.sync("origin").unwrap();
+
+    assert_eq!(fetched.dropped, [content_ref(id)]);
+    assert_eq!(target(&b, &content_ref(id)), None);
+    assert_eq!(target(&pair.authority, &content_ref(id)), None);
+    // B's folder still holds what B restored; a save of it is refused.
+    let folder = Folder::new();
+    fill(&folder.path, &[("findings/one.md", b"# One, from B\n")]);
+    says_cleaned(
+        b_store.save_drive(id, &folder.path, Role::Coder, Some(head), "back"),
+        id,
+        at(500),
+    );
+    b_store.sync("origin").unwrap();
+    assert_eq!(target(&pair.authority, &content_ref(id)), None);
+}
+
+#[test]
+fn a_push_never_sends_the_content_of_a_cleaned_drive() {
+    let pair = Pair::new();
+    let (id, head, _folder, b) = shared(&pair);
+    Store::open(&pair.clone)
+        .unwrap()
+        .clean_drive(id, at(500), Some("origin"))
+        .unwrap();
+    // B takes the cleaned drive ref by hand and keeps its stale content ref, as a clone
+    // that did not fetch through the store would.
+    let drive_ref = ref_of(id);
+    git(
+        &b,
+        &["fetch", "-q", "origin", &format!("{drive_ref}:{drive_ref}")],
+    );
+    assert_eq!(target(&b, &content_ref(id)), Some(head.to_string()));
+
+    Store::open(&b).unwrap().push("origin").unwrap();
+
+    assert_eq!(target(&pair.authority, &content_ref(id)), None);
 }

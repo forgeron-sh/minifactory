@@ -249,7 +249,8 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::Unhashable { .. }
         | StoreError::WrongRecord { .. }
         | StoreError::NoSuchSave { .. }
-        | StoreError::NotCleanable(_) => Failure::store_or(
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. } => Failure::store_or(
             what,
             err,
             format!("minifactory show {id}, then minifactory drive status {id}"),

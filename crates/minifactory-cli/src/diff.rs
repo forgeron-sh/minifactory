@@ -143,7 +143,8 @@ fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::DriveContent { .. }
         | StoreError::DriveMoved { .. }
         | StoreError::DriveFolder { .. }
-        | StoreError::NotCleanable(_) => Failure::store_or(
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. } => Failure::store_or(
             what,
             err,
             format!(

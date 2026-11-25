@@ -37,6 +37,9 @@ pub struct Fetched {
     /// DEC-0004, or no drive. They are stored, as a tampered ref is, and a restore
     /// refuses them.
     pub contents: Vec<Flagged>,
+    /// Content refs deleted here because their drive was cleaned (DEC-0014): the human
+    /// decided, so the clone follows instead of keeping or pushing them.
+    pub dropped: Vec<String>,
 }
 
 /// What a sync did: the fetch, then the push.
