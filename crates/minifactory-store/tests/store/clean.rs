@@ -427,7 +427,10 @@ fn a_refused_event_push_deletes_nothing_and_a_sync_finishes_the_clean() {
     }
     let line = err.to_string();
     assert!(line.contains("deleted nowhere"), "{line}");
-    assert!(line.contains("refused by a test"), "{line}");
+    assert!(
+        line.contains("DRV-0001") && line.contains("origin"),
+        "{line}"
+    );
     // Nothing deleted, here or on the authority; the authority's drive did not move.
     assert_eq!(
         target(&pair.clone, &content_ref(id)),

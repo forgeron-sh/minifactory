@@ -72,6 +72,13 @@ fn tracking_root(remote: &str) -> String {
     format!("refs/remotes/{remote}/minifactory/")
 }
 
+/// Where the last fetch from `remote` recorded what it holds at `reference`, a ref
+/// under [`layout::ROOT`].
+fn tracking_ref(remote: &str, reference: &str) -> String {
+    let suffix = reference.strip_prefix(layout::ROOT).unwrap_or(reference);
+    format!("{}{suffix}", tracking_root(remote))
+}
+
 /// What a check found wrong in the refs, as a reason to report; an error that is not
 /// about what the refs hold is returned as it is.
 fn content(checked: Result<Option<String>, StoreError>) -> Result<Option<String>, StoreError> {
@@ -185,7 +192,7 @@ impl Store {
         self.fetch_locked(remote)
     }
 
-    fn fetch_locked(&self, remote: &str) -> Result<Fetched, StoreError> {
+    pub(crate) fn fetch_locked(&self, remote: &str) -> Result<Fetched, StoreError> {
         let tracking = tracking_root(remote);
         // Forced and pruned: these refs only mirror the remote, nothing is written on them.
         let refspec = format!("+{root}*:{tracking}*", root = layout::ROOT);
@@ -298,8 +305,90 @@ impl Store {
         if !moves.is_empty() {
             self.transact(&moves)?;
         }
+        self.drop_cleaned(&mut fetched)?;
         self.report(&mut fetched)?;
         Ok(fetched)
+    }
+
+    /// Every drive whose content was cleaned (DEC-0014). A drive that cannot be read is
+    /// left out: nothing of it is deleted or held back on a guess.
+    fn cleaned_drives(&self) -> Result<Vec<DriveId>, StoreError> {
+        let mut cleaned = Vec::new();
+        for id in self.list::<DriveId>()?.ids {
+            match self.read::<Drive>(id) {
+                Ok(Some(entry)) if entry.snapshot.cleaned.is_some() => cleaned.push(id),
+                Ok(_) => {}
+                Err(err) if err.is_about_content() => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(cleaned)
+    }
+
+    /// Deletes here, in one transaction, the content ref of every cleaned drive, and
+    /// reports each as dropped rather than fetched: the human cleaned it, so this clone
+    /// follows (DEC-0014).
+    fn drop_cleaned(&self, fetched: &mut Fetched) -> Result<(), StoreError> {
+        let mut deletions = Vec::new();
+        for id in self.cleaned_drives()? {
+            let reference = layout::content_ref(id);
+            if let Some(head) = self.head_of(&reference)? {
+                deletions.push((reference, head));
+            }
+        }
+        if deletions.is_empty() {
+            return Ok(());
+        }
+        self.delete_refs(&deletions)?;
+        for (reference, _) in deletions {
+            fetched.forwarded.retain(|moved| *moved != reference);
+            fetched.dropped.push(reference);
+        }
+        Ok(())
+    }
+
+    /// Pushes the drive ref of `id`, then deletes its content ref on `remote` if the last
+    /// fetch saw it there: two pushes, so the authority never holds the content gone
+    /// without the event that says why. A failure of either leaves the content ref here.
+    pub(crate) fn push_clean(&self, remote: &str, id: DriveId) -> Result<(), StoreError> {
+        let not_pushed = |sent: bool| {
+            move |err: StoreError| StoreError::CleanNotPushed {
+                drive: id,
+                remote: remote.to_owned(),
+                sent,
+                reason: match err {
+                    StoreError::Rejected { reason, .. } => reason,
+                    other => other.to_string(),
+                },
+            }
+        };
+        let drive_ref = layout::ref_of(id);
+        self.run_git(
+            "push",
+            &[
+                "--atomic",
+                "--porcelain",
+                "--end-of-options",
+                remote,
+                &format!("{drive_ref}:{drive_ref}"),
+            ],
+        )
+        .map_err(not_pushed(false))?;
+        let content = layout::content_ref(id);
+        if self.head_of(&tracking_ref(remote, &content))?.is_some() {
+            self.run_git(
+                "push",
+                &[
+                    "--atomic",
+                    "--porcelain",
+                    "--end-of-options",
+                    remote,
+                    &format!(":{content}"),
+                ],
+            )
+            .map_err(not_pushed(true))?;
+        }
+        Ok(())
     }
 
     /// Whether `head` is a commit, rather than a blob, a tree or a tag.
@@ -413,10 +502,12 @@ impl Store {
     /// store-wide lock, so it never reads a group that is being written.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
         let _held = self.lock()?;
-        self.push_locked(remote)
+        self.push_locked(remote, false)
     }
 
-    fn push_locked(&self, remote: &str) -> Result<(), StoreError> {
+    /// With `after_fetch`, the fetch just run says which content refs the authority
+    /// holds, so the push also deletes there those of every cleaned drive.
+    fn push_locked(&self, remote: &str, after_fetch: bool) -> Result<(), StoreError> {
         // Since git 2.49 a push whose refspec matches no local ref fails ("No refs in
         // common", then the connection hangs up), so a push that races ahead of the
         // first write would fail with nothing to send. It sends nothing instead.
@@ -424,17 +515,21 @@ impl Store {
             return Ok(());
         }
         // No `+`: a ref that does not move forward is refused.
-        let refspec = format!("{root}*:{root}*", root = layout::ROOT);
-        self.run_git(
-            "push",
-            &[
-                "--atomic",
-                "--porcelain",
-                "--end-of-options",
-                remote,
-                &refspec,
-            ],
-        )
+        let mut refspecs = vec![format!("{root}*:{root}*", root = layout::ROOT)];
+        // The content of a cleaned drive is never sent (DEC-0014). A deletion rides in
+        // the same atomic push as the drive refs, so the authority never holds the
+        // content gone without the event that says why.
+        for id in self.cleaned_drives()? {
+            let content = layout::content_ref(id);
+            if self.head_of(&content)?.is_some() {
+                refspecs.push(format!("^{content}"));
+            } else if after_fetch && self.head_of(&tracking_ref(remote, &content))?.is_some() {
+                refspecs.push(format!(":{content}"));
+            }
+        }
+        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+        args.extend(refspecs.iter().map(String::as_str));
+        self.run_git("push", &args)
     }
 
     /// Whether any ref exists under `refs/minifactory/` here. An entry that cannot be
@@ -470,7 +565,7 @@ impl Store {
     pub fn exchange(&self, remote: &str) -> Result<Synced, StoreError> {
         let _held = self.lock()?;
         let fetched = self.fetch_locked(remote)?;
-        let pushed = match self.push_locked(remote) {
+        let pushed = match self.push_locked(remote, true) {
             Ok(()) => Pushed::Sent,
             Err(StoreError::Rejected { reason, .. }) => Pushed::Refused { reason },
             Err(err) => return Err(err),

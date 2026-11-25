@@ -579,15 +579,21 @@ impl Store {
     /// Cleans the content of drive `id` at `at` (DEC-0014), under the store-wide lock:
     /// the drive must be one [`Drive::may_clean`] accepts given the missions that own
     /// it. Records `Cleaned` on the drive's ref, then deletes its content ref; from then
-    /// on the drive is neither saved, restored nor read. Returns the head the content ref
-    /// held, `None` when it was never saved.
+    /// on the drive is neither saved, restored nor read. With `remote`, the authority is
+    /// fetched first, and the event is pushed there before the content ref is deleted
+    /// there and then here; if the authority refuses either, the content ref here is
+    /// kept. Returns the head the content ref held, `None` when it was never saved.
     pub fn clean_drive(
         &self,
         id: DriveId,
         at: Timestamp,
-        _remote: Option<&str>,
+        remote: Option<&str>,
     ) -> Result<Option<Head>, StoreError> {
         let _held = self.lock()?;
+        // A clean another clone already sent is seen here, and refused as such.
+        if let Some(remote) = remote {
+            self.fetch_locked(remote)?;
+        }
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
@@ -596,6 +602,9 @@ impl Store {
         // always read why.
         let reference = layout::content_ref(id);
         let content = self.head_of(&reference)?;
+        if let Some(remote) = remote {
+            self.push_clean(remote, id)?;
+        }
         if let Some(content) = content {
             self.delete_refs(&[(reference, content)])?;
         }
