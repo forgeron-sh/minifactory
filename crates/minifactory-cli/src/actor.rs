@@ -18,16 +18,30 @@ pub enum Actor {
 }
 
 impl Actor {
-    /// The actor of this process, from its role marker.
-    pub fn from_env() -> Self {
-        Self::from_marker(std::env::var(ROLE_VAR).ok().as_deref())
+    /// The actor of this process, from its role marker. A value that is not UTF-8 is
+    /// refused like any other unknown value, shown lossily.
+    pub fn from_env() -> Result<Self, Failure> {
+        match std::env::var_os(ROLE_VAR) {
+            None => Self::from_marker(None),
+            Some(value) => Self::from_marker(Some(&value.to_string_lossy())),
+        }
     }
 
-    /// The actor a role marker names. Anything but an agent role is the human.
-    pub fn from_marker(marker: Option<&str>) -> Self {
-        match marker.map(str::parse::<Role>) {
-            Some(Ok(role)) if !role.is_human() => Actor::Agent(role),
-            Some(Ok(_) | Err(_)) | None => Actor::Human,
+    /// The actor a role marker names (DEC-0012): no marker is the human, an agent role
+    /// is that agent, and anything else is refused, since a session whose marker is
+    /// mistyped would otherwise pass every human gate.
+    pub fn from_marker(marker: Option<&str>) -> Result<Self, Failure> {
+        let Some(marker) = marker else {
+            return Ok(Actor::Human);
+        };
+        match marker.parse::<Role>() {
+            Ok(role) if !role.is_human() => Ok(Actor::Agent(role)),
+            Ok(_) | Err(_) => Err(Failure::new(
+                format!("cannot run with {ROLE_VAR}={marker:?}"),
+                "a role marker that is set must be exactly one of author, coder, reviewer, \
+                 fixer (DEC-0012)",
+                Some(format!("unset {ROLE_VAR}, or set it to one of them")),
+            )),
         }
     }
 }
@@ -72,9 +86,12 @@ pub fn require_role(actor: Actor, owner: Role, command: &str) -> Result<(), Fail
     }
 }
 
-/// [`require_role`] for this process's actor.
-pub fn owned_by(owner: Role, command: &str) -> Result<(), Failure> {
-    require_role(Actor::from_env(), owner, command)
+/// [`require_role`] for this process's actor, which it returns so the command reads the
+/// marker once.
+pub fn owned_by(owner: Role, command: &str) -> Result<Actor, Failure> {
+    let actor = Actor::from_env()?;
+    require_role(actor, owner, command)?;
+    Ok(actor)
 }
 
 #[cfg(test)]
@@ -91,34 +108,50 @@ mod tests {
     #[test]
     fn an_agent_role_marker_makes_an_agent_actor() {
         for (marker, role) in AGENTS {
-            let actor = Actor::from_marker(Some(marker));
+            let actor = Actor::from_marker(Some(marker)).unwrap();
             assert_eq!(actor, Actor::Agent(role));
             assert_eq!(actor.to_string(), format!("agent:{marker}"));
         }
     }
 
     #[test]
-    fn anything_else_is_the_human() {
+    fn no_marker_is_the_human() {
+        let actor = Actor::from_marker(None).unwrap();
+        assert_eq!(actor, Actor::Human);
+        assert_eq!(actor.to_string(), "human");
+    }
+
+    /// DEC-0012: a marker that is set but is not exactly an agent role is refused.
+    #[test]
+    fn any_other_marker_is_refused_on_one_line_naming_the_variable_and_the_value() {
         for marker in [
-            None,
-            Some(""),
-            Some("human"),
-            Some("human via mcp"),
-            Some("Coder"),
-            Some(" coder"),
-            Some("agent:coder"),
-            Some("orchestrator"),
+            "",
+            "human",
+            "human via mcp",
+            "Coder",
+            " coder",
+            "coder ",
+            "agent:coder",
+            "orchestrator",
         ] {
-            let actor = Actor::from_marker(marker);
-            assert_eq!(actor, Actor::Human, "{marker:?}");
-            assert_eq!(actor.to_string(), "human");
+            let line = Actor::from_marker(Some(marker))
+                .expect_err(marker)
+                .to_string();
+            assert_eq!(line.lines().count(), 1, "{line}");
+            assert!(line.contains(ROLE_VAR), "{line}");
+            assert!(line.contains(&format!("{marker:?}")), "{line}");
+            assert!(line.contains("author, coder, reviewer, fixer"), "{line}");
+            assert!(
+                line.contains(&format!("fix: unset {ROLE_VAR}, or set it to one of them")),
+                "{line}"
+            );
         }
     }
 
     #[test]
     fn require_human_refuses_every_agent_role_and_names_the_command_and_the_role() {
         for (marker, _) in AGENTS {
-            let actor = Actor::from_marker(Some(marker));
+            let actor = Actor::from_marker(Some(marker)).unwrap();
             let failure = require_human(actor, "accept").unwrap_err();
             let line = failure.to_string();
             assert!(line.contains("accept"), "{line}");
@@ -134,7 +167,7 @@ mod tests {
             assert_eq!(require_human(Actor::Human, command), Ok(()));
         }
         assert_eq!(
-            require_human(Actor::from_marker(Some("human")), "accept"),
+            require_human(Actor::from_marker(None).unwrap(), "accept"),
             Ok(())
         );
     }

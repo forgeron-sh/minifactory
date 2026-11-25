@@ -125,11 +125,16 @@ fn the_coders_boundaries_save_the_mission_drive_when_its_folder_exists() {
     assert_eq!(content_commits(&repo.path), 4);
 }
 
-/// Runs `args` as `role` in both repositories and checks the second, whose save fails,
+/// Runs `args` as `role`, or as the human when it is `None`, in both repositories and checks the second, whose save fails,
 /// prints the same stdout with the same exit code, and one line more on stderr.
-fn same_but_warned(good: &Path, bad: &Path, role: &str, args: &[&str]) {
-    let expected = run_as(good, role, args);
-    let warned = run_as(bad, role, args);
+fn same_but_warned(good: &Path, bad: &Path, role: Option<&str>, args: &[&str]) {
+    // No marker is the human (DEC-0012).
+    let at = |dir: &Path| match role {
+        Some(role) => run_as(dir, role, args),
+        None => run(dir, args),
+    };
+    let expected = at(good);
+    let warned = at(bad);
     assert_eq!(expected.code, 0, "{args:?}: {}", expected.stderr);
     assert_eq!(warned.code, expected.code, "{args:?}: {}", warned.stderr);
     assert_eq!(warned.stdout, expected.stdout, "{args:?}");
@@ -175,7 +180,7 @@ fn a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged() {
         ] {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             if args.contains(&"start") {
-                same_but_warned(&good.path, &bad.path, "coder", &args);
+                same_but_warned(&good.path, &bad.path, Some("coder"), &args);
             } else {
                 step_as(&good.path, "coder", &args);
                 step_as(&bad.path, "coder", &args);
@@ -183,17 +188,22 @@ fn a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged() {
         }
         let done = with(&["milestone", "done", milestone]);
         let done: Vec<&str> = done.iter().map(String::as_str).collect();
-        same_but_warned(&good.path, &bad.path, "coder", &done);
+        same_but_warned(&good.path, &bad.path, Some("coder"), &done);
     }
     same_but_warned(
         &good.path,
         &bad.path,
-        "human",
+        None,
         &["review", "not-valid", "MIS-0001", "--finding", "one"],
     );
     step_as(&good.path, "fixer", &["fix", "start", "FIX-0001"]);
     step_as(&bad.path, "fixer", &["fix", "start", "FIX-0001"]);
-    same_but_warned(&good.path, &bad.path, "fixer", &["fix", "done", "FIX-0001"]);
+    same_but_warned(
+        &good.path,
+        &bad.path,
+        Some("fixer"),
+        &["fix", "done", "FIX-0001"],
+    );
     // The commands' own writes went through: both boards read the same.
     assert_eq!(
         run(&good.path, &["--json", "board", "MIS-0001"]).stdout,

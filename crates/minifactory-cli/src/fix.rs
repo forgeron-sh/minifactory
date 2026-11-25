@@ -13,6 +13,7 @@ use crate::shown;
 use crate::write::{Fault, now, writer};
 
 fn step(
+    actor: Actor,
     input: &str,
     verb: &str,
     boundary: bool,
@@ -48,7 +49,7 @@ fn step(
         at_boundary(
             &writer,
             mission.mission.drive,
-            Actor::from_env(),
+            actor,
             &format!("{id} {verb}"),
             &mut output,
         );
@@ -57,12 +58,17 @@ fn step(
 }
 
 pub fn start(input: &str) -> Result<Output> {
-    owned_by(Role::Fixer, "fix start")?;
-    step(input, "started", false, |item| FixEvent::Started { item })
+    let actor = owned_by(Role::Fixer, "fix start")?;
+    step(actor, input, "started", false, |item| FixEvent::Started {
+        item,
+    })
 }
 
 pub fn done(input: &str) -> Result<Output> {
-    owned_by(Role::Fixer, "fix done")?;
+    let actor = owned_by(Role::Fixer, "fix done")?;
     let at = now();
-    step(input, "done", true, |item| FixEvent::Done { item, at })
+    step(actor, input, "done", true, |item| FixEvent::Done {
+        item,
+        at,
+    })
 }

@@ -183,7 +183,7 @@ fn file_json(file: &FileDiff) -> Value {
 }
 
 pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output> {
-    let actor = Actor::from_env();
+    let actor = Actor::from_env()?;
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
     let store = crate::init::open()?;
     let role = role_of(actor);

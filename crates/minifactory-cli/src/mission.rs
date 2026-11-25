@@ -246,7 +246,7 @@ pub fn declare(
 }
 
 pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
-    require_human(Actor::from_env(), "mission resolve")?;
+    require_human(Actor::from_env()?, "mission resolve")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
@@ -267,7 +267,7 @@ pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
 }
 
 pub fn ready(input: &str) -> Result<Output> {
-    require_human(Actor::from_env(), "mission ready")?;
+    require_human(Actor::from_env()?, "mission ready")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
