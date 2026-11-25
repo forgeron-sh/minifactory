@@ -222,6 +222,7 @@ pub struct Mission {
     /// The path globs it may change (DEC-0015), written once at creation. A mission
     /// created before missions had them has none, and its snapshot does not write the
     /// field, so it reads back the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
