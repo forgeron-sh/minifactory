@@ -435,6 +435,19 @@ pub fn session_ending(ended: Ended, session: SessionId, questions: &[Question]) 
     }
 }
 
+/// The oldest open question asked by `role` on `mission`, which the role waits on
+/// (DEC-0017): blocked by role and mission, whichever session asked.
+pub fn waiting_on(questions: &[Question], mission: MissionId, role: Role) -> Option<&Question> {
+    questions
+        .iter()
+        .filter(|question| {
+            question.mission == mission
+                && question.role == role
+                && question.state() == QuestionState::Open
+        })
+        .min_by_key(|question| (question.asked_at, question.id))
+}
+
 /// Every question of the store. One that cannot be read is left to `list questions`,
 /// which reports it.
 fn questions(store: &Store) -> Result<Vec<Question>, StoreError> {
@@ -652,6 +665,22 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
+    let asked = questions(&store).map_err(|err| Failure::store(&what, &err))?;
+    if let Some(question) = waiting_on(&asked, id, role) {
+        return Err(Failure::new(
+            &what,
+            format!(
+                "the {role} waits for the answer to {}: {}",
+                question.id,
+                question.first_line()
+            ),
+            Some(format!(
+                "minifactory question answer {} <TEXT>",
+                question.id
+            )),
+        )
+        .into());
+    }
     let path = config_path(&what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;

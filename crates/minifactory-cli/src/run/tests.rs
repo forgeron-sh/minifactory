@@ -715,3 +715,47 @@ fn the_end_is_waiting_only_for_an_agent_that_exited_with_an_open_question() {
         Ending::Interrupted
     );
 }
+
+// MIS-0025 milestone 2: the role waits on its oldest open question.
+
+#[test]
+fn a_role_waits_on_its_oldest_open_question_on_its_mission() {
+    let asked = |number: u32, mission: MissionId, role: Role, seconds: u64| {
+        let mut question = question_of(number, ses(1), false);
+        question.mission = mission;
+        question.role = role;
+        question.asked_at = Timestamp::from_unix_seconds(NOW - seconds);
+        question
+    };
+    // QST-0002 was asked before QST-0001; QST-0003 is answered; the others are another
+    // role's or another mission's.
+    let mut answered = asked(3, mis(1), Role::Coder, 500);
+    answered.answer = question_of(3, ses(1), true).answer;
+    let questions = [
+        asked(1, mis(1), Role::Coder, 100),
+        asked(2, mis(1), Role::Coder, 200),
+        answered,
+        asked(4, mis(1), Role::Reviewer, 900),
+        asked(5, mis(2), Role::Coder, 900),
+    ];
+    let id = |question: Option<&Question>| question.map(|question| question.id.to_string());
+    assert_eq!(
+        id(waiting_on(&questions, mis(1), Role::Coder)),
+        Some("QST-0002".to_owned())
+    );
+    assert_eq!(
+        id(waiting_on(&questions, mis(1), Role::Reviewer)),
+        Some("QST-0004".to_owned())
+    );
+    assert_eq!(id(waiting_on(&questions, mis(1), Role::Fixer)), None);
+    assert_eq!(id(waiting_on(&questions[..3], mis(2), Role::Coder)), None);
+    // Asked in the same second: the lower identifier first.
+    let same = [
+        asked(7, mis(1), Role::Coder, 100),
+        asked(6, mis(1), Role::Coder, 100),
+    ];
+    assert_eq!(
+        id(waiting_on(&same, mis(1), Role::Coder)),
+        Some("QST-0006".to_owned())
+    );
+}
