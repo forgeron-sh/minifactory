@@ -652,3 +652,66 @@ fn the_host_is_the_name_given_or_unknown() {
         assert_eq!(host_name(absent), "unknown", "{absent:?}");
     }
 }
+
+// MIS-0025 milestone 1: a session that asked ends waiting.
+
+/// A question asked by `session` on MIS-0001, answered or not.
+fn question_of(number: u32, session: SessionId, answered: bool) -> Question {
+    let mut question = Question::ask(
+        format!("QST-{number:04}").parse().unwrap(),
+        mis(1),
+        session,
+        Role::Coder,
+        "Which name?",
+        Vec::new(),
+        Timestamp::from_unix_seconds(NOW - 60),
+    )
+    .unwrap();
+    if answered {
+        question.answer = Some(minifactory_model::Answer {
+            text: "This one".to_owned(),
+            at: Timestamp::from_unix_seconds(NOW - 30),
+        });
+    }
+    question
+}
+
+#[cfg(unix)]
+#[test]
+fn the_end_is_waiting_only_for_an_agent_that_exited_with_an_open_question() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+    let exited = |code: i32| Ended::Exited(ExitStatus::from_raw(code << 8));
+    let open = [question_of(1, ses(1), false)];
+    let answered = [question_of(1, ses(1), true)];
+    let other = [question_of(1, ses(2), false)];
+    // Exited with an open question of this session: waiting, whatever its code.
+    assert_eq!(session_ending(exited(0), ses(1), &open), Ending::Waiting);
+    assert_eq!(session_ending(exited(3), ses(1), &open), Ending::Waiting);
+    assert_eq!(
+        session_ending(Ended::Exited(ExitStatus::from_raw(15)), ses(1), &open),
+        Ending::Waiting
+    );
+    // Exited without one.
+    assert_eq!(
+        session_ending(exited(0), ses(1), &[]),
+        Ending::Exited { code: 0 }
+    );
+    assert_eq!(
+        session_ending(exited(3), ses(1), &answered),
+        Ending::Exited { code: 3 }
+    );
+    assert_eq!(
+        session_ending(exited(0), ses(1), &other),
+        Ending::Exited { code: 0 }
+    );
+    // A timeout or an interrupt says what happened, even after a question.
+    assert_eq!(
+        session_ending(Ended::TimedOut, ses(1), &open),
+        Ending::TimedOut
+    );
+    assert_eq!(
+        session_ending(Ended::Interrupted(ExitStatus::from_raw(15)), ses(1), &open),
+        Ending::Interrupted
+    );
+}

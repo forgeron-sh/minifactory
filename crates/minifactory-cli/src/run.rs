@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::{
-    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState, Role,
-    Session, SessionEvent, SessionId, SessionState, Timestamp,
+    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState,
+    Question, Role, Session, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -419,6 +419,11 @@ pub fn ending(ended: Ended) -> Ending {
         Ended::TimedOut => Ending::TimedOut,
         Ended::Interrupted(_) => Ending::Interrupted,
     }
+}
+
+/// How the session ended, from how its agent stopped and the questions of the store.
+pub fn session_ending(ended: Ended, _session: SessionId, _questions: &[Question]) -> Ending {
+    ending(ended)
 }
 
 /// The machine's name as the system gave it, or `unknown`: the host is free text that
