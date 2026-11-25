@@ -1,7 +1,7 @@
 +++
 id = "MIS-0024"
 title = "run: save the drives a session may write once writing stops, and at the end"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"

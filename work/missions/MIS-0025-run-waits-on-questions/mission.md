@@ -1,7 +1,7 @@
 +++
 id = "MIS-0025"
 title = "run: a session that asked ends waiting, its role waits for the answer, and the next session gets it"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "opus"
