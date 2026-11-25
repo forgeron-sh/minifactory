@@ -20,9 +20,14 @@ pub const STALE_AFTER_INTERVALS: u64 = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ending {
-    Exited { code: i32 },
+    Exited {
+        code: i32,
+    },
     TimedOut,
     Interrupted,
+    /// The agent stopped on its own while a question it asked was open (DEC-0017). The
+    /// question names its session, so the end names no question.
+    Waiting,
 }
 
 /// The end of a session: written by its own `run`, or recorded as lost by another one

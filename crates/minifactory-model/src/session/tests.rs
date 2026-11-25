@@ -398,3 +398,47 @@ fn a_session_round_trips_through_json() {
         assert_eq!(serde_json::from_str::<SessionEvent>(&text).unwrap(), event);
     }
 }
+
+// MIS-0025 milestone 1: the waiting end of DEC-0017.
+
+fn waiting(seconds: u64) -> SessionEvent {
+    SessionEvent::Ended {
+        at: at(seconds),
+        how: Ending::Waiting,
+    }
+}
+
+#[test]
+fn waiting_is_an_end_serialized_waiting() {
+    assert_eq!(
+        serde_json::to_value(Ending::Waiting).unwrap(),
+        serde_json::json!("waiting")
+    );
+    assert_eq!(
+        serde_json::from_value::<Ending>(serde_json::json!("waiting")).unwrap(),
+        Ending::Waiting
+    );
+    let session = started().apply(&waiting(START + 10)).unwrap();
+    assert_eq!(
+        session.end,
+        Some(SessionEnd::Ended {
+            at: at(START + 10),
+            how: Ending::Waiting
+        })
+    );
+    assert_eq!(session.validate(), Ok(()));
+    assert_eq!(session.state(at(START + 10_000)), SessionState::Ended);
+}
+
+#[test]
+fn a_heartbeat_after_waiting_is_refused() {
+    let session = started().apply(&waiting(START + 10)).unwrap();
+    assert_eq!(
+        session.apply(&heartbeat(START + 20)),
+        Err(Refusal::SessionOver { session: ses() })
+    );
+    assert_eq!(
+        session.apply(&ended(START + 20)),
+        Err(Refusal::SessionOver { session: ses() })
+    );
+}
