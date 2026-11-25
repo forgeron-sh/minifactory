@@ -868,3 +868,95 @@ fn a_session_that_ends_during_the_grace_exits_with_its_own_code() {
     let code = std::fs::read_to_string(inner.with_extension("sh.code")).unwrap();
     assert_eq!(code, "3");
 }
+
+// MIS-0014 milestone 2: the timeout is checked last, just before the spawn.
+
+/// Larger than any clock holds.
+const ABSURD: &str = "18446744073709551615";
+
+#[test]
+fn an_absurd_timeout_does_not_hide_a_role_that_does_not_fit() {
+    let setup = Setup::new();
+    for dry in [false, true] {
+        let mut args = vec!["run", "MIS-0001", "reviewer", "--lane", "full"];
+        args.extend(["--timeout", ABSURD]);
+        if dry {
+            args.push("--dry-run");
+        }
+        let run = setup.run(&args);
+        let line = run.assert_one_line_error();
+        assert!(line.contains("not the reviewer's turn"), "{line}");
+        assert!(!line.contains("--timeout"), "{line}");
+    }
+    assert!(!setup.ran());
+}
+
+#[test]
+fn an_absurd_timeout_does_not_hide_an_unknown_mission() {
+    let setup = Setup::bare();
+    let expected = setup.run(&CODER).assert_one_line_error().to_owned();
+    for dry in [false, true] {
+        let mut args = CODER.to_vec();
+        args.extend(["--timeout", ABSURD]);
+        if dry {
+            args.push("--dry-run");
+        }
+        let run = setup.run(&args);
+        let line = run.assert_one_line_error();
+        assert_eq!(line, expected);
+        assert!(!line.contains("--timeout"), "{line}");
+    }
+    assert!(!setup.ran());
+}
+
+#[test]
+fn the_clock_refusal_names_no_bound_in_years_and_launches_nothing() {
+    let setup = Setup::new();
+    let mut lines = Vec::new();
+    for dry in [false, true] {
+        let mut args = CODER.to_vec();
+        args.extend(["--timeout", ABSURD]);
+        if dry {
+            args.push("--dry-run");
+        }
+        let run = setup.run(&args);
+        let line = run.assert_one_line_error().to_owned();
+        assert!(line.contains(&format!("--timeout {ABSURD}")), "{line}");
+        assert!(line.contains("clock"), "{line}");
+        assert!(!line.contains("centuries"), "{line}");
+        let fix = line.split("fix:").nth(1).unwrap_or_default();
+        assert!(fix.contains("--timeout"), "{line}");
+        assert!(fix.contains("seconds"), "{line}");
+        assert!(!fix.contains("year"), "{line}");
+        lines.push(line);
+    }
+    assert_eq!(lines[0], lines[1], "--dry-run is refused the same way");
+    assert!(!setup.ran());
+}
+
+/// The configuration is a FIFO written only after the timeout would have run out had the
+/// deadline started before it was read: the session still gets its whole timeout.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_deadline_starts_after_the_config_is_read() {
+    let setup = Setup::new();
+    let config = setup.config_path();
+    std::fs::remove_file(&config).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&config)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let text =
+        format!("command = [\"/bin/sh\", \"-c\", \"sleep 1; exit 7\"]\nprompt = {PROMPT:?}\n");
+    let writer = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        // Blocks until run opens the FIFO to read it.
+        std::fs::write(&config, text).unwrap();
+    });
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "2"]);
+    let run = setup.run(&args);
+    writer.join().unwrap();
+    assert_eq!(run.code, 7, "{}", run.stderr);
+}
