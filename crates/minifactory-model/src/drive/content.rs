@@ -236,12 +236,9 @@ pub enum ContentIssue {
 }
 
 impl Drive {
-    /// Every issue of `entries` in this drive: its layout's, then the limits'.
-    pub fn content_issues(
-        &self,
-        limits: &DriveLimits,
-        entries: &[DriveEntry],
-    ) -> Vec<ContentIssue> {
+    /// Every issue of `entries` in this drive: its layout's, then its caps'.
+    pub fn content_issues(&self, entries: &[DriveEntry]) -> Vec<ContentIssue> {
+        let limits = DriveLimits::default();
         let mut issues: Vec<ContentIssue> = entries
             .iter()
             .filter_map(|entry| self.layout.allows(&entry.path).err())

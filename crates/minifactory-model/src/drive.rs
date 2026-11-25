@@ -15,7 +15,10 @@ use crate::id::{DriveId, MissionId};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
+pub mod caps;
 pub mod content;
+
+pub use caps::DriveCaps;
 
 macro_rules! text_enum {
     ($(#[$doc:meta])* $name:ident, $kind:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
@@ -116,6 +119,10 @@ pub struct Drive {
     /// and write back the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cleaned: Option<Timestamp>,
+    /// Its size caps (DEC-0018), read through [`Drive::caps`]. `None` only for a drive
+    /// stored before caps were recorded: it is written back without the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caps: Option<DriveCaps>,
 }
 
 impl Drive {
@@ -136,7 +143,13 @@ impl Drive {
             writers: Vec::new(),
             readers: Readers::Everyone,
             cleaned: None,
+            caps: None,
         }
+    }
+
+    /// The caps its content is judged by.
+    pub fn caps(&self) -> DriveCaps {
+        DriveCaps::for_name(&self.name)
     }
 
     /// The drive every mission gets automatically (DEC-0004). Its identifier comes from
@@ -242,6 +255,8 @@ pub enum CleanRefusal {
 pub enum DriveEvent {
     /// A human cleaned the drive's content (DEC-0014).
     Cleaned { at: Timestamp },
+    /// The human set the drive's caps (DEC-0018).
+    CapsChanged { bytes: u64, files: u64 },
 }
 
 impl Snapshot for Drive {
@@ -259,6 +274,7 @@ impl Snapshot for Drive {
                     ..self.clone()
                 }),
             },
+            DriveEvent::CapsChanged { .. } => Ok(self.clone()),
         }
     }
 

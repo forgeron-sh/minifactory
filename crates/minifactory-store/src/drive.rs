@@ -458,7 +458,7 @@ impl Store {
         let mut files = Vec::new();
         self.tree_files(reference, tree, "", &mut files)?;
         let entries: Vec<DriveEntry> = files.iter().map(|(entry, _)| entry.clone()).collect();
-        let issues = drive.content_issues(&DriveLimits::default(), &entries);
+        let issues = drive.content_issues(&entries);
         if !issues.is_empty() {
             return Err(StoreError::DriveContent {
                 what: format!("{reference} at {head} cannot be restored"),
@@ -685,7 +685,7 @@ impl Store {
         let limits = DriveLimits::default();
         let files = read_folder(folder, &limits)?;
         let entries: Vec<DriveEntry> = files.iter().map(|file| file.entry.clone()).collect();
-        let issues = drive.content_issues(&limits, &entries);
+        let issues = drive.content_issues(&entries);
         if !issues.is_empty() {
             return Err(StoreError::DriveContent {
                 what: format!("cannot save {id} from {}", folder.display()),

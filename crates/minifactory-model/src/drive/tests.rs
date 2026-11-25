@@ -394,3 +394,200 @@ fn a_second_cleaned_event_is_refused_naming_the_first() {
         })
     );
 }
+
+// MIS-0023: each drive records its own size caps (DEC-0018).
+
+use crate::drive::content::{ContentIssue, DriveEntry, EntryKind};
+use crate::progress::Refusal;
+
+const TEN_MB: DriveCaps = DriveCaps {
+    bytes: 10_485_760,
+    files: 1_000,
+};
+const FIFTY_MB: DriveCaps = DriveCaps {
+    bytes: 52_428_800,
+    files: 10_000,
+};
+
+fn named(name: &str) -> Drive {
+    Drive::new(
+        DriveId::new(4),
+        name,
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    )
+}
+
+/// The drive as a store written before caps existed holds it: the same JSON, no `caps`.
+fn without_caps(drive: &Drive) -> String {
+    let mut value = serde_json::to_value(drive).unwrap();
+    value.as_object_mut().unwrap().remove("caps");
+    serde_json::to_string(&value).unwrap()
+}
+
+fn sized(path: &str, size: u64) -> DriveEntry {
+    DriveEntry {
+        path: path.to_owned(),
+        size,
+        kind: EntryKind::Text,
+    }
+}
+
+#[test]
+fn a_new_drive_records_ten_mebibytes_and_a_thousand_files() {
+    for drive in [
+        named("scratch"),
+        named("references"),
+        Drive::for_mission(DriveId::new(1), MissionId::new(3)),
+    ] {
+        assert_eq!(drive.caps, Some(TEN_MB), "{}", drive.name);
+        assert_eq!(drive.caps(), TEN_MB, "{}", drive.name);
+        let text = serde_json::to_string(&drive).unwrap();
+        assert!(
+            text.contains(r#""caps":{"bytes":10485760,"files":1000}"#),
+            "{text}"
+        );
+        assert_eq!(serde_json::from_str::<Drive>(&text).unwrap(), drive);
+    }
+}
+
+#[test]
+fn a_drive_named_notebook_records_fifty_mebibytes_and_ten_thousand_files() {
+    let notebook = named("notebook");
+    assert_eq!(notebook.caps, Some(FIFTY_MB));
+    assert_eq!(notebook.caps(), FIFTY_MB);
+    // The name decides, not a likeness to it.
+    assert_eq!(named("Notebook").caps(), TEN_MB);
+    assert_eq!(named("notebook-old").caps(), TEN_MB);
+}
+
+#[test]
+fn a_snapshot_without_caps_reads_with_the_defaults_of_its_name_and_writes_back_without_them() {
+    for (drive, caps) in [
+        (named("scratch"), TEN_MB),
+        (
+            Drive::for_mission(DriveId::new(1), MissionId::new(3)),
+            TEN_MB,
+        ),
+        (named("notebook"), FIFTY_MB),
+    ] {
+        let old = without_caps(&drive);
+        assert!(!old.contains("caps"), "{old}");
+        let read: Drive = serde_json::from_str(&old).unwrap();
+        assert_eq!(read.caps, None, "{old}");
+        assert_eq!(read.caps(), caps, "{old}");
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let none: [DriveEvent; 0] = [];
+        assert_eq!(read.replay(&none).unwrap(), read);
+        let cleaned = read
+            .replay(&[DriveEvent::Cleaned {
+                at: Timestamp::from_unix_seconds(9),
+            }])
+            .unwrap();
+        assert_eq!(cleaned.caps, None);
+        assert!(!serde_json::to_string(&cleaned).unwrap().contains("caps"));
+    }
+}
+
+#[test]
+fn a_caps_changed_event_replaces_the_caps() {
+    let event = DriveEvent::CapsChanged {
+        bytes: 3_000,
+        files: 7,
+    };
+    let wanted = DriveCaps {
+        bytes: 3_000,
+        files: 7,
+    };
+    for drive in [
+        named("scratch"),
+        named("notebook"),
+        serde_json::from_str::<Drive>(&without_caps(&named("notebook"))).unwrap(),
+    ] {
+        let changed = drive.apply(&event).unwrap();
+        assert_eq!(changed.caps, Some(wanted));
+        assert_eq!(changed.caps(), wanted);
+        // Nothing else of the drive changes.
+        assert_eq!(
+            Drive {
+                caps: drive.caps,
+                ..changed.clone()
+            },
+            drive
+        );
+        let text = serde_json::to_string(&changed).unwrap();
+        assert_eq!(serde_json::from_str::<Drive>(&text).unwrap(), changed);
+        assert_eq!(drive.replay(&[event.clone()]).unwrap(), changed);
+    }
+    assert_eq!(
+        serde_json::to_string(&event).unwrap(),
+        r#"{"caps_changed":{"bytes":3000,"files":7}}"#
+    );
+}
+
+#[test]
+fn a_zero_cap_is_refused() {
+    let drive = named("scratch");
+    let drive_id = drive.id;
+    for (bytes, files, cap) in [(0, 5, "bytes"), (5, 0, "files"), (0, 0, "bytes")] {
+        let refusal = drive
+            .apply(&DriveEvent::CapsChanged { bytes, files })
+            .unwrap_err();
+        assert_eq!(
+            refusal,
+            Refusal::ZeroCap {
+                drive: drive_id,
+                cap
+            },
+            "{bytes} {files}"
+        );
+        assert!(refusal.to_string().contains(cap), "{refusal}");
+    }
+}
+
+#[test]
+fn content_issues_judges_by_the_drives_own_caps() {
+    let mut drive = named("scratch");
+    drive = drive
+        .apply(&DriveEvent::CapsChanged {
+            bytes: 10,
+            files: 2,
+        })
+        .unwrap();
+    assert_eq!(drive.content_issues(&[sized("a", 4), sized("b", 6)]), []);
+    assert_eq!(
+        drive.content_issues(&[sized("a", 4), sized("b", 7)]),
+        [ContentIssue::TooLarge { bytes: 11, max: 10 }]
+    );
+    assert_eq!(
+        drive.content_issues(&[sized("a", 1), sized("b", 1), sized("c", 1)]),
+        [ContentIssue::TooManyFiles { files: 3, max: 2 }]
+    );
+
+    // Over the old fixed 2 MB and 200 files: the notebook takes it, a drive of 10 MB
+    // and 1,000 files takes the 201 files, and refuses 11 MB.
+    let notebook = named("notebook");
+    let many: Vec<DriveEntry> = (0..201).map(|n| sized(&format!("n{n}"), 1)).collect();
+    assert_eq!(notebook.content_issues(&many), []);
+    assert_eq!(named("scratch").content_issues(&many), []);
+    let large = [sized("big", 11 * 1024 * 1024)];
+    assert_eq!(notebook.content_issues(&large), []);
+    assert_eq!(
+        named("scratch").content_issues(&large),
+        [ContentIssue::TooLarge {
+            bytes: 11 * 1024 * 1024,
+            max: 10_485_760,
+        }]
+    );
+    let thousand_and_one: Vec<DriveEntry> =
+        (0..1_001).map(|n| sized(&format!("n{n}"), 1)).collect();
+    assert_eq!(
+        named("scratch").content_issues(&thousand_and_one),
+        [ContentIssue::TooManyFiles {
+            files: 1_001,
+            max: 1_000,
+        }]
+    );
+    assert_eq!(notebook.content_issues(&thousand_and_one), []);
+}
