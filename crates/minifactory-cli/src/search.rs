@@ -12,12 +12,34 @@ pub struct Hit {
 
 /// The query, or the failure that says why it can never match.
 pub fn checked(query: &str) -> Result<&str, Failure> {
-    Ok(query)
+    // Matching is per line, so a query that spans lines could never match.
+    let reason = if query.is_empty() {
+        "the query is empty"
+    } else if query.contains(['\n', '\r']) {
+        "the query holds a line break"
+    } else if query.trim().is_empty() {
+        "the query is only whitespace"
+    } else {
+        return Ok(query);
+    };
+    Err(Failure::new(
+        format!("cannot search for {query:?}"),
+        reason,
+        Some("give a text of one line, such as minifactory search store".to_owned()),
+    ))
 }
 
 /// Each line of `text` that holds `query`, ignoring case.
-pub fn hits(_query: &str, _text: &str) -> Vec<Hit> {
-    Vec::new()
+pub fn hits(query: &str, text: &str) -> Vec<Hit> {
+    let query = query.to_lowercase();
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line.to_lowercase().contains(&query))
+        .map(|(index, line)| Hit {
+            line: index + 1,
+            text: line.to_owned(),
+        })
+        .collect()
 }
 
 #[cfg(test)]
