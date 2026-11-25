@@ -66,6 +66,16 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         to: Option<usize>,
     },
+    /// The notes of the drive named notebook, from its last save: the open ones, or
+    /// those a mission's touches match.
+    Notebook {
+        /// Only the notes whose file matches one of this mission's touches.
+        #[arg(long = "for", value_name = "MIS-ID")]
+        mission: Option<String>,
+        /// Fixed and obsolete notes too.
+        #[arg(long)]
+        all: bool,
+    },
     /// The events of one entity, or of every entity, oldest first.
     Log {
         #[arg(value_name = "ID")]

@@ -261,7 +261,7 @@ fn shown<S: Shown>(
     store: &Store,
     id: S::Id,
     links: impl FnOnce(&Store, &S) -> Result<Vec<Link>, Failure>,
-    detail: impl FnOnce(&Store) -> Option<(String, serde_json::Map<String, Value>)>,
+    detail: impl FnOnce(&Store, &S) -> Option<(String, serde_json::Map<String, Value>)>,
 ) -> Result<Output> {
     let snapshot = shown::read::<S>(store, id)?;
     let links = links(store, &snapshot)?;
@@ -271,9 +271,10 @@ fn shown<S: Shown>(
         format!("{}  {}  {}", row.id, kind, row.state_text()),
         format!("title: {}", row.title),
     ];
-    let detail = detail(store);
+    // The detail's line comes with its own label.
+    let detail = detail(store, &snapshot);
     if let Some((line, _)) = &detail {
-        text.push(format!("content: {line}"));
+        text.push(line.clone());
     }
     if let Some(body) = snapshot.body().filter(|body| !body.is_empty()) {
         text.push(String::new());
@@ -306,11 +307,28 @@ fn shown<S: Shown>(
     Ok(output)
 }
 
+/// A mission's touches, as `show` prints them: always, so a mission without any says so.
+fn touches(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
+    let touches = &snapshot.mission.touches;
+    let line = if touches.is_empty() {
+        "none".to_owned()
+    } else {
+        touches.join(", ")
+    };
+    let mut fields = serde_json::Map::new();
+    fields.insert("touches".to_owned(), json!(touches));
+    (format!("touches: {line}"), fields)
+}
+
 pub fn show(input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     let store = crate::init::open()?;
     match id {
-        EntityId::Mission(id) => shown::<MissionSnapshot>(&store, id, links_of_mission, |_| None),
+        EntityId::Mission(id) => {
+            shown::<MissionSnapshot>(&store, id, links_of_mission, |_, snapshot| {
+                Some(touches(snapshot))
+            })
+        }
         EntityId::Milestone(id) => shown::<MilestoneSnapshot>(
             &store,
             id,
@@ -321,7 +339,7 @@ pub fn show(input: &str) -> Result<Output> {
                     snapshot.milestone.mission,
                 )])
             },
-            |_| None,
+            |_, _| None,
         ),
         EntityId::Fix(id) => shown::<FixSnapshot>(
             &store,
@@ -333,14 +351,17 @@ pub fn show(input: &str) -> Result<Output> {
                     snapshot.item.mission,
                 )])
             },
-            |_| None,
+            |_, _| None,
         ),
-        EntityId::Decision(id) => shown::<Decision>(&store, id, |_, _| Ok(Vec::new()), |_| None),
+        EntityId::Decision(id) => shown::<Decision>(&store, id, |_, _| Ok(Vec::new()), |_, _| None),
         EntityId::Drive(id) => shown::<Drive>(
             &store,
             id,
             |_, _| Ok(Vec::new()),
-            |store| Some(shown::drive_detail(store, id)),
+            |store, _| {
+                let (line, fields) = shown::drive_detail(store, id);
+                Some((format!("content: {line}"), fields))
+            },
         ),
     }
 }
