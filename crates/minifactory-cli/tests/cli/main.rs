@@ -52,6 +52,9 @@ mod run_sessions;
 // Through an agent of `run` that asks.
 #[cfg(test)]
 #[cfg(unix)]
+mod run_push;
+#[cfg(test)]
+#[cfg(unix)]
 mod run_questions;
 #[cfg(test)]
 mod search;
