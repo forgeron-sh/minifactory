@@ -1237,6 +1237,7 @@ fn dry_run(id: MissionId, plan: &LaunchPlan, answers: Option<&str>) -> Output {
     )
 }
 
+pub mod push;
 pub mod watch;
 
 #[cfg(test)]
