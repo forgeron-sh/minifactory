@@ -2,8 +2,8 @@
 
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, FixId, FixItem, FixSnapshot, Milestone, MilestoneId,
-    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Session, SessionId,
-    Snapshot,
+    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Question, QuestionId,
+    Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 
 /// A snapshot of the model that lives in a ref of its own.
 ///
-/// Only the store's six types implement it. `append` trusts `written_alone`, `create`
+/// Only the store's seven types implement it. `append` trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
@@ -117,6 +117,7 @@ mod sealed {
     impl Sealed for minifactory_model::Decision {}
     impl Sealed for minifactory_model::Drive {}
     impl Sealed for minifactory_model::Session {}
+    impl Sealed for minifactory_model::Question {}
 }
 
 impl Stored for MissionSnapshot {
@@ -268,6 +269,35 @@ impl Stored for Session {
     }
 
     /// A session belongs to no board: it records what runs, not a step of the flow.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Question {
+    type Id = QuestionId;
+    type Definition = Question;
+
+    fn id(&self) -> QuestionId {
+        self.id
+    }
+
+    fn definition_id(definition: &Question) -> QuestionId {
+        definition.id
+    }
+
+    /// A question is created as it is asked, whatever its definition says of an answer:
+    /// only the event records one (DEC-0017).
+    fn create(definition: Question) -> Self {
+        Question {
+            answer: None,
+            ..definition
+        }
+    }
+
+    /// A question belongs to no board: it waits on the human, not on a step of the flow.
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,

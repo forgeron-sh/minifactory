@@ -3,7 +3,7 @@
 use anyhow::Result;
 use minifactory_model::{
     Decision, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot, NumberedId,
-    Session,
+    Question, Session,
 };
 use minifactory_store::Store;
 use serde_json::{Value, json};
@@ -60,7 +60,8 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Milestone
         | EntityKind::Fix
         | EntityKind::Decision
-        | EntityKind::Session => "title",
+        | EntityKind::Session
+        | EntityKind::Question => "title",
     }
 }
 
@@ -132,6 +133,9 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Decision => searched::<Decision>(&store, query, &mut found, &mut strays)?,
             EntityKind::Drive => searched::<Drive>(&store, query, &mut found, &mut strays)?,
             EntityKind::Session => searched::<Session>(&store, query, &mut found, &mut strays)?,
+            EntityKind::Question => {
+                searched::<Question>(&store, query, &mut found, &mut strays)?;
+            }
         }
     }
     let mut text: Vec<String> = found.iter().flat_map(Found::lines).collect();

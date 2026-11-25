@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use minifactory_model::{
     Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
-    NumberedId, Session, SessionEnd,
+    NumberedId, Question, Session, SessionEnd,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -93,6 +93,19 @@ impl Shown for Session {
     }
     fn body(&self) -> Option<&str> {
         None
+    }
+}
+
+impl Shown for Question {
+    /// Its first line: the rest of its text is its body.
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(self.first_line())
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.state().as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.text)
     }
 }
 

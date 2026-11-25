@@ -3,7 +3,8 @@
 use anyhow::Result;
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Session, SessionId, parse_state,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Session,
+    SessionId, parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -99,6 +100,7 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         EntityKind::Decision => listed::<Decision>(&store)?,
         EntityKind::Drive => listed::<Drive>(&store)?,
         EntityKind::Session => listed::<Session>(&store)?,
+        EntityKind::Question => listed::<Question>(&store)?,
     };
     let mut rows: Vec<Row> = rows
         .into_iter()
@@ -131,7 +133,11 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
                 }
             }
         }
-        EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {}
+        EntityKind::Mission
+        | EntityKind::Milestone
+        | EntityKind::Fix
+        | EntityKind::Decision
+        | EntityKind::Question => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::line).collect();
     if rows.is_empty() {
@@ -151,7 +157,8 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         | EntityKind::Fix
         | EntityKind::Decision
         | EntityKind::Drive
-        | EntityKind::Session => Vec::new(),
+        | EntityKind::Session
+        | EntityKind::Question => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -163,7 +170,8 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         | EntityKind::Fix
         | EntityKind::Decision
         | EntityKind::Drive
-        | EntityKind::Session => Vec::new(),
+        | EntityKind::Session
+        | EntityKind::Question => Vec::new(),
     };
     text.extend(
         without_drive
@@ -397,6 +405,18 @@ pub fn show(input: &str) -> Result<Output> {
                 Some((format!("session: {line}"), fields))
             },
         ),
+        EntityId::Question(id) => shown::<Question>(
+            &store,
+            id,
+            |store, snapshot| {
+                Ok(vec![link::<MissionSnapshot>(
+                    store,
+                    "mission",
+                    snapshot.mission,
+                )])
+            },
+            |_, _| None,
+        ),
     }
 }
 
@@ -476,6 +496,7 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Decision(id) => events_of::<Decision>(store, id),
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
+        EntityId::Question(id) => events_of::<Question>(store, id),
     }
 }
 
@@ -496,6 +517,7 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<DecisionId>(store, EntityId::Decision)?);
     all.extend(ids::<DriveId>(store, EntityId::Drive)?);
     all.extend(ids::<SessionId>(store, EntityId::Session)?);
+    all.extend(ids::<QuestionId>(store, EntityId::Question)?);
     Ok(all)
 }
 
