@@ -4,7 +4,7 @@ use anyhow::Result;
 use minifactory_model::{Declaration, EntityKind, FixId, FixItem, MissionId, Role};
 use serde_json::json;
 
-use crate::actor::{Actor, owned_by};
+use crate::actor::owned_by;
 use crate::drive::at_boundary;
 use crate::failure::Failure;
 use crate::mission::{board, declare, moved};
@@ -44,7 +44,7 @@ fn item(id: FixId, mission: MissionId, round: u8, finding: &str) -> FixItem {
 }
 
 pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
-    owned_by(Role::Reviewer, "review not-valid")?;
+    let actor = owned_by(Role::Reviewer, "review not-valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let what = format!("cannot record {id} not valid");
     let fix = format!("minifactory board {id}");
@@ -117,7 +117,7 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
     at_boundary(
         &writer,
         mission.mission.drive,
-        Actor::from_env(),
+        actor,
         &format!("{id} not valid"),
         &mut output,
     );

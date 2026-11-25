@@ -20,6 +20,7 @@ use crate::write::{Fault, now, writer};
 
 /// Declares the event `make` builds on the board of the milestone's mission.
 fn declare(
+    actor: Actor,
     input: &str,
     step: &str,
     hash: Option<&ContentHash>,
@@ -65,7 +66,7 @@ fn declare(
         at_boundary(
             &writer,
             mission.mission.drive,
-            Actor::from_env(),
+            actor,
             &format!("{id} {step}"),
             &mut output,
         );
@@ -87,27 +88,33 @@ fn hash(input: &str, files: &[PathBuf]) -> Result<ContentHash> {
 }
 
 pub fn start(input: &str) -> Result<Output> {
-    owned_by(Role::Coder, "milestone start")?;
-    declare(input, "started", None, true, |milestone| {
+    let actor = owned_by(Role::Coder, "milestone start")?;
+    declare(actor, input, "started", None, true, |milestone| {
         MilestoneEvent::Started { milestone }
     })
 }
 
 pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
-    owned_by(Role::Coder, "milestone tests-written")?;
+    let actor = owned_by(Role::Coder, "milestone tests-written")?;
     let tests = hash(input, files)?;
-    declare(input, "tests written", Some(&tests), false, |milestone| {
-        MilestoneEvent::TestsWritten {
+    declare(
+        actor,
+        input,
+        "tests written",
+        Some(&tests),
+        false,
+        |milestone| MilestoneEvent::TestsWritten {
             milestone,
             tests: tests.clone(),
-        }
-    })
+        },
+    )
 }
 
 pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
-    owned_by(Role::Coder, "milestone implementation-done")?;
+    let actor = owned_by(Role::Coder, "milestone implementation-done")?;
     let tree = hash(input, files)?;
     declare(
+        actor,
         input,
         "implementation done",
         Some(&tree),
@@ -120,9 +127,9 @@ pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
 }
 
 pub fn done(input: &str) -> Result<Output> {
-    owned_by(Role::Coder, "milestone done")?;
+    let actor = owned_by(Role::Coder, "milestone done")?;
     let at = now();
-    declare(input, "done", None, true, |milestone| {
+    declare(actor, input, "done", None, true, |milestone| {
         MilestoneEvent::Done { milestone, at }
     })
 }
