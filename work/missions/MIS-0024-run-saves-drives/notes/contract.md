@@ -35,5 +35,5 @@
 Rulings:
 - "once per drive and cause": the cause is the failure's text; the warning is printed with the other warnings of run when it ends (as MIS-0021's).
 - Push after a scan only when a save wrote a commit; the end write's push carries anything left.
-- The order of the end save and the session's end is shown by the mtimes of the loose refs (content ref older than the session ref).
+- The order of the end save and the session's end is shown by a pre-receive hook of an authority logging each push in order (mtimes of loose refs proved too coarse).
 - A save made as the session's role: `Actor::Agent(role)`; shown by code and by the excluded drive getting nothing.
