@@ -119,7 +119,8 @@ pub fn exit_code(status: ExitStatus) -> u8 {
 }
 
 /// Waits for `child` until `deadline`; `None` when the deadline passed first. `tick` runs
-/// between two checks.
+/// between two checks, and the session is checked once more after it before the deadline
+/// is judged.
 fn wait_until(
     child: &mut Child,
     deadline: Option<Instant>,
@@ -131,7 +132,9 @@ fn wait_until(
         }
         tick()?;
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            return Ok(None);
+            // `tick` may have taken long, as a heartbeat pushed to a slow authority: a
+            // session that ended meanwhile ended on its own, not by its time.
+            return child.try_wait();
         }
         std::thread::sleep(POLL);
     }

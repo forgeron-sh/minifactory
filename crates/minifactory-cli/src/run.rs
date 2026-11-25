@@ -656,10 +656,21 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             ),
         )
     })?;
-    // Last before the spawn: a refusal about the role or the mission is more useful than
-    // one about the clock, and the reads do not count against the session's time.
-    let deadline = deadline(request.timeout, &what)?;
+    // Last of the refusals: one about the role or the mission is more useful than one
+    // about the clock. Checked before the session is recorded, so it records nothing.
+    deadline(request.timeout, &what)?;
     let mut recorder = Recorder::start(&store, id, role, config.heartbeat_seconds, &what)?;
+    // Taken again at the spawn: the session's creation and its push are `run`'s time,
+    // not the agent's.
+    let deadline = match deadline(request.timeout, &what) {
+        Ok(deadline) => deadline,
+        Err(failure) => {
+            recorder.end(Ending::Exited {
+                code: LAUNCH_FAILED,
+            });
+            return Err(failure.into());
+        }
+    };
     let mut command = plan.command();
     command.env(SESSION_VAR, recorder.id.to_string());
     let ended = spawn_and_wait(command, deadline, ignored, &mut || recorder.tick());
@@ -808,6 +819,8 @@ impl<'a> Recorder<'a> {
             write_warned: false,
         };
         recorder.push();
+        // The first heartbeat is an interval after the spawn, however long the push took.
+        recorder.last = Instant::now();
         Ok(recorder)
     }
 
