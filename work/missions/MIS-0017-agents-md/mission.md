@@ -1,7 +1,7 @@
 +++
 id = "MIS-0017"
 title = "CLI: generate AGENTS.md from the accepted decisions"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "medium"
 model = "opus"
