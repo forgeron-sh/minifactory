@@ -1,7 +1,7 @@
 +++
 id = "MIS-0016"
 title = "run: read the agent configuration from the user's configuration directory"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"

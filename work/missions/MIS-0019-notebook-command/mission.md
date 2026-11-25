@@ -1,7 +1,7 @@
 +++
 id = "MIS-0019"
 title = "Missions record their touches; minifactory notebook lists the notes, filtered by a mission on request"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "medium"
 model = "opus"
