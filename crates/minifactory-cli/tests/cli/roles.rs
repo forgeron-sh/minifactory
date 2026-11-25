@@ -179,20 +179,25 @@ fn the_human_can_take_every_step() {
 }
 
 #[test]
-fn anything_but_an_agent_role_marker_is_the_human() {
+fn a_marker_that_is_not_an_agent_role_passes_no_human_gate() {
+    // DEC-0012: a marker that is set must be an agent role; anything else is refused.
     let repo = Repo::new();
-    for (n, marker) in ["human", "", "orchestrator", "Coder", "agent:coder"]
-        .into_iter()
-        .enumerate()
-    {
-        let title = format!("Decision {n}");
-        step(
-            &repo.path,
-            &["decision", "propose", "--title", &title, "--body", BODY],
+    step(
+        &repo.path,
+        &["decision", "propose", "--title", "Open", "--body", BODY],
+    );
+    for marker in ["human", "", "orchestrator", "Coder", "agent:coder"] {
+        let before = refs(&repo.path);
+        let run = run_as(&repo.path, marker, &["decision", "accept", "DEC-0001"]);
+        let line = run.assert_one_line_error();
+        assert!(
+            line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
+            "{marker:?}: {line}"
         );
-        let id = format!("DEC-{:04}", n + 1);
-        step_as(&repo.path, marker, &["decision", "accept", &id]);
+        assert_eq!(refs(&repo.path), before, "{marker:?} wrote something");
     }
+    // The human, with no marker, passes it.
+    step(&repo.path, &["decision", "accept", "DEC-0001"]);
 }
 
 #[test]

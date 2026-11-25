@@ -179,28 +179,26 @@ fn dry_run_with_json_prints_the_plan_as_one_value() {
 }
 
 #[test]
-fn dry_run_shows_the_exact_role_word_whatever_marker_the_human_caller_has() {
+fn dry_run_shows_the_exact_role_word_and_refuses_a_malformed_marker() {
     let setup = Setup::new();
-    // Each of these is the human (NB-0035): none is an agent role word.
-    for marker in [
-        None,
-        Some(""),
-        Some("agent:reviewer"),
-        Some("Reviewer"),
-        Some("human"),
-    ] {
-        let run = setup.run_in(
-            &setup.repo.path,
-            marker,
-            &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
-        );
-        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
+    let dry = ["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"];
+    // With no marker the caller is the human.
+    let run = setup.run_in(&setup.repo.path, None, &dry);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == "environment: MINIFACTORY_ROLE=coder"),
+        "{}",
+        run.stdout
+    );
+    // A marker that is set but is not an agent role is refused (DEC-0012).
+    for marker in ["", "agent:reviewer", "Reviewer", "human"] {
+        let run = setup.run_in(&setup.repo.path, Some(marker), &dry);
+        let line = run.assert_one_line_error();
         assert!(
-            run.stdout
-                .lines()
-                .any(|line| line == "environment: MINIFACTORY_ROLE=coder"),
-            "{marker:?}: {}",
-            run.stdout
+            line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
+            "{marker:?}: {line}"
         );
     }
     assert!(!setup.ran());
@@ -465,29 +463,32 @@ fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
     let dir = setup.repo.path.join("deep").join("down");
     std::fs::create_dir_all(&dir).unwrap();
     let dir = dir.canonicalize().unwrap();
-    // Each of these is the human (NB-0035), so run is not refused; the child still gets
-    // the exact role word.
-    for marker in [
-        None,
-        Some(""),
-        Some("agent:coder"),
-        Some("Coder"),
-        Some("human"),
-    ] {
+    // With no marker the caller is the human, and the child gets the exact role word.
+    std::fs::remove_file(&setup.mark).ok();
+    let run = setup.run_in(&dir, None, &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "role=[coder]".to_owned(),
+            format!("arg=[{}]", "You are the coder of MIS-0001, lane full."),
+            format!("pwd=[{}]", dir.display()),
+        ]
+    );
+    assert!(setup.ran());
+    // A marker that is set but is not an agent role is refused before any session is
+    // launched (DEC-0012).
+    for marker in ["", "agent:coder", "Coder", "human"] {
         std::fs::remove_file(&setup.mark).ok();
-        let run = setup.run_in(&dir, marker, &CODER);
-        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
-        let lines: Vec<&str> = run.stdout.lines().collect();
-        assert_eq!(
-            lines,
-            [
-                "role=[coder]".to_owned(),
-                format!("arg=[{}]", "You are the coder of MIS-0001, lane full."),
-                format!("pwd=[{}]", dir.display()),
-            ],
-            "{marker:?}"
+        let run = setup.run_in(&dir, Some(marker), &CODER);
+        let line = run.assert_one_line_error();
+        assert!(
+            line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
+            "{marker:?}: {line}"
         );
-        assert!(setup.ran(), "{marker:?}");
+        assert_eq!(run.stdout, "", "{marker:?}");
+        assert!(!setup.ran(), "{marker:?}");
     }
 }
 

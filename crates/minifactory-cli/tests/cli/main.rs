@@ -20,6 +20,8 @@ mod inbox;
 #[cfg(test)]
 mod init;
 #[cfg(test)]
+mod marker;
+#[cfg(test)]
 mod race;
 #[cfg(test)]
 mod read;
