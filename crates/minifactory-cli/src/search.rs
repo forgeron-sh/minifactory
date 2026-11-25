@@ -3,6 +3,7 @@
 use anyhow::Result;
 use minifactory_model::{
     Decision, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot, NumberedId,
+    Session,
 };
 use minifactory_store::Store;
 use serde_json::{Value, json};
@@ -55,9 +56,11 @@ impl Found {
 const fn title_field(kind: EntityKind) -> &'static str {
     match kind {
         EntityKind::Drive => "name",
-        EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {
-            "title"
-        }
+        EntityKind::Mission
+        | EntityKind::Milestone
+        | EntityKind::Fix
+        | EntityKind::Decision
+        | EntityKind::Session => "title",
     }
 }
 
@@ -90,7 +93,7 @@ fn searched<S: Shown>(
             }
             Err(err) => return Err(shown::unreadable(&id, &err)),
         };
-        let mut hits: Vec<(&'static str, Hit)> = self::hits(query, snapshot.title())
+        let mut hits: Vec<(&'static str, Hit)> = self::hits(query, &snapshot.title())
             .into_iter()
             .map(|hit| (title_field(kind), hit))
             .collect();
@@ -128,6 +131,7 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Fix => searched::<FixSnapshot>(&store, query, &mut found, &mut strays)?,
             EntityKind::Decision => searched::<Decision>(&store, query, &mut found, &mut strays)?,
             EntityKind::Drive => searched::<Drive>(&store, query, &mut found, &mut strays)?,
+            EntityKind::Session => searched::<Session>(&store, query, &mut found, &mut strays)?,
         }
     }
     let mut text: Vec<String> = found.iter().flat_map(Found::lines).collect();

@@ -1,8 +1,10 @@
 //! What every command shows of an entity, whatever its type.
 
+use std::borrow::Cow;
+
 use minifactory_model::{
     Decision, Drive, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
-    NumberedId,
+    NumberedId, Session,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -12,15 +14,17 @@ use crate::failure::Failure;
 
 /// An entity type as the CLI shows it.
 pub trait Shown: Stored {
-    fn title(&self) -> &str;
-    /// The state name its snapshot writes; `None` for a type without states.
+    /// A session has no title of its own: its title is made from its fields.
+    fn title(&self) -> Cow<'_, str>;
+    /// The state name its snapshot writes, or that the reader computes for a session;
+    /// `None` for a type without states.
     fn state(&self) -> Option<&'static str>;
     fn body(&self) -> Option<&str>;
 }
 
 impl Shown for MissionSnapshot {
-    fn title(&self) -> &str {
-        &self.mission.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.mission.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.state.as_str())
@@ -31,8 +35,8 @@ impl Shown for MissionSnapshot {
 }
 
 impl Shown for MilestoneSnapshot {
-    fn title(&self) -> &str {
-        &self.milestone.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.milestone.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.state.name())
@@ -43,8 +47,8 @@ impl Shown for MilestoneSnapshot {
 }
 
 impl Shown for FixSnapshot {
-    fn title(&self) -> &str {
-        &self.item.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.item.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.state.name())
@@ -55,8 +59,8 @@ impl Shown for FixSnapshot {
 }
 
 impl Shown for Decision {
-    fn title(&self) -> &str {
-        &self.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.status.as_str())
@@ -67,11 +71,24 @@ impl Shown for Decision {
 }
 
 impl Shown for Drive {
-    fn title(&self) -> &str {
-        &self.name
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.name)
     }
     fn state(&self) -> Option<&'static str> {
         None
+    }
+    fn body(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl Shown for Session {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Owned(format!("{} on {}", self.role, self.mission))
+    }
+    /// At the time of the call: `stale` is computed by the reader, never written.
+    fn state(&self) -> Option<&'static str> {
+        Some(Session::state(self, crate::write::now()).as_str())
     }
     fn body(&self) -> Option<&str> {
         None
@@ -98,7 +115,7 @@ impl Row {
     pub fn of<S: Shown>(snapshot: &S) -> Self {
         Self {
             id: snapshot.id().to_string(),
-            title: snapshot.title().to_owned(),
+            title: snapshot.title().into_owned(),
             state: snapshot.state(),
             detail: None,
         }

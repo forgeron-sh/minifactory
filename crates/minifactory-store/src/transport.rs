@@ -7,7 +7,7 @@ use std::process::Command;
 
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Session, SessionId,
 };
 
 use crate::layout::{self, Named};
@@ -455,11 +455,13 @@ impl Store {
             Named::Entity(EntityId::Fix(id)) => self.mismatch::<FixSnapshot>(id),
             Named::Entity(EntityId::Decision(id)) => self.mismatch::<Decision>(id),
             Named::Entity(EntityId::Drive(id)) => self.mismatch::<Drive>(id),
+            Named::Entity(EntityId::Session(id)) => self.mismatch::<Session>(id),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
             Named::Counter(EntityKind::Decision) => self.counter_moved_back::<DecisionId>(),
             Named::Counter(EntityKind::Drive) => self.counter_moved_back::<DriveId>(),
+            Named::Counter(EntityKind::Session) => self.counter_moved_back::<SessionId>(),
             Named::Content(_) => Ok(None),
         }
     }
@@ -491,7 +493,8 @@ impl Store {
             EntityId::Fix(id) => self
                 .read::<FixSnapshot>(id)?
                 .map(|entry| entry.snapshot.item.mission),
-            EntityId::Decision(_) | EntityId::Drive(_) => None,
+            // A session names its mission but is no part of its board.
+            EntityId::Decision(_) | EntityId::Drive(_) | EntityId::Session(_) => None,
         })
     }
 

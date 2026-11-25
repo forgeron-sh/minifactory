@@ -15,6 +15,7 @@ pub const fn folder(kind: EntityKind) -> &'static str {
         EntityKind::Fix => "fixes",
         EntityKind::Decision => "decisions",
         EntityKind::Drive => "drives",
+        EntityKind::Session => "sessions",
     }
 }
 

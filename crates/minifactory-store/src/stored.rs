@@ -2,7 +2,8 @@
 
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, FixId, FixItem, FixSnapshot, Milestone, MilestoneId,
-    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Snapshot,
+    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Session, SessionId,
+    Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 
 /// A snapshot of the model that lives in a ref of its own.
 ///
-/// Only the store's five types implement it. `append` trusts `written_alone`, `create`
+/// Only the store's six types implement it. `append` trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
@@ -115,6 +116,7 @@ mod sealed {
     impl Sealed for minifactory_model::FixSnapshot {}
     impl Sealed for minifactory_model::Decision {}
     impl Sealed for minifactory_model::Drive {}
+    impl Sealed for minifactory_model::Session {}
 }
 
 impl Stored for MissionSnapshot {
@@ -236,6 +238,36 @@ impl Stored for Drive {
     }
 
     /// A drive belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Session {
+    type Id = SessionId;
+    type Definition = Session;
+
+    fn id(&self) -> SessionId {
+        self.id
+    }
+
+    fn definition_id(definition: &Session) -> SessionId {
+        definition.id
+    }
+
+    /// A session is created as it starts, whatever its definition says of later
+    /// heartbeats or an end: only events record those (DEC-0016).
+    fn create(definition: Session) -> Self {
+        Session {
+            last_heartbeat: definition.started_at,
+            end: None,
+            ..definition
+        }
+    }
+
+    /// A session belongs to no board: it records what runs, not a step of the flow.
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,
