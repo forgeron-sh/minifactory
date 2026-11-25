@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::actor::{Actor, ROLE_VAR, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::{Ended, exit_code, spawn_and_wait};
+use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
 use crate::shown;
 use crate::write::Fault;
 
@@ -424,7 +424,17 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     if request.dry_run {
         return Ok(dry_run(id, &plan));
     }
-    let ended = spawn_and_wait(plan.command(), deadline).map_err(|err| {
+    let ignored = ignored_signals().map_err(|why| {
+        Failure::new(
+            &what,
+            why,
+            Some(
+                "run minifactory run where /proc is mounted: it reads which signals its caller ignores"
+                    .to_owned(),
+            ),
+        )
+    })?;
+    let ended = spawn_and_wait(plan.command(), deadline, ignored).map_err(|err| {
         Failure::new(
             &what,
             format!("cannot launch or wait for {}: {err}", plan.program),

@@ -50,15 +50,48 @@ const PROC_STATUS: &str = "/proc/self/status";
 /// cannot be read.
 #[cfg(any(target_os = "linux", test))]
 fn parse_sig_ign(status: &str) -> Result<Ignored, String> {
-    let _unused = status;
-    Ok(Ignored::default())
+    let mask = status
+        .lines()
+        .find_map(|line| line.strip_prefix("SigIgn:"))
+        .ok_or_else(|| format!("{PROC_STATUS} has no SigIgn line"))?
+        .trim();
+    // 64 signals, 16 hexadecimal digits; anything else is not a mask this code knows.
+    if mask.is_empty() || mask.len() > 16 || !mask.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!(
+            "the SigIgn line of {PROC_STATUS} is not a hexadecimal mask: {mask:?}"
+        ));
+    }
+    u64::from_str_radix(mask, 16)
+        .map(Ignored)
+        .map_err(|err| format!("the SigIgn line of {PROC_STATUS} is not a mask: {err}"))
+}
+
+/// The signals among INT, TERM and HUP that `run` was started with ignored, read before
+/// `run` sets any handler. Elsewhere than on Linux the disposition cannot be read
+/// without unsafe code, so none counts as ignored and all three are caught.
+pub fn ignored_signals() -> Result<Ignored, String> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string(PROC_STATUS)
+            .map_err(|err| format!("cannot read {PROC_STATUS}: {err}"))?;
+        parse_sig_ign(&status)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(Ignored::default())
+    }
 }
 
 /// Spawns `command` and waits for it, until `deadline` at most. The caller computes the
 /// deadline before anything is spawned, so a time the clock cannot hold is refused while
-/// there is still no session to leave behind.
-pub fn spawn_and_wait(command: Command, deadline: Option<Instant>) -> io::Result<Ended> {
-    imp::spawn_and_wait(command, deadline)
+/// there is still no session to leave behind. A signal in `ignored` is left alone, so the
+/// session inherits it ignored, as `nohup` means.
+pub fn spawn_and_wait(
+    command: Command,
+    deadline: Option<Instant>,
+    ignored: Ignored,
+) -> io::Result<Ended> {
+    imp::spawn_and_wait(command, deadline, ignored)
 }
 
 /// The exit status of a session as `run`'s own: its code, or 128 and the signal that
@@ -110,7 +143,7 @@ mod imp {
     use signal_hook::SigId;
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-    use super::{Ended, GRACE, POLL, wait_until};
+    use super::{Ended, GRACE, Ignored, POLL, wait_until};
 
     /// A signal `run` catches while it waits, so it outlives the session and passes on
     /// its status, and the signal it passes on.
@@ -120,13 +153,18 @@ mod imp {
         signal: Signal,
     }
 
-    fn catch() -> io::Result<Vec<Caught>> {
+    /// Registering a handler would replace an inherited ignore, and the session would
+    /// get the default action back: an ignored signal is neither caught nor forwarded.
+    fn catch(ignored: Ignored) -> io::Result<Vec<Caught>> {
         let mut caught = Vec::new();
         for (number, signal) in [
             (SIGINT, Signal::INT),
             (SIGTERM, Signal::TERM),
             (SIGHUP, Signal::HUP),
         ] {
+            if ignored.has(number) {
+                continue;
+            }
             let flag = Arc::new(AtomicBool::new(false));
             let id = signal_hook::flag::register(number, Arc::clone(&flag))?;
             caught.push(Caught { flag, id, signal });
@@ -149,12 +187,16 @@ mod imp {
         }
     }
 
-    pub fn spawn_and_wait(mut command: Command, deadline: Option<Instant>) -> io::Result<Ended> {
+    pub fn spawn_and_wait(
+        mut command: Command,
+        deadline: Option<Instant>,
+        ignored: Ignored,
+    ) -> io::Result<Ended> {
         let own_group = deadline.is_some();
         if own_group {
             command.process_group(0);
         }
-        let caught = catch()?;
+        let caught = catch(ignored)?;
         let result = command.spawn().and_then(|mut child| {
             let pid = Pid::from_child(&child);
             let forward = || -> io::Result<()> {
@@ -215,8 +257,9 @@ mod imp {
         // A clock that cannot hold the grace skips it: KILL comes at once.
         let grace = Instant::now().checked_add(grace);
         while grace.is_some_and(|grace| Instant::now() < grace) {
+            // An empty group gets no KILL: its id may already name another group.
             if !alive()? {
-                break;
+                return Ok(());
             }
             std::thread::sleep(POLL);
         }
@@ -230,10 +273,14 @@ mod imp {
     use std::process::Command;
     use std::time::Instant;
 
-    use super::{Ended, wait_until};
+    use super::{Ended, Ignored, wait_until};
 
     /// Without process groups, the timeout stops the session's own process only.
-    pub fn spawn_and_wait(mut command: Command, deadline: Option<Instant>) -> io::Result<Ended> {
+    pub fn spawn_and_wait(
+        mut command: Command,
+        deadline: Option<Instant>,
+        _ignored: Ignored,
+    ) -> io::Result<Ended> {
         let mut child = command.spawn()?;
         match wait_until(&mut child, deadline, || Ok(()))? {
             Some(status) => Ok(Ended::Exited(status)),
