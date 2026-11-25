@@ -1,6 +1,6 @@
 # Milestone 1 contract: the files of one save
 
-Blocked before any code: the milestone requires a new `StoreError` variant, and three exhaustive matches on `StoreError` outside `touches` stop compiling when one is added (`crates/minifactory-cli/src/init.rs:76`, `crates/minifactory-cli/src/drive.rs:184`, `crates/minifactory-cli/src/read.rs:481`). The mission's notes (NB-0046) say to stop in that case.
+Blocked before any code: the milestone requires a new `StoreError` variant, and three exhaustive matches on `StoreError` outside `touches` stop compiling when one is added (`crates/minifactory-cli/src/init.rs:61`, `crates/minifactory-cli/src/drive.rs:190`, `crates/minifactory-cli/src/read.rs:481`, the matches rustc reports). The mission's notes (NB-0046) say to stop in that case.
 
 | Requirement | Variants | Test (planned, `crates/minifactory-store/tests/store/diffs.rs`) |
 | --- | --- | --- |
