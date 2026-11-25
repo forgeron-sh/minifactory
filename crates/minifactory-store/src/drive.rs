@@ -10,8 +10,8 @@ use gix::ObjectId;
 use gix::object::Kind;
 use gix::objs::tree::EntryKind as TreeKind;
 use minifactory_model::{
-    Drive, DriveEntry, DriveId, DriveLimits, EntryKind, MissionSnapshot, Readers, Role, Snapshot,
-    Timestamp,
+    Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, MissionId, MissionSnapshot,
+    MissionState, Readers, Role, Snapshot, Timestamp,
 };
 
 use crate::layout::{self, Named};
@@ -206,6 +206,14 @@ fn readers_rule(drive: &Drive) -> String {
         Readers::Everyone => "everyone reads it".to_owned(),
         Readers::Only(only) if only.is_empty() => "it has no reader".to_owned(),
         Readers::Only(only) => format!("its readers are {}", roles(only)),
+    }
+}
+
+/// Refuses a drive whose content was cleaned (DEC-0014).
+const fn not_cleaned(id: DriveId, drive: &Drive) -> Result<(), StoreError> {
+    match drive.cleaned {
+        Some(at) => Err(StoreError::DriveCleaned { drive: id, at }),
+        None => Ok(()),
     }
 }
 
@@ -540,6 +548,7 @@ impl Store {
                 rule: readers_rule(&drive),
             });
         }
+        not_cleaned(id, &drive)?;
         let Some(index) = save.checked_sub(1) else {
             return Ok(Vec::new());
         };
@@ -569,15 +578,42 @@ impl Store {
 
     /// Cleans the content of drive `id` at `at` (DEC-0014), under the store-wide lock:
     /// the drive must be one [`Drive::may_clean`] accepts given the missions that own
-    /// it. Records `Cleaned` on the drive's ref, then deletes its content ref. Returns
-    /// the head the content ref held, `None` when it was never saved.
+    /// it. Records `Cleaned` on the drive's ref; from then on the drive is neither
+    /// saved, restored nor read. Returns the head of its content ref, `None` when it was
+    /// never saved. `remote` is not used yet: the authority's side is not built.
     pub fn clean_drive(
         &self,
-        _id: DriveId,
-        _at: Timestamp,
+        id: DriveId,
+        at: Timestamp,
         _remote: Option<&str>,
     ) -> Result<Option<Head>, StoreError> {
-        Ok(None)
+        let _held = self.lock()?;
+        let drive = self.drive(id)?;
+        drive.may_clean(&self.owners_of(id)?)?;
+        let head = self.head(id)?;
+        self.append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
+        // The content ref is deleted after the event, so a reader that finds the
+        // content gone can always read why. Deleting a ref needs the store's one ref
+        // transaction to delete, which lives outside MIS-0018's touches: the content ref
+        // is kept until that is settled (see the mission's report).
+        let content = self.head_of(&layout::content_ref(id))?;
+        Ok(content)
+    }
+
+    /// Every mission that owns drive `id`, as its own drive or one it declares, with its
+    /// state. A mission that cannot be read stops the caller: a clean must not decide
+    /// without it.
+    fn owners_of(&self, id: DriveId) -> Result<Vec<(MissionId, MissionState)>, StoreError> {
+        let mut owners = Vec::new();
+        for mission in self.list::<MissionId>()?.ids {
+            if let Some(entry) = self.read::<MissionSnapshot>(mission)? {
+                let definition = &entry.snapshot.mission;
+                if definition.drive == Some(id) || definition.drives.contains(&id) {
+                    owners.push((mission, entry.snapshot.state));
+                }
+            }
+        }
+        Ok(owners)
     }
 
     /// The drive `id`, or the error that says it does not exist.
@@ -626,6 +662,7 @@ impl Store {
                 rule: writers_rule(&drive),
             });
         }
+        not_cleaned(id, &drive)?;
         let actual = self.head_of(&reference)?;
         if actual != expected {
             return Err(StoreError::DriveMoved {
@@ -737,6 +774,7 @@ impl Store {
                 rule: readers_rule(&drive),
             });
         }
+        not_cleaned(id, &drive)?;
         let head = self.head_of(&reference)?;
         let files = match head {
             None => Vec::new(),
