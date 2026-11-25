@@ -23,6 +23,9 @@ pub enum Ended {
     Exited(ExitStatus),
     /// Its time was up: it was stopped with its children.
     TimedOut,
+    /// It ended after `run` caught an interrupt, a termination or a hangup: its exit
+    /// status.
+    Interrupted(ExitStatus),
 }
 
 /// The signals `run`'s caller started it with ignored, as the `SigIgn` mask of

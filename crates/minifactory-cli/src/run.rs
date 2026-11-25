@@ -10,7 +10,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use clap::ValueEnum;
-use minifactory_model::{EntityKind, MissionId, MissionSnapshot, MissionState, Role};
+use minifactory_model::{
+    Ending, EntityKind, MissionId, MissionSnapshot, MissionState, Role, Session, SessionId,
+    Timestamp,
+};
 use minifactory_store::Store;
 use minifactory_store::layout::LOCAL_DIR;
 use serde_json::json;
@@ -55,7 +58,12 @@ pub struct AgentConfig {
     pub command: Vec<String>,
     /// The template of the prompt, given to the program as its last argument.
     pub prompt: String,
+    /// How often a running session writes its heartbeat.
+    pub heartbeat_seconds: NonZeroU64,
 }
+
+/// The heartbeat interval when `agent.toml` names none (DEC-0016).
+pub const DEFAULT_HEARTBEAT: NonZeroU64 = NonZeroU64::MIN;
 
 /// Why the configuration cannot be used: the key at fault, or the line of a syntax error.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,7 +157,11 @@ impl AgentConfig {
         if prompt.trim().is_empty() {
             return Err(ConfigIssue::key("prompt", "is empty"));
         }
-        Ok(Self { command, prompt })
+        Ok(Self {
+            command,
+            prompt,
+            heartbeat_seconds: DEFAULT_HEARTBEAT,
+        })
     }
 }
 
@@ -317,6 +329,39 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("minifactory board {id}"),
         ),
     })
+}
+
+/// Whether a role may launch on a mission, from the sessions recorded there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launch {
+    /// A session of that role runs: its identifier, host and start.
+    Refused {
+        running: SessionId,
+        host: String,
+        started_at: Timestamp,
+    },
+    /// No session of that role runs; the stale ones are to be recorded as lost first.
+    Allowed { lost: Vec<SessionId> },
+}
+
+pub fn launch(_sessions: &[Session], _mission: MissionId, _role: Role, _now: Timestamp) -> Launch {
+    Launch::Allowed { lost: Vec::new() }
+}
+
+pub fn next_heartbeat(_last: Instant, _interval: Duration) -> Option<Instant> {
+    None
+}
+
+pub fn heartbeat_due(_last: Instant, _interval: Duration, _now: Instant) -> bool {
+    false
+}
+
+pub fn ending(_ended: Ended) -> Ending {
+    Ending::TimedOut
+}
+
+pub fn host_name(_raw: Option<&str>) -> String {
+    String::new()
 }
 
 /// The system whose rules place the configuration directory.
@@ -543,7 +588,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     })?;
     let summary = |status: serde_json::Value| json!({ "mission": id.to_string(), "role": role.as_str(), "status": status });
     match ended {
-        Ended::Exited(status) => {
+        Ended::Exited(status) | Ended::Interrupted(status) => {
             let code = exit_code(status);
             Ok(warn(
                 Output::new(Vec::new(), summary(json!(code))).with_code(code),
