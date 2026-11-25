@@ -145,6 +145,9 @@ pub struct DriveLimits {
     pub max_files: usize,
 }
 
+/// The fixed caps the limits' own tests were written against. Tests only: a drive is
+/// judged by its own caps (DEC-0018), never by a fixed default.
+#[cfg(test)]
 impl Default for DriveLimits {
     fn default() -> Self {
         Self {

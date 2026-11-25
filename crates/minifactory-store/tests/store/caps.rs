@@ -200,7 +200,7 @@ fn restore_and_reading_a_save_judge_by_the_drives_caps() {
         max: 1_000,
     };
     let names_the_cap = |err: StoreError| match err {
-        StoreError::DriveContent { issues, .. } => assert_eq!(issues, [cap.clone()]),
+        StoreError::DriveContent { issues, .. } => assert_eq!(issues, std::slice::from_ref(&cap)),
         other => panic!("not a content refusal: {other}"),
     };
     names_the_cap(
