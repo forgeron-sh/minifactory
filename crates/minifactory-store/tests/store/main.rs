@@ -29,6 +29,8 @@ mod names;
 #[cfg(test)]
 mod objects;
 #[cfg(test)]
+mod sessions;
+#[cfg(test)]
 mod sync;
 #[cfg(test)]
 mod unreadable;
