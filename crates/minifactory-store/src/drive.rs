@@ -578,9 +578,9 @@ impl Store {
 
     /// Cleans the content of drive `id` at `at` (DEC-0014), under the store-wide lock:
     /// the drive must be one [`Drive::may_clean`] accepts given the missions that own
-    /// it. Records `Cleaned` on the drive's ref; from then on the drive is neither
-    /// saved, restored nor read. Returns the head of its content ref, `None` when it was
-    /// never saved. `remote` is not used yet: the authority's side is not built.
+    /// it. Records `Cleaned` on the drive's ref, then deletes its content ref; from then
+    /// on the drive is neither saved, restored nor read. Returns the head the content ref
+    /// held, `None` when it was never saved.
     pub fn clean_drive(
         &self,
         id: DriveId,
@@ -592,11 +592,13 @@ impl Store {
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
         self.append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
-        // The content ref is deleted after the event, so a reader that finds the
-        // content gone can always read why. Deleting a ref needs the store's one ref
-        // transaction to delete, which lives outside MIS-0018's touches: the content ref
-        // is kept until that is settled (see the mission's report).
-        let content = self.head_of(&layout::content_ref(id))?;
+        // The event first, then the deletion: a reader that finds the content gone can
+        // always read why.
+        let reference = layout::content_ref(id);
+        let content = self.head_of(&reference)?;
+        if let Some(content) = content {
+            self.delete_refs(&[(reference, content)])?;
+        }
         Ok(content)
     }
 
