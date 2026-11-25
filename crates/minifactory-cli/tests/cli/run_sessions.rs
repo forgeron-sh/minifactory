@@ -347,3 +347,104 @@ fn a_dry_run_writes_no_session() {
     assert_eq!(Pair::refs(&setup.repo.path), before);
     assert!(sessions(&setup).is_empty());
 }
+
+// MIS-0021 fix round 1: the time `run` spends recording the session is not the agent's.
+
+/// An authority whose push waits three seconds, then fails: an ssh remote that does not
+/// answer, as from a laptop offline.
+fn with_slow_authority(setup: &Setup) {
+    setup.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "ssh://unreachable.invalid/repo.git",
+    ]);
+    setup
+        .repo
+        .git(&["config", "core.sshCommand", "sleep 3; false"]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
+}
+
+#[test]
+fn a_slow_creation_push_does_not_time_out_an_agent_that_exits() {
+    let setup = sessioned();
+    with_slow_authority(&setup);
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "2"]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "5")], &args);
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    assert_eq!(run.stderr.trim_end().lines().count(), 1, "{:?}", run.stderr);
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+}
+
+#[test]
+fn an_agent_that_exits_during_a_heartbeat_push_ends_exited() {
+    let setup = sessioned();
+    with_slow_authority(&setup);
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "4"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_PAUSE", "1.5"), ("AGENT_EXIT", "5")],
+        &args,
+    );
+    assert_eq!(run.code, 5, "{}", run.stderr);
+    assert!(heartbeats(&setup, ses(1)) >= 1);
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+}
+
+#[test]
+fn an_agent_that_exits_while_the_store_lock_is_held_ends_exited() {
+    let setup = sessioned();
+    let started = setup.repo.outside().join("started");
+    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
+        .env("AGENT_MARK", &started)
+        .env("AGENT_PAUSE", "1.5")
+        .env("AGENT_EXIT", "5")
+        .args(CODER)
+        .args(["--timeout", "2"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&started);
+    // The lock another writer of this repository holds, taken as run takes it, over the
+    // first heartbeat and past the agent's exit and its deadline.
+    let store = setup.repo.store();
+    let writer = store.writer().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    drop(writer);
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(5), "{output:?}");
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+}
+
+#[test]
+fn a_slow_authority_still_lets_the_timeout_stop_a_hanging_agent() {
+    let setup = sessioned();
+    with_slow_authority(&setup);
+    let hang = setup.repo.outside().join("hang");
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "2"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_HANG", path(&hang))],
+        &args,
+    );
+    assert_eq!(run.code, 124, "{}", run.stderr);
+    assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::TimedOut));
+}

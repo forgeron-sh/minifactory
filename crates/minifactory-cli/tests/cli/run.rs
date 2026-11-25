@@ -10,7 +10,8 @@ use crate::common::*;
 /// other variables make it copy its stdin, run a human gate, hang with children, or end
 /// by a signal. `AGENT_SESSION` names a file it writes its session variable and the
 /// session refs of its directory to; `AGENT_AUTHORITY` a bare repository whose session
-/// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping.
+/// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping;
+/// `AGENT_PAUSE` a number of seconds it sleeps before it exits with `AGENT_EXIT`.
 const AGENT: &str = r#"#!/bin/sh
 printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
@@ -51,6 +52,7 @@ if [ -n "$AGENT_SESSION" ]; then
 fi
 if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
 if [ -n "$AGENT_SLEEP" ]; then exec sleep "$AGENT_SLEEP"; fi
+if [ -n "$AGENT_PAUSE" ]; then sleep "$AGENT_PAUSE"; fi
 exit "${AGENT_EXIT:-0}"
 "#;
 
