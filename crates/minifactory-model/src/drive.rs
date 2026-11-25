@@ -10,8 +10,9 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::flow::MissionState;
 use crate::id::{DriveId, MissionId};
-use crate::progress::{Refusal, Snapshot, SnapshotIssue};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
 pub mod content;
@@ -110,6 +111,11 @@ pub struct Drive {
     /// Default none.
     pub writers: Vec<Role>,
     pub readers: Readers,
+    /// When its content was cleaned (DEC-0014); set only by [`DriveEvent::Cleaned`]. A
+    /// drive never cleaned does not write the field, so drives stored before it read
+    /// and write back the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cleaned: Option<Timestamp>,
 }
 
 impl Drive {
@@ -129,6 +135,7 @@ impl Drive {
             layout,
             writers: Vec::new(),
             readers: Readers::Everyone,
+            cleaned: None,
         }
     }
 
@@ -170,19 +177,49 @@ impl Drive {
             })
             .collect()
     }
+
+    /// Whether a human may clean the drive's content (DEC-0014), given every mission that
+    /// owns it, as its own drive or one it declares, with its state.
+    pub fn may_clean(&self, _owners: &[(MissionId, MissionState)]) -> Result<(), CleanRefusal> {
+        Ok(())
+    }
 }
 
-/// An event on a drive's own ref. The model defines none yet: a drive's ref holds its
-/// creation, and its content belongs to the drive mission (DEC-0004).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum DriveEvent {}
+/// Why a drive's content may not be cleaned (DEC-0014).
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum CleanRefusal {
+    #[error("{drive} is permanent: a permanent drive is never cleaned")]
+    Permanent { drive: DriveId },
+    #[error("{drive} was already cleaned")]
+    Cleaned { drive: DriveId, at: Timestamp },
+    #[error("{drive} belongs to no mission, so no finished mission lets it be cleaned")]
+    NoMission { drive: DriveId },
+    #[error(
+        "{drive} belongs to {mission}, which is {state}: only a done or abandoned mission's drive is cleaned"
+    )]
+    Unfinished {
+        drive: DriveId,
+        mission: MissionId,
+        state: MissionState,
+    },
+}
 
-/// A drive is its own snapshot until it has events.
+/// An event on a drive's own ref. Its content belongs to the drive's content ref
+/// (DEC-0004); the drive's own ref records only what happens to the drive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriveEvent {
+    /// A human cleaned the drive's content (DEC-0014).
+    Cleaned { at: Timestamp },
+}
+
 impl Snapshot for Drive {
     type Event = DriveEvent;
 
     fn apply(&self, event: &DriveEvent) -> Result<Self, Refusal> {
-        match *event {}
+        match event {
+            DriveEvent::Cleaned { .. } => Ok(self.clone()),
+        }
     }
 
     /// Writers that cannot read are reported by [`Drive::issues`], not refused
