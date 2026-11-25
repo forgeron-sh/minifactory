@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
+use minifactory_model::drive::CleanRefusal;
 use minifactory_model::{
     BoardError, ContentIssue, DriveId, IdsExhausted, MissionId, Refusal, Role, SnapshotIssue,
+    Timestamp,
 };
 use thiserror::Error;
 
@@ -145,6 +147,31 @@ pub enum StoreError {
         save: usize,
         saves: usize,
     },
+    /// A drive whose content a human cleaned (DEC-0014): nothing of it is saved,
+    /// restored or read again. `at` is in seconds since the Unix epoch.
+    #[error("{drive} was cleaned at {} (Unix seconds): its content is gone for good", .at.as_unix_seconds())]
+    DriveCleaned { drive: DriveId, at: Timestamp },
+    /// A clean the authority did not take whole. When `sent` is false the authority
+    /// refused the `Cleaned` event and nothing was deleted anywhere; when true the event
+    /// is there but its content ref is not deleted. Either way the content ref here is
+    /// kept, and a sync finishes the clean.
+    #[error(
+        "{}: {reason}; the content ref here is kept, and a sync finishes the clean",
+        if *.sent {
+            format!("the cleaned event of {drive} is on {remote}, but its content ref could not be deleted there")
+        } else {
+            format!("{remote} refused the cleaned event of {drive}, so its content was deleted nowhere")
+        }
+    )]
+    CleanNotPushed {
+        drive: DriveId,
+        remote: String,
+        sent: bool,
+        reason: String,
+    },
+    /// A clean the rules of DEC-0014 refuse: nothing was written.
+    #[error(transparent)]
+    NotCleanable(#[from] CleanRefusal),
 }
 
 impl StoreError {
@@ -179,7 +206,10 @@ impl StoreError {
             | StoreError::DriveRefused { .. }
             | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
-            | StoreError::NoSuchSave { .. } => false,
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
+            | StoreError::NotCleanable(_)
+            | StoreError::CleanNotPushed { .. } => false,
         }
     }
 

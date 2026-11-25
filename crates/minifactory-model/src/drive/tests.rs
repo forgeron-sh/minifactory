@@ -174,8 +174,7 @@ fn drives_whose_writers_read_have_no_issue() {
     assert_eq!(notebook.issues(), []);
 }
 
-// A drive has its own ref (DEC-0009). The model defines no drive event yet, so its
-// snapshot is its definition.
+// A drive has its own ref (DEC-0009). Before any event, its snapshot is its definition.
 
 #[test]
 fn a_drive_round_trips_through_its_format() {
@@ -210,4 +209,188 @@ fn a_drive_is_its_own_snapshot() {
     let none: [DriveEvent; 0] = [];
     assert_eq!(drive.replay(&none).unwrap(), drive);
     assert_eq!(drive.validate(), Ok(()));
+}
+
+// MIS-0018: a human cleans the content of a finished mission's drive (DEC-0014).
+
+use crate::flow::MissionState;
+use crate::id::MissionId;
+use crate::progress::Timestamp;
+
+const UNFINISHED: [MissionState; 5] = [
+    MissionState::Draft,
+    MissionState::Ready,
+    MissionState::Running,
+    MissionState::Review,
+    MissionState::Problem,
+];
+
+fn mission_drive() -> Drive {
+    Drive::for_mission(DriveId::new(1), MissionId::new(3))
+}
+
+fn owner(state: MissionState) -> [(MissionId, MissionState); 1] {
+    [(MissionId::new(3), state)]
+}
+
+fn cleaned_at(drive: &Drive, seconds: u64) -> Drive {
+    drive
+        .apply(&DriveEvent::Cleaned {
+            at: Timestamp::from_unix_seconds(seconds),
+        })
+        .unwrap()
+}
+
+#[test]
+fn a_cleaned_event_records_when_the_drive_was_cleaned() {
+    let drive = mission_drive();
+    assert_eq!(drive.cleaned, None);
+    let cleaned = cleaned_at(&drive, 40);
+    assert_eq!(cleaned.cleaned, Some(Timestamp::from_unix_seconds(40)));
+    // Nothing else of the drive changes.
+    assert_eq!(
+        Drive {
+            cleaned: None,
+            ..cleaned.clone()
+        },
+        drive
+    );
+    let text = serde_json::to_string(&cleaned).unwrap();
+    assert_eq!(serde_json::from_str::<Drive>(&text).unwrap(), cleaned);
+    let event = serde_json::to_string(&DriveEvent::Cleaned {
+        at: Timestamp::from_unix_seconds(40),
+    })
+    .unwrap();
+    assert_eq!(event, r#"{"cleaned":{"at":40}}"#);
+}
+
+#[test]
+fn a_drive_never_cleaned_reads_and_writes_as_before() {
+    let drive = mission_drive();
+    let text = serde_json::to_string(&drive).unwrap();
+    assert!(!text.contains("cleaned"), "{text}");
+    assert_eq!(serde_json::from_str::<Drive>(&text).unwrap(), drive);
+}
+
+#[test]
+fn a_mission_drive_of_a_done_or_abandoned_mission_may_be_cleaned() {
+    let drive = mission_drive();
+    for state in [MissionState::Done, MissionState::Abandoned] {
+        assert_eq!(drive.may_clean(&owner(state)), Ok(()), "{state}");
+    }
+    // A shared drive whose lifetime is the mission's follows the same rule.
+    let mut shared = Drive::new(
+        DriveId::new(2),
+        "shared",
+        Scope::Shared,
+        Lifetime::Mission,
+        Layout::Free,
+    );
+    shared.writers = vec![Role::Coder];
+    assert_eq!(shared.may_clean(&owner(MissionState::Done)), Ok(()));
+    assert_eq!(
+        shared.may_clean(&[
+            (MissionId::new(3), MissionState::Done),
+            (MissionId::new(4), MissionState::Abandoned),
+        ]),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_permanent_drive_is_never_cleaned() {
+    let notebook = Drive::new(
+        DriveId::new(2),
+        "notebook",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    let refused = Err(CleanRefusal::Permanent {
+        drive: DriveId::new(2),
+    });
+    assert_eq!(notebook.may_clean(&[]), refused);
+    for state in [MissionState::Done, MissionState::Abandoned] {
+        assert_eq!(notebook.may_clean(&owner(state)), refused, "{state}");
+    }
+}
+
+#[test]
+fn a_drive_of_an_unfinished_mission_is_refused_with_its_state() {
+    let drive = mission_drive();
+    for state in UNFINISHED {
+        let refused = drive.may_clean(&owner(state));
+        assert_eq!(
+            refused,
+            Err(CleanRefusal::Unfinished {
+                drive: DriveId::new(1),
+                mission: MissionId::new(3),
+                state,
+            }),
+            "{state}"
+        );
+        let line = refused.unwrap_err().to_string();
+        assert!(line.contains(state.as_str()), "{line}");
+        assert!(line.contains("MIS-0003"), "{line}");
+    }
+    // One unfinished owner among finished ones is enough to refuse, and it is named.
+    assert_eq!(
+        drive.may_clean(&[
+            (MissionId::new(3), MissionState::Done),
+            (MissionId::new(4), MissionState::Running),
+        ]),
+        Err(CleanRefusal::Unfinished {
+            drive: DriveId::new(1),
+            mission: MissionId::new(4),
+            state: MissionState::Running,
+        })
+    );
+}
+
+#[test]
+fn a_drive_no_mission_owns_is_refused() {
+    assert_eq!(
+        mission_drive().may_clean(&[]),
+        Err(CleanRefusal::NoMission {
+            drive: DriveId::new(1)
+        })
+    );
+}
+
+#[test]
+fn a_cleaned_drive_is_refused_as_already_cleaned() {
+    let cleaned = cleaned_at(&mission_drive(), 40);
+    for state in [MissionState::Done, MissionState::Abandoned] {
+        assert_eq!(
+            cleaned.may_clean(&owner(state)),
+            Err(CleanRefusal::Cleaned {
+                drive: DriveId::new(1),
+                at: Timestamp::from_unix_seconds(40),
+            }),
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn a_second_cleaned_event_is_refused_naming_the_first() {
+    let cleaned = cleaned_at(&mission_drive(), 40);
+    assert_eq!(
+        cleaned.apply(&DriveEvent::Cleaned {
+            at: Timestamp::from_unix_seconds(41),
+        }),
+        Err(Refusal::DriveCleaned {
+            drive: DriveId::new(1),
+            at: Timestamp::from_unix_seconds(40),
+        })
+    );
+    assert_eq!(
+        cleaned.replay(&[DriveEvent::Cleaned {
+            at: Timestamp::from_unix_seconds(41),
+        }]),
+        Err(Refusal::DriveCleaned {
+            drive: DriveId::new(1),
+            at: Timestamp::from_unix_seconds(40),
+        })
+    );
 }

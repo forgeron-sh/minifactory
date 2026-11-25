@@ -1,4 +1,4 @@
-//! Writing. Every ref the store moves goes through [`Store::transact`], one ref
+//! Writing. Every ref the store moves or deletes goes through one ref
 //! transaction that checks each ref still points at the head its writer read.
 
 use std::collections::hash_map::RandomState;
@@ -24,6 +24,13 @@ pub(crate) struct Move {
     pub(crate) reference: String,
     pub(crate) expected: Option<Head>,
     pub(crate) new: Head,
+}
+
+/// One edit of the transaction: a ref moved to `new`, or deleted when `new` is `None`.
+struct Step<'a> {
+    reference: &'a str,
+    expected: Option<Head>,
+    new: Option<Head>,
 }
 
 /// The identity of the store's commits. Who acted is a rule of the CLI (DEC-0009), not
@@ -160,23 +167,58 @@ impl Store {
     /// on a ref; a lock still there after that is reported with its file, since a
     /// writer that crashed between preparing and committing leaves it behind.
     pub(crate) fn transact(&self, moves: &[Move]) -> Result<(), StoreError> {
+        let steps: Vec<Step> = moves
+            .iter()
+            .map(|step| Step {
+                reference: &step.reference,
+                expected: step.expected,
+                new: Some(step.new),
+            })
+            .collect();
+        self.apply_steps(&steps)
+    }
+
+    /// Deletes every ref of `deletions`, each only if it still points at the head given,
+    /// or none, with the same checks and errors as [`Store::transact`].
+    pub(crate) fn delete_refs(&self, deletions: &[(String, Head)]) -> Result<(), StoreError> {
+        let steps: Vec<Step> = deletions
+            .iter()
+            .map(|(reference, expected)| Step {
+                reference,
+                expected: Some(*expected),
+                new: None,
+            })
+            .collect();
+        self.apply_steps(&steps)
+    }
+
+    /// The one ref transaction of the store: moves and deletions alike go through it.
+    fn apply_steps(&self, steps: &[Step<'_>]) -> Result<(), StoreError> {
         let mut edits = Vec::new();
-        for step in moves {
-            let name = FullName::try_from(step.reference.as_str())
-                .map_err(|err| StoreError::corrupt(&step.reference, err.to_string()))?;
-            edits.push(RefEdit {
-                change: Change::Update {
+        for step in steps {
+            let name = FullName::try_from(step.reference)
+                .map_err(|err| StoreError::corrupt(step.reference, err.to_string()))?;
+            let expected = match step.expected {
+                None => PreviousValue::MustNotExist,
+                Some(head) => PreviousValue::MustExistAndMatch(Target::Object(head.0)),
+            };
+            let change = match step.new {
+                Some(new) => Change::Update {
                     log: LogChange {
                         mode: RefLog::AndReference,
                         force_create_reflog: false,
                         message: "minifactory".into(),
                     },
-                    expected: match step.expected {
-                        None => PreviousValue::MustNotExist,
-                        Some(head) => PreviousValue::MustExistAndMatch(Target::Object(head.0)),
-                    },
-                    new: Target::Object(step.new.0),
+                    expected,
+                    new: Target::Object(new.0),
                 },
+                None => Change::Delete {
+                    expected,
+                    log: RefLog::AndReference,
+                },
+            };
+            edits.push(RefEdit {
+                change,
                 name,
                 deref: false,
             });
@@ -195,19 +237,19 @@ impl Store {
             Err(source) => {
                 // The transaction has released its locks: what each ref holds now says
                 // whether a writer got there first.
-                for step in moves {
-                    let actual = self.head_of(&step.reference)?;
+                for step in steps {
+                    let actual = self.head_of(step.reference)?;
                     if actual != step.expected {
                         return Err(StoreError::Conflict {
-                            reference: step.reference.clone(),
+                            reference: step.reference.to_owned(),
                             expected: step.expected,
                             actual,
                         });
                     }
                 }
-                let held = moves
+                let held = steps
                     .iter()
-                    .map(|step| self.lock_file(&step.reference))
+                    .map(|step| self.lock_file(step.reference))
                     .chain([self.lock_file("packed-refs")])
                     .find(|file| file.exists());
                 Err(match held {

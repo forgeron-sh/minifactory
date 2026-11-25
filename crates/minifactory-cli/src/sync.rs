@@ -16,7 +16,7 @@ const SET_AUTHORITY: &str = "git remote add <name> <url>, then minifactory init 
 
 /// The configured authority, checked to be a remote's name: the store names its tracking
 /// refs after it, so a URL or a path would fail every fetch while pushes went through.
-fn authority(store: &Store) -> Result<String, Failure> {
+pub fn authority(store: &Store) -> Result<String, Failure> {
     let Some(authority) = store.authority() else {
         return Err(Failure::new(
             "cannot sync",
@@ -124,6 +124,9 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
             flag.reference, flag.reason
         )
     }));
+    text.extend(fetched.dropped.iter().map(|reference| {
+        format!("dropped {reference}: its drive was cleaned, so its content is deleted here too")
+    }));
     text.extend(junk.iter().map(|stray| {
         format!(
             "junk {}: {}; a push carries it to {authority}, remove it with git update-ref -d {}",
@@ -152,6 +155,7 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
             "tampered": flagged_json(&fetched.tampered),
             "boards": flagged_json(&fetched.boards),
             "contents": flagged_json(&fetched.contents),
+            "dropped": fetched.dropped,
             "junk": strays_json(junk),
             "pushed": pushed,
         }),
