@@ -1,0 +1,400 @@
+//! MIS-0020 milestone 1: the session entity, its events and its computed state.
+
+use super::*;
+use crate::flow::{parse_state, state_names};
+use crate::id::{EntityId, EntityKind, NumberedId, next};
+use crate::role::HumanForm;
+
+const INTERVAL: u64 = 300;
+const START: u64 = 1_000_000;
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+fn ses() -> SessionId {
+    SessionId::new(1)
+}
+
+fn started() -> Session {
+    Session::start(
+        ses(),
+        MissionId::new(7),
+        Role::Coder,
+        "laptop",
+        at(START),
+        INTERVAL,
+    )
+    .unwrap()
+}
+
+fn heartbeat(seconds: u64) -> SessionEvent {
+    SessionEvent::Heartbeat { at: at(seconds) }
+}
+
+fn ended(seconds: u64) -> SessionEvent {
+    SessionEvent::Ended {
+        at: at(seconds),
+        how: Ending::Exited { code: 0 },
+    }
+}
+
+fn lost(seconds: u64) -> SessionEvent {
+    SessionEvent::Lost { at: at(seconds) }
+}
+
+#[test]
+fn the_session_kind_has_its_prefix_and_name() {
+    assert_eq!(EntityKind::Session.prefix(), "SES");
+    assert_eq!(EntityKind::Session.as_str(), "session");
+    assert!(EntityKind::ALL.contains(&EntityKind::Session));
+    assert_eq!(
+        "SES-0004".parse::<EntityId>().unwrap(),
+        EntityId::Session(SessionId::new(4))
+    );
+    assert_eq!(
+        "SES-0004".parse::<EntityId>().unwrap().kind(),
+        EntityKind::Session
+    );
+}
+
+#[test]
+fn session_ids_parse_like_the_others() {
+    assert_eq!("SES-0012".parse::<SessionId>().unwrap(), SessionId::new(12));
+    assert_eq!(SessionId::new(12).to_string(), "SES-0012");
+    assert_eq!(SessionId::new(12_345).to_string(), "SES-12345");
+    for bad in [
+        "SES-012",
+        "SES-0000",
+        "SES-00012",
+        "ses-0001",
+        "DRV-0001",
+        "SES0001",
+    ] {
+        assert!(bad.parse::<SessionId>().is_err(), "{bad}");
+    }
+    assert!("SES-0001".parse::<crate::id::DriveId>().is_err());
+    assert_eq!(next::<SessionId>(None).unwrap(), SessionId::new(1));
+    assert_eq!(next(Some(SessionId::new(9))).unwrap(), SessionId::new(10));
+    assert_eq!(<SessionId as NumberedId>::KIND, EntityKind::Session);
+}
+
+#[test]
+fn the_session_states_are_named_for_filters() {
+    assert_eq!(
+        state_names(EntityKind::Session),
+        &["running", "stale", "ended", "lost"]
+    );
+    for state in SessionState::ALL {
+        assert_eq!(
+            parse_state(EntityKind::Session, state.as_str()).unwrap(),
+            state.as_str()
+        );
+    }
+    assert!(parse_state(EntityKind::Session, "done").is_err());
+}
+
+#[test]
+fn a_session_starts_running_for_each_agent_role() {
+    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
+        let session = Session::start(
+            ses(),
+            MissionId::new(7),
+            role,
+            "laptop",
+            at(START),
+            INTERVAL,
+        )
+        .unwrap();
+        assert_eq!(session.role, role);
+        assert_eq!(session.mission, MissionId::new(7));
+        assert_eq!(session.host, "laptop");
+        assert_eq!(session.started_at, at(START));
+        assert_eq!(session.interval_seconds, INTERVAL);
+        assert_eq!(session.last_heartbeat, at(START));
+        assert_eq!(session.end, None);
+        assert_eq!(session.validate(), Ok(()));
+        assert_eq!(session.state(at(START)), SessionState::Running);
+    }
+}
+
+#[test]
+fn a_human_cannot_start_a_session() {
+    for form in [HumanForm::Terminal, HumanForm::Mcp] {
+        let role = Role::Human(form);
+        assert_eq!(
+            Session::start(
+                ses(),
+                MissionId::new(7),
+                role,
+                "laptop",
+                at(START),
+                INTERVAL
+            ),
+            Err(SessionError::NotAnAgent { role })
+        );
+    }
+}
+
+#[test]
+fn a_session_needs_an_interval() {
+    assert_eq!(
+        Session::start(
+            ses(),
+            MissionId::new(7),
+            Role::Coder,
+            "laptop",
+            at(START),
+            0
+        ),
+        Err(SessionError::ZeroInterval)
+    );
+}
+
+#[test]
+fn a_stored_session_that_no_start_makes_is_invalid() {
+    for form in [HumanForm::Terminal, HumanForm::Mcp] {
+        let role = Role::Human(form);
+        let session = Session { role, ..started() };
+        assert_eq!(
+            session.validate(),
+            Err(SnapshotIssue::SessionNotAnAgent {
+                session: ses(),
+                role
+            })
+        );
+    }
+    let zero = Session {
+        interval_seconds: 0,
+        ..started()
+    };
+    assert_eq!(
+        zero.validate(),
+        Err(SnapshotIssue::SessionZeroInterval { session: ses() })
+    );
+    let before_start = Session {
+        last_heartbeat: at(START - 1),
+        ..started()
+    };
+    assert_eq!(
+        before_start.validate(),
+        Err(SnapshotIssue::SessionBackwards { session: ses() })
+    );
+    let end_before_heartbeat = Session {
+        last_heartbeat: at(START + 10),
+        end: Some(SessionEnd::Lost { at: at(START + 9) }),
+        ..started()
+    };
+    assert_eq!(
+        end_before_heartbeat.validate(),
+        Err(SnapshotIssue::SessionBackwards { session: ses() })
+    );
+}
+
+#[test]
+fn heartbeats_move_the_last_heartbeat() {
+    let session = started()
+        .replay(&[heartbeat(START + 300), heartbeat(START + 600)])
+        .unwrap();
+    assert_eq!(session.last_heartbeat, at(START + 600));
+    assert_eq!(session.started_at, at(START));
+    assert_eq!(session.end, None);
+    // Two writes in the same second are not out of order.
+    let again = session.apply(&heartbeat(START + 600)).unwrap();
+    assert_eq!(again.last_heartbeat, at(START + 600));
+}
+
+#[test]
+fn a_heartbeat_earlier_than_the_last_is_refused() {
+    let session = started().apply(&heartbeat(START + 600)).unwrap();
+    assert_eq!(
+        session.apply(&heartbeat(START + 599)),
+        Err(Refusal::SessionBackwards {
+            session: ses(),
+            at: at(START + 599),
+            last: at(START + 600),
+        })
+    );
+    assert_eq!(
+        started().apply(&heartbeat(START - 1)),
+        Err(Refusal::SessionBackwards {
+            session: ses(),
+            at: at(START - 1),
+            last: at(START),
+        })
+    );
+}
+
+#[test]
+fn ended_is_accepted_each_way() {
+    for how in [
+        Ending::Exited { code: 0 },
+        Ending::Exited { code: 3 },
+        Ending::Exited { code: -1 },
+        Ending::TimedOut,
+        Ending::Interrupted,
+    ] {
+        let session = started()
+            .replay(&[
+                heartbeat(START + 300),
+                SessionEvent::Ended {
+                    at: at(START + 400),
+                    how,
+                },
+            ])
+            .unwrap();
+        assert_eq!(
+            session.end,
+            Some(SessionEnd::Ended {
+                at: at(START + 400),
+                how
+            })
+        );
+        assert_eq!(session.last_heartbeat, at(START + 300));
+        assert_eq!(session.validate(), Ok(()));
+    }
+}
+
+#[test]
+fn lost_is_accepted() {
+    let session = started().apply(&lost(START + 5_000)).unwrap();
+    assert_eq!(
+        session.end,
+        Some(SessionEnd::Lost {
+            at: at(START + 5_000)
+        })
+    );
+    assert_eq!(session.validate(), Ok(()));
+}
+
+#[test]
+fn a_heartbeat_after_an_end_is_refused() {
+    for end in [ended(START + 10), lost(START + 10)] {
+        let over = started().apply(&end).unwrap();
+        assert_eq!(
+            over.apply(&heartbeat(START + 20)),
+            Err(Refusal::SessionOver { session: ses() })
+        );
+    }
+}
+
+#[test]
+fn an_end_after_an_end_is_refused() {
+    for first in [ended(START + 10), lost(START + 10)] {
+        for second in [ended(START + 20), lost(START + 20)] {
+            let over = started().apply(&first).unwrap();
+            assert_eq!(
+                over.apply(&second),
+                Err(Refusal::SessionOver { session: ses() }),
+                "{first:?} then {second:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_end_before_the_last_heartbeat_is_refused() {
+    let session = started().apply(&heartbeat(START + 600)).unwrap();
+    for end in [ended(START + 599), lost(START + 599)] {
+        assert_eq!(
+            session.apply(&end),
+            Err(Refusal::SessionBackwards {
+                session: ses(),
+                at: at(START + 599),
+                last: at(START + 600),
+            })
+        );
+    }
+    // Before the start itself.
+    for end in [ended(START - 1), lost(START - 1)] {
+        assert_eq!(
+            started().apply(&end),
+            Err(Refusal::SessionBackwards {
+                session: ses(),
+                at: at(START - 1),
+                last: at(START),
+            })
+        );
+    }
+}
+
+#[test]
+fn the_state_is_running_until_three_intervals_without_a_heartbeat() {
+    let session = started().apply(&heartbeat(START + 600)).unwrap();
+    let last = START + 600;
+    let three = 3 * INTERVAL;
+    assert_eq!(session.state(at(last)), SessionState::Running);
+    assert_eq!(session.state(at(last + three - 1)), SessionState::Running);
+    assert_eq!(session.state(at(last + three)), SessionState::Stale);
+    assert_eq!(session.state(at(last + three + 1)), SessionState::Stale);
+    assert_eq!(session.state(at(last + 100 * three)), SessionState::Stale);
+}
+
+#[test]
+fn the_state_follows_the_interval_of_the_session() {
+    let session =
+        Session::start(ses(), MissionId::new(7), Role::Coder, "ci", at(START), 60).unwrap();
+    assert_eq!(session.state(at(START + 179)), SessionState::Running);
+    assert_eq!(session.state(at(START + 180)), SessionState::Stale);
+}
+
+#[test]
+fn a_reader_clock_behind_the_last_heartbeat_sees_a_running_session() {
+    let session = started().apply(&heartbeat(START + 600)).unwrap();
+    assert_eq!(session.state(at(START)), SessionState::Running);
+}
+
+#[test]
+fn an_ended_or_lost_session_keeps_its_state_whatever_the_time() {
+    let over = started().apply(&ended(START + 10)).unwrap();
+    let gone = started().apply(&lost(START + 10)).unwrap();
+    for now in [
+        START,
+        START + 10,
+        START + 3 * INTERVAL - 1,
+        START + 3 * INTERVAL,
+        START + 1_000_000,
+    ] {
+        assert_eq!(over.state(at(now)), SessionState::Ended);
+        assert_eq!(gone.state(at(now)), SessionState::Lost);
+    }
+}
+
+#[test]
+fn a_session_round_trips_through_json() {
+    let session = started()
+        .replay(&[
+            heartbeat(START + 300),
+            SessionEvent::Ended {
+                at: at(START + 400),
+                how: Ending::Exited { code: 2 },
+            },
+        ])
+        .unwrap();
+    let json = serde_json::to_value(&session).unwrap();
+    assert_eq!(json["id"], "SES-0001");
+    assert_eq!(json["mission"], "MIS-0007");
+    assert_eq!(json["role"], "coder");
+    assert_eq!(json["host"], "laptop");
+    assert_eq!(json["started_at"], START);
+    assert_eq!(json["interval_seconds"], INTERVAL);
+    assert_eq!(json["last_heartbeat"], START + 300);
+    let back: Session = serde_json::from_value(json).unwrap();
+    assert_eq!(back, session);
+    for event in [
+        heartbeat(START),
+        ended(START),
+        lost(START),
+        SessionEvent::Ended {
+            at: at(START),
+            how: Ending::TimedOut,
+        },
+        SessionEvent::Ended {
+            at: at(START),
+            how: Ending::Interrupted,
+        },
+    ] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<SessionEvent>(&text).unwrap(), event);
+    }
+}

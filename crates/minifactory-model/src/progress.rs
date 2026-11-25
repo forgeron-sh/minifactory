@@ -14,7 +14,10 @@ use thiserror::Error;
 
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
-use crate::id::{DecisionId, DriveId, FixId, IdError, MilestoneId, MissionId, WorkItemId};
+use crate::id::{
+    DecisionId, DriveId, FixId, IdError, MilestoneId, MissionId, SessionId, WorkItemId,
+};
+use crate::role::Role;
 
 /// A reviewer that still refuses after this many rounds of fix sends the mission to a
 /// human (DEC-0002).
@@ -284,6 +287,19 @@ pub enum Refusal {
     /// since the Unix epoch.
     #[error("{drive} was already cleaned at {} (Unix seconds)", .at.as_unix_seconds())]
     DriveCleaned { drive: DriveId, at: Timestamp },
+    /// Times are in seconds since the Unix epoch.
+    #[error("{session} has ended: nothing follows its end")]
+    SessionOver { session: SessionId },
+    #[error(
+        "{session}: an event at {} cannot follow the last heartbeat at {} (Unix seconds)",
+        .at.as_unix_seconds(),
+        .last.as_unix_seconds()
+    )]
+    SessionBackwards {
+        session: SessionId,
+        at: Timestamp,
+        last: Timestamp,
+    },
 }
 
 /// Why a snapshot read from storage cannot be one the fold of its events produced.
@@ -308,6 +324,12 @@ pub enum SnapshotIssue {
     FixRoundNotOpened { item: FixId, round: u8, opened: u8 },
     #[error("{item} is given twice")]
     DuplicateFix { item: FixId },
+    #[error("{session} is run by {role}: a session runs an agent role")]
+    SessionNotAnAgent { session: SessionId, role: Role },
+    #[error("{session} has a heartbeat interval of 0 seconds")]
+    SessionZeroInterval { session: SessionId },
+    #[error("{session} has a time earlier than the one before it")]
+    SessionBackwards { session: SessionId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
