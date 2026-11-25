@@ -1,0 +1,292 @@
+//! MIS-0020 milestone 2: sessions are stored like every other kind (DEC-0009, DEC-0016):
+//! one ref per session under its identifier, a counter, the snapshot of each commit
+//! equal to the replay of its history, and sync carrying their refs.
+
+use minifactory_model::{
+    Drive, Ending, EntityId, EntityKind, HumanForm, MissionId, Refusal, Role, Session, SessionEnd,
+    SessionEvent, SessionId, Snapshot, SnapshotIssue,
+};
+use minifactory_store::layout::{self, Named, counter_ref, ref_of};
+use minifactory_store::{Record, RecordOf, Store, StoreError, Stray, StrayReason};
+
+use crate::common::*;
+
+const START: u64 = 1_000_000;
+
+fn ses(n: u32) -> SessionId {
+    SessionId::new(n)
+}
+
+fn session(n: u32) -> Session {
+    Session::start(ses(n), mis(1), Role::Coder, "laptop", at(START), 300).unwrap()
+}
+
+fn heartbeat(seconds: u64) -> RecordOf<Session> {
+    Record::Event(SessionEvent::Heartbeat { at: at(seconds) })
+}
+
+fn exited(seconds: u64) -> RecordOf<Session> {
+    Record::Event(SessionEvent::Ended {
+        at: at(seconds),
+        how: Ending::Exited { code: 0 },
+    })
+}
+
+/// SES-0001 allocated and created through the store.
+fn created(store: &Store) -> minifactory_store::Head {
+    assert_eq!(store.allocate::<SessionId>().unwrap(), ses(1));
+    store
+        .append::<Session>(ses(1), None, &Record::Created(session(1)))
+        .unwrap()
+}
+
+#[test]
+fn a_session_lives_at_its_ref_and_its_counter() {
+    assert_eq!(layout::folder(EntityKind::Session), "sessions");
+    assert_eq!(ref_of(ses(1)), "refs/minifactory/sessions/SES-0001");
+    assert_eq!(
+        counter_ref(EntityKind::Session),
+        "refs/minifactory/counters/sessions"
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/sessions/SES-0001"),
+        Some(Named::Entity(EntityId::Session(ses(1))))
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/counters/sessions"),
+        Some(Named::Counter(EntityKind::Session))
+    );
+    // A session's identifier in another kind's folder, and another's in sessions/.
+    assert_eq!(layout::named("refs/minifactory/drives/SES-0001"), None);
+    assert_eq!(layout::named("refs/minifactory/sessions/DRV-0001"), None);
+
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    assert_eq!(
+        repo.ref_target("refs/minifactory/sessions/SES-0001"),
+        Some(head.to_string())
+    );
+    assert!(
+        repo.ref_target("refs/minifactory/counters/sessions")
+            .is_some()
+    );
+    // Its own counter: other kinds still start at 1.
+    assert_eq!(store.allocate::<SessionId>().unwrap(), ses(2));
+    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(1));
+    assert_eq!(
+        store.allocate::<minifactory_model::DriveId>().unwrap(),
+        minifactory_model::DriveId::new(1)
+    );
+}
+
+#[test]
+fn allocate_create_heartbeat_end() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let head = store
+        .append::<Session>(ses(1), Some(head), &heartbeat(START + 300))
+        .unwrap();
+    let head = store
+        .append::<Session>(ses(1), Some(head), &exited(START + 400))
+        .unwrap();
+
+    let expected = session(1)
+        .replay(&[
+            SessionEvent::Heartbeat {
+                at: at(START + 300),
+            },
+            SessionEvent::Ended {
+                at: at(START + 400),
+                how: Ending::Exited { code: 0 },
+            },
+        ])
+        .unwrap();
+    let read = store.read::<Session>(ses(1)).unwrap().unwrap();
+    assert_eq!(read.head, head);
+    assert_eq!(read.snapshot, expected);
+    assert_eq!(read.snapshot.last_heartbeat, at(START + 300));
+    assert_eq!(
+        read.snapshot.end,
+        Some(SessionEnd::Ended {
+            at: at(START + 400),
+            how: Ending::Exited { code: 0 }
+        })
+    );
+    assert_eq!(store.replay::<Session>(ses(1)).unwrap(), Some(expected));
+    assert_eq!(store.verify::<Session>(ses(1)).unwrap(), None);
+    assert_eq!(
+        store.history::<Session>(ses(1)).unwrap(),
+        vec![
+            Record::Created(session(1)),
+            heartbeat(START + 300),
+            exited(START + 400)
+        ]
+    );
+    let log = store.log::<Session>(ses(1)).unwrap();
+    assert_eq!(log.len(), 3);
+    assert_eq!(log[2].head, head);
+    assert_eq!(store.list::<SessionId>().unwrap(), [ses(1)]);
+}
+
+#[test]
+fn a_creation_is_a_start() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, ses(1));
+    let mut definition = session(1);
+    definition.last_heartbeat = at(START + 900);
+    definition.end = Some(SessionEnd::Lost {
+        at: at(START + 900),
+    });
+    store
+        .append::<Session>(ses(1), None, &Record::Created(definition))
+        .unwrap();
+    let read = store.read::<Session>(ses(1)).unwrap().unwrap().snapshot;
+    assert_eq!(read, session(1));
+}
+
+#[test]
+fn a_refused_session_event_writes_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let head = store
+        .append::<Session>(ses(1), Some(head), &heartbeat(START + 600))
+        .unwrap();
+    let before = repo.minifactory_refs();
+
+    let earlier = store.append::<Session>(ses(1), Some(head), &heartbeat(START + 599));
+    assert!(matches!(
+        earlier,
+        Err(StoreError::Refused(Refusal::SessionBackwards { .. }))
+    ));
+    assert_eq!(repo.minifactory_refs(), before);
+
+    let head = store
+        .append::<Session>(ses(1), Some(head), &exited(START + 700))
+        .unwrap();
+    let before = repo.minifactory_refs();
+    for record in [heartbeat(START + 800), exited(START + 800)] {
+        let after_end = store.append::<Session>(ses(1), Some(head), &record);
+        assert!(
+            matches!(
+                after_end,
+                Err(StoreError::Refused(Refusal::SessionOver { .. }))
+            ),
+            "{after_end:?}"
+        );
+        assert_eq!(repo.minifactory_refs(), before);
+    }
+    let lost = store.append::<Session>(
+        ses(1),
+        Some(head),
+        &Record::Event(SessionEvent::Lost {
+            at: at(START + 800),
+        }),
+    );
+    assert!(matches!(
+        lost,
+        Err(StoreError::Refused(Refusal::SessionOver { .. }))
+    ));
+    assert_eq!(repo.minifactory_refs(), before);
+
+    // An end before any start: an event on a session that was never created.
+    allocated_up_to(&store, ses(2));
+    let before = repo.minifactory_refs();
+    let no_start = store.append::<Session>(ses(2), None, &exited(START));
+    assert!(matches!(no_start, Err(StoreError::WrongRecord { .. })));
+    assert_eq!(repo.minifactory_refs(), before);
+
+    // A human session is refused at its creation.
+    allocated_up_to(&store, ses(3));
+    let before = repo.minifactory_refs();
+    let mut human = session(3);
+    human.role = Role::Human(HumanForm::Terminal);
+    let refused = store.append::<Session>(ses(3), None, &Record::Created(human));
+    assert!(
+        matches!(
+            refused,
+            Err(StoreError::Invalid {
+                issue: SnapshotIssue::SessionNotAnAgent { .. },
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(store.read::<Session>(ses(3)).unwrap(), None);
+}
+
+#[test]
+fn sessions_are_listed_with_their_strays() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    repo.write_history::<Drive>("refs/minifactory/sessions/SES-0002", &drive_history(1));
+    repo.git(&[
+        "update-ref",
+        "refs/minifactory/sessions/SES-2",
+        &head.to_string(),
+    ]);
+    let listing = store.list::<SessionId>().unwrap();
+    assert_eq!(listing.ids, vec![ses(1)]);
+    assert_eq!(
+        listing.strays,
+        vec![
+            Stray {
+                reference: "refs/minifactory/sessions/SES-0002".to_owned(),
+                reason: StrayReason::OtherEntity,
+            },
+            Stray {
+                reference: "refs/minifactory/sessions/SES-2".to_owned(),
+                reason: StrayReason::Misnamed,
+            },
+        ]
+    );
+    // A session in a drive's place is a stray of the drives, not a drive.
+    repo.git(&[
+        "update-ref",
+        "refs/minifactory/drives/DRV-0001",
+        &head.to_string(),
+    ]);
+    let drives = store.list::<minifactory_model::DriveId>().unwrap();
+    assert!(drives.ids.is_empty());
+    assert_eq!(
+        drives.strays,
+        vec![Stray {
+            reference: "refs/minifactory/drives/DRV-0001".to_owned(),
+            reason: StrayReason::OtherEntity,
+        }]
+    );
+}
+
+#[test]
+fn a_session_reaches_a_second_clone_through_sync() {
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    let head = created(&store);
+    store
+        .append::<Session>(ses(1), Some(head), &heartbeat(START + 300))
+        .unwrap();
+    store.sync("origin").unwrap();
+
+    let other_path = pair.second_clone();
+    let other = Store::open(&other_path).unwrap();
+    assert_eq!(other.read::<Session>(ses(1)).unwrap(), None);
+    other.sync("origin").unwrap();
+    let here = store.read::<Session>(ses(1)).unwrap().unwrap();
+    let there = other.read::<Session>(ses(1)).unwrap().unwrap();
+    assert_eq!(there, here);
+    assert_eq!(other.verify::<Session>(ses(1)).unwrap(), None);
+    // The counter came too: the other clone takes the next number.
+    assert_eq!(other.allocate::<SessionId>().unwrap(), ses(2));
+    assert_eq!(
+        refs_of(&other_path)
+            .into_iter()
+            .filter(|(name, _)| name.contains("session"))
+            .count(),
+        2
+    );
+}

@@ -10,6 +10,7 @@ pub mod glob;
 pub mod id;
 pub mod progress;
 pub mod role;
+pub mod session;
 
 pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, PathIssue, check_path,
@@ -24,10 +25,11 @@ pub use flow::{
 };
 pub use id::{
     DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
-    MissionId, NumberedId, WorkItemId, next,
+    MissionId, NumberedId, SessionId, WorkItemId, next,
 };
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
 pub use role::{HumanForm, Role, RoleError};
+pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};

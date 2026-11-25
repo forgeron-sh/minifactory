@@ -1,26 +1,31 @@
 //! What every command shows of an entity, whatever its type.
 
+use std::borrow::Cow;
+
 use minifactory_model::{
-    Decision, Drive, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
-    NumberedId,
+    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
+    NumberedId, Session, SessionEnd,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
 use serde_json::{Value, json};
 
 use crate::failure::Failure;
+use crate::time::utc;
 
 /// An entity type as the CLI shows it.
 pub trait Shown: Stored {
-    fn title(&self) -> &str;
-    /// The state name its snapshot writes; `None` for a type without states.
+    /// A session has no title of its own: its title is made from its fields.
+    fn title(&self) -> Cow<'_, str>;
+    /// The state name its snapshot writes, or that the reader computes for a session;
+    /// `None` for a type without states.
     fn state(&self) -> Option<&'static str>;
     fn body(&self) -> Option<&str>;
 }
 
 impl Shown for MissionSnapshot {
-    fn title(&self) -> &str {
-        &self.mission.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.mission.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.state.as_str())
@@ -31,8 +36,8 @@ impl Shown for MissionSnapshot {
 }
 
 impl Shown for MilestoneSnapshot {
-    fn title(&self) -> &str {
-        &self.milestone.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.milestone.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.state.name())
@@ -43,8 +48,8 @@ impl Shown for MilestoneSnapshot {
 }
 
 impl Shown for FixSnapshot {
-    fn title(&self) -> &str {
-        &self.item.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.item.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.state.name())
@@ -55,8 +60,8 @@ impl Shown for FixSnapshot {
 }
 
 impl Shown for Decision {
-    fn title(&self) -> &str {
-        &self.title
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
     }
     fn state(&self) -> Option<&'static str> {
         Some(self.status.as_str())
@@ -67,11 +72,24 @@ impl Shown for Decision {
 }
 
 impl Shown for Drive {
-    fn title(&self) -> &str {
-        &self.name
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.name)
     }
     fn state(&self) -> Option<&'static str> {
         None
+    }
+    fn body(&self) -> Option<&str> {
+        None
+    }
+}
+
+impl Shown for Session {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Owned(format!("{} on {}", self.role, self.mission))
+    }
+    /// At the time of the call: `stale` is computed by the reader, never written.
+    fn state(&self) -> Option<&'static str> {
+        Some(Session::state(self, crate::write::now()).as_str())
     }
     fn body(&self) -> Option<&str> {
         None
@@ -98,7 +116,7 @@ impl Row {
     pub fn of<S: Shown>(snapshot: &S) -> Self {
         Self {
             id: snapshot.id().to_string(),
-            title: snapshot.title().to_owned(),
+            title: snapshot.title().into_owned(),
             state: snapshot.state(),
             detail: None,
         }
@@ -154,6 +172,47 @@ pub fn drive_detail(
             format!("content unreadable: {err}")
         }
     };
+    (text, fields)
+}
+
+/// A session's mission, role, host and times, for its row, its `show` and its board:
+/// times as text in UTC, and as Unix seconds in JSON like the snapshot.
+pub fn session_detail(session: &Session) -> (String, serde_json::Map<String, Value>) {
+    let mut fields = serde_json::Map::new();
+    fields.insert("mission".to_owned(), json!(session.mission.to_string()));
+    fields.insert("role".to_owned(), json!(session.role.as_str()));
+    fields.insert("host".to_owned(), json!(session.host));
+    fields.insert(
+        "started_at".to_owned(),
+        json!(session.started_at.as_unix_seconds()),
+    );
+    fields.insert(
+        "last_heartbeat".to_owned(),
+        json!(session.last_heartbeat.as_unix_seconds()),
+    );
+    fields.insert(
+        "interval_seconds".to_owned(),
+        json!(session.interval_seconds),
+    );
+    fields.insert("end".to_owned(), json!(session.end));
+    let mut text = format!(
+        "host {}  started {}  heartbeat {}",
+        session.host,
+        utc(session.started_at),
+        utc(session.last_heartbeat)
+    );
+    match session.end {
+        Some(SessionEnd::Ended { at, how }) => {
+            let how = match how {
+                Ending::Exited { code } => format!("exited {code}"),
+                Ending::TimedOut => "timed out".to_owned(),
+                Ending::Interrupted => "interrupted".to_owned(),
+            };
+            text.push_str(&format!("  ended {}  {how}", utc(at)));
+        }
+        Some(SessionEnd::Lost { at }) => text.push_str(&format!("  lost {}", utc(at))),
+        None => {}
+    }
     (text, fields)
 }
 

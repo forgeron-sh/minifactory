@@ -325,6 +325,7 @@ pub enum Kind {
     Fixes,
     Decisions,
     Drives,
+    Sessions,
 }
 
 impl Kind {
@@ -335,6 +336,7 @@ impl Kind {
             Kind::Fixes => EntityKind::Fix,
             Kind::Decisions => EntityKind::Decision,
             Kind::Drives => EntityKind::Drive,
+            Kind::Sessions => EntityKind::Session,
         }
     }
 }

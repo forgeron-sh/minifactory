@@ -1,13 +1,13 @@
 +++
 id = "MIS-0020"
 title = "Model and store: the session entity, its heartbeat and its states"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"
 decided = ["DEC-0003", "DEC-0009", "DEC-0016"]
 context = ["CLAUDE.md", "work/decisions/DEC-0009-one-ref-per-entity.md", "work/decisions/DEC-0016-sessions-are-recorded-in-refs.md", "crates/minifactory-model/src/id.rs", "crates/minifactory-model/src/drive.rs", "crates/minifactory-store/src/layout.rs", "crates/minifactory-cli/src/read.rs"]
-touches = ["crates/minifactory-model/src/**", "crates/minifactory-store/src/**", "crates/minifactory-store/tests/store/sessions.rs", "crates/minifactory-store/tests/store/main.rs", "crates/minifactory-cli/src/**", "crates/minifactory-cli/tests/cli/sessions.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/tests/cli/common.rs"]
+touches = ["crates/minifactory-model/src/**", "crates/minifactory-store/src/**", "crates/minifactory-store/tests/store/sessions.rs", "crates/minifactory-store/tests/store/group.rs", "crates/minifactory-store/tests/store/main.rs", "crates/minifactory-cli/src/**", "crates/minifactory-cli/tests/cli/sessions.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/tests/cli/common.rs"]
 drives = []
 +++
 
@@ -57,4 +57,4 @@ Choices made by the author:
 - Three intervals before `stale`: one missed heartbeat is noise, three are a dead session.
 - `host` is free text written by `run` (MIS-0021), not a machine identity.
 
-If a change is needed outside `touches`, stop and say so in the report.
+Widened on 2026-11-25 after the coder stopped: `tests/store/group.rs`, only to add `EntityId::Session(_)` to its existing `unreachable!()` arm, with no assertion changed. If a change is needed outside `touches`, stop and say so in the report.
