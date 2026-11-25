@@ -118,11 +118,13 @@ fn seeded() -> Repo {
 
 /// Every match of the seeded repository, in the order `search` prints them: id, kind,
 /// and each hit as (field, line, text).
-fn expected() -> Vec<(
+type Expected = (
     &'static str,
     &'static str,
     Vec<(&'static str, u64, &'static str)>,
-)> {
+);
+
+fn expected() -> Vec<Expected> {
     vec![
         (
             "MIS-0001",
