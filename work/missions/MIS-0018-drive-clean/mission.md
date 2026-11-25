@@ -1,7 +1,7 @@
 +++
 id = "MIS-0018"
 title = "Drives: the human cleans the content of finished mission drives"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"

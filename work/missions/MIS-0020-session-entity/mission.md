@@ -1,7 +1,7 @@
 +++
 id = "MIS-0020"
 title = "Model and store: the session entity, its heartbeat and its states"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "opus"
