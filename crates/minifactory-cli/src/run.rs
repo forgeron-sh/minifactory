@@ -12,7 +12,8 @@ use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::{
     Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState,
-    Question, Role, Session, SessionEvent, SessionId, SessionState, Timestamp,
+    Question, QuestionId, QuestionState, Role, Session, SessionEvent, SessionId, SessionState,
+    Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -421,9 +422,29 @@ pub fn ending(ended: Ended) -> Ending {
     }
 }
 
-/// How the session ended, from how its agent stopped and the questions of the store.
-pub fn session_ending(ended: Ended, _session: SessionId, _questions: &[Question]) -> Ending {
-    ending(ended)
+/// How the session ended, from how its agent stopped and the questions of the store
+/// (DEC-0017): an agent that stopped on its own with a question of its session still open
+/// waits for the answer. A timeout or an interrupt says what happened instead.
+pub fn session_ending(ended: Ended, session: SessionId, questions: &[Question]) -> Ending {
+    let asked = questions
+        .iter()
+        .any(|question| question.session == session && question.state() == QuestionState::Open);
+    match ended {
+        Ended::Exited(_) if asked => Ending::Waiting,
+        Ended::Exited(_) | Ended::TimedOut | Ended::Interrupted(_) => ending(ended),
+    }
+}
+
+/// Every question of the store. One that cannot be read is left to `list questions`,
+/// which reports it.
+fn questions(store: &Store) -> Result<Vec<Question>, StoreError> {
+    let mut questions = Vec::new();
+    for id in store.list::<QuestionId>()?.ids {
+        if let Ok(Some(entry)) = store.read::<Question>(id) {
+            questions.push(entry.snapshot);
+        }
+    }
+    Ok(questions)
 }
 
 /// The machine's name as the system gave it, or `unknown`: the host is free text that
@@ -695,7 +716,16 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             .into());
         }
     };
-    recorder.end(ending(ended));
+    // Read once the agent stopped, so the questions it asked are there.
+    let asked = questions(&store).unwrap_or_else(|err| {
+        recorder.warnings.push(one_line(&format!(
+            "cannot read the questions of {}, so it is not recorded as waiting: {err}",
+            recorder.id
+        )));
+        Vec::new()
+    });
+    let how = session_ending(ended, recorder.id, &asked);
+    recorder.end(how);
     let session = recorder.id.to_string();
     let warn = |output: Output| {
         let mut output = warn(output);
@@ -708,8 +738,12 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     match ended {
         Ended::Exited(status) | Ended::Interrupted(status) => {
             let code = exit_code(status);
+            let status = match how {
+                Ending::Waiting => json!("waiting"),
+                Ending::Exited { .. } | Ending::TimedOut | Ending::Interrupted => json!(code),
+            };
             Ok(warn(
-                Output::new(Vec::new(), summary(json!(code))).with_code(code),
+                Output::new(Vec::new(), summary(status)).with_code(code),
             ))
         }
         Ended::TimedOut => {
