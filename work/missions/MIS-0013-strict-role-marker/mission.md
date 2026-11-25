@@ -7,7 +7,7 @@ difficulty = "medium"
 model = "opus"
 decided = ["DEC-0010", "DEC-0012"]
 context = ["CLAUDE.md", "work/decisions/DEC-0010-human-gates-have-one-actor.md", "work/decisions/DEC-0012-an-unknown-role-marker-is-refused.md", "work/notebook/NB-0035-a-mistyped-role-marker-is-the-human.md", "work/notebook/NB-0058-a-role-marker-not-exactly-a-role-is-the-human.md", "crates/minifactory-cli/src/actor.rs", "crates/minifactory-cli/tests/cli/roles.rs"]
-touches = ["crates/minifactory-cli/src/**", "crates/minifactory-cli/tests/cli/roles.rs", "crates/minifactory-cli/tests/cli/run.rs", "crates/minifactory-cli/tests/cli/common.rs", "crates/minifactory-cli/tests/cli/marker.rs", "crates/minifactory-cli/tests/cli/main.rs"]
+touches = ["crates/minifactory-cli/src/**", "crates/minifactory-cli/tests/cli/roles.rs", "crates/minifactory-cli/tests/cli/boundary.rs", "crates/minifactory-cli/tests/cli/run.rs", "crates/minifactory-cli/tests/cli/common.rs", "crates/minifactory-cli/tests/cli/marker.rs", "crates/minifactory-cli/tests/cli/main.rs"]
 drives = []
 +++
 
@@ -59,4 +59,4 @@ Choices made by the author:
 - The read commands keep ignoring the marker: they grant nothing.
 - Refuse before any other work, so a refused command never writes half of anything.
 
-`touches` covers all of `crates/minifactory-cli/src/` because each command module changes its call of `Actor::from_env`; change only that call and what propagates its error. If a change is needed outside `touches`, stop and say so in the report.
+`touches` covers all of `crates/minifactory-cli/src/` because each command module changes its call of `Actor::from_env`; change only that call and what propagates its error. Widened on 2026-11-25 after the coder stopped: `tests/cli/boundary.rs` passes the marker `human` to mean the human (line 191, through `same_but_warned`). It is in `touches` for a setup change only: the human runs with the variable unset (for example an optional marker on the helper), and every assertion of the file stays. If a change is needed outside `touches`, stop and say so in the report.
