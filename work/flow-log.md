@@ -14,3 +14,12 @@ One row per mission. Minutes are from the coder's launch to the merge. "Blocking
 | MIS-0008 | full | 2 | about 80 | 0 | 1 | drives; valid at the first review with 9 non-blocking findings (NB-0043 to NB-0048); its CI failed once on the store push bug that MIS-0009 found |
 | MIS-0009 | light | 2 | about 70 | 1 (a missing count in the report, no code) | 1 | the flaky lock test was a real store defect: a push with nothing to send fails on git 2.49 and later; found with CI as the reproduction |
 | MIS-0010 | full | 3 | about 90 | 1 (--timeout overflow panics after spawn and orphans the session) | 2 | minifactory run; fixed in one round by the same coder; 6 notebook notes (NB-0049 to NB-0054). Three of the milestone 3 tests were written after the code, noted by the reviewer |
+
+Recount: `docs/research/07-internal-history.md` (2026-11-24) counts 3 blocking findings for MIS-0003, not 2, and 4 for MIS-0005, one per review, not "2 + 1". The rows above are left as written.
+
+## Since instructions 1.0.1 (DEC-0011)
+
+Agent minutes are the sum of the session times; elapsed minutes run from the coder's launch to the merge. "Blocks" are raised / confirmed by the next review or the human. "First review" is the checklist lines the first review marks true with a covering test, over all lines.
+
+| Mission | Instructions | Model | Lane | Sessions | Agent min | Elapsed min | Reviews | Fix rounds | Blocks | First review | Escaped later | Notes |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

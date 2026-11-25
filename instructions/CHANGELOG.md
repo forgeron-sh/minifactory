@@ -1,0 +1,30 @@
+# Changelog
+
+## 1.0.1 (2026-11-25)
+
+Installed in this repository. No change of behaviour: the skills are unchanged and live in `.claude/skills/`; this folder keeps the README, the changelog and the evaluation protocol. The orchestration rules were adopted by DEC-0011, mapped onto the current model (verdicts `valid` and `not valid` in the CLI, three fix rounds then `problem`).
+
+Measure: logging only, in `work/flow-log.md`. No evaluation protocol is run for now.
+
+## 1.0.0 (2026-11-24)
+
+First versioned set. Baseline for comparison: the prompts in `work/prompts/` at the same date ("v0"), at commit a0a9714 of this repository.
+
+Added:
+- `write-mission` and `write-milestone`. No author instruction existed before.
+- `write-fix-brief` and `apply-fixes`. Fix rounds were described only inside the coder and reviewer prompts.
+- `implement-mission`: a contract with variants before code, a self-review gate, stop rules, notes for resuming.
+- `review-mission`: four blocking tests, the verdicts `valid, chores pending` and `not valid, needs a human`, a re-review limited to the fix brief and the fix diff, notebook upkeep.
+
+Changed against v0:
+- A crafted input blocks only when the mission names that adversary.
+- A reachable security defect blocks even when no checklist line covers it, and so does a wrong result on an input the mission covers or that normal use produces.
+- On a later review, a variant outside the class the fix brief named is a note.
+- A missing report artifact is a chore, not a fix round.
+
+Expected effect, to be measured:
+- fewer fix rounds per mission and fewer agent minutes to a clean merge;
+- seeded-defect recall of the reviewer not lower than v0 by more than 10 points;
+- false blocks on clean diffs not higher than v0.
+
+Result: not measured yet. The first step is a run of v0 against itself to size the run-to-run noise.
