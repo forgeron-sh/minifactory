@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::{
-    Ending, EntityKind, MissionId, MissionSnapshot, MissionState, Role, Session, SessionEvent,
-    SessionId, SessionState, Timestamp,
+    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState, Role,
+    Session, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -660,6 +660,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // about the clock. Checked before the session is recorded, so it records nothing.
     deadline(request.timeout, &what)?;
     let mut recorder = Recorder::start(&store, id, role, config.heartbeat_seconds, &what)?;
+    recorder.watch(&read.board().mission().mission);
     // Taken again at the spawn: the session's creation and its push are `run`'s time,
     // not the agent's.
     let deadline = match deadline(request.timeout, &what) {
@@ -724,12 +725,22 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     }
 }
 
+/// A drive folder `run` saves while its session runs (DEC-0020).
+struct Watched {
+    id: DriveId,
+    folder: PathBuf,
+    watch: watch::Watch,
+}
+
 /// The record of the session `run` launches (DEC-0016): created before the agent, a
 /// heartbeat at its interval, its end, each pushed to the authority when there is one.
-/// Once the session exists, no write or push stops the agent: a failure is one warning.
+/// It also saves the drives the session's role may write, once writing stops and at the
+/// end (DEC-0020). Once the session exists, no write, save or push stops the agent: a
+/// failure is one warning.
 struct Recorder<'a> {
     store: &'a Store,
     id: SessionId,
+    role: Role,
     head: Head,
     interval: Duration,
     /// When the last heartbeat was due, by the monotonic clock that schedules them.
@@ -741,6 +752,12 @@ struct Recorder<'a> {
     warnings: Vec<String>,
     push_warned: bool,
     write_warned: bool,
+    watched: Vec<Watched>,
+    /// When the watched folders were last listed.
+    last_scan: Instant,
+    /// Each drive and cause already warned of, so a save refused again for the same
+    /// reason says nothing more.
+    save_warned: Vec<(DriveId, String)>,
 }
 
 impl<'a> Recorder<'a> {
@@ -809,6 +826,7 @@ impl<'a> Recorder<'a> {
         let mut recorder = Self {
             store,
             id,
+            role,
             head,
             interval: Duration::from_secs(interval.get()),
             last: Instant::now(),
@@ -817,6 +835,9 @@ impl<'a> Recorder<'a> {
             warnings: Vec::new(),
             push_warned: false,
             write_warned: false,
+            watched: Vec::new(),
+            last_scan: Instant::now(),
+            save_warned: Vec::new(),
         };
         recorder.push();
         // The first heartbeat is an interval after the spawn, however long the push took.
@@ -824,8 +845,66 @@ impl<'a> Recorder<'a> {
         Ok(recorder)
     }
 
-    /// Between two checks of the agent: the heartbeat, when it is due.
+    /// Watches the mission's own drive and the drives it declares, each one the
+    /// session's role may write. What their folders hold now is no change.
+    fn watch(&mut self, mission: &Mission) {
+        let mut ids: Vec<DriveId> = mission.drive.into_iter().collect();
+        for id in &mission.drives {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
+        }
+        for id in ids {
+            let drive = match self.store.read::<Drive>(id) {
+                Ok(Some(entry)) => entry.snapshot,
+                Ok(None) => {
+                    self.warnings.push(format!(
+                        "{id} is not watched by {}: it does not exist",
+                        self.id
+                    ));
+                    continue;
+                }
+                Err(err) => {
+                    self.warnings.push(one_line(&format!(
+                        "{id} is not watched by {}: cannot read it: {err}",
+                        self.id
+                    )));
+                    continue;
+                }
+            };
+            if !drive.may_save(self.role) {
+                continue;
+            }
+            let folder = match crate::drive::folder(self.store, id) {
+                Ok(folder) => folder,
+                Err(failure) => {
+                    self.warnings.push(one_line(&format!(
+                        "{id} is not watched by {}: {failure}",
+                        self.id
+                    )));
+                    continue;
+                }
+            };
+            // A folder that cannot be listed now counts as absent: once it can, it is a
+            // change, and it is saved.
+            let listing = watch::list(&folder).ok().flatten();
+            self.watched.push(Watched {
+                id,
+                folder,
+                watch: watch::Watch::new(listing),
+            });
+        }
+        self.last_scan = Instant::now();
+    }
+
+    /// Between two checks of the agent: the heartbeat, when it is due, and the save of
+    /// each watched folder whose writing stopped.
     fn tick(&mut self) {
+        self.heartbeat();
+        self.scan();
+    }
+
+    fn heartbeat(&mut self) {
         let now = Instant::now();
         if !heartbeat_due(self.last, self.interval, now) {
             return;
@@ -837,7 +916,95 @@ impl<'a> Recorder<'a> {
         self.write(SessionEvent::Heartbeat { at }, "a heartbeat");
     }
 
+    fn scan(&mut self) {
+        let now = Instant::now();
+        if self.watched.is_empty() || !watch::scan_due(self.last_scan, now) {
+            return;
+        }
+        self.last_scan = now;
+        let mut due = Vec::new();
+        let mut unlisted = Vec::new();
+        for each in &mut self.watched {
+            match watch::list(&each.folder) {
+                Ok(listing) => {
+                    each.watch.observe(listing, now);
+                }
+                // Judged again at the next scan; the end save reads the folder anyway.
+                Err(err) => unlisted.push((
+                    each.id,
+                    format!("cannot list {}: {err}", each.folder.display()),
+                )),
+            }
+            if each.watch.due(now) {
+                each.watch.attempted();
+                due.push(each.id);
+            }
+        }
+        for (id, cause) in unlisted {
+            self.save_warning(id, &cause);
+        }
+        if due.is_empty() {
+            return;
+        }
+        let message = format!("{} while running", self.id);
+        if self.save(&due, &message) {
+            self.push();
+        }
+    }
+
+    /// Saves the folders of `ids` as the session's role; whether a commit was written.
+    fn save(&mut self, ids: &[DriveId], message: &str) -> bool {
+        let store = self.store;
+        let writer = match store.writer() {
+            Ok(writer) => writer,
+            Err(err) => {
+                let cause = err.to_string();
+                for id in ids {
+                    self.save_warning(*id, &cause);
+                }
+                return false;
+            }
+        };
+        let mut written = false;
+        for id in ids {
+            match crate::drive::save_folder(&writer, *id, Actor::Agent(self.role), message) {
+                Ok(saved) => written |= saved.written,
+                Err(failure) => self.save_warning(*id, &failure.to_string()),
+            }
+        }
+        written
+    }
+
+    /// One warning per drive and cause.
+    fn save_warning(&mut self, id: DriveId, cause: &str) {
+        let cause = one_line(cause);
+        if self
+            .save_warned
+            .iter()
+            .any(|(drive, warned)| *drive == id && *warned == cause)
+        {
+            return;
+        }
+        self.warnings
+            .push(format!("{id} not saved by {}: {cause}", self.id));
+        self.save_warned.push((id, cause));
+    }
+
+    /// Saves every watched folder that exists and pushes, then writes the end: a reader
+    /// that sees the session ended sees its drives saved.
     fn end(&mut self, how: Ending) {
+        let existing: Vec<DriveId> = self
+            .watched
+            .iter()
+            .filter(|each| each.folder.is_dir())
+            .map(|each| each.id)
+            .collect();
+        if !existing.is_empty() {
+            let message = format!("{} at its end", self.id);
+            if self.save(&existing, &message) {
+                self.push();
+            }
+        }
         let at = self.at();
         self.write(SessionEvent::Ended { at, how }, "its end");
     }
