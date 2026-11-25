@@ -16,7 +16,7 @@
 
 Rulings
 - The last save is the one `diff` reads by default: save N of `drive_history`. A notebook never saved lists no note, one line says so.
-- Several drives named `notebook`: the lowest identifier is used, and a line says so. (Not required; avoids silently choosing.)
+- Several drives named `notebook`: the one with the lowest identifier is used, silently; the mission does not say, and DEC-0005 names one notebook.
 - `--for` with an unknown mission fails with one line, as `show` does.
 - First line of text: the first non-empty line after the closing `+++`.
 - An `open` note without `file` is unreadable (`file` is required by DEC-0005).
