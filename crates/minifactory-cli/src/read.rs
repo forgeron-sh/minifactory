@@ -122,11 +122,16 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
                     .map(|flag| (flag.reference, flag.reason)),
             );
         }
-        EntityKind::Mission
-        | EntityKind::Milestone
-        | EntityKind::Fix
-        | EntityKind::Decision
-        | EntityKind::Session => {}
+        EntityKind::Session => {
+            for row in &mut rows {
+                if let Ok(id) = row.id.parse::<SessionId>()
+                    && let Ok(Some(entry)) = store.read::<Session>(id)
+                {
+                    row.detail = Some(shown::session_detail(&entry.snapshot));
+                }
+            }
+        }
+        EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::line).collect();
     if rows.is_empty() {
@@ -382,7 +387,10 @@ pub fn show(input: &str) -> Result<Output> {
                     snapshot.mission,
                 )])
             },
-            |_, _| None,
+            |_, snapshot| {
+                let (line, fields) = shown::session_detail(snapshot);
+                Some((format!("session: {line}"), fields))
+            },
         ),
     }
 }
@@ -519,6 +527,37 @@ pub fn log(input: Option<&str>) -> Result<Output> {
 
 // board
 
+/// The sessions of a mission, in identifier order, each with its state now. One that
+/// cannot be read is left to `list sessions`, which reports it.
+fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> {
+    let listing = store
+        .list::<SessionId>()
+        .map_err(|err| Failure::store("cannot list sessions", &err))?;
+    let mut rows = Vec::new();
+    for id in listing.ids {
+        if let Ok(Some(entry)) = store.read::<Session>(id)
+            && entry.snapshot.mission == mission
+        {
+            let mut row = Row::of(&entry.snapshot);
+            row.detail = Some(shown::session_detail(&entry.snapshot));
+            rows.push(row);
+        }
+    }
+    Ok(rows)
+}
+
+/// A session on its mission's board: what runs there, by whom and where.
+fn session_line(row: &Row) -> String {
+    let role = row
+        .detail
+        .as_ref()
+        .and_then(|(_, fields)| fields.get("role"))
+        .and_then(Value::as_str)
+        .unwrap_or("-");
+    let detail = row.detail.as_ref().map_or("", |(text, _)| text.as_str());
+    format!("  {}  {:<8} {:<9} {detail}", row.id, row.state_text(), role)
+}
+
 pub fn board(input: &str) -> Result<Output> {
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
@@ -593,6 +632,13 @@ pub fn board(input: &str) -> Result<Output> {
         text.push(format!("round {round}"));
         text.extend(rows.iter().map(|row| format!("  {}", row.line())));
     }
+    let sessions = sessions_of(&store, id)?;
+    if sessions.is_empty() {
+        text.push("sessions: none".to_owned());
+    } else {
+        text.push("sessions".to_owned());
+        text.extend(sessions.iter().map(session_line));
+    }
     let mut mission_json = head.json();
     if let Value::Object(map) = &mut mission_json {
         map.insert("round".to_owned(), json!(mission.round));
@@ -619,6 +665,7 @@ pub fn board(input: &str) -> Result<Output> {
                     "fixes": rows.iter().map(Row::json).collect::<Vec<_>>(),
                 }))
                 .collect::<Vec<_>>(),
+            "sessions": sessions.iter().map(Row::json).collect::<Vec<_>>(),
         }),
     ))
 }

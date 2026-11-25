@@ -3,14 +3,15 @@
 use std::borrow::Cow;
 
 use minifactory_model::{
-    Decision, Drive, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
-    NumberedId, Session,
+    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
+    NumberedId, Session, SessionEnd,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
 use serde_json::{Value, json};
 
 use crate::failure::Failure;
+use crate::time::utc;
 
 /// An entity type as the CLI shows it.
 pub trait Shown: Stored {
@@ -171,6 +172,47 @@ pub fn drive_detail(
             format!("content unreadable: {err}")
         }
     };
+    (text, fields)
+}
+
+/// A session's mission, role, host and times, for its row, its `show` and its board:
+/// times as text in UTC, and as Unix seconds in JSON like the snapshot.
+pub fn session_detail(session: &Session) -> (String, serde_json::Map<String, Value>) {
+    let mut fields = serde_json::Map::new();
+    fields.insert("mission".to_owned(), json!(session.mission.to_string()));
+    fields.insert("role".to_owned(), json!(session.role.as_str()));
+    fields.insert("host".to_owned(), json!(session.host));
+    fields.insert(
+        "started_at".to_owned(),
+        json!(session.started_at.as_unix_seconds()),
+    );
+    fields.insert(
+        "last_heartbeat".to_owned(),
+        json!(session.last_heartbeat.as_unix_seconds()),
+    );
+    fields.insert(
+        "interval_seconds".to_owned(),
+        json!(session.interval_seconds),
+    );
+    fields.insert("end".to_owned(), json!(session.end));
+    let mut text = format!(
+        "host {}  started {}  heartbeat {}",
+        session.host,
+        utc(session.started_at),
+        utc(session.last_heartbeat)
+    );
+    match session.end {
+        Some(SessionEnd::Ended { at, how }) => {
+            let how = match how {
+                Ending::Exited { code } => format!("exited {code}"),
+                Ending::TimedOut => "timed out".to_owned(),
+                Ending::Interrupted => "interrupted".to_owned(),
+            };
+            text.push_str(&format!("  ended {}  {how}", utc(at)));
+        }
+        Some(SessionEnd::Lost { at }) => text.push_str(&format!("  lost {}", utc(at))),
+        None => {}
+    }
     (text, fields)
 }
 
