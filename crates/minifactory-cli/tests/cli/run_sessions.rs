@@ -495,19 +495,45 @@ fn files_at(dir: &Path, reference: &str) -> Vec<String> {
         .collect()
 }
 
-/// When the loose ref `reference` of the repository was last written.
-fn written_at(setup: &Setup, reference: &str) -> SystemTime {
-    std::fs::metadata(setup.repo.path.join(".git").join(reference))
-        .unwrap_or_else(|err| panic!("{reference} is not a loose ref: {err}"))
-        .modified()
-        .unwrap()
+/// An authority whose pre-receive hook appends the ref updates of each push it gets,
+/// then a line `--`, to the returned file: the order in which `run` pushed.
+fn logged_authority(setup: &Setup) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bare = with_authority(setup, true);
+    let log = setup.repo.outside().join("pushes");
+    let hook = bare.join("hooks").join("pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\ncat >> '{log}'\necho -- >> '{log}'\n",
+            log = path(&log)
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    log
 }
 
-/// The end save was written before the session's end.
-fn saved_before_the_end(setup: &Setup) {
-    let content = written_at(setup, CONTENT);
-    let session = written_at(setup, "refs/minifactory/sessions/SES-0001");
-    assert!(content < session, "{content:?} {session:?}");
+/// The end save reached the authority in an earlier push than the session's end.
+fn saved_before_the_end(setup: &Setup, log: &Path) {
+    let pushes = std::fs::read_to_string(log).unwrap();
+    let batches: Vec<&str> = pushes.split("--\n").collect();
+    let pushed_in = |reference: &str| {
+        let head = setup.repo.git(&["rev-parse", reference]);
+        batches
+            .iter()
+            .position(|batch| {
+                batch.lines().any(|line| {
+                    let words: Vec<&str> = line.split(' ').collect();
+                    words.get(1) == Some(&head.as_str()) && words.get(2) == Some(&reference)
+                })
+            })
+            .unwrap_or_else(|| panic!("{reference} at {head} never pushed: {pushes}"))
+    };
+    let content = pushed_in(CONTENT);
+    let session = pushed_in("refs/minifactory/sessions/SES-0001");
+    assert!(content < session, "{content} {session}: {pushes}");
 }
 
 #[test]
@@ -555,6 +581,7 @@ fn a_file_left_unchanged_for_five_seconds_is_saved_while_the_agent_runs() {
 #[test]
 fn a_file_written_just_before_the_exit_is_saved_at_the_end() {
     let setup = sessioned();
+    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     let run = setup.run_with(
         &setup.repo.path,
@@ -576,12 +603,13 @@ fn a_file_written_just_before_the_exit_is_saved_at_the_end() {
         end_of(&sessions(&setup)[0]),
         Some(Ending::Exited { code: 3 })
     );
-    saved_before_the_end(&setup);
+    saved_before_the_end(&setup, &log);
 }
 
 #[test]
 fn a_file_written_before_a_timeout_is_saved_at_the_end() {
     let setup = sessioned();
+    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     let hang = setup.repo.outside().join("hang");
     let mut args = CODER.to_vec();
@@ -602,12 +630,13 @@ fn a_file_written_before_a_timeout_is_saved_at_the_end() {
     );
     assert_eq!(files_at(&setup.repo.path, CONTENT), [NOTES]);
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::TimedOut));
-    saved_before_the_end(&setup);
+    saved_before_the_end(&setup, &log);
 }
 
 #[test]
 fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
     let setup = sessioned();
+    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     let started = setup.repo.outside().join("started");
     let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
@@ -635,12 +664,13 @@ fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
         ["DRV-0001: SES-0001 at its end"]
     );
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::Interrupted));
-    saved_before_the_end(&setup);
+    saved_before_the_end(&setup, &log);
 }
 
 #[test]
 fn a_launch_that_fails_still_saves_the_drive_at_the_end() {
     let setup = sessioned();
+    let log = logged_authority(&setup);
     let folder = restored(&setup, "DRV-0001");
     write_file(&folder, NOTES, "before the launch\n");
     let missing = setup.repo.outside().join("no-such-agent");
@@ -655,7 +685,7 @@ fn a_launch_that_fails_still_saves_the_drive_at_the_end() {
         subjects(&setup.repo.path, CONTENT),
         ["DRV-0001: SES-0001 at its end"]
     );
-    saved_before_the_end(&setup);
+    saved_before_the_end(&setup, &log);
 }
 
 fn drv(number: u32) -> DriveId {
