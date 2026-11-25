@@ -54,7 +54,7 @@ MIS-0020 built the `Session` entity (`SES-NNNN`) and its reading; nothing writes
 
 ## Notes for the coder
 
-DEC-0016 is the rule; MIS-0020's report describes the `Session` model and the store calls that exist for it (allocate, append, list, read) and `read.rs`'s `sessions_of`, which this mission reuses. NB-0051 is settled here; the reviewer proposes it `fixed`.
+DEC-0016 is the rule; MIS-0020's report describes the `Session` model and the store calls that exist for it (allocate, append, list, read) and `read.rs`'s `sessions_of`, which this mission reuses. NB-0051 is settled here; the reviewer proposes it `fixed`. NB-0080 (the model accepts `Lost` while a session still runs): `run` records `lost` only for a session whose state is `stale` at that time; settling the model side is not this mission.
 
 Files: the orchestrator searched the code for every file this change must touch; `touches` lists them, tests included. A new `StoreError` variant is not expected; if one is needed, its arms are in `failure.rs` and every exhaustive match the compiler names, and if one of those is outside `touches`, stop and say so in the report.
 
