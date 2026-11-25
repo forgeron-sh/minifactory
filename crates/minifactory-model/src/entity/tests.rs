@@ -57,6 +57,59 @@ fn a_mission_records_its_own_drive_and_an_older_one_reads_without() {
     assert_eq!(read.drives, []);
 }
 
+/// MIS-0019: a mission records the globs it may touch, and a mission written before it
+/// had them reads back with none and is written back without the field.
+#[test]
+fn a_mission_records_its_touches_and_an_older_one_reads_without() {
+    let mut mission = Mission::new(MissionId::new(1), "Model");
+    assert_eq!(mission.touches, Vec::<String>::new());
+    mission.touches = vec!["crates/a.rs".to_owned(), "crates/b/**".to_owned()];
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(
+        text.contains("\"touches\":[\"crates/a.rs\",\"crates/b/**\"]"),
+        "{text}"
+    );
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+
+    // Written as a mission was before touches existed.
+    let older = r#"{"id":"MIS-0002","title":"Older","decided":[],"drives":[],"drive":"DRV-0001","milestones":["MIL-0001"],"body":"b"}"#;
+    let read: Mission = serde_json::from_str(older).unwrap();
+    assert_eq!(read.touches, Vec::<String>::new());
+    assert_eq!(serde_json::to_string(&read).unwrap(), older);
+}
+
+/// MIS-0019: the snapshot of a mission written before touches existed, after events,
+/// reads back unchanged and is still what its creation replays to.
+#[test]
+fn an_older_mission_snapshot_reads_back_unchanged_and_equals_its_replay() {
+    use crate::flow::{MissionEvent, MissionSnapshot};
+
+    let created = r#"{"id":"MIS-0003","title":"Older","decided":[],"drives":[],"milestones":["MIL-0001"],"body":""}"#;
+    let latest = r#"{"mission":{"id":"MIS-0003","title":"Older","decided":[],"drives":[],"milestones":["MIL-0001"],"body":""},"state":"running","round":0}"#;
+    let mission: Mission = serde_json::from_str(created).unwrap();
+    let id = mission.id;
+    let events = [
+        MissionEvent::Validated { mission: id },
+        MissionEvent::Started { mission: id },
+    ];
+    let replayed = MissionSnapshot::new(mission).replay(&events).unwrap();
+    let read: MissionSnapshot = serde_json::from_str(latest).unwrap();
+    assert_eq!(read, replayed);
+    assert_eq!(read.mission.touches, Vec::<String>::new());
+    assert_eq!(serde_json::to_string(&read).unwrap(), latest);
+
+    // The same with touches: kept through the events.
+    let mut with = read.mission.clone();
+    with.touches = vec!["src/**".to_owned()];
+    let replayed = MissionSnapshot::new(with.clone()).replay(&events).unwrap();
+    assert_eq!(replayed.mission.touches, ["src/**"]);
+    let text = serde_json::to_string(&replayed).unwrap();
+    assert_eq!(
+        serde_json::from_str::<MissionSnapshot>(&text).unwrap(),
+        replayed
+    );
+}
+
 // Milestones and fix items are entities whose links are fields (DEC-0009).
 
 fn pos(n: u32) -> NonZeroU32 {
