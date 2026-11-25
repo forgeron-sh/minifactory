@@ -59,15 +59,17 @@ pub enum EntityKind {
     Fix,
     Decision,
     Drive,
+    Session,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 5] = [
+    pub const ALL: [EntityKind; 6] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
         EntityKind::Decision,
         EntityKind::Drive,
+        EntityKind::Session,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -77,6 +79,7 @@ impl EntityKind {
             EntityKind::Fix => "FIX",
             EntityKind::Decision => "DEC",
             EntityKind::Drive => "DRV",
+            EntityKind::Session => "SES",
         }
     }
 
@@ -87,6 +90,7 @@ impl EntityKind {
             EntityKind::Fix => "fix item",
             EntityKind::Decision => "decision",
             EntityKind::Drive => "drive",
+            EntityKind::Session => "session",
         }
     }
 }
@@ -99,7 +103,7 @@ impl fmt::Display for EntityKind {
 
 /// A global identifier `PREFIX-NNNN`, allocated in sequence per kind.
 ///
-/// Only the five identifier types of this crate implement it. A counter records an
+/// Only the six identifier types of this crate implement it. A counter records an
 /// identifier as its `Display` prints it, so a caller's own type could print a lower
 /// number than the one it was given and move a counter back.
 pub trait NumberedId: sealed::Sealed + Copy + Ord + fmt::Display + FromStr<Err = IdError> {
@@ -227,6 +231,11 @@ numbered_id!(
     DriveId,
     EntityKind::Drive
 );
+numbered_id!(
+    /// `SES-0001`. An agent session that `run` launched (DEC-0016); its mission is a field.
+    SessionId,
+    EntityKind::Session
+);
 
 /// Any global identifier, read by its prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -236,6 +245,7 @@ pub enum EntityId {
     Fix(FixId),
     Decision(DecisionId),
     Drive(DriveId),
+    Session(SessionId),
 }
 
 impl EntityId {
@@ -246,6 +256,7 @@ impl EntityId {
             EntityId::Fix(_) => EntityKind::Fix,
             EntityId::Decision(_) => EntityKind::Decision,
             EntityId::Drive(_) => EntityKind::Drive,
+            EntityId::Session(_) => EntityKind::Session,
         }
     }
 }
@@ -258,6 +269,7 @@ impl fmt::Display for EntityId {
             EntityId::Fix(id) => id.fmt(f),
             EntityId::Decision(id) => id.fmt(f),
             EntityId::Drive(id) => id.fmt(f),
+            EntityId::Session(id) => id.fmt(f),
         }
     }
 }
@@ -277,6 +289,7 @@ impl FromStr for EntityId {
             EntityKind::Fix => EntityId::Fix(FixId(number)),
             EntityKind::Decision => EntityId::Decision(DecisionId(number)),
             EntityKind::Drive => EntityId::Drive(DriveId(number)),
+            EntityKind::Session => EntityId::Session(SessionId(number)),
         })
     }
 }
@@ -316,13 +329,17 @@ impl FromStr for WorkItemId {
         match input.parse::<EntityId>() {
             Ok(EntityId::Milestone(id)) => Ok(WorkItemId::Milestone(id)),
             Ok(EntityId::Fix(id)) => Ok(WorkItemId::Fix(id)),
-            Ok(EntityId::Mission(_) | EntityId::Decision(_) | EntityId::Drive(_)) | Err(_) => {
-                Err(IdError::new(
-                    "work item",
-                    input,
-                    "expected MIL- or FIX- followed by at least 4 digits",
-                ))
-            }
+            Ok(
+                EntityId::Mission(_)
+                | EntityId::Decision(_)
+                | EntityId::Drive(_)
+                | EntityId::Session(_),
+            )
+            | Err(_) => Err(IdError::new(
+                "work item",
+                input,
+                "expected MIL- or FIX- followed by at least 4 digits",
+            )),
         }
     }
 }
