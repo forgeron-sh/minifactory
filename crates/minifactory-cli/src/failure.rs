@@ -72,7 +72,9 @@ impl Failure {
             | StoreError::DriveContent { .. }
             | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
-            | StoreError::NoSuchSave { .. } => None,
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
+            | StoreError::NotCleanable(_) => None,
         };
         Self::new(what, err, fix)
     }

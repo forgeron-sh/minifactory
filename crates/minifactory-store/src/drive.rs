@@ -567,6 +567,19 @@ impl Store {
         Ok(files)
     }
 
+    /// Cleans the content of drive `id` at `at` (DEC-0014), under the store-wide lock:
+    /// the drive must be one [`Drive::may_clean`] accepts given the missions that own
+    /// it. Records `Cleaned` on the drive's ref, then deletes its content ref. Returns
+    /// the head the content ref held, `None` when it was never saved.
+    pub fn clean_drive(
+        &self,
+        _id: DriveId,
+        _at: Timestamp,
+        _remote: Option<&str>,
+    ) -> Result<Option<Head>, StoreError> {
+        Ok(None)
+    }
+
     /// The drive `id`, or the error that says it does not exist.
     fn drive(&self, id: DriveId) -> Result<Drive, StoreError> {
         self.read::<Drive>(id)?

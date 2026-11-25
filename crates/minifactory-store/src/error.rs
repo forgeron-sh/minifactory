@@ -1,7 +1,9 @@
 use std::path::PathBuf;
 
+use minifactory_model::drive::CleanRefusal;
 use minifactory_model::{
     BoardError, ContentIssue, DriveId, IdsExhausted, MissionId, Refusal, Role, SnapshotIssue,
+    Timestamp,
 };
 use thiserror::Error;
 
@@ -145,6 +147,13 @@ pub enum StoreError {
         save: usize,
         saves: usize,
     },
+    /// A drive whose content a human cleaned (DEC-0014): nothing of it is saved,
+    /// restored or read again. `at` is in seconds since the Unix epoch.
+    #[error("{drive} was cleaned at {} (Unix seconds): its content is gone for good", .at.as_unix_seconds())]
+    DriveCleaned { drive: DriveId, at: Timestamp },
+    /// A clean the rules of DEC-0014 refuse: nothing was written.
+    #[error(transparent)]
+    NotCleanable(#[from] CleanRefusal),
 }
 
 impl StoreError {
@@ -179,7 +188,9 @@ impl StoreError {
             | StoreError::DriveRefused { .. }
             | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
-            | StoreError::NoSuchSave { .. } => false,
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
+            | StoreError::NotCleanable(_) => false,
         }
     }
 

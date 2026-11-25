@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use minifactory_model::{
-    Drive, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers, Role, Scope,
+    Drive, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers, Role, Scope, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Saved, Store, StoreError, Writer};
@@ -184,6 +184,18 @@ pub fn create(
     ))
 }
 
+/// The one line a command on a cleaned drive fails with: when it was cleaned (DEC-0014).
+pub fn cleaned(what: impl Into<String>, id: DriveId, at: Timestamp) -> Failure {
+    Failure::new(
+        what,
+        format!(
+            "{id} was cleaned on {}: its content is gone for good (DEC-0014)",
+            crate::time::utc(at)
+        ),
+        Some(format!("minifactory log {id} shows its history")),
+    )
+}
+
 /// Why a save failed, with the command that fixes it.
 pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     let what = format!("cannot save {id}");
@@ -217,6 +229,7 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
             )),
         ),
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
+        StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
         | StoreError::Invalid { .. }
@@ -235,7 +248,8 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
         | StoreError::WrongRecord { .. }
-        | StoreError::NoSuchSave { .. } => Failure::store_or(
+        | StoreError::NoSuchSave { .. }
+        | StoreError::NotCleanable(_) => Failure::store_or(
             what,
             err,
             format!("minifactory show {id}, then minifactory drive status {id}"),

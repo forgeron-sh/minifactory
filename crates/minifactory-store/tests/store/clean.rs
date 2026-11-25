@@ -1,0 +1,324 @@
+//! MIS-0018: a human cleans the content of a finished mission's drive (DEC-0014). The
+//! drive's ref keeps its history and gains `Cleaned`; its content ref is deleted, here
+//! and on the authority, and nothing of it is saved, restored or read again.
+
+use std::path::Path;
+
+use minifactory_model::drive::CleanRefusal;
+use minifactory_model::{
+    Drive, DriveEvent, DriveId, Layout, Lifetime, MissionEvent, MissionId, MissionSnapshot,
+    MissionState, Resolution, Role, Scope, Snapshot, Timestamp, Verdict,
+};
+use minifactory_store::layout::{content_ref, ref_of};
+use minifactory_store::{Head, Record, RecordOf, StoreError};
+
+use crate::common::*;
+use crate::drives::{Folder, HUMAN, count_commits, create_drive, drv, fill};
+
+const ALL_STATES: [MissionState; 7] = [
+    MissionState::Draft,
+    MissionState::Ready,
+    MissionState::Running,
+    MissionState::Review,
+    MissionState::Done,
+    MissionState::Problem,
+    MissionState::Abandoned,
+];
+
+const UNFINISHED: [MissionState; 5] = [
+    MissionState::Draft,
+    MissionState::Ready,
+    MissionState::Running,
+    MissionState::Review,
+    MissionState::Problem,
+];
+
+/// The events that take a new mission to `state`.
+fn events_to(mission: MissionId, state: MissionState) -> Vec<MissionEvent> {
+    let review = |events: &mut Vec<MissionEvent>, verdict| {
+        events.push(MissionEvent::ReviewRequested { mission });
+        events.push(MissionEvent::Verdict { mission, verdict });
+    };
+    let mut events = Vec::new();
+    if state == MissionState::Draft {
+        return events;
+    }
+    events.push(MissionEvent::Validated { mission });
+    if state == MissionState::Ready {
+        return events;
+    }
+    events.push(MissionEvent::Started { mission });
+    match state {
+        MissionState::Running => {}
+        MissionState::Review => events.push(MissionEvent::ReviewRequested { mission }),
+        MissionState::Done => review(&mut events, Verdict::Valid),
+        MissionState::Problem | MissionState::Abandoned => {
+            for _ in 0..=minifactory_model::MAX_FIX_ROUNDS {
+                review(&mut events, Verdict::NotValid);
+            }
+            if state == MissionState::Abandoned {
+                events.push(MissionEvent::Resolved {
+                    mission,
+                    resolution: Resolution::Abandoned,
+                });
+            }
+        }
+        MissionState::Draft | MissionState::Ready => unreachable!(),
+    }
+    events
+}
+
+/// Writes mission `n`, owning `drive` as its own, in `state`, with plumbing.
+fn mission_owning(path: &Path, n: u32, drive: DriveId, state: MissionState) {
+    let id = MissionId::new(n);
+    let mut definition = minifactory_model::Mission::new(id, format!("mission {n}"));
+    definition.drive = Some(drive);
+    let mut records: Vec<RecordOf<MissionSnapshot>> = vec![Record::Created(definition)];
+    records.extend(events_to(id, state).into_iter().map(Record::Event));
+    let snapshot = write_history_at::<MissionSnapshot>(path, &ref_of(id), &records);
+    assert_eq!(snapshot.state, state);
+}
+
+/// The mission drive DRV-000n of MIS-000n, in `state`, saved once from a folder.
+fn saved_mission_drive(repo: &Repo, n: u32, state: MissionState) -> (DriveId, Head, Folder) {
+    let store = repo.store();
+    let id = drv(n);
+    create_drive(&store, Drive::for_mission(id, MissionId::new(n)));
+    mission_owning(&repo.path, n, id, state);
+    let folder = Folder::new();
+    fill(&folder.path, &[("findings/one.md", b"# One\n")]);
+    let saved = store
+        .save_drive(id, &folder.path, Role::Coder, None, "first")
+        .unwrap();
+    (id, saved.head, folder)
+}
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+#[test]
+fn a_done_missions_drive_is_cleaned_and_its_history_kept() {
+    let repo = Repo::new();
+    let (id, head, _folder) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    let before = count_commits(&repo.path, &ref_of(id));
+
+    let deleted = store.clean_drive(id, at(500), None).unwrap();
+
+    assert_eq!(deleted, Some(head));
+    assert_eq!(repo.ref_target(&content_ref(id)), None);
+    assert_eq!(store.drive_head(id).unwrap(), None);
+    // The drive ref keeps every commit it had and gains one: the clean.
+    assert_eq!(count_commits(&repo.path, &ref_of(id)), before + 1);
+    let history = store.history::<Drive>(id).unwrap();
+    let records: Vec<_> = history.iter().collect();
+    assert!(matches!(records.first(), Some(Record::Created(_))));
+    assert_eq!(
+        records.last(),
+        Some(&&Record::Event(DriveEvent::Cleaned { at: at(500) }))
+    );
+    let drive = store.read::<Drive>(id).unwrap().unwrap().snapshot;
+    assert_eq!(drive.cleaned, Some(at(500)));
+    assert_eq!(store.verify::<Drive>(id).unwrap(), None);
+}
+
+#[test]
+fn an_abandoned_missions_drive_is_cleaned() {
+    let repo = Repo::new();
+    let (id, head, _folder) = saved_mission_drive(&repo, 1, MissionState::Abandoned);
+    let store = repo.store();
+    assert_eq!(store.clean_drive(id, at(500), None).unwrap(), Some(head));
+    assert_eq!(repo.ref_target(&content_ref(id)), None);
+    assert_eq!(
+        store.read::<Drive>(id).unwrap().unwrap().snapshot.cleaned,
+        Some(at(500))
+    );
+}
+
+#[test]
+fn a_drive_never_saved_is_cleaned_too() {
+    let repo = Repo::new();
+    let store = repo.store();
+    create_drive(&store, Drive::for_mission(drv(1), MissionId::new(1)));
+    mission_owning(&repo.path, 1, drv(1), MissionState::Done);
+    assert_eq!(store.clean_drive(drv(1), at(500), None).unwrap(), None);
+    assert_eq!(
+        store
+            .read::<Drive>(drv(1))
+            .unwrap()
+            .unwrap()
+            .snapshot
+            .cleaned,
+        Some(at(500))
+    );
+}
+
+/// Asserts the clean of `id` is refused with `expected`, and that no ref moved.
+fn refused(repo: &Repo, id: DriveId, expected: &CleanRefusal) {
+    let store = repo.store();
+    let before = repo.minifactory_refs();
+    let err = store.clean_drive(id, at(900), None).unwrap_err();
+    match &err {
+        StoreError::NotCleanable(refusal) => assert_eq!(refusal, expected),
+        other => panic!("{id}: expected {expected:?}, got {other:?}"),
+    }
+    assert_eq!(repo.minifactory_refs(), before, "{id}: {err}");
+}
+
+#[test]
+fn every_refused_clean_writes_nothing() {
+    // A permanent drive, the notebook among them, owned or not.
+    let repo = Repo::new();
+    let store = repo.store();
+    let notebook = Drive::new(
+        drv(1),
+        "notebook",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    create_drive(&store, notebook);
+    refused(&repo, drv(1), &CleanRefusal::Permanent { drive: drv(1) });
+    let mut declared = Drive::new(
+        drv(2),
+        "kept",
+        Scope::Mission,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    declared.writers = vec![Role::Coder];
+    create_drive(&store, declared);
+    mission_owning(&repo.path, 2, drv(2), MissionState::Done);
+    refused(&repo, drv(2), &CleanRefusal::Permanent { drive: drv(2) });
+
+    // A mission drive no mission owns.
+    create_drive(&store, Drive::for_mission(drv(3), MissionId::new(3)));
+    refused(&repo, drv(3), &CleanRefusal::NoMission { drive: drv(3) });
+
+    // A drive of a mission in each unfinished state, saved, so the content ref exists.
+    for (offset, state) in UNFINISHED.into_iter().enumerate() {
+        let repo = Repo::new();
+        let n = u32::try_from(offset).unwrap() + 1;
+        let (id, head, _folder) = saved_mission_drive(&repo, n, state);
+        refused(
+            &repo,
+            id,
+            &CleanRefusal::Unfinished {
+                drive: id,
+                mission: MissionId::new(n),
+                state,
+            },
+        );
+        assert_eq!(
+            repo.ref_target(&content_ref(id)),
+            Some(head.to_string()),
+            "{state}"
+        );
+    }
+
+    // A drive cleaned already: the second clean is told when.
+    let repo = Repo::new();
+    let (id, _, _folder) = saved_mission_drive(&repo, 1, MissionState::Done);
+    repo.store().clean_drive(id, at(500), None).unwrap();
+    refused(
+        &repo,
+        id,
+        &CleanRefusal::Cleaned {
+            drive: id,
+            at: at(500),
+        },
+    );
+}
+
+#[test]
+fn every_mission_state_but_done_and_abandoned_is_refused() {
+    for state in ALL_STATES {
+        let repo = Repo::new();
+        let (id, _, _folder) = saved_mission_drive(&repo, 1, state);
+        let cleaned = repo.store().clean_drive(id, at(500), None);
+        match state {
+            MissionState::Done | MissionState::Abandoned => {
+                assert!(cleaned.is_ok(), "{state}: {cleaned:?}");
+            }
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Problem => {
+                assert!(
+                    matches!(cleaned, Err(StoreError::NotCleanable(_))),
+                    "{state}: {cleaned:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Asserts `err` is the one line that says `id` was cleaned at `when`.
+fn says_cleaned<T: std::fmt::Debug>(result: Result<T, StoreError>, id: DriveId, when: Timestamp) {
+    match result {
+        Err(StoreError::DriveCleaned { drive, at }) => {
+            assert_eq!((drive, at), (id, when));
+            let line = StoreError::DriveCleaned { drive, at }.to_string();
+            assert!(line.contains(&id.to_string()), "{line}");
+            assert!(line.contains("cleaned"), "{line}");
+            assert!(!line.contains('\n'), "{line}");
+        }
+        other => panic!("expected {id} refused as cleaned, got {other:?}"),
+    }
+}
+
+#[test]
+fn save_restore_and_reading_a_save_refuse_a_cleaned_drive() {
+    let repo = Repo::new();
+    let (id, head, folder) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    store.clean_drive(id, at(500), None).unwrap();
+    let before = repo.minifactory_refs();
+
+    // The folder still holds what was saved; a save from it, from the head it was
+    // restored at or from nothing, is refused.
+    for expected in [Some(head), None] {
+        for role in [Role::Coder, HUMAN] {
+            says_cleaned(
+                store.save_drive(id, &folder.path, role, expected, "again"),
+                id,
+                at(500),
+            );
+        }
+    }
+    let destination = folder.sibling("restored");
+    for role in [Role::Reviewer, HUMAN] {
+        says_cleaned(
+            store.restore_drive(id, &destination, role, false),
+            id,
+            at(500),
+        );
+    }
+    assert!(!destination.exists());
+    for save in [0, 1] {
+        says_cleaned(store.drive_save_files(id, save, HUMAN), id, at(500));
+    }
+    assert_eq!(repo.minifactory_refs(), before);
+}
+
+/// A drive cleaned through the model's own `apply`, not through `clean_drive`: the
+/// refusals of the store read the snapshot, whatever wrote it.
+#[test]
+fn a_drive_cleaned_by_its_event_alone_is_refused_too() {
+    let repo = Repo::new();
+    let (id, _, folder) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    let head = store.head(id).unwrap();
+    let snapshot = store.read::<Drive>(id).unwrap().unwrap().snapshot;
+    assert!(snapshot.apply(&DriveEvent::Cleaned { at: at(7) }).is_ok());
+    store
+        .append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at: at(7) }))
+        .unwrap();
+    says_cleaned(
+        store.save_drive(id, &folder.path, Role::Coder, None, "x"),
+        id,
+        at(7),
+    );
+}
