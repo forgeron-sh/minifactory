@@ -229,6 +229,77 @@ pub fn session_detail(session: &Session) -> (String, serde_json::Map<String, Val
     (text, fields)
 }
 
+/// A question's mission, session, role, options and answer, for its row and its `show`:
+/// times as text in UTC, and as Unix seconds in JSON like the snapshot.
+pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, Value>) {
+    let mut fields = serde_json::Map::new();
+    fields.insert("mission".to_owned(), json!(question.mission.to_string()));
+    fields.insert("session".to_owned(), json!(question.session.to_string()));
+    fields.insert("role".to_owned(), json!(question.role.as_str()));
+    fields.insert("text".to_owned(), json!(question.text));
+    fields.insert("options".to_owned(), json!(question.options));
+    fields.insert(
+        "asked_at".to_owned(),
+        json!(question.asked_at.as_unix_seconds()),
+    );
+    fields.insert(
+        "answer".to_owned(),
+        question.answer.as_ref().map_or(
+            Value::Null,
+            |answer| json!({ "text": answer.text, "at": answer.at.as_unix_seconds() }),
+        ),
+    );
+    let mut text = format!(
+        "mission {}  session {}  role {}  asked {}  options {}",
+        question.mission,
+        question.session,
+        question.role,
+        utc(question.asked_at),
+        question.options.len()
+    );
+    if let Some(answer) = &question.answer {
+        text.push_str(&format!("  answered {}", utc(answer.at)));
+    }
+    (text, fields)
+}
+
+/// A question as `show` prints it: who asked, the options numbered from 1 as the human
+/// may name them, and the answer.
+pub fn question_lines(question: &Question) -> String {
+    let mut lines = vec![format!(
+        "session: {}  role {}  mission {}  asked {}",
+        question.session,
+        question.role,
+        question.mission,
+        utc(question.asked_at)
+    )];
+    if question.options.is_empty() {
+        lines.push("options: none".to_owned());
+    } else {
+        lines.push("options:".to_owned());
+        lines.extend(
+            question
+                .options
+                .iter()
+                .enumerate()
+                .map(|(index, option)| format!("  {}. {option}", index + 1)),
+        );
+    }
+    match &question.answer {
+        None => lines.push("answer: none".to_owned()),
+        Some(answer) => {
+            let mut text = answer.text.lines();
+            lines.push(format!(
+                "answer: {}  at {}",
+                text.next().unwrap_or_default(),
+                utc(answer.at)
+            ));
+            lines.extend(text.map(|line| format!("  {line}")));
+        }
+    }
+    lines.join("\n")
+}
+
 pub const fn stray_reason(reason: StrayReason) -> &'static str {
     match reason {
         StrayReason::Misnamed => "its name is not one the store writes",

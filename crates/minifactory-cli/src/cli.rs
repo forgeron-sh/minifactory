@@ -36,7 +36,8 @@ pub enum Command {
     List {
         #[arg(value_name = "TYPE")]
         kind: Kind,
-        /// Keep only the entities in one state: state=<state>.
+        /// Keep only the entities in one state: state=<state>; for questions, also
+        /// mission=<MIS-ID>.
         #[arg(long = "where", value_name = "FILTER")]
         filter: Option<String>,
     },
@@ -360,6 +361,7 @@ pub enum Kind {
     Decisions,
     Drives,
     Sessions,
+    Questions,
 }
 
 impl Kind {
@@ -371,6 +373,7 @@ impl Kind {
             Kind::Decisions => EntityKind::Decision,
             Kind::Drives => EntityKind::Drive,
             Kind::Sessions => EntityKind::Session,
+            Kind::Questions => EntityKind::Question,
         }
     }
 }
