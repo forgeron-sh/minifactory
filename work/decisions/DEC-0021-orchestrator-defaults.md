@@ -1,13 +1,13 @@
 +++
 id = "DEC-0021"
 title = "Orchestrator: merges only a valid verdict on green checks, one session at a time, in the foreground on the human's machine"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
 ## Context
 
-DEC-0019 puts the orchestrator first: a CLI mode that runs the flow for one repository on its own. It leaves three questions to a decision before any mission: what the orchestrator may merge on its own, how many sessions run at once, and where it runs. On 2026-11-25 the human delegated the chain of missions to a supervising agent, which has done by hand what the orchestrator will do: launch the coder, then the reviewer, merge on a valid verdict and green checks, resume the coder on a fix brief, start the next mission. This decision takes the conservative answer to each question so the first missions can be written; the human confirms or changes it.
+DEC-0019 puts the orchestrator first: a CLI mode that runs the flow for one repository on its own. It leaves three questions to a decision before any mission: what the orchestrator may merge on its own, how many sessions run at once, and where it runs. On 2026-11-25 the human delegated the chain of missions to a supervising agent, which has done by hand what the orchestrator will do: launch the coder, then the reviewer, merge on a valid verdict and green checks, resume the coder on a fix brief, start the next mission. This decision takes the conservative answer to each question so the first missions can be written; the human confirms or changes it. The human accepted it on 2026-11-25.
 
 ## Choice
 

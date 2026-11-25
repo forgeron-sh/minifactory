@@ -30,7 +30,14 @@ The reviewer is never the coder, and never edits code. That does not change betw
 
 ## Model
 
-The author writes `difficulty` and `model` (DEC-0008). The mapping in use since MIS-0005: `low` is `sonnet`, `medium` and `high` are `opus`. A mission hard by size alone is split.
+The author writes `difficulty` and `model` (DEC-0008). The mission's `model` is the coder's.
+
+The mapping in use since 2026-11-25, set by the human to spend fewer tokens:
+- the coder runs on `sonnet` at every difficulty;
+- the reviewer runs on `sonnet`, except for a `high` mission, where it runs on `opus`;
+- the round-3 fixer runs on `opus`.
+
+From MIS-0005 to MIS-0027, the mapping was `low` on `sonnet`, `medium` and `high` on `opus`. `work/flow-log.md` records the model of each row, so a change in first-review results shows. A mission hard by size alone is split.
 
 ## What the orchestrator does, and no more
 

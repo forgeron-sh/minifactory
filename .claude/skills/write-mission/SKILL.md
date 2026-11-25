@@ -69,7 +69,7 @@ List what changes a decision. Always: `CLAUDE.md`, the accepted decisions the mi
 - [ ] Every checklist line is observable, names its proof and would fail for a stub.
 - [ ] Every "every/any/never/no/impossible" ranges over a set written in the mission.
 - [ ] Every checklist line maps to a milestone and every milestone to a line. Milestones and checklist do not contradict each other.
-- [ ] `touches` covers every file the milestones need and nothing more.
+- [ ] `touches` covers every file the milestones need and nothing more. When the mission adds a variant to a project enum, a search for its exhaustive matches, tests included, found every file, and the milestone that adds the variant also adds every arm.
 - [ ] No banned vague word, nothing optional.
 - [ ] Read as the reviewer: is there a finding I can predict that the mission neither requires nor excludes? Decide it now.
 

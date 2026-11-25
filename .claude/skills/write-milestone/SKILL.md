@@ -22,6 +22,7 @@ A milestone is one numbered paragraph in a mission's Milestones section. The cod
 - Two independent proofs means two milestones. No test of its own means merge it into its neighbour. Fold setup, configuration and documentation into the milestone that needs them.
 - A milestone uses only what earlier ones produce. One that settles an unknown (a reproduction, a spike) comes first and says what it must establish and what changes if the answer is the other one.
 - Pure logic before I/O and wiring. Integration and end to end last.
+- A new variant of a project enum and every exhaustive match it breaks go in the same milestone, in every crate and in the tests, so the tree builds at each milestone's code commit. Find those matches by search before writing, and put their files in `touches`.
 
 ## Rules
 
