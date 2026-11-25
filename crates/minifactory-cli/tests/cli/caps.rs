@@ -96,8 +96,17 @@ fn drive_caps_changes_either_cap_or_both_and_prints_them() {
     assert_eq!(shown_caps(dir, "DRV-0001"), (300, 4));
 
     // Each change is one event on the drive's ref, which log shows.
-    let log = run(dir, &["--json", "log", "DRV-0001"]).stdout;
-    assert_eq!(log.matches("caps_changed").count(), 3, "{log}");
+    let log = run_ok_json(dir, &["--json", "log", "DRV-0001"]);
+    let events: Vec<&str> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        events,
+        ["created", "caps_changed", "caps_changed", "caps_changed"]
+    );
 }
 
 fn run_ok_json(dir: &Path, args: &[&str]) -> serde_json::Value {
@@ -173,6 +182,7 @@ fn a_save_over_a_cap_names_the_cap_and_the_command() {
         ],
     );
     write(dir, "DRV-0001", &[("b.md", "b")]);
+    let before = refs(dir);
     let run = crate::common::run(dir, &["drive", "save", "DRV-0001"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("2 files, over the cap of 1"), "{line}");
