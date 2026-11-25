@@ -1,6 +1,19 @@
 //! `agents`: `AGENTS.md`, the digest of the accepted decisions kept in the working tree.
 
-use minifactory_model::{Decision, DecisionStatus};
+use std::io::ErrorKind;
+use std::path::Path;
+
+use anyhow::Result;
+use minifactory_model::{Decision, DecisionId, DecisionStatus};
+use minifactory_store::Store;
+use serde_json::json;
+
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::shown;
+
+/// The file, at the root of the working tree.
+const FILE: &str = "AGENTS.md";
 
 /// The first line of the file, so a hand edit is known to be lost at the next run.
 const HEADER: &str =
@@ -35,6 +48,119 @@ pub fn digest(decisions: &[Decision]) -> String {
     text.truncate(kept);
     text.push('\n');
     text
+}
+
+/// A ref the store skips, or a decision it cannot read: reference and reason.
+type Stray = (String, String);
+
+/// Every decision the store holds, and the refs it could not read as one: reported as
+/// `list` reports them, never a failure.
+fn decisions(store: &Store) -> Result<(Vec<Decision>, Vec<Stray>), Failure> {
+    let listing = store
+        .list::<DecisionId>()
+        .map_err(|err| Failure::store("cannot list decisions", &err))?;
+    let mut strays: Vec<Stray> = listing
+        .strays
+        .iter()
+        .map(|stray| {
+            (
+                stray.reference.clone(),
+                shown::stray_reason(stray.reason).to_owned(),
+            )
+        })
+        .collect();
+    let mut decisions = Vec::new();
+    for id in listing.ids {
+        match store.read::<Decision>(id) {
+            Ok(Some(entry)) => decisions.push(entry.snapshot),
+            // Removed since it was listed.
+            Ok(None) => {}
+            Err(err) if err.is_about_content() => {
+                strays.push((minifactory_store::layout::ref_of(id), err.to_string()));
+            }
+            Err(err) => return Err(shown::unreadable(&id, &err)),
+        }
+    }
+    Ok((decisions, strays))
+}
+
+/// Whether the file holds exactly `text`; a missing file does not.
+fn is_current(path: &Path, text: &str) -> Result<bool, Failure> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(bytes == text.as_bytes()),
+        Err(err) if err.kind() == ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(Failure::new(
+            format!("cannot read {}", path.display()),
+            err,
+            None,
+        )),
+    }
+}
+
+pub fn run(check: bool) -> Result<Output> {
+    let store = crate::init::open()?;
+    let Some(root) = store.workdir() else {
+        return Err(Failure::new(
+            format!("cannot write {FILE}"),
+            "the repository has no working tree",
+            Some("run minifactory agents in a clone with a working tree".to_owned()),
+        )
+        .into());
+    };
+    let path = root.join(FILE);
+    let (decisions, strays) = decisions(&store)?;
+    let text = digest(&decisions);
+    let count = decisions
+        .iter()
+        .filter(|decision| is_accepted(decision.status))
+        .count();
+    let shown_path = path.display().to_string();
+    let mut lines = Vec::new();
+    let mut failure = None;
+    let current = if check {
+        let current = is_current(&path, &text)?;
+        if current {
+            lines.push(format!(
+                "{shown_path} is current: {count} accepted decisions"
+            ));
+        } else {
+            failure = Some(Failure::new(
+                format!("{shown_path} is not current"),
+                "it is missing or differs from the accepted decisions",
+                Some("minifactory agents".to_owned()),
+            ));
+        }
+        Some(current)
+    } else {
+        std::fs::write(&path, &text)
+            .map_err(|err| Failure::new(format!("cannot write {shown_path}"), err, None))?;
+        lines.push(format!("wrote {shown_path}: {count} accepted decisions"));
+        None
+    };
+    lines.extend(
+        strays
+            .iter()
+            .map(|(reference, reason)| format!("stray {reference}: {reason}")),
+    );
+    let mut output = Output::new(
+        lines,
+        json!({
+            "path": shown_path,
+            "decisions": count,
+            "written": !check,
+            "strays": strays
+                .iter()
+                .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
+                .collect::<Vec<_>>(),
+        }),
+    );
+    if let Some(current) = current {
+        output.insert("current", json!(current));
+    }
+    Ok(match failure {
+        Some(failure) => output.failed(failure),
+        None => output,
+    })
 }
 
 const fn is_accepted(status: DecisionStatus) -> bool {
