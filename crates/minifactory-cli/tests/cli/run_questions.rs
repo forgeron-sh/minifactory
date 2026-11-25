@@ -231,3 +231,110 @@ fn an_answered_question_unblocks_its_role() {
         Some(Ending::Exited { code: 0 })
     );
 }
+
+// Milestone 3: the next session gets the answers.
+
+const ANSWERS_VAR: &str = "MINIFACTORY_ANSWERS";
+
+/// The values of `MINIFACTORY_ANSWERS` in the environment the agent wrote to `file`.
+fn answers_seen(file: &Path) -> Vec<String> {
+    std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("MINIFACTORY_ANSWERS="))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// `run` of the coder that writes its environment to `file`, with `inherited` set as
+/// `MINIFACTORY_ANSWERS` in `run`'s own environment when given.
+fn launch_seeing(setup: &Setup, file: &Path, inherited: Option<&str>) {
+    let mut envs = vec![("AGENT_ENV", path(file))];
+    if let Some(inherited) = inherited {
+        envs.push((ANSWERS_VAR, inherited));
+    }
+    let run = launch(setup, &envs, &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+fn dry_run(setup: &Setup, json: bool) -> Run {
+    let mut args = CODER.to_vec();
+    args.push("--dry-run");
+    if json {
+        args.push("--json");
+    }
+    let run = launch(setup, &[(ANSWERS_VAR, "QST-0009")], &args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    run
+}
+
+#[test]
+fn the_next_session_gets_the_answers_once() {
+    let setup = asking();
+    let outside = setup.repo.outside();
+    let first = outside.join("env-1");
+    let run = launch(
+        &setup,
+        &[
+            ("AGENT_ENV", path(&first)),
+            ("AGENT_ASK1", "Which name?"),
+            ("AGENT_ASK2", "Which colour?"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(answers_seen(&first).is_empty());
+    for question in ["QST-0002", "QST-0001"] {
+        let answered = crate::common::run(
+            &setup.repo.path,
+            &["question", "answer", question, "This one"],
+        );
+        assert_eq!(answered.code, 0, "{}", answered.stderr);
+    }
+
+    // The dry run shows the variable it would set, not the inherited one.
+    let dry = dry_run(&setup, false);
+    assert!(
+        dry.stdout
+            .lines()
+            .any(|line| line == "environment: MINIFACTORY_ANSWERS=QST-0001 QST-0002"),
+        "{}",
+        dry.stdout
+    );
+    assert!(!dry.stdout.contains("QST-0009"), "{}", dry.stdout);
+    let dry = dry_run(&setup, true);
+    assert_eq!(
+        dry.json()["environment"][ANSWERS_VAR],
+        "QST-0001 QST-0002",
+        "{}",
+        dry.stdout
+    );
+
+    // The next session gets them, whatever `run` inherited.
+    let second = outside.join("env-2");
+    launch_seeing(&setup, &second, Some("QST-0009"));
+    assert_eq!(answers_seen(&second), ["QST-0001 QST-0002"]);
+
+    // The one after it, whose previous session exited, gets none.
+    let third = outside.join("env-3");
+    launch_seeing(&setup, &third, None);
+    assert!(answers_seen(&third).is_empty());
+    let dry = dry_run(&setup, false);
+    assert!(!dry.stdout.contains(ANSWERS_VAR), "{}", dry.stdout);
+    let dry = dry_run(&setup, true);
+    assert!(
+        dry.json()["environment"].get(ANSWERS_VAR).is_none(),
+        "{}",
+        dry.stdout
+    );
+}
+
+#[test]
+fn an_inherited_answers_variable_never_reaches_the_agent() {
+    let setup = asking();
+    let seen = setup.repo.outside().join("env");
+    launch_seeing(&setup, &seen, Some("QST-0009"));
+    assert!(answers_seen(&seen).is_empty());
+    let dry = dry_run(&setup, false);
+    assert!(!dry.stdout.contains(ANSWERS_VAR), "{}", dry.stdout);
+}
