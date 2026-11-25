@@ -16,6 +16,7 @@ mod mission;
 mod notebook;
 mod output;
 mod plan;
+mod question;
 mod read;
 mod review;
 mod run;
@@ -35,7 +36,7 @@ use clap::error::ErrorKind;
 
 use crate::cli::{
     Cli, Command, DecisionCommand, DriveCommand, FixCommand, MilestoneCommand, MissionCommand,
-    ReviewCommand,
+    QuestionCommand, ReviewCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -125,6 +126,10 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             DriveCommand::Status { id } => drive::status(&id),
             DriveCommand::Clean { id } => drive::clean(id.as_deref()),
             DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
+        },
+        Command::Question(command) => match command {
+            QuestionCommand::Ask { text, options } => question::ask(&text, options),
+            QuestionCommand::Answer { id, text } => question::answer(&id, &text),
         },
     }
 }

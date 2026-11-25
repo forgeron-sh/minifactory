@@ -125,7 +125,8 @@ fn a_group_with_one_conflicting_ref_leaves_all_refs_as_they_were() {
             EntityId::Fix(_)
             | EntityId::Decision(_)
             | EntityId::Drive(_)
-            | EntityId::Session(_) => unreachable!(),
+            | EntityId::Session(_)
+            | EntityId::Question(_) => unreachable!(),
         };
         let before = repo.minifactory_refs();
 

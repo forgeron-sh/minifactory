@@ -1,7 +1,10 @@
 //! `minifactory inbox`: what waits on a human, oldest first.
 
 use anyhow::Result;
-use minifactory_model::{Decision, DecisionStatus, MissionSnapshot, MissionState, Timestamp};
+use minifactory_model::{
+    Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
+    Timestamp,
+};
 use minifactory_store::Store;
 use serde_json::json;
 
@@ -15,7 +18,10 @@ struct Waiting {
     waits_for: &'static str,
     /// When the entity's latest commit was written. Nothing moves a proposed decision, a
     /// draft mission or a mission in problem but the human, so it is when it began to wait.
+    /// A question records when it was asked, which is used instead.
     since: Timestamp,
+    /// The mission a question is asked on.
+    mission: Option<MissionId>,
 }
 
 /// What a mission in this state waits on the human for, if anything.
@@ -31,6 +37,21 @@ const fn mission_waits(state: MissionState) -> Option<&'static str> {
     }
 }
 
+const fn question_waits(state: QuestionState) -> Option<&'static str> {
+    match state {
+        QuestionState::Open => Some("an answer"),
+        QuestionState::Answered => None,
+    }
+}
+
+/// What an entity records of its own wait: when it began, and the mission it is about.
+/// Only a question records either.
+#[derive(Default)]
+struct Own {
+    since: Option<Timestamp>,
+    mission: Option<MissionId>,
+}
+
 const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
     match status {
         DecisionStatus::Proposed => Some("accept or reject"),
@@ -41,6 +62,7 @@ const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
 fn waiting<S: Shown>(
     store: &Store,
     waits: impl Fn(&S) -> Option<&'static str>,
+    own: impl Fn(&S) -> Own,
     found: &mut Vec<Waiting>,
     strays: &mut Vec<String>,
 ) -> Result<(), Failure> {
@@ -61,13 +83,18 @@ fn waiting<S: Shown>(
             Err(err) => return Err(crate::shown::unreadable(&id, &err)),
         };
         if let Some(waits_for) = waits(&entry.snapshot) {
-            let since = store
-                .written_at(entry.head)
-                .map_err(|err| crate::shown::unreadable(&id, &err))?;
+            let own = own(&entry.snapshot);
+            let since = match own.since {
+                Some(since) => since,
+                None => store
+                    .written_at(entry.head)
+                    .map_err(|err| crate::shown::unreadable(&id, &err))?,
+            };
             found.push(Waiting {
                 row: Row::of(&entry.snapshot),
                 waits_for,
                 since,
+                mission: own.mission,
             });
         }
     }
@@ -81,12 +108,24 @@ pub fn run() -> Result<Output> {
     waiting::<MissionSnapshot>(
         &store,
         |mission| mission_waits(mission.state),
+        |_| Own::default(),
         &mut found,
         &mut strays,
     )?;
     waiting::<Decision>(
         &store,
         |decision| decision_waits(decision.status),
+        |_| Own::default(),
+        &mut found,
+        &mut strays,
+    )?;
+    waiting::<Question>(
+        &store,
+        |question| question_waits(question.state()),
+        |question| Own {
+            since: Some(question.asked_at),
+            mission: Some(question.mission),
+        },
         &mut found,
         &mut strays,
     )?;
@@ -94,8 +133,11 @@ pub fn run() -> Result<Output> {
     let mut text: Vec<String> = found
         .iter()
         .map(|waiting| {
+            let mission = waiting
+                .mission
+                .map_or_else(String::new, |mission| format!("{mission}  "));
             format!(
-                "{}  {}  {:<9} waits for {}  {}",
+                "{}  {}  {:<9} waits for {}  {mission}{}",
                 utc(waiting.since),
                 waiting.row.id,
                 waiting.row.state_text(),
@@ -113,13 +155,21 @@ pub fn run() -> Result<Output> {
         json!({
             "items": found
                 .iter()
-                .map(|waiting| json!({
-                    "id": waiting.row.id,
-                    "title": waiting.row.title,
-                    "state": waiting.row.state,
-                    "waits_for": waiting.waits_for,
-                    "since": waiting.since.as_unix_seconds(),
-                }))
+                .map(|waiting| {
+                    let mut item = json!({
+                        "id": waiting.row.id,
+                        "title": waiting.row.title,
+                        "state": waiting.row.state,
+                        "waits_for": waiting.waits_for,
+                        "since": waiting.since.as_unix_seconds(),
+                    });
+                    if let (Some(mission), serde_json::Value::Object(map)) =
+                        (waiting.mission, &mut item)
+                    {
+                        map.insert("mission".to_owned(), json!(mission.to_string()));
+                    }
+                    item
+                })
                 .collect::<Vec<_>>(),
             "strays": strays,
         }),

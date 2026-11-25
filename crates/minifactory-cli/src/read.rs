@@ -3,7 +3,8 @@
 use anyhow::Result;
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Session, SessionId, parse_state,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Session,
+    SessionId, parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -15,25 +16,47 @@ use crate::time::utc;
 
 // list
 
-/// The state a `--where` filter keeps, checked against the type's states.
-fn filter(kind: EntityKind, filter: Option<&str>) -> Result<Option<&'static str>, Failure> {
+/// What a `--where` filter keeps.
+#[derive(Clone, Copy)]
+enum Filter {
+    State(&'static str),
+    /// Questions only: those asked on one mission.
+    Mission(MissionId),
+}
+
+/// The filter of `--where`, checked against the type's states.
+fn filter(kind: EntityKind, filter: Option<&str>) -> Result<Option<Filter>, Failure> {
     let Some(filter) = filter else {
         return Ok(None);
     };
+    let by_mission = kind == EntityKind::Question;
     let fix = || {
-        Some(format!(
-            "minifactory list {} --where state=<{}>",
-            plural(kind),
-            minifactory_model::state_names(kind).join("|")
-        ))
+        let states = minifactory_model::state_names(kind).join("|");
+        Some(if by_mission {
+            format!(
+                "minifactory list {} --where state=<{states}>, or --where mission=<MIS-ID>",
+                plural(kind)
+            )
+        } else {
+            format!("minifactory list {} --where state=<{states}>", plural(kind))
+        })
     };
     let what = format!("cannot filter {} by {filter:?}", plural(kind));
-    let Some(("state", value)) = filter.split_once('=') else {
-        return Err(Failure::new(what, "only state=<state> is supported", fix()));
-    };
-    parse_state(kind, value)
-        .map(Some)
-        .map_err(|err| Failure::new(what, err, fix()))
+    match filter.split_once('=') {
+        Some(("state", value)) => parse_state(kind, value)
+            .map(|state| Some(Filter::State(state)))
+            .map_err(|err| Failure::new(what, err, fix())),
+        Some(("mission", value)) if by_mission => value
+            .parse::<MissionId>()
+            .map(|mission| Some(Filter::Mission(mission)))
+            .map_err(|err| Failure::new(what, err, fix())),
+        Some(_) | None if by_mission => Err(Failure::new(
+            what,
+            "only state=<state> and mission=<MIS-ID> are supported",
+            fix(),
+        )),
+        Some(_) | None => Err(Failure::new(what, "only state=<state> is supported", fix())),
+    }
 }
 
 struct Listed {
@@ -90,7 +113,11 @@ fn without_drive(store: &Store) -> Result<Vec<MissionId>, Failure> {
 }
 
 pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
-    let state = filter(kind, where_)?;
+    let filter = filter(kind, where_)?;
+    let state = match filter {
+        Some(Filter::State(state)) => Some(state),
+        Some(Filter::Mission(_)) | None => None,
+    };
     let store = crate::init::open()?;
     let Listed { rows, strays } = match kind {
         EntityKind::Mission => listed::<MissionSnapshot>(&store)?,
@@ -99,6 +126,7 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         EntityKind::Decision => listed::<Decision>(&store)?,
         EntityKind::Drive => listed::<Drive>(&store)?,
         EntityKind::Session => listed::<Session>(&store)?,
+        EntityKind::Question => listed::<Question>(&store)?,
     };
     let mut rows: Vec<Row> = rows
         .into_iter()
@@ -131,6 +159,26 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
                 }
             }
         }
+        EntityKind::Question => {
+            let mission = match filter {
+                Some(Filter::Mission(mission)) => Some(mission),
+                Some(Filter::State(_)) | None => None,
+            };
+            let mut kept = Vec::new();
+            for mut row in rows {
+                let Ok(id) = row.id.parse::<QuestionId>() else {
+                    continue;
+                };
+                let Ok(Some(entry)) = store.read::<Question>(id) else {
+                    continue;
+                };
+                if mission.is_none_or(|mission| entry.snapshot.mission == mission) {
+                    row.detail = Some(shown::question_detail(&entry.snapshot));
+                    kept.push(row);
+                }
+            }
+            rows = kept;
+        }
         EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::line).collect();
@@ -151,7 +199,8 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         | EntityKind::Fix
         | EntityKind::Decision
         | EntityKind::Drive
-        | EntityKind::Session => Vec::new(),
+        | EntityKind::Session
+        | EntityKind::Question => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -163,7 +212,8 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         | EntityKind::Fix
         | EntityKind::Decision
         | EntityKind::Drive
-        | EntityKind::Session => Vec::new(),
+        | EntityKind::Session
+        | EntityKind::Question => Vec::new(),
     };
     text.extend(
         without_drive
@@ -397,6 +447,20 @@ pub fn show(input: &str) -> Result<Output> {
                 Some((format!("session: {line}"), fields))
             },
         ),
+        EntityId::Question(id) => shown::<Question>(
+            &store,
+            id,
+            |store, snapshot| {
+                Ok(vec![
+                    link::<MissionSnapshot>(store, "mission", snapshot.mission),
+                    link::<Session>(store, "session", snapshot.session),
+                ])
+            },
+            |_, snapshot| {
+                let (_, fields) = shown::question_detail(snapshot);
+                Some((shown::question_lines(snapshot), fields))
+            },
+        ),
     }
 }
 
@@ -476,6 +540,7 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Decision(id) => events_of::<Decision>(store, id),
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
+        EntityId::Question(id) => events_of::<Question>(store, id),
     }
 }
 
@@ -496,6 +561,7 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<DecisionId>(store, EntityId::Decision)?);
     all.extend(ids::<DriveId>(store, EntityId::Drive)?);
     all.extend(ids::<SessionId>(store, EntityId::Session)?);
+    all.extend(ids::<QuestionId>(store, EntityId::Question)?);
     Ok(all)
 }
 
@@ -561,6 +627,23 @@ fn session_line(row: &Row) -> String {
         .unwrap_or("-");
     let detail = row.detail.as_ref().map_or("", |(text, _)| text.as_str());
     format!("  {}  {:<8} {:<9} {detail}", row.id, row.state_text(), role)
+}
+
+/// The questions asked on a mission, in identifier order. One that cannot be read is
+/// left to `list questions`, which reports it.
+fn questions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> {
+    let listing = store
+        .list::<QuestionId>()
+        .map_err(|err| Failure::store("cannot list questions", &err))?;
+    let mut rows = Vec::new();
+    for id in listing.ids {
+        if let Ok(Some(entry)) = store.read::<Question>(id)
+            && entry.snapshot.mission == mission
+        {
+            rows.push(Row::of(&entry.snapshot));
+        }
+    }
+    Ok(rows)
 }
 
 pub fn board(input: &str) -> Result<Output> {
@@ -644,6 +727,17 @@ pub fn board(input: &str) -> Result<Output> {
         text.push("sessions".to_owned());
         text.extend(sessions.iter().map(session_line));
     }
+    let questions = questions_of(&store, id)?;
+    if questions.is_empty() {
+        text.push("questions: none".to_owned());
+    } else {
+        text.push("questions".to_owned());
+        text.extend(
+            questions
+                .iter()
+                .map(|row| format!("  {}  {:<9} {}", row.id, row.state_text(), row.title)),
+        );
+    }
     let mut mission_json = head.json();
     if let Value::Object(map) = &mut mission_json {
         map.insert("round".to_owned(), json!(mission.round));
@@ -671,6 +765,7 @@ pub fn board(input: &str) -> Result<Output> {
                 }))
                 .collect::<Vec<_>>(),
             "sessions": sessions.iter().map(Row::json).collect::<Vec<_>>(),
+            "questions": questions.iter().map(Row::json).collect::<Vec<_>>(),
         }),
     ))
 }
