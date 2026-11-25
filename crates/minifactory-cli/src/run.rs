@@ -938,5 +938,7 @@ fn dry_run(id: MissionId, plan: &LaunchPlan) -> Output {
     )
 }
 
+pub mod watch;
+
 #[cfg(test)]
 mod tests;
