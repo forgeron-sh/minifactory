@@ -135,6 +135,30 @@ pub enum Command {
     /// Drives: real folders under .minifactory/drives/, saved in git refs.
     #[command(subcommand)]
     Drive(DriveCommand),
+    /// An agent session's question to the human, and the human's answer (DEC-0017).
+    #[command(subcommand)]
+    Question(QuestionCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum QuestionCommand {
+    /// Ask the human from an agent session: the question waits in the inbox. Its
+    /// mission and session come from MINIFACTORY_SESSION.
+    Ask {
+        /// One or more lines.
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+        /// An answer the agent proposes: one line each, at most nine.
+        #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
+        options: Vec<String>,
+    },
+    /// Answer an open question. A human gate.
+    Answer {
+        #[arg(value_name = "QST-ID")]
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
