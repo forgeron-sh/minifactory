@@ -501,7 +501,8 @@ pub fn board(input: &str) -> Result<Output> {
         | StoreError::DriveRefused { .. }
         | StoreError::DriveContent { .. }
         | StoreError::DriveMoved { .. }
-        | StoreError::DriveFolder { .. } => Failure::new(
+        | StoreError::DriveFolder { .. }
+        | StoreError::NoSuchSave { .. } => Failure::new(
             format!("cannot read the board of {id}"),
             &err,
             Some(format!("minifactory show {id}, then minifactory log {id}")),

@@ -71,7 +71,8 @@ impl Failure {
             | StoreError::DriveRefused { .. }
             | StoreError::DriveContent { .. }
             | StoreError::DriveMoved { .. }
-            | StoreError::DriveFolder { .. } => None,
+            | StoreError::DriveFolder { .. }
+            | StoreError::NoSuchSave { .. } => None,
         };
         Self::new(what, err, fix)
     }

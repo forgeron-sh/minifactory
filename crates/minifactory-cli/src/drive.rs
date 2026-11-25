@@ -234,7 +234,8 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::NotARemote { .. }
         | StoreError::UnreadableItem { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. } => Failure::store_or(
+        | StoreError::WrongRecord { .. }
+        | StoreError::NoSuchSave { .. } => Failure::store_or(
             what,
             err,
             format!("minifactory show {id}, then minifactory drive status {id}"),

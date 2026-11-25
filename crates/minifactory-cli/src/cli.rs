@@ -54,6 +54,18 @@ pub enum Command {
         #[arg(long = "type", value_name = "TYPE")]
         kind: Option<Kind>,
     },
+    /// What changed between two saves of a drive, file by file and line by line.
+    Diff {
+        #[arg(value_name = "DRV-ID")]
+        id: String,
+        /// The save compared from: 0 is the content before the first save. The save
+        /// before --to by default.
+        #[arg(long, value_name = "N")]
+        from: Option<usize>,
+        /// The save compared to. The last save by default.
+        #[arg(long, value_name = "N")]
+        to: Option<usize>,
+    },
     /// The events of one entity, or of every entity, oldest first.
     Log {
         #[arg(value_name = "ID")]

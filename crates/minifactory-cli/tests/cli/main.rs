@@ -10,6 +10,8 @@ mod common;
 #[cfg(test)]
 mod create;
 #[cfg(test)]
+mod diff;
+#[cfg(test)]
 mod drive;
 #[cfg(test)]
 mod flow;
