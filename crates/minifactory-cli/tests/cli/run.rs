@@ -34,6 +34,11 @@ if [ -n "$AGENT_TRAP" ]; then
     : > "$AGENT_TRAP"
     wait
 fi
+if [ -n "$AGENT_WAIT" ]; then
+    : > "$AGENT_WAIT"
+    sleep 3
+    printf 'waited\n'
+fi
 if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
 exit "${AGENT_EXIT:-0}"
 "#;
@@ -743,4 +748,123 @@ fn a_timeout_too_large_for_the_clock_is_refused_before_anything_launches() {
     let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "4")], &args);
     assert_eq!(run.code, 4, "{}", run.stderr);
     assert!(setup.ran());
+}
+
+// MIS-0014 milestone 1: a signal the caller ignores stays ignored, and no KILL goes to
+// an empty group.
+
+/// Starts `run` for the coder with `args` more, through a shell that ignores HUP first
+/// when `ignore_hup`, and waits until the session runs.
+#[cfg(target_os = "linux")]
+fn run_waiting(setup: &Setup, ignore_hup: bool, args: &[&str]) -> (std::process::Child, PathBuf) {
+    let waiting = setup.repo.outside().join("waiting");
+    let trap = if ignore_hup { "trap '' HUP; " } else { "" };
+    let child = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg(format!("{trap}exec \"$0\" \"$@\""))
+        .arg(assert_cmd::cargo::cargo_bin("minifactory"))
+        .args(CODER)
+        .args(args)
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env("AGENT_WAIT", &waiting)
+        .env("AGENT_EXIT", "5")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !waiting.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(waiting.exists(), "the session never started");
+    (child, waiting)
+}
+
+/// Whether bit HUP (1) is set in the mask `field` of process `pid`'s status.
+#[cfg(target_os = "linux")]
+fn hup_in(pid: u32, field: &str) -> bool {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).unwrap();
+    let mask = status
+        .lines()
+        .find_map(|line| line.strip_prefix(&format!("{field}:")))
+        .unwrap();
+    u64::from_str_radix(mask.trim(), 16).unwrap() & 1 != 0
+}
+
+#[cfg(target_os = "linux")]
+fn hangup(pid: u32) {
+    let killed = std::process::Command::new("kill")
+        .args(["-HUP", &pid.to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hangup_ignored_by_the_caller_stays_ignored_and_the_session_ends_by_itself() {
+    let setup = Setup::new();
+    for timeout in [Some("60"), None] {
+        let args: &[&str] = match timeout {
+            Some(seconds) => &["--timeout", seconds],
+            None => &[],
+        };
+        let (child, waiting) = run_waiting(&setup, true, args);
+        let pid = child.id();
+        // run leaves HUP as its caller set it: ignored, not caught.
+        assert!(
+            hup_in(pid, "SigIgn"),
+            "{timeout:?}: run does not ignore HUP"
+        );
+        assert!(!hup_in(pid, "SigCgt"), "{timeout:?}: run catches HUP");
+        hangup(pid);
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(5), "{timeout:?}: {output:?}");
+        assert!(
+            String::from_utf8(output.stdout).unwrap().contains("waited"),
+            "{timeout:?}"
+        );
+        std::fs::remove_file(waiting).unwrap();
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hangup_to_run_under_a_timeout_reaches_the_session() {
+    let setup = Setup::new();
+    let (child, _) = run_waiting(&setup, false, &["--timeout", "60"]);
+    hangup(child.id());
+    let output = child.wait_with_output().unwrap();
+    // 128 and HUP, as a shell reports a session ended by it.
+    assert_eq!(output.status.code(), Some(129), "{output:?}");
+    assert!(!String::from_utf8(output.stdout).unwrap().contains("waited"));
+}
+
+#[test]
+fn a_session_that_ends_during_the_grace_exits_with_its_own_code() {
+    let setup = Setup::new();
+    let inner = setup.repo.outside().join("inner.sh");
+    std::fs::write(
+        &inner,
+        "trap 'printf done > \"$0.term\"; exit 3' TERM\nsleep 300 &\nwait\n",
+    )
+    .unwrap();
+    // The outer shell catches TERM so it outlives the inner one and records how it ended:
+    // 3 from the trap, or 137 had KILL come first.
+    setup.config(&format!(
+        "command = [\"/bin/sh\", \"-c\", {:?}]\nprompt = {PROMPT:?}\n",
+        format!(
+            "trap ':' TERM; /bin/sh {0}; printf '%s' \"$?\" > {0}.code",
+            inner.to_str().unwrap()
+        )
+    ));
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1"]);
+    let run = setup.run(&args);
+    assert_eq!(run.code, 124, "{}", run.stderr);
+    let term = std::fs::read_to_string(inner.with_extension("sh.term")).unwrap();
+    assert_eq!(term, "done");
+    let code = std::fs::read_to_string(inner.with_extension("sh.code")).unwrap();
+    assert_eq!(code, "3");
 }

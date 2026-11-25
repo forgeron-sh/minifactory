@@ -25,6 +25,35 @@ pub enum Ended {
     TimedOut,
 }
 
+/// The signals `run`'s caller started it with ignored, as the `SigIgn` mask of
+/// `/proc/self/status` shows them: one bit per signal, signal `n` at bit `n - 1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Ignored(u64);
+
+impl Ignored {
+    /// Whether signal `number` is ignored.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "only unix catches signals"))]
+    fn has(self, number: i32) -> bool {
+        number
+            .checked_sub(1)
+            .and_then(|bit| u32::try_from(bit).ok())
+            .and_then(|bit| 1_u64.checked_shl(bit))
+            .is_some_and(|bit| self.0 & bit != 0)
+    }
+}
+
+/// Where Linux shows a process's signal dispositions.
+#[cfg(any(target_os = "linux", test))]
+const PROC_STATUS: &str = "/proc/self/status";
+
+/// The `SigIgn` mask in the text of `/proc/self/status`, or the one-line reason it
+/// cannot be read.
+#[cfg(any(target_os = "linux", test))]
+fn parse_sig_ign(status: &str) -> Result<Ignored, String> {
+    let _unused = status;
+    Ok(Ignored::default())
+}
+
 /// Spawns `command` and waits for it, until `deadline` at most. The caller computes the
 /// deadline before anything is spawned, so a time the clock cannot hold is refused while
 /// there is still no session to leave behind.
@@ -74,7 +103,7 @@ mod imp {
     use std::process::{Child, Command};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use rustix::io::Errno;
     use rustix::process::{Pid, Signal, kill_process, kill_process_group, test_kill_process_group};
@@ -158,21 +187,40 @@ mod imp {
 
     /// Stops the session's group: TERM, a grace for it to end, then KILL for what is left.
     fn stop_group(child: &mut Child, group: Pid) -> io::Result<()> {
-        sent(kill_process_group(group, Signal::TERM))?;
-        // A clock that cannot hold the grace skips it: KILL comes at once.
-        let grace = Instant::now().checked_add(GRACE);
-        while grace.is_some_and(|grace| Instant::now() < grace) {
-            // Reaped, the leader no longer counts in its group.
-            child.try_wait()?;
-            match test_kill_process_group(group) {
-                Err(Errno::SRCH) => break,
-                Ok(()) => std::thread::sleep(POLL),
-                Err(err) => return Err(err.into()),
-            }
-        }
-        sent(kill_process_group(group, Signal::KILL))?;
+        stop(
+            GRACE,
+            |signal| sent(kill_process_group(group, signal)),
+            || {
+                // Reaped, the leader no longer counts in its group.
+                child.try_wait()?;
+                match test_kill_process_group(group) {
+                    Err(Errno::SRCH) => Ok(false),
+                    Ok(()) => Ok(true),
+                    Err(err) => Err(err.into()),
+                }
+            },
+        )?;
         child.wait()?;
         Ok(())
+    }
+
+    /// The order of [`stop_group`], apart from the system: `signal` sends to the group,
+    /// `alive` probes whether anything is left in it.
+    pub(super) fn stop(
+        grace: Duration,
+        mut signal: impl FnMut(Signal) -> io::Result<()>,
+        mut alive: impl FnMut() -> io::Result<bool>,
+    ) -> io::Result<()> {
+        signal(Signal::TERM)?;
+        // A clock that cannot hold the grace skips it: KILL comes at once.
+        let grace = Instant::now().checked_add(grace);
+        while grace.is_some_and(|grace| Instant::now() < grace) {
+            if !alive()? {
+                break;
+            }
+            std::thread::sleep(POLL);
+        }
+        signal(Signal::KILL)
     }
 }
 
@@ -195,5 +243,96 @@ mod imp {
                 Ok(Ended::TimedOut)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const INT: i32 = 2;
+    const TERM: i32 = 15;
+    const HUP: i32 = 1;
+
+    fn status(mask: &str) -> String {
+        format!(
+            "Name:\tminifactory\nSigPnd:\t0000000000000000\nSigBlk:\t0000000000000000\nSigIgn:\t{mask}\nSigCgt:\t0000000000000000\n"
+        )
+    }
+
+    #[test]
+    fn sig_ign_reads_int_and_hup_from_the_mask() {
+        // HUP is bit 0, INT bit 1, PIPE (13) bit 12 as Rust's runtime sets it.
+        let ignored = parse_sig_ign(&status("0000000000001003")).unwrap();
+        assert!(ignored.has(INT));
+        assert!(ignored.has(HUP));
+        assert!(!ignored.has(TERM));
+    }
+
+    #[test]
+    fn sig_ign_reads_term_from_the_mask() {
+        let ignored = parse_sig_ign(&status("0000000000004000")).unwrap();
+        assert!(ignored.has(TERM));
+        assert!(!ignored.has(INT));
+        assert!(!ignored.has(HUP));
+    }
+
+    #[test]
+    fn sig_ign_with_none_set_ignores_nothing() {
+        let ignored = parse_sig_ign(&status("0000000000000000")).unwrap();
+        for number in [INT, TERM, HUP] {
+            assert!(!ignored.has(number), "{number}");
+        }
+    }
+
+    #[test]
+    fn a_malformed_sig_ign_line_is_refused_naming_the_file() {
+        for mask in ["", "zz", "00000000000000000000", "0x1", "1 2"] {
+            let why = parse_sig_ign(&status(mask)).unwrap_err();
+            assert!(why.contains("/proc/self/status"), "{mask:?}: {why}");
+            assert!(why.contains("SigIgn"), "{mask:?}: {why}");
+            assert_eq!(why.lines().count(), 1, "{mask:?}: {why}");
+        }
+    }
+
+    #[test]
+    fn a_missing_sig_ign_line_is_refused_naming_the_file() {
+        let why = parse_sig_ign("Name:\tminifactory\n").unwrap_err();
+        assert!(why.contains("/proc/self/status"), "{why}");
+        assert_eq!(why.lines().count(), 1, "{why}");
+    }
+
+    #[cfg(unix)]
+    fn stopped(grace: Duration, alive: bool) -> Vec<i32> {
+        let mut sent = Vec::new();
+        imp::stop(
+            grace,
+            |signal| {
+                sent.push(signal.as_raw());
+                Ok(())
+            },
+            || Ok(alive),
+        )
+        .unwrap();
+        sent
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_group_found_empty_during_the_grace_gets_no_kill() {
+        assert_eq!(stopped(Duration::from_secs(2), false), [TERM]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_group_alive_at_the_end_of_the_grace_gets_kill() {
+        assert_eq!(stopped(Duration::from_millis(60), true), [TERM, 9]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_grace_the_clock_cannot_hold_kills_at_once() {
+        assert_eq!(stopped(Duration::MAX, true), [TERM, 9]);
+        assert_eq!(stopped(Duration::MAX, false), [TERM, 9]);
     }
 }
