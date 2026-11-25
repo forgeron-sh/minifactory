@@ -1,3 +1,5 @@
+use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::process::Command;
 
 use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState};
@@ -335,5 +337,114 @@ fn a_human_role_never_fits() {
         ] {
             assert!(fits(&snapshot(state, round), role).is_err(), "{state}");
         }
+    }
+}
+
+// MIS-0016: where the configuration is.
+
+fn os(value: &str) -> Option<&OsStr> {
+    Some(OsStr::new(value))
+}
+
+fn unix(xdg_config_home: Option<&str>, home: Option<&str>) -> Result<PathBuf, String> {
+    config_location(
+        Platform::Unix,
+        &ConfigVars {
+            xdg_config_home: xdg_config_home.and_then(os),
+            home: home.and_then(os),
+            appdata: os("C:\\Users\\a\\AppData\\Roaming"),
+        },
+    )
+}
+
+fn windows(appdata: Option<&str>) -> Result<PathBuf, String> {
+    config_location(
+        Platform::Windows,
+        &ConfigVars {
+            xdg_config_home: os("/home/a/.xdg"),
+            home: os("/home/a"),
+            appdata: appdata.and_then(os),
+        },
+    )
+}
+
+fn names_both(refusal: &str) {
+    assert!(refusal.contains("XDG_CONFIG_HOME"), "{refusal}");
+    assert!(refusal.contains("HOME"), "{refusal}");
+    assert!(
+        refusal.replace("XDG_CONFIG_HOME", "").contains("HOME"),
+        "{refusal}"
+    );
+}
+
+#[test]
+fn unix_xdg_config_home_set_is_used() {
+    assert_eq!(
+        unix(Some("/home/a/.xdg"), Some("/home/a")),
+        Ok(PathBuf::from("/home/a/.xdg/minifactory/agent.toml"))
+    );
+}
+
+#[test]
+fn unix_empty_xdg_config_home_falls_back_to_home() {
+    assert_eq!(
+        unix(Some(""), Some("/home/a")),
+        Ok(PathBuf::from("/home/a/.config/minifactory/agent.toml"))
+    );
+}
+
+#[test]
+fn unix_relative_xdg_config_home_falls_back_to_home() {
+    assert_eq!(
+        unix(Some("xdg"), Some("/home/a")),
+        Ok(PathBuf::from("/home/a/.config/minifactory/agent.toml"))
+    );
+}
+
+#[test]
+fn unix_both_unset_is_refused_naming_both() {
+    let refusal = unix(None, None).unwrap_err();
+    names_both(&refusal);
+    let refusal = unix(Some(""), Some("")).unwrap_err();
+    names_both(&refusal);
+}
+
+#[test]
+fn unix_relative_home_is_refused_naming_both() {
+    let refusal = unix(None, Some("home/a")).unwrap_err();
+    names_both(&refusal);
+    let refusal = unix(Some("xdg"), Some("home/a")).unwrap_err();
+    names_both(&refusal);
+}
+
+#[test]
+fn windows_appdata_set_is_used() {
+    assert_eq!(
+        windows(Some("C:\\Users\\a\\AppData\\Roaming")),
+        Ok(PathBuf::from(
+            "C:\\Users\\a\\AppData\\Roaming\\minifactory\\agent.toml"
+        ))
+    );
+    assert_eq!(
+        windows(Some("\\\\server\\share\\a")),
+        Ok(PathBuf::from(
+            "\\\\server\\share\\a\\minifactory\\agent.toml"
+        ))
+    );
+}
+
+#[test]
+fn windows_appdata_unset_is_refused() {
+    for appdata in [None, Some("")] {
+        let refusal = windows(appdata).unwrap_err();
+        assert!(refusal.contains("APPDATA"), "{refusal}");
+    }
+}
+
+#[test]
+fn windows_relative_appdata_is_refused() {
+    for appdata in ["AppData\\Roaming", "\\Users\\a", "/home/a"] {
+        let refusal = windows(Some(appdata)).unwrap_err();
+        assert!(refusal.contains("APPDATA"), "{appdata}: {refusal}");
     }
 }

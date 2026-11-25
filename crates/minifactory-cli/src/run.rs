@@ -2,6 +2,7 @@
 //! No vendor is decided: the program comes from `.minifactory/agent.toml`, a local file
 //! the human writes and git never sees.
 
+use std::ffi::OsStr;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -316,6 +317,26 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("minifactory board {id}"),
         ),
     })
+}
+
+/// The system whose rules place the configuration directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Unix,
+    Windows,
+}
+
+/// The variables that place the configuration directory, as the process sees them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ConfigVars<'a> {
+    pub xdg_config_home: Option<&'a OsStr>,
+    pub home: Option<&'a OsStr>,
+    pub appdata: Option<&'a OsStr>,
+}
+
+/// Where the agent configuration is on `platform` (DEC-0013), or why it cannot be placed.
+pub fn config_location(_platform: Platform, _vars: &ConfigVars<'_>) -> Result<PathBuf, String> {
+    Err(String::new())
 }
 
 /// The configuration file of the working tree `store` opens.
