@@ -1,26 +1,45 @@
 # How a mission is run
 
+Each role follows its skill in `.claude/skills/` (DEC-0011). The set is versioned in `instructions/`.
+
+| Role | Skill | Writes |
+| --- | --- | --- |
+| `author` | `write-mission`, which calls `write-milestone` | `mission.md` |
+| `coder` | `implement-mission` | code, `report.md`, `notes/` in the mission folder |
+| `reviewer` | `review-mission`, then `write-fix-brief` on a refusal | `review.md` or `review-N.md`, `fix-brief-N.md` |
+| `coder` resumed, or `fixer` | `apply-fixes` | code, `fix-round-N.md`, `notes/fixes/round-N/` |
+
 Two lanes. The author sets `lane` in `mission.md`, and the human validates it with the mission.
 
 | | `light` | `full` |
 | --- | --- | --- |
-| For | work with no concurrency, no security rule and no human gate | the store, concurrency, security, human gates |
-| Coder | one session, tests first | one session, tests first |
-| Reviewer | one fresh session, one pass | a fresh session per round, up to 3 rounds |
-| Reviewer's own work | fmt, clippy, tests, reads the test of every checklist line, one targeted attempt to break the riskiest invariant | all of that, plus attacks from a scratch crate outside the repository, new tests replayed on the old code |
-| Blocking findings | the coder session is resumed with them, once; a new review only if the fix goes beyond the findings | a fixer session, then a fresh reviewer |
-| Non-blocking findings | the notebook | the notebook |
+| For | work with no concurrency, no security rule and no human gate | the store, concurrency, security, human gates, or a checklist that names an adversary |
+| Reviewer's own work | the main steps of `review-mission` | the same, plus `review-mission/references/full-lane.md` |
 
 The reviewer is never the coder, and never edits code. That does not change between lanes.
+
+## Verdicts and rounds
+
+- `valid`: the mission is done.
+- `valid, chores pending`: the coder completes the chores, the orchestrator checks them, no new review. Then `valid`.
+- `not valid`: the reviewer writes `fix-brief-N.md`. Rounds 1 and 2 resume the coder session with it; round 3 is a fresh `fixer` on a stronger model for the items still not fixed. The next review checks the brief and the fix diff only.
+- `not valid, needs a human`: no fix brief. The human widens the mission, accepts the risk, or sets it to `problem`.
+- After round 3, a mission still not valid goes to `problem` and the human decides.
+- Parallel agents on one round only for large items on disjoint files.
+- A blocking finding never becomes a separate mission. Notes are grouped into a hardening mission by a later author.
+
+## Model
+
+The author writes `difficulty` and `model` (DEC-0008). The mapping in use since MIS-0005: `low` is `sonnet`, `medium` and `high` are `opus`. A mission hard by size alone is split.
 
 ## What the orchestrator does, and no more
 
 - Prompts live in `work/prompts/`. A launch says which prompt, which mission and which commit, nothing else.
 - One bookkeeping pull request per mission: the statuses, the notebook notes and the next mission's `ready` travel together in it.
-- A coder session stays open until the verdict, so a fix resumes it with its context instead of starting a fixer from scratch.
+- A coder session stays open until the verdict, so a fix resumes it with its context.
 - Checks every 12 minutes. A notification that needs no action gets one line.
-- Reviews are read for the verdict and the blocking findings; the rest goes to the notebook as it is.
+- Reviews are read for the verdict, the blocking findings and the chores; notebook candidates go to the notebook as they are.
 
 ## Measure
 
-`work/flow-log.md` records, for every mission, the lane, the sessions used, the minutes from launch to merge, the blocking findings the review found, and the rounds. A lighter lane stays only if it finds as many blocking findings as the full one would have, on work of the same kind.
+`work/flow-log.md` records one row per mission (columns in its header). Live missions differ from one another, so the log shows a trend and supports no claim of a percentage gain (`instructions/EVALUATION.md`). A lighter lane stays only if it finds as many blocking findings as the full one would have, on work of the same kind.

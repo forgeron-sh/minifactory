@@ -16,6 +16,7 @@ mod plan;
 mod read;
 mod review;
 mod run;
+mod search;
 mod session;
 mod shown;
 mod sync;
@@ -57,6 +58,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Init { authority } => init::run(authority.as_deref()),
         Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
         Command::Show { id } => read::show(&id),
+        Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Board { id } => read::board(&id),
         Command::Inbox => inbox::run(),

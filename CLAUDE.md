@@ -7,6 +7,8 @@ Minifactory is a development method for software built by agents: a CLI, a model
 - `work/decisions/` the decisions. The `status` in a decision's front matter is the authority: `proposed`, `accepted`, `rejected` or `superseded`. Only a human changes it. Do not build on a `proposed` decision as if it were settled.
 - `work/missions/` the missions to carry out. One folder per mission, with a `mission.md`.
 - `docs/direction.fr.md` the direction the decisions come from. French, the one exception to the English rule. When it disagrees with an accepted decision, the decision wins.
+- `.claude/skills/` the method of each role (DEC-0011), versioned as one set in `instructions/`. `work/FLOW.md` says which role uses which skill.
+- `docs/research/` the research behind the instructions set, dated 2026-11-24.
 - `docs/legacy.md` what to look at, and what not to copy, in `forgeron-sh/minifactory-legacy`.
 - `crates/` the CLI: `minifactory-model` (model and rules, no I/O) and `minifactory-cli` (the binary).
 
