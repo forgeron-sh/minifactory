@@ -45,6 +45,15 @@ pub enum Command {
         #[arg(value_name = "ID")]
         id: String,
     },
+    /// The entities whose title, body or name holds a text, ignoring case.
+    Search {
+        /// A literal text of one line.
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+        /// Search only the entities of one type.
+        #[arg(long = "type", value_name = "TYPE")]
+        kind: Option<Kind>,
+    },
     /// The events of one entity, or of every entity, oldest first.
     Log {
         #[arg(value_name = "ID")]

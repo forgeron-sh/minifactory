@@ -1,6 +1,157 @@
 //! `search`: the entities whose title, body or name holds a text. It writes nothing.
 
+use anyhow::Result;
+use minifactory_model::{
+    Decision, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot, NumberedId,
+};
+use minifactory_store::Store;
+use serde_json::{Value, json};
+
 use crate::failure::Failure;
+use crate::output::Output;
+use crate::shown::{self, Row, Shown, plural};
+
+/// The kinds a search without `--type` reads, in the order it prints them.
+const KINDS: [EntityKind; 5] = [
+    EntityKind::Mission,
+    EntityKind::Milestone,
+    EntityKind::Fix,
+    EntityKind::Decision,
+    EntityKind::Drive,
+];
+
+/// An entity that holds the query, with each hit and the field it is in.
+struct Found {
+    row: Row,
+    kind: EntityKind,
+    hits: Vec<(&'static str, Hit)>,
+}
+
+impl Found {
+    fn lines(&self) -> impl Iterator<Item = String> + '_ {
+        std::iter::once(self.row.line()).chain(
+            self.hits
+                .iter()
+                .map(|(field, hit)| format!("  {field}:{}: {}", hit.line, hit.text)),
+        )
+    }
+
+    fn json(&self) -> Value {
+        json!({
+            "id": self.row.id,
+            "kind": self.kind.as_str(),
+            "title": self.row.title,
+            "state": self.row.state,
+            "hits": self
+                .hits
+                .iter()
+                .map(|(field, hit)| json!({ "field": field, "line": hit.line, "text": hit.text }))
+                .collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The name the title of a kind goes by: a drive has a name and no body.
+const fn title_field(kind: EntityKind) -> &'static str {
+    match kind {
+        EntityKind::Drive => "name",
+        EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {
+            "title"
+        }
+    }
+}
+
+/// Every entity of one kind that holds the query, in identifier order, and the refs
+/// that could not be read: reported as `list` reports them, never a failure.
+fn searched<S: Shown>(
+    store: &Store,
+    query: &str,
+    found: &mut Vec<Found>,
+    strays: &mut Vec<(String, String)>,
+) -> Result<(), Failure> {
+    let kind = <S::Id as NumberedId>::KIND;
+    let listing = store
+        .list::<S::Id>()
+        .map_err(|err| Failure::store(format!("cannot list {}", plural(kind)), &err))?;
+    strays.extend(listing.strays.iter().map(|stray| {
+        (
+            stray.reference.clone(),
+            shown::stray_reason(stray.reason).to_owned(),
+        )
+    }));
+    for id in listing.ids {
+        let snapshot = match store.read::<S>(id) {
+            Ok(Some(entry)) => entry.snapshot,
+            // Removed since it was listed.
+            Ok(None) => continue,
+            Err(err) if err.is_about_content() => {
+                strays.push((minifactory_store::layout::ref_of(id), err.to_string()));
+                continue;
+            }
+            Err(err) => return Err(shown::unreadable(&id, &err)),
+        };
+        let mut hits: Vec<(&'static str, Hit)> = self::hits(query, snapshot.title())
+            .into_iter()
+            .map(|hit| (title_field(kind), hit))
+            .collect();
+        if let Some(body) = snapshot.body() {
+            hits.extend(self::hits(query, body).into_iter().map(|hit| ("body", hit)));
+        }
+        if !hits.is_empty() {
+            found.push(Found {
+                row: Row::of(&snapshot),
+                kind,
+                hits,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
+    let query = checked(query)?;
+    let store = crate::init::open()?;
+    let kinds = match kind {
+        Some(kind) => vec![kind],
+        None => KINDS.to_vec(),
+    };
+    let mut found = Vec::new();
+    let mut strays = Vec::new();
+    for kind in kinds {
+        match kind {
+            EntityKind::Mission => {
+                searched::<MissionSnapshot>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::Milestone => {
+                searched::<MilestoneSnapshot>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::Fix => searched::<FixSnapshot>(&store, query, &mut found, &mut strays)?,
+            EntityKind::Decision => searched::<Decision>(&store, query, &mut found, &mut strays)?,
+            EntityKind::Drive => searched::<Drive>(&store, query, &mut found, &mut strays)?,
+        }
+    }
+    let mut text: Vec<String> = found.iter().flat_map(Found::lines).collect();
+    if found.is_empty() {
+        text.push(format!("no match for \"{query}\""));
+    }
+    text.extend(
+        strays
+            .iter()
+            .map(|(reference, reason)| format!("stray {reference}: {reason}")),
+    );
+    Ok(Output::new(
+        text,
+        json!({
+            "query": query,
+            "type": kind.map(plural),
+            "matches": found.iter().map(Found::json).collect::<Vec<_>>(),
+            "strays": strays
+                .iter()
+                .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
+                .collect::<Vec<_>>(),
+        }),
+    ))
+}
 
 /// One line of a field that holds the query.
 #[derive(Debug, Clone, PartialEq, Eq)]
