@@ -76,7 +76,33 @@ impl fmt::Display for QuestionState {
 
 impl Question {
     /// The rules on who asks and what, checked before anything is allocated.
-    pub fn check(_role: Role, _text: &str, _options: &[String]) -> Result<(), QuestionError> {
+    pub fn check(role: Role, text: &str, options: &[String]) -> Result<(), QuestionError> {
+        if role.is_human() {
+            return Err(QuestionError::NotAnAgent { role });
+        }
+        if text.trim().is_empty() {
+            return Err(QuestionError::BlankText);
+        }
+        if options.len() > MAX_OPTIONS {
+            return Err(QuestionError::TooManyOptions {
+                count: options.len(),
+            });
+        }
+        for (index, option) in options.iter().enumerate() {
+            let position = index + 1;
+            if option.trim().is_empty() {
+                return Err(QuestionError::BlankOption { position });
+            }
+            if option.contains(['\n', '\r']) {
+                return Err(QuestionError::MultilineOption { position });
+            }
+            if let Some(first) = options.iter().take(index).position(|other| other == option) {
+                return Err(QuestionError::SameOptions {
+                    first: first + 1,
+                    second: position,
+                });
+            }
+        }
         Ok(())
     }
 
@@ -90,12 +116,14 @@ impl Question {
         options: Vec<String>,
         asked_at: Timestamp,
     ) -> Result<Self, QuestionError> {
+        let text = text.into();
+        Self::check(role, &text, &options)?;
         Ok(Self {
             id,
             mission,
             session,
             role,
-            text: text.into(),
+            text,
             options,
             asked_at,
             answer: None,
@@ -103,12 +131,15 @@ impl Question {
     }
 
     pub const fn state(&self) -> QuestionState {
-        QuestionState::Open
+        match self.answer {
+            Some(_) => QuestionState::Answered,
+            None => QuestionState::Open,
+        }
     }
 
     /// The first line of its text, for a row or an inbox line.
     pub fn first_line(&self) -> &str {
-        ""
+        self.text.lines().next().unwrap_or_default()
     }
 }
 
@@ -122,12 +153,49 @@ pub enum QuestionEvent {
 impl Snapshot for Question {
     type Event = QuestionEvent;
 
-    fn apply(&self, _event: &QuestionEvent) -> Result<Self, Refusal> {
-        Ok(self.clone())
+    fn apply(&self, event: &QuestionEvent) -> Result<Self, Refusal> {
+        let question = self.id;
+        if let Some(answer) = &self.answer {
+            return Err(Refusal::QuestionAnswered {
+                question,
+                at: answer.at,
+            });
+        }
+        match event {
+            QuestionEvent::Answered { at, text } => {
+                if text.trim().is_empty() {
+                    return Err(Refusal::BlankAnswer { question });
+                }
+                if *at < self.asked_at {
+                    return Err(Refusal::AnswerBeforeQuestion {
+                        question,
+                        at: *at,
+                        asked: self.asked_at,
+                    });
+                }
+                let mut next = self.clone();
+                next.answer = Some(Answer {
+                    text: text.clone(),
+                    at: *at,
+                });
+                Ok(next)
+            }
+        }
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
-        Ok(())
+        let question = self.id;
+        Self::check(self.role, &self.text, &self.options)
+            .map_err(|error| SnapshotIssue::Question { question, error })?;
+        match &self.answer {
+            Some(answer) if answer.text.trim().is_empty() => {
+                Err(SnapshotIssue::QuestionBlankAnswer { question })
+            }
+            Some(answer) if answer.at < self.asked_at => {
+                Err(SnapshotIssue::QuestionAnsweredBefore { question })
+            }
+            Some(_) | None => Ok(()),
+        }
     }
 }
 
