@@ -632,3 +632,8 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
         }),
     ))
 }
+
+/// `minifactory drive caps`: sets a drive's size caps (DEC-0018). A human gate.
+pub fn caps(_input: &str, _bytes: Option<u64>, _files: Option<u64>) -> Result<Output> {
+    Ok(Output::new(Vec::new(), json!({})))
+}

@@ -6,6 +6,8 @@ mod agents;
 #[cfg(test)]
 mod boundary;
 #[cfg(test)]
+mod caps;
+#[cfg(test)]
 mod clean;
 #[cfg(test)]
 mod coder;

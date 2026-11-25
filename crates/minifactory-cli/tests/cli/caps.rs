@@ -1,0 +1,205 @@
+//! MIS-0023 milestone 3: `minifactory drive caps`, the human's command that changes a
+//! drive's size caps (DEC-0018), and the caps as `show` and a refused save print them.
+
+use std::path::Path;
+
+use crate::common::*;
+use crate::drive::folder;
+
+const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
+
+/// The human creates a free shared drive named `name`.
+fn create(dir: &Path, name: &str) {
+    step(
+        dir,
+        &[
+            "drive",
+            "create",
+            "--name",
+            name,
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+        ],
+    );
+}
+
+/// The caps `show` prints for `id`, from its JSON, after checking its text names them.
+fn shown_caps(dir: &Path, id: &str) -> (u64, u64) {
+    let json = run(dir, &["--json", "show", id]).json();
+    let caps = (
+        json["caps"]["bytes"].as_u64().unwrap(),
+        json["caps"]["files"].as_u64().unwrap(),
+    );
+    let text = run(dir, &["show", id]).stdout;
+    assert!(
+        text.contains(&format!("caps: {} bytes, {} files", caps.0, caps.1)),
+        "{text}"
+    );
+    caps
+}
+
+/// Writes `files` into the drive's folder, made by a restore first.
+fn write(dir: &Path, id: &str, files: &[(&str, &str)]) {
+    let folder = folder(dir, id);
+    if !folder.exists() {
+        step(dir, &["drive", "restore", id]);
+    }
+    for (name, text) in files {
+        std::fs::write(folder.join(name), text).unwrap();
+    }
+}
+
+#[test]
+fn show_prints_the_default_caps_of_a_new_drive_and_of_the_notebook() {
+    let repo = Repo::new();
+    create(&repo.path, "references");
+    create(&repo.path, "notebook");
+    assert_eq!(shown_caps(&repo.path, "DRV-0001"), (10_485_760, 1_000));
+    assert_eq!(shown_caps(&repo.path, "DRV-0002"), (52_428_800, 10_000));
+}
+
+#[test]
+fn drive_caps_changes_either_cap_or_both_and_prints_them() {
+    let repo = Repo::new();
+    create(&repo.path, "references");
+    let dir = &repo.path;
+
+    let out = step(dir, &["drive", "caps", "DRV-0001", "--bytes", "20971520"]);
+    assert!(
+        out.stdout.contains("20971520 bytes, 1000 files"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(shown_caps(dir, "DRV-0001"), (20_971_520, 1_000));
+
+    let out = step(dir, &["drive", "caps", "DRV-0001", "--files", "2000"]);
+    assert!(
+        out.stdout.contains("20971520 bytes, 2000 files"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(shown_caps(dir, "DRV-0001"), (20_971_520, 2_000));
+
+    let json = run_ok_json(
+        dir,
+        &[
+            "--json", "drive", "caps", "DRV-0001", "--bytes", "300", "--files", "4",
+        ],
+    );
+    assert_eq!(json["id"], "DRV-0001");
+    assert_eq!(json["caps"]["bytes"], 300);
+    assert_eq!(json["caps"]["files"], 4);
+    assert_eq!(shown_caps(dir, "DRV-0001"), (300, 4));
+
+    // Each change is one event on the drive's ref, which log shows.
+    let log = run(dir, &["--json", "log", "DRV-0001"]).stdout;
+    assert_eq!(log.matches("caps_changed").count(), 3, "{log}");
+}
+
+fn run_ok_json(dir: &Path, args: &[&str]) -> serde_json::Value {
+    let run = run(dir, args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run.json()
+}
+
+#[test]
+fn drive_caps_without_an_option_or_with_a_zero_cap_is_refused_with_nothing_written() {
+    let repo = Repo::new();
+    create(&repo.path, "references");
+    let before = refs(&repo.path);
+    for (args, named) in [
+        (&["drive", "caps", "DRV-0001"][..], "--bytes"),
+        (&["drive", "caps", "DRV-0001", "--bytes", "0"][..], "bytes"),
+        (&["drive", "caps", "DRV-0001", "--files", "0"][..], "files"),
+    ] {
+        let run = run(&repo.path, args);
+        let line = run.assert_one_line_error();
+        assert!(line.contains(named), "{args:?}: {line}");
+        assert_eq!(refs(&repo.path), before, "{args:?} wrote something");
+    }
+    assert_eq!(shown_caps(&repo.path, "DRV-0001"), (10_485_760, 1_000));
+}
+
+#[test]
+fn drive_caps_is_a_human_gate_refused_to_every_agent_role() {
+    let repo = Repo::new();
+    create(&repo.path, "references");
+    let before = refs(&repo.path);
+    for role in ROLES {
+        for args in [
+            &["drive", "caps", "DRV-0001", "--bytes", "20971520"][..],
+            &["drive", "caps", "DRV-0001", "--files", "2000"][..],
+            &[
+                "drive", "caps", "DRV-0001", "--bytes", "20971520", "--files", "2000",
+            ][..],
+        ] {
+            let run = run_as(&repo.path, role, args);
+            let line = run.assert_one_line_error();
+            assert!(line.contains("minifactory drive caps"), "{role}: {line}");
+            assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
+            assert!(line.contains("human gate"), "{role}: {line}");
+            assert_eq!(refs(&repo.path), before, "{role} {args:?} wrote something");
+        }
+    }
+    assert_eq!(shown_caps(&repo.path, "DRV-0001"), (10_485_760, 1_000));
+}
+
+#[test]
+fn a_save_over_a_cap_names_the_cap_and_the_command() {
+    let repo = Repo::new();
+    let dir = &repo.path;
+    create(dir, "references");
+    step(dir, &["drive", "caps", "DRV-0001", "--bytes", "10"]);
+    write(dir, "DRV-0001", &[("a.md", "0123456789a")]);
+    let before = refs(dir);
+    let run = run(dir, &["drive", "save", "DRV-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("11 bytes, over the cap of 10"), "{line}");
+    assert!(
+        line.contains("minifactory drive caps DRV-0001 --bytes"),
+        "{line}"
+    );
+    assert!(!line.contains("--files"), "{line}");
+    assert_eq!(refs(dir), before);
+
+    step(
+        dir,
+        &[
+            "drive", "caps", "DRV-0001", "--bytes", "100", "--files", "1",
+        ],
+    );
+    write(dir, "DRV-0001", &[("b.md", "b")]);
+    let run = crate::common::run(dir, &["drive", "save", "DRV-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("2 files, over the cap of 1"), "{line}");
+    assert!(
+        line.contains("minifactory drive caps DRV-0001 --files"),
+        "{line}"
+    );
+    assert!(!line.contains("--bytes"), "{line}");
+    assert_eq!(refs(dir), before);
+}
+
+#[test]
+fn raised_caps_let_a_refused_save_pass() {
+    let repo = Repo::new();
+    let dir = &repo.path;
+    create(dir, "references");
+    step(
+        dir,
+        &["drive", "caps", "DRV-0001", "--bytes", "10", "--files", "1"],
+    );
+    write(dir, "DRV-0001", &[("a.md", "0123456789a"), ("b.md", "b")]);
+    run(dir, &["drive", "save", "DRV-0001"]).assert_one_line_error();
+
+    step(
+        dir,
+        &["drive", "caps", "DRV-0001", "--bytes", "12", "--files", "2"],
+    );
+    let run = step(dir, &["drive", "save", "DRV-0001"]);
+    assert!(run.stdout.contains("2 files, 12 bytes"), "{}", run.stdout);
+}
