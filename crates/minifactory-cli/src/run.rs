@@ -12,7 +12,7 @@ use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::{
     Ending, EntityKind, MissionId, MissionSnapshot, MissionState, Role, Session, SessionId,
-    Timestamp,
+    SessionState, Timestamp,
 };
 use minifactory_store::Store;
 use minifactory_store::layout::LOCAL_DIR;
@@ -63,7 +63,10 @@ pub struct AgentConfig {
 }
 
 /// The heartbeat interval when `agent.toml` names none (DEC-0016).
-pub const DEFAULT_HEARTBEAT: NonZeroU64 = NonZeroU64::MIN;
+pub const DEFAULT_HEARTBEAT: NonZeroU64 = match NonZeroU64::new(300) {
+    Some(seconds) => seconds,
+    None => NonZeroU64::MIN,
+};
 
 /// Why the configuration cannot be used: the key at fault, or the line of a syntax error.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,11 +112,11 @@ impl AgentConfig {
         })?;
         if let Some(unknown) = table
             .keys()
-            .find(|key| !matches!(key.as_str(), "command" | "prompt"))
+            .find(|key| !matches!(key.as_str(), "command" | "prompt" | "heartbeat_seconds"))
         {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command and prompt are read",
+                "is unknown: only command, prompt and heartbeat_seconds are read",
             ));
         }
         let command = match table.get("command") {
@@ -157,10 +160,31 @@ impl AgentConfig {
         if prompt.trim().is_empty() {
             return Err(ConfigIssue::key("prompt", "is empty"));
         }
+        let heartbeat_seconds = match table.get("heartbeat_seconds") {
+            None => DEFAULT_HEARTBEAT,
+            Some(toml::Value::Integer(seconds)) => u64::try_from(*seconds)
+                .ok()
+                .and_then(NonZeroU64::new)
+                .ok_or_else(|| {
+                    ConfigIssue::key(
+                        "heartbeat_seconds",
+                        format!("must be a positive number of seconds, not {seconds}"),
+                    )
+                })?,
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "heartbeat_seconds",
+                    format!(
+                        "must be a positive whole number of seconds, not a {}",
+                        other.type_str()
+                    ),
+                ));
+            }
+        };
         Ok(Self {
             command,
             prompt,
-            heartbeat_seconds: DEFAULT_HEARTBEAT,
+            heartbeat_seconds,
         })
     }
 }
@@ -344,24 +368,73 @@ pub enum Launch {
     Allowed { lost: Vec<SessionId> },
 }
 
-pub fn launch(_sessions: &[Session], _mission: MissionId, _role: Role, _now: Timestamp) -> Launch {
-    Launch::Allowed { lost: Vec::new() }
+/// Whether `role` may launch on `mission` at `now` (DEC-0016): refused while a session
+/// of that role runs there, allowed otherwise, with the stale ones to record as lost.
+/// A refusal records nothing, so a stale session beside a running one stays as it is.
+pub fn launch(sessions: &[Session], mission: MissionId, role: Role, now: Timestamp) -> Launch {
+    let mut lost = Vec::new();
+    for session in sessions
+        .iter()
+        .filter(|session| session.mission == mission && session.role == role)
+    {
+        match session.state(now) {
+            SessionState::Running => {
+                return Launch::Refused {
+                    running: session.id,
+                    host: session.host.clone(),
+                    started_at: session.started_at,
+                };
+            }
+            SessionState::Stale => lost.push(session.id),
+            SessionState::Ended | SessionState::Lost => {}
+        }
+    }
+    Launch::Allowed { lost }
 }
 
-pub fn next_heartbeat(_last: Instant, _interval: Duration) -> Option<Instant> {
-    None
+/// When the heartbeat after one written at `last` is due; `None` when the clock cannot
+/// hold it, so an absurd interval means no heartbeat rather than one at every poll.
+pub fn next_heartbeat(last: Instant, interval: Duration) -> Option<Instant> {
+    last.checked_add(interval)
 }
 
-pub fn heartbeat_due(_last: Instant, _interval: Duration, _now: Instant) -> bool {
-    false
+pub fn heartbeat_due(last: Instant, interval: Duration, now: Instant) -> bool {
+    next_heartbeat(last, interval).is_some_and(|next| now >= next)
 }
 
-pub fn ending(_ended: Ended) -> Ending {
-    Ending::TimedOut
+/// How the session ended, as its record says it. An exit code is `run`'s own, so the
+/// record and `run`'s status agree on a session ended by a signal.
+pub fn ending(ended: Ended) -> Ending {
+    match ended {
+        Ended::Exited(status) => Ending::Exited {
+            code: i32::from(exit_code(status)),
+        },
+        Ended::TimedOut => Ending::TimedOut,
+        Ended::Interrupted(_) => Ending::Interrupted,
+    }
 }
 
-pub fn host_name(_raw: Option<&str>) -> String {
-    String::new()
+/// The machine's name as the system gave it, or `unknown`: the host is free text that
+/// tells a human where a session runs, never an identity.
+pub fn host_name(raw: Option<&str>) -> String {
+    raw.map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map_or_else(|| "unknown".to_owned(), str::to_owned)
+}
+
+/// This machine's name.
+fn host() -> String {
+    #[cfg(unix)]
+    {
+        let uname = rustix::system::uname();
+        let name = uname.nodename().to_string_lossy();
+        host_name(Some(&name))
+    }
+    #[cfg(not(unix))]
+    {
+        let name = std::env::var("COMPUTERNAME").ok();
+        host_name(name.as_deref())
+    }
 }
 
 /// The system whose rules place the configuration directory.
