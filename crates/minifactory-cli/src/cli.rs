@@ -80,8 +80,9 @@ pub enum Command {
     Inbox,
     /// Fetch from the authority, then push to it.
     Sync,
-    /// Launch an agent session for a role on a mission, from .minifactory/agent.toml,
-    /// and wait for it: its exit status is run's. A human gate.
+    /// Launch an agent session for a role on a mission, from minifactory/agent.toml in the
+    /// user's configuration directory ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on
+    /// Windows), and wait for it: its exit status is run's. A human gate.
     Run {
         #[arg(value_name = "MIS-ID")]
         id: String,
