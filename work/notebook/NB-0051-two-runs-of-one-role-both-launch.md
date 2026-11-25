@@ -1,6 +1,7 @@
 +++
 id = "NB-0051"
-status = "open"
+status = "fixed"
+fixed_by = "731ca7c, MIS-0021"
 source = "MIS-0010 review"
 file = "crates/minifactory-cli/src/run.rs"
 commit = "5801df7"

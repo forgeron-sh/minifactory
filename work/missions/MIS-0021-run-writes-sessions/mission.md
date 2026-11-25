@@ -1,7 +1,7 @@
 +++
 id = "MIS-0021"
 title = "run: record each agent session in the refs, with a heartbeat, and refuse a second running one"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"

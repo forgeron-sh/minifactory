@@ -1,7 +1,7 @@
 +++
 id = "MIS-0023"
 title = "Drives: each drive records its own size caps, raisable by the human"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"
