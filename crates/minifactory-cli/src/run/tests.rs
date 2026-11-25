@@ -759,3 +759,50 @@ fn a_role_waits_on_its_oldest_open_question_on_its_mission() {
         Some("QST-0006".to_owned())
     );
 }
+
+// MIS-0025 milestone 3: the answers of the role's previous session.
+
+#[test]
+fn the_answers_are_those_of_the_previous_session_when_it_waited() {
+    let ended = |number: u32, role: Role, started: u64, how: Ending| {
+        let mut session = session_of(number, mis(1), role, 0);
+        session.started_at = Timestamp::from_unix_seconds(NOW - started);
+        session.end = Some(SessionEnd::Ended { at: now(), how });
+        session
+    };
+    let exited = Ending::Exited { code: 0 };
+    let questions = [
+        question_of(3, ses(2), true),
+        question_of(1, ses(2), true),
+        question_of(2, ses(1), true),
+    ];
+    // SES-0002 is the coder's latest and waited: its questions, in identifier order.
+    let waited = [
+        ended(1, Role::Coder, 900, exited),
+        ended(2, Role::Coder, 100, Ending::Waiting),
+        ended(3, Role::Reviewer, 10, exited),
+    ];
+    assert_eq!(
+        answers(&waited, &questions, mis(1), Role::Coder),
+        Some("QST-0001 QST-0003".to_owned())
+    );
+    assert_eq!(answers(&waited, &questions, mis(1), Role::Reviewer), None);
+    assert_eq!(answers(&waited, &questions, mis(2), Role::Coder), None);
+    // A waiting session followed by one that exited: none.
+    let after = [
+        ended(2, Role::Coder, 900, Ending::Waiting),
+        ended(4, Role::Coder, 100, exited),
+    ];
+    assert_eq!(answers(&after, &questions, mis(1), Role::Coder), None);
+    // Started in the same second: the higher identifier is the later.
+    let same = [
+        ended(2, Role::Coder, 100, Ending::Waiting),
+        ended(4, Role::Coder, 100, exited),
+    ];
+    assert_eq!(answers(&same, &questions, mis(1), Role::Coder), None);
+    for how in [Ending::TimedOut, Ending::Interrupted] {
+        let stopped = [ended(2, Role::Coder, 100, how)];
+        assert_eq!(answers(&stopped, &questions, mis(1), Role::Coder), None);
+    }
+    assert_eq!(answers(&[], &questions, mis(1), Role::Coder), None);
+}
