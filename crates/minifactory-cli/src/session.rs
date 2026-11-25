@@ -32,7 +32,10 @@ pub struct Ignored(u64);
 
 impl Ignored {
     /// Whether signal `number` is ignored.
-    #[cfg_attr(not(unix), expect(dead_code, reason = "only unix catches signals"))]
+    #[cfg_attr(
+        all(not(unix), not(test)),
+        expect(dead_code, reason = "only unix catches signals")
+    )]
     fn has(self, number: i32) -> bool {
         number
             .checked_sub(1)
