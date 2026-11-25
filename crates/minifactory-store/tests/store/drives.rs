@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use minifactory_model::drive::DriveCaps;
 use minifactory_model::{
     ContentIssue, Drive, DriveId, HumanForm, Layout, Lifetime, MissionId, Readers, Role, Scope,
 };
@@ -494,11 +495,30 @@ fn a_save_is_refused_naming_every_file_outside_the_rules() {
     }));
 }
 
+/// The free drive of [`free_drive`], with the caps of 2 MB and 200 files these tests
+/// were written against, before each drive recorded its own (DEC-0018).
+fn free_drive_of_two_mebibytes(store: &Store) -> DriveId {
+    let mut drive = Drive::new(
+        drv(1),
+        "scratch",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    drive.writers = vec![Role::Coder];
+    drive.caps = Some(DriveCaps {
+        bytes: 2 * 1024 * 1024,
+        files: 200,
+    });
+    create_drive(store, drive);
+    drv(1)
+}
+
 #[test]
 fn a_save_at_the_size_cap_is_written_and_one_byte_over_is_refused() {
     let repo = Repo::new();
     let store = repo.store();
-    let id = free_drive(&store);
+    let id = free_drive_of_two_mebibytes(&store);
     let folder = Folder::new();
     let half = vec![b'a'; 1024 * 1024];
     fill(&folder.path, &[("one.txt", &half), ("two.txt", &half)]);
@@ -521,7 +541,7 @@ fn a_save_at_the_size_cap_is_written_and_one_byte_over_is_refused() {
 fn a_save_of_two_hundred_files_is_written_and_one_more_is_refused() {
     let repo = Repo::new();
     let store = repo.store();
-    let id = free_drive(&store);
+    let id = free_drive_of_two_mebibytes(&store);
     let folder = Folder::new();
     for n in 0..200 {
         fill(&folder.path, &[(&format!("f/{n:03}.md"), b"x")]);

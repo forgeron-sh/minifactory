@@ -120,8 +120,9 @@ fn walk(dir: &Path, prefix: &str, found: &mut Vec<(String, Found)>) -> Result<()
     Ok(())
 }
 
-/// Reads the folder for a save. Its files are read only when their sizes fit the cap,
-/// so a folder holding a huge file is refused for its size without reading it.
+/// Reads the folder for a save. Its files are read only when their sizes fit the
+/// drive's cap, so a folder holding a huge file is refused for its size without reading
+/// it.
 fn read_folder(folder: &Path, limits: &DriveLimits) -> Result<Vec<File>, StoreError> {
     let metadata = std::fs::metadata(folder).map_err(|err| folder_error(folder, err))?;
     if !metadata.is_dir() {
@@ -447,7 +448,7 @@ impl Store {
     }
 
     /// The files of the content commit `head` of drive `drive`, refused when one of
-    /// them breaks the drive's rules: what a restore would write.
+    /// them breaks the drive's rules, its own caps included: what a restore would write.
     fn checked_files(
         &self,
         drive: &Drive,
@@ -458,7 +459,7 @@ impl Store {
         let mut files = Vec::new();
         self.tree_files(reference, tree, "", &mut files)?;
         let entries: Vec<DriveEntry> = files.iter().map(|(entry, _)| entry.clone()).collect();
-        let issues = drive.content_issues(&DriveLimits::default(), &entries);
+        let issues = drive.content_issues(&entries);
         if !issues.is_empty() {
             return Err(StoreError::DriveContent {
                 what: format!("{reference} at {head} cannot be restored"),
@@ -682,10 +683,9 @@ impl Store {
                 actual,
             });
         }
-        let limits = DriveLimits::default();
-        let files = read_folder(folder, &limits)?;
+        let files = read_folder(folder, &drive.caps().limits())?;
         let entries: Vec<DriveEntry> = files.iter().map(|file| file.entry.clone()).collect();
-        let issues = drive.content_issues(&limits, &entries);
+        let issues = drive.content_issues(&entries);
         if !issues.is_empty() {
             return Err(StoreError::DriveContent {
                 what: format!("cannot save {id} from {}", folder.display()),

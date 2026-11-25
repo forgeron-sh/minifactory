@@ -7,6 +7,8 @@ mod append;
 #[cfg(test)]
 mod bodies;
 #[cfg(test)]
+mod caps;
+#[cfg(test)]
 mod clean;
 #[cfg(test)]
 mod common;

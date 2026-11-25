@@ -347,19 +347,15 @@ fn an_unread_file_is_counted_but_not_judged_as_text() {
 #[test]
 fn a_drive_judges_its_content_by_its_layout_and_the_limits() {
     let drive = mission_drive();
-    let limits = DriveLimits::default();
     assert_eq!(
-        drive.content_issues(
-            &limits,
-            &[
-                text("findings/a.md", 1),
-                text("milestones/MIL-0001/b.md", 1)
-            ]
-        ),
+        drive.content_issues(&[
+            text("findings/a.md", 1),
+            text("milestones/MIL-0001/b.md", 1)
+        ]),
         []
     );
     assert_eq!(
-        drive.content_issues(&limits, &[text("notes.md", 1), text("findings/.env", 1)]),
+        drive.content_issues(&[text("notes.md", 1), text("findings/.env", 1)]),
         [
             ContentIssue::OutsideLayout {
                 path: "notes.md".to_owned()
@@ -371,9 +367,9 @@ fn a_drive_judges_its_content_by_its_layout_and_the_limits() {
     );
     let mut free = mission_drive();
     free.layout = Layout::Free;
-    assert_eq!(free.content_issues(&limits, &[text("notes.md", 1)]), []);
+    assert_eq!(free.content_issues(&[text("notes.md", 1)]), []);
     assert_eq!(
-        free.content_issues(&limits, &[text("a/../b", 1)]),
+        free.content_issues(&[text("a/../b", 1)]),
         [ContentIssue::BadPath {
             path: "a/../b".to_owned(),
             issue: PathIssue::Parent,

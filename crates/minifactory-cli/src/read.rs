@@ -372,9 +372,14 @@ pub fn show(input: &str) -> Result<Output> {
             &store,
             id,
             |_, _| Ok(Vec::new()),
-            |store, _| {
-                let (line, fields) = shown::drive_detail(store, id);
-                Some((format!("content: {line}"), fields))
+            |store, drive| {
+                let (line, mut fields) = shown::drive_detail(store, id);
+                let caps = drive.caps();
+                fields.insert("caps".to_owned(), crate::drive::caps_json(caps));
+                Some((
+                    format!("content: {line}; caps: {}", crate::drive::caps_text(caps)),
+                    fields,
+                ))
             },
         ),
         EntityId::Session(id) => shown::<Session>(
