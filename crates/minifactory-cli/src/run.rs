@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::{
-    Ending, EntityKind, MissionId, MissionSnapshot, MissionState, Role, Session, SessionId,
-    SessionState, Timestamp,
+    Ending, EntityKind, MissionId, MissionSnapshot, MissionState, Role, Session, SessionEvent,
+    SessionId, SessionState, Timestamp,
 };
-use minifactory_store::Store;
 use minifactory_store::layout::LOCAL_DIR;
+use minifactory_store::{Head, Record, Store, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
@@ -24,6 +24,13 @@ use crate::output::Output;
 use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
 use crate::shown;
 use crate::write::Fault;
+
+/// The variable that gives the agent its session's identifier, beside the role marker.
+pub const SESSION_VAR: &str = "MINIFACTORY_SESSION";
+
+/// The end recorded for a session whose agent could not be launched or waited for: the
+/// code `run` itself exits with then.
+const LAUNCH_FAILED: i32 = 1;
 
 /// `run`'s exit code when the session timed out, as `timeout(1)`'s.
 const TIMED_OUT: u8 = 124;
@@ -652,14 +659,35 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // Last before the spawn: a refusal about the role or the mission is more useful than
     // one about the clock, and the reads do not count against the session's time.
     let deadline = deadline(request.timeout, &what)?;
-    let ended = spawn_and_wait(plan.command(), deadline, ignored).map_err(|err| {
-        Failure::new(
-            &what,
-            format!("cannot launch or wait for {}: {err}", plan.program),
-            Some(format!("check command in {}", path.display())),
-        )
-    })?;
-    let summary = |status: serde_json::Value| json!({ "mission": id.to_string(), "role": role.as_str(), "status": status });
+    let mut recorder = Recorder::start(&store, id, role, config.heartbeat_seconds, &what)?;
+    let mut command = plan.command();
+    command.env(SESSION_VAR, recorder.id.to_string());
+    let ended = spawn_and_wait(command, deadline, ignored, &mut || recorder.tick());
+    let ended = match ended {
+        Ok(ended) => ended,
+        Err(err) => {
+            // Never left running: the end is written before the failure is reported.
+            recorder.end(Ending::Exited {
+                code: LAUNCH_FAILED,
+            });
+            return Err(Failure::new(
+                &what,
+                format!("cannot launch or wait for {}: {err}", plan.program),
+                Some(format!("check command in {}", path.display())),
+            )
+            .into());
+        }
+    };
+    recorder.end(ending(ended));
+    let session = recorder.id.to_string();
+    let warn = |output: Output| {
+        let mut output = warn(output);
+        for warning in &recorder.warnings {
+            output.warn(warning.clone());
+        }
+        output
+    };
+    let summary = |status: serde_json::Value| json!({ "mission": id.to_string(), "role": role.as_str(), "session": session, "status": status });
     match ended {
         Ended::Exited(status) | Ended::Interrupted(status) => {
             let code = exit_code(status);
@@ -683,6 +711,176 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
                 .with_code(TIMED_OUT))
         }
     }
+}
+
+/// The record of the session `run` launches (DEC-0016): created before the agent, a
+/// heartbeat at its interval, its end, each pushed to the authority when there is one.
+/// Once the session exists, no write or push stops the agent: a failure is one warning.
+struct Recorder<'a> {
+    store: &'a Store,
+    id: SessionId,
+    head: Head,
+    interval: Duration,
+    /// When the last heartbeat was due, by the monotonic clock that schedules them.
+    last: Instant,
+    /// The time of the last record, so a clock that steps back never makes the model
+    /// refuse a heartbeat or the end.
+    last_at: Timestamp,
+    authority: Option<String>,
+    warnings: Vec<String>,
+    push_warned: bool,
+    write_warned: bool,
+}
+
+impl<'a> Recorder<'a> {
+    /// Refuses the launch while a session of `role` runs on `mission`; otherwise records
+    /// the stale ones as lost and creates the new session, under the store lock, so two
+    /// `run` on one clone cannot both pass.
+    fn start(
+        store: &'a Store,
+        mission: MissionId,
+        role: Role,
+        interval: NonZeroU64,
+        what: &str,
+    ) -> Result<Self, Failure> {
+        let stored = |err: StoreError| Failure::store(what, &err);
+        let writer = crate::write::writer(store)?;
+        let mut sessions = Vec::new();
+        for each in store.list::<SessionId>().map_err(stored)?.ids {
+            // One that cannot be read is left to `list sessions`, which reports it.
+            if let Ok(Some(entry)) = store.read::<Session>(each) {
+                sessions.push((entry.snapshot, entry.head));
+            }
+        }
+        let now = crate::write::now();
+        let snapshots: Vec<Session> = sessions
+            .iter()
+            .map(|(session, _)| session.clone())
+            .collect();
+        let lost = match launch(&snapshots, mission, role, now) {
+            Launch::Refused {
+                running,
+                host,
+                started_at,
+            } => {
+                return Err(Failure::new(
+                    what,
+                    format!(
+                        "{running} is running the {role} on {mission}, on {host} since {}",
+                        crate::time::utc(started_at)
+                    ),
+                    Some(format!(
+                        "wait for {running} to end; minifactory show {running}"
+                    )),
+                ));
+            }
+            Launch::Allowed { lost } => lost,
+        };
+        for (session, head) in &sessions {
+            if lost.contains(&session.id) {
+                let at = now.max(session.last_heartbeat);
+                writer
+                    .append::<Session>(
+                        session.id,
+                        Some(*head),
+                        &Record::Event(SessionEvent::Lost { at }),
+                    )
+                    .map_err(stored)?;
+            }
+        }
+        let id = writer.allocate::<SessionId>().map_err(stored)?;
+        let session = Session::start(id, mission, role, host(), now, interval.get())
+            .map_err(|err| Failure::new(what, err, None))?;
+        let head = writer
+            .append::<Session>(id, None, &Record::Created(session))
+            .map_err(stored)?;
+        drop(writer);
+        let mut recorder = Self {
+            store,
+            id,
+            head,
+            interval: Duration::from_secs(interval.get()),
+            last: Instant::now(),
+            last_at: now,
+            authority: store.authority(),
+            warnings: Vec::new(),
+            push_warned: false,
+            write_warned: false,
+        };
+        recorder.push();
+        Ok(recorder)
+    }
+
+    /// Between two checks of the agent: the heartbeat, when it is due.
+    fn tick(&mut self) {
+        let now = Instant::now();
+        if !heartbeat_due(self.last, self.interval, now) {
+            return;
+        }
+        // Set before the write, so a write that fails is tried at the next interval, not
+        // at every check.
+        self.last = now;
+        let at = self.at();
+        self.write(SessionEvent::Heartbeat { at }, "a heartbeat");
+    }
+
+    fn end(&mut self, how: Ending) {
+        let at = self.at();
+        self.write(SessionEvent::Ended { at, how }, "its end");
+    }
+
+    fn at(&self) -> Timestamp {
+        crate::write::now().max(self.last_at)
+    }
+
+    fn write(&mut self, event: SessionEvent, what: &str) {
+        let at = match event {
+            SessionEvent::Heartbeat { at }
+            | SessionEvent::Ended { at, .. }
+            | SessionEvent::Lost { at } => at,
+        };
+        let written = self.store.writer().and_then(|writer| {
+            writer.append::<Session>(self.id, Some(self.head), &Record::Event(event))
+        });
+        match written {
+            Ok(head) => {
+                self.head = head;
+                self.last_at = at;
+                self.push();
+            }
+            Err(err) => {
+                if !self.write_warned {
+                    self.write_warned = true;
+                    self.warnings.push(one_line(&format!(
+                        "cannot record {what} of {}: {err}",
+                        self.id
+                    )));
+                }
+            }
+        }
+    }
+
+    /// Best effort, as for drives: the session is recorded here whatever the authority
+    /// says, and a later `sync` sends it.
+    fn push(&mut self) {
+        let Some(authority) = &self.authority else {
+            return;
+        };
+        if let Err(err) = self.store.push(authority)
+            && !self.push_warned
+        {
+            self.push_warned = true;
+            self.warnings.push(one_line(&format!(
+                "cannot push {} to {authority}: {err}; it is recorded here, and minifactory sync sends it",
+                self.id
+            )));
+        }
+    }
+}
+
+/// A message on one line, whatever its source printed.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The instant `timeout` seconds from now, refused when the clock cannot hold it, so no
