@@ -1,0 +1,412 @@
+//! MIS-0011 milestone 2: `search`, as text and as JSON, for every kind, and nothing
+//! written by it.
+
+use minifactory_model::{
+    Decision, DecisionId, Declaration, Drive, DriveId, FixId, FixItem, Layout, Lifetime,
+    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Scope,
+};
+use minifactory_store::{Record, Store};
+use serde_json::Value;
+
+use crate::common::*;
+
+const QUERY: &str = "needle";
+
+/// A body whose second line holds the query, in another case.
+fn matching_body(what: &str) -> String {
+    format!("## Objective\nthe NEEDLE of a {what}\n\nend\n")
+}
+
+/// A mission with the given milestones, each `(title, body)`, created as `mission`
+/// does in `common`.
+fn mission_with(
+    store: &Store,
+    title: &str,
+    body: &str,
+    milestones: &[(&str, &str)],
+) -> (MissionId, Vec<MilestoneId>) {
+    let id = store.allocate::<MissionId>().unwrap();
+    let ids: Vec<MilestoneId> = milestones
+        .iter()
+        .map(|_| store.allocate::<MilestoneId>().unwrap())
+        .collect();
+    let mut definition = Mission::new(id, title).with_body(body);
+    definition.milestones.clone_from(&ids);
+    store
+        .append::<MissionSnapshot>(id, None, &Record::Created(definition))
+        .unwrap();
+    for (index, (milestone, (title, body))) in ids.iter().zip(milestones).enumerate() {
+        let position = std::num::NonZeroU32::new(u32::try_from(index).unwrap() + 1).unwrap();
+        store
+            .append::<MilestoneSnapshot>(
+                *milestone,
+                None,
+                &Record::Created(
+                    minifactory_model::Milestone::new(*milestone, id, position, *title)
+                        .with_body(*body),
+                ),
+            )
+            .unwrap();
+    }
+    (id, ids)
+}
+
+fn decision_with(store: &Store, title: &str, body: &str) {
+    let id = store.allocate::<DecisionId>().unwrap();
+    store
+        .append::<Decision>(
+            id,
+            None,
+            &Record::Created(Decision::new(id, title).with_body(body)),
+        )
+        .unwrap();
+}
+
+fn drive_named(store: &Store, name: &str) {
+    let drive = store.allocate::<DriveId>().unwrap();
+    store
+        .append::<Drive>(
+            drive,
+            None,
+            &Record::Created(Drive::new(
+                drive,
+                name,
+                Scope::Shared,
+                Lifetime::Permanent,
+                Layout::Free,
+            )),
+        )
+        .unwrap();
+}
+
+/// Per kind, one entity that holds "needle" and one that does not:
+/// MIS-0001 in its title and on lines 2 and 4 of its body, MIS-0002 not;
+/// MIL-0001 on line 2 of its body, MIL-0002 and MIL-0003 not;
+/// FIX-0001 on line 2 of its body, FIX-0002 not;
+/// DEC-0001 on line 2 of its body, DEC-0002 not;
+/// DRV-0001 in its name, DRV-0002 not.
+fn seeded() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let milestone_body = matching_body("milestone");
+    let (first, milestones) = mission_with(
+        &store,
+        "Needle mission",
+        "## Objective\nfind the NEEDLE here\n\nand a needle again\n",
+        &[("milestone 1", &milestone_body), ("milestone 2", BODY)],
+    );
+    to_review(&store, first, &milestones);
+    let matching = store.allocate::<FixId>().unwrap();
+    let plain = store.allocate::<FixId>().unwrap();
+    declare(
+        &store,
+        first,
+        vec![Declaration::NotValid {
+            findings: vec![
+                FixItem::new(matching, first, 1, "finding one").with_body(matching_body("fix")),
+                FixItem::new(plain, first, 1, "finding two").with_body(BODY),
+            ],
+        }],
+    );
+    mission_with(&store, "Plain mission", BODY, &[("milestone 1", BODY)]);
+    decision_with(&store, "One ref per entity", &matching_body("decision"));
+    decision_with(&store, "Text on entities", BODY);
+    drive_named(&store, "needle-store");
+    drive_named(&store, "references");
+    repo
+}
+
+/// Every match of the seeded repository, in the order `search` prints them: id, kind,
+/// and each hit as (field, line, text).
+fn expected() -> Vec<(
+    &'static str,
+    &'static str,
+    Vec<(&'static str, u64, &'static str)>,
+)> {
+    vec![
+        (
+            "MIS-0001",
+            "mission",
+            vec![
+                ("title", 1, "Needle mission"),
+                ("body", 2, "find the NEEDLE here"),
+                ("body", 4, "and a needle again"),
+            ],
+        ),
+        (
+            "MIL-0001",
+            "milestone",
+            vec![("body", 2, "the NEEDLE of a milestone")],
+        ),
+        (
+            "FIX-0001",
+            "fix item",
+            vec![("body", 2, "the NEEDLE of a fix")],
+        ),
+        (
+            "DEC-0001",
+            "decision",
+            vec![("body", 2, "the NEEDLE of a decision")],
+        ),
+        ("DRV-0001", "drive", vec![("name", 1, "needle-store")]),
+    ]
+}
+
+fn ok(repo: &Repo, args: &[&str]) -> Run {
+    let run = repo.run(args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    assert!(run.stderr.is_empty(), "{args:?}: {}", run.stderr);
+    run
+}
+
+fn matches(value: &Value) -> Vec<Value> {
+    value["matches"].as_array().unwrap().clone()
+}
+
+fn ids(value: &Value) -> Vec<String> {
+    matches(value)
+        .iter()
+        .map(|found| found["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The hits of one match as (field, line, text).
+fn hits(found: &Value) -> Vec<(String, u64, String)> {
+    found["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| {
+            (
+                hit["field"].as_str().unwrap().to_owned(),
+                hit["line"].as_u64().unwrap(),
+                hit["text"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn search_finds_every_kind_by_title_or_body() {
+    let repo = seeded();
+    let value = ok(&repo, &["search", QUERY, "--json"]).json();
+    assert_eq!(value["query"], QUERY);
+    assert_eq!(value["type"], Value::Null);
+    assert_eq!(value["strays"], Value::Array(Vec::new()));
+    let found = matches(&value);
+    let expected = expected();
+    assert_eq!(
+        ids(&value),
+        expected.iter().map(|(id, _, _)| *id).collect::<Vec<_>>()
+    );
+    for (found, (id, kind, wanted)) in found.iter().zip(&expected) {
+        assert_eq!(found["kind"], *kind, "{id}");
+        assert_eq!(
+            hits(found),
+            wanted
+                .iter()
+                .map(|(field, line, text)| ((*field).to_owned(), *line, (*text).to_owned()))
+                .collect::<Vec<_>>(),
+            "{id}"
+        );
+    }
+    assert_eq!(found[0]["title"], "Needle mission");
+    assert_eq!(found[1]["title"], "milestone 1");
+    assert_eq!(found[2]["state"], "pending");
+    assert_eq!(found[3]["state"], "proposed");
+    assert_eq!(found[4]["title"], "needle-store");
+    assert_eq!(found[4]["state"], Value::Null);
+
+    // The entities that do not hold the text, of every kind, are not printed.
+    let text = ok(&repo, &["search", QUERY]).stdout;
+    for id in [
+        "MIS-0002", "MIL-0002", "MIL-0003", "FIX-0002", "DEC-0002", "DRV-0002",
+    ] {
+        assert!(!text.contains(id), "{id} printed:\n{text}");
+    }
+}
+
+/// The text a search prints, rebuilt from its JSON: each match's row, then its hits
+/// indented by two spaces, then the strays.
+fn text_of(value: &Value) -> Vec<String> {
+    let mut lines = Vec::new();
+    for found in matches(value) {
+        let state = found["state"].as_str().unwrap_or("-");
+        let row = format!(
+            "{}  {:<20} {}",
+            found["id"].as_str().unwrap(),
+            state,
+            found["title"].as_str().unwrap()
+        );
+        lines.push(row);
+        for (field, line, text) in hits(&found) {
+            lines.push(format!("  {field}:{line}: {text}"));
+        }
+    }
+    for stray in value["strays"].as_array().unwrap() {
+        lines.push(format!(
+            "stray {}: {}",
+            stray["reference"].as_str().unwrap(),
+            stray["reason"].as_str().unwrap()
+        ));
+    }
+    lines
+}
+
+#[test]
+fn text_and_json_carry_the_same_data() {
+    let repo = seeded();
+    for args in [
+        &["search", QUERY][..],
+        &["search", "NEEDLE"],
+        &["search", QUERY, "--type", "missions"],
+        &["search", QUERY, "--type", "drives"],
+    ] {
+        let text = ok(&repo, args).stdout;
+        let mut with_json = args.to_vec();
+        with_json.push("--json");
+        let value = ok(&repo, &with_json).json();
+        assert!(!matches(&value).is_empty(), "{args:?}");
+        assert_eq!(
+            text.lines().map(str::to_owned).collect::<Vec<_>>(),
+            text_of(&value),
+            "{args:?}"
+        );
+    }
+}
+
+#[test]
+fn type_keeps_one_kind_only() {
+    let repo = seeded();
+    for (kind, id) in [
+        ("missions", "MIS-0001"),
+        ("milestones", "MIL-0001"),
+        ("fixes", "FIX-0001"),
+        ("decisions", "DEC-0001"),
+        ("drives", "DRV-0001"),
+    ] {
+        let value = ok(&repo, &["search", QUERY, "--type", kind, "--json"]).json();
+        assert_eq!(value["type"], kind);
+        assert_eq!(ids(&value), [id], "{kind}");
+        let text = ok(&repo, &["search", QUERY, "--type", kind]).stdout;
+        let printed: Vec<&str> = text.lines().filter(|line| !line.starts_with(' ')).collect();
+        assert_eq!(printed.len(), 1, "{kind}:\n{text}");
+        assert!(printed[0].starts_with(id), "{kind}:\n{text}");
+    }
+}
+
+#[test]
+fn an_unknown_type_is_a_usage_error() {
+    let repo = seeded();
+    let run = repo.run(&["search", QUERY, "--type", "widgets"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("widgets"), "{line}");
+}
+
+#[test]
+fn no_match_prints_so_and_exits_0() {
+    let repo = seeded();
+    let text = ok(&repo, &["search", "haystack"]).stdout;
+    assert_eq!(text, "no match for \"haystack\"\n");
+    let value = ok(&repo, &["search", "haystack", "--json"]).json();
+    assert_eq!(value["matches"], Value::Array(Vec::new()));
+    assert_eq!(value["query"], "haystack");
+    // A text found in another kind only is no match in this one.
+    let text = ok(&repo, &["search", "needle-store", "--type", "missions"]).stdout;
+    assert_eq!(text, "no match for \"needle-store\"\n");
+    let value = ok(
+        &repo,
+        &["search", "needle-store", "--type", "missions", "--json"],
+    )
+    .json();
+    assert_eq!(value["matches"], Value::Array(Vec::new()));
+}
+
+#[test]
+fn a_refused_query_is_one_line_on_stderr() {
+    let repo = seeded();
+    // Outside a repository too: the query is checked before anything is read.
+    let outside = repo.outside();
+    for (query, reason) in [
+        ("", "empty"),
+        ("   ", "whitespace"),
+        ("a\nb", "line break"),
+        ("a\rb", "line break"),
+    ] {
+        for dir in [&repo.path, &outside] {
+            let run = run(dir, &["search", query]);
+            let line = run.assert_one_line_error();
+            assert!(line.contains(reason), "{query:?} in {dir:?}: {line}");
+            assert!(run.stdout.is_empty(), "{query:?}: {}", run.stdout);
+        }
+    }
+}
+
+#[test]
+fn a_stray_ref_is_reported_and_the_others_still_searched() {
+    let repo = seeded();
+    let target = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
+    repo.git(&["update-ref", "refs/minifactory/missions/junk", &target]);
+    let value = ok(&repo, &["search", QUERY, "--type", "missions", "--json"]).json();
+    assert_eq!(ids(&value), ["MIS-0001"]);
+    let strays = value["strays"].as_array().unwrap();
+    assert_eq!(strays.len(), 1);
+    assert_eq!(strays[0]["reference"], "refs/minifactory/missions/junk");
+    assert!(strays[0]["reason"].as_str().is_some_and(|r| !r.is_empty()));
+    let text = ok(&repo, &["search", QUERY]).stdout;
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("stray refs/minifactory/missions/junk: ")),
+        "{text}"
+    );
+    assert!(text.starts_with("MIS-0001"), "{text}");
+    let value = ok(&repo, &["search", QUERY, "--json"]).json();
+    assert_eq!(ids(&value).len(), expected().len());
+    assert_eq!(
+        text.lines().map(str::to_owned).collect::<Vec<_>>(),
+        text_of(&value)
+    );
+}
+
+#[test]
+fn an_unreadable_mission_is_reported_and_the_others_still_searched() {
+    let repo = seeded();
+    let tree = repo.git(&["mktree"]);
+    let commit = repo.git(&["commit-tree", &tree, "-m", "not an entity"]);
+    repo.git(&["update-ref", "refs/minifactory/missions/MIS-0003", &commit]);
+    let value = ok(&repo, &["search", QUERY, "--type", "missions", "--json"]).json();
+    assert_eq!(ids(&value), ["MIS-0001"]);
+    let strays = value["strays"].as_array().unwrap();
+    assert_eq!(strays.len(), 1, "{strays:?}");
+    assert_eq!(strays[0]["reference"], "refs/minifactory/missions/MIS-0003");
+    let text = ok(&repo, &["search", QUERY, "--type", "missions"]).stdout;
+    assert!(
+        text.contains("stray refs/minifactory/missions/MIS-0003: "),
+        "{text}"
+    );
+}
+
+#[test]
+fn search_writes_nothing() {
+    let repo = seeded();
+    let target = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
+    repo.git(&["update-ref", "refs/minifactory/missions/junk", &target]);
+    let before = state_of(&repo.path);
+    for args in [
+        &["search", QUERY][..],
+        &["search", "haystack"],
+        &["search", ""],
+        &["search", QUERY, "--type", "missions"],
+        &["search", QUERY, "--type", "milestones"],
+        &["search", QUERY, "--type", "fixes"],
+        &["search", QUERY, "--type", "decisions"],
+        &["search", QUERY, "--type", "drives"],
+        &["search", QUERY, "--type", "widgets"],
+    ] {
+        repo.run(args);
+        let mut with_json = args.to_vec();
+        with_json.push("--json");
+        repo.run(&with_json);
+    }
+    assert_eq!(state_of(&repo.path), before);
+}

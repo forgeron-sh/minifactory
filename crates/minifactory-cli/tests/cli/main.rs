@@ -30,4 +30,6 @@ mod roles;
 #[cfg(unix)]
 mod run;
 #[cfg(test)]
+mod search;
+#[cfg(test)]
 mod sync;
