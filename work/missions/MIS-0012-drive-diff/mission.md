@@ -1,7 +1,7 @@
 +++
 id = "MIS-0012"
 title = "CLI: diff two saves of a drive"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"
