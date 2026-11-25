@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 
-use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState};
+use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
 
 use super::*;
 
@@ -36,6 +36,7 @@ fn a_config_reads_the_command_and_the_prompt() {
             ],
             prompt: "You are the {role} of {mission}, in the {lane} lane. Read {mission} first."
                 .to_owned(),
+            heartbeat_seconds: DEFAULT_HEARTBEAT,
         }
     );
 }
@@ -446,5 +447,208 @@ fn windows_relative_appdata_is_refused() {
     for appdata in ["AppData\\Roaming", "\\Users\\a", "/home/a"] {
         let refusal = windows(Some(appdata)).unwrap_err();
         assert!(refusal.contains("APPDATA"), "{appdata}: {refusal}");
+    }
+}
+
+// MIS-0021 milestone 1: the session's lifecycle.
+
+const NOW: u64 = 1_800_000_000;
+
+fn mis(number: u32) -> MissionId {
+    format!("MIS-{number:04}").parse().unwrap()
+}
+
+/// A session of `role` on `mission`, started an hour before `NOW`, whose last heartbeat
+/// was `silent` seconds before `NOW`, with an interval of 60 seconds.
+fn session_of(number: u32, mission: MissionId, role: Role, silent: u64) -> Session {
+    let id: SessionId = format!("SES-{number:04}").parse().unwrap();
+    let mut session = Session::start(
+        id,
+        mission,
+        role,
+        format!("host-{number}"),
+        Timestamp::from_unix_seconds(NOW - 3_600),
+        60,
+    )
+    .unwrap();
+    session.last_heartbeat = Timestamp::from_unix_seconds(NOW - silent);
+    session
+}
+
+fn now() -> Timestamp {
+    Timestamp::from_unix_seconds(NOW)
+}
+
+fn ses(number: u32) -> SessionId {
+    format!("SES-{number:04}").parse().unwrap()
+}
+
+#[test]
+fn a_running_session_of_the_role_refuses_the_launch() {
+    let sessions = [
+        session_of(1, mis(1), Role::Coder, 30),
+        session_of(2, mis(1), Role::Coder, 10),
+    ];
+    assert_eq!(
+        launch(&sessions, mis(1), Role::Coder, now()),
+        Launch::Refused {
+            running: ses(1),
+            host: "host-1".to_owned(),
+            started_at: Timestamp::from_unix_seconds(NOW - 3_600),
+        }
+    );
+    // One second before three intervals is still running.
+    let sessions = [session_of(3, mis(1), Role::Reviewer, 179)];
+    assert!(matches!(
+        launch(&sessions, mis(1), Role::Reviewer, now()),
+        Launch::Refused { running, .. } if running == ses(3)
+    ));
+}
+
+#[test]
+fn a_role_with_no_running_session_may_launch() {
+    let allowed = Launch::Allowed { lost: Vec::new() };
+    assert_eq!(launch(&[], mis(1), Role::Coder, now()), allowed);
+    let mut ended = session_of(3, mis(1), Role::Coder, 10);
+    ended.end = Some(SessionEnd::Ended {
+        at: now(),
+        how: Ending::Exited { code: 0 },
+    });
+    let mut lost = session_of(4, mis(1), Role::Coder, 10);
+    lost.end = Some(SessionEnd::Lost { at: now() });
+    let others = [
+        session_of(1, mis(1), Role::Reviewer, 10),
+        session_of(2, mis(2), Role::Coder, 10),
+        ended,
+        lost,
+    ];
+    for role in AGENTS {
+        let expected = if role == Role::Reviewer {
+            Launch::Refused {
+                running: ses(1),
+                host: "host-1".to_owned(),
+                started_at: Timestamp::from_unix_seconds(NOW - 3_600),
+            }
+        } else {
+            allowed.clone()
+        };
+        assert_eq!(launch(&others, mis(1), role, now()), expected, "{role}");
+    }
+    // The coder of MIS-0002 runs; MIS-0003 has none.
+    assert_eq!(launch(&others, mis(3), Role::Coder, now()), allowed);
+}
+
+#[test]
+fn stale_sessions_are_recorded_lost_and_do_not_block() {
+    let sessions = [
+        session_of(1, mis(1), Role::Coder, 180),
+        session_of(2, mis(1), Role::Fixer, 10_000),
+        session_of(3, mis(1), Role::Coder, 10_000),
+        session_of(4, mis(2), Role::Coder, 10_000),
+    ];
+    assert_eq!(
+        launch(&sessions, mis(1), Role::Coder, now()),
+        Launch::Allowed {
+            lost: vec![ses(1), ses(3)]
+        }
+    );
+    assert_eq!(
+        launch(&sessions[..1], mis(1), Role::Coder, now()),
+        Launch::Allowed { lost: vec![ses(1)] }
+    );
+}
+
+#[test]
+fn a_running_session_refuses_even_beside_a_stale_one() {
+    let sessions = [
+        session_of(1, mis(1), Role::Coder, 10_000),
+        session_of(2, mis(1), Role::Coder, 5),
+    ];
+    assert!(matches!(
+        launch(&sessions, mis(1), Role::Coder, now()),
+        Launch::Refused { running, .. } if running == ses(2)
+    ));
+}
+
+fn with_heartbeat(line: &str) -> String {
+    format!("command = [\"agent\"]\nprompt = \"p\"\n{line}\n")
+}
+
+#[test]
+fn heartbeat_seconds_is_read_with_its_default() {
+    assert_eq!(config().heartbeat_seconds.get(), 300);
+    assert_eq!(DEFAULT_HEARTBEAT.get(), 300);
+    for seconds in [1_u64, 300, 86_400] {
+        let read =
+            AgentConfig::parse(&with_heartbeat(&format!("heartbeat_seconds = {seconds}"))).unwrap();
+        assert_eq!(read.heartbeat_seconds.get(), seconds);
+    }
+}
+
+#[test]
+fn a_heartbeat_seconds_that_is_not_a_positive_integer_is_named() {
+    for value in ["0", "-1", "1.5", "\"60\"", "true", "[]"] {
+        let found = issue(&with_heartbeat(&format!("heartbeat_seconds = {value}")));
+        assert_eq!(
+            found.key.as_deref(),
+            Some("heartbeat_seconds"),
+            "{value}: {found:?}"
+        );
+        assert!(found.why.contains("positive"), "{value}: {found:?}");
+    }
+}
+
+#[test]
+fn a_heartbeat_is_due_once_the_interval_has_passed() {
+    let last = Instant::now();
+    let interval = Duration::from_secs(60);
+    assert_eq!(next_heartbeat(last, interval), last.checked_add(interval));
+    assert!(!heartbeat_due(last, interval, last));
+    assert!(!heartbeat_due(
+        last,
+        interval,
+        last + Duration::from_secs(59)
+    ));
+    assert!(heartbeat_due(last, interval, last + interval));
+    assert!(heartbeat_due(
+        last,
+        interval,
+        last + Duration::from_secs(61)
+    ));
+    // An interval the clock cannot hold is never due, rather than at once.
+    assert_eq!(next_heartbeat(last, Duration::MAX), None);
+    assert!(!heartbeat_due(last, Duration::MAX, last + interval));
+}
+
+#[cfg(unix)]
+#[test]
+fn each_way_run_ends_gives_its_ending() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+    let exited = |code: i32| Ended::Exited(ExitStatus::from_raw(code << 8));
+    assert_eq!(ending(exited(0)), Ending::Exited { code: 0 });
+    assert_eq!(ending(exited(3)), Ending::Exited { code: 3 });
+    // Ended by TERM: 128 and the signal, as run itself exits.
+    assert_eq!(
+        ending(Ended::Exited(ExitStatus::from_raw(15))),
+        Ending::Exited { code: 143 }
+    );
+    assert_eq!(ending(Ended::TimedOut), Ending::TimedOut);
+    assert_eq!(
+        ending(Ended::Interrupted(ExitStatus::from_raw(9 << 8))),
+        Ending::Interrupted
+    );
+    assert_eq!(
+        ending(Ended::Interrupted(ExitStatus::from_raw(15))),
+        Ending::Interrupted
+    );
+}
+
+#[test]
+fn the_host_is_the_name_given_or_unknown() {
+    assert_eq!(host_name(Some("laptop")), "laptop");
+    assert_eq!(host_name(Some(" ci-runner\n")), "ci-runner");
+    for absent in [None, Some(""), Some("  ")] {
+        assert_eq!(host_name(absent), "unknown", "{absent:?}");
     }
 }
