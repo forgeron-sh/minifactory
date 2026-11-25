@@ -249,12 +249,16 @@ impl Snapshot for Drive {
 
     fn apply(&self, event: &DriveEvent) -> Result<Self, Refusal> {
         match event {
-            // A second clean keeps the first time. Refusing it needs a variant of
-            // `Refusal`, which MIS-0018 may not add (see its report).
-            DriveEvent::Cleaned { at } => Ok(Self {
-                cleaned: Some(self.cleaned.unwrap_or(*at)),
-                ..self.clone()
-            }),
+            DriveEvent::Cleaned { at } => match self.cleaned {
+                Some(first) => Err(Refusal::DriveCleaned {
+                    drive: self.id,
+                    at: first,
+                }),
+                None => Ok(Self {
+                    cleaned: Some(*at),
+                    ..self.clone()
+                }),
+            },
         }
     }
 
