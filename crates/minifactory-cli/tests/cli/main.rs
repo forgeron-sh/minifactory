@@ -22,6 +22,8 @@ mod init;
 #[cfg(test)]
 mod marker;
 #[cfg(test)]
+mod pipe;
+#[cfg(test)]
 mod race;
 #[cfg(test)]
 mod read;

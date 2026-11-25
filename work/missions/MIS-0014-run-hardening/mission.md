@@ -1,7 +1,7 @@
 +++
 id = "MIS-0014"
 title = "run: keep ignored signals ignored, no KILL into an empty group, timeout checked after the reads"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "opus"
