@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use minifactory_model::drive::CleanRefusal;
 use minifactory_model::{
     Drive, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers, Role, Scope, Timestamp,
 };
@@ -367,6 +368,10 @@ pub fn restore(input: &str) -> Result<Output> {
         )
         .into());
     }
+    // Before the folder is compared: what it holds can no longer be saved anyway.
+    if let Some(at) = drive.cleaned {
+        return Err(cleaned(&what, id, at).into());
+    }
     let folder = folder(&store, id)?;
     let since = restored_at(&store, id)?;
     let changes = unsaved(&store, &folder, since)
@@ -505,6 +510,125 @@ pub fn status(input: &str) -> Result<Output> {
     ))
 }
 
-pub fn clean(_input: Option<&str>) -> Result<Output> {
-    Ok(Output::new(Vec::new(), json!({})))
+/// Why a drive is not cleaned, on one line, a time in UTC.
+fn refusal_text(refusal: &CleanRefusal) -> String {
+    match refusal {
+        CleanRefusal::Cleaned { drive, at } => {
+            format!("{drive} was already cleaned on {}", crate::time::utc(*at))
+        }
+        CleanRefusal::Permanent { .. }
+        | CleanRefusal::NoMission { .. }
+        | CleanRefusal::Unfinished { .. } => refusal.to_string(),
+    }
+}
+
+fn refusal_fix(refusal: &CleanRefusal) -> Option<String> {
+    match refusal {
+        CleanRefusal::Unfinished { mission, .. } => Some(format!(
+            "minifactory board {mission}; its drive is cleaned once it is done or abandoned"
+        )),
+        CleanRefusal::Permanent { .. }
+        | CleanRefusal::NoMission { .. }
+        | CleanRefusal::Cleaned { .. } => None,
+    }
+}
+
+/// `minifactory drive clean`: deletes the content of one drive, or of every drive whose
+/// mission is done or abandoned, listing the others with why (DEC-0014). A human gate.
+pub fn clean(input: Option<&str>) -> Result<Output> {
+    require_human(Actor::from_env()?, "drive clean")?;
+    let one = input
+        .map(|input| shown::parse::<DriveId>(input, EntityKind::Drive))
+        .transpose()?;
+    let store = crate::init::open()?;
+    let authority = match store.authority() {
+        Some(_) => Some(crate::sync::authority(&store)?),
+        None => None,
+    };
+    let ids = match one {
+        Some(id) => vec![id],
+        None => {
+            store
+                .list::<DriveId>()
+                .map_err(|err| Failure::store("cannot list drives", &err))?
+                .ids
+        }
+    };
+    let at = crate::write::now();
+    let mut cleaned: Vec<(DriveId, Option<Head>, PathBuf)> = Vec::new();
+    let mut skipped: Vec<(DriveId, String)> = Vec::new();
+    for id in ids {
+        match store.clean_drive(id, at, authority.as_deref()) {
+            Ok(content) => cleaned.push((id, content, folder(&store, id)?)),
+            Err(StoreError::NotCleanable(refusal)) => {
+                if one.is_some() {
+                    return Err(Failure::new(
+                        format!("cannot clean {id}"),
+                        refusal_text(&refusal),
+                        refusal_fix(&refusal),
+                    )
+                    .into());
+                }
+                skipped.push((id, refusal_text(&refusal)));
+            }
+            Err(StoreError::Missing { .. }) => {
+                return Err(shown::missing(&id, EntityKind::Drive).into());
+            }
+            Err(err) => {
+                let done: Vec<String> = cleaned.iter().map(|(id, _, _)| id.to_string()).collect();
+                let what = if done.is_empty() {
+                    format!("cannot clean {id}")
+                } else {
+                    format!("cannot clean {id}, after cleaning {}", done.join(", "))
+                };
+                return Err(Failure::store_or(
+                    what,
+                    &err,
+                    format!("minifactory show {id}, then minifactory drive clean {id}"),
+                )
+                .into());
+            }
+        }
+    }
+    let reached = match &authority {
+        Some(name) => format!("{name} reached"),
+        None => "no authority configured, so it was cleaned in this clone only".to_owned(),
+    };
+    let mut text: Vec<String> = cleaned
+        .iter()
+        .map(|(id, content, folder)| {
+            format!(
+                "{id} cleaned: {}; its folder {} is left as it is; {reached}",
+                content.map_or_else(
+                    || "it was never saved".to_owned(),
+                    |head| format!("content ref at {head} deleted")
+                ),
+                folder.display()
+            )
+        })
+        .collect();
+    text.extend(
+        skipped
+            .iter()
+            .map(|(id, reason)| format!("{id} skipped: {reason}")),
+    );
+    if text.is_empty() {
+        text.push("no drive to clean".to_owned());
+    }
+    Ok(Output::new(
+        text,
+        json!({
+            "cleaned": cleaned.iter().map(|(id, content, folder)| json!({
+                "id": id.to_string(),
+                "content": content.map(|head| head.to_string()),
+                "folder": folder.display().to_string(),
+            })).collect::<Vec<_>>(),
+            "skipped": skipped.iter().map(|(id, reason)| json!({
+                "id": id.to_string(),
+                "reason": reason,
+            })).collect::<Vec<_>>(),
+            "authority": authority,
+            "reached": authority.is_some(),
+        }),
+    ))
 }
