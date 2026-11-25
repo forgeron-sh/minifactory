@@ -520,6 +520,18 @@ impl Store {
         Ok(saves)
     }
 
+    /// Every file of save number `save` of drive `id`, with its bytes, sorted by path, as
+    /// `role` may read them. Saves are numbered from 1 in `drive_history` order, and save
+    /// 0 is the content before the first, which holds no file.
+    pub fn drive_save_files(
+        &self,
+        _id: DriveId,
+        _save: usize,
+        _role: Role,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        Ok(Vec::new())
+    }
+
     /// The drive `id`, or the error that says it does not exist.
     fn drive(&self, id: DriveId) -> Result<Drive, StoreError> {
         self.read::<Drive>(id)?

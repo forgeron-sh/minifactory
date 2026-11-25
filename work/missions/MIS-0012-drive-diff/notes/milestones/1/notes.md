@@ -1,3 +1,4 @@
-status: blocked before tests
-surprise: adding any StoreError variant breaks three exhaustive matches outside touches; evidence: probe on f96ad52's successor dd5564e, rustc E0004 at cli/src/drive.rs:190, cli/src/init.rs:61, cli/src/read.rs:481
-next: on the human's answer, write tests/store/diffs.rs (contract rows), then drive_save_files and the variant
+status: tests committed
+surprise: adding a StoreError variant broke three exhaustive matches outside touches; evidence: rustc E0004 at cli/src/drive.rs:190, init.rs:61, read.rs:481 (probe on dd5564e); resolved by df79703 widening touches
+counts: 7 new tests, 7 fail on the stub (each at its first refusal or file list)
+next: write drive_save_files, run diffs:: then the store's tests, commit
