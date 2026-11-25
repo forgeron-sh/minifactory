@@ -334,9 +334,72 @@ pub struct ConfigVars<'a> {
     pub appdata: Option<&'a OsStr>,
 }
 
+impl Platform {
+    /// The platform this binary was built for.
+    pub const CURRENT: Self = if cfg!(windows) {
+        Self::Windows
+    } else {
+        Self::Unix
+    };
+}
+
+/// A variable's value, with an empty one counted as unset.
+fn set(value: Option<&OsStr>) -> Option<&OsStr> {
+    value.filter(|value| !value.is_empty())
+}
+
+/// Judged on the bytes rather than with `Path::is_absolute`, so the Windows rule holds,
+/// and is tested, on any host.
+fn absolute_on(platform: Platform, value: &OsStr) -> bool {
+    let bytes = value.as_encoded_bytes();
+    match platform {
+        Platform::Unix => bytes.first() == Some(&b'/'),
+        Platform::Windows => match bytes {
+            [b'\\', b'\\', ..] | [b'/', b'/', ..] => true,
+            [drive, b':', separator, ..] => {
+                drive.is_ascii_alphabetic() && matches!(separator, b'\\' | b'/')
+            }
+            _ => false,
+        },
+    }
+}
+
 /// Where the agent configuration is on `platform` (DEC-0013), or why it cannot be placed.
-pub fn config_location(_platform: Platform, _vars: &ConfigVars<'_>) -> Result<PathBuf, String> {
-    Err(String::new())
+/// Never in the working tree, and no variable of Minifactory moves it: a session could
+/// set one for the commands it runs.
+pub fn config_location<'a>(platform: Platform, vars: &ConfigVars<'a>) -> Result<PathBuf, String> {
+    let absolute =
+        |value: Option<&'a OsStr>| set(value).filter(|value| absolute_on(platform, value));
+    match platform {
+        Platform::Unix => {
+            if let Some(xdg) = absolute(vars.xdg_config_home) {
+                Ok(Path::new(xdg).join("minifactory").join(CONFIG))
+            } else if let Some(home) = absolute(vars.home) {
+                Ok(Path::new(home)
+                    .join(".config")
+                    .join("minifactory")
+                    .join(CONFIG))
+            } else {
+                Err("neither XDG_CONFIG_HOME nor HOME is set to an absolute path".to_owned())
+            }
+        }
+        Platform::Windows => {
+            let appdata = absolute(vars.appdata)
+                .ok_or_else(|| "APPDATA is not set to an absolute path".to_owned())?;
+            // Joined by hand, so the separator is Windows' whatever the host.
+            let mut path = appdata.to_os_string();
+            if !appdata
+                .as_encoded_bytes()
+                .last()
+                .is_some_and(|last| matches!(last, b'\\' | b'/'))
+            {
+                path.push("\\");
+            }
+            path.push("minifactory\\");
+            path.push(CONFIG);
+            Ok(PathBuf::from(path))
+        }
+    }
 }
 
 /// The configuration file of the working tree `store` opens.
