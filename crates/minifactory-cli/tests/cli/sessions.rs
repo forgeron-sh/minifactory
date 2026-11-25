@@ -1,0 +1,333 @@
+//! MIS-0020 milestone 3: sessions read through `list`, `show`, `log` and `board`, with
+//! the state computed at the time of the call, in text and JSON, and nothing written.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use minifactory_model::{Ending, MissionId, Role, Session, SessionEvent, SessionId};
+use minifactory_store::{Record, Store};
+use serde_json::Value;
+
+use crate::common::*;
+
+const INTERVAL: u64 = 300;
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// A session of `mission` created through the store, then `events` after it.
+fn session(
+    store: &Store,
+    mission: MissionId,
+    role: Role,
+    host: &str,
+    started: u64,
+    events: &[SessionEvent],
+) -> SessionId {
+    let id = store.allocate::<SessionId>().unwrap();
+    let definition = Session::start(id, mission, role, host, at(started), INTERVAL).unwrap();
+    let mut head = store
+        .append::<Session>(id, None, &Record::Created(definition))
+        .unwrap();
+    for event in events {
+        head = store
+            .append::<Session>(id, Some(head), &Record::Event(event.clone()))
+            .unwrap();
+    }
+    id
+}
+
+/// MIS-0001 with four sessions, one in each state, and MIS-0002 with one running
+/// session. Times are an hour or more from the boundary, so the clock running between
+/// the writes and the reads changes no state.
+///
+/// - SES-0001: coder on laptop, a heartbeat 30 seconds ago: running.
+/// - SES-0002: reviewer on ci-runner, last heartbeat two hours ago, no end: stale.
+/// - SES-0003: fixer on desk, ended with exit code 3.
+/// - SES-0004: author on old-box, recorded lost.
+/// - SES-0005: coder on other-host, running, for MIS-0002.
+fn seeded() -> (Repo, u64) {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (first, _) = mission(&store, "Sessions", 1);
+    let (second, _) = mission(&store, "Elsewhere", 1);
+    let now = now();
+    session(
+        &store,
+        first,
+        Role::Coder,
+        "laptop",
+        now - 60,
+        &[SessionEvent::Heartbeat { at: at(now - 30) }],
+    );
+    session(
+        &store,
+        first,
+        Role::Reviewer,
+        "ci-runner",
+        now - 10_800,
+        &[SessionEvent::Heartbeat {
+            at: at(now - 7_200),
+        }],
+    );
+    session(
+        &store,
+        first,
+        Role::Fixer,
+        "desk",
+        now - 10_800,
+        &[SessionEvent::Ended {
+            at: at(now - 10_000),
+            how: Ending::Exited { code: 3 },
+        }],
+    );
+    session(
+        &store,
+        first,
+        Role::Author,
+        "old-box",
+        now - 20_000,
+        &[SessionEvent::Lost {
+            at: at(now - 1_000),
+        }],
+    );
+    session(&store, second, Role::Coder, "other-host", now - 60, &[]);
+    (repo, now)
+}
+
+/// The four sessions of MIS-0001: identifier, state, role and host.
+const OF_FIRST: [(&str, &str, &str, &str); 4] = [
+    ("SES-0001", "running", "coder", "laptop"),
+    ("SES-0002", "stale", "reviewer", "ci-runner"),
+    ("SES-0003", "ended", "fixer", "desk"),
+    ("SES-0004", "lost", "author", "old-box"),
+];
+
+fn ok(repo: &Repo, args: &[&str]) -> Run {
+    let run = repo.run(args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    assert!(run.stderr.is_empty(), "{args:?}: {}", run.stderr);
+    run
+}
+
+fn line_of<'a>(text: &'a str, id: &str) -> &'a str {
+    text.lines()
+        .find(|line| line.contains(id))
+        .unwrap_or_else(|| panic!("no line for {id} in\n{text}"))
+}
+
+fn entity<'a>(entities: &'a [Value], id: &str) -> &'a Value {
+    entities
+        .iter()
+        .find(|entity| entity["id"] == id)
+        .unwrap_or_else(|| panic!("no {id} in {entities:?}"))
+}
+
+#[test]
+fn list_shows_each_session_with_its_state() {
+    let (repo, _) = seeded();
+    let text = ok(&repo, &["list", "sessions"]).stdout;
+    for (id, state, role, host) in OF_FIRST {
+        let line = line_of(&text, id);
+        assert!(line.contains(state), "{line}");
+        assert!(line.contains(role), "{line}");
+        assert!(line.contains(host), "{line}");
+    }
+    assert!(line_of(&text, "SES-0005").contains("running"));
+
+    let value = ok(&repo, &["list", "sessions", "--json"]).json();
+    assert_eq!(value["type"], "sessions");
+    let entities = value["entities"].as_array().unwrap();
+    assert_eq!(entities.len(), 5);
+    for (id, state, role, host) in OF_FIRST {
+        let entity = entity(entities, id);
+        assert_eq!(entity["state"], state, "{entity}");
+        assert_eq!(entity["role"], role, "{entity}");
+        assert_eq!(entity["host"], host, "{entity}");
+        assert_eq!(entity["mission"], "MIS-0001", "{entity}");
+    }
+    assert_eq!(entity(entities, "SES-0005")["mission"], "MIS-0002");
+}
+
+#[test]
+fn where_state_keeps_the_sessions_in_that_state() {
+    let (repo, _) = seeded();
+    let value = ok(
+        &repo,
+        &["list", "sessions", "--where", "state=running", "--json"],
+    )
+    .json();
+    let ids: Vec<&str> = value["entities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entity| entity["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["SES-0001", "SES-0005"]);
+    let text = ok(&repo, &["list", "sessions", "--where", "state=running"]).stdout;
+    assert!(
+        text.contains("SES-0001") && text.contains("SES-0005"),
+        "{text}"
+    );
+    for (other, ..) in &OF_FIRST[1..] {
+        assert!(!text.contains(other), "{text}");
+    }
+    for (id, state, ..) in &OF_FIRST[1..] {
+        let filter = format!("state={state}");
+        let value = ok(&repo, &["list", "sessions", "--where", &filter, "--json"]).json();
+        let ids: Vec<&str> = value["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entity| entity["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, [*id], "{filter}");
+    }
+    let refused = repo.run(&["list", "sessions", "--where", "state=done"]);
+    let error = refused.assert_one_line_error();
+    assert!(error.contains("running|stale|ended|lost"), "{error}");
+}
+
+#[test]
+fn show_gives_each_session_its_state() {
+    let (repo, now) = seeded();
+    for (id, state, role, host) in OF_FIRST {
+        let text = ok(&repo, &["show", id]).stdout;
+        let first = text.lines().next().unwrap();
+        assert_eq!(first, format!("{id}  session  {state}"));
+        assert!(text.contains(role), "{text}");
+        assert!(text.contains(host), "{text}");
+        assert!(text.contains("MIS-0001"), "{text}");
+
+        let value = ok(&repo, &["show", id, "--json"]).json();
+        assert_eq!(value["kind"], "session");
+        assert_eq!(value["state"], state);
+        assert_eq!(value["snapshot"]["host"], host);
+        assert_eq!(value["snapshot"]["role"], role);
+        assert_eq!(value["snapshot"]["mission"], "MIS-0001");
+        assert_eq!(value["snapshot"]["interval_seconds"], INTERVAL);
+        assert_eq!(value["links"][0]["id"], "MIS-0001");
+    }
+    let running = ok(&repo, &["show", "SES-0001", "--json"]).json();
+    assert_eq!(running["snapshot"]["last_heartbeat"], now - 30);
+    assert_eq!(running["snapshot"]["started_at"], now - 60);
+    assert_eq!(running["snapshot"]["end"], Value::Null);
+    let ended = ok(&repo, &["show", "SES-0003", "--json"]).json();
+    assert_eq!(
+        ended["snapshot"]["end"]["ended"]["how"]["exited"]["code"],
+        3
+    );
+    let lost = ok(&repo, &["show", "SES-0004", "--json"]).json();
+    assert_eq!(lost["snapshot"]["end"]["lost"]["at"], now - 1_000);
+}
+
+#[test]
+fn log_gives_the_events_of_a_session() {
+    let (repo, _) = seeded();
+    for (id, events) in [
+        ("SES-0001", ["created", "heartbeat"]),
+        ("SES-0002", ["created", "heartbeat"]),
+        ("SES-0003", ["created", "ended"]),
+        ("SES-0004", ["created", "lost"]),
+    ] {
+        let text = ok(&repo, &["log", id]).stdout;
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        for (line, event) in lines.iter().zip(events) {
+            assert!(line.contains(id) && line.contains(event), "{line}");
+        }
+        let value = ok(&repo, &["log", id, "--json"]).json();
+        let names: Vec<&str> = value
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["event"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, events, "{id}");
+    }
+    // The log of every entity holds the sessions too.
+    let all = ok(&repo, &["log"]).stdout;
+    assert!(all.contains("SES-0005"), "{all}");
+}
+
+#[test]
+fn board_lists_the_sessions_of_its_mission() {
+    let (repo, now) = seeded();
+    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let lines: Vec<&str> = text.lines().collect();
+    let section = lines
+        .iter()
+        .position(|line| *line == "sessions")
+        .unwrap_or_else(|| panic!("no sessions section in\n{text}"));
+    for (id, state, role, host) in OF_FIRST {
+        let line = lines[section..]
+            .iter()
+            .find(|line| line.contains(id))
+            .unwrap_or_else(|| panic!("{id} not in the sessions of\n{text}"));
+        assert!(line.contains(state), "{line}");
+        assert!(line.contains(role), "{line}");
+        assert!(line.contains(host), "{line}");
+    }
+    assert!(!text.contains("SES-0005"), "{text}");
+    assert!(!text.contains("other-host"), "{text}");
+
+    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let sessions = value["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 4);
+    for (id, state, role, host) in OF_FIRST {
+        let session = entity(sessions, id);
+        assert_eq!(session["state"], state, "{session}");
+        assert_eq!(session["role"], role, "{session}");
+        assert_eq!(session["host"], host, "{session}");
+    }
+    let running = entity(sessions, "SES-0001");
+    assert_eq!(running["started_at"], now - 60);
+    assert_eq!(running["last_heartbeat"], now - 30);
+    assert_eq!(
+        entity(sessions, "SES-0003")["end"]["ended"]["at"],
+        now - 10_000
+    );
+
+    let other = ok(&repo, &["board", "MIS-0002", "--json"]).json();
+    let ids: Vec<&str> = other["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|session| session["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["SES-0005"]);
+}
+
+#[test]
+fn a_board_without_sessions_says_so() {
+    let repo = Repo::new();
+    let store = repo.store();
+    mission(&store, "Quiet", 1);
+    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    assert!(text.lines().any(|line| line == "sessions: none"), "{text}");
+    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    assert_eq!(value["sessions"], Value::Array(Vec::new()));
+}
+
+#[test]
+fn reading_sessions_writes_nothing() {
+    let (repo, _) = seeded();
+    let before = state_of(&repo.path);
+    for args in [
+        &["list", "sessions"][..],
+        &["list", "sessions", "--json"],
+        &["list", "sessions", "--where", "state=stale"],
+        &["show", "SES-0002"],
+        &["show", "SES-0003", "--json"],
+        &["log", "SES-0004"],
+        &["log", "SES-0001", "--json"],
+        &["board", "MIS-0001"],
+        &["board", "MIS-0001", "--json"],
+    ] {
+        ok(&repo, args);
+        assert_eq!(state_of(&repo.path), before, "{args:?}");
+    }
+}

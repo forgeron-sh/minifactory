@@ -44,4 +44,6 @@ mod run;
 #[cfg(test)]
 mod search;
 #[cfg(test)]
+mod sessions;
+#[cfg(test)]
 mod sync;
