@@ -127,7 +127,9 @@ impl Raised {
 pub struct Relay {
     /// Signals raised before the spawn, sent to the session right after it.
     pub raised: Raised,
-    /// Whether every signal caught while the session runs is passed to it.
+    /// Whether every signal caught while the session runs is passed to it, as TERM when
+    /// the session has no group of its own: `run`, the session of a long-lived caller,
+    /// passes a TERM on to its agent and not an interrupt aimed at it alone.
     pub all: bool,
 }
 
@@ -370,7 +372,9 @@ mod imp {
             let pid = Pid::from_child(&child);
             let mut interrupted = false;
             // Signals raised before the spawn went to the caller's own group, which did not
-            // hold the child yet: they are sent to it now.
+            // hold the child yet: they are sent to it now. Without a group of its own the
+            // child gets TERM, which `run` passes on to its agent whatever was raised.
+            let mut term = false;
             for (_, signal, bit) in SIGNALS {
                 if relay.raised.0 & bit.0 == 0 {
                     continue;
@@ -379,8 +383,11 @@ mod imp {
                 if own_group {
                     sent(kill_process_group(pid, signal))?;
                 } else {
-                    sent(kill_process(pid, signal))?;
+                    term = true;
                 }
+            }
+            if term {
+                sent(kill_process(pid, Signal::TERM))?;
             }
             let forward = || -> io::Result<()> {
                 for each in &caught {
@@ -395,9 +402,10 @@ mod imp {
                     } else if relay.all || each.signal == Signal::TERM {
                         // The terminal already sent an interrupt or a hangup to the whole
                         // foreground group, the session included; a TERM aimed at run alone
-                        // is passed on, and so is any signal when the caller asks for all
-                        // of them, as it cannot tell a terminal's from a `kill`'s.
-                        sent(kill_process(pid, each.signal))?;
+                        // is passed on. A caller that cannot tell a terminal's signal from
+                        // a `kill`'s passes every one, as TERM: `run` ignores an interrupt
+                        // aimed at it alone, and passes a TERM on to its agent.
+                        sent(kill_process(pid, Signal::TERM))?;
                     }
                 }
                 tick();
@@ -681,7 +689,7 @@ mod tests {
                 "pre-raised" => {
                     let file = std::env::var(FILE).unwrap_or_default();
                     let script = format!(
-                        "trap 'echo INT > {file}; exit 0' INT; sleep 3 >/dev/null 2>&1 & wait"
+                        "trap 'echo TERM > {file}; exit 0' TERM; sleep 3 >/dev/null 2>&1 & wait"
                     );
                     let started = Instant::now();
                     let relay = Relay {
@@ -757,7 +765,7 @@ mod tests {
             let file = dir.path().join("got");
             let text = output_of(child("pre-raised", file.to_str().unwrap()));
             // The child may be killed by it before its trap is set: it got it either way.
-            let got = file.exists() || text.contains("sig=Some(2)");
+            let got = file.exists() || text.contains("sig=Some(15)");
             assert!(text.contains("Interrupted"), "{text}");
             assert!(
                 text.contains("in true"),
