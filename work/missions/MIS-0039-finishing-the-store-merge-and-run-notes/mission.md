@@ -1,7 +1,7 @@
 +++
 id = "MIS-0039"
 title = "finishing: the merge commit is never signed, the ref guard names refs/heads, run reads a signal raised before its handlers, and three tests say what their brief said"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
