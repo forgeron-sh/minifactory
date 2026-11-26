@@ -391,3 +391,132 @@ fn a_push_sends_the_refs_as_they_were_when_it_began() {
     a.push("origin").unwrap();
     assert_eq!(authority.refs(), refs_of(&authority.a));
 }
+
+// MIS-0027 fix round 2: a clean while a push is in flight leaves no cleaned content on
+// the authority (DEC-0014).
+
+/// MIS-0001, done, owning DRV-0001, saved once, in the clone at `path`; everything on the
+/// authority but the content, as after a push that raced the save. Copied from
+/// `clean.rs`, for the done mission only.
+fn done_drive_with_content_not_pushed(path: &Path) -> minifactory_model::DriveId {
+    use minifactory_model::{Drive, MissionEvent, Role, Verdict};
+    let store = Store::open(path).unwrap();
+    let id = crate::drives::drv(1);
+    let mission = mis(1);
+    crate::drives::create_drive(&store, Drive::for_mission(id, mission));
+    let mut definition = minifactory_model::Mission::new(mission, "mission 1".to_owned());
+    definition.drive = Some(id);
+    let mut records = vec![Record::Created(definition)];
+    records.extend(
+        [
+            MissionEvent::Validated { mission },
+            MissionEvent::Started { mission },
+            MissionEvent::ReviewRequested { mission },
+            MissionEvent::Verdict {
+                mission,
+                verdict: Verdict::Valid,
+            },
+        ]
+        .map(Record::Event),
+    );
+    write_history_at::<MissionSnapshot>(path, &ref_of(mission), &records);
+    let folder = crate::drives::Folder::new();
+    crate::drives::fill(&folder.path, &[("findings/one.md", b"# One\n")]);
+    store
+        .save_drive(id, &folder.path, Role::Coder, None, "first")
+        .unwrap();
+    let content = minifactory_store::layout::content_ref(id);
+    git(
+        path,
+        &[
+            "push",
+            "-q",
+            "origin",
+            "refs/minifactory/*:refs/minifactory/*",
+            &format!("^{content}"),
+        ],
+    );
+    id
+}
+
+fn target(path: &Path, reference: &str) -> Option<String> {
+    let out = git(path, &["for-each-ref", "--format=%(objectname)", reference]);
+    (!out.is_empty()).then_some(out)
+}
+
+/// Pushes the clone of `pair` on another thread, cleans DRV-0001 with the authority once
+/// `marker` exists, and checks the authority after the push returned, whatever it
+/// returned: the drive's clean is there, its content is not.
+fn clean_during_push(pair: &Pair, id: minifactory_model::DriveId, marker: &Path) {
+    let clone = pair.clone.clone();
+    let pushing = thread::spawn(move || Store::open(&clone).unwrap().push("origin"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !marker.exists() && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(marker.exists(), "the push never reached the authority");
+    let a = Store::open(&pair.clone).unwrap();
+    a.clean_drive(
+        id,
+        minifactory_model::Timestamp::from_unix_seconds(500),
+        Some("origin"),
+    )
+    .unwrap();
+    assert!(!pushing.is_finished(), "the push ended before the clean");
+    let pushed = pushing.join().unwrap();
+    let content = minifactory_store::layout::content_ref(id);
+    assert_eq!(target(&pair.clone, &content), None);
+    assert_eq!(
+        target(&pair.authority, &ref_of(id)),
+        target(&pair.clone, &ref_of(id)),
+        "the clean is not on the authority ({pushed:?})"
+    );
+    assert_eq!(
+        target(&pair.authority, &content),
+        None,
+        "cleaned content on the authority ({pushed:?})"
+    );
+}
+
+fn executable(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn a_clean_while_the_authority_receives_a_push_leaves_no_content_there() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    // The first push to reach the authority waits 3 s once it has its commands.
+    let marker = pair.authority.join("first-push");
+    executable(
+        &pair.authority.join("hooks").join("pre-receive"),
+        &format!(
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -e '{m}' ]; then touch '{m}'; sleep 3; fi\n",
+            m = marker.display()
+        ),
+    );
+    clean_during_push(&pair, id, &marker);
+}
+
+#[test]
+fn a_clean_before_the_authority_answers_a_push_leaves_no_content_there() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    // The first push waits 3 s before the authority advertises its refs.
+    let marker = pair.authority.join("first-push");
+    git(
+        &pair.clone,
+        &[
+            "config",
+            "remote.origin.receivepack",
+            &format!(
+                "if [ ! -e '{m}' ]; then touch '{m}'; sleep 3; fi; git-receive-pack",
+                m = marker.display()
+            ),
+        ],
+    );
+    clean_during_push(&pair, id, &marker);
+}
