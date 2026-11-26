@@ -56,7 +56,7 @@ The test now accepts nothing held, or the hold written first: `held, then interr
 
 ## Stress driver at `0d6c92d`
 
-`drive.py` from `notes/reviews/round-1/` resets INT, TERM, HUP and QUIT before exec, with 6 copies. The scratch tests are applied from `stress.patch` to a temporary copy of the test files, which was then reverted. `CARGO_BIN_EXE_minifactory` points at the binary built from `0d6c92d`.
+Raw lines and the drive scratch test are in `notes/reviews/round-2/`. `drive.py` from `notes/reviews/round-1/` resets INT, TERM, HUP and QUIT before exec, with 6 copies. The scratch tests are applied from `stress.patch` to a temporary copy of the test files, which was then reverted. `CARGO_BIN_EXE_minifactory` points at the binary built from `0d6c92d`.
 
 | Run | Result |
 | --- | --- |

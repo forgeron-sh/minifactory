@@ -730,3 +730,4 @@ R4 HUP OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited
 R4 HUP OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
 R4 HUP OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
 # drive end-save scratch at 0d6c92d
+RD 0..4 code=Some(5) subjects=["DRV-0001: SES-0001 at its end"] end=Some(Exited { code: 5 }) stderr="" (5 of 5; test in drive_term.rs, appended to tests/cli/run_sessions.rs)
