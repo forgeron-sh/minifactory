@@ -5,7 +5,7 @@ use minifactory_model::Timestamp;
 
 use minifactory_model::Resolution;
 
-use super::act::Act;
+use super::act::{Act, release_command};
 use super::model::{Section, Selection, Snapshot, detail, items};
 
 /// What a key asks for (DEC-0027). Nothing else is bound in this first version.
@@ -376,30 +376,55 @@ impl App {
         }
     }
 
-    /// The commands that act on what the open detail shows: the view only reads, so it
-    /// names them (DEC-0027).
-    pub fn acts(&self) -> Vec<String> {
+    /// The acts of the item the detail shows, as the commands they equal, with the key of
+    /// each. The text of an act that takes one is a placeholder.
+    pub fn commands(&self) -> Vec<(char, String)> {
         let Some(open) = &self.detail else {
             return Vec::new();
         };
-        let id = &open.id;
-        let state = self
-            .snapshot
-            .waiting
-            .iter()
-            .find(|waiting| waiting.row.id == *id)
-            .map(|waiting| waiting.row.state_text());
-        match state {
-            Some("open") => vec![format!("minifactory question answer {id} \"<answer>\"")],
-            Some("proposed") => vec![
-                format!("minifactory decision accept {id}"),
-                format!("minifactory decision reject {id}"),
+        let Some((id, kind)) = self.target() else {
+            return Vec::new();
+        };
+        debug_assert_eq!(id, open.id);
+        let id = &id;
+        match kind {
+            Kind::Question => vec![(
+                'a',
+                format!("minifactory question answer {id} \"<answer>\""),
+            )],
+            Kind::Draft => vec![('v', format!("minifactory mission ready {id}"))],
+            Kind::Proposed => vec![
+                ('v', format!("minifactory decision accept {id}")),
+                ('x', format!("minifactory decision reject {id}")),
             ],
-            Some("draft") => vec![format!("minifactory mission ready {id}")],
-            Some("held") => vec![format!("minifactory mission release {id}")],
-            Some("problem") => vec![format!("minifactory mission resolve {id} done|abandoned")],
-            // Anything else waits on nobody: there is no act to name.
-            _ => Vec::new(),
+            Kind::Held => vec![('u', release_command(id))],
+            Kind::Problem => vec![
+                ('d', format!("minifactory mission resolve {id} done")),
+                ('x', format!("minifactory mission resolve {id} abandoned")),
+            ],
+            Kind::Queued => vec![(
+                'h',
+                format!(
+                    "minifactory mission hold {id} \"<reason>\" --next \"{}\"",
+                    release_command(id)
+                ),
+            )],
+        }
+    }
+
+    /// The commands DEC-0028 keeps outside the view that fit the item the detail shows.
+    pub fn outside(&self) -> Vec<String> {
+        if self.detail.is_none() {
+            return Vec::new();
+        }
+        match self.target() {
+            Some((id, Kind::Queued)) => vec![
+                format!("minifactory orchestrate {id}"),
+                format!("minifactory run {id} <role>"),
+                format!("minifactory merge {id}"),
+            ],
+            // What waits on the human has no long-running command to name.
+            Some(_) | None => Vec::new(),
         }
     }
 

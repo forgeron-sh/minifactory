@@ -8,8 +8,7 @@ use ratatui::backend::TestBackend;
 
 use super::act::Act;
 use super::act_tests::{
-    ACT_KEYS, ENTER, act_keys, acting, bound, cat, goto, k, play, play_as, prompt_shown, typed,
-    with_y,
+    ACT_KEYS, ENTER, act_keys, acting, bound, cat, goto, play, play_as, prompt_shown, typed, with_y,
 };
 use super::app::App;
 use super::draw::draw;
@@ -106,27 +105,30 @@ fn the_confirmation_line_shows_the_exact_command_with_its_text() {
 
 #[test]
 fn the_result_line_stays_until_the_next_key() {
+    let keys_of = |f: &Fixture| with_y(act_keys(f).remove(1).1);
     let f = acting();
-    let keys = with_y(act_keys(&f).remove(1).1);
-    let screen = play(&f, keys.clone());
+    let screen = play(&f, keys_of(&f));
     assert!(
         status_of(&screen).contains("MIS-0005 ready: Draft one"),
         "{screen}"
     );
     // The next key, whichever, clears it.
-    let mut more = keys;
+    let f = acting();
+    let mut more = keys_of(&f);
     more.push(key(KeyCode::Down));
     let screen = play(&f, more);
     assert!(!screen.contains("MIS-0005 ready: Draft one"), "{screen}");
     // An error shows as one line.
-    let keys = with_y(cat(vec![
-        goto(&f, Section::Waiting, "MIS-0005"),
-        typed("v"),
+    let f = acting();
+    let blank = with_y(cat(vec![
+        goto(&f, Section::Waiting, "QST-0001"),
+        typed("a"),
+        vec![key(ENTER)],
     ]));
-    let mut again = keys.clone();
-    again.extend(keys);
-    let screen = play(&f, again);
-    assert!(status_of(&screen).starts_with("cannot "), "{screen}");
+    let screen = play(&f, blank);
+    let line = status_of(&screen);
+    assert!(line.starts_with("cannot answer QST-0001"), "{line}");
+    assert!(line.contains("an answer cannot be blank"), "{line}");
 }
 
 #[test]

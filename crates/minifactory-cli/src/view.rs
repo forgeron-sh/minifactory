@@ -33,7 +33,7 @@ use ratatui::backend::{Backend, CrosstermBackend};
 
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::Raised;
+use crate::session::{Raised, Watch};
 
 use self::act::{Act, result_line};
 use self::app::{App, Flow};
@@ -70,13 +70,23 @@ impl<'a> Keys<'a> {
 
 impl Input for Keys<'_> {
     fn next(&mut self, wait: Duration) -> io::Result<Next> {
-        if !event::poll(wait)? {
-            return Ok(Next::Timeout);
+        for slice in slices(wait) {
+            // A signal ends the wait at once: the loop then sees it and gives the terminal back.
+            if (self.raised)() {
+                return Ok(Next::Other);
+            }
+            if event::poll(slice)? {
+                return Ok(match event::read()? {
+                    Event::Key(key) => Next::Key(key),
+                    // A resize, a paste, focus: nothing to do but draw again.
+                    _ => Next::Other,
+                });
+            }
         }
-        Ok(match event::read()? {
-            Event::Key(key) => Next::Key(key),
-            // A resize, a paste, focus: nothing to do but draw again.
-            _ => Next::Other,
+        Ok(if (self.raised)() {
+            Next::Other
+        } else {
+            Next::Timeout
         })
     }
 }
@@ -137,7 +147,14 @@ pub const POLL_SLICE: Duration = Duration::from_millis(250);
 
 /// `wait`, cut in pieces of at most [`POLL_SLICE`].
 pub fn slices(wait: Duration) -> Vec<Duration> {
-    vec![wait]
+    let mut left = wait;
+    let mut pieces = Vec::new();
+    while left > POLL_SLICE {
+        pieces.push(POLL_SLICE);
+        left = left.saturating_sub(POLL_SLICE);
+    }
+    pieces.push(left);
+    pieces
 }
 
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
@@ -152,10 +169,17 @@ pub fn event_loop<B: Backend>(
     let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
     loop {
+        // Once a signal is caught nothing new starts: an act that was writing has finished.
+        if let Some(code) = world.raised().exit_code() {
+            return Ok(Exit::Signal(code));
+        }
         terminal
             .draw(|frame| draw(frame, &app))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
         let next = input.next(REFRESH.saturating_sub(last.elapsed()))?;
+        if let Some(code) = world.raised().exit_code() {
+            return Ok(Exit::Signal(code));
+        }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
             match app.press(key) {
@@ -179,6 +203,7 @@ pub fn event_loop<B: Backend>(
 struct Live<'a> {
     store: &'a minifactory_store::Store,
     actor: crate::actor::Actor,
+    watch: &'a Watch,
 }
 
 impl World for Live<'_> {
@@ -191,7 +216,7 @@ impl World for Live<'_> {
     }
 
     fn raised(&self) -> Raised {
-        Raised::NONE
+        self.watch.pending()
     }
 }
 
@@ -207,6 +232,10 @@ pub fn run(read_only: bool) -> Result<Output> {
     let store = crate::init::open()?;
     // Read once: a marker that is mistyped is refused here, as it is by every command.
     let actor = crate::actor::Actor::from_env()?;
+    // Held from before the screen is taken to after it is given back: a TERM or HUP in
+    // between is caught, not lethal, so the terminal is restored and an act in flight
+    // finishes (DEC-0026).
+    let watch = Watch::start().map_err(|why| Failure::new("cannot catch signals", why, None))?;
     // A panic puts the terminal back before its message is written, or the message is
     // lost in the alternate screen.
     let previous = Arc::new(panic::take_hook());
@@ -222,15 +251,20 @@ pub fn run(read_only: bool) -> Result<Output> {
         let mut world = Live {
             store: &store,
             actor,
+            watch: &watch,
         };
         event_loop(
             &mut terminal,
-            &mut Keys::new(&|| false),
+            &mut Keys::new(&|| watch.raised()),
             &mut world,
             read_only,
         )
     });
     panic::set_hook(Box::new(move |info| previous(info)));
-    shown?;
-    Ok(Output::new(Vec::new(), serde_json::json!({})))
+    let output = Output::new(Vec::new(), serde_json::json!({}));
+    Ok(match shown? {
+        Exit::Quit => output,
+        // The exit code of a process the signal ended, as `run` gives it.
+        Exit::Signal(code) => output.with_code(code),
+    })
 }

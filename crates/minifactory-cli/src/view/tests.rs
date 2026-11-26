@@ -19,6 +19,16 @@ use super::model::{Section, Selection, Snapshot, detail, items, read};
 /// use them take turns, each in its own repository.
 static CWD: Mutex<()> = Mutex::new(());
 
+/// Puts the process directory back when dropped, so a panic in a closure does too (NB-0138).
+struct Back(std::path::PathBuf);
+
+impl Drop for Back {
+    fn drop(&mut self) {
+        // A directory that is gone cannot be put back; the next `here` says so.
+        std::env::set_current_dir(&self.0).ok();
+    }
+}
+
 pub struct Fixture {
     _dir: tempfile::TempDir,
     pub store: Store,
@@ -167,11 +177,9 @@ impl Fixture {
         let _turn = CWD
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let before = std::env::current_dir().expect("cwd");
+        let _back = Back(std::env::current_dir().expect("cwd"));
         std::env::set_current_dir(self.path()).expect("cd");
-        let value = f();
-        std::env::set_current_dir(before).expect("cd back");
-        value
+        f()
     }
 }
 

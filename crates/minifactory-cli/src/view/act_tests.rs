@@ -263,8 +263,6 @@ fn validating_accepting_rejecting_releasing_resolving_and_holding_record_their_c
 
 #[test]
 fn the_result_line_is_the_first_line_of_the_commands_output() {
-    let f = acting();
-    let all = act_keys(&f);
     let expected = [
         ("ready", "MIS-0005 ready: Draft one"),
         ("accept", "DEC-0001 accepted: Use X"),
@@ -277,8 +275,13 @@ fn the_result_line_is_the_first_line_of_the_commands_output() {
         ),
     ];
     for (name, line) in expected {
+        // The rows wait in the order of their commits: the keys are made for this store.
         let f = acting();
-        let keys = all.iter().find(|(n, _)| *n == name).expect(name).1.clone();
+        let keys = act_keys(&f)
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .expect(name)
+            .1;
         let screen = play(&f, with_y(keys));
         assert!(screen.contains(line), "{name}: {line:?} missing:\n{screen}");
     }
