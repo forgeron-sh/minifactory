@@ -1,11 +1,18 @@
 //! The screen as data: a reading of the store into four sections, the selection among
 //! their items, and the text to draw. No terminal here, so it is tested without one.
 
-use minifactory_model::{MissionSnapshot, Session, Timestamp};
+use minifactory_model::{
+    MissionId, MissionSnapshot, MissionState, Session, SessionState, Timestamp,
+};
 use minifactory_store::Store;
 
 use crate::failure::Failure;
 use crate::inbox::Waiting;
+use crate::run::{Turn, turn};
+use crate::time::utc;
+
+/// How many finished missions the last section lists (DEC-0027).
+const DONE_SHOWN: usize = 10;
 
 /// The four sections, in the order they are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,22 +63,202 @@ pub struct Item {
     pub text: String,
 }
 
-/// Reads the four sections from `store` at the clock `now`.
-pub fn read(_store: &Store, _now: Timestamp) -> Result<Snapshot, Failure> {
+/// Reads the four sections from `store` at the clock `now`. Each one is read as the
+/// command it mirrors reads it, so the view never disagrees with `inbox`, with the queue
+/// of `orchestrate` or with `list sessions`.
+pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
+    let sessions = crate::run::sessions(store)
+        .map_err(|err| Failure::store("cannot read the sessions", &err))?;
+    let running = sessions
+        .into_iter()
+        .filter(|session| match session.state(now) {
+            SessionState::Running | SessionState::Stale => true,
+            SessionState::Ended | SessionState::Lost => false,
+        })
+        .collect();
+    let waiting = crate::inbox::gather(store)?.found;
+    let questions = crate::orchestrate::questions_of(store);
+    let queue =
+        crate::orchestrate::queue_of(store, &questions).map_err(|err| Failure::from_error(&err))?;
+    let mut queued = Vec::new();
+    for id in queue {
+        if let Some(entry) = store
+            .read::<MissionSnapshot>(id)
+            .map_err(|err| Failure::store("cannot read the queued missions", &err))?
+        {
+            queued.push(entry.snapshot);
+        }
+    }
     Ok(Snapshot {
-        repo: String::new(),
-        base: String::new(),
-        read_at: Timestamp::from_unix_seconds(0),
-        running: Vec::new(),
-        waiting: Vec::new(),
-        queued: Vec::new(),
-        done: Vec::new(),
+        repo: repo_name(store),
+        base: base_branch(store),
+        read_at: now,
+        running,
+        waiting,
+        queued,
+        done: finished(store)?,
     })
 }
 
+/// The last [`DONE_SHOWN`] missions `done` or `abandoned`, by the time of their last
+/// event, newest first; on equal times the higher number is the newer.
+fn finished(store: &Store) -> Result<Vec<Finished>, Failure> {
+    let what = "cannot read the missions";
+    let listing = store
+        .list::<MissionId>()
+        .map_err(|err| Failure::store(what, &err))?;
+    let mut done = Vec::new();
+    for id in listing.ids {
+        let Some(entry) = store
+            .read::<MissionSnapshot>(id)
+            .map_err(|err| Failure::store(what, &err))?
+        else {
+            continue;
+        };
+        match entry.snapshot.state {
+            MissionState::Done | MissionState::Abandoned => {
+                let at = store
+                    .written_at(entry.head)
+                    .map_err(|err| Failure::store(what, &err))?;
+                done.push(Finished {
+                    snapshot: entry.snapshot,
+                    at,
+                });
+            }
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Problem
+            | MissionState::Held => {}
+        }
+    }
+    done.sort_by_key(|finished| std::cmp::Reverse((finished.at, finished.snapshot.mission.id)));
+    done.truncate(DONE_SHOWN);
+    Ok(done)
+}
+
+/// The directory name of the repository, for the header.
+fn repo_name(store: &Store) -> String {
+    store
+        .workdir()
+        .and_then(|path| path.file_name())
+        .map_or_else(
+            || "-".to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        )
+}
+
+/// The branch checked out where the store was opened, which is the base of the merges.
+fn base_branch(store: &Store) -> String {
+    let Some(dir) = store.workdir() else {
+        return "-".to_owned();
+    };
+    std::process::Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map_or_else(
+            || "-".to_owned(),
+            |output| String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        )
+}
+
+/// A duration as a few characters: `45s`, `3m05s`, `2h00m`.
+fn span(seconds: u64) -> String {
+    let (hours, minutes, rest) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}h{minutes:02}m")
+    } else if minutes > 0 {
+        format!("{minutes}m{rest:02}s")
+    } else {
+        format!("{rest}s")
+    }
+}
+
+fn running_text(session: &Session, now: Timestamp) -> String {
+    let at = now.as_unix_seconds();
+    format!(
+        "{}  {}  {:<9} {:<12} {:<7} age {}  heartbeat {} ago",
+        session.id,
+        session.mission,
+        session.role,
+        session.host,
+        session.state(now),
+        span(at.saturating_sub(session.started_at.as_unix_seconds())),
+        span(at.saturating_sub(session.last_heartbeat.as_unix_seconds())),
+    )
+}
+
+/// Whose turn it is, in a few words.
+fn turn_text(snapshot: &MissionSnapshot) -> String {
+    match turn(snapshot) {
+        Turn::Agent(role) => format!("turn {role}"),
+        Turn::Milestones => "turn coder (milestones)".to_owned(),
+        Turn::Human => "turn you".to_owned(),
+        Turn::Held => "turn you (held)".to_owned(),
+        Turn::Closed => "closed".to_owned(),
+    }
+}
+
+fn mission_text(snapshot: &MissionSnapshot) -> String {
+    format!(
+        "{}  {:<9} round {}  {:<22} {}",
+        snapshot.mission.id,
+        snapshot.state,
+        snapshot.round,
+        turn_text(snapshot),
+        snapshot.mission.title
+    )
+}
+
 /// The rows of `section` at the clock `now`.
-pub fn items(_snapshot: &Snapshot, _section: Section, _now: Timestamp) -> Vec<Item> {
-    Vec::new()
+pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item> {
+    match section {
+        Section::Running => snapshot
+            .running
+            .iter()
+            .map(|session| Item {
+                id: session.id.to_string(),
+                text: running_text(session, now),
+            })
+            .collect(),
+        Section::Waiting => snapshot
+            .waiting
+            .iter()
+            .map(|waiting| Item {
+                id: waiting.row.id.clone(),
+                text: waiting.line(),
+            })
+            .collect(),
+        Section::Queued => snapshot
+            .queued
+            .iter()
+            .map(|mission| Item {
+                id: mission.mission.id.to_string(),
+                text: mission_text(mission),
+            })
+            .collect(),
+        Section::Done => snapshot
+            .done
+            .iter()
+            .map(|finished| Item {
+                id: finished.snapshot.mission.id.to_string(),
+                text: format!("{}  {}", utc(finished.at), mission_text(&finished.snapshot)),
+            })
+            .collect(),
+    }
+}
+
+fn length(snapshot: &Snapshot, section: Section) -> usize {
+    match section {
+        Section::Running => snapshot.running.len(),
+        Section::Waiting => snapshot.waiting.len(),
+        Section::Queued => snapshot.queued.len(),
+        Section::Done => snapshot.done.len(),
+    }
 }
 
 /// The selected item: a section and a row in it.
@@ -89,25 +276,67 @@ impl Selection {
         }
     }
 
-    pub fn up(self, _snapshot: &Snapshot) -> Self {
-        self
+    /// One row up in the section, from the first to the last.
+    pub fn up(self, snapshot: &Snapshot) -> Self {
+        let len = length(snapshot, self.section);
+        Self {
+            row: if len == 0 {
+                0
+            } else {
+                (self.row + len - 1) % len
+            },
+            ..self
+        }
     }
 
-    pub fn down(self, _snapshot: &Snapshot) -> Self {
-        self
+    /// One row down in the section, from the last to the first.
+    pub fn down(self, snapshot: &Snapshot) -> Self {
+        let len = length(snapshot, self.section);
+        Self {
+            row: if len == 0 { 0 } else { (self.row + 1) % len },
+            ..self
+        }
     }
 
-    pub fn tab(self, _snapshot: &Snapshot) -> Self {
-        self
+    /// The first row of the next section that has one, after the last back to the first.
+    /// With every section empty the selection stays where it is.
+    pub fn tab(self, snapshot: &Snapshot) -> Self {
+        let all = Section::ALL;
+        let start = all
+            .iter()
+            .position(|section| *section == self.section)
+            .unwrap_or(0);
+        (1..=all.len())
+            .filter_map(|step| all.get((start + step) % all.len()).copied())
+            .find(|section| length(snapshot, *section) > 0)
+            .map_or(self, |section| Self { section, row: 0 })
     }
 
-    /// The same place after a new reading: kept when it still exists.
-    pub fn settle(self, _snapshot: &Snapshot) -> Self {
-        self
+    /// The same place after a new reading: the row is kept when it still exists, the
+    /// last one when it does not, and the next section with a row when its own is empty.
+    pub fn settle(self, snapshot: &Snapshot) -> Self {
+        let len = length(snapshot, self.section);
+        if len > 0 {
+            return Self {
+                row: self.row.min(len - 1),
+                ..self
+            };
+        }
+        self.tab(snapshot)
     }
 }
 
 /// What Enter opens: the text of `board` for a mission, of `show` for anything else.
-pub fn detail(_id: &str) -> String {
-    String::new()
+/// Both are the commands' own output, so the detail is what they print. A failure is
+/// shown as the line the command would print.
+pub fn detail(id: &str) -> String {
+    let output = if id.starts_with("MIS-") {
+        crate::read::board(id)
+    } else {
+        crate::read::show(id)
+    };
+    match output {
+        Ok(output) => output.text(),
+        Err(err) => format!("{}\n", Failure::from_error(&err)),
+    }
 }

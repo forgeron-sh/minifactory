@@ -370,17 +370,24 @@ fn tab_moves_to_the_next_section_and_wraps_past_the_last() {
 }
 
 #[test]
-fn tab_skips_an_empty_section_and_settle_keeps_the_selection_inside() {
+fn tab_skips_empty_sections_and_settle_keeps_the_selection_inside() {
+    // Only a draft: nothing runs, nothing is queued or done, one item waits.
     let f = Fixture::empty();
-    f.done_mission("Only one");
+    f.mission("Only a draft", 1);
     let snapshot = read_seeded(&f);
     let tabbed = Selection::first().tab(&snapshot);
-    assert_eq!(tabbed.section, Section::Done);
+    assert_eq!(tabbed.section, Section::Waiting);
+    assert_eq!(tabbed.tab(&snapshot).section, Section::Waiting);
     let lost = Selection {
-        section: Section::Done,
+        section: Section::Waiting,
         row: 7,
     };
     assert_eq!(lost.settle(&snapshot).row, 0);
+    let emptied = Selection {
+        section: Section::Done,
+        row: 3,
+    };
+    assert_eq!(emptied.settle(&snapshot).section, Section::Waiting);
 }
 
 #[test]
