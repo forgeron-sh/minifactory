@@ -268,6 +268,20 @@ fn the_base_move_runs_no_hook_of_the_repository() {
 }
 
 #[test]
+fn the_base_move_runs_no_reference_transaction_hook() {
+    let repo = repo_with_mission();
+    let merge = prepared_then_detached(&repo);
+    // `git update-ref` runs this hook unless the store's isolation turns hooks off.
+    let trace = failing_hook(&repo, "reference-transaction");
+    repo.store().move_base(&merge).unwrap();
+    assert_eq!(
+        repo.git(&["rev-parse", &format!("refs/heads/{}", merge.base)]),
+        merge.commit.to_string()
+    );
+    assert!(!trace.exists(), "{} ran", trace.display());
+}
+
+#[test]
 fn the_fast_forward_runs_no_hook_of_the_repository() {
     let repo = repo_with_mission();
     let merge = ready(repo.store().prepare_merge(mission()).unwrap());
@@ -297,8 +311,17 @@ fn a_base_checked_out_nowhere_whose_tip_moved_is_refused() {
         "HEAD^{tree}",
     ]);
     repo.git(&["update-ref", &name, &moved]);
+    // Hooks that would fail a write must not change the answer: the refusal is the
+    // compare-and-swap's, not a hook's.
+    let traces: Vec<PathBuf> = ["pre-receive", "reference-transaction"]
+        .iter()
+        .map(|hook| failing_hook(&repo, hook))
+        .collect();
     let err = repo.store().move_base(&merge).unwrap_err();
     assert!(matches!(err, StoreError::BaseMoved { .. }), "{err}");
+    for trace in traces {
+        assert!(!trace.exists(), "{} ran", trace.display());
+    }
     let text = err.to_string();
     assert!(
         text.contains(&moved) && text.contains(&merge.commit.to_string()),
@@ -458,4 +481,29 @@ fn a_store_opened_in_a_linked_worktree_merges_into_that_worktrees_branch() {
         merge.commit.to_string()
     );
     assert!(linked.join("work.txt").is_file());
+}
+
+/// A machine that signs commits with a program that fails must not fail a fixture commit
+/// before the code under test runs (NB-0124).
+#[test]
+fn a_fixture_commit_ignores_a_global_configuration_that_signs() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("gitconfig");
+    std::fs::write(
+        &config,
+        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
+    )
+    .unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    git(&work, &["init", "-q"]);
+    std::fs::write(work.join("a.txt"), "a\n").unwrap();
+    git(&work, &["add", "a.txt"]);
+    let global = config.to_str().unwrap();
+    git_with_env(
+        &work,
+        &["commit", "-q", "-m", "a"],
+        &[],
+        &[("GIT_CONFIG_GLOBAL", global)],
+    );
 }

@@ -18,7 +18,7 @@ use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{Turn, hold_reason, turn, waiting_on};
-use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
+use crate::session::{Ended, Relay, Watch, exit_code, ignored_signals, spawn_and_wait_with};
 use crate::{merge, mission, shown, worktree};
 use queue::{Candidate, Disposition, Fate};
 
@@ -196,87 +196,6 @@ pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
     }
 }
 
-/// An interrupt, a termination or a hangup, noticed at any moment of the run. `run`'s
-/// own handlers cover a session; the steps between sessions have none, and a handler
-/// removed when a session ends puts back no default action, so the run keeps its own.
-#[cfg(unix)]
-mod signals {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-
-    pub struct Watch(Vec<Arc<AtomicBool>>);
-
-    /// The signals this process was started with ignored, one bit per signal, signal
-    /// `n` at bit `n - 1`, as `/proc/self/status` shows them.
-    #[cfg(target_os = "linux")]
-    fn ignored_mask() -> Result<u64, String> {
-        const STATUS: &str = "/proc/self/status";
-        let status = std::fs::read_to_string(STATUS)
-            .map_err(|err| format!("cannot read {STATUS}: {err}"))?;
-        let mask = status
-            .lines()
-            .find_map(|line| line.strip_prefix("SigIgn:"))
-            .ok_or_else(|| format!("{STATUS} has no SigIgn line"))?
-            .trim();
-        u64::from_str_radix(mask, 16)
-            .map_err(|err| format!("the SigIgn line of {STATUS} is not a mask: {err}"))
-    }
-
-    /// Elsewhere than on Linux the dispositions cannot be read without unsafe code: none
-    /// counts as ignored.
-    #[cfg(not(target_os = "linux"))]
-    fn ignored_mask() -> Result<u64, String> {
-        Ok(0)
-    }
-
-    impl Watch {
-        /// Flags for INT, TERM and HUP, except those the caller started with ignored,
-        /// which stay ignored as they are for `run`. signal-hook runs this action beside
-        /// the ones `run`'s session wait registers.
-        pub fn start() -> Result<Self, String> {
-            let ignored = ignored_mask()?;
-            let mut flags = Vec::new();
-            for number in [SIGINT, SIGTERM, SIGHUP] {
-                let bit = number
-                    .checked_sub(1)
-                    .and_then(|bit| u32::try_from(bit).ok())
-                    .and_then(|bit| 1_u64.checked_shl(bit))
-                    .unwrap_or(0);
-                if ignored & bit != 0 {
-                    continue;
-                }
-                let flag = Arc::new(AtomicBool::new(false));
-                signal_hook::flag::register(number, Arc::clone(&flag))
-                    .map_err(|err| format!("cannot catch signal {number}: {err}"))?;
-                flags.push(flag);
-            }
-            Ok(Self(flags))
-        }
-
-        pub fn raised(&self) -> bool {
-            self.0.iter().any(|flag| flag.load(Ordering::SeqCst))
-        }
-    }
-}
-
-/// Without signals to catch, nothing is ever raised.
-#[cfg(not(unix))]
-mod signals {
-    pub struct Watch;
-
-    impl Watch {
-        pub fn start() -> Result<Self, String> {
-            Ok(Self)
-        }
-
-        pub fn raised(&self) -> bool {
-            false
-        }
-    }
-}
-
 /// What `minifactory orchestrate` was asked.
 /// `mission` is none to carry the queue.
 pub struct Request<'a> {
@@ -292,7 +211,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         .map(|mission| shown::parse(mission, EntityKind::Mission))
         .transpose()?;
     // Before the first read, so no signal of the whole run goes unseen.
-    let watch = signals::Watch::start().map_err(|why| {
+    let watch = Watch::start().map_err(|why| {
         Failure::new(
             id.map_or_else(
                 || "cannot orchestrate".to_owned(),
@@ -308,7 +227,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     }
 }
 
-fn run_one(id: MissionId, request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
+fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output> {
     let mut live = Live::new(id, request, watch);
     let outcome = drive(id, &mut live)?;
     let stop = match &outcome {
@@ -322,6 +241,13 @@ fn run_one(id: MissionId, request: &Request<'_>, watch: &signals::Watch) -> Resu
         "stop": stop.map(|stop| json!({ "reason": stop.reason, "next": stop.next })),
     });
     Ok(match stop {
+        // The merge had started when the signal was seen, so it finished.
+        None if watch.raised() => Output::new(vec!["merged, then interrupted".to_owned()], value)
+            .failed(Failure::new(
+                format!("orchestrate {id} interrupted"),
+                "merged, then interrupted",
+                None,
+            )),
         None => Output::new(Vec::new(), value),
         Some(stop) => Output::new(
             vec![format!("stopped: {}; next: {}", stop.reason, stop.next)],
@@ -373,11 +299,7 @@ fn flat(text: &str) -> String {
 
 /// Carries `id` with the loop of [`run_one`] and says what it became. A mission stopped
 /// for any reason but an interrupt, a question or `problem` is held (DEC-0025).
-fn carry(
-    id: MissionId,
-    request: &Request<'_>,
-    watch: &signals::Watch,
-) -> Result<(Fate, Vec<String>)> {
+fn carry(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<(Fate, Vec<String>)> {
     let mut live = Live::new(id, request, watch);
     let outcome = match drive(id, &mut live) {
         Ok(outcome) => outcome,
@@ -407,6 +329,9 @@ fn carry(
         },
         Disposition::Problem => Fate::Problem,
         Disposition::Left(state) => Fate::Left(state),
+        // Checked again right before the write: a hold decided before an interrupt is not
+        // written after it (DEC-0026). Only the write of the record itself cannot be split.
+        Disposition::Hold if watch.raised() => Fate::Interrupted,
         Disposition::Hold => {
             let reason = match flat(&stop.reason) {
                 blank if blank.is_empty() => "stopped".to_owned(),
@@ -431,7 +356,24 @@ fn carry(
     Ok((fate, live.steps))
 }
 
-fn run_queue(request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
+/// The summary line of a mission. A merge or a hold that finished when a signal was seen
+/// says so (DEC-0026): it was one write, and the signal stopped what came after.
+fn line_of(id: MissionId, fate: &Fate, then: bool) -> String {
+    match fate {
+        Fate::Merged if then => format!("{id}  merged, then interrupted"),
+        Fate::Held { reason, .. } if then => format!("{id}  held, then interrupted ({reason})"),
+        Fate::Merged
+        | Fate::Held { .. }
+        | Fate::Waiting { .. }
+        | Fate::Problem
+        | Fate::Left(_)
+        | Fate::NotHeld { .. }
+        | Fate::Interrupted
+        | Fate::NotReached => fate.line(id),
+    }
+}
+
+fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
     let store = crate::init::open()?;
     let queue = queue_of(&store, &questions_of(&store))?;
     drop(store);
@@ -442,12 +384,15 @@ fn run_queue(request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
         ));
     }
     let mut fates: Vec<(MissionId, Fate, Vec<String>)> = Vec::new();
+    // For each fate, whether a signal was seen by the time it was complete.
+    let mut then: Vec<bool> = Vec::new();
     let mut interrupted = false;
     for id in queue {
         // An interrupt between two missions, or during one, starts nothing more.
         interrupted = interrupted || watch.raised();
         if interrupted {
             fates.push((id, Fate::NotReached, Vec::new()));
+            then.push(false);
             continue;
         }
         if !request.json {
@@ -459,19 +404,27 @@ fn run_queue(request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
         }
         let (fate, steps) = carry(id, request, watch)?;
         interrupted = fate == Fate::Interrupted;
+        then.push(watch.raised());
         fates.push((id, fate, steps));
     }
+    interrupted = interrupted || watch.raised();
     let merged = fates.iter().all(|(_, fate, _)| fate.merged());
-    let text: Vec<String> = fates.iter().map(|(id, fate, _)| fate.line(*id)).collect();
+    let lines: Vec<String> = fates
+        .iter()
+        .zip(&then)
+        .map(|((id, fate, _), then)| line_of(*id, fate, *then))
+        .collect();
+    let text = lines.clone();
     let value = json!({
         "merged": merged,
         "missions": fates
             .iter()
-            .map(|(id, fate, steps)| {
+            .zip(&lines)
+            .map(|((id, fate, steps), line)| {
                 let mut entry = json!({
                     "mission": id.to_string(),
                     "result": fate.name(),
-                    "line": fate.line(*id),
+                    "line": line,
                     "steps": steps,
                 });
                 if let (Fate::Held { reason, next }, serde_json::Value::Object(map)) =
@@ -485,6 +438,14 @@ fn run_queue(request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
             .collect::<Vec<_>>(),
     });
     let output = Output::new(text, value);
+    if merged && watch.raised() {
+        // The last mission merged and the signal came with it: the run was interrupted.
+        return Ok(output.failed(Failure::new(
+            "orchestrate interrupted",
+            "the last mission merged, then interrupted",
+            None,
+        )));
+    }
     if merged {
         return Ok(output);
     }
@@ -517,11 +478,11 @@ struct Live<'a> {
     json: bool,
     steps: Vec<String>,
     /// Signals noticed since the run started, in any step, not only during a session.
-    watch: &'a signals::Watch,
+    watch: &'a Watch,
 }
 
 impl<'a> Live<'a> {
-    fn new(id: MissionId, request: &Request<'_>, watch: &'a signals::Watch) -> Self {
+    fn new(id: MissionId, request: &Request<'_>, watch: &'a Watch) -> Self {
         Self {
             id,
             text: id.to_string(),
@@ -747,9 +708,18 @@ impl Live<'_> {
         if self.watch.raised() {
             return Ok(After::Stop(interrupt_stop(id)));
         }
-        let ended = spawn_and_wait(command, None, ignored, &mut || {}).map_err(|err| {
-            Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
-        })?;
+        // A signal that lands between the check above and the fork is raised by now and
+        // was sent before the child existed: the new `run` gets it from the spawn. Every
+        // signal reaches the session while it runs, as a `kill` aimed at this pid alone
+        // would not reach it otherwise.
+        let relay = Relay {
+            raised: self.watch.pending(),
+            all: true,
+        };
+        let ended =
+            spawn_and_wait_with(command, None, ignored, relay, &mut || {}).map_err(|err| {
+                Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
+            })?;
         let interrupted = matches!(ended, Ended::Interrupted(_));
         let code = match ended {
             Ended::Exited(status) | Ended::Interrupted(status) => exit_code(status),

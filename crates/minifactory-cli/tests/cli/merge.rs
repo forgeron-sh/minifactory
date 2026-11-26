@@ -347,3 +347,113 @@ fn json_of_a_failing_check_gives_the_failing_check_and_the_error() {
     assert!(json["error"].is_object(), "{json}");
     assert_eq!(tip(&repo), before);
 }
+
+/// A machine that signs commits with a program that fails must not fail a fixture commit
+/// before the code under test runs (NB-0124).
+#[test]
+fn a_fixture_commit_ignores_a_global_configuration_that_signs() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("gitconfig");
+    std::fs::write(
+        &config,
+        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
+    )
+    .unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    git(&work, &["init", "-q"]);
+    std::fs::write(work.join("a.txt"), "a\n").unwrap();
+    git(&work, &["add", "a.txt"]);
+    let global = config.to_str().unwrap();
+    git_with_env(
+        &work,
+        &["commit", "-q", "-m", "a"],
+        &[("GIT_CONFIG_GLOBAL", global)],
+    );
+}
+
+/// `minifactory merge MIS-0001` as a child of the test, in the group of the test: a signal
+/// sent to its pid alone reaches it and nothing else.
+fn merging(repo: &Repo) -> std::process::Child {
+    std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .args(["merge", "MIS-0001"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+fn after_an_interrupt(repo: &Repo, before: &str, output: &std::process::Output) -> String {
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_ne!(output.status.code(), Some(0), "{text}");
+    assert!(text.contains("interrupted"), "{text}");
+    assert!(text.contains("minifactory merge MIS-0001"), "{text}");
+    assert_eq!(tip(repo), before, "the base moved: {text}");
+    assert!(
+        temp_path(repo).exists(),
+        "the temporary worktree is kept: {text}"
+    );
+    text
+}
+
+#[test]
+fn an_interrupt_during_a_check_leaves_the_base_and_says_interrupted() {
+    let dir = tempfile::tempdir().unwrap();
+    let started = dir.path().join("started");
+    let repo = setup(&format!(
+        "[[check]]\nname = \"slow\"\ncommand = [\"sh\", \"-c\", \"touch {}; sleep 30\"]\ntimeout_seconds = 60\n",
+        started.display()
+    ));
+    let before = tip(&repo);
+    let child = merging(&repo);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !started.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(started.exists(), "the check never started");
+    let sent = std::process::Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let output = child.wait_with_output().unwrap();
+    after_an_interrupt(&repo, &before, &output);
+}
+
+#[test]
+fn an_interrupt_that_comes_with_a_check_stops_the_next_check_and_the_move() {
+    // The check signals the merge as its last act and ends at once, before the merge polls
+    // it again; a second check follows it.
+    let repo = setup(&format!(
+        "{}{}",
+        check("signalling", "kill -INT $PPID; exit 0"),
+        check("after", "touch ../later-ran")
+    ));
+    let before = tip(&repo);
+    let output = merging(&repo).wait_with_output().unwrap();
+    after_an_interrupt(&repo, &before, &output);
+    assert!(
+        !temp_path(&repo)
+            .parent()
+            .unwrap()
+            .join("later-ran")
+            .exists(),
+        "a later check started"
+    );
+}
+
+#[test]
+fn an_interrupt_that_comes_with_the_last_check_leaves_the_base_unchanged() {
+    // Between the last check and the move of the base: nothing moves.
+    let repo = setup(&check("signalling", "kill -INT $PPID; exit 0"));
+    let before = tip(&repo);
+    let output = merging(&repo).wait_with_output().unwrap();
+    after_an_interrupt(&repo, &before, &output);
+}

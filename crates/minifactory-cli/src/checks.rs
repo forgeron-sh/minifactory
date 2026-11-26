@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::{Ended, Ignored, exit_code, ignored_signals, spawn_and_wait};
+use crate::session::{Ended, Ignored, Watch, exit_code, ignored_signals, spawn_and_wait};
 
 /// One check: a program and its arguments, run without a shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,8 +184,15 @@ fn deadline(seconds: Option<NonZeroU64>) -> Option<Option<Instant>> {
 /// Runs `checks` in order, each started in `root` with its output in
 /// `root/.minifactory/checks/<name>.log`, until one does not pass: the outcomes are those
 /// of the checks that ran, the last one being the one that did not pass, if any. The
-/// orchestrator runs the checks of a merged result through this function.
-pub fn run_all(root: &Path, checks: &[Check], ignored: Ignored) -> Result<Vec<Outcome>, Failure> {
+/// orchestrator runs the checks of a merged result through this function. `stop` is asked
+/// before each check starts: an interrupt's exit code ends the run with that check
+/// `Interrupted` and not started, its log made and empty (DEC-0026).
+pub fn run_all(
+    root: &Path,
+    checks: &[Check],
+    ignored: Ignored,
+    stop: &dyn Fn() -> Option<u8>,
+) -> Result<Vec<Outcome>, Failure> {
     let what = "cannot run the checks";
     let logs = root.join(LOG_DIR);
     std::fs::create_dir_all(&logs).map_err(|err| {
@@ -197,7 +204,7 @@ pub fn run_all(root: &Path, checks: &[Check], ignored: Ignored) -> Result<Vec<Ou
     })?;
     let mut outcomes = Vec::new();
     for check in checks {
-        let outcome = run_one(root, &logs, check, ignored, what)?;
+        let outcome = run_one(root, &logs, check, ignored, stop, what)?;
         let passed = outcome.verdict.passed();
         outcomes.push(outcome);
         if !passed {
@@ -212,6 +219,7 @@ fn run_one(
     logs: &Path,
     check: &Check,
     ignored: Ignored,
+    stop: &dyn Fn() -> Option<u8>,
     what: &str,
 ) -> Result<Outcome, Failure> {
     let log = logs.join(format!("{}.log", check.name));
@@ -230,13 +238,22 @@ fn run_one(
             Some(format!("give it a smaller number in {FILE}")),
         )
     })?;
+    if let Some(code) = stop() {
+        return Ok(Outcome {
+            name: check.name.clone(),
+            verdict: Verdict::Interrupted(code),
+            duration: Duration::ZERO,
+            log,
+        });
+    }
     let verdict_of = |ended: Result<Ended, std::io::Error>| match ended {
         Ok(Ended::Exited(status)) if status.success() => Verdict::Passed,
         Ok(Ended::Exited(status)) => Verdict::Failed(exit_code(status)),
         Ok(Ended::TimedOut) => Verdict::TimedOut,
         // An interrupted check that still exited 0 is not a pass: nothing merges on it.
+        // The code is the signal's when the caller holds a watch that tells which came.
         Ok(Ended::Interrupted(status)) => Verdict::Interrupted(match exit_code(status) {
-            0 => 1,
+            0 => stop().unwrap_or(1),
             code => code,
         }),
         Err(err) => Verdict::NotStarted(err.to_string()),
@@ -334,7 +351,17 @@ pub fn run() -> anyhow::Result<Output> {
             ),
         )
     })?;
-    let outcomes = run_all(root, &checks, ignored)?;
+    let watch = Watch::start().map_err(|why| {
+        Failure::new(
+            what,
+            why,
+            Some(
+                "run minifactory checks where /proc is mounted: it reads which signals its caller ignores"
+                    .to_owned(),
+            ),
+        )
+    })?;
+    let outcomes = run_all(root, &checks, ignored, &|| watch.pending().exit_code())?;
     Ok(report(&outcomes, checks.len()))
 }
 

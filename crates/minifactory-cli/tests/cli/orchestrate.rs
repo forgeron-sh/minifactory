@@ -65,7 +65,9 @@ main() {
             sleep 300 &
             # A graceful stop takes a moment, as a real agent's does: `run` reads the
             # interrupt it caught only while the agent still runs.
-            trap 'kill "$!"; sleep 1; exit 9' INT
+            # It records the signal it got, INT from a terminal or the TERM that the
+            # orchestrator passes on when it is signalled alone.
+            trap 'printf got > "$AGENT_STATE/got"; kill "$!"; sleep 1; exit 9' INT TERM
             : > "$AGENT_TRAP"
             wait
             ;;
@@ -497,6 +499,94 @@ fn an_agent_ended_by_an_interrupt_stops_the_run_even_if_run_missed_it() {
     assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
+}
+
+#[test]
+fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothing_after() {
+    // To its pid only, as `kill <pid>` does: the session's `run` and its agent are not in
+    // the signal's way, so the orchestrator has to pass it on (DEC-0026).
+    for signal in ["INT", "TERM", "HUP"] {
+        let fx = Fx::new();
+        let trap = fx.state.join("trap");
+        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            .current_dir(&fx.repo.path)
+            .env_remove("MINIFACTORY_ROLE")
+            .env_remove("MINIFACTORY_SESSION")
+            .envs(fx.envs())
+            .env("AGENT_CODER", "hang")
+            .args(["orchestrate", "MIS-0001"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !trap.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(trap.exists(), "{signal}: the session never started");
+        let sent = std::process::Command::new("kill")
+            .args([format!("-{signal}"), child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        let output = child.wait_with_output().unwrap();
+        let run = Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        };
+        assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+        assert!(
+            fx.state.join("got").exists(),
+            "{signal}: the agent never got the signal"
+        );
+        assert_eq!(fx.launched(), ["coder"], "{signal}");
+        assert_eq!(fx.mission().state, MissionState::Ready, "{signal}");
+    }
+}
+
+#[test]
+fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
+    // The terminal's INT reaches the orchestrator, `run` and the agent together; the agent
+    // dies of it at once, and the TERM the orchestrator passes on lands in `run` while it
+    // writes the session's end (DEC-0016, DEC-0026: a write under way finishes).
+    use std::os::unix::process::CommandExt;
+    let mut missing = Vec::new();
+    for round in 0..20 {
+        let fx = Fx::new();
+        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            .current_dir(&fx.repo.path)
+            .env_remove("MINIFACTORY_ROLE")
+            .env_remove("MINIFACTORY_SESSION")
+            .envs(fx.envs())
+            .env("AGENT_CODER", "sleep")
+            .args(["orchestrate", "MIS-0001"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while fx.launched().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let group = format!("-{}", child.id());
+        let sent = std::process::Command::new("kill")
+            .args(["-INT", "--", &group])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        child.wait_with_output().unwrap();
+        let sessions = fx.sessions();
+        if sessions.is_empty() || sessions.iter().any(|session| session.end.is_none()) {
+            missing.push(round);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the coder's session had no end recorded in rounds {missing:?}"
+    );
 }
 
 /// `orchestrate` in a process group of its own, as a terminal's foreground program is.

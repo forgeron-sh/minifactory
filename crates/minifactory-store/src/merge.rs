@@ -146,23 +146,16 @@ impl Store {
             .into_iter()
             .find(|entry| entry.branch.as_deref() == Some(full.as_str()));
         let Some(entry) = checked_out else {
-            // A push of the repository to itself is git's compare and swap for one ref:
-            // the lease names the tip the merge started from. It is not an update of the
-            // store's own refs, which only `write.rs` makes.
-            let lease = format!("--force-with-lease={full}:{}", merge.tip);
-            let source = format!("{}:{full}", merge.commit);
-            let repository = self.common_dir().to_string_lossy().into_owned();
-            // The local transport hands the receiving side none of this process's
-            // configuration, so it is given its own: the repository's receive-side hooks
-            // run no more than the store's other commands do.
+            // `update-ref` with the old value is git's compare and swap for one local
+            // ref, and DEC-0026 names this as one of the two writers of `refs/heads/`.
+            // The store's helper turns hooks off, so no `reference-transaction` runs.
             let swap = self.run_git(
-                "push",
+                "update-ref",
                 &[
-                    "--no-verify",
-                    "--receive-pack=git -c core.hooksPath=/dev/null receive-pack",
-                    &lease,
-                    &repository,
-                    &source,
+                    "--no-deref",
+                    &full,
+                    &merge.commit.to_string(),
+                    &merge.tip.to_string(),
                 ],
             );
             return match swap {
