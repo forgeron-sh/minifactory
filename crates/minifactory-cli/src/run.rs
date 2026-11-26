@@ -22,7 +22,7 @@ use serde_json::json;
 use crate::actor::{Actor, ROLE_VAR, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
+use crate::session::{Ended, Relay, Watch, exit_code, ignored_signals, spawn_and_wait_with};
 use crate::shown;
 use crate::write::Fault;
 
@@ -787,6 +787,20 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             ),
         )
     })?;
+    // Held until `run` returns, from before the session is recorded: a signal that comes
+    // while `run` writes the session's end is caught, not lethal, and the writes finish
+    // (DEC-0026). Without it, the default action `spawn_and_wait` puts back would end
+    // `run` with the end unrecorded.
+    let watch = Watch::start().map_err(|why| {
+        Failure::new(
+            &what,
+            why,
+            Some(
+                "run minifactory run where /proc is mounted: it reads which signals its caller ignores"
+                    .to_owned(),
+            ),
+        )
+    })?;
     // Last of the refusals: one about the role or the mission is more useful than one
     // about the clock. Checked before the session is recorded, so it records nothing.
     deadline(request.timeout, &what)?;
@@ -818,7 +832,30 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Some(answered) => command.env(ANSWERS_VAR, answered),
         None => command.env_remove(ANSWERS_VAR),
     };
-    let ended = spawn_and_wait(command, deadline, ignored, &mut || recorder.tick());
+    // A signal that came between the session's creation and now launches nothing: the
+    // session ends as interrupted, as if the agent had been stopped at once.
+    if watch.raised() {
+        recorder.end(Ending::Interrupted);
+        let code = watch.pending().exit_code().unwrap_or(1);
+        let mut output = warn(
+            Output::new(
+                Vec::new(),
+                json!({ "mission": id.to_string(), "role": role.as_str(), "session": recorder.id.to_string(), "status": code }),
+            )
+            .with_code(code),
+        );
+        for warning in &recorder.warnings {
+            output.warn(warning.clone());
+        }
+        return Ok(output);
+    }
+    // A signal that lands between the check above and the fork is passed to the agent
+    // with the spawn: it never reached a process that did not exist yet.
+    let relay = Relay {
+        raised: watch.pending(),
+        all: false,
+    };
+    let ended = spawn_and_wait_with(command, deadline, ignored, relay, &mut || recorder.tick());
     let ended = match ended {
         Ok(ended) => ended,
         Err(err) => {

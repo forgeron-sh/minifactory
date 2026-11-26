@@ -251,8 +251,9 @@ fn run_one(
         Ok(Ended::Exited(status)) => Verdict::Failed(exit_code(status)),
         Ok(Ended::TimedOut) => Verdict::TimedOut,
         // An interrupted check that still exited 0 is not a pass: nothing merges on it.
+        // The code is the signal's when the caller holds a watch that tells which came.
         Ok(Ended::Interrupted(status)) => Verdict::Interrupted(match exit_code(status) {
-            0 => 1,
+            0 => stop().unwrap_or(1),
             code => code,
         }),
         Err(err) => Verdict::NotStarted(err.to_string()),
