@@ -121,6 +121,16 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Create a mission's branch and worktree, or find them, restore the mission's drives
+    /// there and print the worktree's path; with --remove, remove the worktree and keep
+    /// the branch. A human gate.
+    Worktree {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// Remove the worktree instead, refused while it holds unsaved work.
+        #[arg(long)]
+        remove: bool,
+    },
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),
