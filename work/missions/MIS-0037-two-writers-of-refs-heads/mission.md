@@ -1,7 +1,7 @@
 +++
 id = "MIS-0037"
 title = "store: the base moves by a compare-and-swap with hooks off, the ref guard names the two writers of refs/heads, and tests ignore the machine's commit signing"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
