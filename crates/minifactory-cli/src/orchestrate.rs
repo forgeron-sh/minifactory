@@ -457,6 +457,39 @@ impl Ports for Live {
     }
 
     fn launch(&mut self, role: Role) -> Result<After> {
+        // A signal seen by the watch is the cause of whatever ended this step: `git` or
+        // the new `run` killed by it, a store read cut short. The human is told so.
+        match self.start_session(role) {
+            Err(_) if self.watch.raised() => Ok(After::Stop(interrupt_stop(self.id))),
+            other => other,
+        }
+    }
+
+    fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
+        let output = match merge::run(&self.text) {
+            Ok(output) => output,
+            Err(err) => {
+                return Ok(Err(stop_of(
+                    &Failure::from_error(&err),
+                    &format!("minifactory merge {}", self.id),
+                )));
+            }
+        };
+        if let Some(failure) = output.failure() {
+            return Ok(Err(stop_of(
+                failure,
+                &format!("minifactory merge {}", self.id),
+            )));
+        }
+        let text = output.text();
+        let line = text.lines().next().unwrap_or_default().to_owned();
+        self.say(line);
+        Ok(Ok(()))
+    }
+}
+
+impl Live {
+    fn start_session(&mut self, role: Role) -> Result<After> {
         let id = self.id;
         let what = self.what();
         // A signal that came while nothing ran leaves nothing started.
@@ -522,8 +555,9 @@ impl Ports for Live {
             }
         }
         let Some(session) = latest else {
-            // `run` refused or could not start: its own message was printed above.
-            if interrupted {
+            // `run` refused or could not start: its own message was printed above. Or the
+            // signal killed it before it recorded a session.
+            if interrupted || self.watch.raised() {
                 return Ok(After::Stop(interrupt_stop(id)));
             }
             return Ok(After::Stop(Stop {
@@ -535,28 +569,6 @@ impl Ports for Live {
         };
         self.say(format!("{role} {} {}", session.id, how(session.end)));
         Ok(self.after(&store, role, &session, interrupted))
-    }
-
-    fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
-        let output = match merge::run(&self.text) {
-            Ok(output) => output,
-            Err(err) => {
-                return Ok(Err(stop_of(
-                    &Failure::from_error(&err),
-                    &format!("minifactory merge {}", self.id),
-                )));
-            }
-        };
-        if let Some(failure) = output.failure() {
-            return Ok(Err(stop_of(
-                failure,
-                &format!("minifactory merge {}", self.id),
-            )));
-        }
-        let text = output.text();
-        let line = text.lines().next().unwrap_or_default().to_owned();
-        self.say(line);
-        Ok(Ok(()))
     }
 }
 
