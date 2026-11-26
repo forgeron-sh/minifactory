@@ -16,6 +16,7 @@ mod merge;
 mod milestone;
 mod mission;
 mod notebook;
+mod orchestrate;
 mod output;
 mod plan;
 mod question;
