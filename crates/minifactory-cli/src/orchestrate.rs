@@ -18,7 +18,7 @@ use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{Turn, hold_reason, turn, waiting_on};
-use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
+use crate::session::{Ended, Relay, Watch, exit_code, ignored_signals, spawn_and_wait_with};
 use crate::{merge, mission, shown, worktree};
 use queue::{Candidate, Disposition, Fate};
 
@@ -196,87 +196,6 @@ pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
     }
 }
 
-/// An interrupt, a termination or a hangup, noticed at any moment of the run. `run`'s
-/// own handlers cover a session; the steps between sessions have none, and a handler
-/// removed when a session ends puts back no default action, so the run keeps its own.
-#[cfg(unix)]
-mod signals {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
-
-    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
-
-    pub struct Watch(Vec<Arc<AtomicBool>>);
-
-    /// The signals this process was started with ignored, one bit per signal, signal
-    /// `n` at bit `n - 1`, as `/proc/self/status` shows them.
-    #[cfg(target_os = "linux")]
-    fn ignored_mask() -> Result<u64, String> {
-        const STATUS: &str = "/proc/self/status";
-        let status = std::fs::read_to_string(STATUS)
-            .map_err(|err| format!("cannot read {STATUS}: {err}"))?;
-        let mask = status
-            .lines()
-            .find_map(|line| line.strip_prefix("SigIgn:"))
-            .ok_or_else(|| format!("{STATUS} has no SigIgn line"))?
-            .trim();
-        u64::from_str_radix(mask, 16)
-            .map_err(|err| format!("the SigIgn line of {STATUS} is not a mask: {err}"))
-    }
-
-    /// Elsewhere than on Linux the dispositions cannot be read without unsafe code: none
-    /// counts as ignored.
-    #[cfg(not(target_os = "linux"))]
-    fn ignored_mask() -> Result<u64, String> {
-        Ok(0)
-    }
-
-    impl Watch {
-        /// Flags for INT, TERM and HUP, except those the caller started with ignored,
-        /// which stay ignored as they are for `run`. signal-hook runs this action beside
-        /// the ones `run`'s session wait registers.
-        pub fn start() -> Result<Self, String> {
-            let ignored = ignored_mask()?;
-            let mut flags = Vec::new();
-            for number in [SIGINT, SIGTERM, SIGHUP] {
-                let bit = number
-                    .checked_sub(1)
-                    .and_then(|bit| u32::try_from(bit).ok())
-                    .and_then(|bit| 1_u64.checked_shl(bit))
-                    .unwrap_or(0);
-                if ignored & bit != 0 {
-                    continue;
-                }
-                let flag = Arc::new(AtomicBool::new(false));
-                signal_hook::flag::register(number, Arc::clone(&flag))
-                    .map_err(|err| format!("cannot catch signal {number}: {err}"))?;
-                flags.push(flag);
-            }
-            Ok(Self(flags))
-        }
-
-        pub fn raised(&self) -> bool {
-            self.0.iter().any(|flag| flag.load(Ordering::SeqCst))
-        }
-    }
-}
-
-/// Without signals to catch, nothing is ever raised.
-#[cfg(not(unix))]
-mod signals {
-    pub struct Watch;
-
-    impl Watch {
-        pub fn start() -> Result<Self, String> {
-            Ok(Self)
-        }
-
-        pub fn raised(&self) -> bool {
-            false
-        }
-    }
-}
-
 /// What `minifactory orchestrate` was asked.
 /// `mission` is none to carry the queue.
 pub struct Request<'a> {
@@ -292,7 +211,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         .map(|mission| shown::parse(mission, EntityKind::Mission))
         .transpose()?;
     // Before the first read, so no signal of the whole run goes unseen.
-    let watch = signals::Watch::start().map_err(|why| {
+    let watch = Watch::start().map_err(|why| {
         Failure::new(
             id.map_or_else(
                 || "cannot orchestrate".to_owned(),
@@ -308,7 +227,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     }
 }
 
-fn run_one(id: MissionId, request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
+fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output> {
     let mut live = Live::new(id, request, watch);
     let outcome = drive(id, &mut live)?;
     let stop = match &outcome {
@@ -373,11 +292,7 @@ fn flat(text: &str) -> String {
 
 /// Carries `id` with the loop of [`run_one`] and says what it became. A mission stopped
 /// for any reason but an interrupt, a question or `problem` is held (DEC-0025).
-fn carry(
-    id: MissionId,
-    request: &Request<'_>,
-    watch: &signals::Watch,
-) -> Result<(Fate, Vec<String>)> {
+fn carry(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<(Fate, Vec<String>)> {
     let mut live = Live::new(id, request, watch);
     let outcome = match drive(id, &mut live) {
         Ok(outcome) => outcome,
@@ -431,7 +346,7 @@ fn carry(
     Ok((fate, live.steps))
 }
 
-fn run_queue(request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
+fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
     let store = crate::init::open()?;
     let queue = queue_of(&store, &questions_of(&store))?;
     drop(store);
@@ -517,11 +432,11 @@ struct Live<'a> {
     json: bool,
     steps: Vec<String>,
     /// Signals noticed since the run started, in any step, not only during a session.
-    watch: &'a signals::Watch,
+    watch: &'a Watch,
 }
 
 impl<'a> Live<'a> {
-    fn new(id: MissionId, request: &Request<'_>, watch: &'a signals::Watch) -> Self {
+    fn new(id: MissionId, request: &Request<'_>, watch: &'a Watch) -> Self {
         Self {
             id,
             text: id.to_string(),
@@ -747,9 +662,18 @@ impl Live<'_> {
         if self.watch.raised() {
             return Ok(After::Stop(interrupt_stop(id)));
         }
-        let ended = spawn_and_wait(command, None, ignored, &mut || {}).map_err(|err| {
-            Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
-        })?;
+        // A signal that lands between the check above and the fork is raised by now and
+        // was sent before the child existed: the new `run` gets it from the spawn. Every
+        // signal reaches the session while it runs, as a `kill` aimed at this pid alone
+        // would not reach it otherwise.
+        let relay = Relay {
+            raised: self.watch.pending(),
+            all: true,
+        };
+        let ended =
+            spawn_and_wait_with(command, None, ignored, relay, &mut || {}).map_err(|err| {
+                Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
+            })?;
         let interrupted = matches!(ended, Ended::Interrupted(_));
         let code = match ended {
             Ended::Exited(status) | Ended::Interrupted(status) => exit_code(status),

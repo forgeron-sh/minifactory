@@ -93,13 +93,18 @@ pub fn ignored_signals() -> Result<Ignored, String> {
 /// there is still no session to leave behind. A signal in `ignored` is left alone, so the
 /// session inherits it ignored, as `nohup` means. `tick` runs between two checks of the
 /// session; it cannot fail, so nothing it does stops or fails the session.
+///
+/// When it returns, by any path, INT, TERM and HUP are as they were before the call: the
+/// default action for a caller that did not ignore them, so a long-lived caller is not left
+/// deaf to its user's Ctrl-C (DEC-0026). A signal caught at any time before the return,
+/// the last poll included, makes the ending `Interrupted`.
 pub fn spawn_and_wait(
     command: Command,
     deadline: Option<Instant>,
     ignored: Ignored,
     tick: &mut dyn FnMut(),
 ) -> io::Result<Ended> {
-    imp::spawn_and_wait(command, deadline, ignored, tick)
+    spawn_and_wait_with(command, deadline, ignored, Relay::default(), tick)
 }
 
 /// Signals already raised when a session is spawned: INT, TERM and HUP, one bit each.
@@ -111,6 +116,10 @@ impl Raised {
     pub const INT: Self = Self(1);
     pub const TERM: Self = Self(2);
     pub const HUP: Self = Self(4);
+
+    pub fn is_empty(self) -> bool {
+        self.0 == 0
+    }
 }
 
 /// What a caller passes to a session besides the signals it catches itself.
@@ -122,16 +131,19 @@ pub struct Relay {
     pub all: bool,
 }
 
-/// [`spawn_and_wait`], with signals to pass on.
+/// [`spawn_and_wait`], with signals to pass on. `run` and `checks` use the plain function,
+/// which passes none: a long-lived caller that watches signals itself passes what it saw.
 pub fn spawn_and_wait_with(
     command: Command,
     deadline: Option<Instant>,
     ignored: Ignored,
-    _relay: Relay,
+    relay: Relay,
     tick: &mut dyn FnMut(),
 ) -> io::Result<Ended> {
-    imp::spawn_and_wait(command, deadline, ignored, tick)
+    imp::spawn_and_wait(command, deadline, ignored, relay, tick)
 }
+
+pub use imp::Watch;
 
 /// The exit status of a session as `run`'s own: its code, or 128 and the signal that
 /// ended it, as a shell reports it.
@@ -176,8 +188,8 @@ mod imp {
     use std::io;
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use rustix::io::Errno;
@@ -185,7 +197,122 @@ mod imp {
     use signal_hook::SigId;
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-    use super::{Ended, GRACE, Ignored, POLL, wait_until};
+    use super::{Ended, GRACE, Ignored, POLL, Raised, Relay, wait_until};
+
+    const SIGNALS: [(i32, Signal, Raised); 3] = [
+        (SIGINT, Signal::INT, Raised::INT),
+        (SIGTERM, Signal::TERM, Raised::TERM),
+        (SIGHUP, Signal::HUP, Raised::HUP),
+    ];
+
+    /// Who listens for signals, and the default action for when nobody does.
+    ///
+    /// signal-hook never puts the default action back once a handler was set, so a signal
+    /// would be swallowed for the rest of the process. One action per signal, set the first
+    /// time anyone listens, ends the process as the default would while `idle` is true.
+    struct Hearing {
+        listeners: usize,
+        idle: Option<Arc<AtomicBool>>,
+        installed: u8,
+    }
+
+    static HEARING: Mutex<Hearing> = Mutex::new(Hearing {
+        listeners: 0,
+        idle: None,
+        installed: 0,
+    });
+
+    /// Held while a session waits or a [`Watch`] lives: the process catches signals then.
+    struct Listener;
+
+    impl Listener {
+        fn new(ignored: Ignored) -> io::Result<Self> {
+            let mut hearing = HEARING.lock().unwrap_or_else(PoisonError::into_inner);
+            let idle = Arc::clone(
+                hearing
+                    .idle
+                    .get_or_insert_with(|| Arc::new(AtomicBool::new(true))),
+            );
+            for (number, _, bit) in SIGNALS {
+                // An inherited ignore stays: setting a handler would replace it.
+                if ignored.has(number) || hearing.installed & bit.0 != 0 {
+                    continue;
+                }
+                signal_hook::flag::register_conditional_default(number, Arc::clone(&idle))?;
+                hearing.installed |= bit.0;
+            }
+            hearing.listeners += 1;
+            idle.store(false, Ordering::SeqCst);
+            Ok(Self)
+        }
+    }
+
+    impl Drop for Listener {
+        fn drop(&mut self) {
+            let mut hearing = HEARING.lock().unwrap_or_else(PoisonError::into_inner);
+            hearing.listeners = hearing.listeners.saturating_sub(1);
+            if hearing.listeners == 0
+                && let Some(idle) = &hearing.idle
+            {
+                idle.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    /// An interrupt, a termination or a hangup, noticed at any moment of a run. The
+    /// handlers of a session wait go when it ends; this one stays, so the steps between
+    /// sessions see a signal too. A signal the caller started with ignored stays ignored.
+    pub struct Watch {
+        flags: Vec<(Raised, Arc<AtomicBool>, SigId)>,
+        // Dropped after the flags are released.
+        _listener: Listener,
+    }
+
+    impl Watch {
+        pub fn start() -> Result<Self, String> {
+            let ignored = super::ignored_signals()?;
+            let listener =
+                Listener::new(ignored).map_err(|err| format!("cannot catch signals: {err}"))?;
+            let mut flags = Vec::new();
+            for (number, _, bit) in SIGNALS {
+                if ignored.has(number) {
+                    continue;
+                }
+                let flag = Arc::new(AtomicBool::new(false));
+                let id = signal_hook::flag::register(number, Arc::clone(&flag))
+                    .map_err(|err| format!("cannot catch signal {number}: {err}"))?;
+                flags.push((bit, flag, id));
+            }
+            Ok(Self {
+                flags,
+                _listener: listener,
+            })
+        }
+
+        pub fn raised(&self) -> bool {
+            !self.pending().is_empty()
+        }
+
+        /// The signals caught so far, which stay raised.
+        pub fn pending(&self) -> Raised {
+            let mut raised = Raised::NONE;
+            for (bit, flag, _) in &self.flags {
+                if flag.load(Ordering::SeqCst) {
+                    raised.0 |= bit.0;
+                }
+            }
+            raised
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            for (_, _, id) in self.flags.drain(..) {
+                // false only when it was not registered, which cannot be here.
+                signal_hook::low_level::unregister(id);
+            }
+        }
+    }
 
     /// A signal `run` catches while it waits, so it outlives the session and passes on
     /// its status, and the signal it passes on.
@@ -199,11 +326,7 @@ mod imp {
     /// get the default action back: an ignored signal is neither caught nor forwarded.
     fn catch(ignored: Ignored) -> io::Result<Vec<Caught>> {
         let mut caught = Vec::new();
-        for (number, signal) in [
-            (SIGINT, Signal::INT),
-            (SIGTERM, Signal::TERM),
-            (SIGHUP, Signal::HUP),
-        ] {
+        for (number, signal, _) in SIGNALS {
             if ignored.has(number) {
                 continue;
             }
@@ -233,16 +356,32 @@ mod imp {
         mut command: Command,
         deadline: Option<Instant>,
         ignored: Ignored,
+        relay: Relay,
         tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
         let own_group = deadline.is_some();
         if own_group {
             command.process_group(0);
         }
+        // Declared first, so it is released after the handlers of this call.
+        let _listener = Listener::new(ignored)?;
         let caught = catch(ignored)?;
         let result = command.spawn().and_then(|mut child| {
             let pid = Pid::from_child(&child);
             let mut interrupted = false;
+            // Signals raised before the spawn went to the caller's own group, which did not
+            // hold the child yet: they are sent to it now.
+            for (_, signal, bit) in SIGNALS {
+                if relay.raised.0 & bit.0 == 0 {
+                    continue;
+                }
+                interrupted = true;
+                if own_group {
+                    sent(kill_process_group(pid, signal))?;
+                } else {
+                    sent(kill_process(pid, signal))?;
+                }
+            }
             let forward = || -> io::Result<()> {
                 for each in &caught {
                     if !each.flag.swap(false, Ordering::SeqCst) {
@@ -253,10 +392,11 @@ mod imp {
                     interrupted = true;
                     if own_group {
                         sent(kill_process_group(pid, each.signal))?;
-                    } else if each.signal == Signal::TERM {
+                    } else if relay.all || each.signal == Signal::TERM {
                         // The terminal already sent an interrupt or a hangup to the whole
                         // foreground group, the session included; a TERM aimed at run alone
-                        // is passed on.
+                        // is passed on, and so is any signal when the caller asks for all
+                        // of them, as it cannot tell a terminal's from a `kill`'s.
                         sent(kill_process(pid, each.signal))?;
                     }
                 }
@@ -265,8 +405,19 @@ mod imp {
             };
             let waited = wait_until(&mut child, deadline, forward)?;
             match waited {
-                Some(status) if interrupted => Ok(Ended::Interrupted(status)),
-                Some(status) => Ok(Ended::Exited(status)),
+                Some(status) => {
+                    // A signal caught after the last poll is still the user's.
+                    for each in &caught {
+                        if each.flag.swap(false, Ordering::SeqCst) {
+                            interrupted = true;
+                        }
+                    }
+                    if interrupted {
+                        Ok(Ended::Interrupted(status))
+                    } else {
+                        Ok(Ended::Exited(status))
+                    }
+                }
                 None => {
                     stop_group(&mut child, pid)?;
                     Ok(Ended::TimedOut)
@@ -323,13 +474,31 @@ mod imp {
     use std::process::Command;
     use std::time::Instant;
 
-    use super::{Ended, Ignored, wait_until};
+    use super::{Ended, Ignored, Raised, Relay, wait_until};
+
+    /// Without signals to catch, nothing is ever raised.
+    pub struct Watch;
+
+    impl Watch {
+        pub fn start() -> Result<Self, String> {
+            Ok(Self)
+        }
+
+        pub fn raised(&self) -> bool {
+            false
+        }
+
+        pub fn pending(&self) -> Raised {
+            Raised::NONE
+        }
+    }
 
     /// Without process groups, the timeout stops the session's own process only.
     pub fn spawn_and_wait(
         mut command: Command,
         deadline: Option<Instant>,
         _ignored: Ignored,
+        _relay: Relay,
         tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
         let mut child = command.spawn()?;
