@@ -27,6 +27,13 @@ toml.workspace = true
 # The line diff of `diff`: unified hunks with correct merging are easy to get wrong by
 # hand. Apache-2.0, no dependency of its own with only the `text` feature.
 similar = { version = "2", default-features = false, features = ["text"] }
+# The full-screen view of `view` (DEC-0027): widgets, layout and the test backend that
+# lets the drawing be tested without a terminal. Only the crossterm backend is built.
+# MIT.
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
+# Raw mode, the alternate screen and key events, on Linux, macOS and Windows. The same
+# version ratatui's backend uses, so the tree holds one copy. MIT.
+crossterm = "0.29"
 
 [target.'cfg(unix)'.dependencies]
 # Signals the process group of a session that timed out, with no unsafe code. Already in

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0038"
 title = "view: minifactory view shows what runs, what waits on the human, what is queued and what was done, full screen and read-only"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
