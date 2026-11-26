@@ -27,9 +27,21 @@ export GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@localhost
 role="$MINIFACTORY_ROLE"
 stamp() { printf '%s %s %s %s\n' "$1" "$role" "$(pwd -P)" "$(date +%s%N)" >> "$AGENT_LOG"; }
 mf() { "$AGENT_BIN" "$@" >/dev/null; }
+# With AGENT_SIGNAL_ROLE and AGENT_SIGNAL set, a helper waits for this session's `run`
+# (the parent) to be gone, then sends the signal to the whole process group at once.
+arm() {
+    [ "$AGENT_SIGNAL_ROLE" = "$1" ] || return 0
+    parent=$PPID
+    group=$(awk '{print $5}' /proc/$$/stat)
+    (
+        while kill -0 "$parent" 2>/dev/null; do :; done
+        /bin/kill -s "$AGENT_SIGNAL" -- "-$group"
+    ) >/dev/null 2>&1 &
+}
 main() {
     case "$role" in
     coder)
+        arm coder
         case "${AGENT_CODER:-all}" in
         none) ;;
         ask) mf question ask "Which name?" || exit 70 ;;
@@ -58,6 +70,7 @@ main() {
         esac
         ;;
     reviewer)
+        arm reviewer
         v=$(head -n 1 "$AGENT_VERDICTS")
         tail -n +2 "$AGENT_VERDICTS" > "$AGENT_VERDICTS.tmp" && mv "$AGENT_VERDICTS.tmp" "$AGENT_VERDICTS"
         if [ "$v" = notvalid ]; then
@@ -439,6 +452,50 @@ fn an_agent_ended_by_an_interrupt_stops_the_run_even_if_run_missed_it() {
     assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
+}
+
+/// `orchestrate` in a process group of its own, as a terminal's foreground program is.
+fn in_a_group(fx: &Fx, envs: &[(&str, &str)]) -> Run {
+    use std::os::unix::process::CommandExt;
+    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&fx.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .envs(fx.envs())
+        .envs(envs.iter().copied())
+        .args(["orchestrate", "MIS-0001"])
+        .process_group(0)
+        .output()
+        .unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+#[test]
+fn a_signal_after_a_session_has_ended_launches_nothing_and_merges_nothing() {
+    // Sent at once when `run` of the session is gone: the orchestrator is then between
+    // two steps, where a handler of its own is the only thing that sees it.
+    for signal in ["INT", "TERM", "HUP"] {
+        for (role, launched, state) in [
+            ("coder", vec!["coder"], MissionState::Review),
+            ("reviewer", vec!["coder", "reviewer"], MissionState::Done),
+        ] {
+            let fx = Fx::new();
+            let before = fx.base_tip();
+            let run = in_a_group(
+                &fx,
+                &[("AGENT_SIGNAL_ROLE", role), ("AGENT_SIGNAL", signal)],
+            );
+            let what = format!("{signal} after the {role}");
+            assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+            assert_eq!(fx.launched(), launched, "{what}");
+            assert_eq!(fx.mission().state, state, "{what}");
+            assert_eq!(fx.base_tip(), before, "{what}: the base moved");
+        }
+    }
 }
 
 #[test]

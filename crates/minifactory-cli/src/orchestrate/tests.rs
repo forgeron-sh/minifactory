@@ -196,6 +196,8 @@ struct Script {
     merges: usize,
     after: After,
     refuse_merge: bool,
+    /// The launches after which an interrupt has arrived; 0 is before the first.
+    interrupted_after: Option<usize>,
 }
 
 impl Script {
@@ -207,11 +209,17 @@ impl Script {
             merges: 0,
             after: After::Continue,
             refuse_merge: false,
+            interrupted_after: None,
         }
     }
 }
 
 impl Ports for Script {
+    fn interrupted(&mut self) -> bool {
+        self.interrupted_after
+            .is_some_and(|after| self.launches.len() >= after)
+    }
+
     fn read(&mut self) -> Result<MissionSnapshot> {
         Ok(self.current.clone())
     }
@@ -367,4 +375,84 @@ fn a_refused_merge_is_a_stop() {
         Outcome::Stopped(stop) => assert_eq!(stop.reason, "the check boom failed"),
         Outcome::Merged => panic!("merged"),
     }
+}
+
+// Fix round 1, item 1.1: an interrupt at any moment of the run.
+
+fn assert_interrupted(outcome: &Outcome) {
+    match outcome {
+        Outcome::Stopped(stop) => {
+            assert_eq!(stop.reason, "interrupted");
+            assert_next(stop, "minifactory orchestrate");
+        }
+        Outcome::Merged => panic!("merged"),
+    }
+}
+
+#[test]
+fn an_interrupt_after_a_session_that_moved_the_mission_launches_nothing_more() {
+    let mut script = Script::new(
+        snapshot(MissionState::Ready, 0),
+        vec![snapshot(MissionState::Review, 0)],
+    );
+    script.interrupted_after = Some(1);
+    let outcome = drive(id(), &mut script).unwrap();
+    assert_interrupted(&outcome);
+    assert_eq!(script.launches, [Role::Coder]);
+    assert_eq!(script.merges, 0);
+}
+
+#[test]
+fn an_interrupt_after_the_review_that_made_the_mission_done_merges_nothing() {
+    let mut script = Script::new(
+        snapshot(MissionState::Review, 0),
+        vec![snapshot(MissionState::Done, 0)],
+    );
+    script.interrupted_after = Some(1);
+    let outcome = drive(id(), &mut script).unwrap();
+    assert_interrupted(&outcome);
+    assert_eq!(script.launches, [Role::Reviewer]);
+    assert_eq!(script.merges, 0);
+}
+
+#[test]
+fn an_interrupt_before_the_first_launch_launches_nothing() {
+    let mut script = Script::new(snapshot(MissionState::Ready, 0), Vec::new());
+    script.interrupted_after = Some(0);
+    let outcome = drive(id(), &mut script).unwrap();
+    assert_interrupted(&outcome);
+    assert!(script.launches.is_empty());
+}
+
+#[test]
+fn an_interrupt_before_the_merge_of_a_done_mission_merges_nothing() {
+    let mut script = Script::new(snapshot(MissionState::Done, 0), Vec::new());
+    script.interrupted_after = Some(0);
+    let outcome = drive(id(), &mut script).unwrap();
+    assert_interrupted(&outcome);
+    assert_eq!(script.merges, 0);
+}
+
+// Item 1.2: every stop has a next command.
+
+#[test]
+fn a_merge_failure_without_a_fix_gets_the_merge_command_as_next() {
+    let failure = Failure::new("cannot merge MIS-0007", "git worktree refused", None);
+    let stop = stop_of(&failure, &format!("minifactory merge {ID}"));
+    assert_eq!(stop.reason, "git worktree refused");
+    assert_eq!(stop.next, format!("minifactory merge {ID}"));
+}
+
+#[test]
+fn a_merge_failure_with_a_fix_keeps_it() {
+    let failure = Failure::new(
+        "cannot merge MIS-0007",
+        "conflict",
+        Some("resolve it, then minifactory merge MIS-0007 again".to_owned()),
+    );
+    let stop = stop_of(&failure, &format!("minifactory merge {ID}"));
+    assert_eq!(
+        stop.next,
+        "resolve it, then minifactory merge MIS-0007 again"
+    );
 }

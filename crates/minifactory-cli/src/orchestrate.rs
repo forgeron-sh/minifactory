@@ -132,6 +132,8 @@ pub trait Ports {
     fn launch(&mut self, role: Role) -> Result<After>;
     /// Merges the mission: its stop when the merge is refused.
     fn merge(&mut self) -> Result<std::result::Result<(), Stop>>;
+    /// Whether an interrupt, a termination or a hangup reached the run since it started.
+    fn interrupted(&mut self) -> bool;
 }
 
 /// Applies [`next_step`] until the mission merges or a stop. Every pass either ends the
@@ -242,7 +244,8 @@ impl Live {
 }
 
 /// A failure as the stop it is: its cause, and its fix as the next command.
-fn stop_of(failure: &Failure) -> Stop {
+fn stop_of(failure: &Failure, next: &str) -> Stop {
+    let _ = next;
     let value = failure.json_value();
     let text = |key: &str| {
         value
@@ -337,6 +340,10 @@ impl Live {
 }
 
 impl Ports for Live {
+    fn interrupted(&mut self) -> bool {
+        false
+    }
+
     fn read(&mut self) -> Result<MissionSnapshot> {
         let store = crate::init::open()?;
         Ok(shown::read::<MissionSnapshot>(&store, self.id)?)
@@ -422,10 +429,18 @@ impl Ports for Live {
     fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
         let output = match merge::run(&self.text) {
             Ok(output) => output,
-            Err(err) => return Ok(Err(stop_of(&Failure::from_error(&err)))),
+            Err(err) => {
+                return Ok(Err(stop_of(
+                    &Failure::from_error(&err),
+                    &format!("minifactory merge {}", self.id),
+                )));
+            }
         };
         if let Some(failure) = output.failure() {
-            return Ok(Err(stop_of(failure)));
+            return Ok(Err(stop_of(
+                failure,
+                &format!("minifactory merge {}", self.id),
+            )));
         }
         let text = output.text();
         let line = text.lines().next().unwrap_or_default().to_owned();
