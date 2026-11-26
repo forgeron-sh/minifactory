@@ -1,8 +1,6 @@
-Blocked: `crates/minifactory-cli/tests/cli/run_push.rs:328` (outside `touches`) asserts `a_launch_failure_prints_the_push_warning_with_it` ends `Exited { code: 1 }`. That is the old behaviour this mission changes, so `cargo test --workspace` fails on that one test. Question: may that assertion become `Ending::Failed`, in this mission or a follow-up? I did not edit it.
-
 # MIS-0028 report
 
-Head 62cd884, on `claude/mis-0028-failed-launch`. The mission file says `draft`; treated as ready as instructed.
+Head: see `git log` (the commit that carries this report), on `claude/mis-0028-failed-launch`. The mission file says `draft`; treated as ready as instructed.
 
 ## What changed
 
@@ -20,6 +18,12 @@ Head 62cd884, on `claude/mis-0028-failed-launch`. The mission file says `draft`;
 - Exhaustive match: read `run.rs`, `answers`.
 - Preserved behaviour: every other existing `run`, `run_sessions` and `run_questions` test passes unchanged.
 - Checks at 62cd884: `cargo fmt --check` ok. `cargo clippy --workspace --all-targets -- -D warnings` clean. `cargo test --workspace`: model passes, bin 114 pass, cli 277 pass, 1 fail (`run_push::a_launch_failure_prints_the_push_warning_with_it`, the block above). The `run_sessions` + `run_questions` tests passed 5 runs in a row (35/35 each). I did not run the 5x on `run_push`, which cannot pass before the block is settled.
+
+## Widening of touches
+
+`run_push.rs` joined `touches` on 2026-11-26 at the coder's question (merged from e80da1b). One assertion changed, in `a_launch_failure_prints_the_push_warning_with_it`: `Ending::Exited { code: 1 }` became `Ending::Failed`. It stated the behaviour this mission replaces. The `run_push` end-to-end tests passed five runs in a row (6 pass, 1 ignored each time).
+
+Final checks on the merged head: `cargo fmt --check` ok, clippy clean, `cargo test --workspace` all pass (cli 278 pass, 1 ignored; bin 114; model 237; others pass). The earlier workspace failure and the Checks line above are superseded by this.
 
 ## Rulings
 
