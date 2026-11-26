@@ -855,7 +855,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         raised: watch.pending(),
         all: false,
     };
-    let ended = spawn_and_wait_with(command, deadline, ignored, relay, &mut || recorder.tick());
+    let ended = spawn_and_wait_with(command, deadline, ignored, relay, None, &mut || {
+        recorder.tick()
+    });
     let ended = match ended {
         Ok(ended) => ended,
         Err(err) => {

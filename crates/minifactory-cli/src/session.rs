@@ -104,7 +104,7 @@ pub fn spawn_and_wait(
     ignored: Ignored,
     tick: &mut dyn FnMut(),
 ) -> io::Result<Ended> {
-    spawn_and_wait_with(command, deadline, ignored, Relay::default(), tick)
+    spawn_and_wait_with(command, deadline, ignored, Relay::default(), None, tick)
 }
 
 /// Signals already raised when a session is spawned: INT, TERM and HUP, one bit each.
@@ -148,9 +148,10 @@ pub fn spawn_and_wait_with(
     deadline: Option<Instant>,
     ignored: Ignored,
     relay: Relay,
+    watch: Option<&Watch>,
     tick: &mut dyn FnMut(),
 ) -> io::Result<Ended> {
-    imp::spawn_and_wait(command, deadline, ignored, relay, tick)
+    imp::spawn_and_wait(command, deadline, ignored, relay, watch, tick)
 }
 
 pub use imp::Watch;
@@ -362,13 +363,31 @@ mod imp {
         }
     }
 
+    // A step a test runs after the caller read its watch and before the handlers of the
+    // session wait are set: the window of NB-0135.
+    #[cfg(test)]
+    thread_local! {
+        pub static BEFORE_HANDLERS: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    #[cfg(test)]
+    fn before_handlers() {
+        if let Some(step) = BEFORE_HANDLERS.with(|hook| hook.borrow_mut().take()) {
+            step();
+        }
+    }
+
     pub fn spawn_and_wait(
         mut command: Command,
         deadline: Option<Instant>,
         ignored: Ignored,
         relay: Relay,
+        _watch: Option<&Watch>,
         tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
+        #[cfg(test)]
+        before_handlers();
         let own_group = deadline.is_some();
         if own_group {
             command.process_group(0);
@@ -515,6 +534,7 @@ mod imp {
         deadline: Option<Instant>,
         _ignored: Ignored,
         _relay: Relay,
+        _watch: Option<&Watch>,
         tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
         let mut child = command.spawn()?;
@@ -704,7 +724,41 @@ mod tests {
                         raised: Raised::INT,
                         all: false,
                     };
-                    let result = spawn_and_wait_with(sh(&script), None, quiet(), relay, &mut || {});
+                    let result =
+                        spawn_and_wait_with(sh(&script), None, quiet(), relay, None, &mut || {});
+                    say(&format!(
+                        "{} in {:?}",
+                        ended(result),
+                        started.elapsed() < Duration::from_secs(2)
+                    ));
+                }
+                "window" => {
+                    let file = std::env::var(FILE).unwrap_or_default();
+                    let script = format!(
+                        "trap 'echo TERM > {file}; exit 0' TERM; sleep 3 >/dev/null 2>&1 & wait"
+                    );
+                    let started = Instant::now();
+                    let watch = Watch::start().unwrap();
+                    // What a caller read before the call: nothing yet.
+                    let relay = Relay {
+                        raised: watch.pending(),
+                        all: false,
+                    };
+                    super::super::imp::BEFORE_HANDLERS.with(|hook| {
+                        *hook.borrow_mut() = Some(Box::new(|| {
+                            assert!(
+                                signal_hook::low_level::raise(signal_hook::consts::SIGINT).is_ok()
+                            );
+                        }));
+                    });
+                    let result = spawn_and_wait_with(
+                        sh(&script),
+                        None,
+                        quiet(),
+                        relay,
+                        Some(&watch),
+                        &mut || {},
+                    );
                     say(&format!(
                         "{} in {:?}",
                         ended(result),
@@ -765,6 +819,21 @@ mod tests {
         fn a_signal_caught_after_the_last_poll_gives_interrupted() {
             let text = output_of(child("last-poll", ""));
             assert!(text.contains("Interrupted"), "{text}");
+        }
+
+        #[test]
+        fn a_signal_raised_after_the_caller_read_its_watch_and_before_the_handlers_reaches_the_child()
+         {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("got");
+            let text = output_of(child("window", file.to_str().unwrap()));
+            let got = file.exists() || text.contains("sig=Some(15)");
+            assert!(text.contains("Interrupted"), "{text}");
+            assert!(
+                text.contains("in true"),
+                "the child waited for its sleep: {text}"
+            );
+            assert!(got, "the child never got the signal: {text}");
         }
 
         #[test]

@@ -716,10 +716,9 @@ impl Live<'_> {
             raised: self.watch.pending(),
             all: true,
         };
-        let ended =
-            spawn_and_wait_with(command, None, ignored, relay, &mut || {}).map_err(|err| {
-                Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
-            })?;
+        let ended = spawn_and_wait_with(command, None, ignored, relay, None, &mut || {}).map_err(
+            |err| Failure::new(&what, format!("cannot launch minifactory run: {err}"), None),
+        )?;
         let interrupted = matches!(ended, Ended::Interrupted(_));
         let code = match ended {
             Ended::Exited(status) | Ended::Interrupted(status) => exit_code(status),
