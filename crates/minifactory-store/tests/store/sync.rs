@@ -324,3 +324,70 @@ fn a_push_with_nothing_to_send_succeeds_and_moves_nothing() {
     assert_eq!(refs_of(&authority.path), on_authority);
     assert_eq!(refs_of(&authority.a), []);
 }
+
+// MIS-0027 fix round 1: a push holds the store lock only while it reads what to send.
+
+/// Makes the authority of clone `path` answer a push only three seconds after it starts,
+/// and touch the returned file when it does start.
+fn slow_receive(path: &Path) -> PathBuf {
+    let started = path.with_extension("push-started");
+    git(
+        path,
+        &[
+            "config",
+            "remote.origin.receivepack",
+            &format!("touch '{}'; sleep 3; git-receive-pack", started.display()),
+        ],
+    );
+    started
+}
+
+/// Pushes clone `path` to its authority on another thread, once its transport started.
+fn push_in_background(path: &Path, started: &Path) -> thread::JoinHandle<Result<(), StoreError>> {
+    let clone = path.to_path_buf();
+    let pushing = thread::spawn(move || Store::open(&clone).unwrap().push("origin"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !started.exists() && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started.exists(), "the push never reached the authority");
+    pushing
+}
+
+#[test]
+fn a_write_does_not_wait_for_a_push_in_progress() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    created(&a, &authority.a);
+    let started = slow_receive(&authority.a);
+    let pushing = push_in_background(&authority.a, &started);
+    let before = std::time::Instant::now();
+    let writer = a.writer().unwrap();
+    assert_eq!(writer.allocate::<MilestoneId>().unwrap(), mil(1));
+    drop(writer);
+    let waited = before.elapsed();
+    assert!(
+        !pushing.is_finished(),
+        "the push ended first, so the write proves nothing"
+    );
+    assert!(waited < std::time::Duration::from_secs(1), "{waited:?}");
+    pushing.join().unwrap().unwrap();
+}
+
+#[test]
+fn a_push_sends_the_refs_as_they_were_when_it_began() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    created(&a, &authority.a);
+    let read = refs_of(&authority.a);
+    let started = slow_receive(&authority.a);
+    let pushing = push_in_background(&authority.a, &started);
+    // A ref written while the push runs: the counter of milestones.
+    assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
+    pushing.join().unwrap().unwrap();
+    assert_eq!(authority.refs(), read);
+    assert_ne!(refs_of(&authority.a), read);
+    // The next push sends it.
+    a.push("origin").unwrap();
+    assert_eq!(authority.refs(), refs_of(&authority.a));
+}
