@@ -1,0 +1,11 @@
+[[check]]
+name = "fmt"
+command = ["cargo", "fmt", "--all", "--", "--check"]
+
+[[check]]
+name = "clippy"
+command = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+
+[[check]]
+name = "test"
+command = ["cargo", "test", "--workspace"]
