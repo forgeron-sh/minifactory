@@ -1,7 +1,7 @@
 +++
 id = "MIS-0040"
 title = "view: answer, validate, accept, reject, release, resolve and hold from minifactory view, one confirmed key at a time through the commands' own code; TERM, HUP and the inbox strays"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
