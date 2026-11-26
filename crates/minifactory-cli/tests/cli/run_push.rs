@@ -325,7 +325,7 @@ fn a_launch_failure_prints_the_push_warning_with_it() {
             .any(|line| line.contains("cannot push SES-0001") && line.contains("minifactory sync")),
         "{lines:?}"
     );
-    assert_eq!(end_of(&session(&setup)), Some(Ending::Exited { code: 1 }));
+    assert_eq!(end_of(&session(&setup)), Some(Ending::Failed));
 }
 
 /// Run by [`the_suite_helper_does_not_pass_an_inherited_session_on`] in a test process

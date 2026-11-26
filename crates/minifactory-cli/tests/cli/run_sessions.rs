@@ -180,6 +180,43 @@ fn a_launch_that_fails_still_ends_the_session() {
     );
 }
 
+// MIS-0028: a launch that did not happen is not an agent that exited 1.
+
+#[test]
+fn a_launch_that_fails_ends_the_session_failed() {
+    let setup = sessioned();
+    let missing = setup.repo.outside().join("no-such-agent");
+    setup.config(&format!(
+        "command = [{:?}]\nprompt = {PROMPT:?}\nheartbeat_seconds = 1\n",
+        path(&missing)
+    ));
+    let run = setup.run(&CODER);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("cannot launch"), "{line}");
+    let all = sessions(&setup);
+    assert!(
+        matches!(
+            all[0].end,
+            Some(SessionEnd::Ended {
+                how: Ending::Failed,
+                ..
+            })
+        ),
+        "{:?}",
+        all[0]
+    );
+    let shown = crate::common::run(&setup.repo.path, &["show", "SES-0001"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        shown.stdout.contains("failed to launch or wait"),
+        "{}",
+        shown.stdout
+    );
+    let json = crate::common::run(&setup.repo.path, &["show", "SES-0001", "--json"]);
+    assert_eq!(json.code, 0, "{}", json.stderr);
+    assert!(json.stdout.contains("\"failed\""), "{}", json.stdout);
+}
+
 /// `run` for the coder in the background, its agent touching `started` and then
 /// sleeping a minute.
 fn run_in_background(setup: &Setup, started: &Path) -> Child {

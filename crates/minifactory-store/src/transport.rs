@@ -121,7 +121,11 @@ impl Store {
     }
 
     /// What git printed on stdout, when it succeeded.
-    fn git_output(&self, command: &'static str, args: &[&str]) -> Result<String, StoreError> {
+    pub(crate) fn git_output(
+        &self,
+        command: &'static str,
+        args: &[&str],
+    ) -> Result<String, StoreError> {
         let output = Command::new("git")
             // A fetch runs `git maintenance run --auto`, which can pack refs and objects
             // in this repository while another writer of the store reads or writes

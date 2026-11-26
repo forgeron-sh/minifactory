@@ -806,3 +806,70 @@ fn the_answers_are_those_of_the_previous_session_when_it_waited() {
     }
     assert_eq!(answers(&[], &questions, mis(1), Role::Coder), None);
 }
+
+// MIS-0028: the answers wait for a session whose agent ran.
+
+#[test]
+fn the_answers_skip_sessions_whose_agent_did_not_run_to_its_own_end() {
+    let ended = |number: u32, started: u64, end: SessionEnd| {
+        let mut session = session_of(number, mis(1), Role::Coder, 0);
+        session.started_at = Timestamp::from_unix_seconds(NOW - started);
+        session.end = Some(end);
+        session
+    };
+    let how = |how: Ending| SessionEnd::Ended { at: now(), how };
+    let waiting = |number: u32, started: u64| ended(number, started, how(Ending::Waiting));
+    let questions = [question_of(1, ses(1), true), question_of(2, ses(1), true)];
+    let want = Some("QST-0001 QST-0002".to_owned());
+    let of = |sessions: &[Session]| answers(sessions, &questions, mis(1), Role::Coder);
+
+    // Waiting then failed.
+    assert_eq!(
+        of(&[waiting(1, 900), ended(2, 800, how(Ending::Failed))]),
+        want
+    );
+    // Waiting then timed out then interrupted.
+    assert_eq!(
+        of(&[
+            waiting(1, 900),
+            ended(2, 800, how(Ending::TimedOut)),
+            ended(3, 700, how(Ending::Interrupted)),
+        ]),
+        want
+    );
+    // Waiting then lost.
+    assert_eq!(
+        of(&[
+            waiting(1, 900),
+            ended(2, 800, SessionEnd::Lost { at: now() })
+        ]),
+        want
+    );
+    // Waiting then exited on its own: none.
+    assert_eq!(
+        of(&[
+            waiting(1, 900),
+            ended(2, 800, how(Ending::Exited { code: 0 }))
+        ]),
+        None
+    );
+    // Waiting, a failure, then exited: none.
+    assert_eq!(
+        of(&[
+            waiting(1, 900),
+            ended(2, 800, how(Ending::Failed)),
+            ended(3, 700, how(Ending::Exited { code: 1 })),
+        ]),
+        None
+    );
+    // Waiting then a session still running: none.
+    let mut running = session_of(2, mis(1), Role::Coder, 0);
+    running.started_at = Timestamp::from_unix_seconds(NOW - 800);
+    assert_eq!(of(&[waiting(1, 900), running]), None);
+    // Waiting alone.
+    assert_eq!(of(&[waiting(1, 900)]), want);
+    // Only sessions that did not run: none.
+    assert_eq!(of(&[ended(2, 800, how(Ending::Failed))]), None);
+    // No session.
+    assert_eq!(of(&[]), None);
+}

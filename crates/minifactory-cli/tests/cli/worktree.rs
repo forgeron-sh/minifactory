@@ -1,0 +1,436 @@
+//! MIS-0030 milestone 2: `minifactory worktree`, through the binary (DEC-0022).
+
+use std::path::PathBuf;
+
+use minifactory_model::{Drive, DriveEvent, DriveId, Mission, MissionId, MissionSnapshot};
+use minifactory_store::Record;
+
+use crate::common::*;
+use crate::drive::{code_commit, files_of, folder};
+
+const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
+const BRANCH: &str = "refs/heads/minifactory/MIS-0001";
+
+/// A repository with a commit, two shared drives (DRV-0001 saved once with `notes.md`,
+/// DRV-0002 never saved) and MIS-0001, which declares both.
+fn setup() -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    for name in ["saved", "unsaved"] {
+        step(
+            &repo.path,
+            &[
+                "drive",
+                "create",
+                "--name",
+                name,
+                "--scope",
+                "shared",
+                "--lifetime",
+                "permanent",
+                "--layout",
+                "free",
+            ],
+        );
+    }
+    write_file(&folder(&repo.path, "DRV-0001"), "notes.md", "saved notes\n");
+    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    add_mission(&repo, vec![DriveId::new(1), DriveId::new(2)]);
+    repo
+}
+
+fn add_mission(repo: &Repo, drives: Vec<DriveId>) {
+    let store = repo.store();
+    let id = store.allocate::<MissionId>().unwrap();
+    let mut mission = Mission::new(id, "Worktree");
+    mission.drives = drives;
+    store
+        .append::<MissionSnapshot>(id, None, &Record::Created(mission))
+        .unwrap();
+}
+
+/// Where the worktree of MIS-0001 is.
+fn wt_path(repo: &Repo) -> PathBuf {
+    repo.path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees/MIS-0001")
+}
+
+/// The main worktree's tracked state and HEAD. Untracked files are left out: the drives'
+/// folders of the main worktree are untracked until the first add excludes them.
+fn main_state(repo: &Repo) -> (String, String) {
+    (
+        repo.git(&["status", "--porcelain", "--untracked-files=no"]),
+        repo.git(&["rev-parse", "HEAD"]),
+    )
+}
+
+fn branch(repo: &Repo) -> String {
+    repo.git(&["for-each-ref", "--format=%(objectname)", BRANCH])
+}
+
+#[test]
+fn an_add_restores_each_drive_of_the_mission_in_the_worktree() {
+    let repo = setup();
+    let before = main_state(&repo);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let path = wt_path(&repo);
+    assert!(path.is_dir());
+    assert!(
+        run.stdout.contains(path.to_str().unwrap()),
+        "{}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("created"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("DRV-0001") && run.stdout.contains("DRV-0002"),
+        "{}",
+        run.stdout
+    );
+    assert!(!branch(&repo).is_empty());
+    let saved = files_of(&folder(&path, "DRV-0001"));
+    assert_eq!(saved.len(), 1, "{saved:?}");
+    assert_eq!(saved["notes.md"], b"saved notes\n");
+    let never = folder(&path, "DRV-0002");
+    assert!(never.is_dir(), "a never-saved drive is an empty folder");
+    assert!(files_of(&never).is_empty());
+    assert_eq!(main_state(&repo), before);
+}
+
+#[test]
+fn a_second_add_leaves_a_file_written_in_a_drive_folder_in_place() {
+    let repo = setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(&repo);
+    write_file(&folder(&path, "DRV-0001"), "extra.md", "unsaved\n");
+    write_file(&folder(&path, "DRV-0001"), "notes.md", "edited\n");
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("exists"), "{}", run.stdout);
+    let files = files_of(&folder(&path, "DRV-0001"));
+    assert_eq!(files["extra.md"], b"unsaved\n");
+    assert_eq!(files["notes.md"], b"edited\n");
+}
+
+fn step_text(repo: &Repo, args: &[&str]) -> Run {
+    let run = repo.run(args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run
+}
+
+#[test]
+fn a_cleaned_drive_is_skipped_with_one_warning_naming_it() {
+    let repo = setup();
+    let store = repo.store();
+    let head = store.read::<Drive>(DriveId::new(2)).unwrap().unwrap().head;
+    store
+        .append::<Drive>(
+            DriveId::new(2),
+            Some(head),
+            &Record::Event(DriveEvent::Cleaned { at: at(5) }),
+        )
+        .unwrap();
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(lines[0].contains("DRV-0002"), "{}", lines[0]);
+    assert!(
+        !folder(&wt_path(&repo), "DRV-0002").exists(),
+        "a cleaned drive got a folder"
+    );
+    assert!(folder(&wt_path(&repo), "DRV-0001").is_dir());
+}
+
+#[test]
+fn a_mission_that_does_not_exist_is_refused_with_nothing_made() {
+    let repo = setup();
+    let before = refs(&repo.path);
+    let run = repo.run(&["worktree", "MIS-0099"]);
+    assert!(run.assert_one_line_error().contains("MIS-0099"));
+    assert!(!repo.path.join(".minifactory/worktrees").exists());
+    assert_eq!(refs(&repo.path), before);
+    assert_eq!(
+        repo.git(&["for-each-ref", "refs/heads/minifactory"]),
+        "",
+        "a branch was made"
+    );
+}
+
+#[test]
+fn an_agent_role_is_refused_with_nothing_made() {
+    let repo = setup();
+    for role in ROLES {
+        for args in [
+            &["worktree", "MIS-0001"][..],
+            &["worktree", "MIS-0001", "--remove"][..],
+        ] {
+            let run = run_as(&repo.path, role, args);
+            let line = run.assert_one_line_error();
+            assert!(line.contains("minifactory worktree"), "{role}: {line}");
+            assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
+        }
+    }
+    assert!(!repo.path.join(".minifactory/worktrees").exists());
+    assert_eq!(branch(&repo), "");
+}
+
+#[test]
+fn an_agent_role_may_not_remove_an_existing_worktree() {
+    let repo = setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let run = run_as(&repo.path, "coder", &["worktree", "MIS-0001", "--remove"]);
+    run.assert_one_line_error();
+    assert!(wt_path(&repo).is_dir());
+}
+
+#[cfg(unix)]
+#[test]
+fn run_dry_run_started_in_the_worktree_plans_the_launch_of_the_repositorys_mission() {
+    let setup = crate::run::Setup::new();
+    code_commit(&setup.repo);
+    step_text(&setup.repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(&setup.repo);
+    let run = setup.run_with(
+        &path,
+        None,
+        &[],
+        &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("You are the coder of MIS-0001"),
+        "{}",
+        run.stdout
+    );
+    assert!(!setup.ran(), "a dry run launched the agent");
+}
+
+fn unsaved_in_worktree(repo: &Repo) -> PathBuf {
+    step_text(repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(repo);
+    write_file(&folder(&path, "DRV-0001"), "new.md", "never saved\n");
+    path
+}
+
+#[test]
+fn remove_is_refused_while_a_drive_folder_holds_unsaved_changes() {
+    let repo = setup();
+    let path = unsaved_in_worktree(&repo);
+    let run = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("DRV-0001"), "{line}");
+    assert!(line.contains("minifactory drive save"), "{line}");
+    assert!(path.is_dir());
+    assert_eq!(
+        std::fs::read(folder(&path, "DRV-0001").join("new.md")).unwrap(),
+        b"never saved\n"
+    );
+}
+
+#[test]
+fn remove_succeeds_once_the_drives_are_saved_and_keeps_the_branch() {
+    let repo = setup();
+    let path = unsaved_in_worktree(&repo);
+    let before = main_state(&repo);
+    let kept = branch(&repo);
+    let save = run(&path, &["drive", "save", "DRV-0001"]);
+    assert_eq!(save.code, 0, "{}", save.stderr);
+    let run = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("removed"), "{}", run.stdout);
+    assert!(!path.exists());
+    assert_eq!(branch(&repo), kept);
+    assert_eq!(main_state(&repo), before);
+    // The save reached the shared content ref.
+    let again = repo.run(&["drive", "restore", "DRV-0001"]);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(
+        files_of(&folder(&repo.path, "DRV-0001")).contains_key("new.md"),
+        "the save was lost"
+    );
+}
+
+#[test]
+fn remove_is_refused_while_the_worktree_holds_uncommitted_code() {
+    let repo = setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(&repo);
+    write_file(&path, "src.rs", "wip\n");
+    let run = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    assert!(run.assert_one_line_error().contains("src.rs"));
+    assert!(path.join("src.rs").is_file());
+}
+
+#[test]
+fn remove_with_no_worktree_succeeds() {
+    let repo = setup();
+    let run = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(!wt_path(&repo).exists());
+}
+
+#[test]
+fn json_prints_the_path_the_state_and_the_drives_for_an_add_and_the_removal_for_a_remove() {
+    let repo = setup();
+    let path = wt_path(&repo);
+    let added = repo.run(&["--json", "worktree", "MIS-0001"]).json();
+    assert_eq!(added["mission"], "MIS-0001", "{added}");
+    assert_eq!(added["path"], path.to_str().unwrap(), "{added}");
+    assert_eq!(added["created"], true, "{added}");
+    let drives = added["drives"].as_array().unwrap();
+    let ids: Vec<&str> = drives.iter().map(|d| d["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["DRV-0001", "DRV-0002"], "{added}");
+    assert!(drives.iter().all(|d| d["restored"] == true), "{added}");
+    let again = repo.run(&["--json", "worktree", "MIS-0001"]).json();
+    assert_eq!(again["created"], false, "{again}");
+    assert!(
+        again["drives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["restored"] == false),
+        "{again}"
+    );
+    let removed = repo
+        .run(&["--json", "worktree", "MIS-0001", "--remove"])
+        .json();
+    assert_eq!(removed["mission"], "MIS-0001", "{removed}");
+    assert_eq!(removed["path"], path.to_str().unwrap(), "{removed}");
+    assert_eq!(removed["removed"], true, "{removed}");
+    let none = repo
+        .run(&["--json", "worktree", "MIS-0001", "--remove"])
+        .json();
+    assert_eq!(none["removed"], false, "{none}");
+}
+
+// Fix round 1: the mission's own drive is restored, and checked on remove, like the others.
+
+/// A repository with a commit and MIS-0001 made by `mission new`, so DRV-0001 is its own
+/// drive, saved once with `findings/a.md`. No drive is declared.
+fn own_setup() -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    let plan = plan_file(&repo.outside(), "own-plan", &plan_text("Own", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    write_file(
+        &folder(&repo.path, "DRV-0001"),
+        "findings/a.md",
+        "own notes\n",
+    );
+    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    repo
+}
+
+#[test]
+fn an_add_restores_the_missions_own_drive_in_the_worktree() {
+    let repo = own_setup();
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let files = files_of(&folder(&wt_path(&repo), "DRV-0001"));
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(files["findings/a.md"], b"own notes\n");
+    assert!(run.stdout.contains("DRV-0001"), "{}", run.stdout);
+}
+
+#[test]
+fn a_second_add_leaves_an_unsaved_file_in_the_own_drive_folder() {
+    let repo = own_setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let own = folder(&wt_path(&repo), "DRV-0001");
+    write_file(&own, "findings/extra.md", "unsaved\n");
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let files = files_of(&own);
+    assert_eq!(files["findings/extra.md"], b"unsaved\n");
+    assert_eq!(files["findings/a.md"], b"own notes\n");
+}
+
+#[test]
+fn a_cleaned_own_drive_gets_one_warning_naming_it() {
+    let repo = own_setup();
+    let store = repo.store();
+    let head = store.read::<Drive>(DriveId::new(1)).unwrap().unwrap().head;
+    store
+        .append::<Drive>(
+            DriveId::new(1),
+            Some(head),
+            &Record::Event(DriveEvent::Cleaned { at: at(5) }),
+        )
+        .unwrap();
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(lines[0].contains("DRV-0001"), "{}", lines[0]);
+    assert!(!folder(&wt_path(&repo), "DRV-0001").exists());
+}
+
+#[test]
+fn remove_is_refused_for_an_unsaved_file_in_the_own_drive_until_it_is_saved() {
+    let repo = own_setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(&repo);
+    write_file(
+        &folder(&path, "DRV-0001"),
+        "findings/new.md",
+        "never saved\n",
+    );
+    let refused = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    let line = refused.assert_one_line_error();
+    assert!(line.contains("DRV-0001"), "{line}");
+    assert!(line.contains("minifactory drive save"), "{line}");
+    assert!(path.is_dir());
+    let save = run(&path, &["drive", "save", "DRV-0001"]);
+    assert_eq!(save.code, 0, "{}", save.stderr);
+    let removed = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    assert_eq!(removed.code, 0, "{}", removed.stderr);
+    assert!(!path.exists());
+}
+
+#[test]
+fn an_own_drive_also_declared_is_restored_once_and_listed_first_in_json() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(
+        &repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "shared",
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+        ],
+    );
+    let store = repo.store();
+    let id = store.allocate::<MissionId>().unwrap();
+    let own = store.allocate::<DriveId>().unwrap();
+    let mut mission = Mission::new(id, "Both");
+    mission.drive = Some(own);
+    mission.drives = vec![DriveId::new(1), own, DriveId::new(1)];
+    store
+        .create_mission_with_drive(&mission, &Drive::for_mission(own, id))
+        .unwrap();
+    let added = repo.run(&["--json", "worktree", "MIS-0001"]).json();
+    let ids: Vec<&str> = added["drives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["DRV-0002", "DRV-0001"], "{added}");
+    assert!(
+        added["drives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["restored"] == true),
+        "{added}"
+    );
+}

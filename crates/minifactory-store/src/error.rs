@@ -169,6 +169,18 @@ pub enum StoreError {
         sent: bool,
         reason: String,
     },
+    /// The mission's worktree cannot be added: its path or branch is held by something
+    /// else, or HEAD names no branch to start from.
+    #[error("cannot add the worktree {}: {reason}", .path.display())]
+    WorktreeHeld { path: PathBuf, reason: String },
+    /// A worktree with changes git shows, which a removal would drop. `files` holds the
+    /// first few; `more` counts the rest.
+    #[error("the worktree {} holds uncommitted changes: {}{}", .path.display(), .files.join(", "), if *.more == 0 { String::new() } else { format!(" and {} more", .more) })]
+    WorktreeDirty {
+        path: PathBuf,
+        files: Vec<String>,
+        more: usize,
+    },
     /// A clean the rules of DEC-0014 refuse: nothing was written.
     #[error(transparent)]
     NotCleanable(#[from] CleanRefusal),
@@ -206,6 +218,8 @@ impl StoreError {
             | StoreError::DriveRefused { .. }
             | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
+            | StoreError::WorktreeHeld { .. }
+            | StoreError::WorktreeDirty { .. }
             | StoreError::NoSuchSave { .. }
             | StoreError::DriveCleaned { .. }
             | StoreError::NotCleanable(_)

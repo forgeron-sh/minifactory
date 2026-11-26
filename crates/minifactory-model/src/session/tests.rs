@@ -442,3 +442,32 @@ fn a_heartbeat_after_waiting_is_refused() {
         Err(Refusal::SessionOver { session: ses() })
     );
 }
+
+// MIS-0028: a launch `run` could not make or wait for is its own end.
+
+#[test]
+fn failed_is_an_end_serialized_failed() {
+    assert_eq!(
+        serde_json::to_value(Ending::Failed).unwrap(),
+        serde_json::json!("failed")
+    );
+    assert_eq!(
+        serde_json::from_value::<Ending>(serde_json::json!("failed")).unwrap(),
+        Ending::Failed
+    );
+    let session = started()
+        .apply(&SessionEvent::Ended {
+            at: at(START + 10),
+            how: Ending::Failed,
+        })
+        .unwrap();
+    assert_eq!(
+        session.end,
+        Some(SessionEnd::Ended {
+            at: at(START + 10),
+            how: Ending::Failed
+        })
+    );
+    assert_eq!(session.validate(), Ok(()));
+    assert_eq!(session.state(at(START + 10_000)), SessionState::Ended);
+}

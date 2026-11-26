@@ -28,6 +28,9 @@ pub enum Ending {
     /// The agent stopped on its own while a question it asked was open (DEC-0017). The
     /// question names its session, so the end names no question.
     Waiting,
+    /// `run` could not launch the agent or wait for it, so what the agent did is unknown
+    /// to it: a missing program, a deadline the clock cannot hold, a failed wait.
+    Failed,
 }
 
 /// The end of a session: written by its own `run`, or recorded as lost by another one

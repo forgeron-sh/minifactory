@@ -33,10 +33,6 @@ pub const SESSION_VAR: &str = "MINIFACTORY_SESSION";
 /// on, now answered (DEC-0017): identifiers only, so no answer text is read from it.
 pub const ANSWERS_VAR: &str = "MINIFACTORY_ANSWERS";
 
-/// The end recorded for a session whose agent could not be launched or waited for: the
-/// code `run` itself exits with then.
-const LAUNCH_FAILED: i32 = 1;
-
 /// `run`'s exit code when the session timed out, as `timeout(1)`'s.
 const TIMED_OUT: u8 = 124;
 
@@ -467,20 +463,29 @@ pub fn answers(
     mission: MissionId,
     role: Role,
 ) -> Option<String> {
-    let previous = sessions
+    let mut own: Vec<&Session> = sessions
         .iter()
         .filter(|session| session.mission == mission && session.role == role)
-        .max_by_key(|session| (session.started_at, session.id))?;
-    let waited = matches!(
-        previous.end,
-        Some(SessionEnd::Ended {
-            how: Ending::Waiting,
-            ..
-        })
-    );
-    if !waited {
-        return None;
+        .collect();
+    own.sort_by_key(|session| std::cmp::Reverse((session.started_at, session.id)));
+    // Walked from the latest back: a session whose agent did not run to an end of its
+    // own has not read the answers, so they stay for the next one.
+    let mut previous = None;
+    for session in own {
+        match session.end {
+            None => return None,
+            Some(SessionEnd::Lost { .. }) => {}
+            Some(SessionEnd::Ended { how, .. }) => match how {
+                Ending::Failed | Ending::TimedOut | Ending::Interrupted => {}
+                Ending::Waiting => {
+                    previous = Some(session);
+                    break;
+                }
+                Ending::Exited { .. } => return None,
+            },
+        }
     }
+    let previous = previous?;
     let mut asked: Vec<QuestionId> = questions
         .iter()
         .filter(|question| question.session == previous.id)
@@ -786,9 +791,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let deadline = match deadline(request.timeout, &what) {
         Ok(deadline) => deadline,
         Err(failure) => {
-            recorder.end(Ending::Exited {
-                code: LAUNCH_FAILED,
-            });
+            recorder.end(Ending::Failed);
             return Ok(failed(&recorder, failure));
         }
     };
@@ -805,9 +808,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Ok(ended) => ended,
         Err(err) => {
             // Never left running: the end is written before the failure is reported.
-            recorder.end(Ending::Exited {
-                code: LAUNCH_FAILED,
-            });
+            recorder.end(Ending::Failed);
             return Ok(failed(
                 &recorder,
                 Failure::new(
@@ -842,7 +843,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             let code = exit_code(status);
             let status = match how {
                 Ending::Waiting => json!("waiting"),
-                Ending::Exited { .. } | Ending::TimedOut | Ending::Interrupted => json!(code),
+                Ending::Exited { .. } | Ending::TimedOut | Ending::Interrupted | Ending::Failed => {
+                    json!(code)
+                }
             };
             Ok(warn(
                 Output::new(Vec::new(), summary(status)).with_code(code),
