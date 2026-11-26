@@ -25,7 +25,7 @@ After this mission:
 
 **Out of scope.**
 - Telling a failed spawn from a failed wait: `spawn_and_wait` (`session.rs`) returns one error for both, and both mean the agent's run is unknown to `run`. One ending covers both.
-- NB-0097 (whether `matches!` on a project enum counts under the no-catch-all rule): a question for the human; this mission uses exhaustive matches where it adds code.
+- Rewriting existing `matches!` on `Ending` or `SessionEnd`: CLAUDE.md now allows them where the default answer is safe (NB-0097, fixed); this mission uses exhaustive matches where it adds code.
 - Answers given to more than one session: once a session whose agent ran to an exit of its own has started after the `waiting` one, the answers are not given again.
 
 **Accepted risks.**
@@ -37,7 +37,7 @@ After this mission:
 
 ## Milestones
 
-1. **The ending and the rule, tests first.** In `crates/minifactory-model/src/session.rs` (exists), `Ending` gains `Failed`, serialized `failed`. The exhaustive match in `shown.rs` (exists) shows it as `failed to launch or wait`.
+1. **The ending and the rule, tests first.** In `crates/minifactory-model/src/session.rs` (exists), `Ending` gains `Failed`, serialized `failed`. The exhaustive match in `shown.rs` (exists) shows it as `failed to launch or wait`, and the summary `status` match at the end of `run` in `run.rs` gains its arm (see Notes).
 
    In `run.rs` (exists), `answers` (exists) changes its rule. It walks the role's sessions on the mission from the most recent backward:
    - it skips each session that ended `failed`, `timed out` or `interrupted`, or was recorded `lost`;
@@ -87,10 +87,10 @@ After this mission:
 **Choices made by the author.**
 - One ending for a failed spawn and a failed wait, for the reason in Scope.
 - The answers walk past every session whose agent did not run to its own end: the human answered for an agent that has not yet read the answer.
-- Exhaustive matches in the new code: NB-0097 is open, and the stricter reading costs a few lines.
+- Exhaustive matches in `answers`: each new ending must be placed on the skip or the stop side, so a catch-all there would decide for a future variant.
 
-The exhaustive matches on `Ending` at commit `b7fbd3a` are in `shown.rs` only. Re-check with `git grep` at the base commit. If MIS-0027 added one, it joins `touches` only for its arm; say so in the report.
+The exhaustive matches on `Ending` at MIS-0027's fix round 1 (`c110104`) are two: the one in `shown.rs`, and the summary `status` in `run.rs`'s end of `run`, on the path where the agent ran. `Failed` never reaches that path. Its arm there gives the exit code, as the other endings of a process do, so the match stays exhaustive in milestone 1. Re-check with `git grep` at the base commit; a match not listed here and outside `touches` is a stop condition.
 
 **Notebook.** NB-0085 and NB-0096 are settled here; the reviewer proposes them `fixed`.
 
-**Stop condition.** If a change is needed outside `touches` (beyond an `Ending` arm added by MIS-0027), stop and say so in the report. No new dependency.
+**Stop condition.** If a change is needed outside `touches`, stop and say so in the report. No new dependency.
