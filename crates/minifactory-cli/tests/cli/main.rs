@@ -66,3 +66,5 @@ mod search;
 mod sessions;
 #[cfg(test)]
 mod sync;
+#[cfg(test)]
+mod worktree;

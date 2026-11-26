@@ -26,6 +26,7 @@ mod session;
 mod shown;
 mod sync;
 mod time;
+mod worktree;
 mod write;
 
 use std::ffi::OsString;
@@ -85,6 +86,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             timeout,
             dry_run,
         }),
+        Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),
