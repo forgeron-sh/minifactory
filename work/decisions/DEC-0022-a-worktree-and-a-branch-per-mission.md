@@ -1,7 +1,7 @@
 +++
 id = "DEC-0022"
 title = "Each mission's code is written in its own worktree and branch, and the orchestrator merges it locally"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
@@ -13,6 +13,8 @@ The options weighed:
 - **Everything on the current branch and working tree.** Nothing to merge, but nothing to refuse either: a `not valid` mission leaves its code in the human's tree, and the human cannot work beside the orchestrator.
 - **A branch per mission in the human's working tree.** The orchestrator switches branches under the human's feet; uncommitted work of the human blocks it.
 - **A worktree and a branch per mission.** The human's tree is never touched; each mission's code stays apart until merged, and a later decision can run two missions at once without changing this one.
+
+The human accepted this decision on 2026-11-26.
 
 ## Choice
 
