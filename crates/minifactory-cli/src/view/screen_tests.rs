@@ -40,7 +40,8 @@ fn screen_of(terminal: &Terminal<TestBackend>) -> String {
 }
 
 fn drawn(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(110, 36)).expect("terminal");
+    // Wide enough that no row of the fixture wraps.
+    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
     terminal.draw(|frame| draw(frame, app)).expect("draws");
     screen_of(&terminal)
 }
