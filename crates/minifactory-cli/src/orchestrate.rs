@@ -717,7 +717,7 @@ impl Live<'_> {
             all: true,
         };
         let ended =
-            spawn_and_wait_with(command, None, ignored, relay, Some(&self.watch), &mut || {})
+            spawn_and_wait_with(command, None, ignored, relay, Some(self.watch), &mut || {})
                 .map_err(|err| {
                     Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
                 })?;
