@@ -109,5 +109,69 @@ pub fn dispose(
     }
 }
 
+/// What a mission became in a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fate {
+    Merged,
+    Held {
+        reason: String,
+        next: String,
+    },
+    Waiting {
+        question: QuestionId,
+        first_line: String,
+    },
+    Problem,
+    /// A human changed it during the run, and it is as they left it.
+    Left(MissionState),
+    /// It stopped for a reason that holds, and the hold could not be recorded.
+    NotHeld {
+        reason: String,
+        why: String,
+    },
+    /// The mission the interrupt reached.
+    Interrupted,
+    /// After an interrupt, its turn never came.
+    NotReached,
+}
+
+impl Fate {
+    pub const fn merged(&self) -> bool {
+        matches!(self, Self::Merged)
+    }
+
+    /// The fate in a word, as `--json` names it.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Merged => "merged",
+            Self::Held { .. } => "held",
+            Self::Waiting { .. } => "waiting",
+            Self::Problem => "problem",
+            Self::Left(_) => "left",
+            Self::NotHeld { .. } => "not_held",
+            Self::Interrupted => "interrupted",
+            Self::NotReached => "not_reached",
+        }
+    }
+
+    /// The summary line of `mission`.
+    pub fn line(&self, mission: MissionId) -> String {
+        let what = match self {
+            Self::Merged => "merged".to_owned(),
+            Self::Held { reason, .. } => format!("held ({reason})"),
+            Self::Waiting {
+                question,
+                first_line,
+            } => format!("waiting ({question}: {first_line})"),
+            Self::Problem => "problem".to_owned(),
+            Self::Left(state) => format!("left {state}"),
+            Self::NotHeld { reason, why } => format!("stopped ({reason}); not held: {why}"),
+            Self::Interrupted => "interrupted".to_owned(),
+            Self::NotReached => "not reached (interrupted)".to_owned(),
+        };
+        format!("{mission}  {what}")
+    }
+}
+
 #[cfg(test)]
 mod tests;

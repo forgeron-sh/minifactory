@@ -142,7 +142,10 @@ pub enum Command {
     /// launch the session whose turn it is through run (coder, reviewer, fixer), read the
     /// mission after each, and merge it when it is done. Stops, saying why and what to run
     /// next, where only a human can go on: exit 0 for a merged mission, 1 for any stop.
-    /// A human gate.
+    /// With no mission, carry the queue built once at the start (the missions validated,
+    /// oldest validation first) in turn: a mission that waits on a question or is in problem
+    /// is left as it is, any other stop holds the mission, and an interrupt ends the run.
+    /// Exit 0 when every mission merged. A human gate.
     Orchestrate {
         #[arg(value_name = "MIS-ID")]
         id: Option<String>,

@@ -8,10 +8,10 @@ use std::process::Command;
 
 use anyhow::Result;
 use minifactory_model::{
-    Ending, EntityKind, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role,
-    Session, SessionEnd, SessionId,
+    Ending, EntityKind, MissionEvent, MissionId, MissionSnapshot, MissionState, Question,
+    QuestionId, Role, Session, SessionEnd, SessionId,
 };
-use minifactory_store::Store;
+use minifactory_store::{Record, Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -19,7 +19,8 @@ use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{Turn, hold_reason, turn, waiting_on};
 use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
-use crate::{merge, shown, worktree};
+use crate::{merge, mission, shown, worktree};
+use queue::{Candidate, Disposition, Fate};
 
 /// The most sessions one run launches: the coder, four reviews and three fixers.
 pub const MAX_SESSIONS: usize = 8;
@@ -27,10 +28,13 @@ pub const MAX_SESSIONS: usize = 8;
 /// The exit codes of an agent ended by a hangup, an interrupt or a termination.
 const SIGNAL_CODES: [i32; 3] = [129, 130, 143];
 
+/// Starts the reason of every stop caused by an interrupt, a termination or a hangup.
+const INTERRUPTED: &str = "interrupted";
+
 /// The stop after an interrupt, a termination or a hangup: nothing more starts.
 fn interrupt_stop(id: MissionId) -> Stop {
     Stop {
-        reason: "interrupted".to_owned(),
+        reason: INTERRUPTED.to_owned(),
         next: format!("minifactory orchestrate {id}"),
     }
 }
@@ -274,6 +278,7 @@ mod signals {
 }
 
 /// What `minifactory orchestrate` was asked.
+/// `mission` is none to carry the queue.
 pub struct Request<'a> {
     pub mission: Option<&'a str>,
     pub timeout: Option<NonZeroU64>,
@@ -282,26 +287,29 @@ pub struct Request<'a> {
 
 pub fn run(request: &Request<'_>) -> Result<Output> {
     require_human(Actor::from_env()?, "orchestrate")?;
-    let Some(mission) = request.mission else {
-        return Ok(Output::new(Vec::new(), json!({})));
-    };
-    let id: MissionId = shown::parse(mission, EntityKind::Mission)?;
+    let id: Option<MissionId> = request
+        .mission
+        .map(|mission| shown::parse(mission, EntityKind::Mission))
+        .transpose()?;
     // Before the first read, so no signal of the whole run goes unseen.
     let watch = signals::Watch::start().map_err(|why| {
         Failure::new(
-            format!("cannot orchestrate {id}"),
+            id.map_or_else(
+                || "cannot orchestrate".to_owned(),
+                |id| format!("cannot orchestrate {id}"),
+            ),
             why,
             Some("run minifactory orchestrate where /proc is mounted".to_owned()),
         )
     })?;
-    let mut live = Live {
-        watch,
-        id,
-        text: id.to_string(),
-        timeout: request.timeout,
-        json: request.json,
-        steps: Vec::new(),
-    };
+    match id {
+        Some(id) => run_one(id, request, &watch),
+        None => run_queue(request, &watch),
+    }
+}
+
+fn run_one(id: MissionId, request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
+    let mut live = Live::new(id, request, watch);
     let outcome = drive(id, &mut live)?;
     let stop = match &outcome {
         Outcome::Merged => None,
@@ -327,18 +335,205 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     })
 }
 
+/// The missions to carry, read once: the queue is fixed for the run (DEC-0021).
+fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<MissionId>> {
+    let what = "cannot orchestrate: cannot read the missions";
+    let listing = store
+        .list::<MissionId>()
+        .map_err(|err| Failure::store(what, &err))?;
+    let mut candidates = Vec::new();
+    for id in listing.ids {
+        let Some(entry) = store
+            .read::<MissionSnapshot>(id)
+            .map_err(|err| Failure::store(what, &err))?
+        else {
+            continue;
+        };
+        // The event log holds when the human validated it, as `minifactory log` shows.
+        let validated = store
+            .log::<MissionSnapshot>(id)
+            .map_err(|err| Failure::store(what, &err))?
+            .into_iter()
+            .find_map(|logged| {
+                matches!(logged.record, Record::Event(MissionEvent::Validated { .. }))
+                    .then_some(logged.at)
+            });
+        candidates.push(Candidate {
+            snapshot: entry.snapshot,
+            validated,
+        });
+    }
+    Ok(queue::build(&candidates, questions))
+}
+
+/// A line of one line: runs of whitespace, newlines included, become one space.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Carries `id` with the loop of [`run_one`] and says what it became. A mission stopped
+/// for any reason but an interrupt, a question or `problem` is held (DEC-0025).
+fn carry(
+    id: MissionId,
+    request: &Request<'_>,
+    watch: &signals::Watch,
+) -> Result<(Fate, Vec<String>)> {
+    let mut live = Live::new(id, request, watch);
+    let outcome = match drive(id, &mut live) {
+        Ok(outcome) => outcome,
+        // A failure of one mission does not end the queue; a signal is its cause when seen.
+        Err(_) if watch.raised() => Outcome::Stopped(interrupt_stop(id)),
+        Err(err) => Outcome::Stopped(stop_of(
+            &Failure::from_error(&err),
+            &format!("minifactory board {id}"),
+        )),
+    };
+    let stop = match outcome {
+        Outcome::Merged => return Ok((Fate::Merged, live.steps)),
+        Outcome::Stopped(stop) => stop,
+    };
+    let store = crate::init::open()?;
+    let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
+    let questions = questions_of(&store);
+    let interrupted = watch.raised() || stop.reason.starts_with(INTERRUPTED);
+    let fate = match queue::dispose(interrupted, &snapshot, &questions) {
+        Disposition::Interrupted => Fate::Interrupted,
+        Disposition::Waiting {
+            question,
+            first_line,
+        } => Fate::Waiting {
+            question,
+            first_line,
+        },
+        Disposition::Problem => Fate::Problem,
+        Disposition::Left(state) => Fate::Left(state),
+        Disposition::Hold => {
+            let reason = match flat(&stop.reason) {
+                blank if blank.is_empty() => "stopped".to_owned(),
+                reason => reason,
+            };
+            let next = match flat(&stop.next) {
+                blank if blank.is_empty() => format!("minifactory board {id}"),
+                next => next,
+            };
+            let held = mission::hold(&id.to_string(), &reason, &next)
+                .map_err(|err| Failure::from_error(&err).to_string())
+                .and_then(|output| match output.failure() {
+                    Some(failure) => Err(failure.to_string()),
+                    None => Ok(()),
+                });
+            match held {
+                Ok(()) => Fate::Held { reason, next },
+                Err(why) => Fate::NotHeld { reason, why },
+            }
+        }
+    };
+    Ok((fate, live.steps))
+}
+
+fn run_queue(request: &Request<'_>, watch: &signals::Watch) -> Result<Output> {
+    let store = crate::init::open()?;
+    let queue = queue_of(&store, &questions_of(&store))?;
+    drop(store);
+    if queue.is_empty() {
+        return Ok(Output::new(
+            vec!["nothing to orchestrate".to_owned()],
+            json!({ "merged": true, "missions": [] }),
+        ));
+    }
+    let mut fates: Vec<(MissionId, Fate, Vec<String>)> = Vec::new();
+    let mut interrupted = false;
+    for id in queue {
+        // An interrupt between two missions, or during one, starts nothing more.
+        interrupted = interrupted || watch.raised();
+        if interrupted {
+            fates.push((id, Fate::NotReached, Vec::new()));
+            continue;
+        }
+        if !request.json {
+            let mut stdout = std::io::stdout().lock();
+            // A closed pipe: the final value says the same.
+            writeln!(stdout, "carrying {id}")
+                .and_then(|()| stdout.flush())
+                .ok();
+        }
+        let (fate, steps) = carry(id, request, watch)?;
+        interrupted = fate == Fate::Interrupted;
+        fates.push((id, fate, steps));
+    }
+    let merged = fates.iter().all(|(_, fate, _)| fate.merged());
+    let text: Vec<String> = fates.iter().map(|(id, fate, _)| fate.line(*id)).collect();
+    let value = json!({
+        "merged": merged,
+        "missions": fates
+            .iter()
+            .map(|(id, fate, steps)| {
+                let mut entry = json!({
+                    "mission": id.to_string(),
+                    "result": fate.name(),
+                    "line": fate.line(*id),
+                    "steps": steps,
+                });
+                if let (Fate::Held { reason, next }, serde_json::Value::Object(map)) =
+                    (fate, &mut entry)
+                {
+                    map.insert("reason".to_owned(), json!(reason));
+                    map.insert("next".to_owned(), json!(next));
+                }
+                entry
+            })
+            .collect::<Vec<_>>(),
+    });
+    let output = Output::new(text, value);
+    if merged {
+        return Ok(output);
+    }
+    let unmerged: Vec<String> = fates
+        .iter()
+        .filter(|(_, fate, _)| !fate.merged())
+        .map(|(id, fate, _)| format!("{id} {}", fate.name()))
+        .collect();
+    let fix = if interrupted {
+        "minifactory orchestrate"
+    } else {
+        "minifactory inbox"
+    };
+    Ok(output.failed(Failure::new(
+        format!(
+            "orchestrate left {} of {} missions unmerged",
+            unmerged.len(),
+            fates.len()
+        ),
+        unmerged.join(", "),
+        Some(fix.to_owned()),
+    )))
+}
+
 /// The world: the store, the worktree, `minifactory run` as a child process and the merge.
-struct Live {
+struct Live<'a> {
     id: MissionId,
     text: String,
     timeout: Option<NonZeroU64>,
     json: bool,
     steps: Vec<String>,
     /// Signals noticed since the run started, in any step, not only during a session.
-    watch: signals::Watch,
+    watch: &'a signals::Watch,
 }
 
-impl Live {
+impl<'a> Live<'a> {
+    fn new(id: MissionId, request: &Request<'_>, watch: &'a signals::Watch) -> Self {
+        Self {
+            id,
+            text: id.to_string(),
+            timeout: request.timeout,
+            json: request.json,
+            steps: Vec::new(),
+            watch,
+        }
+    }
+}
+
+impl Live<'_> {
     fn what(&self) -> String {
         format!("cannot orchestrate {}", self.id)
     }
@@ -385,6 +580,21 @@ fn session_ids(store: &Store) -> Result<Vec<SessionId>, Failure> {
     Ok(listing.ids)
 }
 
+/// Every question of the store. A store that cannot list them gives none, and a question
+/// that cannot be read is left to `list questions`, which reports it: callers have a
+/// fallback for a question they do not find.
+fn questions_of(store: &Store) -> Vec<Question> {
+    let mut questions = Vec::new();
+    if let Ok(listing) = store.list::<QuestionId>() {
+        for question in listing.ids {
+            if let Ok(Some(entry)) = store.read::<Question>(question) {
+                questions.push(entry.snapshot);
+            }
+        }
+    }
+    questions
+}
+
 /// How a session ended, in a few words.
 fn how(end: Option<SessionEnd>) -> String {
     match end {
@@ -400,7 +610,7 @@ fn how(end: Option<SessionEnd>) -> String {
     }
 }
 
-impl Live {
+impl Live<'_> {
     /// What to do once `session` of `role` ended: stop on an interrupt or a question,
     /// otherwise go on, and let the board say whether the mission moved.
     fn after(&self, store: &Store, role: Role, session: &Session, interrupted: bool) -> After {
@@ -420,23 +630,14 @@ impl Live {
             && SIGNAL_CODES.contains(&code)
         {
             return After::Stop(Stop {
-                reason: format!("interrupted: the {role} ended by a signal (exit code {code})"),
+                reason: format!("{INTERRUPTED}: the {role} ended by a signal (exit code {code})"),
                 next: format!("minifactory orchestrate {id}"),
             });
         }
         if ending != Some(Ending::Waiting) {
             return After::Continue;
         }
-        let mut questions = Vec::new();
-        // A store that cannot list its questions leaves the fallback stop below.
-        if let Ok(listing) = store.list::<QuestionId>() {
-            for question in listing.ids {
-                // One that cannot be read is left to `list questions`, which reports it.
-                if let Ok(Some(entry)) = store.read::<Question>(question) {
-                    questions.push(entry.snapshot);
-                }
-            }
-        }
+        let questions = questions_of(store);
         match waiting_on(&questions, id, role) {
             Some(question) => After::Stop(Stop {
                 reason: format!(
@@ -454,7 +655,7 @@ impl Live {
     }
 }
 
-impl Ports for Live {
+impl Ports for Live<'_> {
     fn interrupted(&mut self) -> bool {
         self.watch.raised()
     }
@@ -496,7 +697,7 @@ impl Ports for Live {
     }
 }
 
-impl Live {
+impl Live<'_> {
     fn start_session(&mut self, role: Role) -> Result<After> {
         let id = self.id;
         let what = self.what();
