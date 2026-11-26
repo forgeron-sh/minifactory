@@ -1,7 +1,7 @@
 +++
 id = "MIS-0029"
 title = "checks: the repository names its checks in .minifactory/checks.toml, and minifactory checks runs them"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
