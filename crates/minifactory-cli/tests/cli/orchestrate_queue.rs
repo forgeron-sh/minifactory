@@ -316,15 +316,15 @@ fn a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupte
             // The hold was written before the signal was seen. Either the signal is seen
             // in the same step (`held, then interrupted`), or the second mission's turn
             // had come and its first step was stopped: it is `interrupted`, with no coder.
-            assert!(
-                line.contains("held, then interrupted") || line.starts_with("MIS-0001  held ("),
-                "{what}: {line}"
-            );
-            assert!(
-                second_line == "MIS-0002  not reached (interrupted)"
-                    || second_line == "MIS-0002  interrupted",
-                "{what}: {second_line}"
-            );
+            // The two lines go together: the signal seen in the same step as the hold
+            // leaves the second mission not reached; a hold read plain means the second
+            // mission's turn came and was stopped. The crossed pairs were never seen.
+            if line.contains("held, then interrupted") {
+                assert_eq!(second_line, "MIS-0002  not reached (interrupted)", "{what}");
+            } else {
+                assert!(line.starts_with("MIS-0001  held ("), "{what}: {line}");
+                assert_eq!(second_line, "MIS-0002  interrupted", "{what}");
+            }
         } else {
             assert_eq!(first.state, MissionState::Ready, "{what}");
             assert!(line.contains("interrupted"), "{what}: {line}");
