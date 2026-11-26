@@ -340,3 +340,54 @@ fn from_a_subdirectory_the_checks_run_in_the_root() {
     let printed = log(&repo, "where");
     assert_eq!(printed.lines().next().unwrap(), root.to_str().unwrap());
 }
+
+#[test]
+fn an_interrupt_just_after_a_check_ends_prints_the_summary_and_exits_130() {
+    // The first check marks its end and exits; the test signals `checks` at once, which
+    // lands between the checks or in the second, whose own run is slow. Either way no
+    // later check completes, the summary names `interrupted`, and the code is 130. With
+    // no watch the window between two checks would end the command by the signal itself.
+    let mut failures = Vec::new();
+    for round in 0..15 {
+        let repo = Repo::new();
+        let ended = repo.outside().join("ended");
+        let later = repo.outside().join("later");
+        write_file(
+            &repo.path,
+            FILE,
+            &[
+                check("first", &format!("touch {}", ended.display()), None),
+                check("second", "sleep 5", Some(60)),
+                check("third", &format!("touch {}", later.display()), None),
+            ]
+            .concat(),
+        );
+        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            .current_dir(&repo.path)
+            .env_remove("MINIFACTORY_ROLE")
+            .arg("checks")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !ended.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let killed = std::process::Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(killed.success());
+        let output = child.wait_with_output().unwrap();
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        if output.status.code() != Some(130) || !stdout.contains("interrupted") || later.exists() {
+            failures.push(format!(
+                "round {round}: {:?} {stdout:?} later={}",
+                output.status,
+                later.exists()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}

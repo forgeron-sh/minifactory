@@ -545,6 +545,50 @@ fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothin
     }
 }
 
+#[test]
+fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
+    // The terminal's INT reaches the orchestrator, `run` and the agent together; the agent
+    // dies of it at once, and the TERM the orchestrator passes on lands in `run` while it
+    // writes the session's end (DEC-0016, DEC-0026: a write under way finishes).
+    use std::os::unix::process::CommandExt;
+    let mut missing = Vec::new();
+    for round in 0..20 {
+        let fx = Fx::new();
+        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            .current_dir(&fx.repo.path)
+            .env_remove("MINIFACTORY_ROLE")
+            .env_remove("MINIFACTORY_SESSION")
+            .envs(fx.envs())
+            .env("AGENT_CODER", "sleep")
+            .args(["orchestrate", "MIS-0001"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while fx.launched().is_empty() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let group = format!("-{}", child.id());
+        let sent = std::process::Command::new("kill")
+            .args(["-INT", "--", &group])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        child.wait_with_output().unwrap();
+        let sessions = fx.sessions();
+        if sessions.is_empty() || sessions.iter().any(|session| session.end.is_none()) {
+            missing.push(round);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "the coder's session had no end recorded in rounds {missing:?}"
+    );
+}
+
 /// `orchestrate` in a process group of its own, as a terminal's foreground program is.
 fn in_a_group(fx: &Fx, envs: &[(&str, &str)]) -> Run {
     use std::os::unix::process::CommandExt;

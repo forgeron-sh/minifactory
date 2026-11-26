@@ -1155,3 +1155,72 @@ fn no_absolute_home_or_xdg_config_home_is_refused_naming_both() {
         }
     }
 }
+
+#[test]
+fn a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code() {
+    // The authority does not answer, so `run` waits for its last push (up to ten
+    // seconds) after the agent is gone. A TERM in that wait is caught, not lethal: the
+    // end is recorded and `run` exits with the code it would have had (DEC-0026).
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let setup = Setup::new();
+    setup.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "ssh://unreachable.invalid/repo.git",
+    ]);
+    setup
+        .repo
+        .git(&["config", "core.sshCommand", "sleep 60; false"]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
+    let started = Instant::now();
+    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .envs(setup.config_env())
+        .env("AGENT_MARK", &setup.mark)
+        .env("AGENT_EXIT", "5")
+        .args(CODER)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !setup.mark.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(setup.mark.exists(), "the agent never ran");
+    // The agent has exited by now; `run` is in the wait for the last push.
+    std::thread::sleep(Duration::from_millis(500));
+    let sent = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(started.elapsed() < Duration::from_secs(20));
+    assert_eq!(output.status.code(), Some(5), "{stderr}");
+    let session = setup
+        .repo
+        .store()
+        .read::<minifactory_model::Session>(
+            "SES-0001".parse::<minifactory_model::SessionId>().unwrap(),
+        )
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    assert!(
+        matches!(
+            session.end,
+            Some(minifactory_model::SessionEnd::Ended {
+                how: minifactory_model::Ending::Exited { code: 5 },
+                ..
+            })
+        ),
+        "{:?}",
+        session.end
+    );
+}
