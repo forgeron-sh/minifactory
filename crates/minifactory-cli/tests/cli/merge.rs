@@ -1,0 +1,349 @@
+//! MIS-0031 milestone 2: `minifactory merge`, through the binary (DEC-0022 to DEC-0024).
+
+use std::path::PathBuf;
+
+use minifactory_model::{Declaration, MissionId, MissionSnapshot};
+
+use crate::common::*;
+use crate::drive::{code_commit, folder};
+
+const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
+const BRANCH: &str = "refs/heads/minifactory/MIS-0001";
+const FILE: &str = ".minifactory/checks.toml";
+
+/// One `[[check]]` running `script` through `sh -c`.
+fn check(name: &str, script: &str) -> String {
+    format!("[[check]]\nname = {name:?}\ncommand = [\"sh\", \"-c\", {script:?}]\n\n")
+}
+
+/// A repository with a commit, `checks` committed on the base when given, and MIS-0001
+/// with its drive, its worktree and one commit of its own (`work.txt`) on its branch. The
+/// mission is `done`, or in `review`.
+fn setup_in(checks: Option<&str>, done: bool) -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    if let Some(text) = checks {
+        write_file(&repo.path, FILE, text);
+        repo.git(&["add", "-f", FILE]);
+        repo.git(&["commit", "-q", "-m", "checks"]);
+    }
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Merge", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let store = repo.store();
+    let milestones = store
+        .read::<MissionSnapshot>(MissionId::new(1))
+        .unwrap()
+        .unwrap()
+        .snapshot
+        .mission
+        .milestones;
+    to_review(&store, MissionId::new(1), &milestones);
+    if done {
+        declare(&store, MissionId::new(1), vec![Declaration::Valid]);
+    }
+    let added = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let wt = wt_path(&repo);
+    write_file(&wt, "work.txt", "work\n");
+    git(&wt, &["add", "work.txt"]);
+    git(&wt, &["commit", "-q", "-m", "work"]);
+    repo
+}
+
+fn setup(checks: &str) -> Repo {
+    setup_in(Some(checks), true)
+}
+
+fn wt_path(repo: &Repo) -> PathBuf {
+    repo.path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees/MIS-0001")
+}
+
+fn temp_path(repo: &Repo) -> PathBuf {
+    repo.path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees/merge-MIS-0001")
+}
+
+fn base_ref(repo: &Repo) -> String {
+    format!("refs/heads/{}", base(repo))
+}
+
+fn base(repo: &Repo) -> String {
+    repo.git(&["symbolic-ref", "--short", "HEAD"])
+}
+
+fn tip(repo: &Repo) -> String {
+    repo.git(&["rev-parse", &base_ref(repo)])
+}
+
+fn passing() -> String {
+    check("fine", "echo all good")
+}
+
+fn failing() -> String {
+    check("boom", "echo first line; echo second line; exit 3")
+}
+
+/// What a refused merge must leave alone.
+fn state(repo: &Repo) -> (String, String, String) {
+    (
+        tip(repo),
+        repo.git(&["status", "--porcelain"]),
+        repo.git(&["worktree", "list", "--porcelain"]),
+    )
+}
+
+#[test]
+fn a_done_mission_with_a_passing_check_is_merged_and_both_worktrees_are_removed() {
+    let repo = setup(&passing());
+    let before = tip(&repo);
+    let branch = repo.git(&["rev-parse", BRANCH]);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let after = tip(&repo);
+    assert_ne!(after, before, "the base did not advance");
+    assert_eq!(
+        repo.git(&["rev-list", "--parents", "-n", "1", &after]),
+        format!("{after} {before} {branch}")
+    );
+    assert_eq!(
+        repo.git(&["log", "-1", "--format=%s", &after]),
+        format!("Merge MIS-0001 into {}", base(&repo))
+    );
+    assert_eq!(
+        std::fs::read(repo.path.join("work.txt")).unwrap(),
+        b"work\n"
+    );
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), after);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert!(!temp_path(&repo).exists(), "the temporary worktree is left");
+    assert!(!wt_path(&repo).exists(), "the mission's worktree is left");
+    assert_eq!(repo.git(&["rev-parse", BRANCH]), branch, "the branch stays");
+    assert!(run.stdout.contains(&after), "{}", run.stdout);
+    assert!(run.stdout.contains(&base(&repo)), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("fine") && run.stdout.contains("passed"),
+        "{}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("removed"), "{}", run.stdout);
+    assert_eq!(run.stderr, "");
+}
+
+#[test]
+fn a_failing_check_leaves_the_base_and_keeps_the_worktree_and_its_log() {
+    let repo = setup(&[passing(), failing()].concat());
+    let before = state(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    run.assert_one_line_error();
+    assert!(run.stderr.contains("boom"), "{}", run.stderr);
+    assert!(run.stdout.contains("fine passed"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("boom failed with code 3"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.contains("first line") && run.stdout.contains("second line"),
+        "{}",
+        run.stdout
+    );
+    let log = temp_path(&repo).join(".minifactory/checks/boom.log");
+    assert!(run.stdout.contains(log.to_str().unwrap()), "{}", run.stdout);
+    assert_eq!(
+        std::fs::read_to_string(&log).unwrap(),
+        "first line\nsecond line\n"
+    );
+    assert_eq!(tip(&repo), before.0);
+    assert_eq!(repo.git(&["status", "--porcelain"]), before.1);
+    assert!(wt_path(&repo).is_dir(), "the mission's worktree stays");
+}
+
+#[test]
+fn a_missing_checks_file_is_refused_and_the_base_is_unchanged() {
+    let repo = setup_in(None, true);
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(FILE), "{line}");
+    assert!(line.contains("git add -f"), "{line}");
+    assert_eq!(tip(&repo), before);
+    assert_eq!(repo.git(&["status", "--porcelain"]), "");
+    assert!(!repo.path.join("work.txt").exists());
+}
+
+#[test]
+fn a_conflict_is_refused_with_its_paths_and_the_base_is_unchanged() {
+    let repo = setup(&passing());
+    let wt = wt_path(&repo);
+    write_file(&wt, "README.md", "from the mission\n");
+    git(&wt, &["commit", "-q", "-a", "-m", "mission readme"]);
+    write_file(&repo.path, "README.md", "from the base\n");
+    repo.git(&["commit", "-q", "-a", "-m", "base readme"]);
+    let before = (tip(&repo), repo.git(&["status", "--porcelain"]));
+    let run = repo.run(&["merge", "MIS-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("README.md"), "{line}");
+    // The temporary worktree, which holds the conflict's evidence, is kept.
+    assert!(temp_path(&repo).is_dir());
+    assert_eq!((tip(&repo), repo.git(&["status", "--porcelain"])), before);
+    assert!(
+        std::fs::read_to_string(repo.path.join("README.md"))
+            .unwrap()
+            .contains("from the base")
+    );
+}
+
+#[test]
+fn a_dirty_base_worktree_with_an_untracked_file_is_refused_and_untouched() {
+    let repo = setup(&passing());
+    write_file(&repo.path, "mine.txt", "mine\n");
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("mine.txt"), "{line}");
+    assert_eq!(tip(&repo), before);
+    assert_eq!(
+        std::fs::read(repo.path.join("mine.txt")).unwrap(),
+        b"mine\n"
+    );
+    assert!(!repo.path.join("work.txt").exists());
+    assert!(wt_path(&repo).is_dir(), "the mission's worktree stays");
+}
+
+#[test]
+fn a_dirty_base_worktree_with_a_modified_file_is_refused_and_untouched() {
+    let repo = setup(&passing());
+    write_file(&repo.path, "README.md", "my edit\n");
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("README.md"), "{line}");
+    assert_eq!(tip(&repo), before);
+    assert_eq!(
+        std::fs::read(repo.path.join("README.md")).unwrap(),
+        b"my edit\n"
+    );
+    assert!(!repo.path.join("work.txt").exists());
+}
+
+#[test]
+fn a_mission_in_review_is_refused_before_any_git_step() {
+    let repo = setup_in(Some(&passing()), false);
+    let before = state(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("review"), "{line}");
+    assert!(line.contains("MIS-0001"), "{line}");
+    assert!(!temp_path(&repo).exists());
+    assert_eq!(state(&repo), before);
+}
+
+#[test]
+fn a_mission_that_does_not_exist_is_refused_before_any_git_step() {
+    let repo = setup(&passing());
+    let before = state(&repo);
+    let run = repo.run(&["merge", "MIS-0099"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("MIS-0099"), "{line}");
+    assert!(!temp_path(&repo).exists());
+    assert_eq!(state(&repo), before);
+}
+
+#[test]
+fn an_agent_role_is_refused_with_nothing_made() {
+    let repo = setup(&passing());
+    let before = state(&repo);
+    for role in ROLES {
+        let run = run_as(&repo.path, role, &["merge", "MIS-0001"]);
+        let line = run.assert_one_line_error();
+        assert!(line.contains("minifactory merge"), "{role}: {line}");
+        assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
+    }
+    assert!(!temp_path(&repo).exists());
+    assert_eq!(state(&repo), before);
+}
+
+#[test]
+fn an_unsaved_drive_file_keeps_the_mission_worktree_with_one_warning() {
+    let repo = setup(&passing());
+    let wt = wt_path(&repo);
+    write_file(
+        &folder(&wt, "DRV-0001"),
+        "findings/unsaved.md",
+        "never saved\n",
+    );
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_ne!(tip(&repo), before, "the base advanced");
+    assert!(repo.path.join("work.txt").is_file());
+    assert!(!temp_path(&repo).exists());
+    assert!(wt.is_dir(), "the mission's worktree is kept");
+    let warnings: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(warnings.len(), 1, "{:?}", run.stderr);
+    assert!(warnings[0].contains("DRV-0001"), "{}", warnings[0]);
+    assert!(
+        warnings[0].contains("never saved"),
+        "the reason: {}",
+        warnings[0]
+    );
+    assert!(run.stdout.contains("kept"), "{}", run.stdout);
+}
+
+#[test]
+fn an_already_merged_mission_exits_0_and_changes_nothing() {
+    let repo = setup(&passing());
+    repo.git(&["merge", "-q", "--no-edit", BRANCH]);
+    let before = state(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("already merged"), "{}", run.stdout);
+    assert_eq!(run.stderr, "");
+    assert_eq!(state(&repo), before);
+    assert!(!temp_path(&repo).exists());
+    assert!(wt_path(&repo).is_dir());
+}
+
+#[test]
+fn json_of_a_success_gives_the_base_the_commit_the_checks_and_the_removal() {
+    let repo = setup(&[passing(), check("second", "true")].concat());
+    let run = repo.run(&["merge", "MIS-0001", "--json"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let json = run.json();
+    assert_eq!(json["mission"], "MIS-0001");
+    assert_eq!(json["base"], base(&repo));
+    assert_eq!(json["commit"], tip(&repo));
+    let checks = json["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 2, "{json}");
+    assert_eq!(checks[0]["name"], "fine");
+    assert_eq!(checks[0]["result"], "passed");
+    assert_eq!(checks[1]["name"], "second");
+    assert_eq!(json["worktree_removed"], true);
+}
+
+#[test]
+fn json_of_a_failing_check_gives_the_failing_check_and_the_error() {
+    let repo = setup(&[passing(), failing()].concat());
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001", "--json"]);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    let json = run.json();
+    assert_eq!(json["mission"], "MIS-0001");
+    assert_eq!(json["merged"], false);
+    let checks = json["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 2, "{json}");
+    assert_eq!(checks[1]["name"], "boom");
+    assert_eq!(checks[1]["result"], "failed");
+    assert_eq!(checks[1]["code"], 3);
+    assert!(
+        checks[1]["log"].as_str().unwrap().ends_with("boom.log"),
+        "{json}"
+    );
+    assert!(json["error"].is_object(), "{json}");
+    assert_eq!(tip(&repo), before);
+}

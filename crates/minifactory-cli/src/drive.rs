@@ -248,6 +248,12 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
         | StoreError::WorktreeDirty { .. }
+        | StoreError::MergeDetached
+        | StoreError::MergeOntoMissionBranch { .. }
+        | StoreError::MissionBranchMissing { .. }
+        | StoreError::MergeConflict { .. }
+        | StoreError::BaseDirty { .. }
+        | StoreError::BaseMoved { .. }
         | StoreError::NeedsGroup { .. }
         | StoreError::CounterLowered { .. }
         | StoreError::NotAllocated { .. }

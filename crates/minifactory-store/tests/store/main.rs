@@ -25,6 +25,8 @@ mod hash;
 #[cfg(test)]
 mod lock;
 #[cfg(test)]
+mod merge;
+#[cfg(test)]
 mod merges;
 #[cfg(test)]
 mod names;
