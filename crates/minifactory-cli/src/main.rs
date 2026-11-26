@@ -12,6 +12,7 @@ mod failure;
 mod fix;
 mod inbox;
 mod init;
+mod merge;
 mod milestone;
 mod mission;
 mod notebook;
@@ -87,6 +88,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
             dry_run,
         }),
         Command::Worktree { id, remove } => worktree::run(&id, remove),
+        Command::Merge { id } => merge::run(&id),
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),

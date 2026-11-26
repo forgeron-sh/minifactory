@@ -131,6 +131,13 @@ pub enum Command {
         #[arg(long)]
         remove: bool,
     },
+    /// Merge a done mission's branch into the base in a temporary worktree, run the
+    /// repository's checks there, and move the base only if both succeed. Removes the
+    /// mission's worktree. A human gate.
+    Merge {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),
