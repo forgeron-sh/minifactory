@@ -1,0 +1,172 @@
+diff --git a/crates/minifactory-cli/tests/cli/merge.rs b/crates/minifactory-cli/tests/cli/merge.rs
+index e4c68be..b4189e5 100644
+--- a/crates/minifactory-cli/tests/cli/merge.rs
++++ b/crates/minifactory-cli/tests/cli/merge.rs
+@@ -433,3 +433,43 @@ fn an_interrupt_that_comes_with_the_last_check_leaves_the_base_unchanged() {
+     let output = merging(&repo).wait_with_output().unwrap();
+     after_an_interrupt(&repo, &before, &output);
+ }
++
++/// Reviewer's stress (not committed): the three interrupt cases of the merge, repeated.
++#[test]
++#[ignore]
++fn review_merge_stress() {
++    for round in 0..10 {
++        for case in ["during", "with-a-check", "with-the-last"] {
++            let dir = tempfile::tempdir().unwrap();
++            let started = dir.path().join("started");
++            let repo = match case {
++                "during" => setup(&format!(
++                    "[[check]]\nname = \"slow\"\ncommand = [\"sh\", \"-c\", \"touch {}; sleep 30\"]\ntimeout_seconds = 60\n",
++                    started.display()
++                )),
++                "with-a-check" => setup(&format!("{}{}", check("signalling", "kill -INT $PPID; exit 0"), check("after", "touch ../later-ran"))),
++                _ => setup(&check("signalling", "kill -INT $PPID; exit 0")),
++            };
++            let before = tip(&repo);
++            let child = merging(&repo);
++            if case == "during" {
++                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
++                while !started.exists() && std::time::Instant::now() < deadline {
++                    std::thread::sleep(std::time::Duration::from_millis(20));
++                }
++                std::process::Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
++            }
++            let output = child.wait_with_output().unwrap();
++            let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
++            let mut why = Vec::new();
++            if output.status.code() == Some(0) { why.push("exit 0".to_owned()); }
++            if output.status.code().is_none() { why.push(format!("killed {:?}", output.status)); }
++            if !text.contains("interrupted") { why.push("no interrupted".into()); }
++            if !text.contains("minifactory merge MIS-0001") { why.push("no next".into()); }
++            if tip(&repo) != before { why.push("base moved".into()); }
++            if !temp_path(&repo).exists() { why.push("worktree gone".into()); }
++            if temp_path(&repo).parent().unwrap().join("later-ran").exists() { why.push("later check ran".into()); }
++            eprintln!("RM {round} {case} {} code={:?} :: {}", if why.is_empty() { "OK".to_string() } else { format!("FAIL[{}]", why.join("; ")) }, output.status.code(), text.replace('\n', " | "));
++        }
++    }
++}
+diff --git a/crates/minifactory-cli/tests/cli/orchestrate.rs b/crates/minifactory-cli/tests/cli/orchestrate.rs
+index da978c9..747bdac 100644
+--- a/crates/minifactory-cli/tests/cli/orchestrate.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate.rs
+@@ -726,3 +726,67 @@ fn a_stop_with_json_says_why_in_one_value() {
+     assert_eq!(json["steps"].as_array().unwrap().len(), 1, "{json}");
+     assert!(json["error"]["why"].is_string(), "{json}");
+ }
++
++/// Reviewer's reproduction (not committed): one Ctrl-C on `orchestrate` in a terminal,
++/// with an agent that dies of the INT at once, as `sleep` does.
++#[test]
++#[ignore]
++fn review_ctrl_c_end_record() {
++    use std::os::unix::process::CommandExt;
++    let mut missing = 0;
++    let mut codes = Vec::new();
++    for _ in 0..20 {
++        let fx = Fx::new();
++        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
++            .current_dir(&fx.repo.path)
++            .env_remove("MINIFACTORY_ROLE")
++            .env_remove("MINIFACTORY_SESSION")
++            .envs(fx.envs())
++            .env("AGENT_CODER", "sleep")
++            .args(["orchestrate", "MIS-0001"])
++            .stdout(Stdio::piped())
++            .stderr(Stdio::piped())
++            .process_group(0)
++            .spawn()
++            .unwrap();
++        let deadline = Instant::now() + Duration::from_secs(30);
++        while fx.launched().is_empty() && Instant::now() < deadline {
++            std::thread::sleep(Duration::from_millis(20));
++        }
++        std::thread::sleep(Duration::from_millis(300));
++        let group = format!("-{}", child.id());
++        assert!(std::process::Command::new("kill").args(["-INT", "--", &group]).status().unwrap().success());
++        let output = child.wait_with_output().unwrap();
++        let sessions = fx.sessions();
++        let ended = sessions.iter().all(|s| s.end.is_some());
++        if !ended { missing += 1; }
++        codes.push(output.status.code().unwrap_or(-1));
++        eprintln!("REPRO ended={ended} sessions={} code={:?} stdout={:?} stderr={:?}", sessions.len(), output.status.code(), String::from_utf8_lossy(&output.stdout).replace('\n'," | "), String::from_utf8_lossy(&output.stderr).replace('\n'," | "));
++    }
++    eprintln!("REPRO missing end records: {missing}/20; codes {codes:?}");
++}
++
++#[test]
++#[ignore]
++fn review4_stress() {
++    for signal in ["INT", "TERM", "HUP"] {
++        for _ in 0..15 {
++            let fx = Fx::new();
++            let before = fx.base_tip();
++            let run = in_a_group(&fx, &[("AGENT_SIGNAL_ROLE", "coder"), ("AGENT_SIGNAL", signal)]);
++            let launched = fx.launched();
++            let (killed, runs) = fx.ticks();
++            let mut why = Vec::new();
++            if run.code != 1 { why.push(format!("code {}", run.code)); }
++            let stop = run.stdout.lines().chain(run.stderr.lines()).any(|l| l.contains("stopped") && l.contains("interrupted") && l.contains("minifactory orchestrate MIS-0001"));
++            if !stop { why.push("no interrupted stop".into()); }
++            if run.stdout.contains("merged") { why.push("merged".into()); }
++            if fx.base_tip() != before { why.push("base moved".into()); }
++            if !(["coder", "reviewer"].starts_with(&launched.iter().map(String::as_str).collect::<Vec<_>>()) && !launched.is_empty()) { why.push(format!("launched {launched:?}")); }
++            if launched == ["coder"] && fx.mission().state != MissionState::Review { why.push("state".into()); }
++            let late: Vec<i64> = runs.iter().map(|r| *r as i64 - killed as i64).collect();
++            if runs.iter().any(|r| *r > killed) { why.push("run after kill".into()); }
++            eprintln!("R4 {signal} {} launched {:?} run_minus_kill_ticks {:?} :: {}", if why.is_empty() { "OK".to_string() } else { format!("FAIL[{}]", why.join("; ")) }, launched, late, run.stdout.replace('\n', " | "));
++        }
++    }
++}
+diff --git a/crates/minifactory-cli/tests/cli/orchestrate_queue.rs b/crates/minifactory-cli/tests/cli/orchestrate_queue.rs
+index c63f113..62ac965 100644
+--- a/crates/minifactory-cli/tests/cli/orchestrate_queue.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate_queue.rs
+@@ -373,3 +373,47 @@ fn a_mission_named_still_runs_as_before() {
+     assert_eq!(fx.coders(), ["MIS-0002"]);
+     assert_eq!(fx.mission_n(1).state, MissionState::Ready);
+ }
++
++/// Reviewer's stress (not committed): the queue, the signal as an unmoving coder ends.
++#[test]
++#[ignore]
++fn review_queue_stress() {
++    use minifactory_model::{Session, SessionId};
++    for signal in ["INT", "TERM", "HUP"] {
++        for _ in 0..15 {
++            let fx = Fx::new();
++            fx.add_mission(true);
++            let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
++                .current_dir(&fx.repo.path)
++                .env_remove("MINIFACTORY_ROLE")
++                .env_remove("MINIFACTORY_SESSION")
++                .envs(fx.envs())
++                .env("AGENT_CODER_1", "none")
++                .env("AGENT_SIGNAL_ROLE", "coder")
++                .env("AGENT_SIGNAL", signal)
++                .arg("orchestrate")
++                .process_group(0)
++                .output()
++                .unwrap();
++            let run = Run {
++                code: output.status.code().unwrap_or(-1),
++                stdout: String::from_utf8(output.stdout).unwrap(),
++                stderr: String::from_utf8(output.stderr).unwrap(),
++            };
++            let mut why = Vec::new();
++            if run.code == 0 { why.push("exit 0".to_owned()); }
++            if fx.coders() != ["MIS-0001"] { why.push(format!("coders {:?}", fx.coders())); }
++            let second = fx.mission_n(2);
++            if second.state != MissionState::Ready || second.held.is_some() { why.push("second touched".into()); }
++            let first = fx.mission_n(1);
++            let line = run.stdout.lines().find(|l| l.starts_with("MIS-0001")).unwrap_or("").to_owned();
++            let held = first.held.is_some();
++            if held && !line.contains("held, then interrupted") { why.push(format!("held but line {line:?}")); }
++            if !held && (first.state != MissionState::Ready || line.contains("held") || !line.contains("interrupted")) { why.push(format!("not held, state {:?} line {line:?}", first.state)); }
++            let store = fx.repo.store();
++            let open = store.list::<SessionId>().unwrap().ids.into_iter().filter(|id| store.read::<Session>(*id).unwrap().unwrap().snapshot.end.is_none()).count();
++            if open > 0 { why.push(format!("{open} session(s) without end")); }
++            eprintln!("RQ {signal} {} held={held} :: {}", if why.is_empty() { "OK".to_string() } else { format!("FAIL[{}]", why.join("; ")) }, run.stdout.replace('\n', " | "));
++        }
++    }
++}

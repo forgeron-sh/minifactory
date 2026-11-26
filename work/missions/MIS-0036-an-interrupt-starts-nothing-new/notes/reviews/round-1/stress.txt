@@ -1,0 +1,747 @@
+# ctrl-c repro at 6b377f0
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=false sessions=1 code=Some(1) stdout="coder SES-0001 has no end recorded | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO ended=true sessions=1 code=Some(1) stdout="coder SES-0001 interrupted | stopped: interrupted; next: minifactory orchestrate MIS-0001 | " stderr="minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001 | "
+REPRO missing end records: 11/20; codes [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+# same test at 243b0c7
+REPRO missing end records: 0/20; codes [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+# queue stress
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ INT FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ INT OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ TERM OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=false :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  interrupted | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+RQ HUP FAIL[held but line "MIS-0001  held (the coder ended without moving the mission)"] held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | carrying MIS-0002 | MIS-0001  held (the coder ended without moving the mission) | MIS-0002  interrupted | 
+RQ HUP OK held=true :: carrying MIS-0001 | coder SES-0001 exited 0 | MIS-0001  held, then interrupted (the coder ended without moving the mission) | MIS-0002  not reached (interrupted) | 
+# merge stress
+RM 0 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpoVdSOL/repo/.minifactory/worktrees/merge-MIS-00
+RM 0 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpIzN8jB/repo/.minifactory/worktrees/me
+RM 0 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpSoCvbn/repo/.minifactory/worktrees/m
+RM 1 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpAMBUfE/repo/.minifactory/worktrees/merge-MIS-00
+RM 1 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpiX9x2y/repo/.minifactory/worktrees/me
+RM 1 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpU2HrvL/repo/.minifactory/worktrees/m
+RM 2 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpAWqDju/repo/.minifactory/worktrees/merge-MIS-00
+RM 2 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpspB3sL/repo/.minifactory/worktrees/me
+RM 2 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpO6mYq4/repo/.minifactory/worktrees/m
+RM 3 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpWc3LF4/repo/.minifactory/worktrees/merge-MIS-00
+RM 3 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpwAsrg6/repo/.minifactory/worktrees/me
+RM 3 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpyxplST/repo/.minifactory/worktrees/m
+RM 4 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpXhHSwU/repo/.minifactory/worktrees/merge-MIS-00
+RM 4 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpjnLYgH/repo/.minifactory/worktrees/me
+RM 4 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpCv6R9w/repo/.minifactory/worktrees/m
+RM 5 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpqwgAU7/repo/.minifactory/worktrees/merge-MIS-00
+RM 5 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp9cO6K5/repo/.minifactory/worktrees/me
+RM 5 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp9r2a2K/repo/.minifactory/worktrees/m
+RM 6 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpE4p5Y4/repo/.minifactory/worktrees/merge-MIS-00
+RM 6 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpED63N7/repo/.minifactory/worktrees/me
+RM 6 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpj6VvbE/repo/.minifactory/worktrees/m
+RM 7 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpp2hNy8/repo/.minifactory/worktrees/merge-MIS-00
+RM 7 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp901ycr/repo/.minifactory/worktrees/me
+RM 7 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmphUSXiG/repo/.minifactory/worktrees/m
+RM 8 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpTLT3h0/repo/.minifactory/worktrees/merge-MIS-00
+RM 8 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpKTsW88/repo/.minifactory/worktrees/me
+RM 8 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp3vvV58/repo/.minifactory/worktrees/m
+RM 9 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpNhhcdu/repo/.minifactory/worktrees/merge-MIS-00
+RM 9 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpTDHIaP/repo/.minifactory/worktrees/me
+RM 9 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpkMYqSw/repo/.minifactory/worktrees/m
+RM 0 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpjo1mER/repo/.minifactory/worktrees/merge-MIS-00
+RM 0 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpt2y1vG/repo/.minifactory/worktrees/me
+RM 0 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpKy8zye/repo/.minifactory/worktrees/m
+RM 1 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpswDXWO/repo/.minifactory/worktrees/merge-MIS-00
+RM 1 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpczG1PV/repo/.minifactory/worktrees/me
+RM 1 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpTGidq1/repo/.minifactory/worktrees/m
+RM 2 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpcYonMS/repo/.minifactory/worktrees/merge-MIS-00
+RM 2 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpGm2iLZ/repo/.minifactory/worktrees/me
+RM 2 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp9neg6k/repo/.minifactory/worktrees/m
+RM 3 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpOK2PGF/repo/.minifactory/worktrees/merge-MIS-00
+RM 3 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmponojbN/repo/.minifactory/worktrees/me
+RM 3 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmprmykLl/repo/.minifactory/worktrees/m
+RM 4 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpksudS2/repo/.minifactory/worktrees/merge-MIS-00
+RM 4 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpQcX1uk/repo/.minifactory/worktrees/me
+RM 4 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpYFrOaJ/repo/.minifactory/worktrees/m
+RM 5 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpNJhfBD/repo/.minifactory/worktrees/merge-MIS-00
+RM 5 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpkwzz87/repo/.minifactory/worktrees/me
+RM 5 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpdV3gpx/repo/.minifactory/worktrees/m
+RM 6 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpiMMkig/repo/.minifactory/worktrees/merge-MIS-00
+RM 6 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpCmnVZJ/repo/.minifactory/worktrees/me
+RM 6 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp7Rm4Vq/repo/.minifactory/worktrees/m
+RM 7 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpDE8y23/repo/.minifactory/worktrees/merge-MIS-00
+RM 7 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpVQmOTY/repo/.minifactory/worktrees/me
+RM 7 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp3YNJgU/repo/.minifactory/worktrees/m
+RM 8 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpJL93zt/repo/.minifactory/worktrees/merge-MIS-00
+RM 8 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpjnVFiW/repo/.minifactory/worktrees/me
+RM 8 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpR3HRXR/repo/.minifactory/worktrees/m
+RM 9 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpPT9yho/repo/.minifactory/worktrees/merge-MIS-00
+RM 9 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpZRCY92/repo/.minifactory/worktrees/me
+RM 9 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpUNAfWG/repo/.minifactory/worktrees/m
+RM 0 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmpzM3Wvs/repo/.minifactory/worktrees/merge-MIS-00
+RM 0 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpqqvLyi/repo/.minifactory/worktrees/me
+RM 0 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpz9XJ0B/repo/.minifactory/worktrees/m
+RM 1 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpQOOJVH/repo/.minifactory/worktrees/merge-MIS-00
+RM 1 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpPwqoZH/repo/.minifactory/worktrees/me
+RM 1 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpe15iZO/repo/.minifactory/worktrees/m
+RM 2 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpvi6bnk/repo/.minifactory/worktrees/merge-MIS-00
+RM 2 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp9AzB13/repo/.minifactory/worktrees/me
+RM 2 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp3g3LTh/repo/.minifactory/worktrees/m
+RM 3 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpj9JOhT/repo/.minifactory/worktrees/merge-MIS-00
+RM 3 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpfrXg8w/repo/.minifactory/worktrees/me
+RM 3 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpYNWYZ5/repo/.minifactory/worktrees/m
+RM 4 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp1WYtJY/repo/.minifactory/worktrees/merge-MIS-00
+RM 4 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpEpZc3d/repo/.minifactory/worktrees/me
+RM 4 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpDI4pEX/repo/.minifactory/worktrees/m
+RM 5 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpGZAMYr/repo/.minifactory/worktrees/merge-MIS-00
+RM 5 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpIrTiLv/repo/.minifactory/worktrees/me
+RM 5 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpDefvkb/repo/.minifactory/worktrees/m
+RM 6 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp9FECfF/repo/.minifactory/worktrees/merge-MIS-00
+RM 6 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpHEKcwX/repo/.minifactory/worktrees/me
+RM 6 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpgrQnY2/repo/.minifactory/worktrees/m
+RM 7 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpFh4iTP/repo/.minifactory/worktrees/merge-MIS-00
+RM 7 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpTBel5E/repo/.minifactory/worktrees/me
+RM 7 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpaPjaze/repo/.minifactory/worktrees/m
+RM 8 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpD0wfds/repo/.minifactory/worktrees/merge-MIS-00
+RM 8 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpRhLQeE/repo/.minifactory/worktrees/me
+RM 8 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpxcQPJD/repo/.minifactory/worktrees/m
+RM 9 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpaeutgh/repo/.minifactory/worktrees/merge-MIS-00
+RM 9 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpwaaKKL/repo/.minifactory/worktrees/me
+RM 9 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpboqgaQ/repo/.minifactory/worktrees/m
+RM 0 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp3NAYDq/repo/.minifactory/worktrees/merge-MIS-00
+RM 0 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpmQdUFm/repo/.minifactory/worktrees/me
+RM 0 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpbbDOib/repo/.minifactory/worktrees/m
+RM 1 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp5Qm7kM/repo/.minifactory/worktrees/merge-MIS-00
+RM 1 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpitsamt/repo/.minifactory/worktrees/me
+RM 1 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpA9nqT0/repo/.minifactory/worktrees/m
+RM 2 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpPpTPXG/repo/.minifactory/worktrees/merge-MIS-00
+RM 2 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpoHUVDc/repo/.minifactory/worktrees/me
+RM 2 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpk472vn/repo/.minifactory/worktrees/m
+RM 3 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpdX5EXH/repo/.minifactory/worktrees/merge-MIS-00
+RM 3 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpBp3Kvc/repo/.minifactory/worktrees/me
+RM 3 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpQ0XYo3/repo/.minifactory/worktrees/m
+RM 4 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmphh2AN5/repo/.minifactory/worktrees/merge-MIS-00
+RM 4 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpH1nfbY/repo/.minifactory/worktrees/me
+RM 4 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpowMRcC/repo/.minifactory/worktrees/m
+RM 5 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmpII2JUT/repo/.minifactory/worktrees/merge-MIS-00
+RM 5 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpvNSCgu/repo/.minifactory/worktrees/me
+RM 5 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpUY3y9n/repo/.minifactory/worktrees/m
+RM 6 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmpKWasXl/repo/.minifactory/worktrees/merge-MIS-00
+RM 6 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp70ER8B/repo/.minifactory/worktrees/me
+RM 6 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpRIyEXl/repo/.minifactory/worktrees/m
+RM 7 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpplFscw/repo/.minifactory/worktrees/merge-MIS-00
+RM 7 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpIYvSLW/repo/.minifactory/worktrees/me
+RM 7 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpJ9nBy1/repo/.minifactory/worktrees/m
+RM 8 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmp9QJ4ua/repo/.minifactory/worktrees/merge-MIS-00
+RM 8 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpVXhQKH/repo/.minifactory/worktrees/me
+RM 8 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpxwPn6w/repo/.minifactory/worktrees/m
+RM 9 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpjpDZb9/repo/.minifactory/worktrees/merge-MIS-00
+RM 9 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpd3a3Kq/repo/.minifactory/worktrees/me
+RM 9 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpYbhOmR/repo/.minifactory/worktrees/m
+RM 0 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp2eqosP/repo/.minifactory/worktrees/merge-MIS-00
+RM 0 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpOAAW2r/repo/.minifactory/worktrees/me
+RM 0 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpF9312A/repo/.minifactory/worktrees/m
+RM 1 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpD3ITOO/repo/.minifactory/worktrees/merge-MIS-00
+RM 1 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpaDyUxJ/repo/.minifactory/worktrees/me
+RM 1 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpGrpB39/repo/.minifactory/worktrees/m
+RM 2 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpoRdjes/repo/.minifactory/worktrees/merge-MIS-00
+RM 2 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpUbzoKM/repo/.minifactory/worktrees/me
+RM 2 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmprpsZFk/repo/.minifactory/worktrees/m
+RM 3 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpX9fZB0/repo/.minifactory/worktrees/merge-MIS-00
+RM 3 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpPXCO4x/repo/.minifactory/worktrees/me
+RM 3 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp0KFOLc/repo/.minifactory/worktrees/m
+RM 4 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpLU7p6l/repo/.minifactory/worktrees/merge-MIS-00
+RM 4 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpfaH61A/repo/.minifactory/worktrees/me
+RM 4 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp1vNj1N/repo/.minifactory/worktrees/m
+RM 5 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmp0o7ZPh/repo/.minifactory/worktrees/merge-MIS-00
+RM 5 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpxZFDGQ/repo/.minifactory/worktrees/me
+RM 5 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpmQgN7G/repo/.minifactory/worktrees/m
+RM 6 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmpAsN3cw/repo/.minifactory/worktrees/merge-MIS-00
+RM 6 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpP23BDr/repo/.minifactory/worktrees/me
+RM 6 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpiz4zHL/repo/.minifactory/worktrees/m
+RM 7 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmp67Uhg4/repo/.minifactory/worktrees/merge-MIS-00
+RM 7 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpBwQKbO/repo/.minifactory/worktrees/me
+RM 7 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpMzm7xm/repo/.minifactory/worktrees/m
+RM 8 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp5jANPS/repo/.minifactory/worktrees/merge-MIS-00
+RM 8 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpjUNaVG/repo/.minifactory/worktrees/me
+RM 8 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp147cIW/repo/.minifactory/worktrees/m
+RM 9 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmp4raNdP/repo/.minifactory/worktrees/merge-MIS-00
+RM 9 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp9zmyop/repo/.minifactory/worktrees/me
+RM 9 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmph0iGhx/repo/.minifactory/worktrees/m
+RM 0 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmp95ksXA/repo/.minifactory/worktrees/merge-MIS-00
+RM 0 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpynnZK0/repo/.minifactory/worktrees/me
+RM 0 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpLxLRKT/repo/.minifactory/worktrees/m
+RM 1 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmp7CLVHV/repo/.minifactory/worktrees/merge-MIS-00
+RM 1 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpW3DOF6/repo/.minifactory/worktrees/me
+RM 1 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpDRZowM/repo/.minifactory/worktrees/m
+RM 2 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpWtlsJa/repo/.minifactory/worktrees/merge-MIS-00
+RM 2 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmphFL6JQ/repo/.minifactory/worktrees/me
+RM 2 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpPRJoIT/repo/.minifactory/worktrees/m
+RM 3 during OK code=Some(130) :: slow interrupted (0.1s) | log: /tmp/.tmpEZq5ED/repo/.minifactory/worktrees/merge-MIS-00
+RM 3 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpHDOTDE/repo/.minifactory/worktrees/me
+RM 3 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpbIQVVP/repo/.minifactory/worktrees/m
+RM 4 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpBrCRcj/repo/.minifactory/worktrees/merge-MIS-00
+RM 4 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpQuyC7n/repo/.minifactory/worktrees/me
+RM 4 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpmIrgrB/repo/.minifactory/worktrees/m
+RM 5 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpxnpsX9/repo/.minifactory/worktrees/merge-MIS-00
+RM 5 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpW0tX2a/repo/.minifactory/worktrees/me
+RM 5 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpoy0z42/repo/.minifactory/worktrees/m
+RM 6 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpv0V2g6/repo/.minifactory/worktrees/merge-MIS-00
+RM 6 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpFS21sZ/repo/.minifactory/worktrees/me
+RM 6 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpVC0acA/repo/.minifactory/worktrees/m
+RM 7 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpHYG9Q4/repo/.minifactory/worktrees/merge-MIS-00
+RM 7 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpmtViN5/repo/.minifactory/worktrees/me
+RM 7 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpuzbtSk/repo/.minifactory/worktrees/m
+RM 8 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpe7WwRc/repo/.minifactory/worktrees/merge-MIS-00
+RM 8 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmp6HwVW8/repo/.minifactory/worktrees/me
+RM 8 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpJp40Sp/repo/.minifactory/worktrees/m
+RM 9 during OK code=Some(130) :: slow interrupted (0.0s) | log: /tmp/.tmpE8jODS/repo/.minifactory/worktrees/merge-MIS-00
+RM 9 with-a-check OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpsTG0jx/repo/.minifactory/worktrees/me
+RM 9 with-the-last OK code=Some(1) :: signalling interrupted (0.0s) | log: /tmp/.tmpSmScz3/repo/.minifactory/worktrees/m
+# single-mission stress (MIS-0032 review4_stress)
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-19] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-24] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-17] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-22] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-13] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-17] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-48] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-33] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-24] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-24] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-22] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-20] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-33] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-22] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-33] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-17] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-21] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-24] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-33] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-28] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-17] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-27] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-28] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-27] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-33] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-26] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-33] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-26] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-12] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-12] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-21] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-22] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-27] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-32] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-29] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-24] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-27] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-23] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-28] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-27] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-52] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-52] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-44] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-46] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 INT OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-37] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-41] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-26] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-28] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-35] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-22] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-42] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-34] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 TERM OK launched ["coder"] run_minus_kill_ticks [-18] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifa
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-21] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-25] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-30] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-36] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-43] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-39] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-38] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-47] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-40] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-45] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-31] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-26] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
+R4 HUP OK launched ["coder"] run_minus_kill_ticks [-17] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifac
