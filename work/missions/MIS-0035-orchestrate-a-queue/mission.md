@@ -1,7 +1,7 @@
 +++
 id = "MIS-0035"
 title = "orchestrate: with no mission given, it carries every queued mission in turn and holds the ones it stops"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
@@ -105,4 +105,4 @@ After this mission, `minifactory orchestrate` with no mission given:
 - If the validation time cannot be read without a change to the store or the model, stop and say so in the report.
 - If a change is needed outside `touches`, stop and say so.
 
-This mission depends on MIS-0032 and MIS-0034. It starts once both are merged.
+**Existing entry points, at the base commit.** The hold is `mission::hold(input, reason, next)` in `cli/src/mission.rs`. A held mission's turn is `Turn::Held`, and its reason is `run::hold_reason`, both in `run.rs`. MIS-0032 and MIS-0034 are merged at the base commit.

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0034"
 title = "held: a mission can be held with a reason and released by the human; the inbox shows it and run refuses it"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
