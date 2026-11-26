@@ -40,10 +40,6 @@ const LAUNCH_FAILED: i32 = 1;
 /// `run`'s exit code when the session timed out, as `timeout(1)`'s.
 const TIMED_OUT: u8 = 124;
 
-/// The end of the warning of a push `run` gave up on. The store lock it holds is not
-/// removed when `run` exits, so the next command that takes it reports it.
-const UNENDED: &str = " (if sync finds the store lock that push left, remove it once no git push of this repository runs)";
-
 /// How long `run` waits for its last pushes once the agent stopped: long enough for a
 /// push that works, short enough that a human is not left waiting on a dead network.
 /// `minifactory sync` sends what is left.
@@ -1096,13 +1092,9 @@ impl<'a> Recorder<'a> {
 
     fn scan(&mut self) {
         let now = Instant::now();
-        // A save takes the store lock, which this session's own push holds while it
-        // runs: the scan, still due, waits for the next check after the push, so the
-        // poll loop never waits for a push.
-        if self.watched.is_empty()
-            || !watch::scan_due(self.last_scan, now)
-            || self.pusher.as_ref().is_some_and(push::Pusher::busy)
-        {
+        // A push holds the store lock only while it reads the refs, so a save here
+        // never waits for one, whatever the pusher is doing.
+        if self.watched.is_empty() || !watch::scan_due(self.last_scan, now) {
             return;
         }
         self.last_scan = now;
@@ -1223,10 +1215,10 @@ impl<'a> Recorder<'a> {
                 "cannot push {id} to {authority}: {why}; it is recorded here, and minifactory sync sends it"
             ),
             (Some(why), false) => format!(
-                "cannot push {id} to {authority}: {why}, and its last push did not end within {seconds} seconds; it is recorded here, and minifactory sync sends it{UNENDED}"
+                "cannot push {id} to {authority}: {why}, and its last push did not end within {seconds} seconds; it is recorded here, and minifactory sync sends it"
             ),
             (None, false) => format!(
-                "the last push of {id} to {authority} did not end within {seconds} seconds, so the authority may lack its latest records and drive saves; they are recorded here, and minifactory sync sends them{UNENDED}"
+                "the last push of {id} to {authority} did not end within {seconds} seconds, so the authority may lack its latest records and drive saves; they are recorded here, and minifactory sync sends them"
             ),
         };
         self.warnings.push(warning);
@@ -1243,7 +1235,7 @@ impl<'a> Recorder<'a> {
             | SessionEvent::Lost { at } => at,
         };
         // One record on the session's own ref, moved by compare-and-swap: it needs no
-        // store lock, which a push in progress holds for as long as the authority takes.
+        // store lock, so another writer of this repository never holds it up.
         let written = self
             .store
             .append::<Session>(self.id, Some(self.head), &Record::Event(event));

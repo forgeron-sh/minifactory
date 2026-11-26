@@ -110,6 +110,13 @@ impl Pusher {
 
     /// Whether a push runs or is asked for: until it is not, only this pusher's own
     /// requests can start one.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "run no longer waits on it since a push holds the store lock only to read; the tests check it"
+        )
+    )]
     pub fn busy(&self) -> bool {
         let state = self.shared.lock();
         state.requested || state.running

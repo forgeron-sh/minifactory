@@ -508,10 +508,53 @@ impl Store {
     /// moves all of them or none, and refuses any that does not move forward, so a push
     /// over a stale head fails as a whole. Each ref is moved by compare-and-swap on the
     /// remote, against the value it advertised when the push began. It holds the
-    /// store-wide lock, so it never reads a group that is being written.
+    /// store-wide lock only while it reads each ref's value, so it never reads a group
+    /// that is being written, and sends those values: a writer never waits for the
+    /// authority, and a ref moved meanwhile is sent by the next push.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
-        let _held = self.lock()?;
-        self.push_locked(remote, false)
+        let refspecs = {
+            let _held = self.lock()?;
+            self.snapshot_refspecs()?
+        };
+        // Since git 2.49 a push with nothing to send fails; there is nothing to do.
+        if refspecs.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+        args.extend(refspecs.iter().map(String::as_str));
+        self.run_git("push", &args)
+    }
+
+    /// One `<oid>:<ref>` refspec, without `+`, for each local Minifactory ref as it is
+    /// now, leaving out the content of every cleaned drive (DEC-0014).
+    fn snapshot_refspecs(&self) -> Result<Vec<String>, StoreError> {
+        let cleaned: BTreeSet<String> = self
+            .cleaned_drives()?
+            .into_iter()
+            .map(layout::content_ref)
+            .collect();
+        let platform = self
+            .repo
+            .references()
+            .map_err(StoreError::git("cannot list refs"))?;
+        let refs = platform
+            .prefixed(layout::ROOT)
+            .map_err(StoreError::git("cannot list refs"))?;
+        let mut refspecs = Vec::new();
+        for found in refs {
+            let mut found = found.map_err(StoreError::git("cannot read a ref"))?;
+            let name = found.name().as_bstr().to_string();
+            if cleaned.contains(&name) {
+                continue;
+            }
+            // A symbolic ref is sent as the object it leads to, as git's own push of a
+            // pattern sends it; an annotated tag is sent as the tag, not peeled.
+            let id = found
+                .follow_to_object()
+                .map_err(StoreError::git("cannot read a ref"))?;
+            refspecs.push(format!("{id}:{name}"));
+        }
+        Ok(refspecs)
     }
 
     /// With `after_fetch`, the fetch just run says which content refs the authority
