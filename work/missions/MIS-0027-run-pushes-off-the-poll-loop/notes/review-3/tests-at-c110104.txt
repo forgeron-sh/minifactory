@@ -1,0 +1,10 @@
+test sync::a_clean_before_the_authority_answers_a_push_leaves_no_content_there ... ok
+test sync::a_clean_after_a_push_landed_and_before_it_returns_is_not_undone_nor_repeated ... ok
+test sync::a_clean_while_the_authority_receives_a_push_leaves_no_content_there ... FAILED
+---- sync::a_clean_while_the_authority_receives_a_push_leaves_no_content_there stdout ----
+thread 'sync::a_clean_while_the_authority_receives_a_push_leaves_no_content_there' (19287) panicked at crates/minifactory-store/tests/store/sync.rs:478:5:
+assertion `left == right` failed: cleaned content on the authority (Ok(()))
+   5: store::sync::a_clean_while_the_authority_receives_a_push_leaves_no_content_there
+   6: store::sync::a_clean_while_the_authority_receives_a_push_leaves_no_content_there::{{closure}}
+    sync::a_clean_while_the_authority_receives_a_push_leaves_no_content_there
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 152 filtered out; finished in 3.40s
