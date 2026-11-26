@@ -533,6 +533,11 @@ impl Live {
         })?;
         // The store is closed while the session runs: `run` writes to it.
         drop(store);
+        // Checked again as late as possible: a signal sent before the fork never reaches
+        // the new `run`, whose agent would then do its whole step.
+        if self.watch.raised() {
+            return Ok(After::Stop(interrupt_stop(id)));
+        }
         let ended = spawn_and_wait(command, None, ignored, &mut || {}).map_err(|err| {
             Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
         })?;
