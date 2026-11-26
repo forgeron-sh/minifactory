@@ -23,10 +23,16 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 pub fn git_with_input(dir: &Path, args: &[&str], input: &[u8]) -> String {
+    git_with_env(dir, args, input, &[])
+}
+
+/// [`git_with_input`] with more variables in the environment of the command.
+pub fn git_with_env(dir: &Path, args: &[&str], input: &[u8], env: &[(&str, &str)]) -> String {
     let mut child = Command::new("git")
         .arg("-C")
         .arg(dir)
         .args(args)
+        .envs(env.iter().copied())
         .env("GIT_AUTHOR_NAME", "test")
         .env("GIT_AUTHOR_EMAIL", "test@localhost")
         .env("GIT_COMMITTER_NAME", "test")
