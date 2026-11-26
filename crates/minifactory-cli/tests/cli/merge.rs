@@ -184,11 +184,13 @@ fn a_conflict_is_refused_with_its_paths_and_the_base_is_unchanged() {
     git(&wt, &["commit", "-q", "-a", "-m", "mission readme"]);
     write_file(&repo.path, "README.md", "from the base\n");
     repo.git(&["commit", "-q", "-a", "-m", "base readme"]);
-    let before = state(&repo);
+    let before = (tip(&repo), repo.git(&["status", "--porcelain"]));
     let run = repo.run(&["merge", "MIS-0001"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("README.md"), "{line}");
-    assert_eq!(state(&repo), before);
+    // The temporary worktree, which holds the conflict's evidence, is kept.
+    assert!(temp_path(&repo).is_dir());
+    assert_eq!((tip(&repo), repo.git(&["status", "--porcelain"])), before);
     assert!(
         std::fs::read_to_string(repo.path.join("README.md"))
             .unwrap()
