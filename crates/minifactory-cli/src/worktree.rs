@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use anyhow::Result;
-use minifactory_model::{Drive, DriveId, EntityKind, MissionId, MissionSnapshot};
+use minifactory_model::{Drive, DriveId, EntityKind, Mission, MissionId, MissionSnapshot};
 use minifactory_store::{Store, StoreError};
 use serde_json::json;
 
@@ -18,7 +18,7 @@ pub fn run(input: &str, remove: bool) -> Result<Output> {
     require_human(Actor::from_env()?, "worktree")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
-    let drives = shown::read::<MissionSnapshot>(&store, id)?.mission.drives;
+    let drives = drives_of(&shown::read::<MissionSnapshot>(&store, id)?.mission);
     if remove {
         removal(&store, id, &drives)
     } else {
@@ -26,10 +26,10 @@ pub fn run(input: &str, remove: bool) -> Result<Output> {
     }
 }
 
-/// The drives once each, in the mission's order.
-fn distinct(drives: &[DriveId]) -> Vec<DriveId> {
+/// The mission's own drive first, then each declared one, once each.
+fn drives_of(mission: &Mission) -> Vec<DriveId> {
     let mut seen: Vec<DriveId> = Vec::new();
-    for id in drives {
+    for id in mission.drive.iter().chain(&mission.drives) {
         if !seen.contains(id) {
             seen.push(*id);
         }
@@ -69,7 +69,7 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
         added.path.display()
     )];
     let mut restored = Vec::new();
-    for drive_id in distinct(drives) {
+    for &drive_id in drives {
         let drive = match usable(&inside, drive_id) {
             Ok(drive) => drive,
             Err(warning) => {
@@ -127,7 +127,7 @@ fn unsaved_drive(
     path: &Path,
     drives: &[DriveId],
 ) -> Result<(), Failure> {
-    for drive_id in distinct(drives) {
+    for &drive_id in drives {
         if usable(inside, drive_id).is_err() {
             continue;
         }
