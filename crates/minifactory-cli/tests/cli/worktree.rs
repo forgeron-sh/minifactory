@@ -57,9 +57,11 @@ fn wt_path(repo: &Repo) -> PathBuf {
         .join(".minifactory/worktrees/MIS-0001")
 }
 
+/// The main worktree's tracked state and HEAD. Untracked files are left out: the drives'
+/// folders of the main worktree are untracked until the first add excludes them.
 fn main_state(repo: &Repo) -> (String, String) {
     (
-        repo.git(&["status", "--porcelain"]),
+        repo.git(&["status", "--porcelain", "--untracked-files=no"]),
         repo.git(&["rev-parse", "HEAD"]),
     )
 }

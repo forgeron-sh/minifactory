@@ -257,3 +257,22 @@ fn a_remove_with_no_worktree_succeeds_and_says_so() {
     assert!(!removal.removed);
     assert_eq!(main_state(&repo), before);
 }
+
+#[test]
+fn a_listed_worktree_is_found_and_a_plain_folder_is_not() {
+    let repo = repo_with_commit();
+    assert_eq!(repo.store().mission_worktree(mis()).unwrap(), None);
+    let path = worktree_path(&repo);
+    std::fs::create_dir_all(&path).unwrap();
+    assert_eq!(
+        repo.store().mission_worktree(mis()).unwrap(),
+        None,
+        "a plain folder is no worktree"
+    );
+    std::fs::remove_dir(&path).unwrap();
+    let added = repo.store().add_mission_worktree(mis()).unwrap();
+    assert_eq!(
+        repo.store().mission_worktree(mis()).unwrap(),
+        Some(added.path)
+    );
+}

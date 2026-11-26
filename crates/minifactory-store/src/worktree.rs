@@ -93,6 +93,13 @@ impl Store {
         Ok(!out.trim().is_empty())
     }
 
+    /// The path of the mission's worktree when git lists one there, `None` otherwise: a
+    /// plain folder at that path is not one.
+    pub fn mission_worktree(&self, mission: MissionId) -> Result<Option<PathBuf>, StoreError> {
+        let path = self.mission_path(mission)?;
+        Ok(self.worktree_at(&path)?.map(|_| path))
+    }
+
     /// Creates the mission's branch and worktree, or finds them. The branch starts at
     /// the commit of the branch this worktree has checked out, and an existing branch is
     /// checked out as it is, never moved.

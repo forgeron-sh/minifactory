@@ -49,7 +49,7 @@ pub fn folder(store: &Store, id: DriveId) -> Result<PathBuf, Failure> {
 }
 
 /// The file that keeps the head the folder was last restored or saved at.
-fn marker(store: &Store, id: DriveId) -> Result<PathBuf, Failure> {
+pub(crate) fn marker(store: &Store, id: DriveId) -> Result<PathBuf, Failure> {
     Ok(root(store)?
         .join(LOCAL_DIR)
         .join("heads")
@@ -58,7 +58,7 @@ fn marker(store: &Store, id: DriveId) -> Result<PathBuf, Failure> {
 
 /// The head the folder of `id` was last restored or saved at; `None` when it never was,
 /// or when nothing was saved then.
-fn restored_at(store: &Store, id: DriveId) -> Result<Option<Head>, Failure> {
+pub(crate) fn restored_at(store: &Store, id: DriveId) -> Result<Option<Head>, Failure> {
     let path = marker(store, id)?;
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -86,7 +86,7 @@ fn restored_at(store: &Store, id: DriveId) -> Result<Option<Head>, Failure> {
     })
 }
 
-fn record(store: &Store, id: DriveId, head: Option<Head>) -> Result<(), Failure> {
+pub(crate) fn record(store: &Store, id: DriveId, head: Option<Head>) -> Result<(), Failure> {
     let path = marker(store, id)?;
     let fail =
         |err: std::io::Error| Failure::new(format!("cannot write {}", path.display()), err, None);
@@ -344,7 +344,11 @@ pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
 }
 
 /// The files the folder holds that are not in the head it was restored at.
-fn unsaved(store: &Store, folder: &Path, since: Option<Head>) -> Result<Vec<String>, StoreError> {
+pub(crate) fn unsaved(
+    store: &Store,
+    folder: &Path,
+    since: Option<Head>,
+) -> Result<Vec<String>, StoreError> {
     if !folder.exists() {
         return Ok(Vec::new());
     }
