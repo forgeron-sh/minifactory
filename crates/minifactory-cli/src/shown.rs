@@ -221,6 +221,7 @@ pub fn session_detail(session: &Session) -> (String, serde_json::Map<String, Val
                 Ending::TimedOut => "timed out".to_owned(),
                 Ending::Interrupted => "interrupted".to_owned(),
                 Ending::Waiting => "waiting for an answer".to_owned(),
+                Ending::Failed => "failed to launch or wait".to_owned(),
             };
             text.push_str(&format!("  ended {}  {how}", utc(at)));
         }

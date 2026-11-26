@@ -842,7 +842,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             let code = exit_code(status);
             let status = match how {
                 Ending::Waiting => json!("waiting"),
-                Ending::Exited { .. } | Ending::TimedOut | Ending::Interrupted => json!(code),
+                Ending::Exited { .. } | Ending::TimedOut | Ending::Interrupted | Ending::Failed => {
+                    json!(code)
+                }
             };
             Ok(warn(
                 Output::new(Vec::new(), summary(status)).with_code(code),
