@@ -7,7 +7,7 @@ difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0020", "DEC-0021", "DEC-0022"]
 context = ["CLAUDE.md", "work/decisions/DEC-0022-a-worktree-and-a-branch-per-mission.md", "crates/minifactory-store/src/transport.rs", "crates/minifactory-store/src/config.rs", "crates/minifactory-cli/src/drive.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/tests/cli/drive.rs"]
-touches = ["crates/minifactory-store/src/lib.rs", "crates/minifactory-store/src/error.rs", "crates/minifactory-store/src/worktree.rs", "crates/minifactory-store/tests/store/worktree.rs", "crates/minifactory-store/tests/store/main.rs", "crates/minifactory-cli/src/cli.rs", "crates/minifactory-cli/src/main.rs", "crates/minifactory-cli/src/drive.rs", "crates/minifactory-cli/src/worktree.rs", "crates/minifactory-cli/src/worktree/tests.rs", "crates/minifactory-cli/tests/cli/worktree.rs", "crates/minifactory-cli/tests/cli/main.rs"]
+touches = ["crates/minifactory-store/src/lib.rs", "crates/minifactory-store/src/error.rs", "crates/minifactory-store/src/worktree.rs", "crates/minifactory-store/tests/store/worktree.rs", "crates/minifactory-store/tests/store/main.rs", "crates/minifactory-cli/src/cli.rs", "crates/minifactory-cli/src/main.rs", "crates/minifactory-cli/src/drive.rs", "crates/minifactory-cli/src/worktree.rs", "crates/minifactory-cli/src/worktree/tests.rs", "crates/minifactory-cli/tests/cli/worktree.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/src/diff.rs", "crates/minifactory-cli/src/failure.rs", "crates/minifactory-cli/src/init.rs", "crates/minifactory-cli/src/notebook.rs", "crates/minifactory-cli/src/read.rs"]
 drives = []
 +++
 
@@ -132,3 +132,5 @@ After this mission, `minifactory worktree <MIS-ID>`:
 - If a change is needed outside `touches`, stop and say so.
 
 **Parallel work.** MIS-0028 changes `run.rs`, the model's sessions and `shown.rs`; this mission touches none of them. `tests/cli/main.rs` gains one `mod` line here and may gain one in MIS-0028; the merge keeps both.
+
+Widened on 2026-11-26 at the coder's question: the new `StoreError` variants break exhaustive matches in `diff.rs`, `drive.rs`, `failure.rs`, `init.rs`, `notebook.rs` and `read.rs` of `minifactory-cli`. Each of these files joins `touches` for one arm per new variant, with no other change. The author missed this search, which the write-mission self-check requires.
