@@ -1,0 +1,610 @@
+//! MIS-0040 milestone 1: the acts, from a key to the record of the command, on a store
+//! made as MIS-0038's tests make it. The loop is driven with scripted keys and a world
+//! that carries acts out through the commands' own functions.
+
+use std::collections::VecDeque;
+use std::io;
+use std::time::Duration;
+
+use crossterm::event::{KeyCode, KeyEvent};
+use minifactory_model::{
+    Decision, DecisionId, DecisionStatus, Declaration, FixEvent, FixId, FixItem, MissionId,
+    MissionSnapshot, MissionState, Question, QuestionId, Resolution, Role, Timestamp,
+};
+use minifactory_store::Record;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+
+use super::act::Act;
+use super::app::{App, Flow};
+use super::model::{Section, Selection, Snapshot, items, read};
+use super::screen_tests::{Script, ctrl_c, key, refs, screen_of};
+use super::tests::{Fixture, seeded};
+use super::{Input, Next, World, event_loop};
+use crate::actor::Actor;
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::session::Raised;
+
+/// `seeded()` and a proposed decision (DEC-0001), a mission in problem (MIS-0006) and a
+/// validated mission that waits on nothing (MIS-0007), which is queued.
+pub(super) fn acting() -> Fixture {
+    let f = seeded();
+    let decision = f.store.allocate::<DecisionId>().expect("id");
+    f.store
+        .append::<Decision>(
+            decision,
+            None,
+            &Record::Created(Decision::new(decision, "Use X")),
+        )
+        .expect("decision");
+    let (problem, milestones) = f.mission("In problem", 1);
+    f.to_review(problem, &milestones);
+    for round in 1..=minifactory_model::MAX_FIX_ROUNDS {
+        let item = f.store.allocate::<FixId>().expect("id");
+        let finding =
+            FixItem::new(item, problem, round, format!("finding {round}")).with_body("a finding\n");
+        f.declare(
+            problem,
+            vec![
+                Declaration::NotValid {
+                    findings: vec![finding],
+                },
+                Declaration::Fix(FixEvent::Started { item }),
+                Declaration::Fix(FixEvent::Done {
+                    item,
+                    at: Timestamp::from_unix_seconds(20),
+                }),
+            ],
+        );
+    }
+    f.declare(
+        problem,
+        vec![Declaration::NotValid {
+            findings: Vec::new(),
+        }],
+    );
+    let (ready, _) = f.mission("Ready one", 1);
+    f.declare(ready, vec![Declaration::Validate]);
+    f
+}
+
+pub(super) struct Seen<'a> {
+    pub(super) f: &'a Fixture,
+    pub(super) actor: Actor,
+    /// The signals the process has caught.
+    pub(super) raised: Raised,
+    /// What it has caught once an act has been carried out.
+    pub(super) after_carry: Raised,
+}
+
+impl World for Seen<'_> {
+    fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
+        read(&self.f.store, now)
+    }
+
+    fn carry(&mut self, act: &Act) -> anyhow::Result<Output> {
+        let result = act.run(&self.f.store, self.actor);
+        if !self.after_carry.is_empty() {
+            self.raised = self.after_carry;
+        }
+        result
+    }
+
+    fn raised(&self) -> Raised {
+        self.raised
+    }
+}
+
+pub(super) fn k(c: char) -> KeyEvent {
+    key(KeyCode::Char(c))
+}
+
+pub(super) fn typed(text: &str) -> Vec<KeyEvent> {
+    text.chars().map(k).collect()
+}
+
+/// The keys that put the selection on `id` in `section`.
+pub(super) fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let mut selection = Selection::first();
+    let mut keys = Vec::new();
+    for _ in 0..4 {
+        if selection.section == section {
+            let rows = items(&snapshot, section, f.now);
+            let row = rows
+                .iter()
+                .position(|item| item.id == id)
+                .unwrap_or_else(|| panic!("{id} is not in {section:?}"));
+            keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
+            return keys;
+        }
+        selection = selection.tab(&snapshot);
+        keys.push(key(KeyCode::Tab));
+    }
+    panic!("{section:?} is not reachable");
+}
+
+/// Plays `keys` in the loop as `actor` and returns the last screen drawn.
+pub(super) fn play_as(f: &Fixture, actor: Actor, read_only: bool, keys: Vec<KeyEvent>) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
+    let mut input = Script(keys.into_iter().map(Next::Key).collect());
+    let mut world = Seen {
+        f,
+        actor,
+        raised: Raised::NONE,
+        after_carry: Raised::NONE,
+    };
+    event_loop(&mut terminal, &mut input, &mut world, read_only).expect("quits");
+    screen_of(&terminal)
+}
+
+pub(super) fn play(f: &Fixture, keys: Vec<KeyEvent>) -> String {
+    play_as(f, Actor::Human, false, keys)
+}
+
+pub(super) fn cat(parts: Vec<Vec<KeyEvent>>) -> Vec<KeyEvent> {
+    parts.into_iter().flatten().collect()
+}
+
+pub(super) const ENTER: KeyCode = KeyCode::Enter;
+pub(super) const ESC: KeyCode = KeyCode::Esc;
+
+/// The keys of each act, from the start of the screen to its `y`.
+pub(super) fn act_keys(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>)> {
+    let waiting = |id: &str| goto(f, Section::Waiting, id);
+    vec![
+        (
+            "answer",
+            cat(vec![
+                waiting("QST-0001"),
+                typed("a"),
+                typed("ship it"),
+                vec![key(ENTER)],
+            ]),
+        ),
+        ("ready", cat(vec![waiting("MIS-0005"), typed("v")])),
+        ("accept", cat(vec![waiting("DEC-0001"), typed("v")])),
+        ("reject", cat(vec![waiting("DEC-0001"), typed("x")])),
+        ("release", cat(vec![waiting("MIS-0003"), typed("u")])),
+        ("done", cat(vec![waiting("MIS-0006"), typed("d")])),
+        ("abandoned", cat(vec![waiting("MIS-0006"), typed("x")])),
+        (
+            "hold",
+            cat(vec![
+                goto(f, Section::Queued, "MIS-0007"),
+                typed("h"),
+                typed("no budget"),
+                vec![key(ENTER)],
+            ]),
+        ),
+    ]
+}
+
+pub(super) fn state_of(f: &Fixture, id: u32) -> MissionState {
+    f.store
+        .read::<MissionSnapshot>(MissionId::new(id))
+        .expect("reads")
+        .expect("exists")
+        .snapshot
+        .state
+}
+
+pub(super) fn decision_status(f: &Fixture) -> DecisionStatus {
+    f.store
+        .read::<Decision>(DecisionId::new(1))
+        .expect("reads")
+        .expect("exists")
+        .snapshot
+        .status
+}
+
+pub(super) fn with_y(mut keys: Vec<KeyEvent>) -> Vec<KeyEvent> {
+    keys.push(k('y'));
+    keys
+}
+
+#[test]
+fn answering_from_the_view_records_the_answer_of_the_command() {
+    let f = acting();
+    let keys = with_y(act_keys(&f).remove(0).1);
+    let screen = play(&f, keys);
+    let question = f
+        .store
+        .read::<Question>(QuestionId::new(1))
+        .expect("reads")
+        .expect("exists")
+        .snapshot;
+    assert_eq!(question.answer.expect("answered").text, "ship it");
+    assert!(screen.contains("QST-0001 answered"), "{screen}");
+}
+
+#[test]
+fn validating_accepting_rejecting_releasing_resolving_and_holding_record_their_commands() {
+    for name in [
+        "ready",
+        "accept",
+        "reject",
+        "release",
+        "done",
+        "abandoned",
+        "hold",
+    ] {
+        let f = acting();
+        let keys = act_keys(&f)
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .expect(name)
+            .1;
+        let screen = play(&f, with_y(keys));
+        match name {
+            "ready" => assert_eq!(state_of(&f, 5), MissionState::Ready, "{screen}"),
+            "accept" => assert_eq!(decision_status(&f), DecisionStatus::Accepted, "{screen}"),
+            "reject" => assert_eq!(decision_status(&f), DecisionStatus::Rejected, "{screen}"),
+            "release" => assert_ne!(state_of(&f, 3), MissionState::Held, "{screen}"),
+            "done" => assert_eq!(state_of(&f, 6), MissionState::Done, "{screen}"),
+            "abandoned" => assert_eq!(state_of(&f, 6), MissionState::Abandoned, "{screen}"),
+            "hold" => {
+                let held = f
+                    .store
+                    .read::<MissionSnapshot>(MissionId::new(7))
+                    .expect("reads")
+                    .expect("exists")
+                    .snapshot
+                    .held
+                    .expect("held");
+                assert_eq!(held.reason, "no budget");
+                assert_eq!(held.next, "minifactory mission release MIS-0007");
+            }
+            other => panic!("{other}"),
+        }
+    }
+}
+
+#[test]
+fn the_result_line_is_the_first_line_of_the_commands_output() {
+    let expected = [
+        ("ready", "MIS-0005 ready: Draft one"),
+        ("accept", "DEC-0001 accepted: Use X"),
+        ("reject", "DEC-0001 rejected: Use X"),
+        ("done", "MIS-0006 resolved as done: In problem"),
+        ("abandoned", "MIS-0006 resolved as abandoned: In problem"),
+        (
+            "hold",
+            "MIS-0007 held: no budget; next: minifactory mission release MIS-0007",
+        ),
+    ];
+    for (name, line) in expected {
+        // The rows wait in the order of their commits: the keys are made for this store.
+        let f = acting();
+        let keys = act_keys(&f)
+            .into_iter()
+            .find(|(n, _)| *n == name)
+            .expect(name)
+            .1;
+        let screen = play(&f, with_y(keys));
+        assert!(screen.contains(line), "{name}: {line:?} missing:\n{screen}");
+    }
+}
+
+#[test]
+fn the_command_line_of_each_act() {
+    let id = |s: &str| s.to_owned();
+    for (act, line) in [
+        (
+            Act::Answer {
+                id: id("QST-0001"),
+                text: id("yes"),
+            },
+            "minifactory question answer QST-0001 \"yes\"",
+        ),
+        (
+            Act::Answer {
+                id: id("QST-0001"),
+                text: id("say \"hi\" $HOME `x` \\"),
+            },
+            "minifactory question answer QST-0001 \"say \\\"hi\\\" \\$HOME \\`x\\` \\\\\"",
+        ),
+        (
+            Act::Ready { id: id("MIS-0005") },
+            "minifactory mission ready MIS-0005",
+        ),
+        (
+            Act::Accept { id: id("DEC-0001") },
+            "minifactory decision accept DEC-0001",
+        ),
+        (
+            Act::Reject { id: id("DEC-0001") },
+            "minifactory decision reject DEC-0001",
+        ),
+        (
+            Act::Release { id: id("MIS-0003") },
+            "minifactory mission release MIS-0003",
+        ),
+        (
+            Act::Resolve {
+                id: id("MIS-0006"),
+                resolution: Resolution::Done,
+            },
+            "minifactory mission resolve MIS-0006 done",
+        ),
+        (
+            Act::Resolve {
+                id: id("MIS-0006"),
+                resolution: Resolution::Abandoned,
+            },
+            "minifactory mission resolve MIS-0006 abandoned",
+        ),
+        (
+            Act::Hold {
+                id: id("MIS-0007"),
+                reason: id("no budget"),
+            },
+            "minifactory mission hold MIS-0007 \"no budget\" --next \"minifactory mission release MIS-0007\"",
+        ),
+    ] {
+        assert_eq!(act.command(), line);
+    }
+}
+
+/// What the table of DEC-0028 binds: the keys of an item, by the section it is shown in
+/// and what it is.
+pub(super) fn bound(section: Section, id: &str) -> &'static str {
+    match (section, id) {
+        (Section::Waiting, "QST-0001") => "a",
+        (Section::Waiting, "MIS-0005") => "v",
+        (Section::Waiting, "DEC-0001") => "vx",
+        (Section::Waiting, "MIS-0003") => "u",
+        (Section::Waiting, "MIS-0006") => "dx",
+        (Section::Queued, _) => "h",
+        _ => "",
+    }
+}
+
+pub(super) const ACT_KEYS: &str = "avxudh";
+
+pub(super) fn prompt_shown(screen: &str) -> bool {
+    screen.contains("(Enter submits, Esc cancels)") || screen.contains("[y] run")
+}
+
+#[test]
+fn a_key_acts_only_on_the_item_kind_and_section_it_names() {
+    let f = acting();
+    let before = refs(&f);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let mut seen = 0;
+    for section in Section::ALL {
+        for item in items(&snapshot, section, f.now) {
+            for c in ACT_KEYS.chars() {
+                let keys = cat(vec![goto(&f, section, &item.id), typed(&c.to_string())]);
+                let screen = play(&f, keys);
+                let expected = bound(section, &item.id).contains(c);
+                assert_eq!(
+                    prompt_shown(&screen),
+                    expected,
+                    "{section:?} {} key {c}:\n{screen}",
+                    item.id
+                );
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 60, "{seen}");
+    assert_eq!(refs(&f), before, "a key without `y` writes nothing");
+}
+
+#[test]
+fn esc_and_any_key_but_y_write_nothing() {
+    let f = acting();
+    let before = refs(&f);
+    for (name, keys) in act_keys(&f) {
+        let screen = play(&f, keys.clone());
+        assert!(screen.contains("[y] run"), "{name} asks first:\n{screen}");
+        for cancel in [key(ESC), k('n'), key(ENTER), k('x'), k('a'), k(' ')] {
+            let mut played = keys.clone();
+            played.push(cancel);
+            let screen = play(&f, played);
+            assert!(!screen.contains("[y] run"), "{name} {cancel:?}:\n{screen}");
+            assert_eq!(refs(&f), before, "{name} {cancel:?}");
+        }
+    }
+    // Esc in the input line, before the confirmation, writes nothing either.
+    let screen = play(
+        &f,
+        cat(vec![
+            goto(&f, Section::Waiting, "QST-0001"),
+            typed("a"),
+            typed("x"),
+            vec![key(ESC)],
+        ]),
+    );
+    assert!(!prompt_shown(&screen), "{screen}");
+    assert_eq!(refs(&f), before);
+}
+
+#[test]
+fn a_digit_fills_the_answer_the_agent_proposed_and_is_typed_where_it_cannot() {
+    let go = |f: &Fixture| goto(f, Section::Waiting, "QST-0001");
+    for (typing, expected) in [
+        ("a2", "no"),
+        ("a1", "yes"),
+        ("a3", "3"),
+        ("ax1", "x1"),
+        ("a12", "yes2"),
+        ("a0", "0"),
+    ] {
+        let f = acting();
+        let keys = cat(vec![go(&f), typed(typing), vec![key(ENTER)], typed("y")]);
+        play(&f, keys);
+        let question = f
+            .store
+            .read::<Question>(QuestionId::new(1))
+            .expect("reads")
+            .expect("exists")
+            .snapshot;
+        assert_eq!(
+            question.answer.expect("answered").text,
+            expected,
+            "{typing}"
+        );
+    }
+}
+
+#[test]
+fn a_blank_answer_or_reason_is_refused_with_the_commands_error() {
+    for blank in ["", "   "] {
+        let f = acting();
+        let before = refs(&f);
+        let keys = cat(vec![
+            goto(&f, Section::Waiting, "QST-0001"),
+            typed("a"),
+            typed(blank),
+            vec![key(ENTER)],
+            typed("y"),
+        ]);
+        let screen = play(&f, keys);
+        assert!(screen.contains("an answer cannot be blank"), "{screen}");
+        assert_eq!(refs(&f), before);
+
+        let keys = cat(vec![
+            goto(&f, Section::Queued, "MIS-0007"),
+            typed("h"),
+            typed(blank),
+            vec![key(ENTER)],
+            typed("y"),
+        ]);
+        let screen = play(&f, keys);
+        assert!(screen.contains("the reason is blank"), "{screen}");
+        assert_eq!(refs(&f), before);
+    }
+}
+
+#[test]
+fn an_agent_role_is_refused_by_every_gate_with_its_message() {
+    for role in [Role::Coder, Role::Author, Role::Reviewer, Role::Fixer] {
+        let f = acting();
+        let before = refs(&f);
+        for (name, keys) in act_keys(&f) {
+            let screen = play_as(&f, Actor::Agent(role), false, with_y(keys));
+            assert!(
+                screen.contains("is a human gate, which an agent session with a role never passes"),
+                "{name} as {role}:\n{screen}"
+            );
+            assert_eq!(refs(&f), before, "{name} as {role}");
+        }
+    }
+}
+
+/// Yields keys, and runs a step between two of them.
+enum Step<'a> {
+    Key(KeyEvent),
+    Do(Box<dyn FnMut() + 'a>),
+}
+
+struct Steps<'a>(VecDeque<Step<'a>>);
+
+impl Input for Steps<'_> {
+    fn next(&mut self, _wait: Duration) -> io::Result<Next> {
+        loop {
+            match self.0.pop_front() {
+                Some(Step::Key(event)) => return Ok(Next::Key(event)),
+                Some(Step::Do(mut step)) => step(),
+                None => return Ok(Next::Key(ctrl_c())),
+            }
+        }
+    }
+}
+
+/// The count shown in the title of the section that waits on the human.
+pub(super) fn waiting_count(screen: &str) -> String {
+    screen
+        .lines()
+        .find_map(|line| {
+            let at = line.find("Waiting on you (")?;
+            let end = line[at..].find(')')?;
+            Some(line[at..=at + end].to_owned())
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
+    let f = seeded();
+    assert_eq!(waiting_count(&play(&f, Vec::new())), "Waiting on you (3)");
+    let mut steps: VecDeque<Step<'_>> = cat(vec![
+        goto(&f, Section::Waiting, "QST-0001"),
+        typed("a"),
+        typed("mine"),
+        vec![key(ENTER)],
+    ])
+    .into_iter()
+    .map(Step::Key)
+    .collect();
+    // The other command answers between the confirmation and `y`.
+    steps.push_back(Step::Do(Box::new(|| {
+        f.here(|| crate::question::answer("QST-0001", "theirs"))
+            .expect("answered");
+    })));
+    steps.push_back(Step::Key(k('y')));
+    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
+    let mut world = Seen {
+        f: &f,
+        actor: Actor::Human,
+        raised: Raised::NONE,
+        after_carry: Raised::NONE,
+    };
+    event_loop(&mut terminal, &mut Steps(steps), &mut world, false).expect("quits");
+    let screen = screen_of(&terminal);
+    assert!(
+        screen.contains("already answered"),
+        "the command's own error:\n{screen}"
+    );
+    // The store was read again at once: the question no longer waits.
+    assert_eq!(waiting_count(&screen), "Waiting on you (2)");
+    let question = f
+        .store
+        .read::<Question>(QuestionId::new(1))
+        .expect("reads")
+        .expect("exists")
+        .snapshot;
+    assert_eq!(question.answer.expect("answered").text, "theirs");
+}
+
+#[test]
+fn y_carries_the_act_the_confirmation_showed_even_after_a_new_reading() {
+    let f = acting();
+    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    for event in goto(&f, Section::Waiting, "DEC-0001") {
+        app.press(event);
+    }
+    assert_eq!(app.press(k('x')), Flow::Continue);
+    // A new reading puts another item under the selection: the act keeps its own.
+    f.mission("Another draft", 1);
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    assert_eq!(
+        app.press(k('y')),
+        Flow::Carry(Act::Reject {
+            id: "DEC-0001".to_owned()
+        })
+    );
+    // Once carried, `y` is a key like another.
+    assert_eq!(app.press(k('y')), Flow::Continue);
+}
+
+#[test]
+fn act_keys_work_from_the_detail_on_the_item_it_shows() {
+    let f = acting();
+    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    for event in goto(&f, Section::Waiting, "DEC-0001") {
+        app.press(event);
+    }
+    f.here(|| app.press(key(ENTER)));
+    assert!(app.detail.is_some());
+    app.press(k('v'));
+    assert_eq!(
+        app.press(k('y')),
+        Flow::Carry(Act::Accept {
+            id: "DEC-0001".to_owned()
+        })
+    );
+}

@@ -96,9 +96,14 @@ pub enum Command {
     },
     /// What waits on a human, oldest first.
     Inbox,
-    /// A full-screen, read-only view of what runs, what waits on you, what is queued and
-    /// what was done. It needs a terminal.
-    View,
+    /// A full-screen view of what runs, what waits on you, what is queued and what was
+    /// done, where one key acts on the selected item once you confirm it. It needs a
+    /// terminal.
+    View {
+        /// Bind no act key: the view only reads.
+        #[arg(long)]
+        read_only: bool,
+    },
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
     Checks,

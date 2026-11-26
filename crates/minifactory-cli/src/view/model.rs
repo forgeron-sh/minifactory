@@ -2,7 +2,8 @@
 //! their items, and the text to draw. No terminal here, so it is tested without one.
 
 use minifactory_model::{
-    MissionId, MissionSnapshot, MissionState, Session, SessionState, Timestamp,
+    MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionState,
+    Timestamp,
 };
 use minifactory_store::Store;
 
@@ -51,6 +52,10 @@ pub struct Snapshot {
     /// Sessions in state `running` or `stale`, in identifier order.
     pub running: Vec<Session>,
     pub waiting: Vec<Waiting>,
+    /// What the agent proposed for each open question waiting, by question identifier.
+    pub proposals: std::collections::BTreeMap<String, Vec<String>>,
+    /// The entities `inbox` could not read, as it prints them after its items.
+    pub strays: Vec<String>,
     /// The missions of the queue of `orchestrate`, in its order.
     pub queued: Vec<MissionSnapshot>,
     pub done: Vec<Finished>,
@@ -76,7 +81,9 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             SessionState::Ended | SessionState::Lost => false,
         })
         .collect();
-    let waiting = crate::inbox::gather(store)?.found;
+    let gathered = crate::inbox::gather(store)?;
+    let (waiting, strays) = (gathered.found, gathered.strays);
+    let proposals = proposals_of(store, &waiting)?;
     let questions = crate::orchestrate::questions_of(store);
     let queue =
         crate::orchestrate::queue_of(store, &questions).map_err(|err| Failure::from_error(&err))?;
@@ -95,9 +102,31 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         read_at: now,
         running,
         waiting,
+        proposals,
+        strays,
         queued,
         done: finished(store)?,
     })
+}
+
+/// The answers proposed for the open questions in `waiting`.
+fn proposals_of(
+    store: &Store,
+    waiting: &[Waiting],
+) -> Result<std::collections::BTreeMap<String, Vec<String>>, Failure> {
+    let mut proposals = std::collections::BTreeMap::new();
+    for item in waiting {
+        let Ok(id) = item.row.id.parse::<QuestionId>() else {
+            continue;
+        };
+        if let Some(entry) = store
+            .read::<Question>(id)
+            .map_err(|err| Failure::store("cannot read the questions", &err))?
+        {
+            proposals.insert(item.row.id.clone(), entry.snapshot.options);
+        }
+    }
+    Ok(proposals)
 }
 
 /// The last [`DONE_SHOWN`] missions `done` or `abandoned`, by the time of their last

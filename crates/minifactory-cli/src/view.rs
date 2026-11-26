@@ -1,12 +1,19 @@
 //! `minifactory view`: a full-screen, read-only terminal view of what runs, what waits on
 //! the human, what is queued and what was done (DEC-0027).
 
+mod act;
 mod app;
 mod draw;
 mod model;
 
 #[cfg(test)]
+mod act_tests;
+#[cfg(test)]
+mod draw_tests;
+#[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod signal_tests;
 #[cfg(test)]
 mod tests;
 
@@ -26,8 +33,10 @@ use ratatui::backend::{Backend, CrosstermBackend};
 
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::session::{Raised, Watch};
 
-use self::app::{App, Flow, action};
+use self::act::{Act, result_line};
+use self::app::{App, Flow};
 use self::draw::draw;
 use self::model::Snapshot;
 
@@ -48,18 +57,36 @@ pub trait Input {
     fn next(&mut self, wait: Duration) -> io::Result<Next>;
 }
 
-/// The keys of the terminal.
-struct Keys;
+/// The keys of the terminal. `raised` tells whether a signal came, so a wait ends then.
+pub struct Keys<'a> {
+    raised: &'a dyn Fn() -> bool,
+}
 
-impl Input for Keys {
+impl<'a> Keys<'a> {
+    pub fn new(raised: &'a dyn Fn() -> bool) -> Self {
+        Self { raised }
+    }
+}
+
+impl Input for Keys<'_> {
     fn next(&mut self, wait: Duration) -> io::Result<Next> {
-        if !event::poll(wait)? {
-            return Ok(Next::Timeout);
+        for slice in slices(wait) {
+            // A signal ends the wait at once: the loop then sees it and gives the terminal back.
+            if (self.raised)() {
+                return Ok(Next::Other);
+            }
+            if event::poll(slice)? {
+                return Ok(match event::read()? {
+                    Event::Key(key) => Next::Key(key),
+                    // A resize, a paste, focus: nothing to do but draw again.
+                    _ => Next::Other,
+                });
+            }
         }
-        Ok(match event::read()? {
-            Event::Key(key) => Next::Key(key),
-            // A resize, a paste, focus: nothing to do but draw again.
-            _ => Next::Other,
+        Ok(if (self.raised)() {
+            Next::Other
+        } else {
+            Next::Timeout
         })
     }
 }
@@ -96,38 +123,104 @@ pub fn scoped<W: Write, T>(
     }
 }
 
+/// What the loop reads and writes: the store, as a person at the keyboard sees it.
+pub trait World {
+    /// A new reading of the store.
+    fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure>;
+    /// Carries one act out, through the function of its command.
+    fn carry(&mut self, act: &Act) -> Result<Output>;
+    /// The signals the process has caught: the loop starts nothing new once one is.
+    fn raised(&self) -> Raised;
+}
+
+/// How the loop ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// The human quit.
+    Quit,
+    /// A signal was caught: the exit code of a process it ended, as `run`'s.
+    Signal(u8),
+}
+
+/// The longest the loop waits for a key before it looks at the signals again (DEC-0026).
+pub const POLL_SLICE: Duration = Duration::from_millis(250);
+
+/// `wait`, cut in pieces of at most [`POLL_SLICE`].
+pub fn slices(wait: Duration) -> Vec<Duration> {
+    let mut left = wait;
+    let mut pieces = Vec::new();
+    while left > POLL_SLICE {
+        pieces.push(POLL_SLICE);
+        left = left.saturating_sub(POLL_SLICE);
+    }
+    pieces.push(left);
+    pieces
+}
+
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
 /// again every [`REFRESH`] and on `r`; an error from the store ends the view.
 pub fn event_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
-    read: &mut impl FnMut(Timestamp) -> Result<Snapshot, Failure>,
-) -> Result<()> {
-    let mut app = App::new(read(crate::write::now())?);
+    world: &mut impl World,
+    read_only: bool,
+) -> Result<Exit> {
+    let app = App::new(world.read(crate::write::now())?);
+    let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
     loop {
+        // Once a signal is caught nothing new starts: an act that was writing has finished.
+        if let Some(code) = world.raised().exit_code() {
+            return Ok(Exit::Signal(code));
+        }
         terminal
             .draw(|frame| draw(frame, &app))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
         let next = input.next(REFRESH.saturating_sub(last.elapsed()))?;
+        if let Some(code) = world.raised().exit_code() {
+            return Ok(Exit::Signal(code));
+        }
         let mut reread = matches!(next, Next::Timeout);
-        if let Next::Key(key) = next
-            && let Some(action) = action(key)
-        {
-            match app.handle(action) {
-                Flow::Quit => return Ok(()),
+        if let Next::Key(key) = next {
+            match app.press(key) {
+                Flow::Quit => return Ok(Exit::Quit),
                 Flow::Reread => reread = true,
+                Flow::Carry(act) => {
+                    app.finish(result_line(&world.carry(&act)));
+                    reread = true;
+                }
                 Flow::Continue => {}
             }
         }
         if reread || last.elapsed() >= REFRESH {
-            app.refresh(read(crate::write::now())?);
+            app.refresh(world.read(crate::write::now())?);
             last = Instant::now();
         }
     }
 }
 
-pub fn run() -> Result<Output> {
+/// The store of the repository, and the actor the acts run as.
+struct Live<'a> {
+    store: &'a minifactory_store::Store,
+    actor: crate::actor::Actor,
+    watch: &'a Watch,
+}
+
+impl World for Live<'_> {
+    fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
+        model::read(self.store, now)
+    }
+
+    fn carry(&mut self, act: &Act) -> Result<Output> {
+        act.run(self.store, self.actor)
+    }
+
+    fn raised(&self) -> Raised {
+        self.watch.pending()
+    }
+}
+
+pub fn run(read_only: bool) -> Result<Output> {
     if !io::stdout().is_terminal() {
         return Err(Failure::new(
             "view needs a terminal",
@@ -137,6 +230,12 @@ pub fn run() -> Result<Output> {
         .into());
     }
     let store = crate::init::open()?;
+    // Read once: a marker that is mistyped is refused here, as it is by every command.
+    let actor = crate::actor::Actor::from_env()?;
+    // Held from before the screen is taken to after it is given back: a TERM or HUP in
+    // between is caught, not lethal, so the terminal is restored and an act in flight
+    // finishes (DEC-0026).
+    let watch = Watch::start().map_err(|why| Failure::new("cannot catch signals", why, None))?;
     // A panic puts the terminal back before its message is written, or the message is
     // lost in the alternate screen.
     let previous = Arc::new(panic::take_hook());
@@ -149,11 +248,23 @@ pub fn run() -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        event_loop(&mut terminal, &mut Keys, &mut |now| {
-            model::read(&store, now)
-        })
+        let mut world = Live {
+            store: &store,
+            actor,
+            watch: &watch,
+        };
+        event_loop(
+            &mut terminal,
+            &mut Keys::new(&|| watch.raised()),
+            &mut world,
+            read_only,
+        )
     });
     panic::set_hook(Box::new(move |info| previous(info)));
-    shown?;
-    Ok(Output::new(Vec::new(), serde_json::json!({})))
+    let output = Output::new(Vec::new(), serde_json::json!({}));
+    Ok(match shown? {
+        Exit::Quit => output,
+        // The exit code of a process the signal ended, as `run` gives it.
+        Exit::Signal(code) => output.with_code(code),
+    })
 }
