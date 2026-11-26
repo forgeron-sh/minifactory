@@ -17,7 +17,8 @@ const CHECKS: &str = ".minifactory/checks.toml";
 
 /// The fake agent. It logs its start and end with its role, its directory and the time,
 /// then acts by role. `AGENT_CODER` is `all` (every milestone, then a commit), `none`,
-/// `ask`, `hang` (waits for an interrupt, touching `AGENT_TRAP`) or `sleep`. The reviewer
+/// `ask`, `hang` (waits for an interrupt, touching `AGENT_TRAP`), `sleep` or `signal`
+/// (ends by an interrupt of its own). The reviewer
 /// takes the first line of the file `AGENT_VERDICTS`, `valid` when it is empty. The
 /// fixer handles the next fix item, one per round. It prints nothing of its own.
 const AGENT: &str = r#"#!/bin/sh
@@ -33,9 +34,12 @@ main() {
         none) ;;
         ask) mf question ask "Which name?" || exit 70 ;;
         sleep) sleep 300 ;;
+        signal) kill -INT $$ ;;
         hang)
             sleep 300 &
-            trap 'kill "$!"; exit 9' INT
+            # A graceful stop takes a moment, as a real agent's does: `run` reads the
+            # interrupt it caught only while the agent still runs.
+            trap 'kill "$!"; sleep 1; exit 9' INT
             : > "$AGENT_TRAP"
             wait
             ;;
@@ -249,8 +253,9 @@ fn assert_stop(run: &Run, reason: &str, next: &str) {
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let line = line_with(run, &["stopped", reason]);
     assert!(line.contains(next), "{line}");
-    let error = run.stderr.trim_end();
-    assert_eq!(error.lines().count(), 1, "{error}");
+    // The last line: `run` may have said why its own session failed just before.
+    let error = run.stderr.trim_end().lines().last().unwrap_or_default();
+    assert!(error.starts_with("minifactory: orchestrate"), "{error}");
     assert!(error.contains(reason), "{error}");
     assert!(error.contains(next), "{error}");
 }
@@ -424,6 +429,16 @@ fn an_interrupt_stops_the_session_and_the_run() {
     // No reviewer, and the mission was not moved.
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.mission().state, MissionState::Ready);
+}
+
+#[test]
+fn an_agent_ended_by_an_interrupt_stops_the_run_even_if_run_missed_it() {
+    // Killed by INT at once, before `run` polls: recorded as exited 130, not interrupted.
+    let fx = Fx::new();
+    let run = fx.orchestrate(&[("AGENT_CODER", "signal")], &[]);
+    assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+    assert_eq!(fx.launched(), ["coder"]);
+    assert_eq!(fx.sessions().len(), 1);
 }
 
 #[test]
