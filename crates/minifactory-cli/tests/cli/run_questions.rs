@@ -338,3 +338,49 @@ fn an_inherited_answers_variable_never_reaches_the_agent() {
     let dry = dry_run(&setup, false);
     assert!(!dry.stdout.contains(ANSWERS_VAR), "{}", dry.stdout);
 }
+
+// MIS-0028: the answers wait for a session whose agent runs.
+
+/// Points the config at a program that does not exist, then runs the coder: the launch
+/// fails and its session ends failed.
+fn failed_relaunch(setup: &Setup) {
+    let missing = setup.repo.outside().join("no-such-agent");
+    setup.config(&format!(
+        "command = [{:?}]\nprompt = {PROMPT:?}\n",
+        path(&missing)
+    ));
+    let run = launch(setup, &[], &CODER);
+    assert_ne!(run.code, 0, "{}", run.stdout);
+    assert!(run.stderr.contains("cannot launch"), "{}", run.stderr);
+}
+
+/// The config of `asking()` again, once the typo is fixed.
+fn fixed_config(setup: &Setup) {
+    let agent = setup.repo.outside().join("asking.sh");
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\n",
+        path(&agent)
+    ));
+}
+
+#[test]
+fn a_failed_relaunch_keeps_the_answers_for_the_next_agent() {
+    let setup = asking();
+    ask_and_exit(&setup, &["Which name?"]);
+    let answered = run(
+        &setup.repo.path,
+        &["question", "answer", "QST-0001", "This one"],
+    );
+    assert_eq!(answered.code, 0, "{}", answered.stderr);
+    failed_relaunch(&setup);
+    assert_eq!(end_of(&session(&setup, 2)), Some(Ending::Failed));
+    fixed_config(&setup);
+    let seen = setup.repo.outside().join("env-3");
+    launch_seeing(&setup, &seen, None);
+    assert_eq!(answers_seen(&seen), ["QST-0001"]);
+
+    // Once an agent ran to an exit of its own, the answers are not given again.
+    let after = setup.repo.outside().join("env-4");
+    launch_seeing(&setup, &after, None);
+    assert!(answers_seen(&after).is_empty());
+}

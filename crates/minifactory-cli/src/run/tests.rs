@@ -820,7 +820,7 @@ fn the_answers_skip_sessions_whose_agent_did_not_run_to_its_own_end() {
     let how = |how: Ending| SessionEnd::Ended { at: now(), how };
     let waiting = |number: u32, started: u64| ended(number, started, how(Ending::Waiting));
     let questions = [question_of(1, ses(1), true), question_of(2, ses(1), true)];
-    let want = Some("QST-0001".to_owned());
+    let want = Some("QST-0001 QST-0002".to_owned());
     let of = |sessions: &[Session]| answers(sessions, &questions, mis(1), Role::Coder);
 
     // Waiting then failed.
