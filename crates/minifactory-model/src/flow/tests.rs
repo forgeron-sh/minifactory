@@ -1780,3 +1780,289 @@ fn an_abandoned_mission_and_its_resolution_have_names_and_round_trip() {
         assert_eq!(event.step(), MissionStep::Resolved);
     }
 }
+
+// MIS-0034: a mission stopped for a reason only a human can clear is held (DEC-0025).
+
+const REASON: &str = "the reviewer ended without moving the mission";
+const NEXT: &str = "minifactory board MIS-0001";
+
+fn hold() -> Declaration {
+    Declaration::Hold {
+        reason: REASON.to_owned(),
+        next: NEXT.to_owned(),
+    }
+}
+
+fn held_event() -> MissionEvent {
+    MissionEvent::Held {
+        mission: mission(),
+        reason: REASON.to_owned(),
+        next: NEXT.to_owned(),
+    }
+}
+
+/// A board in each state a hold is accepted from, at each round it can have there.
+fn holdable() -> Vec<(&'static str, Board)> {
+    let fixing = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    let fixed = run(with(after_milestones(), through_round(1, "FIX-0001")));
+    let valid_after_fix = fixed.declare(&Declaration::Valid).unwrap().1;
+    vec![
+        ("ready", planned()),
+        ("running round 0", run([started("MIL-0001")])),
+        ("running round 1", fixing),
+        ("review round 0", run(after_milestones())),
+        ("review round 1", fixed),
+        (
+            "done round 0",
+            run(after_milestones())
+                .declare(&Declaration::Valid)
+                .unwrap()
+                .1,
+        ),
+        ("done round 1", valid_after_fix),
+    ]
+}
+
+/// A board in each state a hold is refused from.
+fn not_holdable() -> Vec<(MissionState, Board)> {
+    let held = planned().declare(&hold()).unwrap().1;
+    vec![
+        (MissionState::Draft, draft()),
+        (MissionState::Problem, in_problem()),
+        (
+            MissionState::Abandoned,
+            in_problem()
+                .declare(&resolve(Resolution::Abandoned))
+                .unwrap()
+                .1,
+        ),
+        (MissionState::Held, held),
+    ]
+}
+
+#[test]
+fn a_hold_is_accepted_from_ready_running_review_and_done_and_a_release_gives_them_back() {
+    for (name, board) in holdable() {
+        let before = board.mission().clone();
+        let (group, held) = board.declare(&hold()).unwrap();
+        assert_eq!(group.changes(), [Change::Mission(held_event())], "{name}");
+        assert_eq!(state(&held), MissionState::Held, "{name}");
+        assert_eq!(
+            held.mission().held,
+            Some(Hold {
+                from: before.state,
+                round: before.round,
+                reason: REASON.to_owned(),
+                next: NEXT.to_owned(),
+            }),
+            "{name}"
+        );
+        let (group, released) = held.declare(&Declaration::Release).unwrap();
+        assert_eq!(
+            group.changes(),
+            [Change::Mission(MissionEvent::Released {
+                mission: mission()
+            })],
+            "{name}"
+        );
+        assert_eq!(released.mission(), &before, "{name}");
+        assert_eq!(released, board, "{name}");
+    }
+}
+
+#[test]
+fn the_fix_round_survives_a_hold_and_its_release() {
+    let fixing = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]));
+    let released = fixing
+        .declare(&hold())
+        .unwrap()
+        .1
+        .declare(&Declaration::Release)
+        .unwrap()
+        .1;
+    assert_eq!(state(&released), MissionState::Running);
+    assert_eq!(released.mission().round, 1);
+    // The fixer goes on where it was, in the same round.
+    let finished = released
+        .declare(&item_started("FIX-0001"))
+        .unwrap()
+        .1
+        .declare(&item_done("FIX-0001"))
+        .unwrap()
+        .1;
+    assert_eq!(state(&finished), MissionState::Review);
+    assert_eq!(finished.mission().round, 1);
+}
+
+#[test]
+fn a_hold_is_refused_from_draft_problem_abandoned_and_held() {
+    for (from, board) in not_holdable() {
+        assert_eq!(
+            refusal(&board, hold()),
+            Refusal::MissionOutOfOrder {
+                mission: mission(),
+                got: MissionStep::Held,
+                state: from,
+            },
+            "{from}"
+        );
+        // Nothing changes on refusal.
+        assert_eq!(state(&board), from);
+    }
+}
+
+#[test]
+fn a_release_is_refused_when_the_mission_is_not_held() {
+    let mut boards: Vec<(MissionState, Board)> = holdable()
+        .into_iter()
+        .map(|(_, board)| (state(&board), board))
+        .collect();
+    boards.extend(
+        not_holdable()
+            .into_iter()
+            .filter(|(from, _)| *from != MissionState::Held),
+    );
+    for (from, board) in boards {
+        assert_eq!(
+            refusal(&board, Declaration::Release),
+            Refusal::MissionOutOfOrder {
+                mission: mission(),
+                got: MissionStep::Released,
+                state: from,
+            },
+            "{from}"
+        );
+    }
+}
+
+/// Every event a mission has but the release, on the snapshot itself.
+fn events_but_release() -> Vec<MissionEvent> {
+    let id = mission();
+    vec![
+        MissionEvent::Validated { mission: id },
+        MissionEvent::Started { mission: id },
+        MissionEvent::ReviewRequested { mission: id },
+        MissionEvent::Verdict {
+            mission: id,
+            verdict: Verdict::Valid,
+        },
+        MissionEvent::Verdict {
+            mission: id,
+            verdict: Verdict::NotValid,
+        },
+        MissionEvent::Resolved {
+            mission: id,
+            resolution: Resolution::Done,
+        },
+        MissionEvent::Resolved {
+            mission: id,
+            resolution: Resolution::Abandoned,
+        },
+        held_event(),
+    ]
+}
+
+#[test]
+fn every_other_event_is_refused_while_held() {
+    for (name, board) in holdable() {
+        let held = board.declare(&hold()).unwrap().1;
+        for event in events_but_release() {
+            assert_eq!(
+                held.mission().apply(&event).unwrap_err(),
+                Refusal::MissionOutOfOrder {
+                    mission: mission(),
+                    got: event.step(),
+                    state: MissionState::Held,
+                },
+                "{name}: {event:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn every_declaration_but_the_release_is_refused_while_held() {
+    let declarations = [
+        Declaration::Validate,
+        started("MIL-0001"),
+        started("MIL-0002"),
+        tests_written("MIL-0001", "aa"),
+        implemented("MIL-0001", "bb"),
+        done("MIL-0001", 10),
+        item_started("FIX-0001"),
+        item_done("FIX-0001"),
+        Declaration::Valid,
+        not_valid(1, &["FIX-0009"]),
+        resolve(Resolution::Done),
+        resolve(Resolution::Abandoned),
+        hold(),
+    ];
+    for (name, board) in holdable() {
+        let held = board.declare(&hold()).unwrap().1;
+        for declaration in &declarations {
+            assert!(
+                held.declare(declaration).is_err(),
+                "{name}: {declaration:?}"
+            );
+            assert!(held.decide(declaration).is_err(), "{name}: {declaration:?}");
+        }
+        // Nothing was written: the board is still the held one.
+        assert_eq!(state(&held), MissionState::Held, "{name}");
+    }
+}
+
+#[test]
+fn a_hold_group_applies_as_read_back_from_the_refs() {
+    for (name, board) in holdable() {
+        let group = Group::new(vec![Change::Mission(held_event())]);
+        let held = board.apply(&group).unwrap();
+        assert_eq!(state(&held), MissionState::Held, "{name}");
+        let release = Group::new(vec![Change::Mission(MissionEvent::Released {
+            mission: mission(),
+        })]);
+        assert_eq!(held.apply(&release).unwrap(), board, "{name}");
+    }
+}
+
+#[test]
+fn a_held_mission_has_a_name_and_two_steps_and_round_trips() {
+    assert_eq!(MissionState::Held.to_string(), "held");
+    assert!(MissionState::ALL.contains(&MissionState::Held));
+    assert_eq!(parse_state(EntityKind::Mission, "held"), Ok("held"));
+    assert_eq!(MissionStep::Held.to_string(), "hold");
+    assert_eq!(MissionStep::Released.to_string(), "release");
+    for event in [held_event(), MissionEvent::Released { mission: mission() }] {
+        let text = serde_json::to_string(&event).unwrap();
+        assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+    }
+    let held = run(with(after_milestones(), [not_valid(1, &["FIX-0001"])]))
+        .declare(&hold())
+        .unwrap()
+        .1;
+    let text = serde_json::to_string(held.mission()).unwrap();
+    assert!(text.contains("\"held\""), "{text}");
+    let read: MissionSnapshot = serde_json::from_str(&text).unwrap();
+    assert_eq!(&read, held.mission());
+    assert_eq!(read.validate(), Ok(()));
+}
+
+#[test]
+fn a_snapshot_written_before_holds_existed_reads_back_with_no_hold() {
+    let board = run(after_milestones());
+    let text = serde_json::to_string(board.mission()).unwrap();
+    // A snapshot with no hold does not write the field, as one written before did not.
+    assert!(!text.contains("held"), "{text}");
+    let old = r#"{"mission":{"id":"MIS-0001","title":"Model","decided":[],"drives":[],"milestones":["MIL-0001","MIL-0002","MIL-0003"],"body":""},"state":"review","round":0}"#;
+    let read: MissionSnapshot = serde_json::from_str(old).unwrap();
+    assert_eq!(read.state, MissionState::Review);
+    assert_eq!(read.round, 0);
+    assert_eq!(read.held, None);
+    assert_eq!(read.validate(), Ok(()));
+    // And it can still be held, then released.
+    let held = read.apply(&held_event()).unwrap();
+    assert_eq!(
+        held.apply(&MissionEvent::Released { mission: mission() })
+            .unwrap(),
+        read
+    );
+}

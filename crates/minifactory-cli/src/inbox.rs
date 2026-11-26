@@ -29,6 +29,7 @@ const fn mission_waits(state: MissionState) -> Option<&'static str> {
     match state {
         MissionState::Draft => Some("ready"),
         MissionState::Problem => Some("a decision on what to do"),
+        MissionState::Held => Some("release"),
         MissionState::Ready
         | MissionState::Running
         | MissionState::Review

@@ -316,6 +316,8 @@ pub enum Turn {
     Milestones,
     /// A human decides.
     Human,
+    /// A human holds it and releases it (DEC-0025).
+    Held,
     /// Nothing is left to do.
     Closed,
 }
@@ -330,8 +332,17 @@ pub fn turn(mission: &MissionSnapshot) -> Turn {
         MissionState::Running => Turn::Agent(Role::Fixer),
         MissionState::Review => Turn::Agent(Role::Reviewer),
         MissionState::Problem => Turn::Human,
+        MissionState::Held => Turn::Held,
         MissionState::Done | MissionState::Abandoned => Turn::Closed,
     }
+}
+
+/// Why a mission is held, as its hold says; a held mission always has one.
+pub fn hold_reason(mission: &MissionSnapshot) -> &str {
+    mission
+        .held
+        .as_ref()
+        .map_or("no reason recorded", |hold| hold.reason.as_str())
 }
 
 /// Refuses a role the mission is not ready for: why, naming the state, and the command
@@ -360,6 +371,10 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
         Turn::Human => (
             format!("{refused}: a human decides"),
             format!("minifactory mission resolve {id} done|abandoned"),
+        ),
+        Turn::Held => (
+            format!("{refused}: it is held, {}", hold_reason(mission)),
+            format!("minifactory mission release {id}"),
         ),
         Turn::Closed => (
             format!("{refused}: no role has work left on it"),

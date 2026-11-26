@@ -156,7 +156,12 @@ fn advanced(group: &Group) -> Option<MissionId> {
             | MissionEvent::Verdict { .. }
             | MissionEvent::Resolved { .. }),
         ) => Some(event.mission()),
-        Change::Mission(MissionEvent::Validated { .. } | MissionEvent::Started { .. })
+        Change::Mission(
+            MissionEvent::Validated { .. }
+            | MissionEvent::Started { .. }
+            | MissionEvent::Held { .. }
+            | MissionEvent::Released { .. },
+        )
         | Change::Milestone(_)
         | Change::Fix(_)
         | Change::NewFix(_) => None,

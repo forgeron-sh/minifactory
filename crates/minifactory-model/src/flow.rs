@@ -36,6 +36,9 @@ pub enum MissionState {
     Problem,
     /// A human gave up a mission in problem; a new mission takes the work up.
     Abandoned,
+    /// Stopped for a reason only a human can clear (DEC-0025): the snapshot's hold says
+    /// why and where it goes back to.
+    Held,
 }
 
 impl MissionState {
@@ -48,12 +51,13 @@ impl MissionState {
             MissionState::Done => "done",
             MissionState::Problem => "problem",
             MissionState::Abandoned => "abandoned",
+            MissionState::Held => "held",
         }
     }
 }
 
 impl MissionState {
-    pub const ALL: [MissionState; 7] = [
+    pub const ALL: [MissionState; 8] = [
         MissionState::Draft,
         MissionState::Ready,
         MissionState::Running,
@@ -61,6 +65,7 @@ impl MissionState {
         MissionState::Done,
         MissionState::Problem,
         MissionState::Abandoned,
+        MissionState::Held,
     ];
 }
 
@@ -84,6 +89,7 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
             "done",
             "problem",
             "abandoned",
+            "held",
         ],
         EntityKind::Milestone => &[
             "planned",
@@ -188,6 +194,15 @@ pub enum MissionEvent {
         mission: MissionId,
         resolution: Resolution,
     },
+    /// A mission stopped for a reason only a human can clear. The reason and the next
+    /// command are one line each.
+    Held {
+        mission: MissionId,
+        reason: String,
+        next: String,
+    },
+    /// A human returned a held mission to the state it was held in.
+    Released { mission: MissionId },
 }
 
 /// What a mission event does, for refusals.
@@ -198,6 +213,8 @@ pub enum MissionStep {
     ReviewRequested,
     Verdict,
     Resolved,
+    Held,
+    Released,
 }
 
 impl MissionStep {
@@ -208,6 +225,8 @@ impl MissionStep {
             MissionStep::ReviewRequested => "review request",
             MissionStep::Verdict => "verdict",
             MissionStep::Resolved => "resolution",
+            MissionStep::Held => "hold",
+            MissionStep::Released => "release",
         }
     }
 }
@@ -225,7 +244,9 @@ impl MissionEvent {
             | MissionEvent::Started { mission }
             | MissionEvent::ReviewRequested { mission }
             | MissionEvent::Verdict { mission, .. }
-            | MissionEvent::Resolved { mission, .. } => *mission,
+            | MissionEvent::Resolved { mission, .. }
+            | MissionEvent::Held { mission, .. }
+            | MissionEvent::Released { mission } => *mission,
         }
     }
 
@@ -236,8 +257,23 @@ impl MissionEvent {
             MissionEvent::ReviewRequested { .. } => MissionStep::ReviewRequested,
             MissionEvent::Verdict { .. } => MissionStep::Verdict,
             MissionEvent::Resolved { .. } => MissionStep::Resolved,
+            MissionEvent::Held { .. } => MissionStep::Held,
+            MissionEvent::Released { .. } => MissionStep::Released,
         }
     }
+}
+
+/// What a hold records: where the mission goes back to on release, and what the human
+/// reads in the inbox.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hold {
+    /// The state the mission was held in.
+    pub from: MissionState,
+    /// Its fix round then.
+    pub round: u8,
+    pub reason: String,
+    /// The command the human runs next.
+    pub next: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -246,6 +282,10 @@ pub struct MissionSnapshot {
     pub state: MissionState,
     /// The number of fix rounds opened so far; 0 while milestones run.
     pub round: u8,
+    /// Set exactly while the mission is held. A snapshot written before holds existed
+    /// does not write the field, so it reads back with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<Hold>,
 }
 
 impl MissionSnapshot {
@@ -254,6 +294,7 @@ impl MissionSnapshot {
             mission,
             state: MissionState::Draft,
             round: 0,
+            held: None,
         }
     }
 }
@@ -273,27 +314,27 @@ impl Snapshot for MissionSnapshot {
             got: event.step(),
             state: self.state,
         };
-        let (state, round) = match (self.state, event) {
+        let (state, round, held) = match (self.state, event) {
             (MissionState::Draft, MissionEvent::Validated { .. }) => {
-                (MissionState::Ready, self.round)
+                (MissionState::Ready, self.round, None)
             }
             (MissionState::Ready, MissionEvent::Started { .. }) => {
-                (MissionState::Running, self.round)
+                (MissionState::Running, self.round, None)
             }
             (MissionState::Running, MissionEvent::ReviewRequested { .. }) => {
-                (MissionState::Review, self.round)
+                (MissionState::Review, self.round, None)
             }
             (MissionState::Review, MissionEvent::Verdict { verdict, .. }) => match verdict {
-                Verdict::Valid => (MissionState::Done, self.round),
+                Verdict::Valid => (MissionState::Done, self.round, None),
                 Verdict::NotValid if self.round < MAX_FIX_ROUNDS => {
-                    (MissionState::Running, self.round.saturating_add(1))
+                    (MissionState::Running, self.round.saturating_add(1), None)
                 }
-                Verdict::NotValid => (MissionState::Problem, self.round),
+                Verdict::NotValid => (MissionState::Problem, self.round, None),
             },
             (MissionState::Problem, MissionEvent::Resolved { resolution, .. }) => {
                 match resolution {
-                    Resolution::Done => (MissionState::Done, self.round),
-                    Resolution::Abandoned => (MissionState::Abandoned, self.round),
+                    Resolution::Done => (MissionState::Done, self.round, None),
+                    Resolution::Abandoned => (MissionState::Abandoned, self.round, None),
                 }
             }
             (
@@ -342,12 +383,45 @@ impl Snapshot for MissionSnapshot {
                 | MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
                 | MissionEvent::Verdict { .. },
-            ) => return Err(refused()),
+            )
+            | (
+                MissionState::Held,
+                MissionEvent::Validated { .. }
+                | MissionEvent::Started { .. }
+                | MissionEvent::ReviewRequested { .. }
+                | MissionEvent::Verdict { .. }
+                | MissionEvent::Resolved { .. }
+                | MissionEvent::Held { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Abandoned,
+                MissionEvent::Released { .. },
+            )
+            | (
+                MissionState::Draft | MissionState::Problem | MissionState::Abandoned,
+                MissionEvent::Held { .. },
+            )
+            // Not built yet: the next commit holds from these four and releases.
+            | (
+                MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done,
+                MissionEvent::Held { .. },
+            )
+            | (MissionState::Held, MissionEvent::Released { .. }) => return Err(refused()),
         };
         Ok(Self {
             mission: self.mission.clone(),
             state,
             round,
+            held,
         })
     }
 
@@ -426,6 +500,10 @@ pub enum Declaration {
     NotValid { findings: Vec<FixItem> },
     /// A human decides what becomes of a mission in problem.
     Resolve { resolution: Resolution },
+    /// A human stops the mission for a reason only a human can clear.
+    Hold { reason: String, next: String },
+    /// A human returns a held mission to the state it was held in.
+    Release,
 }
 
 /// Why snapshots read from storage do not make a board.
@@ -555,6 +633,8 @@ impl Board {
             item,
         };
         match state {
+            // Nothing is checked while held; the board is read as it was held.
+            MissionState::Held => None,
             // The first milestone starts in the group that starts the mission.
             MissionState::Draft | MissionState::Ready => self
                 .milestones
@@ -703,6 +783,12 @@ impl Board {
                     resolution: *resolution,
                 })]
             }
+            Declaration::Hold { reason, next } => vec![Change::Mission(MissionEvent::Held {
+                mission,
+                reason: reason.clone(),
+                next: next.clone(),
+            })],
+            Declaration::Release => vec![Change::Mission(MissionEvent::Released { mission })],
         };
         let mut after = self.apply_changes(&changes)?;
         if after.awaits_review() {
@@ -781,7 +867,9 @@ impl Board {
             MissionEvent::Validated { .. }
             | MissionEvent::Started { .. }
             | MissionEvent::Verdict { .. }
-            | MissionEvent::Resolved { .. } => {}
+            | MissionEvent::Resolved { .. }
+            | MissionEvent::Held { .. }
+            | MissionEvent::Released { .. } => {}
         }
         self.mission = next;
         Ok(())
@@ -817,7 +905,8 @@ impl Board {
             | MissionState::Review
             | MissionState::Done
             | MissionState::Problem
-            | MissionState::Abandoned) => Err(Refusal::MissionNotRunning {
+            | MissionState::Abandoned
+            | MissionState::Held) => Err(Refusal::MissionNotRunning {
                 mission: self.mission.mission.id,
                 state,
             }),

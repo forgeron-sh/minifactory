@@ -15,7 +15,7 @@ use minifactory_store::{Head, Record, RecordOf, Store, StoreError};
 use crate::common::*;
 use crate::drives::{Folder, HUMAN, count_commits, create_drive, drv, fill};
 
-const ALL_STATES: [MissionState; 7] = [
+const ALL_STATES: [MissionState; 8] = [
     MissionState::Draft,
     MissionState::Ready,
     MissionState::Running,
@@ -23,14 +23,16 @@ const ALL_STATES: [MissionState; 7] = [
     MissionState::Done,
     MissionState::Problem,
     MissionState::Abandoned,
+    MissionState::Held,
 ];
 
-const UNFINISHED: [MissionState; 5] = [
+const UNFINISHED: [MissionState; 6] = [
     MissionState::Draft,
     MissionState::Ready,
     MissionState::Running,
     MissionState::Review,
     MissionState::Problem,
+    MissionState::Held,
 ];
 
 /// The events that take a new mission to `state`.
@@ -63,6 +65,12 @@ fn events_to(mission: MissionId, state: MissionState) -> Vec<MissionEvent> {
                 });
             }
         }
+        // Held from running: the accepted risk is that its drive is not cleaned.
+        MissionState::Held => events.push(MissionEvent::Held {
+            mission,
+            reason: "an agent ended without moving the mission".to_owned(),
+            next: "minifactory mission release".to_owned(),
+        }),
         MissionState::Draft | MissionState::Ready => unreachable!(),
     }
     events
@@ -249,7 +257,8 @@ fn every_mission_state_but_done_and_abandoned_is_refused() {
             | MissionState::Ready
             | MissionState::Running
             | MissionState::Review
-            | MissionState::Problem => {
+            | MissionState::Problem
+            | MissionState::Held => {
                 assert!(
                     matches!(cleaned, Err(StoreError::NotCleanable(_))),
                     "{state}: {cleaned:?}"
