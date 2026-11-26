@@ -1,7 +1,7 @@
 +++
 id = "MIS-0036"
 title = "signals: an interrupt starts nothing new, a write under way finishes, and no signal is lost (DEC-0026)"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

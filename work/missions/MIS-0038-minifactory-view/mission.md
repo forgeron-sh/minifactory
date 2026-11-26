@@ -1,7 +1,7 @@
 +++
 id = "MIS-0038"
 title = "view: minifactory view shows what runs, what waits on the human, what is queued and what was done, full screen and read-only"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
@@ -106,4 +106,4 @@ After this mission, `minifactory view` shows those four sections from the store,
 - If a new dependency other than `ratatui` and `crossterm` (and what they pull in) is needed, stop and say so.
 - If a change is needed outside `touches`, stop and say so.
 
-This mission starts once MIS-0036 is merged, since both touch `orchestrate.rs`.
+MIS-0036 is merged at the base commit.

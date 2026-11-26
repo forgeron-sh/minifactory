@@ -13,3 +13,5 @@ disposition = "none"
 `orchestrate` passes no `--lane` to `run`, so a prompt template that uses `{lane}` stops the run at the first launch (the coder's own candidate). Also, an INT sent to the orchestrator's pid alone (`kill -INT <pid>`, not Ctrl-C) during a session is not forwarded to the session: the session runs to its end, then the run stops. DEC-0021 speaks of the terminal's interrupt, which reaches the whole group.
 
 Read the lane from the mission when the model holds it; forward a pid-only INT as `run` forwards TERM. Small each.
+
+The signal part is fixed by MIS-0036 (8edca45); the lane part stays open.
