@@ -91,4 +91,4 @@ A later mission adds the re-export and the two lines to the roles test.
 
 ## Notebook upkeep
 
-No open note on a file this mission touched needs a change.
+Open notes on files this mission touched were scanned by path. None is fixed or made obsolete by this mission's commits. NB-0007 (snapshots read from storage carry invariants) stays open; NB-0126 is one more case of it.
