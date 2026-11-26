@@ -117,6 +117,11 @@ fn reason(stderr: &[u8]) -> String {
 
 impl Store {
     pub(crate) fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
+        self.git_output(command, args).map(|_| ())
+    }
+
+    /// What git printed on stdout, when it succeeded.
+    fn git_output(&self, command: &'static str, args: &[&str]) -> Result<String, StoreError> {
         let output = Command::new("git")
             // A fetch runs `git maintenance run --auto`, which can pack refs and objects
             // in this repository while another writer of the store reads or writes
@@ -146,7 +151,7 @@ impl Store {
             .output()
             .map_err(|source| StoreError::Transport { command, source })?;
         if output.status.success() {
-            Ok(())
+            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
             Err(StoreError::Rejected {
                 command,
@@ -510,9 +515,11 @@ impl Store {
     /// remote, against the value it advertised when the push began. It holds the
     /// store-wide lock only while it reads each ref's value, so it never reads a group
     /// that is being written, and sends those values: a writer never waits for the
-    /// authority, and a ref moved meanwhile is sent by the next push.
+    /// authority, and a ref moved meanwhile is sent by the next push. A drive cleaned
+    /// while the push was in flight may have its content landed by it: that content is
+    /// deleted on the authority before the push returns (DEC-0014).
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
-        let refspecs = {
+        let (refspecs, contents) = {
             let _held = self.lock()?;
             self.snapshot_refspecs()?
         };
@@ -522,12 +529,52 @@ impl Store {
         }
         let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
         args.extend(refspecs.iter().map(String::as_str));
+        let pushed = self.run_git("push", &args);
+        // Whatever git said: a push that failed may still have landed.
+        self.delete_cleaned_sent(remote, &contents)?;
+        pushed
+    }
+
+    /// Deletes on `remote` the content refs among `sent` whose drive is cleaned here now
+    /// and that the remote holds. Under the store lock, so a clean in progress ends
+    /// first, and its own deletion is seen rather than repeated.
+    fn delete_cleaned_sent(&self, remote: &str, sent: &[DriveId]) -> Result<(), StoreError> {
+        if sent.is_empty() {
+            return Ok(());
+        }
+        let _held = self.lock()?;
+        let cleaned: Vec<String> = self
+            .cleaned_drives()?
+            .into_iter()
+            .filter(|id| sent.contains(id))
+            .map(layout::content_ref)
+            .collect();
+        if cleaned.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["--refs", "--end-of-options", remote];
+        args.extend(cleaned.iter().map(String::as_str));
+        let listed = self.git_output("ls-remote", &args)?;
+        // A pattern of ls-remote matches the end of a name, so each line is checked
+        // against the exact names asked.
+        let deletions: Vec<String> = listed
+            .lines()
+            .filter_map(|line| line.split_once('\t').map(|(_, name)| name))
+            .filter(|name| cleaned.iter().any(|reference| reference == name))
+            .map(|name| format!(":{name}"))
+            .collect();
+        if deletions.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+        args.extend(deletions.iter().map(String::as_str));
         self.run_git("push", &args)
     }
 
     /// One `<oid>:<ref>` refspec, without `+`, for each local Minifactory ref as it is
-    /// now, leaving out the content of every cleaned drive (DEC-0014).
-    fn snapshot_refspecs(&self) -> Result<Vec<String>, StoreError> {
+    /// now, leaving out the content of every cleaned drive (DEC-0014); and the drives
+    /// whose content is among them.
+    fn snapshot_refspecs(&self) -> Result<(Vec<String>, Vec<DriveId>), StoreError> {
         let cleaned: BTreeSet<String> = self
             .cleaned_drives()?
             .into_iter()
@@ -541,6 +588,7 @@ impl Store {
             .prefixed(layout::ROOT)
             .map_err(StoreError::git("cannot list refs"))?;
         let mut refspecs = Vec::new();
+        let mut contents = Vec::new();
         for found in refs {
             let mut found = found.map_err(StoreError::git("cannot read a ref"))?;
             let name = found.name().as_bstr().to_string();
@@ -552,9 +600,12 @@ impl Store {
             let id = found
                 .follow_to_object()
                 .map_err(StoreError::git("cannot read a ref"))?;
+            if let Some(Named::Content(drive)) = layout::named(&name) {
+                contents.push(drive);
+            }
             refspecs.push(format!("{id}:{name}"));
         }
-        Ok(refspecs)
+        Ok((refspecs, contents))
     }
 
     /// With `after_fetch`, the fetch just run says which content refs the authority
