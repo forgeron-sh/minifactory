@@ -1,7 +1,7 @@
 +++
 id = "MIS-0031"
 title = "merge: a done mission's branch is merged into the base in a temporary worktree, checked, and the base moved"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

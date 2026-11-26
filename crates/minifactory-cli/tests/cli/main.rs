@@ -31,6 +31,10 @@ mod inbox;
 mod init;
 #[cfg(test)]
 mod marker;
+// Its checks are shell scripts.
+#[cfg(test)]
+#[cfg(unix)]
+mod merge;
 #[cfg(test)]
 mod notebook;
 #[cfg(test)]

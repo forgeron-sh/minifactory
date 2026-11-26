@@ -181,6 +181,36 @@ pub enum StoreError {
         files: Vec<String>,
         more: usize,
     },
+    /// A merge with no base: this worktree's HEAD is detached.
+    #[error("cannot merge: HEAD is detached, so there is no base branch to merge into")]
+    MergeDetached,
+    /// A merge whose base is itself a mission's branch.
+    #[error("cannot merge into {branch}: it is a mission's branch, not a base")]
+    MergeOntoMissionBranch { branch: String },
+    /// A merge of a mission whose branch does not exist.
+    #[error("cannot merge: the branch {branch} does not exist")]
+    MissionBranchMissing { branch: String },
+    /// A merge that conflicts. The merge was aborted and the temporary worktree at `path`
+    /// is kept; `paths` are the conflicting files.
+    #[error("the merge conflicts in {}; the temporary worktree {} is kept", .paths.join(", "), .path.display())]
+    MergeConflict { path: PathBuf, paths: Vec<String> },
+    /// A base worktree with changes, which a fast-forward would mix with the merge:
+    /// nothing moved. `files` holds the first few changes; `more` counts the rest.
+    #[error("the base worktree {} holds uncommitted changes: {}{}; the checked merge {commit} is not applied", .worktree.display(), .files.join(", "), if *.more == 0 { String::new() } else { format!(" and {} more", .more) })]
+    BaseDirty {
+        worktree: PathBuf,
+        files: Vec<String>,
+        more: usize,
+        commit: Head,
+    },
+    /// A base that moved since the merge was made: nothing moved.
+    #[error("{base} moved from {expected} to {}; the checked merge {commit} is not applied", shown(.actual.as_ref()))]
+    BaseMoved {
+        base: String,
+        expected: Head,
+        actual: Option<Head>,
+        commit: Head,
+    },
     /// A clean the rules of DEC-0014 refuse: nothing was written.
     #[error(transparent)]
     NotCleanable(#[from] CleanRefusal),
@@ -220,6 +250,12 @@ impl StoreError {
             | StoreError::DriveFolder { .. }
             | StoreError::WorktreeHeld { .. }
             | StoreError::WorktreeDirty { .. }
+            | StoreError::MergeDetached
+            | StoreError::MergeOntoMissionBranch { .. }
+            | StoreError::MissionBranchMissing { .. }
+            | StoreError::MergeConflict { .. }
+            | StoreError::BaseDirty { .. }
+            | StoreError::BaseMoved { .. }
             | StoreError::NoSuchSave { .. }
             | StoreError::DriveCleaned { .. }
             | StoreError::NotCleanable(_)
