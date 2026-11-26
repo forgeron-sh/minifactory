@@ -15,17 +15,17 @@ use super::app::{Action, App, Flow, action};
 use super::draw::draw;
 use super::model::{Section, read};
 use super::tests::{Fixture, seeded};
-use super::{Input, Next, event_loop, leave, scoped};
+use super::{Input, Next, World, event_loop, leave, scoped};
 
-fn key(code: KeyCode) -> KeyEvent {
+pub(super) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-fn ctrl_c() -> KeyEvent {
+pub(super) fn ctrl_c() -> KeyEvent {
     KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
 }
 
-fn screen_of(terminal: &Terminal<TestBackend>) -> String {
+pub(super) fn screen_of(terminal: &Terminal<TestBackend>) -> String {
     let buffer = terminal.backend().buffer();
     (0..buffer.area.height)
         .map(|y| {
@@ -205,14 +205,34 @@ fn a_question_asked_between_two_reads_appears_on_the_next_one() {
     assert!(after.contains("QST-0002"), "{after}");
 }
 
-struct Script(VecDeque<Next>);
+/// A world that only reads, through `read`.
+struct Reads<F>(F);
+
+impl<F: FnMut(Timestamp) -> Result<super::model::Snapshot, crate::failure::Failure>> World
+    for Reads<F>
+{
+    fn read(&mut self, now: Timestamp) -> Result<super::model::Snapshot, crate::failure::Failure> {
+        (self.0)(now)
+    }
+
+    fn carry(&mut self, _act: &super::act::Act) -> anyhow::Result<crate::output::Output> {
+        Err(anyhow::anyhow!("this world does not act"))
+    }
+
+    fn raised(&self) -> crate::session::Raised {
+        crate::session::Raised::NONE
+    }
+}
+
+pub(super) struct Script(pub(super) VecDeque<Next>);
 
 impl Input for Script {
     fn next(&mut self, _wait: Duration) -> io::Result<Next> {
         Ok(self
             .0
             .pop_front()
-            .unwrap_or(Next::Key(key(KeyCode::Char('q')))))
+            // Ctrl-C ends the view in every mode, which `q` does not in the input line.
+            .unwrap_or(Next::Key(ctrl_c())))
     }
 }
 
@@ -231,7 +251,7 @@ fn the_loop_reads_again_when_the_wait_runs_out_and_on_r() {
         reads += 1;
         read(&f.store, now)
     };
-    event_loop(&mut terminal, &mut input, &mut read_now).expect("quits");
+    event_loop(&mut terminal, &mut input, &mut Reads(&mut read_now), false).expect("quits");
     // The first reading, then the timeout, then `r`; a resize reads nothing.
     assert_eq!(reads, 3);
 }
@@ -242,7 +262,7 @@ fn ctrl_c_ends_the_loop() {
     let mut terminal = Terminal::new(TestBackend::new(110, 36)).expect("terminal");
     let mut input = Script(VecDeque::from([Next::Key(ctrl_c())]));
     let mut read_now = |now: Timestamp| read(&f.store, now);
-    event_loop(&mut terminal, &mut input, &mut read_now).expect("quits");
+    event_loop(&mut terminal, &mut input, &mut Reads(&mut read_now), false).expect("quits");
 }
 
 #[test]
@@ -263,7 +283,8 @@ fn an_error_from_the_store_ends_the_loop_with_that_error() {
             ))
         }
     };
-    let err = event_loop(&mut terminal, &mut input, &mut read_now).expect_err("fails");
+    let err =
+        event_loop(&mut terminal, &mut input, &mut Reads(&mut read_now), false).expect_err("fails");
     assert!(err.to_string().contains("store gone"), "{err}");
 }
 
@@ -271,7 +292,7 @@ const ENTER_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_SCREEN: &str = "\x1b[?1049l";
 const SHOW_CURSOR: &str = "\x1b[?25h";
 
-fn restored(out: &[u8]) -> bool {
+pub(super) fn restored(out: &[u8]) -> bool {
     let text = String::from_utf8_lossy(out);
     match (text.rfind(ENTER_SCREEN), text.rfind(LEAVE_SCREEN)) {
         (Some(entered), Some(left)) => entered < left && text.contains(SHOW_CURSOR),
@@ -313,7 +334,7 @@ fn the_terminal_is_restored_after_a_result_an_error_and_a_panic() {
     assert!(restored(&out), "{out:?}");
 }
 
-fn refs(f: &Fixture) -> String {
+pub(super) fn refs(f: &Fixture) -> String {
     let output = Command::new("git")
         .args(["for-each-ref", "--format=%(refname) %(objectname)"])
         .current_dir(f.store.workdir().expect("workdir"))
@@ -345,7 +366,7 @@ fn a_scripted_session_of_keys_writes_nothing_to_the_store() {
         .map(|code| Next::Key(key(code))),
     ));
     let mut read_now = |now: Timestamp| read(&f.store, now);
-    f.here(|| event_loop(&mut terminal, &mut input, &mut read_now))
+    f.here(|| event_loop(&mut terminal, &mut input, &mut Reads(&mut read_now), false))
         .expect("quits");
     assert_eq!(refs(&f), before);
 }

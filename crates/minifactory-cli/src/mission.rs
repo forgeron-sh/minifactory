@@ -245,11 +245,29 @@ pub fn declare(
     })
 }
 
+/// The mission a human gate names: refused to an agent role, then parsed.
+fn gated(actor: Actor, command: &str, input: &str) -> Result<MissionId, Failure> {
+    require_human(actor, command)?;
+    shown::parse(input, EntityKind::Mission)
+}
+
 pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
-    require_human(Actor::from_env()?, "mission resolve")?;
-    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let id = gated(Actor::from_env()?, "mission resolve", input)?;
+    resolve_of(&crate::init::open()?, id, resolution)
+}
+
+/// [`resolve`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn resolve_in(
+    store: &Store,
+    actor: Actor,
+    input: &str,
+    resolution: Resolution,
+) -> Result<Output> {
+    resolve_of(store, gated(actor, "mission resolve", input)?, resolution)
+}
+
+fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Output> {
+    let writer = writer(store)?;
     let (read, group) = declare(
         &writer,
         &format!("cannot resolve {id} as {resolution}"),
@@ -285,15 +303,35 @@ fn one_line(what: &str, name: &str, text: &str, fix: &str) -> Result<(), Failure
     Ok(())
 }
 
-pub fn hold(input: &str, reason: &str, next: &str) -> Result<Output> {
-    require_human(Actor::from_env()?, "mission hold")?;
-    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+/// The mission a hold names, once the gate and the two lines are checked.
+fn held(actor: Actor, input: &str, reason: &str, next: &str) -> Result<MissionId, Failure> {
+    let id = gated(actor, "mission hold", input)?;
     let what = format!("cannot hold {id}");
     let fix = format!("minifactory mission hold {id} <REASON> --next <COMMAND>");
     one_line(&what, "reason", reason, &fix)?;
     one_line(&what, "next command", next, &fix)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    Ok(id)
+}
+
+pub fn hold(input: &str, reason: &str, next: &str) -> Result<Output> {
+    let id = held(Actor::from_env()?, input, reason, next)?;
+    hold_of(&crate::init::open()?, id, reason, next)
+}
+
+/// [`hold`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn hold_in(
+    store: &Store,
+    actor: Actor,
+    input: &str,
+    reason: &str,
+    next: &str,
+) -> Result<Output> {
+    hold_of(store, held(actor, input, reason, next)?, reason, next)
+}
+
+fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Output> {
+    let what = format!("cannot hold {id}");
+    let writer = writer(store)?;
     let (read, group) = declare(
         &writer,
         &what,
@@ -319,10 +357,17 @@ pub fn hold(input: &str, reason: &str, next: &str) -> Result<Output> {
 }
 
 pub fn release(input: &str) -> Result<Output> {
-    require_human(Actor::from_env()?, "mission release")?;
-    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let id = gated(Actor::from_env()?, "mission release", input)?;
+    release_of(&crate::init::open()?, id)
+}
+
+/// [`release`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn release_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    release_of(store, gated(actor, "mission release", input)?)
+}
+
+fn release_of(store: &Store, id: MissionId) -> Result<Output> {
+    let writer = writer(store)?;
     let (read, group) = declare(
         &writer,
         &format!("cannot release {id}"),
@@ -343,10 +388,17 @@ pub fn release(input: &str) -> Result<Output> {
 }
 
 pub fn ready(input: &str) -> Result<Output> {
-    require_human(Actor::from_env()?, "mission ready")?;
-    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let id = gated(Actor::from_env()?, "mission ready", input)?;
+    ready_of(&crate::init::open()?, id)
+}
+
+/// [`ready`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn ready_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    ready_of(store, gated(actor, "mission ready", input)?)
+}
+
+fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
+    let writer = writer(store)?;
     let what = format!("cannot validate {id}");
     let fix = format!("minifactory board {id}");
     let (read, group) = retried(&what, &fix, || {

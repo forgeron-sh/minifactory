@@ -5,16 +5,18 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 
-use super::app::App;
+use super::app::{App, Ask, Mode, Typing};
 use super::model::{Section, items};
 use crate::time::utc;
 
+const DETAIL_KEYS: &str = "up/down scroll  Esc back  r read now  q quit";
 const KEYS: &str = "up/down move  Tab section  Enter detail  Esc back  r read now  q quit";
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    let [header, body, footer] = Layout::vertical([
+    let [header, body, status, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
+        Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(frame.area());
@@ -33,12 +35,76 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Some(_) => draw_detail(frame, app, body),
         None => draw_sections(frame, app, body),
     }
-    let keys = if app.detail.is_some() {
-        "up/down scroll  Esc back  r read now  q quit"
-    } else {
-        KEYS
-    };
+    frame.render_widget(Paragraph::new(status_text(app)), status);
+    let keys = footer_text(app);
     frame.render_widget(Paragraph::new(keys), footer);
+}
+
+/// The footer: the keys of the selected item first, then what is worth knowing at any
+/// width, then the keys of the screen.
+fn footer_text(app: &App) -> String {
+    let mut parts: Vec<String> = app
+        .keys()
+        .into_iter()
+        .map(|(key, what)| format!("{key} {what}"))
+        .collect();
+    if app.read_only {
+        parts.push("read-only".to_owned());
+    }
+    let strays = app.snapshot.strays.len();
+    if strays > 0 {
+        let s = if strays == 1 { "" } else { "s" };
+        parts.push(format!("{strays} stray{s} (minifactory inbox)"));
+    }
+    parts.push(
+        if app.detail.is_some() {
+            DETAIL_KEYS
+        } else {
+            KEYS
+        }
+        .to_owned(),
+    );
+    parts.join("  ")
+}
+
+/// A text on one line, whatever it holds.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The line above the footer: the input line, the confirmation, or the last result.
+fn status_text(app: &App) -> String {
+    match &app.mode {
+        Mode::Typing(typing) => typing_text(typing),
+        Mode::Confirm(act) => format!(
+            "{}  [y] run, any other key cancels",
+            one_line(&act.command())
+        ),
+        Mode::Browse => app.result.as_deref().map(one_line).unwrap_or_default(),
+    }
+}
+
+fn typing_text(typing: &Typing) -> String {
+    let (verb, proposed) = match typing.ask {
+        Ask::Answer => ("answer", &typing.proposed[..]),
+        Ask::Hold => ("hold, reason", &[][..]),
+    };
+    let options = if proposed.is_empty() {
+        String::new()
+    } else {
+        let numbered: Vec<String> = proposed
+            .iter()
+            .take(9)
+            .enumerate()
+            .map(|(at, option)| format!("{} {}", at + 1, one_line(option)))
+            .collect();
+        format!(" [{}]", numbered.join(" | "))
+    };
+    format!(
+        "{verb} {}{options}: {}_  (Enter submits, Esc cancels)",
+        typing.id,
+        one_line(&typing.text)
+    )
 }
 
 fn draw_sections(frame: &mut Frame<'_>, app: &App, body: Rect) {
@@ -62,11 +128,25 @@ fn draw_detail(frame: &mut Frame<'_>, app: &App, body: Rect) {
         return;
     };
     let mut text = open.text.clone();
-    let acts = app.acts();
-    if !acts.is_empty() {
-        text.push_str("\nTo act, from your terminal (the view only reads):\n");
-        for act in acts {
-            text.push_str(&format!("  {act}\n"));
+    let commands = app.commands();
+    if !commands.is_empty() {
+        if app.read_only {
+            text.push_str("\nTo act, from your terminal (the view only reads):\n");
+            for (_, command) in commands {
+                text.push_str(&format!("  {command}\n"));
+            }
+        } else {
+            text.push_str("\nKeys, each asks you to confirm first:\n");
+            for (key, command) in commands {
+                text.push_str(&format!("  {key}  {command}\n"));
+            }
+        }
+    }
+    let outside = app.outside();
+    if !outside.is_empty() {
+        text.push_str("\nFrom your terminal, outside the view:\n");
+        for command in outside {
+            text.push_str(&format!("  {command}\n"));
         }
     }
     frame.render_widget(

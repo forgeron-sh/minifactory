@@ -53,16 +53,27 @@ fn read(store: &Store, id: DecisionId) -> Result<(minifactory_store::Head, Decis
 }
 
 /// A human gate on one decision: the event `make` builds from it is appended to its ref.
+/// `store` is opened where the process is when it is `None`, after the gate and the id
+/// are checked.
 fn gate(
+    store: Option<&Store>,
+    actor: Actor,
     input: &str,
     command: &str,
     verb: &str,
     make: impl Fn(&Store, &Decision) -> Result<DecisionEvent, Fault>,
 ) -> Result<(Decision, DecisionEvent)> {
-    require_human(Actor::from_env()?, command)?;
+    require_human(actor, command)?;
     let id: DecisionId = shown::parse(input, EntityKind::Decision)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let opened;
+    let store = match store {
+        Some(store) => store,
+        None => {
+            opened = crate::init::open()?;
+            &opened
+        }
+    };
+    let writer = writer(store)?;
     let what = format!("cannot {verb} {id}");
     let written = retried(&what, &format!("minifactory show {id}"), || {
         let (head, decision) = read(writer.store(), id)?;
@@ -75,25 +86,59 @@ fn gate(
 }
 
 pub fn accept(input: &str) -> Result<Output> {
-    let (decision, _) = gate(input, "decision accept", "accept", |_, decision| {
-        Ok(DecisionEvent::Accepted {
-            decision: decision.id,
-        })
-    })?;
+    accepted(None, Actor::from_env()?, input)
+}
+
+/// [`accept`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn accept_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    accepted(Some(store), actor, input)
+}
+
+fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> {
+    let (decision, _) = gate(
+        store,
+        actor,
+        input,
+        "decision accept",
+        "accept",
+        |_, decision| {
+            Ok(DecisionEvent::Accepted {
+                decision: decision.id,
+            })
+        },
+    )?;
     Ok(written(&decision, "accepted"))
 }
 
 pub fn reject(input: &str) -> Result<Output> {
-    let (decision, _) = gate(input, "decision reject", "reject", |_, decision| {
-        Ok(DecisionEvent::Rejected {
-            decision: decision.id,
-        })
-    })?;
+    rejected(None, Actor::from_env()?, input)
+}
+
+/// [`reject`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn reject_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    rejected(Some(store), actor, input)
+}
+
+fn rejected(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> {
+    let (decision, _) = gate(
+        store,
+        actor,
+        input,
+        "decision reject",
+        "reject",
+        |_, decision| {
+            Ok(DecisionEvent::Rejected {
+                decision: decision.id,
+            })
+        },
+    )?;
     Ok(written(&decision, "rejected"))
 }
 
 pub fn supersede(input: &str, by: &str) -> Result<Output> {
     let (decision, event) = gate(
+        None,
+        Actor::from_env()?,
         input,
         "decision supersede",
         "supersede",
