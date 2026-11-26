@@ -348,7 +348,6 @@ fn json_of_a_failing_check_gives_the_failing_check_and_the_error() {
     assert_eq!(tip(&repo), before);
 }
 
-<<<<<<< HEAD
 /// A machine that signs commits with a program that fails must not fail a fixture commit
 /// before the code under test runs (NB-0124).
 #[test]
@@ -372,7 +371,7 @@ fn a_fixture_commit_ignores_a_global_configuration_that_signs() {
         &[("GIT_CONFIG_GLOBAL", global)],
     );
 }
-=======
+
 /// `minifactory merge MIS-0001` as a child of the test, in the group of the test: a signal
 /// sent to its pid alone reaches it and nothing else.
 fn merging(repo: &Repo) -> std::process::Child {
@@ -458,4 +457,3 @@ fn an_interrupt_that_comes_with_the_last_check_leaves_the_base_unchanged() {
     let output = merging(&repo).wait_with_output().unwrap();
     after_an_interrupt(&repo, &before, &output);
 }
->>>>>>> origin/claude/mis-0036-review
