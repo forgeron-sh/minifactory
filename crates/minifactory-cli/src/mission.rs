@@ -266,6 +266,82 @@ pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
     ))
 }
 
+/// A line of text a hold records: not blank, and one line.
+fn one_line(what: &str, name: &str, text: &str, fix: &str) -> Result<(), Failure> {
+    if text.trim().is_empty() {
+        return Err(Failure::new(
+            what,
+            format!("the {name} is blank"),
+            Some(fix.to_owned()),
+        ));
+    }
+    if text.contains(['\n', '\r']) {
+        return Err(Failure::new(
+            what,
+            format!("the {name} must be one line"),
+            Some(fix.to_owned()),
+        ));
+    }
+    Ok(())
+}
+
+pub fn hold(input: &str, reason: &str, next: &str) -> Result<Output> {
+    require_human(Actor::from_env()?, "mission hold")?;
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    let what = format!("cannot hold {id}");
+    let fix = format!("minifactory mission hold {id} <REASON> --next <COMMAND>");
+    one_line(&what, "reason", reason, &fix)?;
+    one_line(&what, "next command", next, &fix)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let (read, group) = declare(
+        &writer,
+        &what,
+        &format!("minifactory board {id}"),
+        |_| Ok(id),
+        &Declaration::Hold {
+            reason: reason.to_owned(),
+            next: next.to_owned(),
+        },
+    )?;
+    let mission = read.board().mission();
+    Ok(moved(
+        &read,
+        &group,
+        format!("{id} held: {reason}; next: {next}"),
+        json!({
+            "id": id.to_string(),
+            "state": mission.state.as_str(),
+            "reason": reason,
+            "next": next,
+        }),
+    ))
+}
+
+pub fn release(input: &str) -> Result<Output> {
+    require_human(Actor::from_env()?, "mission release")?;
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let (read, group) = declare(
+        &writer,
+        &format!("cannot release {id}"),
+        &format!("minifactory board {id}"),
+        |_| Ok(id),
+        &Declaration::Release,
+    )?;
+    let mission = read.board().mission();
+    Ok(moved(
+        &read,
+        &group,
+        format!(
+            "{id} released to {}: {}",
+            mission.state, mission.mission.title
+        ),
+        json!({ "id": id.to_string(), "state": mission.state.as_str() }),
+    ))
+}
+
 pub fn ready(input: &str) -> Result<Output> {
     require_human(Actor::from_env()?, "mission ready")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;

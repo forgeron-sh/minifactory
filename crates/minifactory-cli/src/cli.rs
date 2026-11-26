@@ -382,6 +382,22 @@ pub enum MissionCommand {
         #[arg(value_name = "RESOLUTION")]
         resolution: ResolutionArg,
     },
+    /// Stop a mission for a reason only a human can clear. A human gate.
+    Hold {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// Why it is stopped, in one line.
+        #[arg(value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
+        /// The command the human runs next, in one line.
+        #[arg(long, value_name = "COMMAND", allow_hyphen_values = true)]
+        next: String,
+    },
+    /// Return a held mission to the state it was held in. A human gate.
+    Release {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
 }
 
 /// The types `list` takes, by the plural of their folder.

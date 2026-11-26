@@ -107,6 +107,8 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             MissionCommand::Resolve { id, resolution } => {
                 mission::resolve(&id, resolution.resolution())
             }
+            MissionCommand::Hold { id, reason, next } => mission::hold(&id, &reason, &next),
+            MissionCommand::Release { id } => mission::release(&id),
         },
         Command::Milestone(command) => match command {
             MilestoneCommand::Start { id } => milestone::start(&id),
