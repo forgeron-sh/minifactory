@@ -3,6 +3,7 @@
 //! with gix.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::Command;
 
 use minifactory_model::{
@@ -145,7 +146,37 @@ impl Store {
         command: &'static str,
         args: &[&str],
     ) -> Result<String, StoreError> {
-        let output = Command::new("git")
+        self.git_in(None, &[], command, args)
+    }
+
+    /// [`Self::git_output`] run in the worktree `dir`, which may be another worktree than
+    /// the one this store was opened in: git is told the directory instead of this
+    /// store's git directory, and finds that worktree's own. `config` is `-c` pairs
+    /// (`key=value`) added to the store's own.
+    pub(crate) fn git_output_in(
+        &self,
+        dir: &Path,
+        config: &[&str],
+        command: &'static str,
+        args: &[&str],
+    ) -> Result<String, StoreError> {
+        self.git_in(Some(dir), config, command, args)
+    }
+
+    fn git_in(
+        &self,
+        dir: Option<&Path>,
+        config: &[&str],
+        command: &'static str,
+        args: &[&str],
+    ) -> Result<String, StoreError> {
+        let mut git = Command::new("git");
+        match dir {
+            // Read-only commands of a worktree would otherwise refresh its index.
+            Some(dir) => git.arg("-C").arg(dir).arg("--no-optional-locks"),
+            None => git.arg("--git-dir").arg(self.repo.git_dir()),
+        };
+        let output = git
             // A fetch runs `git maintenance run --auto`, which can pack refs and objects
             // in this repository while another writer of the store reads or writes
             // them: loose refs vanish mid-listing and objects move. The store's own
@@ -165,8 +196,7 @@ impl Store {
                 "-c",
                 "core.hooksPath=/dev/null",
             ])
-            .arg("--git-dir")
-            .arg(self.repo.git_dir())
+            .args(config.iter().flat_map(|pair| ["-c", pair]))
             .arg(command)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")

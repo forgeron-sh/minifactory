@@ -1,7 +1,9 @@
 //! `minifactory merge`: a done mission's branch is merged into the base in a temporary
 //! worktree, checked, and the base moved (DEC-0022, DEC-0023, DEC-0024).
 
-use std::io::{Read, Seek, SeekFrom};
+// The tests of this module reach `Path` through `super::*`; their file is outside the
+// mission that moved `tail` to `checks.rs`.
+#[cfg(test)]
 use std::path::Path;
 
 use anyhow::Result;
@@ -10,22 +12,12 @@ use minifactory_store::{Prepared, PreparedMerge, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::{Actor, require_human};
-use crate::checks::{self, Outcome, Verdict};
+use crate::checks::{self, FILE as CHECKS_FILE, Outcome, Verdict, tail};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::session::ignored_signals;
 use crate::shown;
 use crate::worktree;
-
-/// Where the checks are named, from the root of a worktree (`checks.rs` keeps its own
-/// copy private).
-const CHECKS_FILE: &str = ".minifactory/checks.toml";
-
-/// How many lines of a log that did not pass are shown.
-const SHOWN_LINES: usize = 20;
-
-/// How much of the end of a log is read to show those lines.
-const TAIL_BYTES: u64 = 64 * 1024;
 
 pub fn run(input: &str) -> Result<Output> {
     require_human(Actor::from_env()?, "merge")?;
@@ -255,36 +247,6 @@ fn merged(store: &Store, id: MissionId, merge: &PreparedMerge, outcomes: &[Outco
         output.warn(warning);
     }
     output
-}
-
-/// The last `SHOWN_LINES` lines of the file at `path`, as far as it can be read.
-fn tail(path: &Path) -> Vec<String> {
-    let read = || -> std::io::Result<Vec<u8>> {
-        let mut file = std::fs::File::open(path)?;
-        let len = file.metadata()?.len();
-        let from = len.saturating_sub(TAIL_BYTES);
-        file.seek(SeekFrom::Start(from))?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        if from > 0 {
-            // The first line may be cut in two.
-            let cut = bytes
-                .iter()
-                .position(|b| *b == b'\n')
-                .map_or(0, |at| at + 1);
-            bytes.drain(..cut);
-        }
-        Ok(bytes)
-    };
-    let text = read().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
-    let text = text.unwrap_or_else(|err| format!("(cannot read the log: {err})"));
-    let lines: Vec<&str> = text.lines().collect();
-    let skip = lines.len().saturating_sub(SHOWN_LINES);
-    lines
-        .iter()
-        .skip(skip)
-        .map(|line| (*line).to_owned())
-        .collect()
 }
 
 #[cfg(test)]
