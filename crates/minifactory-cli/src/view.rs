@@ -1,10 +1,13 @@
 //! `minifactory view`: a full-screen, read-only terminal view of what runs, what waits on
 //! the human, what is queued and what was done (DEC-0027).
 
+mod act;
 mod app;
 mod draw;
 mod model;
 
+#[cfg(test)]
+mod act_tests;
 #[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
@@ -27,7 +30,8 @@ use ratatui::backend::{Backend, CrosstermBackend};
 use crate::failure::Failure;
 use crate::output::Output;
 
-use self::app::{App, Flow, action};
+use self::act::{Act, result_line};
+use self::app::{App, Flow};
 use self::draw::draw;
 use self::model::Snapshot;
 
@@ -96,14 +100,24 @@ pub fn scoped<W: Write, T>(
     }
 }
 
+/// What the loop reads and writes: the store, as a person at the keyboard sees it.
+pub trait World {
+    /// A new reading of the store.
+    fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure>;
+    /// Carries one act out, through the function of its command.
+    fn carry(&mut self, act: &Act) -> Result<Output>;
+}
+
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
 /// again every [`REFRESH`] and on `r`; an error from the store ends the view.
 pub fn event_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
-    read: &mut impl FnMut(Timestamp) -> Result<Snapshot, Failure>,
+    world: &mut impl World,
+    read_only: bool,
 ) -> Result<()> {
-    let mut app = App::new(read(crate::write::now())?);
+    let app = App::new(world.read(crate::write::now())?);
+    let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
     loop {
         terminal
@@ -111,19 +125,36 @@ pub fn event_loop<B: Backend>(
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
         let next = input.next(REFRESH.saturating_sub(last.elapsed()))?;
         let mut reread = matches!(next, Next::Timeout);
-        if let Next::Key(key) = next
-            && let Some(action) = action(key)
-        {
-            match app.handle(action) {
+        if let Next::Key(key) = next {
+            match app.press(key) {
                 Flow::Quit => return Ok(()),
                 Flow::Reread => reread = true,
+                Flow::Carry(act) => {
+                    app.finish(result_line(&world.carry(&act)));
+                    reread = true;
+                }
                 Flow::Continue => {}
             }
         }
         if reread || last.elapsed() >= REFRESH {
-            app.refresh(read(crate::write::now())?);
+            app.refresh(world.read(crate::write::now())?);
             last = Instant::now();
         }
+    }
+}
+
+/// The store of the repository, and the actor the acts run as.
+struct Live<'a> {
+    store: &'a minifactory_store::Store,
+}
+
+impl World for Live<'_> {
+    fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
+        model::read(self.store, now)
+    }
+
+    fn carry(&mut self, act: &Act) -> Result<Output> {
+        act.run(self.store, crate::actor::Actor::Human)
     }
 }
 
@@ -149,9 +180,8 @@ pub fn run() -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        event_loop(&mut terminal, &mut Keys, &mut |now| {
-            model::read(&store, now)
-        })
+        let mut world = Live { store: &store };
+        event_loop(&mut terminal, &mut Keys, &mut world, false)
     });
     panic::set_hook(Box::new(move |info| previous(info)));
     shown?;

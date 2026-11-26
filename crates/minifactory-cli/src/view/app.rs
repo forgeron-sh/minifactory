@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use minifactory_model::Timestamp;
 
+use super::act::Act;
 use super::model::{Selection, Snapshot, detail, items};
 
 /// What a key asks for (DEC-0027). Nothing else is bound in this first version.
@@ -40,11 +41,13 @@ pub fn action(key: KeyEvent) -> Option<Action> {
 }
 
 /// What the loop does after a key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Flow {
     Continue,
     /// Read the store now.
     Reread,
+    /// Carry this act out, then read the store.
+    Carry(Act),
     Quit,
 }
 
@@ -60,6 +63,10 @@ pub struct App {
     pub snapshot: Snapshot,
     pub selection: Selection,
     pub detail: Option<Detail>,
+    /// With it no act key is bound.
+    pub read_only: bool,
+    /// The line of the last act's result, until the next key.
+    pub result: Option<String>,
 }
 
 impl App {
@@ -68,7 +75,28 @@ impl App {
             snapshot,
             selection: Selection::first(),
             detail: None,
+            read_only: false,
+            result: None,
         }
+    }
+
+    /// The same app with no act key bound.
+    #[must_use]
+    pub fn read_only(self) -> Self {
+        Self {
+            read_only: true,
+            ..self
+        }
+    }
+
+    /// What a key does: moves, opens, or starts an act.
+    pub fn press(&mut self, key: KeyEvent) -> Flow {
+        action(key).map_or(Flow::Continue, |action| self.handle(action))
+    }
+
+    /// Shows the result of the act just carried out.
+    pub fn finish(&mut self, line: String) {
+        self.result = Some(line);
     }
 
     pub fn handle(&mut self, action: Action) -> Flow {

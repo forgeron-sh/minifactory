@@ -263,11 +263,7 @@ pub fn resolve_in(
     input: &str,
     resolution: Resolution,
 ) -> Result<Output> {
-    resolve_of(
-        store,
-        gated(actor, "mission resolve", input)?,
-        resolution,
-    )
+    resolve_of(store, gated(actor, "mission resolve", input)?, resolution)
 }
 
 fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Output> {
