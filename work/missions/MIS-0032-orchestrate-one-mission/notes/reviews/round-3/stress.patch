@@ -1,0 +1,56 @@
+diff --git a/crates/minifactory-cli/tests/cli/orchestrate.rs b/crates/minifactory-cli/tests/cli/orchestrate.rs
+index bb8560a..e6cca85 100644
+--- a/crates/minifactory-cli/tests/cli/orchestrate.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate.rs
+@@ -35,7 +35,8 @@ arm() {
+     group=$(awk '{print $5}' /proc/$$/stat)
+     (
+         while kill -0 "$parent" 2>/dev/null; do :; done
+-        /bin/kill -s "$AGENT_SIGNAL" -- "-$group"
++        printf 'sent helper - %s\n' "$(date +%s%N)" >> "$AGENT_LOG"
++        setsid sh -c '/bin/kill -s "$1" -- "-$2"; printf "killed helper - %s\n" "$(date +%s%N)" >> "$AGENT_LOG"; printf "kup helper - %s\n" "$(cut -d" " -f22 /proc/self/stat)0000000" >> "$AGENT_LOG"' x "$AGENT_SIGNAL" "$group"
+     ) >/dev/null 2>&1 &
+ }
+ main() {
+@@ -92,6 +93,7 @@ main() {
+     esac
+ }
+ stamp start
++printf 'runstart %s - %s0000000\n' "$role" "$(awk '{print $22}' /proc/$PPID/stat)" >> "$AGENT_LOG"
+ main
+ code=$?
+ stamp end
+@@ -623,3 +625,33 @@ fn a_stop_with_json_says_why_in_one_value() {
+     assert_eq!(json["steps"].as_array().unwrap().len(), 1, "{json}");
+     assert!(json["error"]["why"].is_string(), "{json}");
+ }
++
++#[test]
++#[ignore]
++fn review3_stress() {
++    for signal in ["INT", "TERM", "HUP"] {
++        for _ in 0..15 {
++            let fx = Fx::new();
++            let before = fx.base_tip();
++            let run = in_a_group(&fx, &[("AGENT_SIGNAL_ROLE", "coder"), ("AGENT_SIGNAL", signal)]);
++            let log = fx.log();
++            if let (Some(k), Some(r)) = (log.iter().find(|(w, ..)| w == "kup"), log.iter().find(|(w, r, ..)| w == "runstart" && r == "reviewer")) { eprintln!("RUNVSKILL {signal} run_minus_kill_ms {}", (r.3 as i128 - k.3 as i128) / 1_000_000); }
++            let sent = log.iter().find(|(w, ..)| w == "sent").map(|(.., at)| *at);
++            let starts: Vec<(String, u128)> = log.iter().filter(|(w, ..)| w == "start").map(|(_, r, _, at)| (r.clone(), *at)).collect();
++            let late: Vec<&String> = match sent { Some(s) => starts.iter().filter(|(_, at)| *at > s).map(|(r, _)| r).collect(), None => vec![] };
++            let launched = fx.launched();
++            let mut why = Vec::new();
++            if run.code != 1 { why.push(format!("code {}", run.code)); }
++            let stop = run.stdout.lines().chain(run.stderr.lines()).any(|l| l.contains("stopped") && l.contains("interrupted") && l.contains("minifactory orchestrate MIS-0001"));
++            if !stop { why.push("no interrupted stop".into()); }
++            let last = run.stderr.trim_end().lines().last().unwrap_or_default().to_owned();
++            if !(last.starts_with("minifactory: orchestrate") && last.contains("interrupted")) { why.push(format!("last stderr: {last}")); }
++            if run.stdout.contains("merged") { why.push("merged".into()); }
++            if fx.base_tip() != before { why.push("base moved".into()); }
++            if !(["coder", "reviewer"].starts_with(&launched.iter().map(String::as_str).collect::<Vec<_>>()) && !launched.is_empty()) { why.push(format!("launched {launched:?}")); }
++            if sent.is_none() { why.push("no signal sent".into()); }
++            if let Some(s) = sent { let g: Vec<String> = log.iter().map(|(w, r, _, at)| format!("{w}:{r}:{}", (*at as i128 - s as i128) / 1000)).collect(); eprintln!("GAP {signal} {}", g.join(" ")); }
++            eprintln!("R3 {signal} {} launched {:?} late {:?} :: {} ## {}", if why.is_empty() { "OK".to_string() } else { format!("FAIL[{}]", why.join("; ")) }, launched, late, run.stdout.replace('\n', " | "), last);
++        }
++    }
++}

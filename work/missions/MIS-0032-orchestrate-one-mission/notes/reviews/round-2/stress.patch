@@ -1,0 +1,60 @@
+diff --git a/crates/minifactory-cli/tests/cli/orchestrate.rs b/crates/minifactory-cli/tests/cli/orchestrate.rs
+index a4473d2..8bb4446 100644
+--- a/crates/minifactory-cli/tests/cli/orchestrate.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate.rs
+@@ -34,7 +34,8 @@ arm() {
+     parent=$PPID
+     group=$(awk '{print $5}' /proc/$$/stat)
+     (
+-        while kill -0 "$parent" 2>/dev/null; do :; done
++        if [ -n "$AGENT_SIGNAL_DELAY" ]; then sleep "$AGENT_SIGNAL_DELAY"; else
++        while kill -0 "$parent" 2>/dev/null; do :; done; fi
+         /bin/kill -s "$AGENT_SIGNAL" -- "-$group"
+     ) >/dev/null 2>&1 &
+ }
+@@ -617,3 +618,45 @@ fn a_stop_with_json_says_why_in_one_value() {
+     assert_eq!(json["steps"].as_array().unwrap().len(), 1, "{json}");
+     assert!(json["error"]["why"].is_string(), "{json}");
+ }
++
++#[test]
++#[ignore]
++fn review_sweep() {
++    let mut d = 0;
++    while d <= 150 {
++        for _ in 0..3 {
++            let fx = Fx::new();
++            let before = fx.base_tip();
++            let delay = format!("{}.{:03}", 0, d);
++            let run = in_a_group(&fx, &[("AGENT_SIGNAL_ROLE", "coder"), ("AGENT_SIGNAL", "INT"), ("AGENT_SIGNAL_DELAY", &delay)]);
++            eprintln!("SWEEP delay {delay}: code {} launched {:?} state {:?} base_moved {} :: {}", run.code, fx.launched(), fx.mission().state, fx.base_tip() != before, run.stdout.replace('\n', " | "));
++        }
++        d += 10;
++    }
++}
++
++#[test]
++#[ignore]
++fn review_after_reviewer() {
++    for signal in ["INT", "TERM", "HUP"] {
++        for _ in 0..15 {
++            let fx = Fx::new();
++            let before = fx.base_tip();
++            let run = in_a_group(&fx, &[("AGENT_SIGNAL_ROLE", "reviewer"), ("AGENT_SIGNAL", signal)]);
++            eprintln!("AFTER {signal}: code {} launched {:?} state {:?} base_moved {} :: {}", run.code, fx.launched(), fx.mission().state, fx.base_tip() != before, run.stdout.replace('\n', " | "));
++        }
++    }
++}
++
++#[test]
++#[ignore]
++fn review_after_coder() {
++    for signal in ["INT", "TERM", "HUP"] {
++        for _ in 0..15 {
++            let fx = Fx::new();
++            let before = fx.base_tip();
++            let run = in_a_group(&fx, &[("AGENT_SIGNAL_ROLE", "coder"), ("AGENT_SIGNAL", signal)]);
++            eprintln!("COD {signal}: code {} launched {:?} state {:?} base_moved {} :: {} ## {}", run.code, fx.launched(), fx.mission().state, fx.base_tip() != before, run.stdout.replace('\n', " | "), run.stderr.replace('\n', " | "));
++        }
++    }
++}

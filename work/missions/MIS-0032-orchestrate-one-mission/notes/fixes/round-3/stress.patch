@@ -1,0 +1,12 @@
+--- a/crates/minifactory-cli/tests/cli/orchestrate.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate.rs
+@@ appended at the end of the file @@
++
++#[test]
++#[ignore]
++fn fix3_stress() {
++    for i in 0..15 {
++        let r = std::panic::catch_unwind(a_signal_after_a_session_has_ended_launches_nothing_and_merges_nothing);
++        eprintln!("F3 {i} {}", if r.is_ok() { "OK" } else { "FAIL" });
++    }
++}

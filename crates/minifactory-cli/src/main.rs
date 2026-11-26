@@ -16,6 +16,7 @@ mod merge;
 mod milestone;
 mod mission;
 mod notebook;
+mod orchestrate;
 mod output;
 mod plan;
 mod question;
@@ -54,13 +55,13 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Err(err) => return usage(&err),
     };
     let json = cli.json;
-    match execute(cli.command) {
+    match execute(cli.command, json) {
         Ok(output) => print(&output, json),
         Err(err) => fail(&Failure::from_error(&err), json),
     }
 }
 
-fn execute(command: Command) -> anyhow::Result<Output> {
+fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
         Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
@@ -89,6 +90,11 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         }),
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Merge { id } => merge::run(&id),
+        Command::Orchestrate { id, timeout } => orchestrate::run(&orchestrate::Request {
+            mission: &id,
+            timeout,
+            json,
+        }),
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),

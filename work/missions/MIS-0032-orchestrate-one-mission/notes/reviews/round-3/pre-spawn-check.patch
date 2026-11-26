@@ -1,0 +1,14 @@
+diff --git a/crates/minifactory-cli/src/orchestrate.rs b/crates/minifactory-cli/src/orchestrate.rs
+index fc5b2b1..7a05a9f 100644
+--- a/crates/minifactory-cli/src/orchestrate.rs
++++ b/crates/minifactory-cli/src/orchestrate.rs
+@@ -533,6 +533,9 @@ impl Live {
+         })?;
+         // The store is closed while the session runs: `run` writes to it.
+         drop(store);
++        if self.watch.raised() {
++            return Ok(After::Stop(interrupt_stop(id)));
++        }
+         let ended = spawn_and_wait(command, None, ignored, &mut || {}).map_err(|err| {
+             Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
+         })?;

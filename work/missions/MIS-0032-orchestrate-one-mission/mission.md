@@ -1,7 +1,7 @@
 +++
 id = "MIS-0032"
 title = "orchestrate: one mission is carried from ready to merged, one session at a time, through run"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
