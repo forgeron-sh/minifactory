@@ -1,7 +1,7 @@
 +++
 id = "MIS-0030"
 title = "worktree: a mission gets its own branch and worktree, with its drives restored there"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
