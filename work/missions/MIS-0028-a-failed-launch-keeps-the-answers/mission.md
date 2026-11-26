@@ -1,13 +1,13 @@
 +++
 id = "MIS-0028"
 title = "run: a failed launch is its own ending, and the answers wait for a session that runs"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0016", "DEC-0017"]
 context = ["CLAUDE.md", "work/notebook/NB-0085-a-spawn-failure-is-recorded-as-exited-1.md", "work/notebook/NB-0096-answers-are-lost-after-a-failed-relaunch.md", "work/missions/MIS-0025-run-waits-on-questions/review.md", "crates/minifactory-model/src/session.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/tests/cli/run_questions.rs"]
-touches = ["crates/minifactory-model/src/session.rs", "crates/minifactory-model/src/session/tests.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs", "crates/minifactory-cli/src/shown.rs", "crates/minifactory-cli/tests/cli/run_questions.rs", "crates/minifactory-cli/tests/cli/run_sessions.rs"]
+touches = ["crates/minifactory-model/src/session.rs", "crates/minifactory-model/src/session/tests.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs", "crates/minifactory-cli/src/shown.rs", "crates/minifactory-cli/tests/cli/run_questions.rs", "crates/minifactory-cli/tests/cli/run_sessions.rs", "crates/minifactory-cli/tests/cli/run_push.rs"]
 drives = []
 +++
 
@@ -94,3 +94,5 @@ The exhaustive matches on `Ending` at MIS-0027's fix round 1 (`c110104`) are two
 **Notebook.** NB-0085 and NB-0096 are settled here; the reviewer proposes them `fixed`.
 
 **Stop condition.** If a change is needed outside `touches`, stop and say so in the report. No new dependency.
+
+Widened on 2026-11-26 at the coder's question. `tests/cli/run_push.rs` (added by MIS-0027) joins `touches` for one change: in `a_launch_failure_prints_the_push_warning_with_it`, the assertion `Ending::Exited { code: 1 }` becomes `Ending::Failed`. That assertion states the behaviour this mission replaces, so it is the one existing assertion that changes. The `run_push` end-to-end tests then pass five times in a row.
