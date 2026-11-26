@@ -145,7 +145,7 @@ pub enum Command {
     /// A human gate.
     Orchestrate {
         #[arg(value_name = "MIS-ID")]
-        id: String,
+        id: Option<String>,
         /// Passed to each run: stop a session and its children after this many seconds.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<NonZeroU64>,

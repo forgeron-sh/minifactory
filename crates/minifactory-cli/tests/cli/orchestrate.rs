@@ -25,6 +25,12 @@ const AGENT: &str = r#"#!/bin/sh
 export GIT_AUTHOR_NAME=agent GIT_AUTHOR_EMAIL=agent@localhost
 export GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@localhost
 role="$MINIFACTORY_ROLE"
+# The session runs in the mission's worktree, named after it; a mission's two milestones
+# are numbered after it (MIS-0001: MIL-0001 and MIL-0002, MIS-0002: MIL-0003 and MIL-0004).
+mission=$(basename "$(pwd -P)")
+n=$(printf '%s' "${mission#MIS-}" | sed 's/^0*\([0-9]\)/\1/')
+first=$(printf 'MIL-%04d' $((2 * n - 1)))
+second=$(printf 'MIL-%04d' $((2 * n)))
 stamp() { printf '%s %s %s %s\n' "$1" "$role" "$(pwd -P)" "$(date +%s%N)" >> "$AGENT_LOG"; }
 mf() { "$AGENT_BIN" "$@" >/dev/null; }
 # A start time in clock ticks (field 22 of /proc/<pid>/stat), the one clock that dates a
@@ -48,7 +54,9 @@ main() {
     case "$role" in
     coder)
         arm coder
-        case "${AGENT_CODER:-all}" in
+        # `AGENT_CODER_<n>` sets the coder of mission <n> alone.
+        eval "mode=\${AGENT_CODER_$n:-\${AGENT_CODER:-all}}"
+        case "$mode" in
         none) ;;
         ask) mf question ask "Which name?" || exit 70 ;;
         sleep) sleep 300 ;;
@@ -64,7 +72,7 @@ main() {
         all)
             mkdir -p tests
             printf 'test\n' > tests/a.rs
-            for m in MIL-0001 MIL-0002; do
+            for m in $first $second; do
                 mf milestone start "$m" || exit 80
                 mf milestone tests-written "$m" --files tests || exit 81
                 printf '%s\n' "$m" >> work.txt
@@ -80,9 +88,9 @@ main() {
         v=$(head -n 1 "$AGENT_VERDICTS")
         tail -n +2 "$AGENT_VERDICTS" > "$AGENT_VERDICTS.tmp" && mv "$AGENT_VERDICTS.tmp" "$AGENT_VERDICTS"
         if [ "$v" = notvalid ]; then
-            mf review not-valid MIS-0001 --finding "fix this" || exit 90
+            mf review not-valid "$mission" --finding "fix this" || exit 90
         else
-            mf review valid MIS-0001 || exit 91
+            mf review valid "$mission" || exit 91
         fi
         ;;
     fixer)
@@ -105,26 +113,26 @@ stamp end
 exit "$code"
 "#;
 
-struct Fx {
-    repo: Repo,
-    xdg: PathBuf,
-    home: PathBuf,
-    state: PathBuf,
+pub(crate) struct Fx {
+    pub(crate) repo: Repo,
+    pub(crate) xdg: PathBuf,
+    pub(crate) home: PathBuf,
+    pub(crate) state: PathBuf,
 }
 
 /// `[[check]]` running `script` through `sh -c`.
-fn check(name: &str, script: &str) -> String {
+pub(crate) fn check(name: &str, script: &str) -> String {
     format!("[[check]]\nname = {name:?}\ncommand = [\"sh\", \"-c\", {script:?}]\n")
 }
 
-fn passing() -> String {
+pub(crate) fn passing() -> String {
     check("fine", "echo all good")
 }
 
 impl Fx {
     /// A repository with a commit and the checks on its base, MIS-0001 ready when
     /// `ready`, and the agent configured outside it.
-    fn with(checks: &str, ready: bool) -> Self {
+    pub(crate) fn with(checks: &str, ready: bool) -> Self {
         let repo = Repo::new();
         code_commit(&repo);
         write_file(&repo.path, CHECKS, checks);
@@ -161,12 +169,12 @@ impl Fx {
         }
     }
 
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with(&passing(), true)
     }
 
     /// The verdicts the reviewer gives in turn, `valid` once they are used.
-    fn verdicts(&self, verdicts: &[&str]) {
+    pub(crate) fn verdicts(&self, verdicts: &[&str]) {
         let mut text = verdicts.join("\n");
         text.push('\n');
         std::fs::write(self.state.join("verdicts"), text).unwrap();
@@ -177,7 +185,7 @@ impl Fx {
     }
 
     /// The environment of the orchestrator and so of every session it launches.
-    fn envs(&self) -> Vec<(&'static str, PathBuf)> {
+    pub(crate) fn envs(&self) -> Vec<(&'static str, PathBuf)> {
         vec![
             ("HOME", self.home.clone()),
             ("XDG_CONFIG_HOME", self.xdg.clone()),
@@ -203,7 +211,7 @@ impl Fx {
     }
 
     /// The `start` and `end` lines the agent logged: role, directory, nanoseconds.
-    fn log(&self) -> Vec<(String, String, String, u128)> {
+    pub(crate) fn log(&self) -> Vec<(String, String, String, u128)> {
         let text = std::fs::read_to_string(self.log_path()).unwrap_or_default();
         text.lines()
             .map(|line| {
@@ -248,7 +256,7 @@ impl Fx {
     }
 
     /// The roles launched, in order.
-    fn launched(&self) -> Vec<String> {
+    pub(crate) fn launched(&self) -> Vec<String> {
         self.log()
             .into_iter()
             .filter(|(what, ..)| what == "start")

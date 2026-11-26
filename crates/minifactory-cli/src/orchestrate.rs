@@ -275,14 +275,17 @@ mod signals {
 
 /// What `minifactory orchestrate` was asked.
 pub struct Request<'a> {
-    pub mission: &'a str,
+    pub mission: Option<&'a str>,
     pub timeout: Option<NonZeroU64>,
     pub json: bool,
 }
 
 pub fn run(request: &Request<'_>) -> Result<Output> {
     require_human(Actor::from_env()?, "orchestrate")?;
-    let id: MissionId = shown::parse(request.mission, EntityKind::Mission)?;
+    let Some(mission) = request.mission else {
+        return Ok(Output::new(Vec::new(), json!({})));
+    };
+    let id: MissionId = shown::parse(mission, EntityKind::Mission)?;
     // Before the first read, so no signal of the whole run goes unseen.
     let watch = signals::Watch::start().map_err(|why| {
         Failure::new(
