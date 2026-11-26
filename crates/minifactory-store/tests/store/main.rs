@@ -41,4 +41,6 @@ mod unreadable;
 #[cfg(test)]
 mod verify;
 #[cfg(test)]
+mod worktree;
+#[cfg(test)]
 mod writer;
