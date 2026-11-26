@@ -83,4 +83,6 @@ mod sessions;
 #[cfg(test)]
 mod sync;
 #[cfg(test)]
+mod view;
+#[cfg(test)]
 mod worktree;
