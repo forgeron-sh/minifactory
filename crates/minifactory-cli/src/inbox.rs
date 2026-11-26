@@ -14,17 +14,43 @@ use crate::output::Output;
 use crate::shown::{Row, Shown, plural};
 use crate::time::utc;
 
-struct Waiting {
-    row: Row,
-    waits_for: &'static str,
+pub(crate) struct Waiting {
+    pub(crate) row: Row,
+    pub(crate) waits_for: &'static str,
     /// When the entity's latest commit was written. Nothing moves a proposed decision, a
     /// draft mission or a mission in problem but the human, so it is when it began to wait.
     /// A question records when it was asked, which is used instead.
-    since: Timestamp,
+    pub(crate) since: Timestamp,
     /// The mission a question is asked on.
-    mission: Option<MissionId>,
+    pub(crate) mission: Option<MissionId>,
     /// The reason and the next command of a held mission.
-    held: Option<Hold>,
+    pub(crate) held: Option<Hold>,
+}
+
+impl Waiting {
+    /// The item as `inbox` prints it, and as the view shows it.
+    pub(crate) fn line(&self) -> String {
+        let mission = self
+            .mission
+            .map_or_else(String::new, |mission| format!("{mission}  "));
+        let held = self.held.as_ref().map_or_else(String::new, |hold| {
+            format!(": {} (next: {})", hold.reason, hold.next)
+        });
+        format!(
+            "{}  {}  {:<9} waits for {}  {mission}{}{held}",
+            utc(self.since),
+            self.row.id,
+            self.row.state_text(),
+            self.waits_for,
+            self.row.title
+        )
+    }
+}
+
+/// What waits on a human, oldest first, and the entities that could not be read.
+pub(crate) struct Gathered {
+    pub(crate) found: Vec<Waiting>,
+    pub(crate) strays: Vec<String>,
 }
 
 /// What a mission in this state waits on the human for, if anything.
@@ -107,12 +133,12 @@ fn waiting<S: Shown>(
     Ok(())
 }
 
-pub fn run() -> Result<Output> {
-    let store = crate::init::open()?;
+/// Reads the store for what waits on a human: the one gathering of `inbox` and of the view.
+pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     let mut found = Vec::new();
     let mut strays = Vec::new();
     waiting::<MissionSnapshot>(
-        &store,
+        store,
         |mission| mission_waits(mission.state),
         |mission| Own {
             held: mission.held.clone(),
@@ -122,14 +148,14 @@ pub fn run() -> Result<Output> {
         &mut strays,
     )?;
     waiting::<Decision>(
-        &store,
+        store,
         |decision| decision_waits(decision.status),
         |_| Own::default(),
         &mut found,
         &mut strays,
     )?;
     waiting::<Question>(
-        &store,
+        store,
         |question| question_waits(question.state()),
         |question| Own {
             since: Some(question.asked_at),
@@ -140,25 +166,13 @@ pub fn run() -> Result<Output> {
         &mut strays,
     )?;
     found.sort_by_key(|waiting| waiting.since);
-    let mut text: Vec<String> = found
-        .iter()
-        .map(|waiting| {
-            let mission = waiting
-                .mission
-                .map_or_else(String::new, |mission| format!("{mission}  "));
-            let held = waiting.held.as_ref().map_or_else(String::new, |hold| {
-                format!(": {} (next: {})", hold.reason, hold.next)
-            });
-            format!(
-                "{}  {}  {:<9} waits for {}  {mission}{}{held}",
-                utc(waiting.since),
-                waiting.row.id,
-                waiting.row.state_text(),
-                waiting.waits_for,
-                waiting.row.title
-            )
-        })
-        .collect();
+    Ok(Gathered { found, strays })
+}
+
+pub fn run() -> Result<Output> {
+    let store = crate::init::open()?;
+    let Gathered { found, strays } = gather(&store)?;
+    let mut text: Vec<String> = found.iter().map(Waiting::line).collect();
     if found.is_empty() {
         text.push("nothing waits on you".to_owned());
     }

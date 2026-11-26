@@ -512,7 +512,7 @@ pub fn answers(
 }
 
 /// Every session of the store, as [`questions`] reads them.
-fn sessions(store: &Store) -> Result<Vec<Session>, StoreError> {
+pub(crate) fn sessions(store: &Store) -> Result<Vec<Session>, StoreError> {
     let mut sessions = Vec::new();
     for id in store.list::<SessionId>()?.ids {
         if let Ok(Some(entry)) = store.read::<Session>(id) {

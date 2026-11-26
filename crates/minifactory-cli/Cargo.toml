@@ -27,6 +27,8 @@ toml.workspace = true
 # The line diff of `diff`: unified hunks with correct merging are easy to get wrong by
 # hand. Apache-2.0, no dependency of its own with only the `text` feature.
 similar = { version = "2", default-features = false, features = ["text"] }
+ratatui = "0.30.2"
+crossterm = "0.29.0"
 
 [target.'cfg(unix)'.dependencies]
 # Signals the process group of a session that timed out, with no unsafe code. Already in

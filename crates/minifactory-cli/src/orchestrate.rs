@@ -262,7 +262,7 @@ fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output
 }
 
 /// The missions to carry, read once: the queue is fixed for the run (DEC-0021).
-fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<MissionId>> {
+pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<MissionId>> {
     let what = "cannot orchestrate: cannot read the missions";
     let listing = store
         .list::<MissionId>()
@@ -544,7 +544,7 @@ fn session_ids(store: &Store) -> Result<Vec<SessionId>, Failure> {
 /// Every question of the store. A store that cannot list them gives none, and a question
 /// that cannot be read is left to `list questions`, which reports it: callers have a
 /// fallback for a question they do not find.
-fn questions_of(store: &Store) -> Vec<Question> {
+pub(crate) fn questions_of(store: &Store) -> Vec<Question> {
     let mut questions = Vec::new();
     if let Ok(listing) = store.list::<QuestionId>() {
         for question in listing.ids {

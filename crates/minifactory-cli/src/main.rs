@@ -28,6 +28,7 @@ mod session;
 mod shown;
 mod sync;
 mod time;
+mod view;
 mod worktree;
 mod write;
 

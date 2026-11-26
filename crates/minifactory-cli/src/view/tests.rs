@@ -1,0 +1,395 @@
+//! MIS-0038 milestone 1: the screen model, on a store made in a temporary repository.
+
+use std::num::NonZeroU32;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Mutex;
+
+use minifactory_model::{
+    Declaration, Ending, Milestone, MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission,
+    MissionId, MissionSnapshot, Question, QuestionId, Role, Session, SessionEvent, SessionId,
+    Timestamp,
+};
+use minifactory_store::{Record, Store};
+use serde_json::Value;
+
+use super::model::{Section, Selection, Snapshot, detail, items, read};
+
+/// `inbox`, `board` and `show` open the repository of the current directory: tests that
+/// use them take turns, each in its own repository.
+static CWD: Mutex<()> = Mutex::new(());
+
+pub struct Fixture {
+    _dir: tempfile::TempDir,
+    pub store: Store,
+    pub now: Timestamp,
+}
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .expect("git runs");
+    assert!(status.success(), "git {args:?}");
+}
+
+impl Fixture {
+    pub fn empty() -> Self {
+        let dir = tempfile::tempdir().expect("tempdir");
+        git(dir.path(), &["init", "-q"]);
+        let store = Store::open(dir.path()).expect("store opens");
+        Self {
+            _dir: dir,
+            store,
+            now: crate::write::now(),
+        }
+    }
+
+    fn path(&self) -> &Path {
+        self._dir.path()
+    }
+
+    /// A draft mission with `milestones` milestones.
+    pub fn mission(&self, title: &str, milestones: u32) -> (MissionId, Vec<MilestoneId>) {
+        let id = self.store.allocate::<MissionId>().expect("id");
+        let ids: Vec<MilestoneId> = (0..milestones)
+            .map(|_| self.store.allocate::<MilestoneId>().expect("id"))
+            .collect();
+        let mut definition = Mission::new(id, title).with_body("## Objective\n\nShow it.\n");
+        definition.milestones.clone_from(&ids);
+        self.store
+            .append::<MissionSnapshot>(id, None, &Record::Created(definition))
+            .expect("mission");
+        for (index, milestone) in ids.iter().enumerate() {
+            let position = NonZeroU32::new(u32::try_from(index).expect("small") + 1).expect("one");
+            self.store
+                .append::<MilestoneSnapshot>(
+                    *milestone,
+                    None,
+                    &Record::Created(
+                        Milestone::new(*milestone, id, position, "a milestone")
+                            .with_body("## Objective\n\nDo it.\n"),
+                    ),
+                )
+                .expect("milestone");
+        }
+        (id, ids)
+    }
+
+    pub fn declare(&self, mission: MissionId, declarations: Vec<Declaration>) {
+        for declaration in declarations {
+            let read = self.store.read_board(mission).expect("board");
+            let group = read.board().decide(&declaration).expect("decided");
+            self.store.write_group(&read, &group).expect("written");
+        }
+    }
+
+    /// Validated, then every milestone carried to review.
+    pub fn to_review(&self, mission: MissionId, milestones: &[MilestoneId]) {
+        let mut declarations = vec![Declaration::Validate];
+        for milestone in milestones {
+            let milestone = *milestone;
+            declarations.extend([
+                Declaration::Milestone(MilestoneEvent::Started { milestone }),
+                Declaration::Milestone(MilestoneEvent::TestsWritten {
+                    milestone,
+                    tests: "aa".parse().expect("hash"),
+                }),
+                Declaration::Milestone(MilestoneEvent::ImplementationDone {
+                    milestone,
+                    tree: "bb".parse().expect("hash"),
+                }),
+                Declaration::Milestone(MilestoneEvent::Done {
+                    milestone,
+                    at: at(10),
+                }),
+            ]);
+        }
+        self.declare(mission, declarations);
+    }
+
+    pub fn done_mission(&self, title: &str) -> MissionId {
+        let (id, milestones) = self.mission(title, 1);
+        self.to_review(id, &milestones);
+        self.declare(id, vec![Declaration::Valid]);
+        id
+    }
+
+    /// A session of `role` on `mission` started at `started`, then `events`.
+    pub fn session(
+        &self,
+        mission: MissionId,
+        role: Role,
+        host: &str,
+        started: u64,
+        events: &[SessionEvent],
+    ) -> SessionId {
+        let id = self.store.allocate::<SessionId>().expect("id");
+        let definition = Session::start(id, mission, role, host, at(started), 300).expect("start");
+        let mut head = self
+            .store
+            .append::<Session>(id, None, &Record::Created(definition))
+            .expect("session");
+        for event in events {
+            head = self
+                .store
+                .append::<Session>(id, Some(head), &Record::Event(event.clone()))
+                .expect("event");
+        }
+        id
+    }
+
+    pub fn ask(&self, mission: MissionId, session: SessionId, text: &str) -> QuestionId {
+        let id = self.store.allocate::<QuestionId>().expect("id");
+        let question = Question::ask(
+            id,
+            mission,
+            session,
+            Role::Coder,
+            text,
+            vec!["yes".to_owned(), "no".to_owned()],
+            at(self.now.as_unix_seconds() - 5),
+        )
+        .expect("question");
+        self.store
+            .append::<Question>(id, None, &Record::Created(question))
+            .expect("asked");
+        id
+    }
+
+    /// Runs `f` with the current directory in this repository, as the commands see it.
+    pub fn here<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _turn = CWD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = std::env::current_dir().expect("cwd");
+        std::env::set_current_dir(self.path()).expect("cd");
+        let value = f();
+        std::env::set_current_dir(before).expect("cd back");
+        value
+    }
+}
+
+/// MIS-0001 ready with a running coder session and an open question; MIS-0002 in review
+/// with a stale reviewer; MIS-0003 held; MIS-0004 done; MIS-0005 a draft. SES-0003 ended.
+///
+/// The queue leaves out MIS-0001 (it waits on its question), MIS-0003 and MIS-0005.
+pub fn seeded() -> Fixture {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let (first, _) = f.mission("Running one", 1);
+    f.declare(first, vec![Declaration::Validate]);
+    let (second, milestones) = f.mission("In review", 1);
+    f.to_review(second, &milestones);
+    let (third, _) = f.mission("Held one", 1);
+    f.declare(
+        third,
+        vec![
+            Declaration::Validate,
+            Declaration::Hold {
+                reason: "reviewer stopped".to_owned(),
+                next: "minifactory board MIS-0003".to_owned(),
+            },
+        ],
+    );
+    f.done_mission("Done one");
+    f.mission("Draft one", 1);
+    let running = f.session(
+        first,
+        Role::Coder,
+        "laptop",
+        now - 120,
+        &[SessionEvent::Heartbeat { at: at(now - 30) }],
+    );
+    f.session(second, Role::Reviewer, "ci-runner", now - 7200, &[]);
+    f.session(
+        second,
+        Role::Fixer,
+        "desk",
+        now - 600,
+        &[SessionEvent::Ended {
+            at: at(now - 500),
+            how: Ending::Exited { code: 0 },
+        }],
+    );
+    f.ask(first, running, "Which parser?");
+    f
+}
+
+fn ids(items: &[super::model::Item]) -> Vec<&str> {
+    items.iter().map(|item| item.id.as_str()).collect()
+}
+
+fn read_seeded(f: &Fixture) -> Snapshot {
+    read(&f.store, f.now).expect("reads")
+}
+
+#[test]
+fn running_lists_the_running_and_the_stale_session_and_not_the_ended_one() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Running, f.now);
+    assert_eq!(ids(&rows), ["SES-0001", "SES-0002"]);
+    let first = &rows[0].text;
+    for word in [
+        "MIS-0001",
+        "coder",
+        "laptop",
+        "running",
+        "heartbeat 30s ago",
+    ] {
+        assert!(first.contains(word), "{first}");
+    }
+    assert!(first.contains("age 2m00s"), "{first}");
+    let second = &rows[1].text;
+    for word in [
+        "MIS-0002",
+        "reviewer",
+        "ci-runner",
+        "stale",
+        "heartbeat 2h00m ago",
+    ] {
+        assert!(second.contains(word), "{second}");
+    }
+}
+
+#[test]
+fn age_and_silence_follow_the_clock_given() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let later = at(f.now.as_unix_seconds() + 60);
+    let rows = items(&snapshot, Section::Running, later);
+    assert!(rows[0].text.contains("age 3m00s"), "{}", rows[0].text);
+    assert!(
+        rows[0].text.contains("heartbeat 1m30s ago"),
+        "{}",
+        rows[0].text
+    );
+}
+
+#[test]
+fn waiting_is_the_inbox_in_its_order_and_its_words() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Waiting, f.now);
+    let output = f.here(|| crate::inbox::run().expect("inbox"));
+    let json: Value = serde_json::from_str(&output.json_line()).expect("json");
+    let expected: Vec<&str> = json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("id"))
+        .collect();
+    assert_eq!(expected, ["QST-0001", "MIS-0003", "MIS-0005"]);
+    assert_eq!(ids(&rows), expected);
+    // The words of the inbox: its text, line by line.
+    let text = output.text();
+    let lines: Vec<&str> = text.lines().collect();
+    for (row, line) in rows.iter().zip(lines) {
+        assert_eq!(row.text, line);
+    }
+}
+
+#[test]
+fn queued_is_the_queue_of_orchestrate_in_its_order_with_state_round_and_turn() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Queued, f.now);
+    let questions = crate::orchestrate::questions_of(&f.store);
+    let queue = crate::orchestrate::queue_of(&f.store, &questions).expect("queue");
+    let expected: Vec<String> = queue.iter().map(ToString::to_string).collect();
+    assert_eq!(expected, ["MIS-0002", "MIS-0004"]);
+    assert_eq!(ids(&rows), expected);
+    assert!(rows[0].text.contains("review"), "{}", rows[0].text);
+    assert!(rows[0].text.contains("round 0"), "{}", rows[0].text);
+    assert!(rows[0].text.contains("reviewer"), "{}", rows[0].text);
+    assert!(rows[1].text.contains("done"), "{}", rows[1].text);
+}
+
+#[test]
+fn recently_done_has_the_done_mission_and_at_most_ten_newest_first() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Done, f.now);
+    assert_eq!(ids(&rows), ["MIS-0004"]);
+    for n in 0..11 {
+        f.done_mission(&format!("Extra {n}"));
+    }
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Done, f.now);
+    assert_eq!(rows.len(), 10);
+    // Equal times: the higher number first, so the newest is first.
+    assert_eq!(rows[0].id, "MIS-0016");
+    let times: Vec<u64> = snapshot
+        .done
+        .iter()
+        .map(|done| done.at.as_unix_seconds())
+        .collect();
+    assert!(times.windows(2).all(|pair| pair[0] >= pair[1]), "{times:?}");
+}
+
+#[test]
+fn the_selection_moves_within_a_section_and_wraps() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let first = Selection::first();
+    let down = first.down(&snapshot);
+    assert_eq!((down.section, down.row), (Section::Running, 1));
+    let wrapped = down.down(&snapshot);
+    assert_eq!((wrapped.section, wrapped.row), (Section::Running, 0));
+    let up = first.up(&snapshot);
+    assert_eq!((up.section, up.row), (Section::Running, 1));
+}
+
+#[test]
+fn tab_moves_to_the_next_section_and_wraps_past_the_last() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let mut selection = Selection::first();
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        selection = selection.tab(&snapshot);
+        seen.push(selection.section);
+    }
+    assert_eq!(
+        seen,
+        [
+            Section::Waiting,
+            Section::Queued,
+            Section::Done,
+            Section::Running,
+            Section::Waiting
+        ]
+    );
+    assert_eq!(selection.row, 0);
+}
+
+#[test]
+fn tab_skips_an_empty_section_and_settle_keeps_the_selection_inside() {
+    let f = Fixture::empty();
+    f.done_mission("Only one");
+    let snapshot = read_seeded(&f);
+    let tabbed = Selection::first().tab(&snapshot);
+    assert_eq!(tabbed.section, Section::Done);
+    let lost = Selection {
+        section: Section::Done,
+        row: 7,
+    };
+    assert_eq!(lost.settle(&snapshot).row, 0);
+}
+
+#[test]
+fn the_detail_of_a_mission_is_the_text_of_board_and_of_a_question_the_text_of_show() {
+    let f = seeded();
+    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    assert!(board.contains("MIS-0001"), "{board}");
+    assert_eq!(f.here(|| detail("MIS-0001")), board);
+    let show = f.here(|| crate::read::show("QST-0001").expect("show").text());
+    assert!(show.contains("Which parser?"), "{show}");
+    assert_eq!(f.here(|| detail("QST-0001")), show);
+}
