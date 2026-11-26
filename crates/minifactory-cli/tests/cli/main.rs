@@ -7,6 +7,10 @@ mod agents;
 mod boundary;
 #[cfg(test)]
 mod caps;
+// Its checks are shell scripts.
+#[cfg(test)]
+#[cfg(unix)]
+mod checks;
 #[cfg(test)]
 mod clean;
 #[cfg(test)]

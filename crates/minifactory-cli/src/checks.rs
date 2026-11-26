@@ -98,5 +98,13 @@ pub fn parse(text: &str, file: &str) -> Result<Vec<Check>, Failure> {
 const FORMAT: &str =
     "[[check]] with name, command (a program and its arguments) and optional timeout_seconds";
 
+/// `minifactory checks`.
+pub fn run() -> anyhow::Result<crate::output::Output> {
+    Ok(crate::output::Output::new(
+        Vec::new(),
+        serde_json::json!({}),
+    ))
+}
+
 #[cfg(test)]
 mod tests;

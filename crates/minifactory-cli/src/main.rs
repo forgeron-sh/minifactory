@@ -70,6 +70,7 @@ fn execute(command: Command) -> anyhow::Result<Output> {
         Command::Board { id } => read::board(&id),
         Command::Agents { check } => agents::run(check),
         Command::Inbox => inbox::run(),
+        Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {
             id,
