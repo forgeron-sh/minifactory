@@ -338,6 +338,27 @@ impl Snapshot for MissionSnapshot {
                 }
             }
             (
+                MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done,
+                MissionEvent::Held { reason, next, .. },
+            ) => {
+                let hold = Hold {
+                    from: self.state,
+                    round: self.round,
+                    reason: reason.clone(),
+                    next: next.clone(),
+                };
+                (MissionState::Held, self.round, Some(hold))
+            }
+            // A hold always records where it came from; a snapshot without one cannot be
+            // released, since nothing says where to.
+            (MissionState::Held, MissionEvent::Released { .. }) => match &self.held {
+                Some(hold) => (hold.from, hold.round, None),
+                None => return Err(refused()),
+            },
+            (
                 MissionState::Draft
                 | MissionState::Ready
                 | MissionState::Running
@@ -406,16 +427,7 @@ impl Snapshot for MissionSnapshot {
             | (
                 MissionState::Draft | MissionState::Problem | MissionState::Abandoned,
                 MissionEvent::Held { .. },
-            )
-            // Not built yet: the next commit holds from these four and releases.
-            | (
-                MissionState::Ready
-                | MissionState::Running
-                | MissionState::Review
-                | MissionState::Done,
-                MissionEvent::Held { .. },
-            )
-            | (MissionState::Held, MissionEvent::Released { .. }) => return Err(refused()),
+            ) => return Err(refused()),
         };
         Ok(Self {
             mission: self.mission.clone(),
@@ -612,7 +624,11 @@ impl Board {
     /// case is a rule [`Board::apply`] enforces on a group, seen from its result.
     fn flow_issue(&self) -> Option<FlowIssue> {
         let mission = self.mission.mission.id;
-        let state = self.mission.state;
+        // A held board is read as it was when held: a hold changes none of its items.
+        let state = match (&self.mission.state, &self.mission.held) {
+            (MissionState::Held, Some(hold)) => hold.from,
+            (state, _) => *state,
+        };
         let round = self.mission.round;
         let unfinished_milestone = || {
             self.milestones
@@ -633,7 +649,7 @@ impl Board {
             item,
         };
         match state {
-            // Nothing is checked while held; the board is read as it was held.
+            // Held without a hold: nothing says what to check.
             MissionState::Held => None,
             // The first milestone starts in the group that starts the mission.
             MissionState::Draft | MissionState::Ready => self

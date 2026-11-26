@@ -2066,3 +2066,16 @@ fn a_snapshot_written_before_holds_existed_reads_back_with_no_hold() {
         read
     );
 }
+
+#[test]
+fn a_held_board_is_read_back_from_its_snapshots_whatever_it_was_held_in() {
+    for (name, board) in holdable() {
+        let held = board.declare(&hold()).unwrap().1;
+        let rebuilt = rebuild(
+            held.mission().clone(),
+            held.milestones().to_vec(),
+            held.fixes().to_vec(),
+        );
+        assert_eq!(rebuilt, Ok(held), "{name}");
+    }
+}
