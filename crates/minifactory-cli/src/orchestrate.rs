@@ -5,6 +5,8 @@
 use anyhow::Result;
 use minifactory_model::{MissionId, MissionSnapshot, MissionState, Role};
 
+use crate::run::{Turn, turn};
+
 /// The most sessions one run launches: the coder, four reviews and three fixers.
 pub const MAX_SESSIONS: usize = 8;
 
@@ -46,13 +48,49 @@ pub enum Step {
     Stop(Stop),
 }
 
-/// The next step on `snapshot`, given the last session launched.
+/// The next step on `snapshot`, given the last session launched. A session that left the
+/// state and the round as they were stops the run: relaunching blind could loop.
 pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
-    let _ = (snapshot, last);
-    Step::Stop(Stop {
-        reason: "not written".to_owned(),
-        next: String::new(),
-    })
+    let id = snapshot.mission.id;
+    let board = format!("minifactory board {id}");
+    let stop = |reason: &str, next: String| {
+        Step::Stop(Stop {
+            reason: reason.to_owned(),
+            next,
+        })
+    };
+    match turn(snapshot) {
+        Turn::Agent(role) => match role {
+            Role::Coder | Role::Reviewer | Role::Fixer => {
+                match last.filter(|last| last.before == Seen::of(snapshot)) {
+                    Some(unmoved) => Step::Stop(Stop {
+                        reason: format!("the {} ended without moving the mission", unmoved.role),
+                        next: board,
+                    }),
+                    None => Step::Launch(role),
+                }
+            }
+            Role::Author | Role::Human(_) => stop(
+                "a draft is written and validated by the human first",
+                format!("minifactory mission ready {id}"),
+            ),
+        },
+        Turn::Milestones => stop("the coder ended with milestones under way", board),
+        Turn::Human => stop(
+            "a human decides",
+            format!("minifactory mission resolve {id} done|abandoned"),
+        ),
+        Turn::Closed => match snapshot.state {
+            MissionState::Done => Step::Merge,
+            MissionState::Abandoned => stop("abandoned", board),
+            // `turn` closes only these two; any other state would be a mission to look at.
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Problem => stop("the mission is not closed", board),
+        },
+    }
 }
 
 /// What happened after a session, when the loop goes on or not.
@@ -79,13 +117,40 @@ pub trait Ports {
     fn merge(&mut self) -> Result<std::result::Result<(), Stop>>;
 }
 
-/// Applies [`next_step`] until the mission merges or a stop.
+/// Applies [`next_step`] until the mission merges or a stop. Every pass either ends the
+/// run or launches a session, and at most [`MAX_SESSIONS`] launch, so it always ends.
 pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
-    let _ = (id, ports);
-    Ok(Outcome::Stopped(Stop {
-        reason: "not written".to_owned(),
-        next: String::new(),
-    }))
+    let mut last = None;
+    let mut launched = 0_usize;
+    loop {
+        let snapshot = ports.read()?;
+        match next_step(&snapshot, last) {
+            Step::Stop(stop) => return Ok(Outcome::Stopped(stop)),
+            Step::Merge => {
+                return Ok(match ports.merge()? {
+                    Ok(()) => Outcome::Merged,
+                    Err(stop) => Outcome::Stopped(stop),
+                });
+            }
+            Step::Launch(role) => {
+                if launched >= MAX_SESSIONS {
+                    return Ok(Outcome::Stopped(Stop {
+                        reason: format!("more than {MAX_SESSIONS} sessions"),
+                        next: format!("minifactory board {id}"),
+                    }));
+                }
+                launched = launched.saturating_add(1);
+                last = Some(Launched {
+                    role,
+                    before: Seen::of(&snapshot),
+                });
+                match ports.launch(role)? {
+                    After::Continue => {}
+                    After::Stop(stop) => return Ok(Outcome::Stopped(stop)),
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
