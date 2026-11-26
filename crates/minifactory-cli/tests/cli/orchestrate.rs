@@ -27,15 +27,21 @@ export GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@localhost
 role="$MINIFACTORY_ROLE"
 stamp() { printf '%s %s %s %s\n' "$1" "$role" "$(pwd -P)" "$(date +%s%N)" >> "$AGENT_LOG"; }
 mf() { "$AGENT_BIN" "$@" >/dev/null; }
+# A start time in clock ticks (field 22 of /proc/<pid>/stat), the one clock that dates a
+# process that has not run a line of its own yet.
+tick() { cut -d ' ' -f 22 "/proc/$1/stat"; }
 # With AGENT_SIGNAL_ROLE and AGENT_SIGNAL set, a helper waits for this session's `run`
-# (the parent) to be gone, then sends the signal to the whole process group at once.
+# (the parent) to be gone, then sends the signal to the whole process group at once. It
+# sends it from a session of its own, so that it survives it and records, as `killed`,
+# the start tick of a process forked once `kill` has returned.
 arm() {
     [ "$AGENT_SIGNAL_ROLE" = "$1" ] || return 0
     parent=$PPID
     group=$(awk '{print $5}' /proc/$$/stat)
     (
         while kill -0 "$parent" 2>/dev/null; do :; done
-        /bin/kill -s "$AGENT_SIGNAL" -- "-$group"
+        setsid sh -c '/bin/kill -s "$1" -- "-$2"; printf "killed %s\n" "$(cut -d " " -f 22 /proc/self/stat)" >> "$AGENT_STATE/ticks"' \
+            killer "$AGENT_SIGNAL" "$group"
     ) >/dev/null 2>&1 &
 }
 main() {
@@ -92,6 +98,7 @@ main() {
     esac
 }
 stamp start
+printf 'run %s\n' "$(tick "$PPID")" >> "$AGENT_STATE/ticks"
 main
 code=$?
 stamp end
@@ -208,6 +215,36 @@ impl Fx {
                 (what, role, dir, at)
             })
             .collect()
+    }
+
+    /// The start tick of a process forked once the helper's `kill` had returned, and the
+    /// start tick of each session's `run`. The helper outlives the orchestrator, so its
+    /// line is waited for.
+    fn ticks(&self) -> (u64, Vec<u64>) {
+        let path = self.state.join("ticks");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let mut killed = None;
+            let mut runs = Vec::new();
+            for line in text.lines() {
+                let (what, tick) = line.split_once(' ').unwrap();
+                let tick = tick.trim().parse().unwrap();
+                match what {
+                    "killed" => killed = Some(tick),
+                    "run" => runs.push(tick),
+                    other => panic!("unknown tick line {other:?}"),
+                }
+            }
+            if let Some(killed) = killed {
+                return (killed, runs);
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the helper never recorded its kill"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     /// The roles launched, in order.
@@ -501,6 +538,18 @@ fn a_signal_after_a_session_has_ended_launches_nothing_and_merges_nothing() {
                 && !launched.is_empty(),
             "{what}: {launched:?}"
         );
+        if launched == ["coder"] {
+            assert_eq!(fx.mission().state, MissionState::Review, "{what}");
+        }
+        // No `run` forked after the signal was delivered. Ticks are 10 ms apart, so an
+        // equal tick may be either side and passes.
+        let (killed, runs) = fx.ticks();
+        for run in &runs {
+            assert!(
+                *run <= killed,
+                "{what}: a run started at tick {run}, after the kill at {killed} ({runs:?}, {launched:?})"
+            );
+        }
     }
 }
 
