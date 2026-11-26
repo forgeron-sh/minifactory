@@ -309,13 +309,17 @@ fn json_prints_the_path_the_state_and_the_drives_for_an_add_and_the_removal_for_
 // Fix round 1: the mission's own drive is restored, and checked on remove, like the others.
 
 /// A repository with a commit and MIS-0001 made by `mission new`, so DRV-0001 is its own
-/// drive, saved once with `notes.md`. No drive is declared.
+/// drive, saved once with `findings/a.md`. No drive is declared.
 fn own_setup() -> Repo {
     let repo = Repo::new();
     code_commit(&repo);
     let plan = plan_file(&repo.outside(), "own-plan", &plan_text("Own", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
-    write_file(&folder(&repo.path, "DRV-0001"), "notes.md", "own notes\n");
+    write_file(
+        &folder(&repo.path, "DRV-0001"),
+        "findings/a.md",
+        "own notes\n",
+    );
     step(&repo.path, &["drive", "save", "DRV-0001"]);
     repo
 }
@@ -327,7 +331,7 @@ fn an_add_restores_the_missions_own_drive_in_the_worktree() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let files = files_of(&folder(&wt_path(&repo), "DRV-0001"));
     assert_eq!(files.len(), 1, "{files:?}");
-    assert_eq!(files["notes.md"], b"own notes\n");
+    assert_eq!(files["findings/a.md"], b"own notes\n");
     assert!(run.stdout.contains("DRV-0001"), "{}", run.stdout);
 }
 
@@ -336,11 +340,11 @@ fn a_second_add_leaves_an_unsaved_file_in_the_own_drive_folder() {
     let repo = own_setup();
     step_text(&repo, &["worktree", "MIS-0001"]);
     let own = folder(&wt_path(&repo), "DRV-0001");
-    write_file(&own, "extra.md", "unsaved\n");
+    write_file(&own, "findings/extra.md", "unsaved\n");
     step_text(&repo, &["worktree", "MIS-0001"]);
     let files = files_of(&own);
-    assert_eq!(files["extra.md"], b"unsaved\n");
-    assert_eq!(files["notes.md"], b"own notes\n");
+    assert_eq!(files["findings/extra.md"], b"unsaved\n");
+    assert_eq!(files["findings/a.md"], b"own notes\n");
 }
 
 #[test]
@@ -368,7 +372,11 @@ fn remove_is_refused_for_an_unsaved_file_in_the_own_drive_until_it_is_saved() {
     let repo = own_setup();
     step_text(&repo, &["worktree", "MIS-0001"]);
     let path = wt_path(&repo);
-    write_file(&folder(&path, "DRV-0001"), "new.md", "never saved\n");
+    write_file(
+        &folder(&path, "DRV-0001"),
+        "findings/new.md",
+        "never saved\n",
+    );
     let refused = repo.run(&["worktree", "MIS-0001", "--remove"]);
     let line = refused.assert_one_line_error();
     assert!(line.contains("DRV-0001"), "{line}");
