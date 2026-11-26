@@ -305,3 +305,124 @@ fn json_prints_the_path_the_state_and_the_drives_for_an_add_and_the_removal_for_
         .json();
     assert_eq!(none["removed"], false, "{none}");
 }
+
+// Fix round 1: the mission's own drive is restored, and checked on remove, like the others.
+
+/// A repository with a commit and MIS-0001 made by `mission new`, so DRV-0001 is its own
+/// drive, saved once with `notes.md`. No drive is declared.
+fn own_setup() -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    let plan = plan_file(&repo.outside(), "own-plan", &plan_text("Own", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    write_file(&folder(&repo.path, "DRV-0001"), "notes.md", "own notes\n");
+    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    repo
+}
+
+#[test]
+fn an_add_restores_the_missions_own_drive_in_the_worktree() {
+    let repo = own_setup();
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let files = files_of(&folder(&wt_path(&repo), "DRV-0001"));
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(files["notes.md"], b"own notes\n");
+    assert!(run.stdout.contains("DRV-0001"), "{}", run.stdout);
+}
+
+#[test]
+fn a_second_add_leaves_an_unsaved_file_in_the_own_drive_folder() {
+    let repo = own_setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let own = folder(&wt_path(&repo), "DRV-0001");
+    write_file(&own, "extra.md", "unsaved\n");
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let files = files_of(&own);
+    assert_eq!(files["extra.md"], b"unsaved\n");
+    assert_eq!(files["notes.md"], b"own notes\n");
+}
+
+#[test]
+fn a_cleaned_own_drive_gets_one_warning_naming_it() {
+    let repo = own_setup();
+    let store = repo.store();
+    let head = store.read::<Drive>(DriveId::new(1)).unwrap().unwrap().head;
+    store
+        .append::<Drive>(
+            DriveId::new(1),
+            Some(head),
+            &Record::Event(DriveEvent::Cleaned { at: at(5) }),
+        )
+        .unwrap();
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(lines[0].contains("DRV-0001"), "{}", lines[0]);
+    assert!(!folder(&wt_path(&repo), "DRV-0001").exists());
+}
+
+#[test]
+fn remove_is_refused_for_an_unsaved_file_in_the_own_drive_until_it_is_saved() {
+    let repo = own_setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(&repo);
+    write_file(&folder(&path, "DRV-0001"), "new.md", "never saved\n");
+    let refused = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    let line = refused.assert_one_line_error();
+    assert!(line.contains("DRV-0001"), "{line}");
+    assert!(line.contains("minifactory drive save"), "{line}");
+    assert!(path.is_dir());
+    let save = run(&path, &["drive", "save", "DRV-0001"]);
+    assert_eq!(save.code, 0, "{}", save.stderr);
+    let removed = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    assert_eq!(removed.code, 0, "{}", removed.stderr);
+    assert!(!path.exists());
+}
+
+#[test]
+fn an_own_drive_also_declared_is_restored_once_and_listed_first_in_json() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(
+        &repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "shared",
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+        ],
+    );
+    let store = repo.store();
+    let id = store.allocate::<MissionId>().unwrap();
+    let own = store.allocate::<DriveId>().unwrap();
+    let mut mission = Mission::new(id, "Both");
+    mission.drive = Some(own);
+    mission.drives = vec![DriveId::new(1), own, DriveId::new(1)];
+    store
+        .create_mission_with_drive(&mission, &Drive::for_mission(own, id))
+        .unwrap();
+    let added = repo.run(&["--json", "worktree", "MIS-0001"]).json();
+    let ids: Vec<&str> = added["drives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["DRV-0002", "DRV-0001"], "{added}");
+    assert!(
+        added["drives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["restored"] == true),
+        "{added}"
+    );
+}
