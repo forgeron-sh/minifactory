@@ -138,6 +138,18 @@ pub enum Command {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },
+    /// Carry one mission from ready to merged, one session at a time: make its worktree,
+    /// launch the session whose turn it is through run (coder, reviewer, fixer), read the
+    /// mission after each, and merge it when it is done. Stops, saying why and what to run
+    /// next, where only a human can go on: exit 0 for a merged mission, 1 for any stop.
+    /// A human gate.
+    Orchestrate {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// Passed to each run: stop a session and its children after this many seconds.
+        #[arg(long, value_name = "SECONDS")]
+        timeout: Option<NonZeroU64>,
+    },
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),
