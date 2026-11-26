@@ -1,7 +1,7 @@
 +++
 id = "MIS-0027"
 title = "run: pushes to the authority leave the poll loop, so a slow authority delays neither the timeout nor a signal"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"
