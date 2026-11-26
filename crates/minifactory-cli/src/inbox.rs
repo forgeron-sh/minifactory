@@ -1,6 +1,7 @@
 //! `minifactory inbox`: what waits on a human, oldest first.
 
 use anyhow::Result;
+use minifactory_model::flow::Hold;
 use minifactory_model::{
     Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
     Timestamp,
@@ -22,6 +23,8 @@ struct Waiting {
     since: Timestamp,
     /// The mission a question is asked on.
     mission: Option<MissionId>,
+    /// The reason and the next command of a held mission.
+    held: Option<Hold>,
 }
 
 /// What a mission in this state waits on the human for, if anything.
@@ -29,6 +32,7 @@ const fn mission_waits(state: MissionState) -> Option<&'static str> {
     match state {
         MissionState::Draft => Some("ready"),
         MissionState::Problem => Some("a decision on what to do"),
+        MissionState::Held => Some("release"),
         MissionState::Ready
         | MissionState::Running
         | MissionState::Review
@@ -50,6 +54,7 @@ const fn question_waits(state: QuestionState) -> Option<&'static str> {
 struct Own {
     since: Option<Timestamp>,
     mission: Option<MissionId>,
+    held: Option<Hold>,
 }
 
 const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
@@ -95,6 +100,7 @@ fn waiting<S: Shown>(
                 waits_for,
                 since,
                 mission: own.mission,
+                held: own.held,
             });
         }
     }
@@ -108,7 +114,10 @@ pub fn run() -> Result<Output> {
     waiting::<MissionSnapshot>(
         &store,
         |mission| mission_waits(mission.state),
-        |_| Own::default(),
+        |mission| Own {
+            held: mission.held.clone(),
+            ..Own::default()
+        },
         &mut found,
         &mut strays,
     )?;
@@ -125,6 +134,7 @@ pub fn run() -> Result<Output> {
         |question| Own {
             since: Some(question.asked_at),
             mission: Some(question.mission),
+            held: None,
         },
         &mut found,
         &mut strays,
@@ -136,8 +146,11 @@ pub fn run() -> Result<Output> {
             let mission = waiting
                 .mission
                 .map_or_else(String::new, |mission| format!("{mission}  "));
+            let held = waiting.held.as_ref().map_or_else(String::new, |hold| {
+                format!(": {} (next: {})", hold.reason, hold.next)
+            });
             format!(
-                "{}  {}  {:<9} waits for {}  {mission}{}",
+                "{}  {}  {:<9} waits for {}  {mission}{}{held}",
                 utc(waiting.since),
                 waiting.row.id,
                 waiting.row.state_text(),
@@ -167,6 +180,12 @@ pub fn run() -> Result<Output> {
                         (waiting.mission, &mut item)
                     {
                         map.insert("mission".to_owned(), json!(mission.to_string()));
+                    }
+                    if let (Some(hold), serde_json::Value::Object(map)) =
+                        (&waiting.held, &mut item)
+                    {
+                        map.insert("reason".to_owned(), json!(hold.reason));
+                        map.insert("next".to_owned(), json!(hold.next));
                     }
                     item
                 })

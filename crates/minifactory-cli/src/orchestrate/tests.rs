@@ -1,5 +1,6 @@
 use std::collections::VecDeque;
 
+use minifactory_model::flow::Hold;
 use minifactory_model::{Mission, MissionId, MissionSnapshot, MissionState};
 
 use super::*;
@@ -15,6 +16,7 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
         mission: Mission::new(id(), "Orchestrated"),
         state,
         round,
+        held: None,
     }
 }
 
@@ -94,6 +96,30 @@ fn a_problem_mission_stops_for_a_human() {
         let stop = stopped(next_step(&snapshot(MissionState::Problem, round), None));
         assert_eq!(stop.reason, "a human decides", "round {round}");
         assert_next(&stop, "minifactory mission resolve");
+    }
+}
+
+#[test]
+fn a_held_mission_stops_with_its_reason_and_the_release() {
+    for round in [0, 3] {
+        let held = MissionSnapshot {
+            held: Some(Hold {
+                from: MissionState::Done,
+                round,
+                reason: "the merge had a conflict".to_owned(),
+                next: "minifactory merge MIS-0007".to_owned(),
+            }),
+            ..snapshot(MissionState::Held, round)
+        };
+        let stop = stopped(next_step(&held, None));
+        assert_eq!(stop.reason, "the merge had a conflict", "round {round}");
+        assert_eq!(
+            stop.next, "minifactory mission release MIS-0007",
+            "round {round}"
+        );
+        // Neither a session nor a merge follows, whatever the last session did.
+        let last = launched(Role::Reviewer, MissionState::Held, round);
+        assert!(matches!(next_step(&held, last), Step::Stop(_)));
     }
 }
 
@@ -326,6 +352,7 @@ fn merge_is_called_only_for_a_done_mission() {
         MissionState::Review,
         MissionState::Problem,
         MissionState::Abandoned,
+        MissionState::Held,
     ] {
         // No launch moves the board, so the loop stops by itself after at most one.
         let mut script = Script::new(snapshot(state, 0), Vec::new());

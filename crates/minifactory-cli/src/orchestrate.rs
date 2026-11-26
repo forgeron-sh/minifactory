@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::run::{Turn, turn, waiting_on};
+use crate::run::{Turn, hold_reason, turn, waiting_on};
 use crate::session::{Ended, exit_code, ignored_signals, spawn_and_wait};
 use crate::{merge, shown, worktree};
 
@@ -105,6 +105,10 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
             "a human decides",
             format!("minifactory mission resolve {id} done|abandoned"),
         ),
+        Turn::Held => stop(
+            hold_reason(snapshot),
+            format!("minifactory mission release {id}"),
+        ),
         Turn::Closed => match snapshot.state {
             MissionState::Done => Step::Merge,
             MissionState::Abandoned => stop("abandoned", board),
@@ -113,7 +117,8 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
             | MissionState::Ready
             | MissionState::Running
             | MissionState::Review
-            | MissionState::Problem => stop("the mission is not closed", board),
+            | MissionState::Problem
+            | MissionState::Held => stop("the mission is not closed", board),
         },
     }
 }

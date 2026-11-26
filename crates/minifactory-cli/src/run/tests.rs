@@ -2,6 +2,7 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 
+use minifactory_model::flow::Hold;
 use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
 
 use super::*;
@@ -261,6 +262,12 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
         mission: Mission::new(MissionId::new(3), "Fit"),
         state,
         round,
+        held: (state == MissionState::Held).then(|| Hold {
+            from: MissionState::Review,
+            round,
+            reason: "the reviewer ended without moving the mission".to_owned(),
+            next: "minifactory board MIS-0003".to_owned(),
+        }),
     }
 }
 
@@ -281,6 +288,9 @@ fn turns() -> Vec<(MissionState, u8, Turn)> {
     }
     turns.push((MissionState::Problem, MAX_FIX_ROUNDS, Turn::Human));
     turns.push((MissionState::Abandoned, MAX_FIX_ROUNDS, Turn::Closed));
+    for round in 0..=MAX_FIX_ROUNDS {
+        turns.push((MissionState::Held, round, Turn::Held));
+    }
     turns
 }
 
@@ -326,6 +336,19 @@ fn a_role_is_accepted_only_on_its_turn() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_held_mission_is_refused_to_every_role_with_its_reason_and_the_release() {
+    let mission = snapshot(MissionState::Held, 1);
+    for role in AGENTS {
+        let (why, fix) = fits(&mission, role).unwrap_err();
+        assert!(
+            why.contains("the reviewer ended without moving the mission"),
+            "{why}"
+        );
+        assert_eq!(fix, "minifactory mission release MIS-0003", "{role}");
     }
 }
 

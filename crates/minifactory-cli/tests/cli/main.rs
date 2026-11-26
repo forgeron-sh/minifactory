@@ -25,6 +25,10 @@ mod diff;
 mod drive;
 #[cfg(test)]
 mod flow;
+// Through the fake agent of `run`.
+#[cfg(test)]
+#[cfg(unix)]
+mod held;
 #[cfg(test)]
 mod inbox;
 #[cfg(test)]
