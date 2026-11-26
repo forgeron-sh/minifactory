@@ -1,0 +1,4 @@
+# Run on the code before the fix (worktree at 5ca0259, own target dir), without the two sync lines at the end of repro-c.rs; head shas trimmed.
+REPRO-C clean: Ok(Some(Head(..))); slow push: Ok(())
+REPRO-C here: content None; authority: drive cleaned true, content None
+test clean::repro_clean_during_a_slow_push ... ok
