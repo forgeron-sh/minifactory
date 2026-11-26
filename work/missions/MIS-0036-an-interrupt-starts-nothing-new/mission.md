@@ -7,7 +7,7 @@ difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0016", "DEC-0021", "DEC-0025", "DEC-0026"]
 context = ["CLAUDE.md", "work/decisions/DEC-0026-an-interrupt-starts-nothing-new.md", "work/notebook/NB-0100-a-signal-caught-in-the-last-poll-is-lost.md", "work/notebook/NB-0116-session-wait-leaves-signals-ignored.md", "work/notebook/NB-0120-an-interrupt-during-merge-may-finish-it.md", "work/notebook/NB-0122-a-signal-before-the-fork-misses-the-new-run.md", "work/notebook/NB-0128-a-signal-during-a-hold-still-holds.md", "work/missions/MIS-0032-orchestrate-one-mission/review-4.md", "crates/minifactory-cli/src/session.rs", "crates/minifactory-cli/src/orchestrate.rs"]
-touches = ["crates/minifactory-cli/src/session.rs", "crates/minifactory-cli/src/orchestrate.rs", "crates/minifactory-cli/src/orchestrate/tests.rs", "crates/minifactory-cli/src/merge.rs", "crates/minifactory-cli/src/merge/tests.rs", "crates/minifactory-cli/src/checks.rs", "crates/minifactory-cli/src/checks/tests.rs", "crates/minifactory-cli/tests/cli/orchestrate.rs", "crates/minifactory-cli/tests/cli/orchestrate_queue.rs", "crates/minifactory-cli/tests/cli/merge.rs", "crates/minifactory-cli/tests/cli/checks.rs", "crates/minifactory-cli/tests/cli/run.rs"]
+touches = ["crates/minifactory-cli/src/session.rs", "crates/minifactory-cli/src/orchestrate.rs", "crates/minifactory-cli/src/orchestrate/tests.rs", "crates/minifactory-cli/src/merge.rs", "crates/minifactory-cli/src/merge/tests.rs", "crates/minifactory-cli/src/checks.rs", "crates/minifactory-cli/src/checks/tests.rs", "crates/minifactory-cli/tests/cli/orchestrate.rs", "crates/minifactory-cli/tests/cli/orchestrate_queue.rs", "crates/minifactory-cli/tests/cli/merge.rs", "crates/minifactory-cli/tests/cli/checks.rs", "crates/minifactory-cli/tests/cli/run.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs"]
 drives = []
 +++
 
@@ -110,3 +110,5 @@ After this mission each of these follows DEC-0026, shown by tests and by the int
 **Notebook.** NB-0100, NB-0116, NB-0120, NB-0122 and NB-0128 are settled here, along with the signal part of NB-0119. The reviewer proposes them fixed; NB-0119 stays open for the lane.
 
 **Parallel work.** MIS-0037 changes the store and the test fixtures' git configuration. If both touch a fixture line, the merge keeps both.
+
+Widened on 2026-11-26 after review 1 (`not valid, needs a human`). On the human's delegation, the supervisor ruled for option (a) under DEC-0026, since a write under way finishes. `run.rs` and its tests join `touches` so that `run` holds a watch from before its spawn to its exit. See `fix-brief-1.md`.
