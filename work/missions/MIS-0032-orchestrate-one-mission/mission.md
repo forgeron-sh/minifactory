@@ -1,7 +1,7 @@
 +++
 id = "MIS-0032"
 title = "orchestrate: one mission is carried from ready to merged, one session at a time, through run"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
@@ -143,4 +143,6 @@ Several missions in a queue come in a later mission.
 - If `merge.rs` or `worktree.rs` cannot be called from another module without a change, stop and say so: they are outside `touches`.
 - If a change is needed outside `touches`, stop and say so.
 
-This mission depends on MIS-0031 (`merge.rs`). It starts once MIS-0031 is merged.
+**Existing entry points, at the base commit.** `worktree::run(input, remove)` and `merge::run(input)` in `minifactory-cli` (exist) are the commands themselves. They open the store from the current directory and return an `Output`. Call them from the directory `orchestrate` was started in, or call the store functions they wrap: `Store::add_mission_worktree` and `Store::mission_worktree` in `minifactory-store/src/worktree.rs`, and the steps in `minifactory-store/src/merge.rs`. Take the worktree's path from the store, never by rebuilding it.
+
+This mission depends on MIS-0031 (`merge.rs`), merged at its base commit.
