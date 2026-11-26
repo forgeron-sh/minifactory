@@ -1,9 +1,10 @@
 //! `minifactory inbox`: what waits on a human, oldest first.
 
 use anyhow::Result;
+use minifactory_model::flow::Hold;
 use minifactory_model::{
-    Decision, DecisionStatus, Hold, MissionId, MissionSnapshot, MissionState, Question,
-    QuestionState, Timestamp,
+    Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
+    Timestamp,
 };
 use minifactory_store::Store;
 use serde_json::json;

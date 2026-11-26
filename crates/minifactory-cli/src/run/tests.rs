@@ -2,7 +2,8 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::process::Command;
 
-use minifactory_model::{Hold, HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
+use minifactory_model::flow::Hold;
+use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
 
 use super::*;
 

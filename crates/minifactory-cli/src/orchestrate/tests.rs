@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 
-use minifactory_model::{Hold, Mission, MissionId, MissionSnapshot, MissionState};
+use minifactory_model::flow::Hold;
+use minifactory_model::{Mission, MissionId, MissionSnapshot, MissionState};
 
 use super::*;
 
