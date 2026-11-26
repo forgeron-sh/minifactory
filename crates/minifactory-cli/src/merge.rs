@@ -71,6 +71,43 @@ pub fn run(input: &str) -> Result<Output> {
     Ok(merged(&store, id, &merge, &outcomes))
 }
 
+/// How far a merge got, in the order of its steps (DEC-0026).
+#[derive(Debug)]
+pub(crate) enum Course {
+    /// A check did not pass: the base is unchanged.
+    Failed(Vec<Outcome>),
+    /// An interrupt was seen before the base moved: it is unchanged. The code is the
+    /// interrupt's.
+    Interrupted { outcomes: Vec<Outcome>, code: u8 },
+    /// The base moved. An interrupt seen after the move is `then`.
+    Moved {
+        outcomes: Vec<Outcome>,
+        then: Option<u8>,
+    },
+}
+
+/// The steps of a merge that the order decides, apart from git.
+pub(crate) trait Steps {
+    /// The code of the interrupt caught so far, if any.
+    fn interrupted(&mut self) -> Option<u8>;
+    fn checks(&mut self) -> Result<Vec<Outcome>>;
+    fn move_base(&mut self) -> Result<()>;
+}
+
+/// Runs the steps in order: no step starts once an interrupt is seen, and the move of the
+/// base, once started, finishes.
+pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
+    let outcomes = steps.checks()?;
+    if outcomes.iter().any(|outcome| !outcome.verdict.passed()) {
+        return Ok(Course::Failed(outcomes));
+    }
+    steps.move_base()?;
+    Ok(Course::Moved {
+        outcomes,
+        then: None,
+    })
+}
+
 fn already_merged(id: MissionId) -> Output {
     Output::new(
         vec![format!(
@@ -113,7 +150,7 @@ fn run_checks(merge: &PreparedMerge, what: &str) -> Result<Vec<Outcome>> {
             ),
         )
     })?;
-    Ok(checks::run_all(&merge.path, &checks, ignored)?)
+    Ok(checks::run_all(&merge.path, &checks, ignored, &|| None)?)
 }
 
 fn how(verdict: &Verdict) -> String {

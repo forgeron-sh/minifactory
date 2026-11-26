@@ -185,7 +185,12 @@ fn deadline(seconds: Option<NonZeroU64>) -> Option<Option<Instant>> {
 /// `root/.minifactory/checks/<name>.log`, until one does not pass: the outcomes are those
 /// of the checks that ran, the last one being the one that did not pass, if any. The
 /// orchestrator runs the checks of a merged result through this function.
-pub fn run_all(root: &Path, checks: &[Check], ignored: Ignored) -> Result<Vec<Outcome>, Failure> {
+pub fn run_all(
+    root: &Path,
+    checks: &[Check],
+    ignored: Ignored,
+    _stop: &dyn Fn() -> Option<u8>,
+) -> Result<Vec<Outcome>, Failure> {
     let what = "cannot run the checks";
     let logs = root.join(LOG_DIR);
     std::fs::create_dir_all(&logs).map_err(|err| {
@@ -334,7 +339,7 @@ pub fn run() -> anyhow::Result<Output> {
             ),
         )
     })?;
-    let outcomes = run_all(root, &checks, ignored)?;
+    let outcomes = run_all(root, &checks, ignored, &|| None)?;
     Ok(report(&outcomes, checks.len()))
 }
 

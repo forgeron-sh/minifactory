@@ -28,3 +28,108 @@ fn the_tail_of_a_log_that_cannot_be_read_says_so() {
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(lines[0].contains("cannot read the log"), "{lines:?}");
 }
+
+/// Steps that record the order they ran in, and raise an interrupt after `raise_after` of
+/// them (none: never).
+struct Fake {
+    ran: Vec<&'static str>,
+    raise_after: Option<usize>,
+    verdict: Verdict,
+}
+
+impl Fake {
+    fn new(raise_after: Option<usize>) -> Self {
+        Self {
+            ran: Vec::new(),
+            raise_after,
+            verdict: Verdict::Passed,
+        }
+    }
+
+    fn step(&mut self, name: &'static str) {
+        self.ran.push(name);
+    }
+}
+
+impl Steps for Fake {
+    fn interrupted(&mut self) -> Option<u8> {
+        self.raise_after
+            .is_some_and(|after| self.ran.len() >= after)
+            .then_some(130)
+    }
+
+    fn checks(&mut self) -> Result<Vec<Outcome>> {
+        self.step("checks");
+        Ok(vec![Outcome {
+            name: "fine".to_owned(),
+            verdict: self.verdict.clone(),
+            duration: std::time::Duration::ZERO,
+            log: std::path::PathBuf::from("fine.log"),
+        }])
+    }
+
+    fn move_base(&mut self) -> Result<()> {
+        self.step("move");
+        Ok(())
+    }
+}
+
+#[test]
+fn without_an_interrupt_the_checks_run_and_then_the_base_moves() {
+    let mut fake = Fake::new(None);
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.ran, ["checks", "move"]);
+    assert!(
+        matches!(course, Course::Moved { then: None, .. }),
+        "{course:?}"
+    );
+}
+
+#[test]
+fn an_interrupt_before_the_checks_starts_nothing() {
+    let mut fake = Fake::new(Some(0));
+    let course = proceed(&mut fake).unwrap();
+    assert!(fake.ran.is_empty(), "{:?}", fake.ran);
+    assert!(
+        matches!(course, Course::Interrupted { code: 130, .. }),
+        "{course:?}"
+    );
+}
+
+#[test]
+fn an_interrupt_after_the_checks_leaves_the_base_unmoved() {
+    let mut fake = Fake::new(Some(1));
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.ran, ["checks"]);
+    assert!(
+        matches!(course, Course::Interrupted { code: 130, .. }),
+        "{course:?}"
+    );
+}
+
+#[test]
+fn an_interrupt_once_the_move_has_started_lets_it_finish_and_is_reported_after() {
+    // Raised the moment the move starts: seen only after it.
+    let mut fake = Fake::new(Some(2));
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.ran, ["checks", "move"]);
+    assert!(
+        matches!(
+            course,
+            Course::Moved {
+                then: Some(130),
+                ..
+            }
+        ),
+        "{course:?}"
+    );
+}
+
+#[test]
+fn a_failing_check_is_a_failure_whatever_was_raised_after_it() {
+    let mut fake = Fake::new(Some(1));
+    fake.verdict = Verdict::Failed(3);
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.ran, ["checks"]);
+    assert!(matches!(course, Course::Failed(_)), "{course:?}");
+}

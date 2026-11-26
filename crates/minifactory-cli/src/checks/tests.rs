@@ -128,3 +128,38 @@ fn text_that_is_not_toml_is_refused() {
 fn a_bad_check_after_good_ones_refuses_the_whole_file() {
     assert!(parse(&format!("{}{}", one("a"), one("../b")), FILE).is_err());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_check_is_not_started_once_the_stop_says_so_and_ends_in_interrupted() {
+    let root = tempfile::tempdir().unwrap();
+    let checks = [
+        Check {
+            name: "first".to_owned(),
+            command: vec!["true".to_owned()],
+            timeout_seconds: None,
+        },
+        Check {
+            name: "second".to_owned(),
+            command: vec![
+                "touch".to_owned(),
+                root.path().join("ran").display().to_string(),
+            ],
+            timeout_seconds: None,
+        },
+    ];
+    let asked = std::cell::Cell::new(0);
+    let stop = || {
+        asked.set(asked.get() + 1);
+        (asked.get() > 1).then_some(130)
+    };
+    let outcomes = run_all(root.path(), &checks, Ignored::default(), &stop).unwrap();
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    assert_eq!(outcomes[0].verdict, Verdict::Passed);
+    assert_eq!(outcomes[1].verdict, Verdict::Interrupted(130));
+    assert!(
+        !root.path().join("ran").exists(),
+        "the second check started"
+    );
+    assert!(outcomes[1].log.exists(), "its log is made, empty");
+}

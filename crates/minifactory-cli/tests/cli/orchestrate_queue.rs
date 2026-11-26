@@ -278,6 +278,55 @@ fn an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started() {
 }
 
 #[test]
+fn a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupted() {
+    // The helper signals the group the moment the coder's `run` is gone, as the coder that
+    // moved nothing ends: the orchestrator is then deciding to hold it. Before the hold is
+    // written the signal stops it; once it is written, the summary says both. In neither
+    // case does the second mission start.
+    for signal in ["INT", "TERM", "HUP"] {
+        let fx = Fx::new();
+        fx.add_mission(true);
+        let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            .current_dir(&fx.repo.path)
+            .env_remove("MINIFACTORY_ROLE")
+            .env_remove("MINIFACTORY_SESSION")
+            .envs(fx.envs())
+            .env("AGENT_CODER_1", "none")
+            .env("AGENT_SIGNAL_ROLE", "coder")
+            .env("AGENT_SIGNAL", signal)
+            .arg("orchestrate")
+            .process_group(0)
+            .output()
+            .unwrap();
+        let run = Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        };
+        let what = format!("{signal} as the coder ends");
+        assert_failed(&run);
+        assert_eq!(fx.coders(), ["MIS-0001"], "{what}");
+        let second = fx.mission_n(2);
+        assert_eq!(second.state, MissionState::Ready, "{what}");
+        assert_eq!(second.held, None, "{what}");
+        let first = fx.mission_n(1);
+        let line = summary(&run, "MIS-0001");
+        if first.held.is_some() {
+            assert!(line.contains("held, then interrupted"), "{what}: {line}");
+        } else {
+            assert_eq!(first.state, MissionState::Ready, "{what}");
+            assert!(line.contains("interrupted"), "{what}: {line}");
+            assert!(!line.contains("held"), "{what}: {line}");
+        }
+        assert_eq!(
+            summary(&run, "MIS-0002"),
+            "MIS-0002  not reached (interrupted)",
+            "{what}"
+        );
+    }
+}
+
+#[test]
 fn held_and_draft_missions_are_not_taken() {
     let fx = Fx::new();
     // MIS-0001 is ready and held by the human; MIS-0002 stays a draft; MIS-0003 is ready.
