@@ -435,7 +435,11 @@ fn of_racing_creations_of_one_entity_exactly_one_wins() {
     }
 }
 
-/// The ref-writing calls of gix and git. Only the store's one transaction may use them.
+/// The ref-writing calls of gix and git. Only the store's one transaction may use them
+/// on `refs/minifactory/`, and this test covers that namespace only. DEC-0026 names the
+/// two writers of `refs/heads/`: the branch creation in `worktree.rs`, which goes through
+/// `git worktree add -b`, and the move of the base in `merge.rs`, the one place that may
+/// use `update-ref`.
 const REF_WRITES: [&str; 5] = [
     "edit_reference",
     "edit_references",
@@ -465,6 +469,14 @@ fn nothing_writes_a_ref_but_the_one_transaction() {
     for path in &sources {
         let text = std::fs::read_to_string(path).unwrap();
         for (number, line) in text.lines().enumerate() {
+            let name = path.file_name().unwrap().to_string_lossy();
+            let base_move = name == "merge.rs"
+                && REF_WRITES
+                    .iter()
+                    .all(|call| !line.contains(call) || *call == "update-ref");
+            if base_move {
+                continue;
+            }
             if REF_WRITES.iter().any(|call| line.contains(call)) {
                 writes.push(format!(
                     "{}:{}",

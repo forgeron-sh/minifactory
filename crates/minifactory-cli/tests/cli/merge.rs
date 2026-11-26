@@ -347,3 +347,27 @@ fn json_of_a_failing_check_gives_the_failing_check_and_the_error() {
     assert!(json["error"].is_object(), "{json}");
     assert_eq!(tip(&repo), before);
 }
+
+/// A machine that signs commits with a program that fails must not fail a fixture commit
+/// before the code under test runs (NB-0124).
+#[test]
+fn a_fixture_commit_ignores_a_global_configuration_that_signs() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("gitconfig");
+    std::fs::write(
+        &config,
+        "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n",
+    )
+    .unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    git(&work, &["init", "-q"]);
+    std::fs::write(work.join("a.txt"), "a\n").unwrap();
+    git(&work, &["add", "a.txt"]);
+    let global = config.to_str().unwrap();
+    git_with_env(
+        &work,
+        &["commit", "-q", "-m", "a"],
+        &[("GIT_CONFIG_GLOBAL", global)],
+    );
+}
