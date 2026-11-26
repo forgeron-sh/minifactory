@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0 (2026-11-25)
+
+Two rules added at the human's request.
+
+Changed:
+- `implement-mission`: a new section "Asking the human". It says when a choice is a question rather than a ruling. A session launched by `run` asks through the inbox (`minifactory question ask`) and stops. A session started with `MINIFACTORY_ANSWERS` reads the answers and resumes from its notes (DEC-0017).
+- `write-milestone` and `write-mission`: a new variant of a project enum and every exhaustive match it breaks go in one milestone, found by search, tests included. MIS-0020 and MIS-0022 each left the workspace unbuildable between two milestones (NB-0079).
+
+Expected effect: no broken build between milestones when an enum grows; questions reach the human through the inbox instead of a report read only at review.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 1.0.1 (2026-11-25)
 
 Installed in this repository. No change of behaviour: the skills are unchanged and live in `.claude/skills/`; this folder keeps the README, the changelog and the evaluation protocol. The orchestration rules were adopted by DEC-0011, mapped onto the current model (verdicts `valid` and `not valid` in the CLI, three fix rounds then `problem`).

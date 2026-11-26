@@ -27,7 +27,8 @@ This repository does not run on Minifactory (DEC-0001): decisions and missions a
 - `cargo check -p <crate>` after each edit; at the end, `cargo fmt` what you touched and `cargo clippy -p <crate> --all-targets -- -D warnings`.
 - No unwrap, panic, `let _ =` on a fallible result, or unchecked index outside tests.
 - Libraries use thiserror, the binary uses anyhow. `#[expect(lint, reason = "...")]`, never `#[allow]`.
-- Exhaustive match, without `_`, on the enums of this project.
+- Exhaustive match, without `_`, on the enums of this project, wherever a new variant would need its own answer. Exception: `matches!` or `if let` may test one variant when every other variant, present or future, gets the same answer and that answer is the safe one (false, none, nothing done); add a comment when that is not obvious.
+- A rule here that makes one piece of code clearly worse may be broken there, once, with a comment that says why. The reviewer judges the reason; a reason that would apply everywhere is a request to change the rule, not an exception.
 - No GPL, AGPL or LGPL dependency. No dependency without a reason.
 - `minifactory-model` does no I/O.
 
