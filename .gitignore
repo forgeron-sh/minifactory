@@ -4,3 +4,6 @@
 # Written per machine by the CLI, with absolute paths.
 /.claude/settings.json
 /.codex/hooks.json
+
+# Each run of `minifactory checks` writes its logs here; checks.toml beside them is tracked.
+/.minifactory/checks/

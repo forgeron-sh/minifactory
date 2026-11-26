@@ -36,11 +36,14 @@ pub fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-/// The binary, run in `dir` as the human: no role marker is inherited from the session
-/// that runs the tests.
+/// The binary, run in `dir` as the human: no role marker and no session is inherited
+/// from the session that runs the tests.
 pub fn minifactory(dir: &Path) -> Command {
     let mut command = Command::cargo_bin("minifactory").unwrap();
-    command.current_dir(dir).env_remove("MINIFACTORY_ROLE");
+    command
+        .current_dir(dir)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION");
     command
 }
 

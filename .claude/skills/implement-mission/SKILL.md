@@ -77,6 +77,27 @@ Then finish every milestone that does not depend on it, write the report with `B
 
 Everything else is a ruling: decide, record it in the notes and in the report with why and what it costs if wrong, and continue.
 
+## Asking the human
+
+Ask instead of ruling only when all of these hold:
+- the mission, its decisions and the code do not settle the choice;
+- it is the human's to make: behaviour a user will see, the content of a decision, a security trade-off, or an effect outside the repository;
+- a wrong guess costs more than a fix round.
+
+A choice two reasonable engineers would settle the same way is a ruling, not a question.
+
+When the session was launched by `minifactory run`, `MINIFACTORY_SESSION` is set. Ask through the inbox, in this order:
+
+1. Finish every milestone that does not depend on the answer.
+2. Write in the mission's notes where you stand: what is done, what waits on the answer, what you would do for each option.
+3. Commit and push.
+4. Run `minifactory question ask "<the question, one decision>" --option "<a full answer>" ...`. Put your recommendation first and say why in the question.
+5. End the session. Do not go on with the blocked work, and do not wait in a loop: no session runs while a question waits.
+
+When `MINIFACTORY_ANSWERS` is set, a session of your role stopped on these questions and the human has answered them. Read each one with `minifactory show <QST-ID>`. Record the answer in the notes, then resume from the notes.
+
+Without `MINIFACTORY_SESSION`, write the question as a blocked report, as in "When to stop".
+
 ## Keeping cost down
 
 - Read the listed context, then search. Do not re-read a file that has not changed.

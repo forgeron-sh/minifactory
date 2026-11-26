@@ -7,6 +7,10 @@ mod agents;
 mod boundary;
 #[cfg(test)]
 mod caps;
+// Its checks are shell scripts.
+#[cfg(test)]
+#[cfg(unix)]
+mod checks;
 #[cfg(test)]
 mod clean;
 #[cfg(test)]
@@ -50,6 +54,9 @@ mod run;
 #[cfg(unix)]
 mod run_sessions;
 // Through an agent of `run` that asks.
+#[cfg(test)]
+#[cfg(unix)]
+mod run_push;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_questions;

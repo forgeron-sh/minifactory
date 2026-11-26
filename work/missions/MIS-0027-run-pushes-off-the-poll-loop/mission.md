@@ -1,13 +1,13 @@
 +++
 id = "MIS-0027"
 title = "run: pushes to the authority leave the poll loop, so a slow authority delays neither the timeout nor a signal"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "opus"
 decided = ["DEC-0016", "DEC-0020"]
 context = ["CLAUDE.md", "work/notebook/NB-0083-pushes-on-the-poll-loop-delay-the-timeout-and-signals.md", "work/notebook/NB-0092-a-launch-failure-drops-run-s-warnings.md", "work/notebook/NB-0089-the-test-helper-keeps-minifactory-session.md", "work/missions/MIS-0021-run-writes-sessions/review-2.md", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/session.rs", "crates/minifactory-cli/tests/cli/run_sessions.rs"]
-touches = ["crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs", "crates/minifactory-cli/src/run/push.rs", "crates/minifactory-cli/src/run/push/tests.rs", "crates/minifactory-cli/tests/cli/run_push.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/tests/cli/common.rs"]
+touches = ["crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs", "crates/minifactory-cli/src/run/push.rs", "crates/minifactory-cli/src/run/push/tests.rs", "crates/minifactory-cli/tests/cli/run_push.rs", "crates/minifactory-cli/tests/cli/main.rs", "crates/minifactory-cli/tests/cli/common.rs", "crates/minifactory-store/src/transport.rs", "crates/minifactory-store/tests/store/sync.rs", "crates/minifactory-cli/tests/cli/run_sessions.rs"]
 drives = []
 +++
 
@@ -104,3 +104,5 @@ Two small faults on the same path are settled with it:
 **Notebook.** NB-0083, NB-0089 and NB-0092 are settled here; the reviewer proposes them `fixed`. NB-0084, NB-0086 and NB-0095 stay open.
 
 **Stop condition.** If the store cannot be used from a second thread without a change to `minifactory-store`, stop and say so in the report: a store change needs its own mission. If a change is needed outside `touches`, stop and say so. No new dependency.
+
+Widened on 2026-11-26 after review 1 (`not valid, needs a human`): the human ruled that the store's push changes rather than DEC-0020. `crates/minifactory-store/src/transport.rs` and `tests/store/sync.rs` join `touches` for `Store::push` only, and `tests/cli/run_sessions.rs` for new drive-save tests under a slow authority, with no existing assertion changed. See `fix-brief-1.md`.

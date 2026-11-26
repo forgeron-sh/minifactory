@@ -1,0 +1,6 @@
+REPRO-C clean: Ok(Some(Head(Sha1(14a56d7a856fa4205a6c9501b3e9d4c1971554c8)))); slow push: Ok(())
+REPRO-C here: content None; authority: drive cleaned true, content Some("14a56d7a856fa4205a6c9501b3e9d4c1971554c8") (saved head 14a56d7a856fa4205a6c9501b3e9d4c1971554c8)
+REPRO-C other clone fetch: Ok(["refs/minifactory/drive-content/DRV-0001"]); content there None
+REPRO-C after sync from the cleaning clone: Ok(()); authority content None
+test clean::repro_clean_during_a_slow_push ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 152 filtered out; finished in 3.31s

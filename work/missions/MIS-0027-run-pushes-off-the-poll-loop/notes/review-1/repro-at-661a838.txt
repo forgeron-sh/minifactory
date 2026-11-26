@@ -1,0 +1,6 @@
+REPRO-A took 12.029571698s code 3 stderr: minifactory: DRV-0001 not saved by SES-0001: /tmp/.tmpRScnEv/repo/.git/minifactory.lock is held by another writer, or was left by one that crashed: remove it if no writer runs
+REPRO-A subjects: []
+test run_sessions::repro_end_save_during_a_long_push ... FAILED
+REPRO-B code 0 saved after 9 s: "" subjects: ["DRV-0001: SES-0001 at its end"] stderr: minifactory: cannot push SES-0001 to origin: git push refused: fatal: Could not read from remote repository., and its last push did not end within 10 seconds; it is recorded here, and minifactory sync sends it (if sync finds the store lock that push left, remove it once no git push of this repository runs)
+test run_sessions::repro_save_while_running_under_a_slow_push ... FAILED
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 261 filtered out; finished in 19.09s

@@ -1,6 +1,6 @@
 +++
 id = "NB-0083"
-status = "open"
+status = "fixed"
 source = "MIS-0021 review 1, note 1, and review 2, note 1"
 file = "crates/minifactory-cli/src/run.rs"
 commit = "c73ba4e"
@@ -15,3 +15,5 @@ Pushes to the authority are synchronous on the poll loop. With an authority that
 Push from a background thread, or bound the push with a timeout; small, in `run.rs`, and it would settle review 1, note 1.
 
 Review 1, note 1 is merged here: while a push runs, a signal `run` caught is passed on to the agent only after the push returns, so Ctrl-C reaches the agent seconds late.
+
+Fixed by MIS-0027 (valid at review 3, 2026-11-26).
