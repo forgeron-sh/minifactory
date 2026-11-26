@@ -218,6 +218,10 @@ impl<F: FnMut(Timestamp) -> Result<super::model::Snapshot, crate::failure::Failu
     fn carry(&mut self, _act: &super::act::Act) -> anyhow::Result<crate::output::Output> {
         Err(anyhow::anyhow!("this world does not act"))
     }
+
+    fn raised(&self) -> crate::session::Raised {
+        crate::session::Raised::NONE
+    }
 }
 
 pub(super) struct Script(pub(super) VecDeque<Next>);
@@ -288,7 +292,7 @@ const ENTER_SCREEN: &str = "\x1b[?1049h";
 const LEAVE_SCREEN: &str = "\x1b[?1049l";
 const SHOW_CURSOR: &str = "\x1b[?25h";
 
-fn restored(out: &[u8]) -> bool {
+pub(super) fn restored(out: &[u8]) -> bool {
     let text = String::from_utf8_lossy(out);
     match (text.rfind(ENTER_SCREEN), text.rfind(LEAVE_SCREEN)) {
         (Some(entered), Some(left)) => entered < left && text.contains(SHOW_CURSOR),

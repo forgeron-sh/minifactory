@@ -400,3 +400,16 @@ fn the_detail_of_a_mission_is_the_text_of_board_and_of_a_question_the_text_of_sh
     assert!(show.contains("Which parser?"), "{show}");
     assert_eq!(f.here(|| detail("QST-0001")), show);
 }
+
+#[test]
+fn here_restores_the_directory_after_a_panic_in_its_closure() {
+    let f = Fixture::empty();
+    let before = std::env::current_dir().expect("cwd");
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        f.here(|| panic!("boom"));
+    }));
+    assert!(panicked.is_err());
+    assert_eq!(std::env::current_dir().expect("cwd"), before);
+    // The turn is given back too: the next use works.
+    assert_eq!(f.here(|| 1), 1);
+}

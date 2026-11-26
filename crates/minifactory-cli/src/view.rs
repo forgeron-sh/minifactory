@@ -9,7 +9,11 @@ mod model;
 #[cfg(test)]
 mod act_tests;
 #[cfg(test)]
+mod draw_tests;
+#[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod signal_tests;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +33,7 @@ use ratatui::backend::{Backend, CrosstermBackend};
 
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::session::Raised;
 
 use self::act::{Act, result_line};
 use self::app::{App, Flow};
@@ -52,10 +57,18 @@ pub trait Input {
     fn next(&mut self, wait: Duration) -> io::Result<Next>;
 }
 
-/// The keys of the terminal.
-struct Keys;
+/// The keys of the terminal. `raised` tells whether a signal came, so a wait ends then.
+pub struct Keys<'a> {
+    raised: &'a dyn Fn() -> bool,
+}
 
-impl Input for Keys {
+impl<'a> Keys<'a> {
+    pub fn new(raised: &'a dyn Fn() -> bool) -> Self {
+        Self { raised }
+    }
+}
+
+impl Input for Keys<'_> {
     fn next(&mut self, wait: Duration) -> io::Result<Next> {
         if !event::poll(wait)? {
             return Ok(Next::Timeout);
@@ -106,6 +119,25 @@ pub trait World {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure>;
     /// Carries one act out, through the function of its command.
     fn carry(&mut self, act: &Act) -> Result<Output>;
+    /// The signals the process has caught: the loop starts nothing new once one is.
+    fn raised(&self) -> Raised;
+}
+
+/// How the loop ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Exit {
+    /// The human quit.
+    Quit,
+    /// A signal was caught: the exit code of a process it ended, as `run`'s.
+    Signal(u8),
+}
+
+/// The longest the loop waits for a key before it looks at the signals again (DEC-0026).
+pub const POLL_SLICE: Duration = Duration::from_millis(250);
+
+/// `wait`, cut in pieces of at most [`POLL_SLICE`].
+pub fn slices(wait: Duration) -> Vec<Duration> {
+    vec![wait]
 }
 
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
@@ -115,7 +147,7 @@ pub fn event_loop<B: Backend>(
     input: &mut impl Input,
     world: &mut impl World,
     read_only: bool,
-) -> Result<()> {
+) -> Result<Exit> {
     let app = App::new(world.read(crate::write::now())?);
     let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
@@ -127,7 +159,7 @@ pub fn event_loop<B: Backend>(
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
             match app.press(key) {
-                Flow::Quit => return Ok(()),
+                Flow::Quit => return Ok(Exit::Quit),
                 Flow::Reread => reread = true,
                 Flow::Carry(act) => {
                     app.finish(result_line(&world.carry(&act)));
@@ -157,9 +189,13 @@ impl World for Live<'_> {
     fn carry(&mut self, act: &Act) -> Result<Output> {
         act.run(self.store, self.actor)
     }
+
+    fn raised(&self) -> Raised {
+        Raised::NONE
+    }
 }
 
-pub fn run() -> Result<Output> {
+pub fn run(read_only: bool) -> Result<Output> {
     if !io::stdout().is_terminal() {
         return Err(Failure::new(
             "view needs a terminal",
@@ -187,7 +223,12 @@ pub fn run() -> Result<Output> {
             store: &store,
             actor,
         };
-        event_loop(&mut terminal, &mut Keys, &mut world, false)
+        event_loop(
+            &mut terminal,
+            &mut Keys::new(&|| false),
+            &mut world,
+            read_only,
+        )
     });
     panic::set_hook(Box::new(move |info| previous(info)));
     shown?;

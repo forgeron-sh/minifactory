@@ -27,3 +27,14 @@ fn view_refuses_before_it_reads_the_store() {
     let line = run.assert_one_line_error();
     assert!(line.contains("minifactory inbox"), "{line}");
 }
+
+/// MIS-0040 milestone 2: `--read-only` is a flag of `view`, and the help says what it does.
+#[test]
+fn view_read_only_is_accepted_and_still_needs_a_terminal() {
+    let repo = Repo::new();
+    let run = repo.run(&["view", "--read-only"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("minifactory inbox"), "{line}");
+    let help = repo.run(&["view", "--help"]);
+    assert!(help.stdout.contains("--read-only"), "{}", help.stdout);
+}

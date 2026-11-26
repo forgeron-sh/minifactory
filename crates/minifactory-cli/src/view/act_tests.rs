@@ -24,10 +24,11 @@ use super::{Input, Next, World, event_loop};
 use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::session::Raised;
 
 /// `seeded()` and a proposed decision (DEC-0001), a mission in problem (MIS-0006) and a
 /// validated mission that waits on nothing (MIS-0007), which is queued.
-fn acting() -> Fixture {
+pub(super) fn acting() -> Fixture {
     let f = seeded();
     let decision = f.store.allocate::<DecisionId>().expect("id");
     f.store
@@ -68,9 +69,13 @@ fn acting() -> Fixture {
     f
 }
 
-struct Seen<'a> {
-    f: &'a Fixture,
-    actor: Actor,
+pub(super) struct Seen<'a> {
+    pub(super) f: &'a Fixture,
+    pub(super) actor: Actor,
+    /// The signals the process has caught.
+    pub(super) raised: Raised,
+    /// What it has caught once an act has been carried out.
+    pub(super) after_carry: Raised,
 }
 
 impl World for Seen<'_> {
@@ -79,20 +84,28 @@ impl World for Seen<'_> {
     }
 
     fn carry(&mut self, act: &Act) -> anyhow::Result<Output> {
-        act.run(&self.f.store, self.actor)
+        let result = act.run(&self.f.store, self.actor);
+        if !self.after_carry.is_empty() {
+            self.raised = self.after_carry;
+        }
+        result
+    }
+
+    fn raised(&self) -> Raised {
+        self.raised
     }
 }
 
-fn k(c: char) -> KeyEvent {
+pub(super) fn k(c: char) -> KeyEvent {
     key(KeyCode::Char(c))
 }
 
-fn typed(text: &str) -> Vec<KeyEvent> {
+pub(super) fn typed(text: &str) -> Vec<KeyEvent> {
     text.chars().map(k).collect()
 }
 
 /// The keys that put the selection on `id` in `section`.
-fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
+pub(super) fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
     let snapshot = read(&f.store, f.now).expect("reads");
     let mut selection = Selection::first();
     let mut keys = Vec::new();
@@ -113,26 +126,32 @@ fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
 }
 
 /// Plays `keys` in the loop as `actor` and returns the last screen drawn.
-fn play_as(f: &Fixture, actor: Actor, read_only: bool, keys: Vec<KeyEvent>) -> String {
+pub(super) fn play_as(f: &Fixture, actor: Actor, read_only: bool, keys: Vec<KeyEvent>) -> String {
     let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
     let mut input = Script(keys.into_iter().map(Next::Key).collect());
-    event_loop(&mut terminal, &mut input, &mut Seen { f, actor }, read_only).expect("quits");
+    let mut world = Seen {
+        f,
+        actor,
+        raised: Raised::NONE,
+        after_carry: Raised::NONE,
+    };
+    event_loop(&mut terminal, &mut input, &mut world, read_only).expect("quits");
     screen_of(&terminal)
 }
 
-fn play(f: &Fixture, keys: Vec<KeyEvent>) -> String {
+pub(super) fn play(f: &Fixture, keys: Vec<KeyEvent>) -> String {
     play_as(f, Actor::Human, false, keys)
 }
 
-fn cat(parts: Vec<Vec<KeyEvent>>) -> Vec<KeyEvent> {
+pub(super) fn cat(parts: Vec<Vec<KeyEvent>>) -> Vec<KeyEvent> {
     parts.into_iter().flatten().collect()
 }
 
-const ENTER: KeyCode = KeyCode::Enter;
-const ESC: KeyCode = KeyCode::Esc;
+pub(super) const ENTER: KeyCode = KeyCode::Enter;
+pub(super) const ESC: KeyCode = KeyCode::Esc;
 
 /// The keys of each act, from the start of the screen to its `y`.
-fn act_keys(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>)> {
+pub(super) fn act_keys(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>)> {
     let waiting = |id: &str| goto(f, Section::Waiting, id);
     vec![
         (
@@ -162,7 +181,7 @@ fn act_keys(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>)> {
     ]
 }
 
-fn state_of(f: &Fixture, id: u32) -> MissionState {
+pub(super) fn state_of(f: &Fixture, id: u32) -> MissionState {
     f.store
         .read::<MissionSnapshot>(MissionId::new(id))
         .expect("reads")
@@ -171,7 +190,7 @@ fn state_of(f: &Fixture, id: u32) -> MissionState {
         .state
 }
 
-fn decision_status(f: &Fixture) -> DecisionStatus {
+pub(super) fn decision_status(f: &Fixture) -> DecisionStatus {
     f.store
         .read::<Decision>(DecisionId::new(1))
         .expect("reads")
@@ -180,7 +199,7 @@ fn decision_status(f: &Fixture) -> DecisionStatus {
         .status
 }
 
-fn with_y(mut keys: Vec<KeyEvent>) -> Vec<KeyEvent> {
+pub(super) fn with_y(mut keys: Vec<KeyEvent>) -> Vec<KeyEvent> {
     keys.push(k('y'));
     keys
 }
@@ -327,7 +346,7 @@ fn the_command_line_of_each_act() {
 
 /// What the table of DEC-0028 binds: the keys of an item, by the section it is shown in
 /// and what it is.
-fn bound(section: Section, id: &str) -> &'static str {
+pub(super) fn bound(section: Section, id: &str) -> &'static str {
     match (section, id) {
         (Section::Waiting, "QST-0001") => "a",
         (Section::Waiting, "MIS-0005") => "v",
@@ -339,9 +358,9 @@ fn bound(section: Section, id: &str) -> &'static str {
     }
 }
 
-const ACT_KEYS: &str = "avxudh";
+pub(super) const ACT_KEYS: &str = "avxudh";
 
-fn prompt_shown(screen: &str) -> bool {
+pub(super) fn prompt_shown(screen: &str) -> bool {
     screen.contains("(Enter submits, Esc cancels)") || screen.contains("[y] run")
 }
 
@@ -494,7 +513,7 @@ impl Input for Steps<'_> {
 }
 
 /// The count shown in the title of the section that waits on the human.
-fn waiting_count(screen: &str) -> String {
+pub(super) fn waiting_count(screen: &str) -> String {
     screen
         .lines()
         .find_map(|line| {
@@ -528,6 +547,8 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     let mut world = Seen {
         f: &f,
         actor: Actor::Human,
+        raised: Raised::NONE,
+        after_carry: Raised::NONE,
     };
     event_loop(&mut terminal, &mut Steps(steps), &mut world, false).expect("quits");
     let screen = screen_of(&terminal);
