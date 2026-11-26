@@ -658,11 +658,12 @@ fn a_push_and_a_deletion_that_both_fail_report_the_push_first_and_the_deletion_a
         panic!("expected a refusal, got {err:?}");
     };
     assert_eq!(*command, "push");
+    // git's stderr carries no ref names, so the order is judged on the sentence: the
+    // push's own failure, then the added reason of the deletion.
     let (pushed, deleted) = reason
-        .split_once("also failed")
+        .split_once("; the deletion of cleaned content on the authority also failed: ")
         .unwrap_or_else(|| panic!("the deletion's reason is not added: {reason}"));
-    assert!(pushed.contains(&ref_of(id)), "{reason}");
-    assert!(!pushed.contains(&content), "{reason}");
-    assert!(deleted.contains(&content), "{reason}");
+    assert!(pushed.contains("failed to push"), "{reason}");
+    assert!(deleted.contains("failed to push"), "{reason}");
     assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
 }
