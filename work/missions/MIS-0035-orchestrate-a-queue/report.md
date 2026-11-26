@@ -19,7 +19,7 @@ Complete: 10 of 10 checklist lines covered; format, lint and tests pass on 4348f
 | Agent asks: waiting, not held, next carried | `a_mission_whose_agent_asks_is_left_waiting_not_held_and_the_next_is_merged`; `a_mission_in_problem_is_left_alone_and_the_next_is_merged`; unit `a_stop_on_an_open_question_...`, `a_stop_in_problem_is_not_held` | question; problem | failed before, pass; no `held` in stdout or inbox |
 | Interrupt: nothing held, no later mission, exit 1 | `an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started`; unit `an_interrupt_holds_nothing_whatever_the_state` | INT to the process group during the coder | failed before, pass; only one coder started, both missions still `ready` |
 | Held and draft not taken; empty queue | `held_and_draft_missions_are_not_taken`, `an_empty_queue_prints_nothing_to_orchestrate_and_exits_0` | held by hand, draft; only a draft in the store | pass (the empty case failed before) |
-| `orchestrate <MIS-ID>` as before | the 18 earlier `orchestrate` tests, assertions unchanged; `a_mission_named_still_runs_as_before` | MIS-0001 and MIS-0002 named | pass; the new one passed already on 85ae584 because it guards preserved behaviour |
+| `orchestrate <MIS-ID>` as before | the 17 earlier tests the `orchestrate` filter matches (the `orchestrate` module and one in `held`), assertions unchanged; `a_mission_named_still_runs_as_before` | MIS-0001 and MIS-0002 named | pass; the new one passed already on 85ae584 because it guards preserved behaviour |
 | fmt, clippy, test; five runs of `orchestrate_queue` | commands below | | below |
 | Report maps each line to evidence | this table | | |
 
