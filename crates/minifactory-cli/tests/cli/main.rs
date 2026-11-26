@@ -37,6 +37,10 @@ mod marker;
 mod merge;
 #[cfg(test)]
 mod notebook;
+// Through a fake agent.
+#[cfg(test)]
+#[cfg(unix)]
+mod orchestrate;
 #[cfg(test)]
 mod pipe;
 #[cfg(test)]

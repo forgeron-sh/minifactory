@@ -1,0 +1,94 @@
+test orchestrate::review_after_reviewer ... AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER INT: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER TERM: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+AFTER HUP: code 1 launched ["coder", "reviewer"] state Done base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+test orchestrate::review_sweep ... SWEEP delay 0.000: code 1 launched ["coder"] state Ready base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.000: code 1 launched ["coder"] state Ready base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.000: code 1 launched ["coder"] state Ready base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.010: code 1 launched ["coder"] state Ready base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.010: code 1 launched ["coder"] state Ready base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.010: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.020: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.020: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.020: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.030: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.030: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted: the coder ended by a signal (exit code 130); next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.030: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted: the coder ended by a signal (exit code 130); next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.040: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.040: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.040: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.050: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.050: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted: the coder ended by a signal (exit code 130); next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.050: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted: the coder ended by a signal (exit code 130); next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.060: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.060: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.060: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.070: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.070: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.070: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 130 | stopped: interrupted: the coder ended by a signal (exit code 130); next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.080: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.080: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.080: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.090: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.090: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.090: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 130 | stopped: interrupted: the coder ended by a signal (exit code 130); next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.100: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.100: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.100: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.110: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | 
+SWEEP delay 0.110: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | 
+SWEEP delay 0.110: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.120: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: minifactory run launched no reviewer session (exit code 130); its failure is printed above; next: minifactory run MIS-0001 reviewer --dry-run | 
+SWEEP delay 0.120: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.120: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.130: code 1 launched ["coder", "reviewer"] state Review base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.130: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.130: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | reviewer SES-0002 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.140: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: minifactory run launched no reviewer session (exit code 130); its failure is printed above; next: minifactory run MIS-0001 reviewer --dry-run | 
+SWEEP delay 0.140: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: minifactory run launched no reviewer session (exit code 130); its failure is printed above; next: minifactory run MIS-0001 reviewer --dry-run | 
+SWEEP delay 0.140: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.150: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.150: code 1 launched ["coder"] state Review base_moved false :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+SWEEP delay 0.150: code 1 launched ["coder"] state Running base_moved false :: coder SES-0001 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 | 
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 325 filtered out; finished in 186.30s
