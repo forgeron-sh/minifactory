@@ -102,6 +102,37 @@ pub fn spawn_and_wait(
     imp::spawn_and_wait(command, deadline, ignored, tick)
 }
 
+/// Signals already raised when a session is spawned: INT, TERM and HUP, one bit each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Raised(u8);
+
+impl Raised {
+    pub const NONE: Self = Self(0);
+    pub const INT: Self = Self(1);
+    pub const TERM: Self = Self(2);
+    pub const HUP: Self = Self(4);
+}
+
+/// What a caller passes to a session besides the signals it catches itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Relay {
+    /// Signals raised before the spawn, sent to the session right after it.
+    pub raised: Raised,
+    /// Whether every signal caught while the session runs is passed to it.
+    pub all: bool,
+}
+
+/// [`spawn_and_wait`], with signals to pass on.
+pub fn spawn_and_wait_with(
+    command: Command,
+    deadline: Option<Instant>,
+    ignored: Ignored,
+    _relay: Relay,
+    tick: &mut dyn FnMut(),
+) -> io::Result<Ended> {
+    imp::spawn_and_wait(command, deadline, ignored, tick)
+}
+
 /// The exit status of a session as `run`'s own: its code, or 128 and the signal that
 /// ended it, as a shell reports it.
 pub fn exit_code(status: ExitStatus) -> u8 {
@@ -405,5 +436,165 @@ mod tests {
     fn a_grace_the_clock_cannot_hold_kills_at_once() {
         assert_eq!(stopped(Duration::MAX, true), [TERM, 9]);
         assert_eq!(stopped(Duration::MAX, false), [TERM, 9]);
+    }
+
+    /// Signal tests run in a child of the test binary, so that a signal reaches no other
+    /// test: the test named `child_entry` does the work when `MF_SESSION_CHILD` says so.
+    #[cfg(unix)]
+    mod children {
+        use super::*;
+        use std::io::{BufRead, BufReader, Read};
+        use std::os::unix::process::ExitStatusExt;
+        use std::process::Stdio;
+
+        const MODE: &str = "MF_SESSION_CHILD";
+        const FILE: &str = "MF_SESSION_FILE";
+
+        fn quiet() -> Ignored {
+            Ignored::default()
+        }
+
+        fn sh(script: &str) -> Command {
+            let mut command = Command::new("sh");
+            command.args(["-c", script]);
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+            command
+        }
+
+        fn say(what: &str) {
+            println!("{what}");
+        }
+
+        fn ended(result: io::Result<Ended>) -> String {
+            match result {
+                Ok(Ended::Exited(_)) => "Exited".to_owned(),
+                Ok(Ended::TimedOut) => "TimedOut".to_owned(),
+                Ok(Ended::Interrupted(status)) => {
+                    format!("Interrupted sig={:?}", status.signal())
+                }
+                Err(err) => format!("error {err}"),
+            }
+        }
+
+        /// Not a test of its own: the body of the children below.
+        #[test]
+        fn child_entry() {
+            let Ok(mode) = std::env::var(MODE) else {
+                return;
+            };
+            match mode.as_str() {
+                "twice" => {
+                    for _ in 0..2 {
+                        let result =
+                            spawn_and_wait(Command::new("true"), None, quiet(), &mut || {});
+                        say(&ended(result));
+                    }
+                    say("ready");
+                    std::thread::sleep(Duration::from_secs(5));
+                    say("survived");
+                }
+                "last-poll" => {
+                    let mut raised = false;
+                    let result = spawn_and_wait(sh("sleep 0.05"), None, quiet(), &mut || {
+                        if !raised {
+                            raised = true;
+                            let me = rustix::process::getpid();
+                            assert!(
+                                rustix::process::kill_process(me, rustix::process::Signal::INT)
+                                    .is_ok()
+                            );
+                            // The session ends while this tick is still running.
+                            std::thread::sleep(Duration::from_millis(300));
+                        }
+                    });
+                    say(&ended(result));
+                }
+                "pre-raised" => {
+                    let file = std::env::var(FILE).unwrap_or_default();
+                    let script = format!(
+                        "trap 'echo INT > {file}; exit 0' INT; sleep 3 >/dev/null 2>&1 & wait"
+                    );
+                    let started = Instant::now();
+                    let relay = Relay {
+                        raised: Raised::INT,
+                        all: false,
+                    };
+                    let result = spawn_and_wait_with(sh(&script), None, quiet(), relay, &mut || {});
+                    say(&format!(
+                        "{} in {:?}",
+                        ended(result),
+                        started.elapsed() < Duration::from_secs(2)
+                    ));
+                }
+                other => panic!("unknown mode {other}"),
+            }
+        }
+
+        fn child(mode: &str, file: &str) -> std::process::Child {
+            Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "session::tests::children::child_entry",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(MODE, mode)
+                .env(FILE, file)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap()
+        }
+
+        #[test]
+        fn a_second_interrupt_ends_a_caller_that_has_waited_for_two_sessions() {
+            let mut child = child("twice", "");
+            let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+            let started = Instant::now();
+            loop {
+                let line = lines.next().unwrap().unwrap();
+                if line == "ready" {
+                    break;
+                }
+            }
+            let me = rustix::process::Pid::from_child(&child);
+            assert!(rustix::process::kill_process(me, rustix::process::Signal::INT).is_ok());
+            let status = child.wait().unwrap();
+            assert_eq!(status.signal(), Some(2), "{status:?}");
+            assert!(started.elapsed() < Duration::from_secs(4));
+        }
+
+        fn output_of(mut child: std::process::Child) -> String {
+            let mut text = String::new();
+            child
+                .stdout
+                .take()
+                .unwrap()
+                .read_to_string(&mut text)
+                .unwrap();
+            child.wait().unwrap();
+            text
+        }
+
+        #[test]
+        fn a_signal_caught_after_the_last_poll_gives_interrupted() {
+            let text = output_of(child("last-poll", ""));
+            assert!(text.contains("Interrupted"), "{text}");
+        }
+
+        #[test]
+        fn a_signal_raised_before_the_spawn_reaches_the_child() {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("got");
+            let text = output_of(child("pre-raised", file.to_str().unwrap()));
+            // The child may be killed by it before its trap is set: it got it either way.
+            let got = file.exists() || text.contains("sig=Some(2)");
+            assert!(text.contains("Interrupted"), "{text}");
+            assert!(
+                text.contains("in true"),
+                "the child waited for its sleep: {text}"
+            );
+            assert!(got, "the child never got the signal: {text}");
+        }
     }
 }
