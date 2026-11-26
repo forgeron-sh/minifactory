@@ -126,20 +126,33 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
     ))
 }
 
-pub fn answer(input: &str, text: &str) -> Result<Output> {
-    require_human(Actor::from_env()?, "question answer")?;
+/// The question an answer is for, once the gate and the text are checked.
+fn answerable(actor: Actor, input: &str, text: &str) -> Result<QuestionId, Failure> {
+    require_human(actor, "question answer")?;
     let id: QuestionId = shown::parse(input, EntityKind::Question)?;
-    let what = format!("cannot answer {id}");
     if text.trim().is_empty() {
         return Err(Failure::new(
-            &what,
+            format!("cannot answer {id}"),
             "an answer cannot be blank",
             Some(format!("minifactory question answer {id} <TEXT>")),
-        )
-        .into());
+        ));
     }
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    Ok(id)
+}
+
+pub fn answer(input: &str, text: &str) -> Result<Output> {
+    let id = answerable(Actor::from_env()?, input, text)?;
+    answered(&crate::init::open()?, id, text)
+}
+
+/// [`answer`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn answer_in(store: &Store, actor: Actor, input: &str, text: &str) -> Result<Output> {
+    answered(store, answerable(actor, input, text)?, text)
+}
+
+fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
+    let what = format!("cannot answer {id}");
+    let writer = writer(store)?;
     let fix = format!("minifactory show {id}");
     let question = retried(&what, &fix, || {
         let Some(entry) = writer.store().read::<Question>(id)? else {
