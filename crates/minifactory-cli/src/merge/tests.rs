@@ -131,5 +131,5 @@ fn a_failing_check_is_a_failure_whatever_was_raised_after_it() {
     fake.verdict = Verdict::Failed(3);
     let course = proceed(&mut fake).unwrap();
     assert_eq!(fake.ran, ["checks"]);
-    assert!(matches!(course, Course::Failed(_)), "{course:?}");
+    assert!(matches!(course, Course::Failed { .. }), "{course:?}");
 }

@@ -241,6 +241,13 @@ fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output
         "stop": stop.map(|stop| json!({ "reason": stop.reason, "next": stop.next })),
     });
     Ok(match stop {
+        // The merge had started when the signal was seen, so it finished.
+        None if watch.raised() => Output::new(vec!["merged, then interrupted".to_owned()], value)
+            .failed(Failure::new(
+                format!("orchestrate {id} interrupted"),
+                "merged, then interrupted",
+                None,
+            )),
         None => Output::new(Vec::new(), value),
         Some(stop) => Output::new(
             vec![format!("stopped: {}; next: {}", stop.reason, stop.next)],
@@ -322,6 +329,9 @@ fn carry(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<(Fate, V
         },
         Disposition::Problem => Fate::Problem,
         Disposition::Left(state) => Fate::Left(state),
+        // Checked again right before the write: a hold decided before an interrupt is not
+        // written after it (DEC-0026). Only the write of the record itself cannot be split.
+        Disposition::Hold if watch.raised() => Fate::Interrupted,
         Disposition::Hold => {
             let reason = match flat(&stop.reason) {
                 blank if blank.is_empty() => "stopped".to_owned(),
@@ -346,6 +356,23 @@ fn carry(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<(Fate, V
     Ok((fate, live.steps))
 }
 
+/// The summary line of a mission. A merge or a hold that finished when a signal was seen
+/// says so (DEC-0026): it was one write, and the signal stopped what came after.
+fn line_of(id: MissionId, fate: &Fate, then: bool) -> String {
+    match fate {
+        Fate::Merged if then => format!("{id}  merged, then interrupted"),
+        Fate::Held { reason, .. } if then => format!("{id}  held, then interrupted ({reason})"),
+        Fate::Merged
+        | Fate::Held { .. }
+        | Fate::Waiting { .. }
+        | Fate::Problem
+        | Fate::Left(_)
+        | Fate::NotHeld { .. }
+        | Fate::Interrupted
+        | Fate::NotReached => fate.line(id),
+    }
+}
+
 fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
     let store = crate::init::open()?;
     let queue = queue_of(&store, &questions_of(&store))?;
@@ -357,12 +384,15 @@ fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
         ));
     }
     let mut fates: Vec<(MissionId, Fate, Vec<String>)> = Vec::new();
+    // For each fate, whether a signal was seen by the time it was complete.
+    let mut then: Vec<bool> = Vec::new();
     let mut interrupted = false;
     for id in queue {
         // An interrupt between two missions, or during one, starts nothing more.
         interrupted = interrupted || watch.raised();
         if interrupted {
             fates.push((id, Fate::NotReached, Vec::new()));
+            then.push(false);
             continue;
         }
         if !request.json {
@@ -374,19 +404,27 @@ fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
         }
         let (fate, steps) = carry(id, request, watch)?;
         interrupted = fate == Fate::Interrupted;
+        then.push(watch.raised());
         fates.push((id, fate, steps));
     }
+    interrupted = interrupted || watch.raised();
     let merged = fates.iter().all(|(_, fate, _)| fate.merged());
-    let text: Vec<String> = fates.iter().map(|(id, fate, _)| fate.line(*id)).collect();
+    let lines: Vec<String> = fates
+        .iter()
+        .zip(&then)
+        .map(|((id, fate, _), then)| line_of(*id, fate, *then))
+        .collect();
+    let text = lines.clone();
     let value = json!({
         "merged": merged,
         "missions": fates
             .iter()
-            .map(|(id, fate, steps)| {
+            .zip(&lines)
+            .map(|((id, fate, steps), line)| {
                 let mut entry = json!({
                     "mission": id.to_string(),
                     "result": fate.name(),
-                    "line": fate.line(*id),
+                    "line": line,
                     "steps": steps,
                 });
                 if let (Fate::Held { reason, next }, serde_json::Value::Object(map)) =
@@ -400,6 +438,14 @@ fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
             .collect::<Vec<_>>(),
     });
     let output = Output::new(text, value);
+    if merged && watch.raised() {
+        // The last mission merged and the signal came with it: the run was interrupted.
+        return Ok(output.failed(Failure::new(
+            "orchestrate interrupted",
+            "the last mission merged, then interrupted",
+            None,
+        )));
+    }
     if merged {
         return Ok(output);
     }

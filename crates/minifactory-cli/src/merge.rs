@@ -15,13 +15,24 @@ use crate::actor::{Actor, require_human};
 use crate::checks::{self, FILE as CHECKS_FILE, Outcome, Verdict, tail};
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::ignored_signals;
+use crate::session::{Watch, ignored_signals};
 use crate::shown;
 use crate::worktree;
 
 pub fn run(input: &str) -> Result<Output> {
     require_human(Actor::from_env()?, "merge")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
+    // Before the first step, so no signal of the whole merge goes unseen (DEC-0026).
+    let watch = Watch::start().map_err(|why| {
+        Failure::new(
+            format!("cannot merge {id}"),
+            why,
+            Some(
+                "run minifactory merge where /proc is mounted: it reads which signals its caller ignores"
+                    .to_owned(),
+            ),
+        )
+    })?;
     let store = crate::init::open()?;
     let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
     if snapshot.state != MissionState::Done {
@@ -55,29 +66,63 @@ pub fn run(input: &str) -> Result<Output> {
         Prepared::AlreadyMerged => return Ok(already_merged(id)),
         Prepared::Ready(merge) => merge,
     };
-    let outcomes = run_checks(&merge, &what)?;
-    if let Some(failed) = outcomes.iter().find(|outcome| !outcome.verdict.passed()) {
-        return Ok(failing(id, &merge, &outcomes, failed));
+    let mut steps = Real {
+        store: &store,
+        merge: &merge,
+        id,
+        what: &what,
+        watch: &watch,
+    };
+    Ok(match proceed(&mut steps)? {
+        Course::Failed { outcomes, failed } => failing(id, &merge, &outcomes, &failed),
+        Course::Interrupted { outcomes, code } => interrupted(id, &merge, &outcomes, code),
+        Course::Moved { outcomes, then } => merged(&store, id, &merge, &outcomes, then),
+    })
+}
+
+/// The steps of a merge on the repository, watching the signals.
+struct Real<'a> {
+    store: &'a Store,
+    merge: &'a PreparedMerge,
+    id: MissionId,
+    what: &'a str,
+    watch: &'a Watch,
+}
+
+impl Steps for Real<'_> {
+    fn interrupted(&mut self) -> Option<u8> {
+        self.watch.pending().exit_code()
     }
-    let fix = format!(
-        "clean or commit the base worktree if it holds changes, then run minifactory merge {id} again"
-    );
-    store
-        .move_base(&merge)
-        .map_err(|err| Failure::store_or(&what, &err, fix))?;
-    store
-        .remove_merge_worktree(id)
-        .map_err(|err| Failure::store(format!("{what}: the base moved, but"), &err))?;
-    Ok(merged(&store, id, &merge, &outcomes))
+
+    fn checks(&mut self) -> Result<Vec<Outcome>> {
+        run_checks(self.merge, self.what, self.watch)
+    }
+
+    fn move_base(&mut self) -> Result<()> {
+        let id = self.id;
+        let fix = format!(
+            "clean or commit the base worktree if it holds changes, then run minifactory merge {id} again"
+        );
+        self.store
+            .move_base(self.merge)
+            .map_err(|err| Failure::store_or(self.what, &err, fix))?;
+        self.store
+            .remove_merge_worktree(id)
+            .map_err(|err| Failure::store(format!("{}: the base moved, but", self.what), &err))?;
+        Ok(())
+    }
 }
 
 /// How far a merge got, in the order of its steps (DEC-0026).
 #[derive(Debug)]
 pub(crate) enum Course {
     /// A check did not pass: the base is unchanged.
-    Failed(Vec<Outcome>),
-    /// An interrupt was seen before the base moved: it is unchanged. The code is the
-    /// interrupt's.
+    Failed {
+        outcomes: Vec<Outcome>,
+        failed: Outcome,
+    },
+    /// An interrupt was seen before the base moved, or ended a check: the base is
+    /// unchanged. The code is the interrupt's.
     Interrupted { outcomes: Vec<Outcome>, code: u8 },
     /// The base moved. An interrupt seen after the move is `then`.
     Moved {
@@ -91,21 +136,36 @@ pub(crate) trait Steps {
     /// The code of the interrupt caught so far, if any.
     fn interrupted(&mut self) -> Option<u8>;
     fn checks(&mut self) -> Result<Vec<Outcome>>;
+    /// The move of the base and the removal of the temporary worktree: one step, which
+    /// finishes once started.
     fn move_base(&mut self) -> Result<()>;
 }
 
 /// Runs the steps in order: no step starts once an interrupt is seen, and the move of the
 /// base, once started, finishes.
 pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
+    if let Some(code) = steps.interrupted() {
+        return Ok(Course::Interrupted {
+            outcomes: Vec::new(),
+            code,
+        });
+    }
     let outcomes = steps.checks()?;
-    if outcomes.iter().any(|outcome| !outcome.verdict.passed()) {
-        return Ok(Course::Failed(outcomes));
+    if let Some(failed) = outcomes.iter().find(|outcome| !outcome.verdict.passed()) {
+        let failed = failed.clone();
+        return Ok(match failed.verdict {
+            Verdict::Interrupted(code) => Course::Interrupted { outcomes, code },
+            Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_) => {
+                Course::Failed { outcomes, failed }
+            }
+        });
+    }
+    if let Some(code) = steps.interrupted() {
+        return Ok(Course::Interrupted { outcomes, code });
     }
     steps.move_base()?;
-    Ok(Course::Moved {
-        outcomes,
-        then: None,
-    })
+    let then = steps.interrupted();
+    Ok(Course::Moved { outcomes, then })
 }
 
 fn already_merged(id: MissionId) -> Output {
@@ -119,7 +179,7 @@ fn already_merged(id: MissionId) -> Output {
 
 /// The checks of the merged result, read from the temporary worktree and run there, up
 /// to the first that does not pass.
-fn run_checks(merge: &PreparedMerge, what: &str) -> Result<Vec<Outcome>> {
+fn run_checks(merge: &PreparedMerge, what: &str, watch: &Watch) -> Result<Vec<Outcome>> {
     let path = merge.path.join(CHECKS_FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -150,7 +210,9 @@ fn run_checks(merge: &PreparedMerge, what: &str) -> Result<Vec<Outcome>> {
             ),
         )
     })?;
-    Ok(checks::run_all(&merge.path, &checks, ignored, &|| None)?)
+    Ok(checks::run_all(&merge.path, &checks, ignored, &|| {
+        watch.pending().exit_code()
+    })?)
 }
 
 fn how(verdict: &Verdict) -> String {
@@ -242,15 +304,62 @@ fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &
     ))
 }
 
-fn merged(store: &Store, id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome]) -> Output {
+/// The report of a merge an interrupt ended before the base moved: what ran, and how to
+/// go on. The base is unchanged and the temporary worktree is kept.
+fn interrupted(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], code: u8) -> Output {
+    let mut text: Vec<String> = outcomes.iter().map(line).collect();
+    if let Some(last) = outcomes
+        .last()
+        .filter(|last| matches!(last.verdict, Verdict::Interrupted(_)))
+    {
+        text.extend(tail(&last.log));
+        text.push(format!("log: {}", last.log.display()));
+    }
+    let output = Output::new(
+        text,
+        json!({
+            "mission": id.to_string(),
+            "merged": false,
+            "interrupted": true,
+            "base": merge.base,
+            "checks": outcomes.iter().map(entry).collect::<Vec<_>>(),
+        }),
+    )
+    .with_code(code);
+    output.failed(Failure::new(
+        format!("cannot merge {id}"),
+        format!(
+            "interrupted before the base moved; {} is unchanged",
+            merge.base
+        ),
+        Some(format!(
+            "minifactory merge {id}; the merged result is kept in {}",
+            merge.path.display()
+        )),
+    ))
+}
+
+fn merged(
+    store: &Store,
+    id: MissionId,
+    merge: &PreparedMerge,
+    outcomes: &[Outcome],
+    then: Option<u8>,
+) -> Output {
     let had_worktree = matches!(store.mission_worktree(id), Ok(Some(_)));
     // The rules of `minifactory worktree --remove`: refused while it holds uncommitted
     // work or unsaved drive files. The base has moved, so a refusal is a warning.
     let removal = worktree::run(&id.to_string(), true);
-    let mut text = vec![format!(
-        "merged {id} into {} at {}",
-        merge.base, merge.commit
-    )];
+    // The move had started when the interrupt was seen, so it finished.
+    let first = if then.is_some() {
+        format!(
+            "merged, then interrupted: {id} into {} at {}",
+            merge.base, merge.commit
+        )
+    } else {
+        format!("merged {id} into {} at {}", merge.base, merge.commit)
+    };
+    let mut text = vec![first];
     text.extend(outcomes.iter().map(line));
     let mut warning = None;
     let removed = match removal {
@@ -282,6 +391,11 @@ fn merged(store: &Store, id: MissionId, merge: &PreparedMerge, outcomes: &[Outco
     );
     if let Some(warning) = warning {
         output.warn(warning);
+    }
+    if then.is_some() {
+        output.insert("interrupted", json!(true));
+        // Not a failure: the base moved. The exit code tells the interrupt.
+        return output.with_code(1);
     }
     output
 }

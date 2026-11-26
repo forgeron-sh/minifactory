@@ -120,6 +120,14 @@ impl Raised {
     pub fn is_empty(self) -> bool {
         self.0 == 0
     }
+
+    /// The exit code a shell gives a process ended by the first signal raised, INT before
+    /// TERM before HUP: 128 and the signal's number. None when nothing is raised.
+    pub fn exit_code(self) -> Option<u8> {
+        [(Self::INT, 130), (Self::TERM, 143), (Self::HUP, 129)]
+            .into_iter()
+            .find_map(|(bit, code)| (self.0 & bit.0 != 0).then_some(code))
+    }
 }
 
 /// What a caller passes to a session besides the signals it catches itself.
