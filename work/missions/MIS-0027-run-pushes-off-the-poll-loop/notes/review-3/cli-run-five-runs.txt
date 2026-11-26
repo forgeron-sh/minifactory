@@ -1,0 +1,5 @@
+test result: ok. 78 passed; 0 failed; 1 ignored; 0 measured; 184 filtered out; finished in 63.19s
+test result: ok. 78 passed; 0 failed; 1 ignored; 0 measured; 184 filtered out; finished in 63.40s
+test result: ok. 78 passed; 0 failed; 1 ignored; 0 measured; 184 filtered out; finished in 63.48s
+test result: ok. 78 passed; 0 failed; 1 ignored; 0 measured; 184 filtered out; finished in 62.37s
+test result: ok. 78 passed; 0 failed; 1 ignored; 0 measured; 184 filtered out; finished in 62.68s

@@ -907,3 +907,88 @@ fn a_dry_run_saves_no_drive() {
     assert_eq!(Pair::refs(&setup.repo.path), before);
     assert!(!has_ref(&setup.repo.path, CONTENT));
 }
+
+// MIS-0027 fix round 1: drive saves under an authority whose pushes take seconds
+// (review 1, REPRO-A and REPRO-B).
+
+/// An ssh authority whose transport runs `transport`. Git runs it twice per push, once
+/// with -G to probe the kind of ssh, so `sleep 8; false` is a push of about 16 s.
+fn with_ssh_authority(setup: &Setup, transport: &str) {
+    setup.repo.git(&[
+        "remote",
+        "add",
+        "origin",
+        "ssh://unreachable.invalid/repo.git",
+    ]);
+    setup.repo.git(&["config", "core.sshCommand", transport]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
+}
+
+#[test]
+fn the_end_save_is_made_while_a_long_push_runs() {
+    let setup = sessioned();
+    with_ssh_authority(&setup, "sleep 8; false");
+    let folder = restored(&setup, "DRV-0001");
+    let start = Instant::now();
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_PAUSE", "2"),
+            ("AGENT_EXIT", "3"),
+        ],
+        &CODER,
+    );
+    let took = start.elapsed();
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert!(took < Duration::from_secs(15), "run took {took:?}");
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 at its end"],
+        "{}",
+        run.stderr
+    );
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 3 })
+    );
+    // The push run gave up on left no store lock: the next writer takes it.
+    assert!(
+        !setup.repo.path.join(".git/minifactory.lock").exists(),
+        "the store lock was left behind"
+    );
+    let sync = setup.repo.run(&["sync"]);
+    assert!(!sync.stderr.contains("minifactory.lock"), "{}", sync.stderr);
+}
+
+#[test]
+fn a_folder_is_saved_while_running_whatever_the_pusher_does() {
+    let setup = sessioned();
+    // About 6 s a push, and a heartbeat push asked for every second: the pusher is
+    // never idle while the agent runs.
+    with_ssh_authority(&setup, "sleep 3; false");
+    let folder = restored(&setup, "DRV-0001");
+    let saved = setup.repo.outside().join("saved");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_SAVED", path(&saved)),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // Listed by the agent nine seconds after it wrote the file, before it exited.
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        format!("{NOTES}\n")
+    );
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT)
+            .first()
+            .map(String::as_str),
+        Some("DRV-0001: SES-0001 while running")
+    );
+}

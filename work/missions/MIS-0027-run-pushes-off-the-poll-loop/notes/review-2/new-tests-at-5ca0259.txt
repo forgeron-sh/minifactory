@@ -1,0 +1,17 @@
+test sync::a_push_with_nothing_to_send_succeeds_and_moves_nothing ... ok
+test sync::a_remote_named_like_an_option_runs_nothing ... ok
+test sync::a_forced_push_is_not_refused_but_the_other_clone_sees_it ... ok
+test sync::a_push_over_a_stale_head_is_refused_as_a_whole ... ok
+test sync::a_write_does_not_wait_for_a_push_in_progress ... FAILED
+test sync::a_push_sends_the_refs_as_they_were_when_it_began ... ok
+thread 'sync::a_write_does_not_wait_for_a_push_in_progress' (28388) panicked at crates/minifactory-store/tests/store/sync.rs:369:5:
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 146 filtered out; finished in 6.17s
+test run_sessions::the_end_save_is_made_while_a_long_push_runs ... FAILED
+test run_sessions::a_folder_is_saved_while_running_whatever_the_pusher_does ... FAILED
+thread 'run_sessions::the_end_save_is_made_while_a_long_push_runs' (30525) panicked at crates/minifactory-cli/tests/cli/run_sessions.rs:946:5:
+  left: []
+ right: ["DRV-0001: SES-0001 at its end"]
+thread 'run_sessions::a_folder_is_saved_while_running_whatever_the_pusher_does' (30524) panicked at crates/minifactory-cli/tests/cli/run_sessions.rs:984:5:
+  left: ""
+ right: "milestones/MIL-0001/notes.md\n"
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 261 filtered out; finished in 19.16s

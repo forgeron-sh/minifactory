@@ -1,0 +1,6 @@
+REPRO-A took 12.041816726s code 3 stderr: minifactory: the last push of SES-0001 to origin did not end within 10 seconds, so the authority may lack its latest records and drive saves; they are recorded here, and minifactory sync sends them
+REPRO-A subjects: ["DRV-0001: SES-0001 at its end"]
+test run_sessions::repro_end_save_during_a_long_push ... ok
+REPRO-B code 0 saved after 9 s: "milestones/MIL-0001/notes.md\n" subjects: ["DRV-0001: SES-0001 while running"] stderr: minifactory: cannot push SES-0001 to origin: git push refused: fatal: Could not read from remote repository.; it is recorded here, and minifactory sync sends it
+test run_sessions::repro_save_while_running_under_a_slow_push ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 263 filtered out; finished in 18.15s
