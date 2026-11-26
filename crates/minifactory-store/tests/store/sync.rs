@@ -446,8 +446,12 @@ fn target(path: &Path, reference: &str) -> Option<String> {
 
 /// Pushes the clone of `pair` on another thread, cleans DRV-0001 with the authority once
 /// `marker` exists, and checks the authority after the push returned, whatever it
-/// returned: the drive's clean is there, its content is not.
-fn clean_during_push(pair: &Pair, id: minifactory_model::DriveId, marker: &Path) {
+/// returned: the drive's clean is there, its content is not. Returns what it returned.
+fn clean_during_push(
+    pair: &Pair,
+    id: minifactory_model::DriveId,
+    marker: &Path,
+) -> Result<(), StoreError> {
     let clone = pair.clone.clone();
     let pushing = thread::spawn(move || Store::open(&clone).unwrap().push("origin"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -476,6 +480,7 @@ fn clean_during_push(pair: &Pair, id: minifactory_model::DriveId, marker: &Path)
         None,
         "cleaned content on the authority ({pushed:?})"
     );
+    pushed
 }
 
 fn executable(path: &Path, text: &str) {
@@ -498,7 +503,8 @@ fn a_clean_while_the_authority_receives_a_push_leaves_no_content_there() {
             m = marker.display()
         ),
     );
-    clean_during_push(&pair, id, &marker);
+    // Whatever the push returned: the authority is what is judged.
+    let _pushed = clean_during_push(&pair, id, &marker);
 }
 
 #[test]
@@ -518,5 +524,24 @@ fn a_clean_before_the_authority_answers_a_push_leaves_no_content_there() {
             ),
         ],
     );
-    clean_during_push(&pair, id, &marker);
+    // Whatever the push returned: the authority is what is judged.
+    let _pushed = clean_during_push(&pair, id, &marker);
+}
+
+#[test]
+fn a_clean_after_a_push_landed_and_before_it_returns_is_not_undone_nor_repeated() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    // The first push has landed when its post-receive hook runs, and the pusher waits
+    // for that hook: 3 s in which the content is on the authority.
+    let marker = pair.authority.join("first-push");
+    executable(
+        &pair.authority.join("hooks").join("post-receive"),
+        &format!(
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -e '{m}' ]; then touch '{m}'; sleep 3; fi\n",
+            m = marker.display()
+        ),
+    );
+    // The clean deleted the content there itself; the push finds nothing left to do.
+    clean_during_push(&pair, id, &marker).unwrap();
 }
