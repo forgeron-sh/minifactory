@@ -545,3 +545,125 @@ fn a_clean_after_a_push_landed_and_before_it_returns_is_not_undone_nor_repeated(
     // The clean deleted the content there itself; the push finds nothing left to do.
     clean_during_push(&pair, id, &marker).unwrap();
 }
+
+// MIS-0033 milestone 1: every push removes the cleaned content from the authority,
+// whatever put it there.
+
+/// The ref updates of the authority's `pre-receive` hook as one sentence a test can
+/// compare: it refuses every push while `<authority>/refuse-all` exists.
+fn refusing_authority(path: &Path) -> PathBuf {
+    let flag = path.join("refuse-all");
+    executable(
+        &path.join("hooks").join("pre-receive"),
+        &format!(
+            "#!/bin/sh\ncat >/dev/null\nif [ -e '{f}' ]; then echo refused by a test >&2; exit 1; fi\n",
+            f = flag.display()
+        ),
+    );
+    flag
+}
+
+#[test]
+fn a_push_deletes_content_put_on_the_authority_behind_the_stores_back() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    let a = Store::open(&pair.clone).unwrap();
+    let content = minifactory_store::layout::content_ref(id);
+    let head = a
+        .clean_drive(id, at(500), None)
+        .unwrap()
+        .expect("the drive was saved");
+    // A push of the old content that `run` abandoned at its exit, landing late.
+    git(
+        &pair.clone,
+        &["push", "-q", "origin", &format!("{head}:{content}")],
+    );
+    assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
+
+    a.push("origin").unwrap();
+
+    assert_eq!(target(&pair.authority, &content), None);
+    assert_eq!(
+        target(&pair.authority, &ref_of(id)),
+        target(&pair.clone, &ref_of(id)),
+        "the clean's event is on the authority"
+    );
+}
+
+#[test]
+fn a_deletion_that_failed_once_is_done_by_the_next_push_with_nothing_new() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    let a = Store::open(&pair.clone).unwrap();
+    let content = minifactory_store::layout::content_ref(id);
+    let head = a.clean_drive(id, at(500), None).unwrap().unwrap();
+    git(
+        &pair.clone,
+        &["push", "-q", "origin", &format!("{head}:{content}")],
+    );
+    // The authority takes the event but refuses the deletion of the content.
+    executable(
+        &pair.authority.join("hooks").join("update"),
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = \"{content}\" ]; then echo refused by a test >&2; exit 1; fi\n"
+        ),
+    );
+
+    let err = a.push("origin").unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
+    assert_eq!(
+        target(&pair.authority, &ref_of(id)),
+        target(&pair.clone, &ref_of(id))
+    );
+
+    // The authority takes it now, and there is nothing new to send.
+    std::fs::remove_file(pair.authority.join("hooks").join("update")).unwrap();
+    a.push("origin").unwrap();
+    assert_eq!(target(&pair.authority, &content), None);
+}
+
+#[test]
+fn a_push_keeps_the_content_of_a_drive_that_is_not_cleaned() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    let a = Store::open(&pair.clone).unwrap();
+    let content = minifactory_store::layout::content_ref(id);
+    a.push("origin").unwrap();
+    let head = target(&pair.clone, &content).unwrap();
+    assert_eq!(target(&pair.authority, &content), Some(head.clone()));
+
+    a.push("origin").unwrap();
+
+    assert_eq!(target(&pair.authority, &content), Some(head));
+}
+
+#[test]
+fn a_push_and_a_deletion_that_both_fail_report_the_push_first_and_the_deletion_after() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    let a = Store::open(&pair.clone).unwrap();
+    let content = minifactory_store::layout::content_ref(id);
+    let head = a.clean_drive(id, at(500), None).unwrap().unwrap();
+    git(
+        &pair.clone,
+        &["push", "-q", "origin", &format!("{head}:{content}")],
+    );
+    let flag = refusing_authority(&pair.authority);
+    std::fs::write(&flag, "").unwrap();
+
+    let err = a.push("origin").unwrap_err();
+
+    let StoreError::Rejected { command, reason } = &err else {
+        panic!("expected a refusal, got {err:?}");
+    };
+    assert_eq!(*command, "push");
+    // git's stderr carries no ref names, so the order is judged on the sentence: the
+    // push's own failure, then the added reason of the deletion.
+    let (pushed, deleted) = reason
+        .split_once("; the deletion of cleaned content on the authority also failed: ")
+        .unwrap_or_else(|| panic!("the deletion's reason is not added: {reason}"));
+    assert!(pushed.contains("failed to push"), "{reason}");
+    assert!(deleted.contains("failed to push"), "{reason}");
+    assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
+}

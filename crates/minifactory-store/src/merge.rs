@@ -6,14 +6,11 @@
 //! until [`Store::move_base`], which only ever fast-forwards a clean one.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use minifactory_model::MissionId;
 
+use crate::worktree::NAMED;
 use crate::{Head, Removal, Store, StoreError};
-
-/// How many changed paths a refusal names.
-const NAMED: usize = 5;
 
 /// A merge commit made in a temporary worktree, not yet applied to the base.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,12 +29,6 @@ pub enum Prepared {
     /// The mission's branch is already an ancestor of the base: nothing was done.
     AlreadyMerged,
     Ready(PreparedMerge),
-}
-
-/// A worktree git lists, with the branch it has checked out.
-struct Listed {
-    path: PathBuf,
-    branch: Option<String>,
 }
 
 impl Store {
@@ -74,7 +65,7 @@ impl Store {
             return Ok(Prepared::AlreadyMerged);
         }
 
-        let path = self.merge_path(mission)?;
+        let path = self.worktree_path(&format!("merge-{mission}"))?;
         self.clear_leftover(&path)?;
         let target = path.to_string_lossy().into_owned();
         self.run_git(
@@ -90,29 +81,35 @@ impl Store {
         self.exclude_local_dir()?;
 
         let message = format!("Merge {mission} into {base}");
-        let mut args = identity(&path);
-        args.extend(
-            ["merge", "--no-ff", "--no-edit", "-m", &message, &branch_ref].map(str::to_owned),
+        let identity = self.identity(&path);
+        let merged = self.git_output_in(
+            &path,
+            &identity,
+            "merge",
+            &["--no-ff", "--no-edit", "-m", &message, &branch_ref],
         );
-        let merged = run_in(&path, "merge", &args)?;
-        if !merged.success {
-            let conflicts = run_in(
-                &path,
-                "diff",
-                &strings(&["diff", "--name-only", "--diff-filter=U"]),
-            )?;
-            let paths: Vec<String> = conflicts.stdout.lines().map(str::to_owned).collect();
-            if paths.is_empty() {
-                return Err(StoreError::Rejected {
-                    command: "merge",
-                    reason: merged.reason,
-                });
+        match merged {
+            Ok(_) => {}
+            Err(StoreError::Rejected { reason, .. }) => {
+                // A diff that fails too is no list of conflicts: the merge's own reason
+                // is then the answer.
+                let paths: Vec<String> = self
+                    .git_output_in(&path, &[], "diff", &["--name-only", "--diff-filter=U"])
+                    .map(|out| out.lines().map(str::to_owned).collect())
+                    .unwrap_or_default();
+                if paths.is_empty() {
+                    return Err(StoreError::Rejected {
+                        command: "merge",
+                        reason,
+                    });
+                }
+                self.git_output_in(&path, &[], "merge", &["--abort"])?;
+                return Err(StoreError::MergeConflict { path, paths });
             }
-            run_in(&path, "merge", &strings(&["merge", "--abort"]))?.ok("merge")?;
-            return Err(StoreError::MergeConflict { path, paths });
+            Err(err) => return Err(err),
         }
-        let commit = run_in(&path, "rev-parse", &strings(&["rev-parse", "HEAD"]))?
-            .ok("rev-parse")?
+        let commit = self
+            .git_output_in(&path, &[], "rev-parse", &["HEAD"])?
             .trim()
             .parse::<Head>()
             .map_err(|err| StoreError::Corrupt {
@@ -145,7 +142,7 @@ impl Store {
             return Err(moved());
         }
         let checked_out = self
-            .listed()?
+            .worktrees()?
             .into_iter()
             .find(|entry| entry.branch.as_deref() == Some(full.as_str()));
         let Some(entry) = checked_out else {
@@ -155,7 +152,19 @@ impl Store {
             let lease = format!("--force-with-lease={full}:{}", merge.tip);
             let source = format!("{}:{full}", merge.commit);
             let repository = self.common_dir().to_string_lossy().into_owned();
-            let swap = self.run_git("push", &["--no-verify", &lease, &repository, &source]);
+            // The local transport hands the receiving side none of this process's
+            // configuration, so it is given its own: the repository's receive-side hooks
+            // run no more than the store's other commands do.
+            let swap = self.run_git(
+                "push",
+                &[
+                    "--no-verify",
+                    "--receive-pack=git -c core.hooksPath=/dev/null receive-pack",
+                    &lease,
+                    &repository,
+                    &source,
+                ],
+            );
             return match swap {
                 Ok(()) => Ok(()),
                 // The ref moved between the read above and the swap.
@@ -171,7 +180,7 @@ impl Store {
                 Err(err) => Err(err),
             };
         };
-        let mut files = uncommitted(&entry.path)?;
+        let mut files = self.uncommitted(&entry.path)?;
         if !files.is_empty() {
             let more = files.len().saturating_sub(NAMED);
             files.truncate(NAMED);
@@ -182,16 +191,20 @@ impl Store {
                 commit: merge.commit,
             });
         }
-        let mut args = identity(&entry.path);
-        args.extend(["merge", "--ff-only", &merge.commit.to_string()].map(str::to_owned));
-        run_in(&entry.path, "merge", &args)?.ok("merge")?;
+        let identity = self.identity(&entry.path);
+        self.git_output_in(
+            &entry.path,
+            &identity,
+            "merge",
+            &["--ff-only", &merge.commit.to_string()],
+        )?;
         Ok(())
     }
 
     /// Removes the temporary worktree of the mission's merge, with whatever it holds.
     pub fn remove_merge_worktree(&self, mission: MissionId) -> Result<Removal, StoreError> {
-        let path = self.merge_path(mission)?;
-        if !self.is_listed(&path)? {
+        let path = self.worktree_path(&format!("merge-{mission}"))?;
+        if self.worktree_at(&path)?.is_none() {
             return Ok(Removal {
                 path,
                 removed: false,
@@ -220,52 +233,10 @@ impl Store {
             .map_err(|err| StoreError::corrupt(name, err.to_string()))
     }
 
-    fn merge_path(&self, mission: MissionId) -> Result<PathBuf, StoreError> {
-        let common = self.common_dir();
-        let common = common
-            .canonicalize()
-            .map_err(|err| StoreError::DriveFolder {
-                path: common.to_path_buf(),
-                reason: err.to_string(),
-            })?;
-        let root = common.parent().ok_or_else(|| StoreError::NoRepository {
-            reason: "the repository has no main worktree".to_owned(),
-        })?;
-        Ok(root
-            .join(crate::layout::LOCAL_DIR)
-            .join("worktrees")
-            .join(format!("merge-{mission}")))
-    }
-
-    fn listed(&self) -> Result<Vec<Listed>, StoreError> {
-        let listing = self.git_output("worktree", &["list", "--porcelain"])?;
-        let mut entries: Vec<Listed> = Vec::new();
-        for line in listing.lines() {
-            if let Some(path) = line.strip_prefix("worktree ") {
-                entries.push(Listed {
-                    path: PathBuf::from(path),
-                    branch: None,
-                });
-            } else if let (Some(branch), Some(last)) =
-                (line.strip_prefix("branch "), entries.last_mut())
-            {
-                last.branch = Some(branch.to_owned());
-            }
-        }
-        Ok(entries)
-    }
-
-    fn is_listed(&self, path: &Path) -> Result<bool, StoreError> {
-        let wanted = path.canonicalize().ok();
-        Ok(self.listed()?.iter().any(|entry| {
-            entry.path == path || (wanted.is_some() && entry.path.canonicalize().ok() == wanted)
-        }))
-    }
-
     /// Removes what an earlier merge left at `path`: a worktree, which only ever holds a
     /// merge that did not land. A plain folder is not one and is refused.
     fn clear_leftover(&self, path: &Path) -> Result<(), StoreError> {
-        if self.is_listed(path)? {
+        if self.worktree_at(path)?.is_some() {
             let target = path.to_string_lossy().into_owned();
             if path.exists() {
                 self.run_git(
@@ -286,79 +257,17 @@ impl Store {
     }
 }
 
-fn strings(args: &[&str]) -> Vec<String> {
-    args.iter().map(|arg| (*arg).to_owned()).collect()
-}
-
-/// What `git` printed, and whether it succeeded.
-struct Ran {
-    success: bool,
-    stdout: String,
-    reason: String,
-}
-
-impl Ran {
-    fn ok(self, command: &'static str) -> Result<String, StoreError> {
-        if self.success {
-            Ok(self.stdout)
+impl Store {
+    /// The user's identity stays theirs; a machine that has none gets a fixed one, so the
+    /// merge commit does not depend on a configuration the orchestrator cannot see.
+    fn identity(&self, dir: &Path) -> Vec<&'static str> {
+        let known = self
+            .git_output_in(dir, &[], "var", &["GIT_COMMITTER_IDENT"])
+            .is_ok();
+        if known {
+            Vec::new()
         } else {
-            Err(StoreError::Rejected {
-                command,
-                reason: self.reason,
-            })
+            vec!["user.name=Minifactory", "user.email=minifactory@localhost"]
         }
     }
-}
-
-/// Runs git in the worktree `dir`. The store's own helper fixes the git directory, so it
-/// cannot work inside another worktree; the flags are the same as its.
-fn run_in(dir: &Path, command: &'static str, args: &[String]) -> Result<Ran, StoreError> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["-c", "maintenance.auto=false", "-c", "gc.auto=0"])
-        .args(["-c", "core.hooksPath=/dev/null", "--no-optional-locks"])
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|source| StoreError::Transport { command, source })?;
-    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
-    let reason = [text(&output.stderr), text(&output.stdout)]
-        .into_iter()
-        .find(|part| !part.is_empty())
-        .unwrap_or_else(|| "git gave no reason".to_owned());
-    Ok(Ran {
-        success: output.status.success(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        reason: reason.lines().last().unwrap_or_default().to_owned(),
-    })
-}
-
-/// The user's identity stays theirs; a machine that has none gets a fixed one, so the
-/// merge commit does not depend on a configuration the orchestrator cannot see.
-fn identity(dir: &Path) -> Vec<String> {
-    let known =
-        run_in(dir, "var", &strings(&["var", "GIT_COMMITTER_IDENT"])).is_ok_and(|ran| ran.success);
-    if known {
-        Vec::new()
-    } else {
-        strings(&[
-            "-c",
-            "user.name=Minifactory",
-            "-c",
-            "user.email=minifactory@localhost",
-        ])
-    }
-}
-
-/// The paths `git status --porcelain` shows in `dir`, untracked ones included and ignored
-/// ones excluded.
-fn uncommitted(dir: &Path) -> Result<Vec<String>, StoreError> {
-    let ran = run_in(dir, "status", &strings(&["status", "--porcelain"]))?;
-    Ok(ran
-        .ok("status")?
-        .lines()
-        .map(|line| line.get(3..).unwrap_or(line).to_owned())
-        .collect())
 }

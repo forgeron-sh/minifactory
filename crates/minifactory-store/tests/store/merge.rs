@@ -229,6 +229,59 @@ fn a_base_checked_out_nowhere_moves_by_compare_and_swap() {
     );
 }
 
+/// A hook of the repository at `repo` that leaves a trace in `<git dir>/<name>.ran` and
+/// fails, as a receive-side or merge hook with a side effect would.
+fn failing_hook(repo: &Repo, hook: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let hooks = repo.path.join(".git/hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let trace = repo.path.join(".git").join(format!("{hook}.ran"));
+    let script = hooks.join(hook);
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\ncat >/dev/null\necho ran >> '{}'\necho refused by a test >&2\nexit 1\n",
+            trace.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    trace
+}
+
+#[test]
+fn the_base_move_runs_no_hook_of_the_repository() {
+    let repo = repo_with_mission();
+    let merge = prepared_then_detached(&repo);
+    let traces: Vec<PathBuf> = ["pre-receive", "update", "post-receive", "post-update"]
+        .iter()
+        .map(|hook| failing_hook(&repo, hook))
+        .collect();
+    repo.store().move_base(&merge).unwrap();
+    assert_eq!(
+        repo.git(&["rev-parse", &format!("refs/heads/{}", merge.base)]),
+        merge.commit.to_string()
+    );
+    for trace in traces {
+        assert!(!trace.exists(), "{} ran", trace.display());
+    }
+}
+
+#[test]
+fn the_fast_forward_runs_no_hook_of_the_repository() {
+    let repo = repo_with_mission();
+    let merge = ready(repo.store().prepare_merge(mission()).unwrap());
+    let traces: Vec<PathBuf> = ["post-merge", "pre-merge-commit", "reference-transaction"]
+        .iter()
+        .map(|hook| failing_hook(&repo, hook))
+        .collect();
+    repo.store().move_base(&merge).unwrap();
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), merge.commit.to_string());
+    for trace in traces {
+        assert!(!trace.exists(), "{} ran", trace.display());
+    }
+}
+
 #[test]
 fn a_base_checked_out_nowhere_whose_tip_moved_is_refused() {
     let repo = repo_with_mission();

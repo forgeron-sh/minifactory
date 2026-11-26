@@ -107,7 +107,7 @@ const FORMAT: &str =
     "[[check]] with name, command (a program and its arguments) and optional timeout_seconds";
 
 /// Where the checks are named, from the root of a worktree.
-const FILE: &str = ".minifactory/checks.toml";
+pub(crate) const FILE: &str = ".minifactory/checks.toml";
 
 /// Where each check's output goes, from the root of a worktree.
 const LOG_DIR: &str = ".minifactory/checks";
@@ -266,7 +266,7 @@ fn run_one(
 }
 
 /// The last `SHOWN_LINES` lines of the file at `path`, as far as it can be read.
-fn tail(path: &Path) -> Vec<String> {
+pub(crate) fn tail(path: &Path) -> Vec<String> {
     let read = || -> std::io::Result<Vec<u8>> {
         let mut file = std::fs::File::open(path)?;
         let len = file.metadata()?.len();

@@ -2,7 +2,6 @@
 //! `.minifactory/worktrees/<MIS-ID>/` under the main worktree's root.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use minifactory_model::MissionId;
 
@@ -25,17 +24,17 @@ pub struct Removal {
 }
 
 /// How many uncommitted files a refusal names.
-const NAMED: usize = 5;
+pub(crate) const NAMED: usize = 5;
 
 /// One entry of `git worktree list --porcelain`: where it is and the branch it holds.
-struct Entry {
-    path: PathBuf,
-    branch: Option<String>,
+pub(crate) struct Entry {
+    pub(crate) path: PathBuf,
+    pub(crate) branch: Option<String>,
 }
 
 impl Store {
     /// The root of the main worktree: the parent of the directory every worktree shares.
-    fn main_root(&self) -> Result<PathBuf, StoreError> {
+    pub(crate) fn main_root(&self) -> Result<PathBuf, StoreError> {
         let common = self.common_dir();
         let common = common
             .canonicalize()
@@ -51,15 +50,20 @@ impl Store {
             })
     }
 
-    fn mission_path(&self, mission: MissionId) -> Result<PathBuf, StoreError> {
+    /// Where a worktree the store makes is, by its folder name.
+    pub(crate) fn worktree_path(&self, name: &str) -> Result<PathBuf, StoreError> {
         Ok(self
             .main_root()?
             .join(crate::layout::LOCAL_DIR)
             .join("worktrees")
-            .join(mission.to_string()))
+            .join(name))
     }
 
-    fn worktrees(&self) -> Result<Vec<Entry>, StoreError> {
+    fn mission_path(&self, mission: MissionId) -> Result<PathBuf, StoreError> {
+        self.worktree_path(&mission.to_string())
+    }
+
+    pub(crate) fn worktrees(&self) -> Result<Vec<Entry>, StoreError> {
         let listing = self.git_output("worktree", &["list", "--porcelain"])?;
         let mut entries: Vec<Entry> = Vec::new();
         for line in listing.lines() {
@@ -78,7 +82,7 @@ impl Store {
     }
 
     /// The worktree git lists at `path`, if any.
-    fn worktree_at(&self, path: &Path) -> Result<Option<Entry>, StoreError> {
+    pub(crate) fn worktree_at(&self, path: &Path) -> Result<Option<Entry>, StoreError> {
         let wanted = path.canonicalize().ok();
         Ok(self.worktrees()?.into_iter().find(|entry| {
             entry.path == path || (wanted.is_some() && entry.path.canonicalize().ok() == wanted)
@@ -152,27 +156,11 @@ impl Store {
         })
     }
 
-    /// The paths `git status --porcelain` shows in `dir`, ignored files excluded.
-    fn uncommitted(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(dir)
-            .args(["-c", "core.hooksPath=/dev/null"])
-            .args(["--no-optional-locks", "status", "--porcelain"])
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("LC_ALL", "C")
-            .output()
-            .map_err(|source| StoreError::Transport {
-                command: "status",
-                source,
-            })?;
-        if !output.status.success() {
-            return Err(StoreError::Rejected {
-                command: "status",
-                reason: String::from_utf8_lossy(&output.stderr).trim().to_owned(),
-            });
-        }
-        Ok(String::from_utf8_lossy(&output.stdout)
+    /// The paths `git status --porcelain` shows in `dir`, untracked ones included and
+    /// ignored ones excluded.
+    pub(crate) fn uncommitted(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
+        let status = self.git_output_in(dir, &[], "status", &["--porcelain"])?;
+        Ok(status
             .lines()
             .map(|line| line.get(3..).unwrap_or(line).to_owned())
             .collect())

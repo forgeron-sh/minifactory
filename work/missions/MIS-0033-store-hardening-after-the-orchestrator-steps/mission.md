@@ -1,7 +1,7 @@
 +++
 id = "MIS-0033"
 title = "store: every push removes cleaned content from the authority, the base move runs no hook, and the worktree helpers are shared"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

@@ -3,6 +3,7 @@
 //! with gix.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 use std::process::Command;
 
 use minifactory_model::{
@@ -115,6 +116,25 @@ fn reason(stderr: &[u8]) -> String {
     }
 }
 
+/// The push's own error, which is the one a caller is told about, with the reason the
+/// deletion of cleaned content failed too.
+fn both_failed(pushed: StoreError, deleted: &StoreError) -> StoreError {
+    let deleted = match deleted {
+        StoreError::Rejected { reason, .. } => reason.clone(),
+        other => other.to_string(),
+    };
+    let (command, reason) = match pushed {
+        StoreError::Rejected { command, reason } => (command, reason),
+        other => ("push", other.to_string()),
+    };
+    StoreError::Rejected {
+        command,
+        reason: format!(
+            "{reason}; the deletion of cleaned content on the authority also failed: {deleted}"
+        ),
+    }
+}
+
 impl Store {
     pub(crate) fn run_git(&self, command: &'static str, args: &[&str]) -> Result<(), StoreError> {
         self.git_output(command, args).map(|_| ())
@@ -126,7 +146,37 @@ impl Store {
         command: &'static str,
         args: &[&str],
     ) -> Result<String, StoreError> {
-        let output = Command::new("git")
+        self.git_in(None, &[], command, args)
+    }
+
+    /// [`Self::git_output`] run in the worktree `dir`, which may be another worktree than
+    /// the one this store was opened in: git is told the directory instead of this
+    /// store's git directory, and finds that worktree's own. `config` is `-c` pairs
+    /// (`key=value`) added to the store's own.
+    pub(crate) fn git_output_in(
+        &self,
+        dir: &Path,
+        config: &[&str],
+        command: &'static str,
+        args: &[&str],
+    ) -> Result<String, StoreError> {
+        self.git_in(Some(dir), config, command, args)
+    }
+
+    fn git_in(
+        &self,
+        dir: Option<&Path>,
+        config: &[&str],
+        command: &'static str,
+        args: &[&str],
+    ) -> Result<String, StoreError> {
+        let mut git = Command::new("git");
+        match dir {
+            // Read-only commands of a worktree would otherwise refresh its index.
+            Some(dir) => git.arg("-C").arg(dir).arg("--no-optional-locks"),
+            None => git.arg("--git-dir").arg(self.repo.git_dir()),
+        };
+        let output = git
             // A fetch runs `git maintenance run --auto`, which can pack refs and objects
             // in this repository while another writer of the store reads or writes
             // them: loose refs vanish mid-listing and objects move. The store's own
@@ -146,8 +196,7 @@ impl Store {
                 "-c",
                 "core.hooksPath=/dev/null",
             ])
-            .arg("--git-dir")
-            .arg(self.repo.git_dir())
+            .args(config.iter().flat_map(|pair| ["-c", pair]))
             .arg(command)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -357,9 +406,10 @@ impl Store {
         Ok(())
     }
 
-    /// Pushes the drive ref of `id`, then deletes its content ref on `remote` if the last
-    /// fetch saw it there: two pushes, so the authority never holds the content gone
-    /// without the event that says why. A failure of either leaves the content ref here.
+    /// Pushes the drive ref of `id`, then deletes on `remote` the content of every cleaned
+    /// drive it holds: two pushes, so the authority never holds the content gone without
+    /// the event that says why. A failure of either leaves the content ref here. The
+    /// caller holds the store lock.
     pub(crate) fn push_clean(&self, remote: &str, id: DriveId) -> Result<(), StoreError> {
         let not_pushed = |sent: bool| {
             move |err: StoreError| StoreError::CleanNotPushed {
@@ -384,21 +434,10 @@ impl Store {
             ],
         )
         .map_err(not_pushed(false))?;
-        let content = layout::content_ref(id);
-        if self.head_of(&tracking_ref(remote, &content))?.is_some() {
-            self.run_git(
-                "push",
-                &[
-                    "--atomic",
-                    "--porcelain",
-                    "--end-of-options",
-                    remote,
-                    &format!(":{content}"),
-                ],
-            )
-            .map_err(not_pushed(true))?;
-        }
-        Ok(())
+        // The caller holds the store lock, and the event is recorded here, so this drive is
+        // among the cleaned ones. Whatever the authority holds of their content goes,
+        // including what another clone pushed after the fetch.
+        self.delete_cleaned_locked(remote).map_err(not_pushed(true))
     }
 
     /// Whether `head` is a commit, rather than a blob, a tree or a tag.
@@ -519,38 +558,48 @@ impl Store {
     /// remote, against the value it advertised when the push began. It holds the
     /// store-wide lock only while it reads each ref's value, so it never reads a group
     /// that is being written, and sends those values: a writer never waits for the
-    /// authority, and a ref moved meanwhile is sent by the next push. A drive cleaned
-    /// while the push was in flight may have its content landed by it: that content is
-    /// deleted on the authority before the push returns (DEC-0014).
+    /// authority, and a ref moved meanwhile is sent by the next push. Whatever
+    /// the push did, it then deletes on the authority the content of every drive cleaned
+    /// here, however it got there: a push in flight when a clean ran, a push abandoned
+    /// by an earlier process, another clone, or a deletion that failed before
+    /// (DEC-0014). When both fail, the push's error is returned with the deletion's
+    /// reason added.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
-        let (refspecs, contents) = {
+        let refspecs = {
             let _held = self.lock()?;
             self.snapshot_refspecs()?
         };
-        // Since git 2.49 a push with nothing to send fails; there is nothing to do.
-        if refspecs.is_empty() {
-            return Ok(());
+        // Since git 2.49 a push with nothing to send fails; there is nothing to send.
+        let pushed = if refspecs.is_empty() {
+            Ok(())
+        } else {
+            let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+            args.extend(refspecs.iter().map(String::as_str));
+            self.run_git("push", &args)
+        };
+        // Whatever git said: a push that failed may still have landed, and content that
+        // landed by another path, or whose deletion failed earlier, goes too.
+        let deleted = self.delete_cleaned(remote);
+        match (pushed, deleted) {
+            (Err(pushed), Err(deleted)) => Err(both_failed(pushed, &deleted)),
+            (Err(pushed), Ok(())) => Err(pushed),
+            (Ok(()), deleted) => deleted,
         }
-        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
-        args.extend(refspecs.iter().map(String::as_str));
-        let pushed = self.run_git("push", &args);
-        // Whatever git said: a push that failed may still have landed.
-        self.delete_cleaned_sent(remote, &contents)?;
-        pushed
     }
 
-    /// Deletes on `remote` the content refs among `sent` whose drive is cleaned here now
-    /// and that the remote holds. Under the store lock, so a clean in progress ends
+    /// [`Self::delete_cleaned_locked`] under the store lock, so a clean in progress ends
     /// first, and its own deletion is seen rather than repeated.
-    fn delete_cleaned_sent(&self, remote: &str, sent: &[DriveId]) -> Result<(), StoreError> {
-        if sent.is_empty() {
-            return Ok(());
-        }
+    fn delete_cleaned(&self, remote: &str) -> Result<(), StoreError> {
         let _held = self.lock()?;
+        self.delete_cleaned_locked(remote)
+    }
+
+    /// Deletes on `remote` the content ref of every drive cleaned here that the remote
+    /// holds, in one atomic push after one `ls-remote`. The caller holds the store lock.
+    fn delete_cleaned_locked(&self, remote: &str) -> Result<(), StoreError> {
         let cleaned: Vec<String> = self
             .cleaned_drives()?
             .into_iter()
-            .filter(|id| sent.contains(id))
             .map(layout::content_ref)
             .collect();
         if cleaned.is_empty() {
@@ -576,9 +625,8 @@ impl Store {
     }
 
     /// One `<oid>:<ref>` refspec, without `+`, for each local Minifactory ref as it is
-    /// now, leaving out the content of every cleaned drive (DEC-0014); and the drives
-    /// whose content is among them.
-    fn snapshot_refspecs(&self) -> Result<(Vec<String>, Vec<DriveId>), StoreError> {
+    /// now, leaving out the content of every cleaned drive (DEC-0014).
+    fn snapshot_refspecs(&self) -> Result<Vec<String>, StoreError> {
         let cleaned: BTreeSet<String> = self
             .cleaned_drives()?
             .into_iter()
@@ -592,7 +640,6 @@ impl Store {
             .prefixed(layout::ROOT)
             .map_err(StoreError::git("cannot list refs"))?;
         let mut refspecs = Vec::new();
-        let mut contents = Vec::new();
         for found in refs {
             let mut found = found.map_err(StoreError::git("cannot read a ref"))?;
             let name = found.name().as_bstr().to_string();
@@ -604,12 +651,9 @@ impl Store {
             let id = found
                 .follow_to_object()
                 .map_err(StoreError::git("cannot read a ref"))?;
-            if let Some(Named::Content(drive)) = layout::named(&name) {
-                contents.push(drive);
-            }
             refspecs.push(format!("{id}:{name}"));
         }
-        Ok((refspecs, contents))
+        Ok(refspecs)
     }
 
     /// With `after_fetch`, the fetch just run says which content refs the authority
