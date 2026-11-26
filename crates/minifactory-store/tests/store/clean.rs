@@ -549,3 +549,95 @@ fn a_push_never_sends_the_content_of_a_cleaned_drive() {
 
     assert_eq!(target(&pair.authority, &content_ref(id)), None);
 }
+
+// MIS-0033 milestone 1.
+
+#[test]
+fn content_another_clone_pushes_after_the_clean_fetched_is_deleted_by_the_clean() {
+    let pair = Pair::new();
+    let (id, head, _folder) = saved_mission_drive_at(&pair.clone, 1, MissionState::Done);
+    let content = content_ref(id);
+    // Everything but the content is on the authority, so the clean's fetch sees none.
+    git(
+        &pair.clone,
+        &[
+            "push",
+            "-q",
+            "origin",
+            "refs/minifactory/*:refs/minifactory/*",
+            &format!("^{content}"),
+        ],
+    );
+    assert_eq!(target(&pair.authority, &content), None);
+    // Another clone holds the same content and pushes it with plain git.
+    let b = pair.second_clone();
+    git(
+        &b,
+        &[
+            "fetch",
+            "-q",
+            pair.clone.to_str().unwrap(),
+            &format!("{content}:{content}"),
+        ],
+    );
+    // The clean's event push waits 3 s in the authority's pre-receive hook, once.
+    let marker = pair.authority.join("first-push");
+    let hook = pair.authority.join("hooks").join("pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\ncat >/dev/null\nif [ ! -e '{m}' ]; then touch '{m}'; sleep 3; fi\n",
+            m = marker.display()
+        ),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let clone = pair.clone.clone();
+    let cleaning = std::thread::spawn(move || {
+        Store::open(&clone)
+            .unwrap()
+            .clean_drive(id, at(500), Some("origin"))
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !marker.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(marker.exists(), "the clean never reached the authority");
+    git(
+        &b,
+        &["push", "-q", "origin", &format!("{content}:{content}")],
+    );
+    assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
+
+    assert_eq!(cleaning.join().unwrap().unwrap(), Some(head));
+
+    assert_eq!(target(&pair.authority, &content), None);
+    assert_eq!(target(&pair.clone, &content), None);
+}
+
+#[test]
+fn a_clean_keeps_the_content_of_the_drives_that_are_not_cleaned() {
+    let pair = Pair::new();
+    let (one, _, _f1) = saved_mission_drive_at(&pair.clone, 1, MissionState::Done);
+    let (two, head_two, _f2) = saved_mission_drive_at(&pair.clone, 2, MissionState::Done);
+    let a = Store::open(&pair.clone).unwrap();
+    a.push("origin").unwrap();
+    assert!(target(&pair.authority, &content_ref(one)).is_some());
+
+    a.clean_drive(one, at(500), Some("origin")).unwrap();
+
+    assert_eq!(target(&pair.authority, &content_ref(one)), None);
+    assert_eq!(
+        target(&pair.authority, &content_ref(two)),
+        Some(head_two.to_string())
+    );
+    a.push("origin").unwrap();
+    assert_eq!(
+        target(&pair.authority, &content_ref(two)),
+        Some(head_two.to_string())
+    );
+}
