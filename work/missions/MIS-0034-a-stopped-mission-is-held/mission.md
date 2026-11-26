@@ -1,13 +1,13 @@
 +++
 id = "MIS-0034"
 title = "held: a mission can be held with a reason and released by the human; the inbox shows it and run refuses it"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0010", "DEC-0021", "DEC-0025"]
 context = ["CLAUDE.md", "work/decisions/DEC-0025-a-stopped-mission-is-held.md", "crates/minifactory-model/src/flow.rs", "crates/minifactory-cli/src/mission.rs", "crates/minifactory-cli/src/inbox.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/tests/cli/inbox.rs"]
-touches = ["crates/minifactory-model/src/flow.rs", "crates/minifactory-model/src/flow/tests.rs", "crates/minifactory-model/src/drive.rs", "crates/minifactory-model/src/drive/tests.rs", "crates/minifactory-store/src/group.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-cli/src/cli.rs", "crates/minifactory-cli/src/main.rs", "crates/minifactory-cli/src/mission.rs", "crates/minifactory-cli/src/inbox.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs", "crates/minifactory-cli/src/orchestrate.rs", "crates/minifactory-cli/src/orchestrate/tests.rs", "crates/minifactory-cli/src/shown.rs", "crates/minifactory-cli/tests/cli/held.rs", "crates/minifactory-cli/tests/cli/main.rs"]
+touches = ["crates/minifactory-model/src/flow.rs", "crates/minifactory-model/src/flow/tests.rs", "crates/minifactory-model/src/drive.rs", "crates/minifactory-model/src/drive/tests.rs", "crates/minifactory-store/src/group.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-cli/src/cli.rs", "crates/minifactory-cli/src/main.rs", "crates/minifactory-cli/src/mission.rs", "crates/minifactory-cli/src/inbox.rs", "crates/minifactory-cli/src/run.rs", "crates/minifactory-cli/src/run/tests.rs", "crates/minifactory-cli/src/orchestrate.rs", "crates/minifactory-cli/src/orchestrate/tests.rs", "crates/minifactory-cli/src/shown.rs", "crates/minifactory-cli/tests/cli/held.rs", "crates/minifactory-cli/tests/cli/orchestrate.rs", "crates/minifactory-cli/tests/cli/main.rs"]
 drives = []
 +++
 
@@ -119,4 +119,4 @@ The orchestrator's queue, which records `held` on its own stops, is the next mis
 - If an exhaustive match on one of the four enums is in a file outside `touches`, stop and say so in the report.
 - If a change is needed outside `touches`, stop and say so.
 
-This mission depends on MIS-0032 (`orchestrate.rs`). It starts once MIS-0032 is merged.
+This mission depends on MIS-0032 (`orchestrate.rs`), merged at its base commit. `tests/cli/orchestrate.rs` is in `touches` only for an arm, if an exhaustive match there needs one.

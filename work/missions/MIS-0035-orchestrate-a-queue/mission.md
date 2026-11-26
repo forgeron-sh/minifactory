@@ -99,6 +99,8 @@ After this mission, `minifactory orchestrate` with no mission given:
 - A question and `problem` are not held: the inbox already shows them, and holding them would hide why they wait.
 - An interrupt holds nothing: the human stopped the run, and the mission is as it was (DEC-0021).
 
+**Notebook.** NB-0116 (signals left ignored after `spawn_and_wait`) matters more for a run that carries several missions: `orchestrate`'s own watch (MIS-0032) covers it for the queue too. Do not change `session.rs`; leave the note open.
+
 **Stop conditions.**
 - If the validation time cannot be read without a change to the store or the model, stop and say so in the report.
 - If a change is needed outside `touches`, stop and say so.
