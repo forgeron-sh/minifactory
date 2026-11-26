@@ -1,4 +1,4 @@
-//! `minifactory orchestrate`: one mission carried from ready to merged, one session at a
+//! `minifactory orchestrate`: one mission, or the queue, carried from ready to merged, one session at a
 //! time (DEC-0021). The rule that says what comes next is pure; the loop that applies it
 //! reaches the world only through [`Ports`].
 
