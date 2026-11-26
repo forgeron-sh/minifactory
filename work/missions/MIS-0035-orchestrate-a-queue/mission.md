@@ -1,7 +1,7 @@
 +++
 id = "MIS-0035"
 title = "orchestrate: with no mission given, it carries every queued mission in turn and holds the ones it stops"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

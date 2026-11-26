@@ -91,7 +91,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Merge { id } => merge::run(&id),
         Command::Orchestrate { id, timeout } => orchestrate::run(&orchestrate::Request {
-            mission: &id,
+            mission: id.as_deref(),
             timeout,
             json,
         }),

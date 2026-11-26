@@ -45,6 +45,10 @@ mod notebook;
 #[cfg(test)]
 #[cfg(unix)]
 mod orchestrate;
+// Through a fake agent.
+#[cfg(test)]
+#[cfg(unix)]
+mod orchestrate_queue;
 #[cfg(test)]
 mod pipe;
 #[cfg(test)]

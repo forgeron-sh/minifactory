@@ -1,0 +1,118 @@
+diff --git a/crates/minifactory-cli/src/orchestrate.rs b/crates/minifactory-cli/src/orchestrate.rs
+index af3bb6d..165643b 100644
+--- a/crates/minifactory-cli/src/orchestrate.rs
++++ b/crates/minifactory-cli/src/orchestrate.rs
+@@ -396,6 +396,7 @@ fn carry(
+     let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
+     let questions = questions_of(&store);
+     let interrupted = watch.raised() || stop.reason.starts_with(INTERRUPTED);
++    eprintln!("TRACE check {} raised={}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), interrupted);
+     let fate = match queue::dispose(interrupted, &snapshot, &questions) {
+         Disposition::Interrupted => Fate::Interrupted,
+         Disposition::Waiting {
+@@ -416,12 +417,14 @@ fn carry(
+                 blank if blank.is_empty() => format!("minifactory board {id}"),
+                 next => next,
+             };
++            eprintln!("TRACE hold-start {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+             let held = mission::hold(&id.to_string(), &reason, &next)
+                 .map_err(|err| Failure::from_error(&err).to_string())
+                 .and_then(|output| match output.failure() {
+                     Some(failure) => Err(failure.to_string()),
+                     None => Ok(()),
+                 });
++            eprintln!("TRACE hold-end {} raised={}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0), watch.raised());
+             match held {
+                 Ok(()) => Fate::Held { reason, next },
+                 Err(why) => Fate::NotHeld { reason, why },
+diff --git a/crates/minifactory-cli/tests/cli/orchestrate.rs b/crates/minifactory-cli/tests/cli/orchestrate.rs
+index ac4f638..347727c 100644
+--- a/crates/minifactory-cli/tests/cli/orchestrate.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate.rs
+@@ -46,7 +46,8 @@ arm() {
+     group=$(awk '{print $5}' /proc/$$/stat)
+     (
+         while kill -0 "$parent" 2>/dev/null; do :; done
+-        setsid sh -c '/bin/kill -s "$1" -- "-$2"; printf "killed %s\n" "$(cut -d " " -f 22 /proc/self/stat)" >> "$AGENT_STATE/ticks"' \
++        [ -n "$AGENT_SIGNAL_DELAY" ] && sleep "$AGENT_SIGNAL_DELAY"
++        setsid sh -c '/bin/kill -s "$1" -- "-$2"; printf "%s\n" "$(date +%s%N)" > "$AGENT_STATE/killns"; printf "killed %s\n" "$(cut -d " " -f 22 /proc/self/stat)" >> "$AGENT_STATE/ticks"' \
+             killer "$AGENT_SIGNAL" "$group"
+     ) >/dev/null 2>&1 &
+ }
+@@ -228,7 +229,7 @@ impl Fx {
+     /// The start tick of a process forked once the helper's `kill` had returned, and the
+     /// start tick of each session's `run`. The helper outlives the orchestrator, so its
+     /// line is waited for.
+-    fn ticks(&self) -> (u64, Vec<u64>) {
++    pub(crate) fn ticks(&self) -> (u64, Vec<u64>) {
+         let path = self.state.join("ticks");
+         let deadline = Instant::now() + Duration::from_secs(10);
+         loop {
+diff --git a/crates/minifactory-cli/tests/cli/orchestrate_queue.rs b/crates/minifactory-cli/tests/cli/orchestrate_queue.rs
+index ec66c46..5aa7fea 100644
+--- a/crates/minifactory-cli/tests/cli/orchestrate_queue.rs
++++ b/crates/minifactory-cli/tests/cli/orchestrate_queue.rs
+@@ -324,3 +324,63 @@ fn a_mission_named_still_runs_as_before() {
+     assert_eq!(fx.coders(), ["MIS-0002"]);
+     assert_eq!(fx.mission_n(1).state, MissionState::Ready);
+ }
++
++/// Review stress (scratch only): a signal to the group as a session of MIS-0001 ends,
++/// with a delay; nothing held unless the stop came before the signal, no session of a
++/// later mission forked after the kill, MIS-0002 untouched.
++#[test]
++#[ignore]
++fn review_queue_stress() {
++    let cases: Vec<(&str, &str, Vec<(&str, &str)>)> = vec![
++        ("reviewer", "", vec![]),
++        ("reviewer", "0.005", vec![]),
++        ("reviewer", "0.02", vec![]),
++        ("coder", "", vec![("AGENT_CODER_1", "none")]),
++        ("coder", "0.002", vec![("AGENT_CODER_1", "none")]),
++        ("coder", "0.01", vec![("AGENT_CODER_1", "none")]),
++        ("coder", "0.03", vec![("AGENT_CODER_1", "none")]),
++    ];
++    let rounds: usize = std::env::var("ROUNDS").ok().and_then(|r| r.parse().ok()).unwrap_or(5);
++    for (role, delay, extra) in &cases {
++        for signal in ["INT", "TERM", "HUP"] {
++            for _ in 0..rounds {
++                let fx = Fx::new();
++                fx.add_mission(true);
++                let mut envs: Vec<(&str, &str)> = vec![("AGENT_SIGNAL_ROLE", role), ("AGENT_SIGNAL", signal)];
++                if !delay.is_empty() { envs.push(("AGENT_SIGNAL_DELAY", delay)); }
++                envs.extend(extra.iter().copied());
++                let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
++                    .current_dir(&fx.repo.path)
++                    .env_remove("MINIFACTORY_ROLE")
++                    .env_remove("MINIFACTORY_SESSION")
++                    .envs(fx.envs())
++                    .envs(envs.iter().copied())
++                    .arg("orchestrate")
++                    .process_group(0)
++                    .output()
++                    .unwrap();
++                let code = output.status.code().unwrap_or(-1);
++                let stdout = String::from_utf8(output.stdout).unwrap();
++                let (killed, runs) = fx.ticks();
++                let m1 = fx.mission_n(1);
++                let m2 = fx.mission_n(2);
++                let coders = fx.coders();
++                let mut why = Vec::new();
++                if code != 1 { why.push(format!("code {code}")); }
++                if runs.iter().any(|r| *r > killed) { why.push("run after kill".to_owned()); }
++                if coders.iter().any(|c| c == "MIS-0002") { why.push("MIS-0002 coder".to_owned()); }
++                if m2.state != MissionState::Ready || m2.held.is_some() { why.push(format!("MIS-0002 {}", m2.state)); }
++                if !(stdout.contains("MIS-0002  not reached (interrupted)") || stdout.contains("MIS-0002  interrupted")) { why.push("MIS-0002 summary".to_owned()); }
++                if *role == "reviewer" && m1.state == MissionState::Held { why.push("MIS-0001 held".to_owned()); }
++                let killns = std::fs::read_to_string(fx.state.join("killns")).unwrap_or_default();
++                let stderr = String::from_utf8(output.stderr).unwrap();
++                let trace: Vec<String> = stderr.lines().filter(|l| l.starts_with("TRACE")).map(|l| l.replace("TRACE ", "")).collect();
++                let m2sum = stdout.lines().find(|l| l.starts_with("MIS-0002  ")).unwrap_or("(none)").to_owned();
++                eprintln!("RQT kill={} {:?} m2sum={m2sum:?}", killns.trim(), trace);
++                let m1sum = stdout.lines().find(|l| l.starts_with("MIS-0001  ")).unwrap_or("(none)").to_owned();
++                eprintln!("RQ {role} d={delay} {signal} {} m1={} m1sum={m1sum:?}",
++                    if why.is_empty() { "OK".to_owned() } else { format!("FAIL[{}]", why.join("; ")) }, m1.state);
++            }
++        }
++    }
++}

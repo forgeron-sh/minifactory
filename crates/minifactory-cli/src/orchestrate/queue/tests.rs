@@ -1,0 +1,233 @@
+use minifactory_model::{Mission, MissionSnapshot, MissionState, Question, Role, SessionId};
+
+use super::*;
+
+fn id(number: u32) -> MissionId {
+    MissionId::new(number)
+}
+
+fn at(seconds: u64) -> Option<Timestamp> {
+    Some(Timestamp::from_unix_seconds(seconds))
+}
+
+fn candidate(number: u32, state: MissionState, validated: Option<Timestamp>) -> Candidate {
+    Candidate {
+        snapshot: MissionSnapshot {
+            mission: Mission::new(id(number), "Queued"),
+            state,
+            round: 0,
+            held: None,
+        },
+        validated,
+    }
+}
+
+/// An open question of `role` on mission `number`.
+fn question(number: u32, mission: u32, role: Role) -> Question {
+    Question::ask(
+        format!("QST-{number:04}").parse().unwrap(),
+        id(mission),
+        SessionId::new(1),
+        role,
+        "Which name?\nMore text.",
+        Vec::new(),
+        Timestamp::from_unix_seconds(10),
+    )
+    .unwrap()
+}
+
+fn numbers(queue: &[MissionId]) -> Vec<u32> {
+    queue.iter().map(|id| id.number()).collect()
+}
+
+// Milestone 1: the queue.
+
+#[test]
+fn missions_validated_out_of_number_order_queue_by_validation_time() {
+    let candidates = [
+        candidate(1, MissionState::Ready, at(300)),
+        candidate(2, MissionState::Ready, at(100)),
+        candidate(3, MissionState::Ready, at(200)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [2, 3, 1]);
+}
+
+#[test]
+fn a_tie_on_validation_time_goes_to_the_lower_number() {
+    let candidates = [
+        candidate(5, MissionState::Ready, at(100)),
+        candidate(3, MissionState::Ready, at(100)),
+        candidate(4, MissionState::Ready, at(50)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [4, 3, 5]);
+}
+
+#[test]
+fn a_mission_with_no_validation_time_goes_last() {
+    let candidates = [
+        candidate(1, MissionState::Ready, None),
+        candidate(2, MissionState::Ready, at(100)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [2, 1]);
+}
+
+#[test]
+fn ready_running_review_and_done_missions_are_queued() {
+    let candidates = [
+        candidate(1, MissionState::Ready, at(1)),
+        candidate(2, MissionState::Running, at(2)),
+        candidate(3, MissionState::Review, at(3)),
+        candidate(4, MissionState::Done, at(4)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [1, 2, 3, 4]);
+}
+
+#[test]
+fn draft_problem_abandoned_and_held_missions_are_left_out() {
+    for state in [
+        MissionState::Draft,
+        MissionState::Problem,
+        MissionState::Abandoned,
+        MissionState::Held,
+    ] {
+        let candidates = [
+            candidate(1, state, at(1)),
+            candidate(2, MissionState::Ready, at(2)),
+        ];
+        assert_eq!(numbers(&build(&candidates, &[])), [2], "{state:?}");
+    }
+}
+
+#[test]
+fn a_question_on_the_role_whose_turn_it_is_leaves_the_mission_out() {
+    let candidates = [
+        candidate(1, MissionState::Ready, at(1)),
+        candidate(2, MissionState::Review, at(2)),
+        candidate(3, MissionState::Running, at(3)),
+        candidate(4, MissionState::Ready, at(4)),
+    ];
+    let questions = [
+        question(1, 1, Role::Coder),
+        question(2, 2, Role::Reviewer),
+        // Milestones under way: the coder's turn.
+        question(3, 3, Role::Coder),
+    ];
+    assert_eq!(numbers(&build(&candidates, &questions)), [4]);
+}
+
+#[test]
+fn a_fix_round_waits_on_the_fixer_not_the_coder() {
+    let mut fixing = candidate(1, MissionState::Running, at(1));
+    fixing.snapshot.round = 1;
+    assert_eq!(
+        numbers(&build(&[fixing.clone()], &[question(1, 1, Role::Fixer)])),
+        Vec::<u32>::new()
+    );
+    assert_eq!(
+        numbers(&build(&[fixing], &[question(1, 1, Role::Coder)])),
+        [1]
+    );
+}
+
+#[test]
+fn a_question_on_another_role_or_another_mission_or_answered_leaves_it_in() {
+    let candidates = [candidate(1, MissionState::Ready, at(1))];
+    let mut answered = question(3, 1, Role::Coder);
+    answered.answer = Some(minifactory_model::Answer {
+        text: "This one".to_owned(),
+        at: Timestamp::from_unix_seconds(20),
+    });
+    let questions = [
+        question(1, 1, Role::Reviewer),
+        question(2, 2, Role::Coder),
+        answered,
+    ];
+    assert_eq!(numbers(&build(&candidates, &questions)), [1]);
+}
+
+#[test]
+fn a_done_mission_is_kept_for_its_merge() {
+    let candidates = [candidate(1, MissionState::Done, at(1))];
+    assert_eq!(numbers(&build(&candidates, &[])), [1]);
+}
+
+// Milestone 2: what becomes of a stopped mission.
+
+fn snapshot(state: MissionState) -> MissionSnapshot {
+    candidate(1, state, at(1)).snapshot
+}
+
+#[test]
+fn an_interrupt_holds_nothing_whatever_the_state() {
+    for state in [
+        MissionState::Ready,
+        MissionState::Running,
+        MissionState::Review,
+        MissionState::Done,
+    ] {
+        assert_eq!(
+            dispose(true, &snapshot(state), &[]),
+            Disposition::Interrupted,
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stop_on_an_open_question_of_the_turn_is_waiting() {
+    let asked = [question(7, 1, Role::Coder)];
+    assert_eq!(
+        dispose(false, &snapshot(MissionState::Ready), &asked),
+        Disposition::Waiting {
+            question: "QST-0007".parse().unwrap(),
+            first_line: "Which name?".to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_question_on_another_role_does_not_make_a_stop_waiting() {
+    let asked = [question(7, 1, Role::Reviewer)];
+    assert_eq!(
+        dispose(false, &snapshot(MissionState::Ready), &asked),
+        Disposition::Hold
+    );
+}
+
+#[test]
+fn a_stop_in_problem_is_not_held() {
+    assert_eq!(
+        dispose(false, &snapshot(MissionState::Problem), &[]),
+        Disposition::Problem
+    );
+}
+
+#[test]
+fn a_mission_a_human_changed_is_left_as_it_is() {
+    for state in [
+        MissionState::Draft,
+        MissionState::Abandoned,
+        MissionState::Held,
+    ] {
+        assert_eq!(
+            dispose(false, &snapshot(state), &[]),
+            Disposition::Left(state)
+        );
+    }
+}
+
+#[test]
+fn any_other_stop_in_a_carried_state_is_held() {
+    for state in [
+        MissionState::Ready,
+        MissionState::Running,
+        MissionState::Review,
+        MissionState::Done,
+    ] {
+        assert_eq!(
+            dispose(false, &snapshot(state), &[]),
+            Disposition::Hold,
+            "{state:?}"
+        );
+    }
+}
