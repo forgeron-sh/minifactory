@@ -81,10 +81,13 @@ impl Store {
         self.exclude_local_dir()?;
 
         let message = format!("Merge {mission} into {base}");
-        let identity = self.identity(&path);
+        // A signature is a person's act, not the store's, and a signing program that
+        // fails would read as a conflict below.
+        let mut config = self.identity(&path);
+        config.push("commit.gpgsign=false");
         let merged = self.git_output_in(
             &path,
-            &identity,
+            &config,
             "merge",
             &["--no-ff", "--no-edit", "-m", &message, &branch_ref],
         );
@@ -146,7 +149,7 @@ impl Store {
             .into_iter()
             .find(|entry| entry.branch.as_deref() == Some(full.as_str()));
         let Some(entry) = checked_out else {
-            // `update-ref` with the old value is git's compare and swap for one local
+            // Git's compare and swap with the old value is the one atomic move of a local
             // ref, and DEC-0026 names this as one of the two writers of `refs/heads/`.
             // The store's helper turns hooks off, so no `reference-transaction` runs.
             let swap = self.run_git(
