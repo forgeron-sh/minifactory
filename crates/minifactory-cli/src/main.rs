@@ -3,6 +3,7 @@
 
 mod actor;
 mod agents;
+mod checks;
 mod cli;
 mod decision;
 mod diff;
