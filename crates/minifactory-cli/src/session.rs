@@ -383,7 +383,7 @@ mod imp {
         deadline: Option<Instant>,
         ignored: Ignored,
         relay: Relay,
-        _watch: Option<&Watch>,
+        watch: Option<&Watch>,
         tick: &mut dyn FnMut(),
     ) -> io::Result<Ended> {
         #[cfg(test)]
@@ -395,6 +395,13 @@ mod imp {
         // Declared first, so it is released after the handlers of this call.
         let _listener = Listener::new(ignored)?;
         let caught = catch(ignored)?;
+        // A signal that landed after the caller read its watch and before the handlers
+        // above were set reached the watch only, which nobody reads again: read it now,
+        // so it is relayed like one raised earlier.
+        let relay = Relay {
+            raised: Raised(relay.raised.0 | watch.map_or(0, |watch| watch.pending().0)),
+            ..relay
+        };
         let result = command.spawn().and_then(|mut child| {
             let pid = Pid::from_child(&child);
             let mut interrupted = false;
