@@ -448,6 +448,22 @@ const REF_WRITES: [&str; 5] = [
     "set_target_id",
 ];
 
+/// Whether line `number` of the store's `src/merge.rs` is the move of the base: code,
+/// not a comment, whose only ref-writing call is `update-ref`, and whose statement
+/// (rustfmt puts the arguments on the lines after the call) names `refs/heads` or the
+/// full ref built from it.
+fn base_move(lines: &[&str], number: usize) -> bool {
+    let line = lines[number];
+    if line.trim_start().starts_with("//") {
+        return false;
+    }
+    let only_update_ref = REF_WRITES
+        .iter()
+        .all(|call| !line.contains(call) || *call == "update-ref");
+    let statement = lines[number..lines.len().min(number + 8)].join("\n");
+    only_update_ref && (statement.contains("refs/heads") || statement.contains("&full"))
+}
+
 #[test]
 fn nothing_writes_a_ref_but_the_one_transaction() {
     // Every source of the library, listed at run time so a new module is not missed.
@@ -465,16 +481,13 @@ fn nothing_writes_a_ref_but_the_one_transaction() {
         }
     }
     assert!(sources.len() >= 2, "{sources:?}");
+    let merge_rs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/merge.rs");
     let mut writes = Vec::new();
     for path in &sources {
         let text = std::fs::read_to_string(path).unwrap();
-        for (number, line) in text.lines().enumerate() {
-            let name = path.file_name().unwrap().to_string_lossy();
-            let base_move = name == "merge.rs"
-                && REF_WRITES
-                    .iter()
-                    .all(|call| !line.contains(call) || *call == "update-ref");
-            if base_move {
+        let lines: Vec<&str> = text.lines().collect();
+        for (number, line) in lines.iter().enumerate() {
+            if *path == merge_rs && base_move(&lines, number) {
                 continue;
             }
             if REF_WRITES.iter().any(|call| line.contains(call)) {

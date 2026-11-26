@@ -1029,3 +1029,63 @@ fn a_folder_is_saved_while_running_whatever_the_pusher_does() {
         Some("DRV-0001: SES-0001 while running")
     );
 }
+
+/// NB-0134, the drive and slow authority that `run.rs`'s end test lacks: the authority
+/// holds each push for two seconds, so a TERM sent just after the agent exited lands
+/// while `run` saves the drive and pushes. The writes finish (DEC-0026): the end save,
+/// the `Ended` record and the agent's code.
+#[test]
+fn a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code() {
+    let setup = sessioned();
+    let bare = with_authority(&setup, true);
+    let hook = bare.join("hooks").join("pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nsleep 2\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let folder = restored(&setup, "DRV-0001");
+    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .envs(setup.config_env())
+        .env("AGENT_WRITE", path(&folder.join(NOTES)))
+        .env("AGENT_MARK", &setup.mark)
+        .env("AGENT_EXIT", "5")
+        .args(CODER)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !setup.mark.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(setup.mark.exists(), "the agent never ran");
+    // The agent has exited by now; `run` saves the drive, held two seconds by the hook.
+    std::thread::sleep(Duration::from_millis(500));
+    let sent = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(5), "{stderr}");
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 at its end"],
+        "the end save"
+    );
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+    assert_eq!(
+        subjects(&bare, CONTENT),
+        ["DRV-0001: SES-0001 at its end"],
+        "the end save reached the authority"
+    );
+}

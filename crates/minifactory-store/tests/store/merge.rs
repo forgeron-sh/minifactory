@@ -96,6 +96,35 @@ fn a_clean_merge_makes_a_merge_commit_in_a_temporary_worktree() {
     );
 }
 
+/// The merge commit is the store's, not a person's act: a configuration that signs with a
+/// program that fails must neither fail it nor sign it (NB-0132). The configuration is
+/// set in the repository's own file, because the store runs git in this process's
+/// environment and a test cannot change that without `unsafe`; `-c` outranks every file
+/// scope alike.
+#[test]
+fn a_configuration_that_signs_with_a_failing_program_neither_blocks_nor_signs_the_merge() {
+    let repo = repo_with_mission();
+    write_and_commit(&repo.path, "later.txt", "later\n");
+    repo.git(&["config", "commit.gpgsign", "true"]);
+    repo.git(&["config", "gpg.program", "false"]);
+    let merge = ready(repo.store().prepare_merge(mission()).unwrap());
+    let raw = repo.git(&["cat-file", "commit", &merge.commit.to_string()]);
+    assert!(!raw.contains("gpgsig"), "the merge commit is signed: {raw}");
+    assert_eq!(
+        repo.git(&[
+            "rev-list",
+            "--parents",
+            "-n",
+            "1",
+            &merge.commit.to_string()
+        ])
+        .split(' ')
+        .count(),
+        3,
+        "a merge commit with two parents"
+    );
+}
+
 #[test]
 fn a_merge_that_could_fast_forward_still_makes_a_merge_commit() {
     let repo = repo_with_mission();
