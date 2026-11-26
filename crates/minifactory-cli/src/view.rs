@@ -146,6 +146,7 @@ pub fn event_loop<B: Backend>(
 /// The store of the repository, and the actor the acts run as.
 struct Live<'a> {
     store: &'a minifactory_store::Store,
+    actor: crate::actor::Actor,
 }
 
 impl World for Live<'_> {
@@ -154,7 +155,7 @@ impl World for Live<'_> {
     }
 
     fn carry(&mut self, act: &Act) -> Result<Output> {
-        act.run(self.store, crate::actor::Actor::Human)
+        act.run(self.store, self.actor)
     }
 }
 
@@ -168,6 +169,8 @@ pub fn run() -> Result<Output> {
         .into());
     }
     let store = crate::init::open()?;
+    // Read once: a marker that is mistyped is refused here, as it is by every command.
+    let actor = crate::actor::Actor::from_env()?;
     // A panic puts the terminal back before its message is written, or the message is
     // lost in the alternate screen.
     let previous = Arc::new(panic::take_hook());
@@ -180,7 +183,10 @@ pub fn run() -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        let mut world = Live { store: &store };
+        let mut world = Live {
+            store: &store,
+            actor,
+        };
         event_loop(&mut terminal, &mut Keys, &mut world, false)
     });
     panic::set_hook(Box::new(move |info| previous(info)));

@@ -5,16 +5,17 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 
-use super::app::App;
+use super::app::{App, Ask, Mode, Typing};
 use super::model::{Section, items};
 use crate::time::utc;
 
 const KEYS: &str = "up/down move  Tab section  Enter detail  Esc back  r read now  q quit";
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    let [header, body, footer] = Layout::vertical([
+    let [header, body, status, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
+        Constraint::Length(1),
         Constraint::Length(1),
     ])
     .areas(frame.area());
@@ -33,12 +34,53 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
         Some(_) => draw_detail(frame, app, body),
         None => draw_sections(frame, app, body),
     }
+    frame.render_widget(Paragraph::new(status_text(app)), status);
     let keys = if app.detail.is_some() {
         "up/down scroll  Esc back  r read now  q quit"
     } else {
         KEYS
     };
     frame.render_widget(Paragraph::new(keys), footer);
+}
+
+/// A text on one line, whatever it holds.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The line above the footer: the input line, the confirmation, or the last result.
+fn status_text(app: &App) -> String {
+    match &app.mode {
+        Mode::Typing(typing) => typing_text(typing),
+        Mode::Confirm(act) => format!(
+            "{}  [y] run, any other key cancels",
+            one_line(&act.command())
+        ),
+        Mode::Browse => app.result.as_deref().map(one_line).unwrap_or_default(),
+    }
+}
+
+fn typing_text(typing: &Typing) -> String {
+    let (verb, proposed) = match typing.ask {
+        Ask::Answer => ("answer", &typing.proposed[..]),
+        Ask::Hold => ("hold, reason", &[][..]),
+    };
+    let options = if proposed.is_empty() {
+        String::new()
+    } else {
+        let numbered: Vec<String> = proposed
+            .iter()
+            .take(9)
+            .enumerate()
+            .map(|(at, option)| format!("{} {}", at + 1, one_line(option)))
+            .collect();
+        format!(" [{}]", numbered.join(" | "))
+    };
+    format!(
+        "{verb} {}{options}: {}_  (Enter submits, Esc cancels)",
+        typing.id,
+        one_line(&typing.text)
+    )
 }
 
 fn draw_sections(frame: &mut Frame<'_>, app: &App, body: Rect) {

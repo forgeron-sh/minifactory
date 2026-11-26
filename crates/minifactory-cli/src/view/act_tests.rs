@@ -18,7 +18,7 @@ use ratatui::backend::TestBackend;
 use super::act::Act;
 use super::app::{App, Flow};
 use super::model::{Section, Selection, Snapshot, items, read};
-use super::screen_tests::{Script, key, refs, screen_of};
+use super::screen_tests::{Script, ctrl_c, key, refs, screen_of};
 use super::tests::{Fixture, seeded};
 use super::{Input, Next, World, event_loop};
 use crate::actor::Actor;
@@ -487,7 +487,7 @@ impl Input for Steps<'_> {
             match self.0.pop_front() {
                 Some(Step::Key(event)) => return Ok(Next::Key(event)),
                 Some(Step::Do(mut step)) => step(),
-                None => return Ok(Next::Key(key(KeyCode::Char('q')))),
+                None => return Ok(Next::Key(ctrl_c())),
             }
         }
     }

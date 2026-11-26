@@ -21,7 +21,7 @@ pub(super) fn key(code: KeyCode) -> KeyEvent {
     KeyEvent::new(code, KeyModifiers::NONE)
 }
 
-fn ctrl_c() -> KeyEvent {
+pub(super) fn ctrl_c() -> KeyEvent {
     KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL)
 }
 
@@ -227,7 +227,8 @@ impl Input for Script {
         Ok(self
             .0
             .pop_front()
-            .unwrap_or(Next::Key(key(KeyCode::Char('q')))))
+            // Ctrl-C ends the view in every mode, which `q` does not in the input line.
+            .unwrap_or(Next::Key(ctrl_c())))
     }
 }
 
