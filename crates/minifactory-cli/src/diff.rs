@@ -131,6 +131,8 @@ fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
         | StoreError::Exhausted(_)
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
+        | StoreError::WorktreeHeld { .. }
+        | StoreError::WorktreeDirty { .. }
         | StoreError::NeedsGroup { .. }
         | StoreError::CounterLowered { .. }
         | StoreError::NotAllocated { .. }
