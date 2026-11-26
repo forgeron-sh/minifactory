@@ -1,7 +1,7 @@
 +++
 id = "MIS-0028"
 title = "run: a failed launch is its own ending, and the answers wait for a session that runs"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
