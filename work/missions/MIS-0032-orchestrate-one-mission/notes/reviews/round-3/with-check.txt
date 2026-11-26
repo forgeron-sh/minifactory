@@ -1,0 +1,541 @@
+# c1d10f1 + pre-spawn-check.patch, same stress
+GAP INT start:coder:-447533 runstart:coder:-1795692572672140 end:coder:-31123 sent:helper:0 killed:helper:5043 kup:helper:-1795692572192140
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-408910 runstart:coder:-1795692572640423 end:coder:-31051 sent:helper:0 killed:helper:10239 kup:helper:-1795692572180423
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-431826 runstart:coder:-1795692572670076 end:coder:-43966 sent:helper:0 killed:helper:10816
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-391537 runstart:coder:-1795692572648975 end:coder:-62993 sent:helper:0 killed:helper:3860 kup:helper:-1795692572188975
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-471329 runstart:coder:-1795692572721625 end:coder:-32319 sent:helper:0 killed:helper:7164
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-371517 runstart:coder:-1795692572609140 end:coder:-31706 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-364058 runstart:coder:-1795692572583631 end:coder:-31912 sent:helper:0 killed:helper:6175 kup:helper:-1795692572183631
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-390296 runstart:coder:-1795692572624852 end:coder:-56550 sent:helper:0 killed:helper:8826 kup:helper:-1795692572184852
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-320773 runstart:coder:-1795692572526891 end:coder:-37829 sent:helper:0 killed:helper:10257 kup:helper:-1795692572186891
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-413247 runstart:coder:-1795692572631208 end:coder:-63628 sent:helper:0 killed:helper:9507 kup:helper:-1795692572181208
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-404617 runstart:coder:-1795692572627548 end:coder:-52193 sent:helper:0 killed:helper:10368 kup:helper:-1795692572177548
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-391309 runstart:coder:-1795692572612726 end:coder:-56765 sent:helper:0 killed:helper:4185 kup:helper:-1795692572192726
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-348597 runstart:coder:-1795692572564911 end:coder:-58541 sent:helper:0 killed:helper:9349
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-243012 runstart:coder:-1795692572492803 end:coder:-48969 sent:helper:0 killed:helper:6539
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-257395 runstart:coder:-1795692572483929 end:coder:-23068 sent:helper:0 killed:helper:11341 kup:helper:-1795692572183929
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-342571 runstart:coder:-1795692572583787 end:coder:-31857 sent:helper:0 killed:helper:5358
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-306419 runstart:coder:-1795692572527751 end:coder:-36201 sent:helper:0 killed:helper:7346 kup:helper:-1795692572187751
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-237275 runstart:coder:-1795692572462823 end:coder:-22948 sent:helper:0 killed:helper:6713 kup:helper:-1795692572182823
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-361114 runstart:coder:-1795692572596570 end:coder:-54007 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-401087 runstart:coder:-1795692572666817 end:coder:-39293 sent:helper:0 killed:helper:6621 kup:helper:-1795692572186817
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-382460 runstart:coder:-1795692572596524 end:coder:-51256 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-384908 runstart:coder:-1795692572616301 end:coder:-40073 sent:helper:0 killed:helper:5330 kup:helper:-1795692572186301
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-343742 runstart:coder:-1795692572563542 end:coder:-31517 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-411626 runstart:coder:-1795692572628721 end:coder:-41064 sent:helper:0 killed:helper:3958 kup:helper:-1795692572188721
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-338816 runstart:coder:-1795692572579907 end:coder:-36832 sent:helper:0 killed:helper:11410
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-408385 runstart:coder:-1795692572638082 end:coder:-49908 sent:helper:0 killed:helper:7524 kup:helper:-1795692572188082
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-365110 runstart:coder:-1795692572596938 end:coder:-53031 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-375717 runstart:coder:-1795692572619276 end:coder:-19534 sent:helper:0 killed:helper:7958 kup:helper:-1795692572189276
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-337084 runstart:coder:-1795692572547515 end:coder:-47985 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-258351 runstart:coder:-1795692572473486 end:coder:-18373 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-333603 runstart:coder:-1795692572563800 end:coder:-19613 sent:helper:0 killed:helper:11906
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-364470 runstart:coder:-1795692572572074 end:coder:-45052 sent:helper:0 killed:helper:6703 kup:helper:-1795692572182074
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-327686 runstart:coder:-1795692572549145 end:coder:-33043 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-407398 runstart:coder:-1795692572631558 end:coder:-42205 sent:helper:0 killed:helper:6478 kup:helper:-1795692572191558
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-389618 runstart:coder:-1795692572611086 end:coder:-48682 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-325078 runstart:coder:-1795692572542160 end:coder:-32407 sent:helper:0 killed:helper:4282 kup:helper:-1795692572192160
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-241021 runstart:coder:-1795692572458741 end:coder:-25434 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-212942 runstart:coder:-1795692572416562 end:coder:-33769 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-334802 runstart:coder:-1795692572571960 end:coder:-38823 sent:helper:0 killed:helper:3960 kup:helper:-1795692572191960
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-276971 runstart:coder:-1795692572501972 end:coder:-31590 sent:helper:0 killed:helper:7958 kup:helper:-1795692572181972
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-294000 runstart:coder:-1795692572511897 end:coder:-36194 sent:helper:0 killed:helper:18710
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-302849 runstart:coder:-1795692572510634 end:coder:-59497 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-304990 runstart:coder:-1795692572544061 end:coder:-37113 sent:helper:0 killed:helper:10225 kup:helper:-1795692572184061
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-265225 runstart:coder:-1795692572495606 end:coder:-36047 sent:helper:0 killed:helper:15058
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-229794 runstart:coder:-1795692572463505 end:coder:-41939 sent:helper:0 killed:helper:5109
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-411579 runstart:coder:-1795692572645199 end:coder:-51590 sent:helper:0 killed:helper:7646 kup:helper:-1795692572185199
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-407123 runstart:coder:-1795692572647520 end:coder:-23844 sent:helper:0 killed:helper:12073
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-354546 runstart:coder:-1795692572569098 end:coder:-31179 sent:helper:0 killed:helper:14626
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-355092 runstart:coder:-1795692572569664 end:coder:-51948 sent:helper:0 killed:helper:12092 kup:helper:-1795692572179664
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-333288 runstart:coder:-1795692572546858 end:coder:-77238 sent:helper:0 killed:helper:16641
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-386570 runstart:coder:-1795692572603642 end:coder:-52072 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-376449 runstart:coder:-1795692572593396 end:coder:-50358 sent:helper:0 killed:helper:13373 kup:helper:-1795692572183396
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-311538 runstart:coder:-1795692572552909 end:coder:-44153 sent:helper:0 killed:helper:4618 kup:helper:-1795692572182909
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-375455 runstart:coder:-1795692572599544 end:coder:-39260 sent:helper:0 killed:helper:9620
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-362392 runstart:coder:-1795692572593009 end:coder:-31023 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-375297 runstart:coder:-1795692572592950 end:coder:-34845 sent:helper:0 killed:helper:8797
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-321858 runstart:coder:-1795692572552158 end:coder:-24263 sent:helper:0 killed:helper:5975 kup:helper:-1795692572192158
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-351507 runstart:coder:-1795692572587142 end:coder:-18948 sent:helper:0 killed:helper:3981 kup:helper:-1795692572187142
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-406884 runstart:coder:-1795692572625094 end:coder:-53333 sent:helper:0 killed:helper:11072 kup:helper:-1795692572185094
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-389673 runstart:coder:-1795692572603273 end:coder:-63597 sent:helper:0 killed:helper:9604
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-407839 runstart:coder:-1795692572639231 end:coder:-27588 sent:helper:0 killed:helper:6906 kup:helper:-1795692572189231
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-367923 runstart:coder:-1795692572609775 end:coder:-46012 sent:helper:0 killed:helper:7514 kup:helper:-1795692572189775
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-296803 runstart:coder:-1795692572517560 end:coder:-48319 sent:helper:0 killed:helper:5156 kup:helper:-1795692572187560
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-362055 runstart:coder:-1795692572568489 end:coder:-64788 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-379486 runstart:coder:-1795692572589669 end:coder:-50791 sent:helper:0 killed:helper:9323 kup:helper:-1795692572179669
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-277597 runstart:coder:-1795692572511307 end:coder:-38448 sent:helper:0 killed:helper:4239 kup:helper:-1795692572191307
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-335949 runstart:coder:-1795692572551602 end:coder:-12832 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-321369 runstart:coder:-1795692572541582 end:coder:-27781 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-338691 runstart:coder:-1795692572548637 end:coder:-37534 sent:helper:0 killed:helper:9042
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-240946 runstart:coder:-1795692572445387 end:coder:-29701 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-328453 runstart:coder:-1795692572534382 end:coder:-48102 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-315513 runstart:coder:-1795692572544388 end:coder:-18740 sent:helper:0 killed:helper:4240 kup:helper:-1795692572184388
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-270680 runstart:coder:-1795692572479691 end:coder:-42100 sent:helper:0 killed:helper:7076 kup:helper:-1795692572189691
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-306013 runstart:coder:-1795692572535557 end:coder:-66426 sent:helper:0 killed:helper:15075 kup:helper:-1795692572175557
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-345105 runstart:coder:-1795692572570375 end:coder:-44761 sent:helper:0 killed:helper:5900 kup:helper:-1795692572190375
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-305745 runstart:coder:-1795692572508455 end:coder:-49459 sent:helper:0 killed:helper:17609
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-247526 runstart:coder:-1795692572456899 end:coder:-41056 sent:helper:0 killed:helper:3838 kup:helper:-1795692572186899
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-358794 runstart:coder:-1795692572593628 end:coder:-54827 sent:helper:0 killed:helper:8220 kup:helper:-1795692572183628
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-279382 runstart:coder:-1795692572486795 end:coder:-39839 sent:helper:0 killed:helper:8058
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-360466 runstart:coder:-1795692572583658 end:coder:-40553 sent:helper:0 killed:helper:8186
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-297774 runstart:coder:-1795692572520393 end:coder:-38772 sent:helper:0 killed:helper:13383 kup:helper:-1795692572180393
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-364903 runstart:coder:-1795692572575858 end:coder:-45897 sent:helper:0 killed:helper:7279
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-371897 runstart:coder:-1795692572590908 end:coder:-43993 sent:helper:0 killed:helper:10771 kup:helper:-1795692572180908
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-356077 runstart:coder:-1795692572565971 end:coder:-38660 sent:helper:0 killed:helper:9330 kup:helper:-1795692572185971
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-373792 runstart:coder:-1795692572588019 end:coder:-40373 sent:helper:0 killed:helper:5393 kup:helper:-1795692572188019
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-237986 runstart:coder:-1795692572447433 end:coder:-18241 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-335111 runstart:coder:-1795692572566795 end:coder:-53299 sent:helper:0 killed:helper:6766 kup:helper:-1795692572186795
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-434226 runstart:coder:-1795692572654261 end:coder:-27975 sent:helper:0 killed:helper:10449 kup:helper:-1795692572184261
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-353860 runstart:coder:-1795692572573291 end:coder:-45433 sent:helper:0 killed:helper:4096 kup:helper:-1795692572193291
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-306478 runstart:coder:-1795692572516779 end:coder:-32387 sent:helper:0 killed:helper:4206 kup:helper:-1795692572186779
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-380263 runstart:coder:-1795692572634876 end:coder:-32976 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-438938 runstart:coder:-1795692572668012 end:coder:-64461 sent:helper:0 killed:helper:11692 kup:helper:-1795692572178012
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-428541 runstart:coder:-1795692572648087 end:coder:-51122 sent:helper:0 killed:helper:10185
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-406144 runstart:coder:-1795692572634257 end:coder:-74166 sent:helper:0 killed:helper:9932 kup:helper:-1795692572184257
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-388014 runstart:coder:-1795692572605163 end:coder:-43149 sent:helper:0 killed:helper:8612
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-360544 runstart:coder:-1795692572583584 end:coder:-46251 sent:helper:0 killed:helper:14162 kup:helper:-1795692572183584
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-375396 runstart:coder:-1795692572598617 end:coder:-28605 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-306079 runstart:coder:-1795692572520003 end:coder:-42470 sent:helper:0 killed:helper:9720
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-237632 runstart:coder:-1795692572459887 end:coder:-40768 sent:helper:0 killed:helper:9885 kup:helper:-1795692572179887
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-295820 runstart:coder:-1795692572505634 end:coder:-40029 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-293109 runstart:coder:-1795692572502957 end:coder:-48195 sent:helper:0 killed:helper:3892 kup:helper:-1795692572192957
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-290260 runstart:coder:-1795692572533715 end:coder:-26002 sent:helper:0 killed:helper:11725
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-347296 runstart:coder:-1795692572607920 end:coder:-38357 sent:helper:0 killed:helper:4880 kup:helper:-1795692572187920
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-393153 runstart:coder:-1795692572617889 end:coder:-57296 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-371173 runstart:coder:-1795692572589255 end:coder:-33665 sent:helper:0 killed:helper:6555 kup:helper:-1795692572189255
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-396230 runstart:coder:-1795692572621772 end:coder:-62216 sent:helper:0 killed:helper:10186 kup:helper:-1795692572181772
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-331522 runstart:coder:-1795692572545198 end:coder:-35536 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-294771 runstart:coder:-1795692572508658 end:coder:-35033 sent:helper:0 killed:helper:6128
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-352880 runstart:coder:-1795692572569126 end:coder:-61456 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-352601 runstart:coder:-1795692572569490 end:coder:-36720 sent:helper:0 killed:helper:5957 kup:helper:-1795692572189490
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-304938 runstart:coder:-1795692572524983 end:coder:-41031 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-309782 runstart:coder:-1795692572540536 end:coder:-48424 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-306552 runstart:coder:-1795692572526551 end:coder:-22729 sent:helper:0 killed:helper:5136 kup:helper:-1795692572186551
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-240429 runstart:coder:-1795692572449723 end:coder:-45505 sent:helper:0 killed:helper:15608
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-198043 runstart:coder:-1795692572405575 end:coder:-27915 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-288121 runstart:coder:-1795692572510280 end:coder:-56126 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-275772 runstart:coder:-1795692572511384 end:coder:-21286 sent:helper:0 killed:helper:6350 kup:helper:-1795692572191384
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-269403 runstart:coder:-1795692572481164 end:coder:-45005 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-275801 runstart:coder:-1795692572505098 end:coder:-31688 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-289773 runstart:coder:-1795692572527752 end:coder:-46352 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-293652 runstart:coder:-1795692572533920 end:coder:-52166 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-272162 runstart:coder:-1795692572508023 end:coder:-30196 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-435112 runstart:coder:-1795692572688019 end:coder:-38421 sent:helper:0 killed:helper:8563
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-327337 runstart:coder:-1795692572528942 end:coder:-41173 sent:helper:0 killed:helper:10391
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-378408 runstart:coder:-1795692572609402 end:coder:-35809 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-336485 runstart:coder:-1795692572541699 end:coder:-37839 sent:helper:0 killed:helper:5295 kup:helper:-1795692572191699
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-358666 runstart:coder:-1795692572569576 end:coder:-43779 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-362729 runstart:coder:-1795692572573638 end:coder:-58417 sent:helper:0 killed:helper:9205 kup:helper:-1795692572183638
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-361964 runstart:coder:-1795692572589425 end:coder:-37586 sent:helper:0 killed:helper:18739 kup:helper:-1795692572179425
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-346985 runstart:coder:-1795692572570061 end:coder:-35752 sent:helper:0 killed:helper:9636 kup:helper:-1795692572180061
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-278306 runstart:coder:-1795692572497812 end:coder:-12694 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-322386 runstart:coder:-1795692572542690 end:coder:-34623 sent:helper:0 killed:helper:5981 kup:helper:-1795692572182690
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-392227 runstart:coder:-1795692572631658 end:coder:-48742 sent:helper:0 killed:helper:11923 kup:helper:-1795692572181658
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-367661 runstart:coder:-1795692572604858 end:coder:-39343 sent:helper:0 killed:helper:5013 kup:helper:-1795692572184858
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-328433 runstart:coder:-1795692572535261 end:coder:-58327 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-398207 runstart:coder:-1795692572621665 end:coder:-35251 sent:helper:0 killed:helper:8662
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-382563 runstart:coder:-1795692572614882 end:coder:-15577 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-448679 runstart:coder:-1795692572679887 end:coder:-66211 sent:helper:0 killed:helper:8269
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-395503 runstart:coder:-1795692572631096 end:coder:-58308 sent:helper:0 killed:helper:14673 kup:helper:-1795692572181096
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-468395 runstart:coder:-1795692572688138 end:coder:-27975 sent:helper:0 killed:helper:3972 kup:helper:-1795692572188138
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-372900 runstart:coder:-1795692572601030 end:coder:-33739 sent:helper:0 killed:helper:7597 kup:helper:-1795692572181030
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-316280 runstart:coder:-1795692572551865 end:coder:-42267 sent:helper:0 killed:helper:7685
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-289777 runstart:coder:-1795692572505546 end:coder:-31371 sent:helper:0 start:reviewer:34143 killed:helper:37269 kup:helper:-1795692572155546
+R3 INT OK launched ["coder", "reviewer"] late ["reviewer"] :: coder SES-0001 exited 0 | reviewer SES-0002 exited 130 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-331811 runstart:coder:-1795692572574011 end:coder:-30336 sent:helper:0 killed:helper:5550 kup:helper:-1795692572184011
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-322787 runstart:coder:-1795692572553844 end:coder:-26201 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-384608 runstart:coder:-1795692572667003 end:coder:-40213 sent:helper:0 killed:helper:6058 kup:helper:-1795692572187003
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-431004 runstart:coder:-1795692572652604 end:coder:-41635 sent:helper:0 killed:helper:5161 kup:helper:-1795692572192604
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-357448 runstart:coder:-1795692572572268 end:coder:-46121 sent:helper:0 killed:helper:5460 kup:helper:-1795692572192268
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-257276 runstart:coder:-1795692572472163 end:coder:-19034 sent:helper:0 killed:helper:4471 kup:helper:-1795692572192163
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-248299 runstart:coder:-1795692572482165 end:coder:-19179 sent:helper:0 killed:helper:5082 kup:helper:-1795692572192165
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-373905 runstart:coder:-1795692572607678 end:coder:-27399 sent:helper:0 killed:helper:11866
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-300805 runstart:coder:-1795692572551723 end:coder:-28423 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-343022 runstart:coder:-1795692572568187 end:coder:-50552 sent:helper:0 killed:helper:8011 kup:helper:-1795692572188187
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-324217 runstart:coder:-1795692572556312 end:coder:-38684 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-370232 runstart:coder:-1795692572603766 end:coder:-30723 sent:helper:0 killed:helper:4306 kup:helper:-1795692572193766
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-333920 runstart:coder:-1795692572569912 end:coder:-37359 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-497765 runstart:coder:-1795692572747497 end:coder:-41736 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-382760 runstart:coder:-1795692572625114 end:coder:-39674 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-351681 runstart:coder:-1795692572567605 end:coder:-55794 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-332794 runstart:coder:-1795692572542632 end:coder:-35025 sent:helper:0 killed:helper:3773
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-402028 runstart:coder:-1795692572620985 end:coder:-50119 sent:helper:0 killed:helper:7153 kup:helper:-1795692572190985
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-329040 runstart:coder:-1795692572551601 end:coder:-35969 sent:helper:0 killed:helper:19843
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-374435 runstart:coder:-1795692572614138 end:coder:-62247 sent:helper:0 killed:helper:16740
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-246480 runstart:coder:-1795692572464931 end:coder:-30641 sent:helper:0 killed:helper:3808 kup:helper:-1795692572184931
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-342905 runstart:coder:-1795692572580569 end:coder:-62309 sent:helper:0 killed:helper:9362 kup:helper:-1795692572180569
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-330993 runstart:coder:-1795692572566716 end:coder:-54577 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-294879 runstart:coder:-1795692572525264 end:coder:-34948 sent:helper:0 killed:helper:10201
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-265711 runstart:coder:-1795692572494996 end:coder:-42103 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-322989 runstart:coder:-1795692572542442 end:coder:-30276 sent:helper:0 killed:helper:9946 kup:helper:-1795692572182442
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-419086 runstart:coder:-1795692572634419 end:coder:-51520 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-398428 runstart:coder:-1795692572615074 end:coder:-37199 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-367923 runstart:coder:-1795692572587693 end:coder:-66118 sent:helper:0 killed:helper:5318
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-247295 runstart:coder:-1795692572485637 end:coder:-38033 sent:helper:0 killed:helper:5256 kup:helper:-1795692572185637
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-324787 runstart:coder:-1795692572559945 end:coder:-54088 sent:helper:0 killed:helper:8951 kup:helper:-1795692572179945
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-296436 runstart:coder:-1795692572509943 end:coder:-35998 sent:helper:0 killed:helper:8712
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-372757 runstart:coder:-1795692572607795 end:coder:-51592 sent:helper:0 killed:helper:5668
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-345447 runstart:coder:-1795692572563831 end:coder:-53635 sent:helper:0 killed:helper:4778 kup:helper:-1795692572183831
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-306730 runstart:coder:-1795692572530180 end:coder:-32407 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-275255 runstart:coder:-1795692572486872 end:coder:-18822 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-213732 runstart:coder:-1795692572428519 end:coder:-22060 sent:helper:0 killed:helper:4444
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-418636 runstart:coder:-1795692572644375 end:coder:-32365 sent:helper:0 killed:helper:5289 kup:helper:-1795692572184375
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-378820 runstart:coder:-1795692572620104 end:coder:-31004 sent:helper:0 killed:helper:12356
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-428082 runstart:coder:-1795692572715455 end:coder:-37766 sent:helper:0 killed:helper:6198
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-336875 runstart:coder:-1795692572594389 end:coder:-43558 sent:helper:0 killed:helper:11039 kup:helper:-1795692572184389
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-403611 runstart:coder:-1795692572645593 end:coder:-51764 sent:helper:0 killed:helper:8901
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-355385 runstart:coder:-1795692572596976 end:coder:-53377 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-336107 runstart:coder:-1795692572553241 end:coder:-44713 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-261013 runstart:coder:-1795692572506691 end:coder:-51536 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-389916 runstart:coder:-1795692572603202 end:coder:-27479 sent:helper:0 killed:helper:12960
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-311576 runstart:coder:-1795692572535383 end:coder:-45475 sent:helper:0 killed:helper:10489 kup:helper:-1795692572185383
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-288321 runstart:coder:-1795692572501952 end:coder:-45107 sent:helper:0 killed:helper:15901 kup:helper:-1795692572181952
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-340504 runstart:coder:-1795692572571764 end:coder:-34195 sent:helper:0 killed:helper:4052 kup:helper:-1795692572191764
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-315257 runstart:coder:-1795692572555192 end:coder:-42196 sent:helper:0 killed:helper:20650
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-314092 runstart:coder:-1795692572544184 end:coder:-20800 sent:helper:0 killed:helper:7663 kup:helper:-1795692572184184
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-350522 runstart:coder:-1795692572560025 end:coder:-66632 sent:helper:0 killed:helper:13334 kup:helper:-1795692572180025
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-321654 runstart:coder:-1795692572534617 end:coder:-54550 sent:helper:0 killed:helper:13060 kup:helper:-1795692572174617
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-333252 runstart:coder:-1795692572540455 end:coder:-52439 sent:helper:0 killed:helper:11147
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-261610 runstart:coder:-1795692572477794 end:coder:-27782 sent:helper:0 killed:helper:3984 kup:helper:-1795692572187794
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-248697 runstart:coder:-1795692572457926 end:coder:-29582 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-295150 runstart:coder:-1795692572529030 end:coder:-35214 sent:helper:0 killed:helper:7808 kup:helper:-1795692572189030
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-311901 runstart:coder:-1795692572546303 end:coder:-40308 sent:helper:0 killed:helper:5192 kup:helper:-1795692572186303
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-295610 runstart:coder:-1795692572523504 end:coder:-40654 sent:helper:0 killed:helper:5953 kup:helper:-1795692572183504
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-332612 runstart:coder:-1795692572562532 end:coder:-43014 sent:helper:0 killed:helper:5366
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-351757 runstart:coder:-1795692572592292 end:coder:-25206 sent:helper:0 killed:helper:9414 kup:helper:-1795692572182292
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-380557 runstart:coder:-1795692572605641 end:coder:-15293 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-311670 runstart:coder:-1795692572521928 end:coder:-32165 sent:helper:0 killed:helper:5983 kup:helper:-1795692572191928
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-342303 runstart:coder:-1795692572557567 end:coder:-35760 sent:helper:0 killed:helper:8892 kup:helper:-1795692572187567
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-286344 runstart:coder:-1795692572516433 end:coder:-58851 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-316929 runstart:coder:-1795692572533947 end:coder:-50548 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-279579 runstart:coder:-1795692572487510 end:coder:-34689 sent:helper:0 killed:helper:6503
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-265796 runstart:coder:-1795692572507526 end:coder:-22808 sent:helper:0 killed:helper:12084
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-322127 runstart:coder:-1795692572569515 end:coder:-63887 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-309130 runstart:coder:-1795692572527120 end:coder:-49712 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-263176 runstart:coder:-1795692572494834 end:coder:-22820 sent:helper:0 killed:helper:7800 kup:helper:-1795692572184834
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-395906 runstart:coder:-1795692572613557 end:coder:-49504 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-398531 runstart:coder:-1795692572615353 end:coder:-50534 sent:helper:0 killed:helper:5539 kup:helper:-1795692572185353
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-352089 runstart:coder:-1795692572559257 end:coder:-46495 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-355856 runstart:coder:-1795692572560779 end:coder:-25263 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-336760 runstart:coder:-1795692572552001 end:coder:-36504 sent:helper:0 killed:helper:7638
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-246516 runstart:coder:-1795692572460384 end:coder:-27026 sent:helper:0 killed:helper:4630 kup:helper:-1795692572190384
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-243400 runstart:coder:-1795692572460710 end:coder:-32551 sent:helper:0 killed:helper:11133 kup:helper:-1795692572180710
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-448342 runstart:coder:-1795692572670244 end:coder:-29806 sent:helper:0 killed:helper:9761 kup:helper:-1795692572180244
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-342900 runstart:coder:-1795692572580832 end:coder:-50312 sent:helper:0 killed:helper:16385
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-388039 runstart:coder:-1795692572603589 end:coder:-47710 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-361367 runstart:coder:-1795692572584781 end:coder:-51760 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-418355 runstart:coder:-1795692572645702 end:coder:-21574 sent:helper:0 killed:helper:9910
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-446390 runstart:coder:-1795692572698045 end:coder:-45102 sent:helper:0 killed:helper:4544
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-294545 runstart:coder:-1795692572529870 end:coder:-41954 sent:helper:0 killed:helper:4815
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-292144 runstart:coder:-1795692572548656 end:coder:-39032 sent:helper:0 killed:helper:9784 kup:helper:-1795692572178656
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-298850 runstart:coder:-1795692572528441 end:coder:-37382 sent:helper:0 killed:helper:4123 kup:helper:-1795692572188441
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-331672 runstart:coder:-1795692572585221 end:coder:-40477 sent:helper:0 killed:helper:4977
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-365805 runstart:coder:-1795692572597553 end:coder:-32240 sent:helper:0 killed:helper:4605
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-362006 runstart:coder:-1795692572585066 end:coder:-45665 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-259830 runstart:coder:-1795692572485076 end:coder:-35815 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-298134 runstart:coder:-1795692572508463 end:coder:-23977 sent:helper:0
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-417522 runstart:coder:-1795692572637528 end:coder:-42011 sent:helper:0 killed:helper:3972 kup:helper:-1795692572187528
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-432900 runstart:coder:-1795692572675595 end:coder:-59563 sent:helper:0 killed:helper:13315 kup:helper:-1795692572175595
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-396136 runstart:coder:-1795692572608098 end:coder:-50928 sent:helper:0 killed:helper:15790 kup:helper:-1795692572178098
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-255302 runstart:coder:-1795692572483608 end:coder:-38945 sent:helper:0 killed:helper:7833
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP INT start:coder:-229729 runstart:coder:-1795692572463273 end:coder:-30262 sent:helper:0 killed:helper:5780
+R3 INT OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-323570 runstart:coder:-1795692572575853 end:coder:-22044 sent:helper:0 killed:helper:6598 kup:helper:-1795692572185853
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-296676 runstart:coder:-1795692572511600 end:coder:-39939 sent:helper:0 killed:helper:5824
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-359496 runstart:coder:-1795692572568819 end:coder:-34938 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-326282 runstart:coder:-1795692572548526 end:coder:-38817 sent:helper:0 killed:helper:5824 kup:helper:-1795692572188526
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-399818 runstart:coder:-1795692572613400 end:coder:-61453 sent:helper:0 killed:helper:5382
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-281640 runstart:coder:-1795692572511367 end:coder:-41789 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-407001 runstart:coder:-1795692572645924 end:coder:-56323 sent:helper:0 killed:helper:4843
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-415791 runstart:coder:-1795692572646242 end:coder:-35527 sent:helper:0 killed:helper:4453 kup:helper:-1795692572186242
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-403470 runstart:coder:-1795692572620539 end:coder:-53449 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-337963 runstart:coder:-1795692572565740 end:coder:-31938 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-379068 runstart:coder:-1795692572652944 end:coder:-30062 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-353519 runstart:coder:-1795692572599722 end:coder:-52927 sent:helper:0 killed:helper:9808 kup:helper:-1795692572179722
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-389856 runstart:coder:-1795692572643381 end:coder:-25286 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-338693 runstart:coder:-1795692572577583 end:coder:-48033 sent:helper:0
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP TERM start:coder:-271161 runstart:coder:-1795692572499419 end:coder:-33736 sent:helper:0 killed:helper:5484 kup:helper:-1795692572189419
+R3 TERM OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-309313 runstart:coder:-1795692572526589 end:coder:-40811 sent:helper:0 killed:helper:4139
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-351629 runstart:coder:-1795692572582055 end:coder:-50049 sent:helper:0 killed:helper:7890
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-247680 runstart:coder:-1795692572457745 end:coder:-35852 sent:helper:0 killed:helper:15825 kup:helper:-1795692572177745
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-302598 runstart:coder:-1795692572512828 end:coder:-47199 sent:helper:0 killed:helper:14861
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-379028 runstart:coder:-1795692572583813 end:coder:-48534 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-400905 runstart:coder:-1795692572623649 end:coder:-26258 sent:helper:0 killed:helper:9345
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-369618 runstart:coder:-1795692572577159 end:coder:-55675 sent:helper:0 killed:helper:7473
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-273933 runstart:coder:-1795692572488724 end:coder:-41899 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-328834 runstart:coder:-1795692572547976 end:coder:-37144 sent:helper:0 killed:helper:7264 kup:helper:-1795692572187976
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-276668 runstart:coder:-1795692572490253 end:coder:-25946 sent:helper:0 killed:helper:3878 kup:helper:-1795692572190253
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-361404 runstart:coder:-1795692572605578 end:coder:-36288 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-332664 runstart:coder:-1795692572563194 end:coder:-11750 sent:helper:0 killed:helper:8396
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-341159 runstart:coder:-1795692572578056 end:coder:-51373 sent:helper:0 killed:helper:10942
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-275762 runstart:coder:-1795692572485680 end:coder:-48503 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
+GAP HUP start:coder:-227250 runstart:coder:-1795692572444995 end:coder:-29814 sent:helper:0
+R3 HUP OK launched ["coder"] late [] :: coder SES-0001 exited 0 | stopped: interrupted; next: minifactory orchestrate MIS-0001 |  ## minifactory: orchestrate MIS-0001 stopped: interrupted; fix: minifactory orchestrate MIS-0001
