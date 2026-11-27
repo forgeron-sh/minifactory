@@ -16,7 +16,7 @@ use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
     ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot,
-    MilestoneState, Refusal, Snapshot, SnapshotIssue, Step,
+    MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, one_line,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -438,6 +438,32 @@ impl Snapshot for MissionSnapshot {
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
+        one_line(
+            EntityId::Mission(self.mission.id),
+            "title",
+            &self.mission.title,
+        )?;
+        // A hold goes with the held state, and a hold made while held records nothing to
+        // return to.
+        let mismatch = match (&self.state, &self.held) {
+            (MissionState::Held, Some(hold)) => hold.from == MissionState::Held,
+            (MissionState::Held, None) => true,
+            (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Abandoned,
+                held,
+            ) => held.is_some(),
+        };
+        if mismatch {
+            return Err(SnapshotIssue::HoldMismatch {
+                mission: self.mission.id,
+            });
+        }
         if self.round > MAX_FIX_ROUNDS {
             return Err(SnapshotIssue::RoundOutOfRange {
                 mission: self.mission.id,

@@ -8,8 +8,8 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{DecisionId, DriveId, FixId, MilestoneId, MissionId};
-use crate::progress::{Refusal, Snapshot, SnapshotIssue};
+use crate::id::{DecisionId, DriveId, EntityId, FixId, MilestoneId, MissionId};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -203,7 +203,7 @@ impl Snapshot for Decision {
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
-        Ok(())
+        one_line(EntityId::Decision(self.id), "title", &self.title)
     }
 }
 

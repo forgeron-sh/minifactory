@@ -712,7 +712,8 @@ fn exceeded_caps(issues: &[ContentIssue]) -> Vec<&'static str> {
             | ContentIssue::NotAFile { .. }
             | ContentIssue::NotUtf8 { .. }
             | ContentIssue::NulByte { .. }
-            | ContentIssue::Secret { .. } => continue,
+            | ContentIssue::Secret { .. }
+            | ContentIssue::Clash { .. } => continue,
         };
         if !options.contains(&option) {
             options.push(option);

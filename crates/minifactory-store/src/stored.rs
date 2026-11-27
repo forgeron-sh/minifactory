@@ -1,9 +1,9 @@
 //! What an entity's ref holds: a record per commit and the snapshot after it.
 
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveId, FixId, FixItem, FixSnapshot, Milestone, MilestoneId,
-    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Question, QuestionId,
-    Session, SessionId, Snapshot,
+    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Milestone,
+    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Question,
+    QuestionId, Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -105,6 +105,14 @@ pub trait Stored:
     /// mission's board decides is written only by a group on that board, so that every
     /// rule between entities applies to it (DEC-0009).
     fn written_alone(record: &RecordOf<Self>) -> bool;
+
+    /// Why `append` refuses the record whatever the snapshot it follows, when a command
+    /// of the store writes it by another path or no command writes it. The reason names
+    /// the command, if there is one. Nothing is refused by default.
+    #[doc(hidden)]
+    fn refused_by_append(_: &RecordOf<Self>) -> Option<&'static str> {
+        None
+    }
 }
 
 /// Public in a private module: callers can name `Stored` but cannot implement it.
@@ -242,6 +250,19 @@ impl Stored for Drive {
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Created(drive) if drive.cleaned.is_some() => {
+                Some("a drive is created before it is cleaned")
+            }
+            Record::Created(_) => None,
+            Record::Event(DriveEvent::Cleaned { .. }) => {
+                Some("a drive is cleaned by clean_drive, which checks the missions that own it")
+            }
+            Record::Event(DriveEvent::CapsChanged { .. }) => None,
         }
     }
 }

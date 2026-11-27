@@ -2079,3 +2079,87 @@ fn a_held_board_is_read_back_from_its_snapshots_whatever_it_was_held_in() {
         assert_eq!(rebuilt, Ok(held), "{name}");
     }
 }
+
+#[test]
+fn hold_is_named_at_the_crate_root() {
+    let hold: crate::Hold = crate::Hold {
+        from: MissionState::Review,
+        round: 0,
+        reason: "why".to_owned(),
+        next: "minifactory board".to_owned(),
+    };
+    assert_eq!(hold, super::Hold { ..hold.clone() });
+}
+
+// MIS-0044: a mission title is one line (NB-0068), and a hold goes with the held state
+// (NB-0126).
+
+#[test]
+fn a_mission_title_with_a_control_character_fails_validate() {
+    for control in ["\t", "\n", "\r", "\u{85}"] {
+        let snapshot = MissionSnapshot::new(Mission::new(mission(), format!("Two{control}lines")));
+        assert_eq!(
+            snapshot.validate(),
+            Err(SnapshotIssue::ControlCharacter {
+                entity: EntityId::Mission(mission()),
+                field: "title"
+            }),
+            "{control:?}"
+        );
+        let text = snapshot.validate().unwrap_err().to_string();
+        assert!(!text.contains("Two"), "{text}");
+        assert_eq!(text.lines().count(), 1);
+    }
+    assert_eq!(
+        MissionSnapshot::new(Mission::new(mission(), "Two lines")).validate(),
+        Ok(())
+    );
+}
+
+fn a_hold(from: MissionState) -> crate::Hold {
+    crate::Hold {
+        from,
+        round: 0,
+        reason: "why".to_owned(),
+        next: "minifactory board".to_owned(),
+    }
+}
+
+#[test]
+fn a_hold_that_does_not_match_the_state_fails_validate() {
+    let mismatch = Err(SnapshotIssue::HoldMismatch { mission: mission() });
+    let base = || MissionSnapshot::new(Mission::new(mission(), "Held"));
+    let mut held_without_hold = base();
+    held_without_hold.state = MissionState::Held;
+    assert_eq!(held_without_hold.validate(), mismatch);
+    let mut hold_while_running = base();
+    hold_while_running.state = MissionState::Running;
+    hold_while_running.held = Some(a_hold(MissionState::Running));
+    assert_eq!(hold_while_running.validate(), mismatch);
+    let mut held_from_held = base();
+    held_from_held.state = MissionState::Held;
+    held_from_held.held = Some(a_hold(MissionState::Held));
+    assert_eq!(held_from_held.validate(), mismatch);
+    let text = SnapshotIssue::HoldMismatch { mission: mission() }.to_string();
+    assert!(text.contains("MIS-0001"), "{text}");
+    assert_eq!(text.lines().count(), 1);
+}
+
+#[test]
+fn a_mission_held_by_its_event_from_running_passes_validate() {
+    let mut running = MissionSnapshot::new(Mission::new(mission(), "Held"));
+    running.state = MissionState::Running;
+    let held = running
+        .apply(&MissionEvent::Held {
+            mission: mission(),
+            reason: "why".to_owned(),
+            next: "minifactory board".to_owned(),
+        })
+        .unwrap();
+    assert_eq!(held.state, MissionState::Held);
+    assert_eq!(held.validate(), Ok(()));
+    let released = held
+        .apply(&MissionEvent::Released { mission: mission() })
+        .unwrap();
+    assert_eq!(released.validate(), Ok(()));
+}

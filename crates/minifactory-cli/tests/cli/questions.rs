@@ -221,7 +221,10 @@ fn ask_refuses_a_session_that_is_not_live_or_not_its_role() {
         &store,
         mission,
         Role::Coder,
-        &[SessionEvent::Lost { at: at(now()) }],
+        // Lost only from the first stale second: three intervals after its last heartbeat.
+        &[SessionEvent::Lost {
+            at: at(now() - 60 + 3 * 300),
+        }],
     );
     let args = ["question", "ask", "Which name?"];
     let line = refused(&repo.path, Some("coder"), Some(&ended.to_string()), &args);

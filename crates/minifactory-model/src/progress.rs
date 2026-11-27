@@ -15,7 +15,8 @@ use thiserror::Error;
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
-    DecisionId, DriveId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId, WorkItemId,
+    DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId,
+    WorkItemId,
 };
 use crate::question::QuestionError;
 use crate::role::Role;
@@ -319,6 +320,24 @@ pub enum Refusal {
     },
     #[error("{question}: an answer cannot be blank")]
     BlankAnswer { question: QuestionId },
+    /// A session is lost only once its last heartbeat is stale; times are in seconds
+    /// since the Unix epoch.
+    #[error("{session} still runs at {} (Unix seconds): it cannot be recorded as lost", .at.as_unix_seconds())]
+    SessionRunning { session: SessionId, at: Timestamp },
+}
+
+/// Refuses `text` when it holds a control character (`char::is_control`: a line break, a
+/// tab, U+0085), so a free-text field that is printed on one line stays on one line.
+pub(crate) fn one_line(
+    entity: EntityId,
+    field: &'static str,
+    text: &str,
+) -> Result<(), SnapshotIssue> {
+    if text.chars().any(char::is_control) {
+        Err(SnapshotIssue::ControlCharacter { entity, field })
+    } else {
+        Ok(())
+    }
 }
 
 /// Why a snapshot read from storage cannot be one the fold of its events produced.
@@ -349,6 +368,17 @@ pub enum SnapshotIssue {
     SessionZeroInterval { session: SessionId },
     #[error("{session} has a time earlier than the one before it")]
     SessionBackwards { session: SessionId },
+    /// The message names the entity and the field, never the value, so it stays one line.
+    #[error("{entity}: its {field} holds a control character")]
+    ControlCharacter {
+        entity: EntityId,
+        field: &'static str,
+    },
+    /// `cap` is `bytes` or `files`, as [`Refusal::ZeroCap`] names it.
+    #[error("{drive} is stored with a cap of zero {cap}, since a drive's caps are positive")]
+    DriveZeroCap { drive: DriveId, cap: &'static str },
+    #[error("{mission}: its held state and its hold disagree")]
+    HoldMismatch { mission: MissionId },
     #[error("{question}: {error}")]
     Question {
         question: QuestionId,
@@ -542,6 +572,11 @@ impl Snapshot for MilestoneSnapshot {
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
         let milestone = self.milestone.id;
+        one_line(
+            EntityId::Milestone(milestone),
+            "title",
+            &self.milestone.title,
+        )?;
         let (tested, implemented) = match self.state {
             MilestoneState::Planned | MilestoneState::Started => (false, false),
             MilestoneState::TestsWritten => (true, false),
@@ -613,6 +648,7 @@ impl Snapshot for FixSnapshot {
     /// Whether the item belongs to its mission and to a round it opened needs the
     /// mission: [`crate::flow::Board::from_snapshots`] checks it.
     fn validate(&self) -> Result<(), SnapshotIssue> {
+        one_line(EntityId::Fix(self.item.id), "title", &self.item.title)?;
         let round = self.item.round;
         if round == 0 || round > MAX_FIX_ROUNDS {
             return Err(SnapshotIssue::FixRoundOutOfRange {

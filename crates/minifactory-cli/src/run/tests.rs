@@ -732,12 +732,8 @@ fn a_held_mission_is_refused_to_every_role_with_its_reason_and_the_release() {
 #[test]
 fn a_human_role_never_fits() {
     for (state, round, _) in turns() {
-        for role in [
-            Role::Human(HumanForm::Terminal),
-            Role::Human(HumanForm::Mcp),
-        ] {
-            assert!(fits(&snapshot(state, round), role).is_err(), "{state}");
-        }
+        let role = Role::Human(HumanForm::Terminal);
+        assert!(fits(&snapshot(state, round), role).is_err(), "{state}");
     }
 }
 

@@ -38,8 +38,27 @@ fn every_human_gate_is_refused_to_every_agent_role() {
     let plan = plan_file(&repo.outside(), "plan", &plan_text("Gated", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
     in_problem(&repo.store(), "In problem");
+    // MIS-0003 is ready, so the human may hold it; MIS-0004 is held, so the human may
+    // release it.
+    for title in ["Holdable", "Held"] {
+        let plan = plan_file(&repo.outside(), title, &plan_text(title, &[]));
+        step(&repo.path, &["mission", "new", "--from", &plan]);
+    }
+    step(&repo.path, &["mission", "ready", "MIS-0003"]);
+    step(&repo.path, &["mission", "ready", "MIS-0004"]);
+    step(
+        &repo.path,
+        &[
+            "mission",
+            "hold",
+            "MIS-0004",
+            "paused",
+            "--next",
+            "minifactory board",
+        ],
+    );
 
-    let gates: [(&[&str], &str); 6] = [
+    let gates: [(&[&str], &str); 8] = [
         (&["decision", "accept", "DEC-0001"], "decision accept"),
         (&["decision", "reject", "DEC-0001"], "decision reject"),
         (
@@ -55,6 +74,18 @@ fn every_human_gate_is_refused_to_every_agent_role() {
             &["mission", "resolve", "MIS-0002", "abandoned"],
             "mission resolve",
         ),
+        (
+            &[
+                "mission",
+                "hold",
+                "MIS-0003",
+                "paused",
+                "--next",
+                "minifactory board",
+            ],
+            "mission hold",
+        ),
+        (&["mission", "release", "MIS-0004"], "mission release"),
     ];
     for role in ROLES {
         for (args, command) in gates {
@@ -67,7 +98,7 @@ fn every_human_gate_is_refused_to_every_agent_role() {
         }
     }
     // The human passes each of them.
-    for (args, _) in [gates[0], gates[2], gates[3], gates[5]] {
+    for (args, _) in [gates[0], gates[2], gates[3], gates[5], gates[6], gates[7]] {
         step(&repo.path, args);
     }
 }

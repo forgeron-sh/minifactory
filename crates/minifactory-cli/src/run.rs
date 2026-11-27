@@ -146,7 +146,7 @@ impl Models {
             Role::Author => self.author.as_ref(),
             Role::Reviewer => self.reviewer.as_ref(),
             Role::Fixer => self.fixer.as_ref(),
-            Role::Coder | Role::Human(HumanForm::Terminal | HumanForm::Mcp) => None,
+            Role::Coder | Role::Human(HumanForm::Terminal) => None,
         }
     }
 }
@@ -336,9 +336,7 @@ fn model_of(models: &Models, mission: &MissionSnapshot, role: Role) -> Result<St
                 }
             }
         },
-        Role::Human(HumanForm::Terminal | HumanForm::Mcp) => {
-            Err(format!("the {role} is not an agent role"))
-        }
+        Role::Human(HumanForm::Terminal) => Err(format!("the {role} is not an agent role")),
     }
 }
 

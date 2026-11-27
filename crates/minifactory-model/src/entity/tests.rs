@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use super::*;
 use crate::id::{FixId, MilestoneId};
-use crate::progress::{Refusal, Snapshot};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
 #[test]
 fn decision_status_round_trips() {
@@ -728,4 +728,30 @@ fn a_mission_with_the_three_fields_round_trips() {
     assert!(text.contains("\"difficulty\":\"high\""), "{text}");
     assert!(text.contains("\"model\":\"sonnet\""), "{text}");
     assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+}
+
+// MIS-0044: a title is one line (NB-0068).
+
+const CONTROLS: [&str; 4] = ["\t", "\n", "\r", "\u{85}"];
+
+#[test]
+fn a_decision_title_with_a_control_character_fails_validate() {
+    for control in CONTROLS {
+        let decision = Decision::new(DecisionId::new(1), format!("Two{control}lines"));
+        assert_eq!(
+            decision.validate(),
+            Err(SnapshotIssue::ControlCharacter {
+                entity: crate::id::EntityId::Decision(DecisionId::new(1)),
+                field: "title"
+            }),
+            "{control:?}"
+        );
+        let text = decision.validate().unwrap_err().to_string();
+        assert!(!text.contains("Two"), "{text}");
+        assert_eq!(text.lines().count(), 1);
+    }
+    assert_eq!(
+        Decision::new(DecisionId::new(1), "Two lines").validate(),
+        Ok(())
+    );
 }

@@ -323,3 +323,23 @@ fn no_actor_is_derived() {
         assert_eq!(run.code, 0, "{marker}: {}", run.stderr);
     }
 }
+
+// MIS-0044: a title with a line break would be copied into AGENTS.md as two lines.
+#[test]
+fn a_title_with_a_line_break_is_refused_before_an_identifier_is_allocated() {
+    let repo = seeded();
+    ok(&repo.path, &["agents"]);
+    let before_file = std::fs::read(file(&repo)).unwrap();
+    let before = refs_and_objects(&repo);
+    let minifactory_refs = refs(&repo.path);
+    for title in ["Two\nlines", "Two\rlines", "Two\tlines", "Two\u{85}lines"] {
+        let run = repo.run(&["decision", "propose", "--title", title, "--body", BODY]);
+        let line = run.assert_one_line_error();
+        assert!(!line.contains("lines"), "{line}");
+        assert_eq!(refs(&repo.path), minifactory_refs, "{title:?}");
+        assert_eq!(refs_and_objects(&repo), before, "{title:?}");
+    }
+    ok(&repo.path, &["agents"]);
+    assert_eq!(std::fs::read(file(&repo)).unwrap(), before_file);
+    assert_eq!(before_file, expected().into_bytes());
+}
