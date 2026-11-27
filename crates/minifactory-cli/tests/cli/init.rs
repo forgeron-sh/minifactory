@@ -160,3 +160,31 @@ fn a_usage_error_is_one_line_and_exit_code_1() {
     let help = repo.run(&["--help"]);
     assert_eq!(help.code, 0);
 }
+
+/// NB-0029: the global config names the same remote, and `init` still records it in the
+/// repository's own config, so the repository keeps its authority without that file.
+#[test]
+fn init_records_the_authority_locally_when_the_global_config_names_it() {
+    let pair = Pair::new();
+    let home = pair.a.parent().unwrap().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join(".gitconfig"),
+        "[minifactory]\n\tauthority = origin\n",
+    )
+    .unwrap();
+    let run = minifactory(&pair.a)
+        .arg("init")
+        .env("HOME", &home)
+        .env_remove("XDG_CONFIG_HOME")
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(0), "{run:?}");
+    assert_eq!(
+        git(
+            &pair.a,
+            &["config", "--local", "--get", "minifactory.authority"]
+        ),
+        "origin"
+    );
+}
