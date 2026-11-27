@@ -33,6 +33,16 @@ pub fn propose(title: &str, body: &str) -> Result<Output> {
         )
         .into());
     }
+    // Checked before an identifier is allocated, as an empty title is: the model refuses it
+    // when the decision is written, which would burn the number.
+    if title.chars().any(char::is_control) {
+        return Err(Failure::new(
+            what,
+            "its title holds a control character, such as a line break",
+            Some("minifactory decision propose --title <one line> --body <reasoning>".to_owned()),
+        )
+        .into());
+    }
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let decision = retried(what, "minifactory list decisions", || {

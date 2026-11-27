@@ -290,3 +290,54 @@ fn a_session_reaches_a_second_clone_through_sync() {
         2
     );
 }
+
+// MIS-0044: what no command writes is refused.
+
+#[test]
+fn a_session_created_with_a_line_break_in_its_host_is_refused_and_nothing_is_written() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, ses(1));
+    let before = repo.minifactory_refs();
+    for control in ["\n", "\t", "\r", "\u{85}"] {
+        let mut evil = session(1);
+        evil.host = format!("evil{control}SES-9999  running");
+        let err = store
+            .append::<Session>(ses(1), None, &Record::Created(evil))
+            .unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                StoreError::Invalid {
+                    issue: SnapshotIssue::ControlCharacter { field: "host", .. },
+                    ..
+                }
+            ),
+            "{control:?}: {err}"
+        );
+        assert_eq!(err.to_string().lines().count(), 1, "{err}");
+        assert_eq!(repo.minifactory_refs(), before, "{control:?}");
+    }
+}
+
+#[test]
+fn a_lost_end_on_a_running_session_is_refused_and_nothing_is_written() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let before = repo.minifactory_refs();
+    let stale = START + 3 * 300;
+    let lost = |seconds| Record::Event(SessionEvent::Lost { at: at(seconds) });
+    let refused = store.append::<Session>(ses(1), Some(head), &lost(stale - 1));
+    assert!(
+        matches!(
+            refused,
+            Err(StoreError::Refused(Refusal::SessionRunning { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
+    store
+        .append::<Session>(ses(1), Some(head), &lost(stale))
+        .unwrap();
+}

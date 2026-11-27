@@ -2,7 +2,7 @@ use std::num::NonZeroU32;
 
 use super::*;
 use crate::entity::{FixItem, Milestone};
-use crate::id::{FixId, MilestoneId, MissionId, WorkItemId};
+use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 
 fn item(text: &str) -> WorkItemId {
     text.parse().unwrap()
@@ -453,4 +453,44 @@ fn work_item_events_round_trip_through_their_format() {
         .unwrap()
         .replace("MIL-0001", "MIL-0000");
     assert!(serde_json::from_str::<MilestoneEvent>(&text).is_err());
+}
+
+// MIS-0044: a title is one line (NB-0068).
+
+const CONTROLS: [&str; 4] = ["\t", "\n", "\r", "\u{85}"];
+
+#[test]
+fn a_milestone_or_fix_title_with_a_control_character_fails_validate() {
+    for control in CONTROLS {
+        let mut milestone = definition("MIL-0001");
+        milestone.title = format!("Two{control}lines");
+        assert_eq!(
+            MilestoneSnapshot::new(milestone).validate(),
+            Err(SnapshotIssue::ControlCharacter {
+                entity: EntityId::Milestone(mil("MIL-0001")),
+                field: "title"
+            }),
+            "{control:?}"
+        );
+        let mut item = fix_item("FIX-0001", 1);
+        item.title = format!("Two{control}lines");
+        let issue = FixSnapshot::new(item).validate();
+        assert_eq!(
+            issue,
+            Err(SnapshotIssue::ControlCharacter {
+                entity: EntityId::Fix(fix("FIX-0001")),
+                field: "title"
+            }),
+            "{control:?}"
+        );
+        let text = issue.unwrap_err().to_string();
+        assert!(!text.contains("Two"), "{text}");
+        assert_eq!(text.lines().count(), 1);
+    }
+    let mut milestone = definition("MIL-0001");
+    milestone.title = "Two lines".to_owned();
+    assert_eq!(MilestoneSnapshot::new(milestone).validate(), Ok(()));
+    let mut item = fix_item("FIX-0001", 1);
+    item.title = "Two lines".to_owned();
+    assert_eq!(FixSnapshot::new(item).validate(), Ok(()));
 }

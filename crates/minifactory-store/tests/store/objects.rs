@@ -434,3 +434,157 @@ fn reading_never_touches_the_working_tree_or_refs() {
     assert_eq!(repo.minifactory_refs(), before);
     assert_eq!(repo.git(&["status", "--porcelain"]), "");
 }
+
+// MIS-0044: a ref holding what no command writes reads as invalid.
+
+/// Reads `S` under `id` and expects `Invalid` with `issue`.
+fn assert_invalid<S: minifactory_store::Stored>(
+    store: &minifactory_store::Store,
+    id: S::Id,
+    issue: &SnapshotIssue,
+    what: &str,
+) {
+    let Err(err) = store.read::<S>(id) else {
+        panic!("{what}: read as valid");
+    };
+    assert!(
+        matches!(&err, StoreError::Invalid { issue: found, .. } if found == issue),
+        "{what}: {err}"
+    );
+    assert_eq!(err.to_string().lines().count(), 1, "{what}: {err}");
+}
+
+#[test]
+fn crafted_control_characters_zero_caps_and_holds_read_as_invalid() {
+    let repo = Repo::new();
+    let store = repo.store();
+    for (n, control) in ["\t", "\n", "\r", "\u{85}"].into_iter().enumerate() {
+        let n = u32::try_from(n).unwrap() + 1;
+        let title = format!("Two{control}lines");
+        let mut decision = decision(n);
+        decision.title = title.clone();
+        crafted(
+            &repo,
+            &entity_ref(EntityId::Decision(DecisionId::new(n))),
+            decision.clone(),
+            &decision,
+        );
+        assert_invalid::<Decision>(
+            &store,
+            DecisionId::new(n),
+            &SnapshotIssue::ControlCharacter {
+                entity: EntityId::Decision(DecisionId::new(n)),
+                field: "title",
+            },
+            "decision",
+        );
+    }
+    let mut mission = mission(&[1]);
+    mission.title = "Two\nlines".to_owned();
+    crafted(
+        &repo,
+        &entity_ref(EntityId::Mission(mis(1))),
+        mission.clone(),
+        &MissionSnapshot::new(mission),
+    );
+    assert_invalid::<MissionSnapshot>(
+        &store,
+        mis(1),
+        &SnapshotIssue::ControlCharacter {
+            entity: EntityId::Mission(mis(1)),
+            field: "title",
+        },
+        "mission",
+    );
+    let mut milestone = milestone(1);
+    milestone.title = "Two\nlines".to_owned();
+    crafted(
+        &repo,
+        &entity_ref(EntityId::Milestone(mil(1))),
+        milestone.clone(),
+        &MilestoneSnapshot::new(milestone),
+    );
+    assert_invalid::<MilestoneSnapshot>(
+        &store,
+        mil(1),
+        &SnapshotIssue::ControlCharacter {
+            entity: EntityId::Milestone(mil(1)),
+            field: "title",
+        },
+        "milestone",
+    );
+    let mut item = fix_item(1, 1);
+    item.title = "Two\nlines".to_owned();
+    crafted(
+        &repo,
+        &entity_ref(EntityId::Fix(fix(1))),
+        item.clone(),
+        &FixSnapshot::new(item),
+    );
+    assert_invalid::<FixSnapshot>(
+        &store,
+        fix(1),
+        &SnapshotIssue::ControlCharacter {
+            entity: EntityId::Fix(fix(1)),
+            field: "title",
+        },
+        "fix item",
+    );
+
+    // A drive with a zero cap, either one.
+    for (bytes, files, cap) in [(0, 1, "bytes"), (1, 0, "files")] {
+        let repo = Repo::new();
+        let store = repo.store();
+        let mut zero = drive(1);
+        zero.caps = Some(minifactory_model::drive::DriveCaps { bytes, files });
+        crafted(
+            &repo,
+            &entity_ref(EntityId::Drive(DriveId::new(1))),
+            zero.clone(),
+            &zero,
+        );
+        assert_invalid::<Drive>(
+            &store,
+            DriveId::new(1),
+            &SnapshotIssue::DriveZeroCap {
+                drive: DriveId::new(1),
+                cap,
+            },
+            cap,
+        );
+    }
+}
+
+#[test]
+fn a_crafted_mission_with_a_hold_that_does_not_match_its_state_reads_as_invalid() {
+    use minifactory_model::{Hold, MissionState};
+    let hold = |from| Hold {
+        from,
+        round: 0,
+        reason: "why".to_owned(),
+        next: "minifactory board".to_owned(),
+    };
+    let cases = [
+        (MissionState::Held, None),
+        (MissionState::Running, Some(hold(MissionState::Running))),
+        (MissionState::Held, Some(hold(MissionState::Held))),
+    ];
+    for (state, held) in cases {
+        let repo = Repo::new();
+        let mut snapshot = MissionSnapshot::new(mission(&[1]));
+        snapshot.state = state;
+        snapshot.held = held;
+        crafted(
+            &repo,
+            &entity_ref(EntityId::Mission(mis(1))),
+            mission(&[1]),
+            &snapshot,
+        );
+        assert_invalid::<MissionSnapshot>(
+            &repo.store(),
+            mis(1),
+            &SnapshotIssue::HoldMismatch { mission: mis(1) },
+            "hold",
+        );
+    }
+}

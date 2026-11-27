@@ -22,7 +22,7 @@ pub use entity::{
     Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
 };
 pub use flow::{
-    Board, BoardError, Change, Declaration, FlowIssue, Group, MissionEvent, MissionSnapshot,
+    Board, BoardError, Change, Declaration, FlowIssue, Group, Hold, MissionEvent, MissionSnapshot,
     MissionState, MissionStep, Resolution, StateError, Verdict, parse_state, state_names,
 };
 pub use id::{

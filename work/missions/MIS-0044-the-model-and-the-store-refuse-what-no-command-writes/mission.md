@@ -1,7 +1,7 @@
 +++
 id = "MIS-0044"
 title = "hardening: the model and the store refuse the records, trees and paths that no command writes"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

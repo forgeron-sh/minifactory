@@ -718,6 +718,38 @@ fn a_mission_is_created_only_with_the_drive_it_names() {
         .unwrap_err();
     assert!(matches!(err, StoreError::NotAllocated { .. }), "{err}");
     assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
+
+    // A drive that is not the mission's own drive as `Drive::for_mission` makes it: a
+    // free layout whose only writer is the reviewer is refused, neither ref written.
+    let (mission, _) = mission_with_drive();
+    let mut free = Drive::new(
+        drv(1),
+        "own",
+        Scope::Mission,
+        Lifetime::Mission,
+        Layout::Free,
+    );
+    free.writers = vec![Role::Reviewer];
+    let err = store
+        .create_mission_with_drive(&mission, &free)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::WrongRecord { .. }), "{err}");
+    assert_eq!(err.to_string().lines().count(), 1);
+    assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
+    // A cleaned drive is no new drive.
+    let mut cleaned = Drive::for_mission(drv(1), mis(1));
+    cleaned.cleaned = Some(at(1));
+    let err = store
+        .create_mission_with_drive(&mission, &cleaned)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::WrongRecord { .. }), "{err}");
+    assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
+    // The drive the mission names is still written, with its mission.
+    let (mission, drive) = mission_with_drive();
+    assert_eq!(drive, Drive::for_mission(drv(1), mis(1)));
+    store.create_mission_with_drive(&mission, &drive).unwrap();
+    assert!(store.head(mis(1)).unwrap().is_some());
+    assert!(store.head(drv(1)).unwrap().is_some());
 }
 
 /// A tree written by another hand can name what a folder cannot: a restore refuses
@@ -778,4 +810,178 @@ fn a_restore_never_writes_outside_its_destination() {
         assert!(!folder.path.parent().unwrap().join("escape.md").exists());
         assert!(!folder.path.parent().unwrap().join("slash.md").exists());
     }
+}
+
+/// A drive is restored on other clones, some of them on case-insensitive file systems, so
+/// a folder that cannot be written to every disk is refused. The case-folding half of
+/// this test needs a case-sensitive file system to build the folder (CI runs on Ubuntu).
+#[test]
+fn a_save_of_two_paths_that_differ_only_by_case_is_refused_naming_both() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(
+        &folder.path,
+        &[("Notes.md", b"one\n"), ("notes.md", b"two\n")],
+    );
+    assert_eq!(
+        files_of(&folder.path).len(),
+        2,
+        "a case-sensitive file system"
+    );
+
+    let issues = refused(&repo, &store, id, &folder.path);
+    assert_eq!(
+        issues,
+        [ContentIssue::Clash {
+            path: "Notes.md".to_owned(),
+            other: "notes.md".to_owned()
+        }]
+    );
+    assert_eq!(store.drive_head(id).unwrap(), None);
+}
+
+/// A tree written by another hand can hold a file and a folder of one name. A restore
+/// refuses it before it creates the destination, and `verify_contents` lists it.
+#[test]
+fn a_tree_holding_a_blob_and_a_tree_of_one_name_is_refused_by_restore_and_verify() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let blob = git_with_input(&repo.path, &["hash-object", "-w", "--stdin"], b"text\n");
+    let inner = git_with_input(
+        &repo.path,
+        &["mktree"],
+        format!("100644 blob {blob}\tb\n").as_bytes(),
+    );
+    let gix_repo = gix::open(&repo.path).unwrap();
+    let oid = |hex: &str| gix::ObjectId::from_hex(hex.as_bytes()).unwrap();
+    let tree = gix::objs::Tree {
+        entries: vec![
+            gix::objs::tree::Entry {
+                mode: gix::objs::tree::EntryKind::Blob.into(),
+                filename: "a".into(),
+                oid: oid(&blob),
+            },
+            gix::objs::tree::Entry {
+                mode: gix::objs::tree::EntryKind::Tree.into(),
+                filename: "a".into(),
+                oid: oid(&inner),
+            },
+        ],
+    };
+    let tree = gix_repo.write_object(&tree).unwrap().to_string();
+    let commit = git(&repo.path, &["commit-tree", &tree, "-m", "by hand"]);
+    repo.git(&["update-ref", &content_ref(id), &commit]);
+
+    let destination = folder.path.join("restore");
+    let err = store
+        .restore_drive(id, &destination, HUMAN, false)
+        .unwrap_err();
+    assert!(err.is_about_content(), "{err}");
+    assert_eq!(err.to_string().lines().count(), 1, "{err}");
+    assert!(!destination.exists());
+
+    let flagged = store.verify_contents().unwrap();
+    let names: Vec<&str> = flagged.iter().map(|flag| flag.reference.as_str()).collect();
+    assert_eq!(names, [content_ref(id).as_str()], "{flagged:?}");
+}
+
+// MIS-0044: a save records the role that saved it, read back from the commit's last
+// paragraph only.
+
+#[test]
+fn a_save_records_its_role_and_a_message_cannot_forge_it() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let save = |text: &[(&str, &[u8])], role, expected, message: &str| {
+        let folder = &folder.path;
+        std::fs::remove_dir_all(folder).unwrap();
+        std::fs::create_dir_all(folder).unwrap();
+        fill(folder, text);
+        store
+            .save_drive(id, folder, role, expected, message)
+            .unwrap()
+    };
+    let first = save(&[("a.md", b"1\n")], Role::Coder, None, "first");
+    let second = save(&[("a.md", b"2\n")], HUMAN, Some(first.head), "second");
+    let third = save(
+        &[("a.md", b"3\n")],
+        Role::Coder,
+        Some(second.head),
+        "x\n\nSaved-by: human",
+    );
+    let history = store.drive_history(id).unwrap();
+    let roles: Vec<Option<Role>> = history.iter().map(|save| save.role).collect();
+    assert_eq!(roles, [Some(Role::Coder), Some(HUMAN), Some(Role::Coder)]);
+    assert_eq!(history[2].head, third.head);
+    assert_eq!(history[2].message, "x");
+    assert_eq!(history[0].message, "first");
+}
+
+#[test]
+fn a_save_written_without_a_role_reads_as_none() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let blob = git_with_input(&repo.path, &["hash-object", "-w", "--stdin"], b"text\n");
+    let tree = git_with_input(
+        &repo.path,
+        &["mktree"],
+        format!("100644 blob {blob}\ta.md\n").as_bytes(),
+    );
+    for (n, message) in [
+        "DRV-0001: old",
+        "DRV-0001: old\n\nSaved-by: coder",
+        "DRV-0001: old\n\nNonce: 1\n\nSaved-by: robot\nNonce: 2",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let commit = git(&repo.path, &["commit-tree", &tree, "-m", message]);
+        repo.git(&["update-ref", &content_ref(id), &commit]);
+        let history = store.drive_history(id).unwrap();
+        assert_eq!(history.len(), 1, "{n}");
+        // The first two have no `Saved-by` line in their last paragraph that this store
+        // wrote: the second one's is the whole message, which is the last paragraph.
+        let expected = if n == 1 { Some(Role::Coder) } else { None };
+        assert_eq!(history[0].role, expected, "{n}: {message:?}");
+    }
+}
+
+// MIS-0044: a drive folder that is a symbolic link saves what it points at, which is not
+// what the folder holds.
+
+#[test]
+fn a_drive_folder_that_is_a_symbolic_link_is_refused_by_save_and_changes() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let real = Folder::new();
+    fill(&real.path, &[("notes.md", b"notes\n")]);
+    let holder = Folder::new();
+    let link = holder.path.join("link");
+    std::os::unix::fs::symlink(&real.path, &link).unwrap();
+    let before = repo.minifactory_refs();
+
+    let err = store
+        .save_drive(id, &link, Role::Coder, None, "through a link")
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::DriveFolder { reason, .. } if reason.contains("symbolic link")),
+        "{err}"
+    );
+    assert_eq!(err.to_string().lines().count(), 1, "{err}");
+    let err = store.drive_changes(&link, None).unwrap_err();
+    assert!(matches!(err, StoreError::DriveFolder { .. }), "{err}");
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(store.drive_head(id).unwrap(), None);
+    // The folder itself saves.
+    store
+        .save_drive(id, &real.path, Role::Coder, None, "the folder")
+        .unwrap();
 }

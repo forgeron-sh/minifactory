@@ -41,12 +41,26 @@ pub struct Saved {
     pub size: DriveSize,
 }
 
+/// The trailer of a save commit that names the role that saved it.
+const SAVED_BY: &str = "Saved-by: ";
+
+/// The role named by the last paragraph of a save commit's message, `None` when it
+/// names none or names no role. Earlier paragraphs are the saver's own text.
+fn saved_by(raw: &str) -> Option<Role> {
+    let last = raw.trim_end().rsplit("\n\n").next()?;
+    last.lines()
+        .find_map(|line| line.strip_prefix(SAVED_BY))
+        .and_then(|role| role.parse().ok())
+}
+
 /// One save of a drive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveSave {
     pub head: Head,
     pub at: Timestamp,
     pub message: String,
+    /// The role that saved it; `None` for a save written before the store recorded it.
+    pub role: Option<Role>,
 }
 
 /// What a folder holds that a head's tree does not, by path, each list sorted.
@@ -124,7 +138,11 @@ fn walk(dir: &Path, prefix: &str, found: &mut Vec<(String, Found)>) -> Result<()
 /// drive's cap, so a folder holding a huge file is refused for its size without reading
 /// it.
 fn read_folder(folder: &Path, limits: &DriveLimits) -> Result<Vec<File>, StoreError> {
-    let metadata = std::fs::metadata(folder).map_err(|err| folder_error(folder, err))?;
+    // Not following a link: the folder is what the drive holds, not what it points at.
+    let metadata = std::fs::symlink_metadata(folder).map_err(|err| folder_error(folder, err))?;
+    if metadata.is_symlink() {
+        return Err(folder_error(folder, "it is a symbolic link"));
+    }
     if !metadata.is_dir() {
         return Err(folder_error(folder, "it is not a folder"));
     }
@@ -321,6 +339,13 @@ impl Store {
             return Err(StoreError::WrongRecord {
                 reference: mission_ref,
                 reason: "the mission does not name the drive created with it as its own",
+            });
+        }
+        // The drive every mission has is the one `Drive::for_mission` makes, uncleaned.
+        if *drive != Drive::for_mission(drive.id, mission.id) {
+            return Err(StoreError::WrongRecord {
+                reference: layout::ref_of(drive.id),
+                reason: "the drive created with a mission is the one Drive::for_mission makes for it",
             });
         }
         self.check_allocated(mission.id)?;
@@ -523,6 +548,7 @@ impl Store {
                 head,
                 at: self.written_at(head)?,
                 message: subject.strip_prefix(&prefix).unwrap_or(subject).to_owned(),
+                role: saved_by(&raw),
             });
         }
         saves.reverse();
@@ -598,7 +624,7 @@ impl Store {
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
-        self.append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
+        self.append_unchecked::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
         // The event first, then the deletion: a reader that finds the content gone can
         // always read why.
         let reference = layout::content_ref(id);
@@ -716,7 +742,9 @@ impl Store {
                 size,
             });
         }
-        let new = self.write_commit_of(actual, &format!("{id}: {message}"), tree)?;
+        let saved_by = format!("{SAVED_BY}{role}");
+        let new =
+            self.write_commit_of(actual, &format!("{id}: {message}"), Some(&saved_by), tree)?;
         match self.transact(&[Move {
             reference: reference.clone(),
             expected: actual,

@@ -45,6 +45,26 @@ fn absolute(path: &Path) -> Result<PathBuf, StoreError> {
     Ok(clean)
 }
 
+/// Where `path` lies in the working tree: the base it is read from and the path from the
+/// root. The root as given, or, when the caller's path went through a link to the root
+/// such as a temporary directory, the shortest folder of the path that is the root.
+fn locate(path: &Path, root: &Path, canonical_root: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
+    if let Ok(relative) = path.strip_prefix(root) {
+        return Some((root.to_path_buf(), relative.to_path_buf()));
+    }
+    let canonical_root = canonical_root?;
+    let mut folders: Vec<&Path> = path.ancestors().collect();
+    folders.reverse();
+    folders.into_iter().find_map(|folder| {
+        let is_root = folder.canonicalize().ok().as_deref() == Some(canonical_root);
+        if !is_root {
+            return None;
+        }
+        let relative = path.strip_prefix(folder).ok()?;
+        Some((folder.to_path_buf(), relative.to_path_buf()))
+    })
+}
+
 impl Store {
     /// The hash of the files at `paths`, each a file or a directory of files, in the
     /// model's [`ContentHash`] format.
@@ -52,6 +72,8 @@ impl Store {
     /// Each file is named by its path from the working tree's root, with `/`, so the hash
     /// does not depend on where the command runs nor on how a path is written, and a
     /// file given twice counts once. A link is hashed as the path it holds, as git does.
+    /// A path that goes through a link to a directory is refused, whether the link
+    /// points inside the tree or outside it; a link as the last component is not.
     /// The manifest lists, in path order, each path, a NUL, and its git blob id, one per
     /// line; the hash is that manifest's git blob id. Git computes the same value with
     /// `git hash-object`, so anyone can check a recorded hash without this crate.
@@ -69,21 +91,24 @@ impl Store {
         for given in paths {
             let given = given.as_ref();
             let path = absolute(given)?;
-            // The root as given, or as the system resolves it when the caller's path went
-            // through a link to it, such as a temporary directory.
-            let relative = path
-                .strip_prefix(&root)
-                .ok()
-                .map(Path::to_path_buf)
-                .or_else(|| {
-                    let parent = path.parent()?.canonicalize().ok()?;
-                    let resolved = parent.join(path.file_name()?);
-                    resolved
-                        .strip_prefix(canonical_root.as_ref()?)
-                        .ok()
-                        .map(Path::to_path_buf)
-                })
+            let (base, relative) = locate(&path, &root, canonical_root.as_deref())
                 .ok_or_else(|| unhashable(given, "it is outside the working tree"))?;
+            // A folder that is a link would name a file that is elsewhere than where the
+            // hash says it is. The last component may be one: it is hashed as the path it
+            // holds.
+            let mut folder = base;
+            let mut parts = relative.components().peekable();
+            while let Some(part) = parts.next() {
+                if parts.peek().is_none() {
+                    break;
+                }
+                folder.push(part);
+                let is_link =
+                    std::fs::symlink_metadata(&folder).is_ok_and(|metadata| metadata.is_symlink());
+                if is_link {
+                    return Err(unhashable(given, "it goes through a symbolic link"));
+                }
+            }
             if relative
                 .components()
                 .any(|component| component.as_os_str() == GIT_DIR)

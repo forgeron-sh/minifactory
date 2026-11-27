@@ -420,11 +420,19 @@ fn run_on_a_mission_that_does_not_exist_launches_nothing() {
 #[test]
 fn run_takes_only_an_agent_role() {
     let setup = Setup::new();
-    for role in ["human", "human via mcp"] {
-        let run = setup.run(&["run", "MIS-0001", role, "--lane", "full", "--dry-run"]);
-        let line = run.assert_one_line_error();
-        assert!(line.contains("author, coder, reviewer, fixer"), "{line}");
-    }
+    let run = setup.run(&["run", "MIS-0001", "human", "--lane", "full", "--dry-run"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("author, coder, reviewer, fixer"), "{line}");
+    // `human via mcp` is no role since MIS-0044 (NB-0030): the parser refuses it first.
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "human via mcp",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
+    run.assert_one_line_error();
     let run = setup.run(&["run", "MIS-0001", "orchestrator", "--lane", "full"]);
     run.assert_one_line_error();
     assert!(!setup.ran());

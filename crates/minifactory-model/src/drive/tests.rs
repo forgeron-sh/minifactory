@@ -67,10 +67,10 @@ fn a_role_absent_from_set_readers_cannot_read() {
 }
 
 #[test]
-fn the_two_human_forms_are_checked_separately() {
+fn a_human_writer_is_checked_as_a_human() {
     let drive = drive(&[Role::Human(HumanForm::Terminal)], Readers::Everyone);
     assert!(drive.may_write(Role::Human(HumanForm::Terminal)));
-    assert!(!drive.may_write(Role::Human(HumanForm::Mcp)));
+    assert!(!drive.may_write(Role::Coder));
 }
 
 #[test]
@@ -112,21 +112,57 @@ fn the_notebook_is_a_plain_drive_value() {
     }
 }
 
+/// Every `.rs` file of the library sources under `dir`, tests excluded.
+///
+/// This test reads the source tree with `std::fs`: the rule that this crate does no I/O
+/// is about the library, and a list built at compile time cannot see a file added later,
+/// which is how the hand-written list it replaces went stale.
+fn library_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if name != "tests" {
+                library_sources(&path, found);
+            }
+        } else if name.ends_with(".rs") && name != "tests.rs" {
+            found.push(path);
+        }
+    }
+}
+
 /// No code path may single the notebook out: scan the library sources, tests excluded.
+/// DEC-0018 names the notebook in `drive/caps.rs`, the one file left out.
 #[test]
 fn no_library_source_names_the_notebook() {
-    let sources = [
-        include_str!("../lib.rs"),
-        include_str!("../id.rs"),
-        include_str!("../role.rs"),
-        include_str!("../entity.rs"),
-        include_str!("../drive.rs"),
-        include_str!("content.rs"),
-        include_str!("../progress.rs"),
-        include_str!("../flow.rs"),
-    ];
-    for source in sources {
-        assert!(!source.to_lowercase().contains("notebook"));
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    library_sources(&src, &mut found);
+    let names: Vec<String> = found
+        .iter()
+        .map(|path| {
+            path.strip_prefix(&src)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    for covered in ["glob.rs", "question.rs", "session.rs", "drive/content.rs"] {
+        assert!(
+            names.iter().any(|name| name == covered),
+            "{covered}: {names:?}"
+        );
+    }
+    for (path, name) in found.iter().zip(&names) {
+        if name == "drive/caps.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).unwrap();
+        assert!(!source.to_lowercase().contains("notebook"), "{name}");
     }
 }
 
@@ -180,7 +216,7 @@ fn drives_whose_writers_read_have_no_issue() {
 fn a_drive_round_trips_through_its_format() {
     let mut shared = drive(
         &[Role::Reviewer],
-        Readers::Only(vec![Role::Reviewer, Role::Human(HumanForm::Mcp)]),
+        Readers::Only(vec![Role::Reviewer, Role::Human(HumanForm::Terminal)]),
     );
     shared.name = "references".to_owned();
     for drive in [
@@ -193,12 +229,20 @@ fn a_drive_round_trips_through_its_format() {
     }
     let text = serde_json::to_string(&drive(
         &[],
-        Readers::Only(vec![Role::Human(HumanForm::Mcp)]),
+        Readers::Only(vec![Role::Human(HumanForm::Terminal)]),
     ))
     .unwrap();
-    assert!(text.contains("\"human via mcp\""), "{text}");
+    assert!(text.contains("\"human\""), "{text}");
     assert!(text.contains("\"shared\""), "{text}");
-    let text = text.replace("human via mcp", "robot");
+    let text = text.replace("\"human\"", "\"robot\"");
+    assert!(serde_json::from_str::<Drive>(&text).is_err());
+}
+
+#[test]
+fn a_drive_naming_human_via_mcp_does_not_deserialize() {
+    let text = serde_json::to_string(&drive(&[], Readers::Only(vec![Role::Reviewer]))).unwrap();
+    assert!(text.contains("\"reviewer\""), "{text}");
+    let text = text.replace("reviewer", "human via mcp");
     assert!(serde_json::from_str::<Drive>(&text).is_err());
 }
 
@@ -595,4 +639,28 @@ fn content_issues_judges_by_the_drives_own_caps() {
         }]
     );
     assert_eq!(notebook.content_issues(&thousand_and_one), []);
+}
+
+// MIS-0044: a drive record with a zero cap is refused (NB-0081).
+
+#[test]
+fn a_drive_with_a_zero_cap_fails_validate() {
+    for (bytes, files, cap) in [(0, 1, "bytes"), (1, 0, "files"), (0, 0, "bytes")] {
+        let mut zero = drive(&[], Readers::Everyone);
+        zero.caps = Some(DriveCaps { bytes, files });
+        assert_eq!(
+            zero.validate(),
+            Err(SnapshotIssue::DriveZeroCap {
+                drive: DriveId::new(1),
+                cap
+            }),
+            "{bytes} {files}"
+        );
+        let text = zero.validate().unwrap_err().to_string();
+        assert!(text.contains("DRV-0001") && text.contains(cap), "{text}");
+        assert_eq!(text.lines().count(), 1);
+    }
+    let mut one = drive(&[], Readers::Everyone);
+    one.caps = Some(DriveCaps { bytes: 1, files: 1 });
+    assert_eq!(one.validate(), Ok(()));
 }
