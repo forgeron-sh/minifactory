@@ -1,7 +1,7 @@
 +++
 id = "MIS-0046"
 title = "hardening: one stray-collecting reader, the notebook's fences and unreadable drives, drive status on a cleaned drive, one restore for drive restore and worktree, and the caps fix for a save read over its caps"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
