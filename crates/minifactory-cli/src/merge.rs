@@ -1,11 +1,6 @@
 //! `minifactory merge`: a done mission's branch is merged into the base in a temporary
 //! worktree, checked, and the base moved (DEC-0022, DEC-0023, DEC-0024).
 
-// The tests of this module reach `Path` through `super::*`; their file is outside the
-// mission that moved `tail` to `checks.rs`.
-#[cfg(test)]
-use std::path::Path;
-
 use anyhow::Result;
 use minifactory_model::{EntityKind, MissionId, MissionSnapshot, MissionState};
 use minifactory_store::{Prepared, PreparedMerge, Store, StoreError};
