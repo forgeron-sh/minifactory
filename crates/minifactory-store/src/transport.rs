@@ -258,6 +258,15 @@ impl Store {
         Ok(false)
     }
 
+    /// The snapshot that the last fetch from `remote` recorded for `id`.
+    pub fn read_tracked<S: Stored>(
+        &self,
+        _remote: &str,
+        _id: S::Id,
+    ) -> Result<Option<crate::Entry<S>>, StoreError> {
+        Ok(None)
+    }
+
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is

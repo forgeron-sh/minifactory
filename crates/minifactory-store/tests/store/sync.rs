@@ -803,3 +803,84 @@ fn a_sync_from_an_unreadable_ref_fails_before_sending_and_names_it() {
         assert!(err.to_string().contains(&name), "{err}");
     }
 }
+
+// MIS-0045 milestone 4: what the last fetch recorded of the authority.
+
+fn qst(n: u32) -> minifactory_model::QuestionId {
+    minifactory_model::QuestionId::new(n)
+}
+
+/// QST-0001, asked and answered `text`, written in the clone at `path` with plumbing.
+fn answered_question(path: &Path, text: &str) -> Head {
+    use minifactory_model::{Question, QuestionEvent, Role, SessionId};
+    let asked = Question::ask(
+        qst(1),
+        mis(1),
+        SessionId::new(2),
+        Role::Coder,
+        "Keep the old flag?",
+        vec!["yes".to_owned(), "no".to_owned()],
+        at(1_000_000),
+    )
+    .unwrap();
+    write_history_at::<Question>(
+        path,
+        &ref_of(qst(1)),
+        &[
+            Record::Created(asked),
+            Record::Event(QuestionEvent::Answered {
+                at: at(1_000_100),
+                text: text.to_owned(),
+            }),
+        ],
+    );
+    Store::open(path).unwrap().head(qst(1)).unwrap().unwrap()
+}
+
+#[test]
+fn read_tracked_returns_what_the_last_fetch_recorded_of_the_authority() {
+    use minifactory_model::Question;
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let theirs = answered_question(&authority.a, "yes");
+    a.sync("origin").unwrap();
+    // Nothing fetched yet: nothing is recorded.
+    assert_eq!(b.read_tracked::<Question>("origin", qst(1)).unwrap(), None);
+
+    b.fetch("origin").unwrap();
+    let tracked = b
+        .read_tracked::<Question>("origin", qst(1))
+        .unwrap()
+        .expect("the fetch recorded QST-0001");
+    assert_eq!(tracked.head, theirs);
+    assert_eq!(tracked.snapshot.answer.unwrap().text, "yes");
+    // An id the fetch did not record, and a remote it did not fetch from.
+    assert_eq!(b.read_tracked::<Question>("origin", qst(2)).unwrap(), None);
+    assert_eq!(
+        b.read_tracked::<Question>("elsewhere", qst(1)).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn read_tracked_is_the_authoritys_while_the_local_ref_diverged() {
+    use minifactory_model::Question;
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    answered_question(&authority.a, "yes");
+    a.sync("origin").unwrap();
+    answered_question(&authority.b, "no");
+
+    let fetched = b.fetch("origin").unwrap();
+
+    assert_eq!(fetched.diverged, [ref_of(qst(1))]);
+    let here = b.read::<Question>(qst(1)).unwrap().unwrap();
+    let there = b
+        .read_tracked::<Question>("origin", qst(1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(here.snapshot.answer.unwrap().text, "no");
+    assert_eq!(there.snapshot.answer.unwrap().text, "yes");
+}
