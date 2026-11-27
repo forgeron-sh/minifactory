@@ -1,7 +1,7 @@
 +++
 id = "MIS-0042"
 title = "mission: lane, difficulty and model in the store's mission, filled by run into the agent's command, with a [models] table in agent.toml for the other roles"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
