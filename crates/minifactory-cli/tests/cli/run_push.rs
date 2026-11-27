@@ -332,24 +332,35 @@ fn a_launch_failure_prints_the_push_warning_with_it() {
 // MIS-0045 milestone 2: a push never sends from a ref that cannot be read, and `run` says
 // which.
 
+// MIS-0048: the pushes after a session record send the session's ref alone, so a ref
+// that cannot be read, and is none of the session's, no longer stops them; the full
+// push after a save, and the push of the session's own ref, still refuse to send from
+// one (tests/store/sync.rs).
 #[test]
-fn a_ref_that_cannot_be_read_gives_one_push_warning_that_names_it() {
+fn a_ref_that_cannot_be_read_does_not_stop_the_session_ref_reaching_the_authority() {
     let (setup, dir) = setup();
     let (bare, _log) = logged_authority(&setup);
     // A loose ref whose file is no object id: git's own push would delete it on the
-    // authority. The name is none the layout reads, so only the push meets it.
+    // authority. The name is none the layout reads, so only a full push meets it.
     let broken = "refs/minifactory/broken";
     let file = setup.repo.path.join(".git").join(broken);
     std::fs::write(&file, "this is not an object id\n").unwrap();
     let run = setup.run_with(&setup.repo.path, None, &[("AGENT_DIR", path(&dir))], &CODER);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(
-        lines[0].contains("cannot push SES-0001") && lines[0].contains(broken),
-        "{lines:?}"
+    assert_eq!(run.stderr, "");
+    let reference = "refs/minifactory/sessions/SES-0001";
+    assert_eq!(
+        git(
+            &bare,
+            &["for-each-ref", "--format=%(refname)", "refs/minifactory/"]
+        ),
+        reference,
+        "the session ref alone, and the broken ref is not deleted or sent"
     );
-    assert_eq!(git(&bare, &["for-each-ref", "refs/minifactory/"]), "");
+    assert_eq!(
+        git(&bare, &["rev-parse", reference]),
+        setup.repo.git(&["rev-parse", reference])
+    );
 }
 
 // MIS-0048 milestone 2: the pushes after a session record send the session's ref alone

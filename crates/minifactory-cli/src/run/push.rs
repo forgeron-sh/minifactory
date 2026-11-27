@@ -10,9 +10,13 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 struct State {
     /// A push was asked for since the last one started. A flag rather than a count:
-    /// each push sends every ref as it is when it starts, so one push after a burst of
+    /// each push sends its refs as they are when it starts, so one push after a burst of
     /// requests sends all of it.
     requested: bool,
+    /// At least one request since the last push started came from a drive save, so that
+    /// push is the full one (DEC-0020): a save writes the drive's refs, which only the
+    /// full push sends. Any other push sends the session's ref alone.
+    saved: bool,
     running: bool,
     /// The thread stops once nothing is requested.
     stopping: bool,
@@ -66,7 +70,8 @@ pub struct Pusher {
 }
 
 impl Pusher {
-    /// Starts the thread. `push` sends to the authority, or says why it could not.
+    /// Starts the thread. `push` sends to the authority, or says why it could not; it is
+    /// told whether a save asked for this push.
     pub fn spawn(
         mut push: impl FnMut(bool) -> Result<(), String> + Send + 'static,
     ) -> std::io::Result<Self> {
@@ -84,9 +89,10 @@ impl Pusher {
                         return;
                     }
                     state.requested = false;
+                    let saved = std::mem::take(&mut state.saved);
                     state.running = true;
                     drop(state);
-                    let pushed = push(false);
+                    let pushed = push(saved);
                     let mut state = theirs.lock();
                     state.running = false;
                     if let Err(why) = pushed {
@@ -109,7 +115,14 @@ impl Pusher {
     }
 
     /// [`Self::request`], for a push that must send what a drive save wrote.
-    pub fn request_save(&self) {}
+    pub fn request_save(&self) {
+        {
+            let mut state = self.shared.lock();
+            state.requested = true;
+            state.saved = true;
+        }
+        self.shared.changed.notify_all();
+    }
 
     /// Whether a push runs or is asked for: until it is not, only this pusher's own
     /// requests can start one.
