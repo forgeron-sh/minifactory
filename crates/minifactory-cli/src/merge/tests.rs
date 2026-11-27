@@ -135,3 +135,12 @@ fn a_failing_check_is_a_failure_whatever_was_raised_after_it() {
     assert_eq!(fake.ran, ["checks"]);
     assert!(matches!(course, Course::Failed { .. }), "{course:?}");
 }
+
+#[test]
+fn a_lost_check_is_a_failure_and_the_base_does_not_move() {
+    let mut fake = Fake::new(None);
+    fake.verdict = Verdict::Lost("the poll failed".to_owned());
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.ran, ["checks"]);
+    assert!(matches!(course, Course::Failed { .. }), "{course:?}");
+}

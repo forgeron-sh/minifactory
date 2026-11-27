@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::{Ended, Ignored, Watch, exit_code, ignored_signals, spawn_and_wait};
+use crate::session::{
+    Ended, Ignored, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait,
+};
 
 /// One check: a program and its arguments, run without a shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,13 +133,19 @@ pub enum Verdict {
     Interrupted(u8),
     /// The program could not be spawned, with the cause.
     NotStarted(String),
+    /// The program was spawned and its end is unknown, with the cause.
+    Lost(String),
 }
 
 impl Verdict {
     pub const fn passed(&self) -> bool {
         match self {
             Self::Passed => true,
-            Self::Failed(_) | Self::TimedOut | Self::Interrupted(_) | Self::NotStarted(_) => false,
+            Self::Failed(_)
+            | Self::TimedOut
+            | Self::Interrupted(_)
+            | Self::NotStarted(_)
+            | Self::Lost(_) => false,
         }
     }
 
@@ -148,6 +156,7 @@ impl Verdict {
             Self::TimedOut => "timed out",
             Self::Interrupted(_) => "interrupted",
             Self::NotStarted(_) => "not started",
+            Self::Lost(_) => "lost",
         }
     }
 
@@ -156,7 +165,7 @@ impl Verdict {
         match self {
             Self::Passed => Some(0),
             Self::Failed(code) | Self::Interrupted(code) => Some(*code),
-            Self::TimedOut | Self::NotStarted(_) => None,
+            Self::TimedOut | Self::NotStarted(_) | Self::Lost(_) => None,
         }
     }
 }
@@ -246,7 +255,7 @@ fn run_one(
             log,
         });
     }
-    let verdict_of = |ended: Result<Ended, std::io::Error>| match ended {
+    let verdict_of = |ended: Result<Ended, SessionError>| match ended {
         Ok(Ended::Exited(status)) if status.success() => Verdict::Passed,
         Ok(Ended::Exited(status)) => Verdict::Failed(exit_code(status)),
         Ok(Ended::TimedOut) => Verdict::TimedOut,
@@ -256,7 +265,8 @@ fn run_one(
             0 => stop().unwrap_or(1),
             code => code,
         }),
-        Err(err) => Verdict::NotStarted(err.to_string()),
+        Err(err @ SessionError::NotStarted(_)) => Verdict::NotStarted(err.to_string()),
+        Err(err @ SessionError::NotWaited(_)) => Verdict::Lost(err.to_string()),
     };
     let start = Instant::now();
     let ended = match check.command.split_first() {
@@ -272,7 +282,9 @@ fn run_one(
             spawn_and_wait(command, deadline, ignored, &mut || {})
         }
         // `parse` refuses an empty command; one that got here could not be spawned.
-        None => Err(std::io::Error::other("the command is empty")),
+        None => Err(SessionError::NotStarted(std::io::Error::other(
+            "the command is empty",
+        ))),
     };
     Ok(Outcome {
         name: check.name.clone(),
@@ -377,6 +389,7 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
             }
             Verdict::Failed(code) => format!("failed with code {code}"),
             Verdict::NotStarted(cause) => format!("not started: {}", one_line(cause)),
+            Verdict::Lost(cause) => format!("lost: {}", one_line(cause)),
         };
         text.push(format!("{} {how} ({seconds:.1}s)", outcome.name));
         if !outcome.verdict.passed() {
@@ -398,7 +411,13 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
     match outcomes.last().map(|o| &o.verdict) {
         _ if passed => output,
         Some(Verdict::Interrupted(code)) => output.with_code(*code),
-        Some(Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_))
+        Some(
+            Verdict::Passed
+            | Verdict::Failed(_)
+            | Verdict::TimedOut
+            | Verdict::NotStarted(_)
+            | Verdict::Lost(_),
+        )
         | None => output.with_code(1),
     }
 }

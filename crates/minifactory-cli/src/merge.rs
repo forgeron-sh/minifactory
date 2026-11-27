@@ -150,9 +150,11 @@ pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
         let failed = failed.clone();
         return Ok(match failed.verdict {
             Verdict::Interrupted(code) => Course::Interrupted { outcomes, code },
-            Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_) => {
-                Course::Failed { outcomes, failed }
-            }
+            Verdict::Passed
+            | Verdict::Failed(_)
+            | Verdict::TimedOut
+            | Verdict::NotStarted(_)
+            | Verdict::Lost(_) => Course::Failed { outcomes, failed },
         });
     }
     if let Some(code) = steps.interrupted() {
@@ -220,6 +222,10 @@ fn how(verdict: &Verdict) -> String {
             "not started: {}",
             cause.split_whitespace().collect::<Vec<_>>().join(" ")
         ),
+        Verdict::Lost(cause) => format!(
+            "lost: {}",
+            cause.split_whitespace().collect::<Vec<_>>().join(" ")
+        ),
     }
 }
 
@@ -230,6 +236,7 @@ fn result_name(verdict: &Verdict) -> &'static str {
         Verdict::TimedOut => "timed out",
         Verdict::Interrupted(_) => "interrupted",
         Verdict::NotStarted(_) => "not started",
+        Verdict::Lost(_) => "lost",
     }
 }
 
@@ -247,7 +254,7 @@ fn entry(outcome: &Outcome) -> Value {
     let code = match &outcome.verdict {
         Verdict::Passed => Some(0),
         Verdict::Failed(code) | Verdict::Interrupted(code) => Some(*code),
-        Verdict::TimedOut | Verdict::NotStarted(_) => None,
+        Verdict::TimedOut | Verdict::NotStarted(_) | Verdict::Lost(_) => None,
     };
     if let (Some(code), Value::Object(map)) = (code, &mut entry) {
         map.insert("code".to_owned(), json!(code));
@@ -281,7 +288,11 @@ fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &
     );
     let output = match &failed.verdict {
         Verdict::Interrupted(code) => output.with_code(*code),
-        Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_) => output,
+        Verdict::Passed
+        | Verdict::Failed(_)
+        | Verdict::TimedOut
+        | Verdict::NotStarted(_)
+        | Verdict::Lost(_) => output,
     };
     output.failed(Failure::new(
         format!("cannot merge {id}"),

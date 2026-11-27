@@ -163,3 +163,40 @@ fn a_check_is_not_started_once_the_stop_says_so_and_ends_in_interrupted() {
     );
     assert!(outcomes[1].log.exists(), "its log is made, empty");
 }
+
+#[cfg(unix)]
+#[test]
+fn a_check_whose_wait_fails_after_its_spawn_is_lost_and_the_next_does_not_run() {
+    let root = tempfile::tempdir().unwrap();
+    let checks = [
+        Check {
+            name: "first".to_owned(),
+            command: vec!["true".to_owned()],
+            timeout_seconds: None,
+        },
+        Check {
+            name: "second".to_owned(),
+            command: vec![
+                "touch".to_owned(),
+                root.path().join("ran").display().to_string(),
+            ],
+            timeout_seconds: None,
+        },
+    ];
+    crate::session::fail_next_poll();
+    let outcomes = run_all(root.path(), &checks, Ignored::default(), &|| None).unwrap();
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+    assert!(
+        matches!(&outcomes[0].verdict, Verdict::Lost(_)),
+        "{outcomes:?}"
+    );
+    assert!(!root.path().join("ran").exists(), "the second check ran");
+    let output = report(&outcomes, checks.len());
+    let text = output.text();
+    assert!(text.contains("first lost: "), "{text}");
+    assert!(!text.contains("not started"), "{text}");
+    let json: serde_json::Value = serde_json::from_str(&output.json_line()).unwrap();
+    assert_eq!(json["checks"][0]["result"], "lost", "{json}");
+    assert!(json["checks"][0].get("code").is_none(), "{json}");
+    assert_eq!(json["passed"], false);
+}

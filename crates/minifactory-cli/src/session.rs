@@ -14,7 +14,27 @@ use std::time::{Duration, Instant};
 const POLL: Duration = Duration::from_millis(20);
 
 /// How long a timed out session has to end after the polite signal, before it is killed.
+#[cfg_attr(not(unix), expect(dead_code, reason = "only unix stops a group"))]
 const GRACE: Duration = Duration::from_secs(2);
+
+/// Why a session did not run to an end `spawn_and_wait` can report.
+#[derive(Debug)]
+pub enum SessionError {
+    /// Nothing was spawned: the listener, the handlers or the spawn failed.
+    NotStarted(io::Error),
+    /// The program was spawned, and a relay, a poll, a wait or a stop failed after it.
+    NotWaited(io::Error),
+}
+
+impl std::fmt::Display for SessionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotStarted(err) | Self::NotWaited(err) => err.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SessionError {}
 
 /// How a session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +45,7 @@ pub enum Ended {
     TimedOut,
     /// It ended after `run` caught an interrupt, a termination or a hangup: its exit
     /// status.
+    #[cfg_attr(not(unix), expect(dead_code, reason = "only unix catches signals"))]
     Interrupted(ExitStatus),
 }
 
@@ -103,7 +124,7 @@ pub fn spawn_and_wait(
     deadline: Option<Instant>,
     ignored: Ignored,
     tick: &mut dyn FnMut(),
-) -> io::Result<Ended> {
+) -> Result<Ended, SessionError> {
     spawn_and_wait_with(command, deadline, ignored, Relay::default(), None, tick)
 }
 
@@ -117,6 +138,7 @@ impl Raised {
     pub const TERM: Self = Self(2);
     pub const HUP: Self = Self(4);
 
+    #[cfg_attr(not(unix), expect(dead_code, reason = "only unix catches signals"))]
     pub fn is_empty(self) -> bool {
         self.0 == 0
     }
@@ -150,7 +172,7 @@ pub fn spawn_and_wait_with(
     relay: Relay,
     watch: Option<&Watch>,
     tick: &mut dyn FnMut(),
-) -> io::Result<Ended> {
+) -> Result<Ended, SessionError> {
     imp::spawn_and_wait(command, deadline, ignored, relay, watch, tick)
 }
 
@@ -172,6 +194,19 @@ pub fn exit_code(status: ExitStatus) -> u8 {
     1
 }
 
+// A failure a test makes the next poll of a session give, to reach what a failed wait
+// does: nothing outside a test can make `try_wait` fail.
+#[cfg(test)]
+thread_local! {
+    static FAIL_NEXT_POLL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes the next poll of a session on this thread fail.
+#[cfg(test)]
+pub(crate) fn fail_next_poll() {
+    FAIL_NEXT_POLL.with(|fail| fail.set(true));
+}
+
 /// Waits for `child` until `deadline`; `None` when the deadline passed first. `tick` runs
 /// between two checks, and the session is checked once more after it before the deadline
 /// is judged.
@@ -181,6 +216,10 @@ fn wait_until(
     mut tick: impl FnMut() -> io::Result<()>,
 ) -> io::Result<Option<ExitStatus>> {
     loop {
+        #[cfg(test)]
+        if FAIL_NEXT_POLL.with(|fail| fail.replace(false)) {
+            return Err(io::Error::other("the poll failed"));
+        }
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
         }
@@ -208,7 +247,7 @@ mod imp {
     use signal_hook::SigId;
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
-    use super::{Ended, GRACE, Ignored, POLL, Raised, Relay, wait_until};
+    use super::{Ended, GRACE, Ignored, POLL, Raised, Relay, SessionError, wait_until};
 
     const SIGNALS: [(i32, Signal, Raised); 3] = [
         (SIGINT, Signal::INT, Raised::INT),
@@ -379,6 +418,17 @@ mod imp {
     }
 
     pub fn spawn_and_wait(
+        command: Command,
+        deadline: Option<Instant>,
+        ignored: Ignored,
+        relay: Relay,
+        watch: Option<&Watch>,
+        tick: &mut dyn FnMut(),
+    ) -> Result<Ended, SessionError> {
+        run(command, deadline, ignored, relay, watch, tick).map_err(SessionError::NotStarted)
+    }
+
+    fn run(
         mut command: Command,
         deadline: Option<Instant>,
         ignored: Ignored,
@@ -516,7 +566,7 @@ mod imp {
     use std::process::Command;
     use std::time::Instant;
 
-    use super::{Ended, Ignored, Raised, Relay, wait_until};
+    use super::{Ended, Ignored, Raised, Relay, SessionError, wait_until};
 
     /// Without signals to catch, nothing is ever raised.
     pub struct Watch;
@@ -543,17 +593,18 @@ mod imp {
         _relay: Relay,
         _watch: Option<&Watch>,
         tick: &mut dyn FnMut(),
-    ) -> io::Result<Ended> {
-        let mut child = command.spawn()?;
+    ) -> Result<Ended, SessionError> {
+        let mut child = command.spawn().map_err(SessionError::NotStarted)?;
         let waited = wait_until(&mut child, deadline, || {
             tick();
             Ok(())
-        })?;
+        })
+        .map_err(SessionError::NotStarted)?;
         match waited {
             Some(status) => Ok(Ended::Exited(status)),
             None => {
-                child.kill()?;
-                child.wait()?;
+                child.kill().map_err(SessionError::NotStarted)?;
+                child.wait().map_err(SessionError::NotStarted)?;
                 Ok(Ended::TimedOut)
             }
         }
@@ -650,6 +701,42 @@ mod tests {
         assert_eq!(stopped(Duration::MAX, false), [TERM, 9]);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_does_not_exist_is_not_started() {
+        let result = spawn_and_wait(
+            Command::new("/no/such/program"),
+            None,
+            Ignored::default(),
+            &mut || {},
+        );
+        assert!(
+            matches!(result, Err(SessionError::NotStarted(_))),
+            "{result:?}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_poll_that_fails_after_the_spawn_is_not_waited() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("ran");
+        let mut command = Command::new("sh");
+        command.args(["-c", &format!("touch {}", file.display())]);
+        fail_next_poll();
+        let result = spawn_and_wait(command, None, Ignored::default(), &mut || {});
+        assert!(
+            matches!(result, Err(SessionError::NotWaited(_))),
+            "{result:?}"
+        );
+        // The program was spawned, and left as it is: it still touches its file.
+        let until = Instant::now() + Duration::from_secs(5);
+        while !file.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(file.exists(), "the program was not spawned");
+    }
+
     /// Signal tests run in a child of the test binary, so that a signal reaches no other
     /// test: the test named `child_entry` does the work when `MF_SESSION_CHILD` says so.
     #[cfg(unix)]
@@ -677,7 +764,7 @@ mod tests {
             println!("{what}");
         }
 
-        fn ended(result: io::Result<Ended>) -> String {
+        fn ended(result: Result<Ended, SessionError>) -> String {
             match result {
                 Ok(Ended::Exited(_)) => "Exited".to_owned(),
                 Ok(Ended::TimedOut) => "TimedOut".to_owned(),
