@@ -1165,6 +1165,9 @@ struct Watched {
 /// end (DEC-0020). Once the session exists, no write, save or push stops the agent: a
 /// failure is one warning. Pushes run on a thread of their own (NB-0083), so none holds
 /// the poll loop.
+/// How many unsaved paths the warning names.
+const UNSAVED_SHOWN: usize = 3;
+
 struct Recorder<'a> {
     store: &'a Store,
     id: SessionId,
@@ -1306,6 +1309,39 @@ impl<'a> Recorder<'a> {
         }
     }
 
+    /// Says at once what `folder` holds that its last restore did not: only the start of
+    /// the watch can tell it from the agent's work, and the end save records both as this
+    /// session's.
+    fn warn_unsaved(&self, id: DriveId, folder: &Path) {
+        let unsaved = crate::drive::restored_at(self.store, id)
+            .map_err(|failure| failure.to_string())
+            .and_then(|since| {
+                crate::drive::unsaved(self.store, folder, since).map_err(|err| err.to_string())
+            });
+        match unsaved {
+            Ok(paths) if paths.is_empty() => {}
+            Ok(paths) => {
+                let shown = paths
+                    .iter()
+                    .take(UNSAVED_SHOWN)
+                    .map(String::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let more = match paths.len().saturating_sub(UNSAVED_SHOWN) {
+                    0 => String::new(),
+                    left => format!(" and {left} more"),
+                };
+                warn_now(&one_line(&format!(
+                    "{id} holds changes never saved before {}: {shown}{more}; its end save records them as the {}'s; minifactory drive status {id} lists them",
+                    self.id, self.role
+                )));
+            }
+            Err(cause) => warn_now(&one_line(&format!(
+                "cannot tell whether {id} holds changes never saved: {cause}"
+            ))),
+        }
+    }
+
     /// Watches the mission's own drive and the drives it declares, each one the
     /// session's role may write. What their folders hold now is no change.
     fn watch(&mut self, mission: &Mission) {
@@ -1346,6 +1382,9 @@ impl<'a> Recorder<'a> {
                     continue;
                 }
             };
+            if folder.exists() {
+                self.warn_unsaved(id, &folder);
+            }
             // A folder that cannot be listed now counts as absent: once it can, it is a
             // change, and it is saved.
             let listing = watch::list(&folder).ok().flatten();

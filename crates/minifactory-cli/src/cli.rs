@@ -116,6 +116,9 @@ pub enum Command {
     /// Launch an agent session for a role on a mission, from minifactory/agent.toml in the
     /// user's configuration directory ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on
     /// Windows), and wait for it: its exit status is run's. A human gate.
+    ///
+    /// To stop a run started in the background, send it TERM: a shell starts a background
+    /// command with INT ignored, and run leaves an ignored signal ignored.
     Run {
         #[arg(value_name = "MIS-ID")]
         id: String,

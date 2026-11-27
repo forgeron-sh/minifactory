@@ -982,6 +982,30 @@ fn a_file_left_in_a_watched_folder_before_the_launch_is_warned_of_once_and_still
 }
 
 #[test]
+fn the_warning_for_unsaved_files_names_the_first_three_and_counts_the_rest() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    for name in ["e", "b", "d", "a", "c"] {
+        write_file(
+            &folder,
+            &format!("milestones/MIL-0001/{name}.md"),
+            "left by the human\n",
+        );
+    }
+    let run = setup.run_with(&setup.repo.path, None, &[], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    // In the order the listing gives them, three of five.
+    let names = "milestones/MIL-0001/a.md, milestones/MIL-0001/b.md, milestones/MIL-0001/c.md";
+    assert!(
+        lines[0].contains(&format!("{names} and 2 more;")),
+        "{}",
+        lines[0]
+    );
+}
+
+#[test]
 fn a_watched_folder_equal_to_its_restore_gives_no_such_warning() {
     let setup = sessioned();
     restored(&setup, "DRV-0001");
