@@ -94,7 +94,10 @@ After this mission each of these says what happened, and CI compiles the Windows
    - `exited` is the check's own exit code (`exit_code` of its status). It is `None` when the check was stopped before it started.
    - `code` is the code the command ends with. Today's rule gives it: the signal's, else 1.
 
-   The JSON `code` of an interrupted check is `exited`, in `checks` and in `merge`. The field is absent when `exited` is `None`. The exit code of `checks` and of `merge` stays `code`. The text line stays `interrupted`. Through the binary, in `tests/cli/checks.rs`: a check that traps INT and exits 0, with `checks` sent INT, gives exit 130 and `"code": 0` in JSON. The existing test `a_check_that_ignores_the_interrupt…`-style cases still give 130.
+   The JSON `code` of an interrupted check is `exited`, in `checks` and in `merge`. The field is absent when `exited` is `None`. The exit code of `checks` and of `merge` stays `code`. The text line stays `interrupted`. Tests written first:
+- through the binary, in `tests/cli/checks.rs`: a check that traps INT and exits 0, with `checks` sent INT, gives exit 130 and `"code": 0` in JSON;
+- `an_interrupt_during_a_check_ends_the_run_with_the_checks_code` and `an_interrupt_just_after_a_check_ends_prints_the_summary_and_exits_130` still give 130 unchanged;
+- `a_check_is_not_started_once_the_stop_says_so_and_ends_in_interrupted` in `checks/tests.rs` asserts `Interrupted { exited: None, code: 130 }`.
 
    The fields of `Check` lose `pub`. `run_all` checks every name with `valid_name` (exists) before it creates the log folder or runs anything. A bad name is refused with `cannot run the checks`, naming the check, and no check runs. Unit test in `checks/tests.rs`: `[valid "first" that touches a file, "../x"]` returns the failure, the file is absent, and nothing is written outside `.minifactory/checks/`.
 
@@ -151,7 +154,7 @@ After this mission each of these says what happened, and CI compiles the Windows
 - [ ] `run` with a command that cannot be spawned still says `cannot launch`, and the session ends `failed` (existing tests in `run_sessions.rs`, `run_push.rs`, `run_questions.rs`, unchanged). `grep -n "cannot wait for" crates/minifactory-cli/src/run.rs crates/minifactory-cli/src/orchestrate.rs` prints one line in each file.
 - [ ] `RUSTFLAGS="-D warnings" cargo check --workspace --target x86_64-pc-windows-gnu` passes, and `ci.yml` runs it as its last step.
 - [ ] `minifactory checks`, sent INT while a check that traps INT and exits 0 runs, exits 130, and its JSON gives that check `"code": 0` and `"result": "interrupted"`. Shown by a binary test in `tests/cli/checks.rs`.
-- [ ] A check stopped before it starts (the existing unit test with `Interrupted` at 130) has `exited: None`, and its JSON entry has no `code`.
+- [ ] A check stopped before it starts has `exited: None` (`a_check_is_not_started_once_the_stop_says_so_and_ends_in_interrupted`, updated). Its JSON entry has no `code`, shown by a unit test of `report` in `checks/tests.rs`.
 - [ ] `run_all` with `[first, "../x"]` refuses with `cannot run the checks`, runs neither check, and writes nothing. Shown by a unit test in `checks/tests.rs`. `grep -n "pub name\|pub command\|pub timeout_seconds" crates/minifactory-cli/src/checks.rs` prints nothing.
 - [ ] `orchestrate MIS-0001` whose coder damages the mission's ref prints `stopped:` with a next command, exits 1, and with `--json` holds `stop` and the coder step. Shown by a binary test in `tests/cli/orchestrate.rs`.
 - [ ] `orchestrate MIS-0001` with a plain file at the worktree path prints `stopped:` whose reason names the worktree, launches no session, and exits 1. Shown by a binary test.
