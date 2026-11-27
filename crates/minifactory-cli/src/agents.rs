@@ -4,13 +4,13 @@ use std::io::ErrorKind;
 use std::path::Path;
 
 use anyhow::Result;
-use minifactory_model::{Decision, DecisionId, DecisionStatus};
+use minifactory_model::{Decision, DecisionStatus};
 use minifactory_store::Store;
 use serde_json::json;
 
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::shown;
+use crate::read::{self, Listed};
 
 /// The file, at the root of the working tree.
 const FILE: &str = "AGENTS.md";
@@ -50,38 +50,11 @@ pub fn digest(decisions: &[Decision]) -> String {
     text
 }
 
-/// A ref the store skips, or a decision it cannot read: reference and reason.
-type Stray = (String, String);
-
 /// Every decision the store holds, and the refs it could not read as one: reported as
 /// `list` reports them, never a failure.
-fn decisions(store: &Store) -> Result<(Vec<Decision>, Vec<Stray>), Failure> {
-    let listing = store
-        .list::<DecisionId>()
-        .map_err(|err| Failure::store("cannot list decisions", &err))?;
-    let mut strays: Vec<Stray> = listing
-        .strays
-        .iter()
-        .map(|stray| {
-            (
-                stray.reference.clone(),
-                shown::stray_reason(stray.reason).to_owned(),
-            )
-        })
-        .collect();
-    let mut decisions = Vec::new();
-    for id in listing.ids {
-        match store.read::<Decision>(id) {
-            Ok(Some(entry)) => decisions.push(entry.snapshot),
-            // Removed since it was listed.
-            Ok(None) => {}
-            Err(err) if err.is_about_content() => {
-                strays.push((minifactory_store::layout::ref_of(id), err.to_string()));
-            }
-            Err(err) => return Err(shown::unreadable(&id, &err)),
-        }
-    }
-    Ok((decisions, strays))
+fn decisions(store: &Store) -> Result<(Vec<Decision>, Vec<(String, String)>), Failure> {
+    let Listed { snapshots, strays } = read::listed::<Decision>(store)?;
+    Ok((snapshots, strays))
 }
 
 /// Whether the file holds exactly `text`; a missing file does not.
