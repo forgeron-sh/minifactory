@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.0 (2026-11-27)
+
+One rule added at the human's request.
+
+Changed:
+- `write-mission` and `write-milestone`: when a mission changes a function's signature, every caller, tests included, is found by search and put in `touches`. MIS-0039 edited `orchestrate.rs` outside its touches for this reason (NB-0140).
+
+Expected effect: no coder stopped, or edits accepted outside `touches`, because a changed signature breaks a caller the author did not list.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 1.1.0 (2026-11-25)
 
 Two rules added at the human's request.

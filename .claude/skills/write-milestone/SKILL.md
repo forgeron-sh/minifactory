@@ -45,4 +45,4 @@ N. **<Outcome>, tests first.** <What exists at the end, observable.> <Names, sig
 - [ ] Each edge case has a result or is excluded in the mission's Scope.
 - [ ] The proof is tests written first that fail before the code. "It compiles" is not a proof.
 - [ ] At least one checklist line depends on this milestone.
-- [ ] Every file it needs is inside the mission's `touches`.
+- [ ] Every file it needs is inside the mission's `touches`, including every caller of a function whose signature it changes, found by search, tests included.

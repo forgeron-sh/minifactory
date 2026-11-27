@@ -1,7 +1,7 @@
 +++
 id = "DEC-0030"
 title = "The hypervision: minifactory overview, one read-only screen over the projects listed in a user file, one line each, opening each project's view"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
@@ -66,12 +66,13 @@ Why a file: the list belongs to a person and a machine, like the agent command. 
 - A header: `minifactory overview`, the number of projects, the time of the last reading.
 - One line per project: its name, the number of sessions running, of items waiting on the human, of queued missions, the strays when there are any, and its path.
 - A project that cannot be read shows its name, `unreadable`, the error and its cause on one line, and its path. Every other project is read and shown as usual. Causes in this set: the path does not exist, it is not in a git repository, the store fails to read.
-- Keys: up and down move, Enter opens the selected project, `r` reads now, `q` and Ctrl-C quit.
+- Keys: up and down move, Enter opens the selected project, `r` reads now, `q` quits, Ctrl-C asks to quit (below).
 
 **Opening a project.** Enter shows that project's `view` screen, read-only, over that project's store.
 - It is the view's own screen and keys, with `--read-only`'s behaviour.
 - Its detail screen reads from that project's store, never from the directory the overview was started in.
-- `q` and Ctrl-C leave it and come back to the overview.
+- `q` leaves it and comes back to the overview.
+- Ctrl-C asks to quit the whole tool, as at the overview (below).
 - An unreadable project does not open. The status line repeats its error.
 - An error while a project is open closes it and comes back to the overview, with the error on the status line.
 
@@ -83,6 +84,13 @@ Why a file: the list belongs to a person and a machine, like the agent command. 
 **Without a terminal.** When stdout is not a terminal, or with `--json`, `overview` prints the overview once and exits 0, one line per project, with the same words as the screen.
 - The `--json` value is one object per project: name, path, counts, and the error when unreadable.
 - `view` refuses without a terminal. `overview` prints instead, because a list of counts is useful in a script and makes the command testable end to end without a pseudo-terminal (NB-0143).
+
+**Ctrl-C quits the tool, after a confirmation.** Set by the human on 2026-11-27.
+- Ctrl-C, at the overview or in an opened project, shows one confirmation line: `Quit minifactory overview? Ctrl-C again or y to quit, any other key to stay.`
+- A second Ctrl-C, or `y`, gives the terminal back and ends the overview with code 0, as `q` at the overview does. Any other key, Esc included, removes the line and changes nothing.
+- Why: Ctrl-C means "leave the tool" in a terminal. Going back one level would surprise; quitting at once would lose the screen on a slip, so one confirmation, which a double Ctrl-C passes quickly.
+- `minifactory view` alone keeps DEC-0027's behaviour: Ctrl-C quits at once.
+- A real SIGINT (not the key read in raw mode) is a signal, below.
 
 **Signals.** As `view`: TERM, HUP and INT restore the terminal and end the overview with `run`'s exit codes (DEC-0026, DEC-0028).
 

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0029"
 title = "A mission holds its lane, difficulty and model from its creation; run fills them into the agent's command, and agent.toml maps the other roles to a model"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
