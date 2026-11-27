@@ -8,8 +8,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{MissionId, SessionId};
-use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
+use crate::id::{EntityId, MissionId, SessionId};
+use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp, one_line};
 use crate::role::Role;
 
 /// How many intervals without a heartbeat make a session stale: one missed heartbeat
@@ -125,11 +125,15 @@ impl Session {
         if interval_seconds == 0 {
             return Err(SessionError::ZeroInterval);
         }
+        let host = host.into();
+        if host.chars().any(char::is_control) {
+            return Err(SessionError::ControlInHost);
+        }
         Ok(Self {
             id,
             mission,
             role,
-            host: host.into(),
+            host,
             started_at,
             interval_seconds,
             last_heartbeat: started_at,
@@ -186,6 +190,14 @@ impl Snapshot for Session {
                 last: self.last_heartbeat,
             });
         }
+        // Another process records a session lost once it is stale: a session that still
+        // runs by its own last heartbeat is not lost.
+        if matches!(event, SessionEvent::Lost { .. }) && self.state(at) == SessionState::Running {
+            return Err(Refusal::SessionRunning {
+                session: self.id,
+                at,
+            });
+        }
         let mut next = self.clone();
         match event {
             SessionEvent::Heartbeat { .. } => next.last_heartbeat = at,
@@ -208,6 +220,7 @@ impl Snapshot for Session {
         if self.interval_seconds == 0 {
             return Err(SnapshotIssue::SessionZeroInterval { session });
         }
+        one_line(EntityId::Session(session), "host", &self.host)?;
         let ends_before = self.end.is_some_and(|end| end.at() < self.last_heartbeat);
         if self.last_heartbeat < self.started_at || ends_before {
             return Err(SnapshotIssue::SessionBackwards { session });

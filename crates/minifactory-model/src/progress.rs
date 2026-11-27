@@ -326,6 +326,20 @@ pub enum Refusal {
     SessionRunning { session: SessionId, at: Timestamp },
 }
 
+/// Refuses `text` when it holds a control character (`char::is_control`: a line break, a
+/// tab, U+0085), so a free-text field that is printed on one line stays on one line.
+pub(crate) fn one_line(
+    entity: EntityId,
+    field: &'static str,
+    text: &str,
+) -> Result<(), SnapshotIssue> {
+    if text.chars().any(char::is_control) {
+        Err(SnapshotIssue::ControlCharacter { entity, field })
+    } else {
+        Ok(())
+    }
+}
+
 /// Why a snapshot read from storage cannot be one the fold of its events produced.
 /// Deserialization checks the shape of a snapshot; these are the rules between fields.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -558,6 +572,11 @@ impl Snapshot for MilestoneSnapshot {
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
         let milestone = self.milestone.id;
+        one_line(
+            EntityId::Milestone(milestone),
+            "title",
+            &self.milestone.title,
+        )?;
         let (tested, implemented) = match self.state {
             MilestoneState::Planned | MilestoneState::Started => (false, false),
             MilestoneState::TestsWritten => (true, false),
@@ -629,6 +648,7 @@ impl Snapshot for FixSnapshot {
     /// Whether the item belongs to its mission and to a round it opened needs the
     /// mission: [`crate::flow::Board::from_snapshots`] checks it.
     fn validate(&self) -> Result<(), SnapshotIssue> {
+        one_line(EntityId::Fix(self.item.id), "title", &self.item.title)?;
         let round = self.item.round;
         if round == 0 || round > MAX_FIX_ROUNDS {
             return Err(SnapshotIssue::FixRoundOutOfRange {

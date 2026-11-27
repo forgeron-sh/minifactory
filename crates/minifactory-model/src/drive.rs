@@ -305,6 +305,19 @@ impl Snapshot for Drive {
     /// Writers that cannot read are reported by [`Drive::issues`], not refused
     /// (DEC-0004 is silent on them), so a drive read back has nothing to refuse.
     fn validate(&self) -> Result<(), SnapshotIssue> {
+        let caps = self.caps();
+        let zero = |cap| {
+            Err(SnapshotIssue::DriveZeroCap {
+                drive: self.id,
+                cap,
+            })
+        };
+        if caps.bytes == 0 {
+            return zero("bytes");
+        }
+        if caps.files == 0 {
+            return zero("files");
+        }
         Ok(())
     }
 }
