@@ -7,6 +7,8 @@ use crate::role::HumanForm;
 
 const INTERVAL: u64 = 300;
 const START: u64 = 1_000_000;
+/// The first second a session started at `START` is stale.
+const STALE: u64 = START + 3 * INTERVAL;
 
 fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
@@ -269,7 +271,7 @@ fn lost_is_accepted() {
 
 #[test]
 fn a_heartbeat_after_an_end_is_refused() {
-    for end in [ended(START + 10), lost(START + 10)] {
+    for end in [ended(START + 10), lost(STALE)] {
         let over = started().apply(&end).unwrap();
         assert_eq!(
             over.apply(&heartbeat(START + 20)),
@@ -280,7 +282,7 @@ fn a_heartbeat_after_an_end_is_refused() {
 
 #[test]
 fn an_end_after_an_end_is_refused() {
-    for first in [ended(START + 10), lost(START + 10)] {
+    for first in [ended(START + 10), lost(STALE)] {
         for second in [ended(START + 20), lost(START + 20)] {
             let over = started().apply(&first).unwrap();
             assert_eq!(
@@ -347,7 +349,7 @@ fn a_reader_clock_behind_the_last_heartbeat_sees_a_running_session() {
 #[test]
 fn an_ended_or_lost_session_keeps_its_state_whatever_the_time() {
     let over = started().apply(&ended(START + 10)).unwrap();
-    let gone = started().apply(&lost(START + 10)).unwrap();
+    let gone = started().apply(&lost(STALE)).unwrap();
     for now in [
         START,
         START + 10,
@@ -470,4 +472,98 @@ fn failed_is_an_end_serialized_failed() {
     );
     assert_eq!(session.validate(), Ok(()));
     assert_eq!(session.state(at(START + 10_000)), SessionState::Ended);
+}
+
+// MIS-0044: a session still running by its own last heartbeat is not lost (NB-0080).
+
+#[test]
+fn lost_is_refused_while_the_session_is_running_and_accepted_when_it_turns_stale() {
+    let session = started().apply(&heartbeat(START + 100)).unwrap();
+    let stale = START + 100 + 3 * INTERVAL;
+    assert_eq!(
+        session.apply(&lost(stale - 1)),
+        Err(Refusal::SessionRunning {
+            session: ses(),
+            at: at(stale - 1)
+        })
+    );
+    assert_eq!(
+        session.apply(&lost(stale)).unwrap().end,
+        Some(SessionEnd::Lost { at: at(stale) })
+    );
+    assert_eq!(
+        started().apply(&lost(START)),
+        Err(Refusal::SessionRunning {
+            session: ses(),
+            at: at(START)
+        })
+    );
+}
+
+#[test]
+fn an_end_that_the_session_wrote_itself_is_accepted_while_it_runs() {
+    assert!(started().apply(&ended(START + 1)).is_ok());
+}
+
+#[test]
+fn a_refused_lost_names_the_session_on_one_line() {
+    let err = started().apply(&lost(START + 1)).unwrap_err();
+    let text = err.to_string();
+    assert!(text.contains("SES-0001"), "{text}");
+    assert_eq!(text.lines().count(), 1);
+}
+
+// MIS-0044: a host is one line (NB-0078).
+
+const CONTROLS: [&str; 4] = ["\t", "\n", "\r", "\u{85}"];
+
+#[test]
+fn a_host_with_a_control_character_is_refused_at_start_and_by_validate() {
+    for control in CONTROLS {
+        let host = format!("evil{control}SES-9999  running");
+        assert_eq!(
+            Session::start(
+                ses(),
+                MissionId::new(7),
+                Role::Coder,
+                host.as_str(),
+                at(START),
+                INTERVAL
+            ),
+            Err(SessionError::ControlInHost),
+            "{control:?}"
+        );
+        let session = Session {
+            host: host.clone(),
+            ..started()
+        };
+        assert_eq!(
+            session.validate(),
+            Err(SnapshotIssue::ControlCharacter {
+                entity: EntityId::Session(ses()),
+                field: "host"
+            }),
+            "{control:?}"
+        );
+        let text = session.validate().unwrap_err().to_string();
+        assert!(text.contains("SES-0001") && text.contains("host"), "{text}");
+        assert!(!text.contains("evil"), "{text}");
+        assert_eq!(text.lines().count(), 1);
+    }
+    let spaced = Session {
+        host: "my laptop  2".to_owned(),
+        ..started()
+    };
+    assert_eq!(spaced.validate(), Ok(()));
+    assert!(
+        Session::start(
+            ses(),
+            MissionId::new(7),
+            Role::Coder,
+            "my laptop",
+            at(START),
+            INTERVAL
+        )
+        .is_ok()
+    );
 }

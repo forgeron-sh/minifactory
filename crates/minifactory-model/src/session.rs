@@ -71,6 +71,8 @@ pub enum SessionError {
     NotAnAgent { role: Role },
     #[error("a session needs a heartbeat interval of at least one second")]
     ZeroInterval,
+    #[error("a session host cannot hold a control character")]
+    ControlInHost,
 }
 
 /// What a session's state is at a given time.

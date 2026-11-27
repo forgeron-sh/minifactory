@@ -640,3 +640,27 @@ fn content_issues_judges_by_the_drives_own_caps() {
     );
     assert_eq!(notebook.content_issues(&thousand_and_one), []);
 }
+
+// MIS-0044: a drive record with a zero cap is refused (NB-0081).
+
+#[test]
+fn a_drive_with_a_zero_cap_fails_validate() {
+    for (bytes, files, cap) in [(0, 1, "bytes"), (1, 0, "files"), (0, 0, "bytes")] {
+        let mut zero = drive(&[], Readers::Everyone);
+        zero.caps = Some(DriveCaps { bytes, files });
+        assert_eq!(
+            zero.validate(),
+            Err(SnapshotIssue::DriveZeroCap {
+                drive: DriveId::new(1),
+                cap
+            }),
+            "{bytes} {files}"
+        );
+        let text = zero.validate().unwrap_err().to_string();
+        assert!(text.contains("DRV-0001") && text.contains(cap), "{text}");
+        assert_eq!(text.lines().count(), 1);
+    }
+    let mut one = drive(&[], Readers::Everyone);
+    one.caps = Some(DriveCaps { bytes: 1, files: 1 });
+    assert_eq!(one.validate(), Ok(()));
+}
