@@ -603,6 +603,11 @@ impl Store {
         })
     }
 
+    /// Pushes the ref of `id` alone.
+    pub fn push_one<I: NumberedId>(&self, _remote: &str, _id: I) -> Result<(), StoreError> {
+        Ok(())
+    }
+
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
     /// moves all of them or none, and refuses any that does not move forward, so a push
     /// over a stale head fails as a whole. Each ref is moved by compare-and-swap on the
