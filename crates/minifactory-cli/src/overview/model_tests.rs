@@ -31,10 +31,20 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
-/// A ref a store cannot read: a commit of the empty tree under a mission's name.
+/// A store that fails to read: the object a mission's ref points to is gone.
 fn corrupt(f: &Fixture) {
+    f.mission("Lost", 1);
     let dir = f.path();
-    let tree = git(dir, &["hash-object", "-t", "tree", "-w", "--stdin"]);
+    let head = git(dir, &["rev-parse", "refs/minifactory/missions/MIS-0001"]);
+    let (fan, rest) = head.split_at(2);
+    let object = dir.join(".git").join("objects").join(fan).join(rest);
+    std::fs::remove_file(object).expect("a loose object");
+}
+
+/// A ref that holds no entity: `inbox` reports it as a stray.
+fn stray(f: &Fixture) {
+    let dir = f.path();
+    let tree = git(dir, &["mktree"]);
     let commit = git(
         dir,
         &[
@@ -50,7 +60,7 @@ fn corrupt(f: &Fixture) {
     );
     git(
         dir,
-        &["update-ref", "refs/minifactory/sessions/SES-0099", &commit],
+        &["update-ref", "refs/minifactory/missions/junk", &commit],
     );
 }
 
@@ -198,6 +208,19 @@ fn a_missing_path_a_path_outside_a_repository_and_a_corrupt_store_are_unreadable
     for at in [1, 4] {
         assert_eq!(counts(&lines[at]).queued, 2);
     }
+}
+
+#[test]
+fn a_stray_ref_is_counted_and_shown() {
+    let f = Fixture::empty();
+    stray(&f);
+    let lines = read_all(&[project("stray", f.path())], f.now);
+    assert_eq!(counts(&lines[0]).strays, 1);
+    assert!(
+        lines[0].text().contains("  strays 1  "),
+        "{}",
+        lines[0].text()
+    );
 }
 
 #[test]
