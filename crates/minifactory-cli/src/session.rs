@@ -418,24 +418,13 @@ mod imp {
     }
 
     pub fn spawn_and_wait(
-        command: Command,
-        deadline: Option<Instant>,
-        ignored: Ignored,
-        relay: Relay,
-        watch: Option<&Watch>,
-        tick: &mut dyn FnMut(),
-    ) -> Result<Ended, SessionError> {
-        run(command, deadline, ignored, relay, watch, tick).map_err(SessionError::NotStarted)
-    }
-
-    fn run(
         mut command: Command,
         deadline: Option<Instant>,
         ignored: Ignored,
         relay: Relay,
         watch: Option<&Watch>,
         tick: &mut dyn FnMut(),
-    ) -> io::Result<Ended> {
+    ) -> Result<Ended, SessionError> {
         #[cfg(test)]
         before_handlers();
         let own_group = deadline.is_some();
@@ -443,8 +432,8 @@ mod imp {
             command.process_group(0);
         }
         // Declared first, so it is released after the handlers of this call.
-        let _listener = Listener::new(ignored)?;
-        let caught = catch(ignored)?;
+        let _listener = Listener::new(ignored).map_err(SessionError::NotStarted)?;
+        let caught = catch(ignored).map_err(SessionError::NotStarted)?;
         // A signal that landed after the caller read its watch and before the handlers
         // above were set reached the watch only, which nobody reads again: read it now,
         // so it is relayed like one raised earlier.
@@ -452,70 +441,77 @@ mod imp {
             raised: Raised(relay.raised.0 | watch.map_or(0, |watch| watch.pending().0)),
             ..relay
         };
-        let result = command.spawn().and_then(|mut child| {
-            let pid = Pid::from_child(&child);
-            let mut interrupted = false;
-            // Signals raised before the spawn went to the caller's own group, which did not
-            // hold the child yet: they are sent to it now. Without a group of its own the
-            // child gets TERM, which `run` passes on to its agent whatever was raised.
-            let mut term = false;
-            for (_, signal, bit) in SIGNALS {
-                if relay.raised.0 & bit.0 == 0 {
-                    continue;
-                }
-                interrupted = true;
-                if own_group {
-                    sent(kill_process_group(pid, signal))?;
-                } else {
-                    term = true;
-                }
-            }
-            if term {
-                sent(kill_process(pid, Signal::TERM))?;
-            }
-            let forward = || -> io::Result<()> {
-                for each in &caught {
-                    if !each.flag.swap(false, Ordering::SeqCst) {
-                        continue;
-                    }
-                    // Counted whether passed on or not: without a group of its own, the
-                    // session got the terminal's interrupt or hangup directly.
-                    interrupted = true;
-                    if own_group {
-                        sent(kill_process_group(pid, each.signal))?;
-                    } else if relay.all || each.signal == Signal::TERM {
-                        // The terminal already sent an interrupt or a hangup to the whole
-                        // foreground group, the session included; a TERM aimed at run alone
-                        // is passed on. A caller that cannot tell a terminal's signal from
-                        // a `kill`'s passes every one, as TERM: `run` ignores an interrupt
-                        // aimed at it alone, and passes a TERM on to its agent.
-                        sent(kill_process(pid, Signal::TERM))?;
-                    }
-                }
-                tick();
-                Ok(())
-            };
-            let waited = wait_until(&mut child, deadline, forward)?;
-            match waited {
-                Some(status) => {
-                    // A signal caught after the last poll is still the user's.
-                    for each in &caught {
-                        if each.flag.swap(false, Ordering::SeqCst) {
-                            interrupted = true;
+        let result = command
+            .spawn()
+            .map_err(SessionError::NotStarted)
+            .and_then(|mut child| {
+                // What fails from here on happened after the spawn.
+                (|| -> io::Result<Ended> {
+                    let pid = Pid::from_child(&child);
+                    let mut interrupted = false;
+                    // Signals raised before the spawn went to the caller's own group, which did not
+                    // hold the child yet: they are sent to it now. Without a group of its own the
+                    // child gets TERM, which `run` passes on to its agent whatever was raised.
+                    let mut term = false;
+                    for (_, signal, bit) in SIGNALS {
+                        if relay.raised.0 & bit.0 == 0 {
+                            continue;
+                        }
+                        interrupted = true;
+                        if own_group {
+                            sent(kill_process_group(pid, signal))?;
+                        } else {
+                            term = true;
                         }
                     }
-                    if interrupted {
-                        Ok(Ended::Interrupted(status))
-                    } else {
-                        Ok(Ended::Exited(status))
+                    if term {
+                        sent(kill_process(pid, Signal::TERM))?;
                     }
-                }
-                None => {
-                    stop_group(&mut child, pid)?;
-                    Ok(Ended::TimedOut)
-                }
-            }
-        });
+                    let forward = || -> io::Result<()> {
+                        for each in &caught {
+                            if !each.flag.swap(false, Ordering::SeqCst) {
+                                continue;
+                            }
+                            // Counted whether passed on or not: without a group of its own, the
+                            // session got the terminal's interrupt or hangup directly.
+                            interrupted = true;
+                            if own_group {
+                                sent(kill_process_group(pid, each.signal))?;
+                            } else if relay.all || each.signal == Signal::TERM {
+                                // The terminal already sent an interrupt or a hangup to the whole
+                                // foreground group, the session included; a TERM aimed at run alone
+                                // is passed on. A caller that cannot tell a terminal's signal from
+                                // a `kill`'s passes every one, as TERM: `run` ignores an interrupt
+                                // aimed at it alone, and passes a TERM on to its agent.
+                                sent(kill_process(pid, Signal::TERM))?;
+                            }
+                        }
+                        tick();
+                        Ok(())
+                    };
+                    let waited = wait_until(&mut child, deadline, forward)?;
+                    match waited {
+                        Some(status) => {
+                            // A signal caught after the last poll is still the user's.
+                            for each in &caught {
+                                if each.flag.swap(false, Ordering::SeqCst) {
+                                    interrupted = true;
+                                }
+                            }
+                            if interrupted {
+                                Ok(Ended::Interrupted(status))
+                            } else {
+                                Ok(Ended::Exited(status))
+                            }
+                        }
+                        None => {
+                            stop_group(&mut child, pid)?;
+                            Ok(Ended::TimedOut)
+                        }
+                    }
+                })()
+                .map_err(SessionError::NotWaited)
+            });
         release(caught);
         result
     }
@@ -562,7 +558,6 @@ mod imp {
 
 #[cfg(not(unix))]
 mod imp {
-    use std::io;
     use std::process::Command;
     use std::time::Instant;
 
@@ -599,12 +594,12 @@ mod imp {
             tick();
             Ok(())
         })
-        .map_err(SessionError::NotStarted)?;
+        .map_err(SessionError::NotWaited)?;
         match waited {
             Some(status) => Ok(Ended::Exited(status)),
             None => {
-                child.kill().map_err(SessionError::NotStarted)?;
-                child.wait().map_err(SessionError::NotStarted)?;
+                child.kill().map_err(SessionError::NotWaited)?;
+                child.wait().map_err(SessionError::NotWaited)?;
                 Ok(Ended::TimedOut)
             }
         }

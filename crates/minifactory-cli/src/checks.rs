@@ -128,9 +128,13 @@ pub enum Verdict {
     Failed(u8),
     /// Its time was up: it was stopped with its children.
     TimedOut,
-    /// It ended after an interrupt, a termination or a hangup reached this process: its
-    /// exit code, as `run` computes it.
-    Interrupted(u8),
+    /// It ended after an interrupt, a termination or a hangup reached this process.
+    /// `exited` is the check's own exit code, none when it was stopped before it started.
+    /// `code` is the code the command ends with: the signal's, else 1.
+    Interrupted {
+        exited: Option<u8>,
+        code: u8,
+    },
     /// The program could not be spawned, with the cause.
     NotStarted(String),
     /// The program was spawned and its end is unknown, with the cause.
@@ -143,7 +147,7 @@ impl Verdict {
             Self::Passed => true,
             Self::Failed(_)
             | Self::TimedOut
-            | Self::Interrupted(_)
+            | Self::Interrupted { .. }
             | Self::NotStarted(_)
             | Self::Lost(_) => false,
         }
@@ -154,7 +158,7 @@ impl Verdict {
             Self::Passed => "passed",
             Self::Failed(_) => "failed",
             Self::TimedOut => "timed out",
-            Self::Interrupted(_) => "interrupted",
+            Self::Interrupted { .. } => "interrupted",
             Self::NotStarted(_) => "not started",
             Self::Lost(_) => "lost",
         }
@@ -164,7 +168,7 @@ impl Verdict {
     const fn code(&self) -> Option<u8> {
         match self {
             Self::Passed => Some(0),
-            Self::Failed(code) | Self::Interrupted(code) => Some(*code),
+            Self::Failed(code) | Self::Interrupted { code, .. } => Some(*code),
             Self::TimedOut | Self::NotStarted(_) | Self::Lost(_) => None,
         }
     }
@@ -250,7 +254,7 @@ fn run_one(
     if let Some(code) = stop() {
         return Ok(Outcome {
             name: check.name.clone(),
-            verdict: Verdict::Interrupted(code),
+            verdict: Verdict::Interrupted { exited: None, code },
             duration: Duration::ZERO,
             log,
         });
@@ -261,10 +265,13 @@ fn run_one(
         Ok(Ended::TimedOut) => Verdict::TimedOut,
         // An interrupted check that still exited 0 is not a pass: nothing merges on it.
         // The code is the signal's when the caller holds a watch that tells which came.
-        Ok(Ended::Interrupted(status)) => Verdict::Interrupted(match exit_code(status) {
-            0 => stop().unwrap_or(1),
-            code => code,
-        }),
+        Ok(Ended::Interrupted(status)) => Verdict::Interrupted {
+            exited: Some(exit_code(status)),
+            code: match exit_code(status) {
+                0 => stop().unwrap_or(1),
+                code => code,
+            },
+        },
         Err(err @ SessionError::NotStarted(_)) => Verdict::NotStarted(err.to_string()),
         Err(err @ SessionError::NotWaited(_)) => Verdict::Lost(err.to_string()),
     };
@@ -384,7 +391,7 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
     for outcome in outcomes {
         let seconds = (outcome.duration.as_secs_f64() * 10.0).round() / 10.0;
         let how = match &outcome.verdict {
-            Verdict::Passed | Verdict::TimedOut | Verdict::Interrupted(_) => {
+            Verdict::Passed | Verdict::TimedOut | Verdict::Interrupted { .. } => {
                 outcome.verdict.name().to_owned()
             }
             Verdict::Failed(code) => format!("failed with code {code}"),
@@ -410,7 +417,7 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
     let output = Output::new(text, json!({ "passed": passed, "checks": entries }));
     match outcomes.last().map(|o| &o.verdict) {
         _ if passed => output,
-        Some(Verdict::Interrupted(code)) => output.with_code(*code),
+        Some(Verdict::Interrupted { code, .. }) => output.with_code(*code),
         Some(
             Verdict::Passed
             | Verdict::Failed(_)

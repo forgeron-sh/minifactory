@@ -156,7 +156,13 @@ fn a_check_is_not_started_once_the_stop_says_so_and_ends_in_interrupted() {
     let outcomes = run_all(root.path(), &checks, Ignored::default(), &stop).unwrap();
     assert_eq!(outcomes.len(), 2, "{outcomes:?}");
     assert_eq!(outcomes[0].verdict, Verdict::Passed);
-    assert_eq!(outcomes[1].verdict, Verdict::Interrupted(130));
+    assert_eq!(
+        outcomes[1].verdict,
+        Verdict::Interrupted {
+            exited: None,
+            code: 130
+        }
+    );
     assert!(
         !root.path().join("ran").exists(),
         "the second check started"
@@ -199,4 +205,84 @@ fn a_check_whose_wait_fails_after_its_spawn_is_lost_and_the_next_does_not_run() 
     assert_eq!(json["checks"][0]["result"], "lost", "{json}");
     assert!(json["checks"][0].get("code").is_none(), "{json}");
     assert_eq!(json["passed"], false);
+}
+
+fn json_of(output: &Output) -> serde_json::Value {
+    serde_json::from_str(&output.json_line()).unwrap()
+}
+
+fn outcome(name: &str, verdict: Verdict) -> Outcome {
+    Outcome {
+        name: name.to_owned(),
+        verdict,
+        duration: Duration::ZERO,
+        log: PathBuf::from(format!("{name}.log")),
+    }
+}
+
+#[test]
+fn an_interrupted_check_shows_its_own_exit_code_and_the_command_ends_with_the_other() {
+    let outcomes = [outcome(
+        "a",
+        Verdict::Interrupted {
+            exited: Some(0),
+            code: 130,
+        },
+    )];
+    let output = report(&outcomes, 1);
+    let json = json_of(&output);
+    assert_eq!(json["checks"][0]["result"], "interrupted", "{json}");
+    assert_eq!(json["checks"][0]["code"], 0, "{json}");
+    assert_eq!(output.code(), Some(130));
+    assert!(
+        output.text().starts_with("a interrupted "),
+        "{}",
+        output.text()
+    );
+}
+
+#[test]
+fn a_check_stopped_before_it_starts_has_no_code_in_the_report() {
+    let outcomes = [outcome(
+        "a",
+        Verdict::Interrupted {
+            exited: None,
+            code: 130,
+        },
+    )];
+    let output = report(&outcomes, 1);
+    let json = json_of(&output);
+    assert_eq!(json["checks"][0]["result"], "interrupted", "{json}");
+    assert!(json["checks"][0].get("code").is_none(), "{json}");
+    assert_eq!(output.code(), Some(130));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bad_name_refuses_the_run_before_any_check_runs_or_any_log_is_written() {
+    let root = tempfile::tempdir().unwrap();
+    let ran = root.path().join("ran");
+    let checks = [
+        Check {
+            name: "first".to_owned(),
+            command: vec!["touch".to_owned(), ran.display().to_string()],
+            timeout_seconds: None,
+        },
+        Check {
+            name: "../x".to_owned(),
+            command: vec!["true".to_owned()],
+            timeout_seconds: None,
+        },
+    ];
+    let failure = run_all(root.path(), &checks, Ignored::default(), &|| None).unwrap_err();
+    let line = failure.to_string();
+    assert!(line.contains("cannot run the checks"), "{line}");
+    assert!(line.contains("../x"), "{line}");
+    assert_eq!(line.lines().count(), 1, "{line}");
+    assert!(!ran.exists(), "the first check ran");
+    let written: Vec<_> = std::fs::read_dir(root.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert!(written.is_empty(), "{written:?}");
 }

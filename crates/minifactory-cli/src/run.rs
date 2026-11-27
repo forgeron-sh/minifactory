@@ -21,7 +21,9 @@ use serde_json::json;
 use crate::actor::{Actor, ROLE_VAR, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::{Ended, Relay, Watch, exit_code, ignored_signals, spawn_and_wait_with};
+use crate::session::{
+    Ended, Relay, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait_with,
+};
 use crate::shown;
 use crate::write::Fault;
 
@@ -1050,14 +1052,19 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Err(err) => {
             // Never left running: the end is written before the failure is reported.
             recorder.end(Ending::Failed);
-            return Ok(failed(
-                &recorder,
-                Failure::new(
+            let failure = match err {
+                SessionError::NotStarted(_) => Failure::new(
                     &what,
-                    format!("cannot launch or wait for {}: {err}", plan.program),
+                    format!("cannot launch {}: {err}", plan.program),
                     Some(format!("check command in {}", path.display())),
                 ),
-            ));
+                SessionError::NotWaited(_) => Failure::new(
+                    &what,
+                    format!("cannot wait for {}: {err}", plan.program),
+                    None,
+                ),
+            };
+            return Ok(failed(&recorder, failure));
         }
     };
     // Read once the agent stopped, so the questions it asked are there.

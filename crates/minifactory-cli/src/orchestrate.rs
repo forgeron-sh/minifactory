@@ -18,7 +18,9 @@ use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{Turn, hold_reason, turn, waiting_on};
-use crate::session::{Ended, Relay, Watch, exit_code, ignored_signals, spawn_and_wait_with};
+use crate::session::{
+    Ended, Relay, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait_with,
+};
 use crate::{merge, mission, shown, worktree};
 use queue::{Candidate, Disposition, Fate};
 
@@ -719,7 +721,15 @@ impl Live<'_> {
         let ended =
             spawn_and_wait_with(command, None, ignored, relay, Some(self.watch), &mut || {})
                 .map_err(|err| {
-                    Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
+                    let why = match err {
+                        SessionError::NotStarted(_) => {
+                            format!("cannot launch minifactory run: {err}")
+                        }
+                        SessionError::NotWaited(_) => {
+                            format!("cannot wait for minifactory run: {err}")
+                        }
+                    };
+                    Failure::new(&what, why, None)
                 })?;
         let interrupted = matches!(ended, Ended::Interrupted(_));
         let code = match ended {
