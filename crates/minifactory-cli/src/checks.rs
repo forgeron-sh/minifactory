@@ -19,9 +19,9 @@ use crate::session::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
     /// Also the name of its log, so it is restricted to what a file name can hold safely.
-    pub name: String,
-    pub command: Vec<String>,
-    pub timeout_seconds: Option<NonZeroU64>,
+    name: String,
+    command: Vec<String>,
+    timeout_seconds: Option<NonZeroU64>,
 }
 
 const NAME_MAX: usize = 40;
@@ -165,10 +165,12 @@ impl Verdict {
     }
 
     /// The code the check exited with, when it did.
-    const fn code(&self) -> Option<u8> {
+    pub(crate) const fn code(&self) -> Option<u8> {
         match self {
             Self::Passed => Some(0),
-            Self::Failed(code) | Self::Interrupted { code, .. } => Some(*code),
+            Self::Failed(code) => Some(*code),
+            // The check's own code, not the command's.
+            Self::Interrupted { exited, .. } => *exited,
             Self::TimedOut | Self::NotStarted(_) | Self::Lost(_) => None,
         }
     }
@@ -177,10 +179,10 @@ impl Verdict {
 /// What running one check gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
-    pub name: String,
-    pub verdict: Verdict,
-    pub duration: Duration,
-    pub log: PathBuf,
+    pub(crate) name: String,
+    pub(crate) verdict: Verdict,
+    pub(crate) duration: Duration,
+    pub(crate) log: PathBuf,
 }
 
 /// The instant `seconds` from now, or none for a check without a timeout. A time the
@@ -207,6 +209,17 @@ pub fn run_all(
     stop: &dyn Fn() -> Option<u8>,
 ) -> Result<Vec<Outcome>, Failure> {
     let what = "cannot run the checks";
+    // The name is the name of a log: none is written for one that is not a file name.
+    if let Some(check) = checks.iter().find(|check| !valid_name(&check.name)) {
+        return Err(Failure::new(
+            what,
+            format!(
+                "the name {:?} is not 1 to {NAME_MAX} characters from a-z, 0-9 and -, not starting with -",
+                check.name
+            ),
+            Some(format!("rename it in {FILE}")),
+        ));
+    }
     let logs = root.join(LOG_DIR);
     std::fs::create_dir_all(&logs).map_err(|err| {
         Failure::new(

@@ -251,11 +251,7 @@ fn entry(outcome: &Outcome) -> Value {
         "seconds": seconds(outcome),
         "log": outcome.log.display().to_string(),
     });
-    let code = match &outcome.verdict {
-        Verdict::Passed => Some(0),
-        Verdict::Failed(code) | Verdict::Interrupted { code, .. } => Some(*code),
-        Verdict::TimedOut | Verdict::NotStarted(_) | Verdict::Lost(_) => None,
-    };
+    let code = outcome.verdict.code();
     if let (Some(code), Value::Object(map)) = (code, &mut entry) {
         map.insert("code".to_owned(), json!(code));
     }
