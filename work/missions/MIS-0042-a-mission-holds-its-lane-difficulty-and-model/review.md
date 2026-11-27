@@ -44,7 +44,7 @@
 
 ## What I tried to break
 
-- A scratch crate depending on `minifactory-model` by path. `ModelName` refuses `é`, a NUL, trailing space, `\r`, a full-width letter, an Arabic-Indic-like digit, `/x` (leading slash), an 80-byte multi-byte name; it accepts `0x`, `A:B`, `x/../y` (inside the allowed set the mission lists). JSON: `"-opus"` and `""` do not deserialize, `null` reads as none, `"sonnet"` reads. `Full` and ` low` do not parse as `Lane` or `Difficulty`. Held.
+- A scratch crate depending on `minifactory-model` by path. `ModelName` refuses `é`, a NUL, trailing space, `\r`, a full-width letter, a mathematical double-struck digit, `/x` (leading slash), an 80-byte multi-byte name; it accepts `0x`, `A:B`, `x/../y` (inside the allowed set the mission lists). JSON: `"-opus"` and `""` do not deserialize, `null` reads as none, `"sonnet"` reads. `Full` and ` low` do not parse as `Lane` or `Difficulty`. Held.
 - The program is never filled: `command = ["{model}", "{model}"]` prints `{model}` as the command and `sonnet` as the argument (test above). Held.
 - `--lane` against the mission's lane, equal and different: both tests above. Held.
 - `[models]` with `coder`, an unknown role, a table missing `high`, a fourth key, `-x`, `3`, `models = 3`: refused naming the key (unit test, read).
