@@ -716,8 +716,16 @@ fn a_launch_that_fails_still_saves_the_drive_at_the_end() {
         path(&missing)
     ));
     let run = setup.run(&CODER);
-    let line = run.assert_one_line_error();
-    assert!(line.contains("cannot launch"), "{line}");
+    // The file was there before the launch: the watch says so, then the launch fails.
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[0].contains("holds changes never saved"),
+        "{}",
+        lines[0]
+    );
+    assert!(lines[1].contains("cannot launch"), "{}", lines[1]);
     assert_eq!(
         subjects(&setup.repo.path, CONTENT),
         ["DRV-0001: SES-0001 at its end"]
