@@ -81,7 +81,8 @@ fn a_store_method_under_its_own_live_writer_fails_at_once_and_writes_nothing() {
     let before = repo.minifactory_refs();
 
     let writer = store.writer().unwrap();
-    let calls: Vec<(&str, Box<dyn Fn() -> Result<(), StoreError> + '_>)> = vec![
+    type Call<'a> = Box<dyn Fn() -> Result<(), StoreError> + 'a>;
+    let calls: Vec<(&str, Call)> = vec![
         ("writer", Box::new(|| store.writer().map(|_| ()))),
         (
             "write_group",
