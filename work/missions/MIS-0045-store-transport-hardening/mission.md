@@ -1,7 +1,7 @@
 +++
 id = "MIS-0045"
 title = "store transport: push errors keep their cause, a push never sends from an unreadable ref, and a clean answers for its own drive"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
