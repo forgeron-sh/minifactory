@@ -624,3 +624,108 @@ fn a_mission_is_settled_once_every_decided_decision_is_accepted() {
     // A decision given that the mission does not list changes nothing.
     assert_eq!(mission.unsettled(&[accepted(1), accepted(7)]), Vec::new());
 }
+
+/// MIS-0042: the lane, the difficulty and the model of a mission.
+#[test]
+fn lane_and_difficulty_parse_their_word_and_back() {
+    for lane in Lane::ALL {
+        assert_eq!(lane.to_string().parse::<Lane>().unwrap(), lane);
+    }
+    assert_eq!("light".parse::<Lane>().unwrap(), Lane::Light);
+    assert_eq!("full".parse::<Lane>().unwrap(), Lane::Full);
+    assert_eq!(Lane::Light.as_str(), "light");
+    assert_eq!(Lane::Full.as_str(), "full");
+    assert!("fast".parse::<Lane>().is_err());
+    assert!("".parse::<Lane>().is_err());
+    assert!("Full".parse::<Lane>().is_err());
+
+    for difficulty in Difficulty::ALL {
+        assert_eq!(
+            difficulty.to_string().parse::<Difficulty>().unwrap(),
+            difficulty
+        );
+    }
+    assert_eq!("low".parse::<Difficulty>().unwrap(), Difficulty::Low);
+    assert_eq!("medium".parse::<Difficulty>().unwrap(), Difficulty::Medium);
+    assert_eq!("high".parse::<Difficulty>().unwrap(), Difficulty::High);
+    assert_eq!(Difficulty::Low.as_str(), "low");
+    assert_eq!(Difficulty::Medium.as_str(), "medium");
+    assert_eq!(Difficulty::High.as_str(), "high");
+    assert!("hard".parse::<Difficulty>().is_err());
+    assert!("".parse::<Difficulty>().is_err());
+}
+
+#[test]
+fn a_model_name_accepts_the_listed_names_and_refuses_the_others() {
+    let long = format!("a{}", "b".repeat(63));
+    for good in [
+        "sonnet",
+        "opus",
+        "claude-sonnet-4-5",
+        "vendor/model:1.0",
+        "9",
+        "a_b",
+        long.as_str(),
+    ] {
+        let name: ModelName = good.parse().unwrap_or_else(|e| panic!("{good}: {e}"));
+        assert_eq!(name.as_str(), good);
+        assert_eq!(name.to_string(), good);
+    }
+    assert_eq!(long.len(), 64);
+    let too_long = "a".repeat(65);
+    for bad in [
+        "",
+        too_long.as_str(),
+        "-opus",
+        ".opus",
+        "_opus",
+        "son net",
+        "{model}",
+        "sonnet\n",
+        "sonnet\u{e9}",
+    ] {
+        let error = bad.parse::<ModelName>().expect_err(bad);
+        assert!(error.to_string().contains("invalid model name"), "{error}");
+    }
+    let error = "-opus".parse::<ModelName>().unwrap_err();
+    assert!(error.to_string().contains("-opus"), "{error}");
+}
+
+#[test]
+fn a_snapshot_with_a_bad_model_does_not_deserialize() {
+    let text = r#"{"id":"MIS-0001","title":"T","decided":[],"drives":[],"model":"-opus","milestones":[],"body":""}"#;
+    assert!(serde_json::from_str::<Mission>(text).is_err());
+    let text = text.replace("-opus", "opus");
+    assert_eq!(
+        serde_json::from_str::<Mission>(&text).unwrap().model,
+        Some("opus".parse().unwrap())
+    );
+}
+
+#[test]
+fn a_mission_written_before_the_fields_reads_and_writes_back_unchanged() {
+    let text =
+        r#"{"id":"MIS-0001","title":"Older","decided":[],"drives":[],"milestones":[],"body":"b"}"#;
+    let mission: Mission = serde_json::from_str(text).unwrap();
+    assert_eq!(mission.lane, None);
+    assert_eq!(mission.difficulty, None);
+    assert_eq!(mission.model, None);
+    assert_eq!(serde_json::to_string(&mission).unwrap(), text);
+    assert_eq!(
+        serde_json::to_string(&Mission::new(MissionId::new(1), "Older")).unwrap(),
+        r#"{"id":"MIS-0001","title":"Older","decided":[],"drives":[],"milestones":[],"body":""}"#
+    );
+}
+
+#[test]
+fn a_mission_with_the_three_fields_round_trips() {
+    let mut mission = Mission::new(MissionId::new(1), "Fields");
+    mission.lane = Some(Lane::Full);
+    mission.difficulty = Some(Difficulty::High);
+    mission.model = Some("sonnet".parse().unwrap());
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(text.contains("\"lane\":\"full\""), "{text}");
+    assert!(text.contains("\"difficulty\":\"high\""), "{text}");
+    assert!(text.contains("\"model\":\"sonnet\""), "{text}");
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+}

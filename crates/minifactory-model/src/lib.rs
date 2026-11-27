@@ -18,7 +18,8 @@ pub use drive::content::{
 };
 pub use drive::{Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
 pub use entity::{
-    Decision, DecisionEvent, DecisionStatus, FixItem, Milestone, Mission, PlanIssue, Unsettled,
+    Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem, Lane, LaneError,
+    Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
 };
 pub use flow::{
     Board, BoardError, Change, Declaration, FlowIssue, Group, MissionEvent, MissionSnapshot,
