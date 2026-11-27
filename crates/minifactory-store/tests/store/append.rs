@@ -448,10 +448,54 @@ const REF_WRITES: [&str; 5] = [
     "set_target_id",
 ];
 
+/// The arguments of the slice that follows `from`, split at the commas of its own level.
+fn slice_arguments(from: &str) -> Option<Vec<String>> {
+    let open = from.find('[')?;
+    let (mut depth, mut in_string) = (0usize, false);
+    let (mut arguments, mut current) = (Vec::new(), String::new());
+    let mut chars = from[open + 1..].chars();
+    while let Some(c) = chars.next() {
+        if in_string {
+            current.push(c);
+            match c {
+                '\\' => current.extend(chars.next()),
+                '"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => {
+                in_string = true;
+                current.push(c);
+            }
+            '(' | '[' | '{' => {
+                depth += 1;
+                current.push(c);
+            }
+            ')' | '}' => {
+                depth = depth.checked_sub(1)?;
+                current.push(c);
+            }
+            ']' if depth == 0 => {
+                arguments.push(current.trim().to_owned());
+                return Some(arguments);
+            }
+            ']' => {
+                depth -= 1;
+                current.push(c);
+            }
+            ',' if depth == 0 => arguments.push(std::mem::take(&mut current).trim().to_owned()),
+            _ => current.push(c),
+        }
+    }
+    None
+}
+
 /// Whether line `number` of the store's `src/merge.rs` is the move of the base: code,
-/// not a comment, whose only ref-writing call is `update-ref`, and whose statement
-/// (rustfmt puts the arguments on the lines after the call) names `refs/heads` or the
-/// full ref built from it.
+/// not a comment, whose only ref-writing call is `update-ref`, and whose first argument
+/// that is not a flag is a ref under `refs/heads/`: a literal of that prefix, or `&full`
+/// when every `let full` of the file is built by `format!("refs/heads/`.
 fn base_move(lines: &[&str], number: usize) -> bool {
     let line = lines[number];
     if line.trim_start().starts_with("//") {
@@ -460,8 +504,30 @@ fn base_move(lines: &[&str], number: usize) -> bool {
     let only_update_ref = REF_WRITES
         .iter()
         .all(|call| !line.contains(call) || *call == "update-ref");
-    let statement = lines[number..lines.len().min(number + 8)].join("\n");
-    only_update_ref && (statement.contains("refs/heads") || statement.contains("&full"))
+    if !only_update_ref {
+        return false;
+    }
+    let call = lines[number..].join("\n");
+    let Some(arguments) = slice_arguments(&call) else {
+        return false;
+    };
+    let Some(first) = arguments.iter().find(|a| !a.starts_with("\"--")) else {
+        return false;
+    };
+    if first.starts_with("\"refs/heads/") {
+        return true;
+    }
+    if first != "&full" {
+        return false;
+    }
+    let text = lines.join("\n");
+    let mut bindings = text.split("let full").skip(1).peekable();
+    bindings.peek().is_some()
+        && bindings.all(|rest| {
+            rest.split(';')
+                .next()
+                .is_some_and(|binding| binding.contains("format!(\"refs/heads/"))
+        })
 }
 
 /// `base_move` on planted text: the line of the first `update-ref` of `text`.
