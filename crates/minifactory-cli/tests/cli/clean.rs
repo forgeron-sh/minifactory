@@ -328,3 +328,58 @@ fn status_on_a_cleaned_drive_says_so_with_or_without_its_folder() {
         assert_eq!(refs(&repo.path), before);
     }
 }
+
+// MIS-0048 milestone 3: `drive clean` with no identifier fetches once (NB-0077).
+
+/// Runs `drive clean` in `dir` with git's trace written to a file, and returns the trace.
+fn traced_clean(dir: &Path) -> (Run, String) {
+    let trace = dir.parent().unwrap().join("trace.txt");
+    let _removed = std::fs::remove_file(&trace);
+    let output = minifactory(dir)
+        .env("GIT_TRACE", &trace)
+        .args(["drive", "clean"])
+        .output()
+        .unwrap();
+    let run = Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    };
+    (run, std::fs::read_to_string(&trace).unwrap_or_default())
+}
+
+#[test]
+fn with_an_authority_and_several_drives_the_clean_fetches_once() {
+    let pair = Pair::new();
+    step(&pair.a, &["init", "--authority", "origin"]);
+    done(&pair.a, 1);
+    done(&pair.a, 2);
+    ready(&pair.a, 3);
+    step(&pair.a, &["sync"]);
+
+    let (run, trace) = traced_clean(&pair.a);
+
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    for id in ["DRV-0001", "DRV-0002"] {
+        assert!(
+            run.stdout.contains(&format!("{id} cleaned")),
+            "{}",
+            run.stdout
+        );
+    }
+    assert!(run.stdout.contains("DRV-0003"), "{}", run.stdout);
+    assert!(
+        trace.contains("push"),
+        "the trace covers the pushes: {trace}"
+    );
+    let fetches = trace
+        .lines()
+        .filter(|line| line.contains("built-in: git fetch"))
+        .count();
+    assert_eq!(fetches, 1, "{trace}");
+    assert!(
+        !Pair::refs(&pair.authority)
+            .iter()
+            .any(|r| r.starts_with(&content("DRV-0001")) || r.starts_with(&content("DRV-0002"))),
+    );
+}

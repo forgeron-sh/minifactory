@@ -88,7 +88,11 @@ fn mission_owning(path: &Path, n: u32, drive: DriveId, state: MissionState) {
 }
 
 /// The mission drive DRV-000n of MIS-000n, in `state`, saved once from a folder.
-fn saved_mission_drive(repo: &Repo, n: u32, state: MissionState) -> (DriveId, Head, Folder) {
+pub(crate) fn saved_mission_drive(
+    repo: &Repo,
+    n: u32,
+    state: MissionState,
+) -> (DriveId, Head, Folder) {
     saved_mission_drive_at(&repo.path, n, state)
 }
 
@@ -810,5 +814,140 @@ fn a_drive_created_already_cleaned_is_refused_by_append() {
         matches!(result, Err(StoreError::WrongRecord { .. })),
         "{result:?}"
     );
+    assert_eq!(repo.minifactory_refs(), before);
+}
+
+// MIS-0048 milestone 3: several drives cleaned under one lock and one fetch (NB-0077).
+
+/// A permanent drive, DRV-000n.
+fn permanent(store: &Store, n: u32) {
+    create_drive(
+        store,
+        Drive::new(
+            drv(n),
+            "kept",
+            Scope::Shared,
+            Lifetime::Permanent,
+            Layout::Free,
+        ),
+    );
+}
+
+#[test]
+fn clean_drives_cleans_the_eligible_ones_in_order_and_goes_past_a_skipped_one() {
+    let repo = Repo::new();
+    let (one, head_one, _a) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    permanent(&store, 2);
+    let (three, head_three, _b) = saved_mission_drive(&repo, 3, MissionState::Abandoned);
+
+    let outcomes = store
+        .clean_drives(&[one, drv(2), three], at(500), None)
+        .unwrap();
+
+    assert_eq!(outcomes.len(), 3, "{outcomes:?}");
+    assert_eq!(outcomes[0].0, one);
+    assert!(matches!(&outcomes[0].1, Ok(Some(head)) if *head == head_one));
+    assert_eq!(outcomes[1].0, drv(2));
+    assert!(
+        matches!(&outcomes[1].1, Err(StoreError::NotCleanable(CleanRefusal::Permanent { drive })) if *drive == drv(2)),
+        "{:?}",
+        outcomes[1]
+    );
+    assert_eq!(outcomes[2].0, three);
+    assert!(matches!(&outcomes[2].1, Ok(Some(head)) if *head == head_three));
+    for id in [one, three] {
+        assert_eq!(repo.ref_target(&content_ref(id)), None, "{id}");
+        let drive = store.read::<Drive>(id).unwrap().unwrap().snapshot;
+        assert_eq!(drive.cleaned, Some(at(500)), "{id}");
+    }
+    let kept = store.read::<Drive>(drv(2)).unwrap().unwrap().snapshot;
+    assert_eq!(kept.cleaned, None);
+}
+
+#[test]
+fn clean_drives_stops_after_a_missing_drive() {
+    let repo = Repo::new();
+    let (one, _, _a) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let (three, head_three, _b) = saved_mission_drive(&repo, 3, MissionState::Done);
+    let store = repo.store();
+
+    let outcomes = store
+        .clean_drives(&[one, drv(2), three], at(500), None)
+        .unwrap();
+
+    assert_eq!(outcomes.len(), 2, "no outcome for the third: {outcomes:?}");
+    assert!(matches!(&outcomes[0].1, Ok(Some(_))));
+    assert_eq!(outcomes[1].0, drv(2));
+    assert!(
+        matches!(&outcomes[1].1, Err(StoreError::Missing { reference }) if *reference == ref_of(drv(2))),
+        "{:?}",
+        outcomes[1]
+    );
+    assert_eq!(
+        repo.ref_target(&content_ref(three)),
+        Some(head_three.to_string())
+    );
+    let untouched = store.read::<Drive>(three).unwrap().unwrap().snapshot;
+    assert_eq!(untouched.cleaned, None);
+}
+
+#[test]
+fn clean_drives_stops_after_a_clean_the_authority_refused() {
+    let pair = Pair::new();
+    let (one, two) = two_shared(&pair);
+    let a = Store::open(&pair.clone).unwrap();
+    hook(&pair.authority, Some(&content_ref(one)));
+
+    let outcomes = a
+        .clean_drives(&[one, two], at(500), Some("origin"))
+        .unwrap();
+
+    assert_eq!(outcomes.len(), 1, "no outcome for the second: {outcomes:?}");
+    assert!(
+        matches!(&outcomes[0].1, Err(StoreError::CleanNotPushed { drive, .. }) if *drive == one),
+        "{:?}",
+        outcomes[0]
+    );
+    let untouched = a.read::<Drive>(two).unwrap().unwrap().snapshot;
+    assert_eq!(untouched.cleaned, None);
+    assert!(target(&pair.clone, &content_ref(two)).is_some());
+}
+
+#[test]
+fn clean_drives_with_an_authority_cleans_each_drive_there() {
+    let pair = Pair::new();
+    let (one, two) = two_shared(&pair);
+    let a = Store::open(&pair.clone).unwrap();
+
+    let outcomes = a
+        .clean_drives(&[one, two], at(500), Some("origin"))
+        .unwrap();
+
+    assert_eq!(outcomes.len(), 2);
+    assert!(outcomes.iter().all(|(_, outcome)| outcome.is_ok()));
+    for id in [one, two] {
+        assert_eq!(target(&pair.authority, &content_ref(id)), None, "{id}");
+        assert_eq!(target(&pair.clone, &content_ref(id)), None, "{id}");
+        assert_eq!(
+            target(&pair.authority, &ref_of(id)),
+            target(&pair.clone, &ref_of(id)),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn clean_drives_whose_fetch_fails_cleans_nothing_and_says_so_as_a_whole() {
+    let repo = Repo::new();
+    let (one, _, _a) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    let before = repo.minifactory_refs();
+
+    let err = store
+        .clean_drives(&[one], at(500), Some("nowhere"))
+        .unwrap_err();
+
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
     assert_eq!(repo.minifactory_refs(), before);
 }

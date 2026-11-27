@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use minifactory_model::{Ending, Session, SessionEnd, SessionId};
+use minifactory_store::{Record, Store};
 
 use crate::common::*;
 use crate::run::{CODER, PROMPT, Setup};
@@ -331,24 +332,125 @@ fn a_launch_failure_prints_the_push_warning_with_it() {
 // MIS-0045 milestone 2: a push never sends from a ref that cannot be read, and `run` says
 // which.
 
+// MIS-0048: the pushes after a session record send the session's ref alone, so a ref
+// that cannot be read, and is none of the session's, no longer stops them; the full
+// push after a save, and the push of the session's own ref, still refuse to send from
+// one (tests/store/sync.rs).
 #[test]
-fn a_ref_that_cannot_be_read_gives_one_push_warning_that_names_it() {
+fn a_ref_that_cannot_be_read_does_not_stop_the_session_ref_reaching_the_authority() {
     let (setup, dir) = setup();
     let (bare, _log) = logged_authority(&setup);
     // A loose ref whose file is no object id: git's own push would delete it on the
-    // authority. The name is none the layout reads, so only the push meets it.
+    // authority. The name is none the layout reads, so only a full push meets it.
     let broken = "refs/minifactory/broken";
     let file = setup.repo.path.join(".git").join(broken);
     std::fs::write(&file, "this is not an object id\n").unwrap();
     let run = setup.run_with(&setup.repo.path, None, &[("AGENT_DIR", path(&dir))], &CODER);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(
-        lines[0].contains("cannot push SES-0001") && lines[0].contains(broken),
-        "{lines:?}"
+    assert_eq!(run.stderr, "");
+    let reference = "refs/minifactory/sessions/SES-0001";
+    assert_eq!(
+        git(
+            &bare,
+            &["for-each-ref", "--format=%(refname)", "refs/minifactory/"]
+        ),
+        reference,
+        "the session ref alone, and the broken ref is not deleted or sent"
     );
-    assert_eq!(git(&bare, &["for-each-ref", "refs/minifactory/"]), "");
+    assert_eq!(
+        git(&bare, &["rev-parse", reference]),
+        setup.repo.git(&["rev-parse", reference])
+    );
+}
+
+// MIS-0048 milestone 2: the pushes after a session record send the session's ref alone
+// (NB-0084).
+
+const DEC: &str = "refs/minifactory/decisions/DEC-0001";
+
+fn synced(dir: &Path) {
+    let run = run(dir, &["sync"]);
+    assert_eq!(run.code, 0, "sync: {}\n{}", run.stderr, run.stdout);
+}
+
+/// The authority of `setup` (a bare repository) with DEC-0001 diverged: the authority
+/// holds the rejected decision another clone pushed, the clone of `setup` the accepted
+/// one. Returns the authority's path and the value of its DEC-0001.
+fn with_a_diverged_decision(setup: &Setup) -> (PathBuf, String) {
+    use minifactory_model::{Decision, DecisionEvent};
+    let (bare, _log) = logged_authority(setup);
+    let id = decision(&setup.repo.store(), "Disputed");
+    synced(&setup.repo.path);
+    let other = setup.repo.outside().join("other");
+    git(
+        &setup.repo.outside(),
+        &["clone", "-q", path(&bare), path(&other)],
+    );
+    let init = run(&other, &["init"]);
+    assert_eq!(init.code, 0, "{}", init.stderr);
+    synced(&other);
+    let reject = |dir: &Path, event: DecisionEvent| {
+        let store = Store::open(dir).unwrap();
+        let head = store.head(id).unwrap();
+        store
+            .append::<Decision>(id, head, &Record::Event(event))
+            .unwrap();
+    };
+    reject(&other, DecisionEvent::Rejected { decision: id });
+    synced(&other);
+    reject(&setup.repo.path, DecisionEvent::Accepted { decision: id });
+    let held = git(&bare, &["rev-parse", DEC]);
+    assert_ne!(held, setup.repo.git(&["rev-parse", DEC]), "not diverged");
+    (bare, held)
+}
+
+#[test]
+fn a_heartbeat_moves_the_session_ref_while_another_ref_diverged() {
+    let (setup, dir) = setup();
+    let (bare, held) = with_a_diverged_decision(&setup);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_DIR", path(&dir)),
+            ("AGENT_MODE", "pause"),
+            ("AGENT_PAUSE", "3"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(sync_warnings(&run.stderr), 0, "{}", run.stderr);
+    let reference = "refs/minifactory/sessions/SES-0001";
+    assert_eq!(
+        git(&bare, &["rev-parse", reference]),
+        setup.repo.git(&["rev-parse", reference]),
+        "the authority holds the end of the session"
+    );
+    assert_eq!(git(&bare, &["rev-parse", DEC]), held, "DEC-0001 unchanged");
+}
+
+#[test]
+fn a_decision_never_synced_is_not_sent_by_run() {
+    let (setup, dir) = setup();
+    let (bare, _log) = logged_authority(&setup);
+    decision(&setup.repo.store(), "Local only");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_DIR", path(&dir)),
+            ("AGENT_MODE", "pause"),
+            ("AGENT_PAUSE", "2.5"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let held = git(
+        &bare,
+        &["for-each-ref", "--format=%(refname)", "refs/minifactory/"],
+    );
+    assert_eq!(held, "refs/minifactory/sessions/SES-0001");
 }
 
 /// Run by [`the_suite_helper_does_not_pass_an_inherited_session_on`] in a test process

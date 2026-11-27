@@ -28,7 +28,7 @@ use std::path::Path;
 use gix::ObjectId;
 
 pub use config::AUTHORITY_KEY;
-pub use drive::{Changes, DriveSave, DriveSize, Saved};
+pub use drive::{Changes, DriveRead, DriveSave, DriveSize, Saved};
 pub use error::StoreError;
 pub use lock::Writer;
 pub use merge::{Prepared, PreparedMerge};

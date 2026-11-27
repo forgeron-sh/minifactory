@@ -884,3 +884,238 @@ fn read_tracked_is_the_authoritys_while_the_local_ref_diverged() {
     assert_eq!(here.snapshot.answer.unwrap().text, "no");
     assert_eq!(there.snapshot.answer.unwrap().text, "yes");
 }
+
+// MIS-0048 milestone 1: a push of one entity's ref.
+
+fn ses(n: u32) -> minifactory_model::SessionId {
+    minifactory_model::SessionId::new(n)
+}
+
+fn dec(n: u32) -> minifactory_model::DecisionId {
+    minifactory_model::DecisionId::new(n)
+}
+
+/// SES-0001 written in the clone at `path` with plumbing, and its head.
+fn session_written(path: &Path) -> Head {
+    use minifactory_model::{Role, Session};
+    let started = Session::start(ses(1), mis(1), Role::Coder, "laptop", at(1_000_000), 300);
+    write_history_at::<Session>(path, &ref_of(ses(1)), &[Record::Created(started.unwrap())]);
+    Store::open(path).unwrap().head(ses(1)).unwrap().unwrap()
+}
+
+/// DEC-0001, written in the clone at `path` with plumbing.
+fn decision_written(path: &Path, n: u32) {
+    write_history_at::<minifactory_model::Decision>(path, &ref_of(dec(n)), &decision_history(n));
+}
+
+#[test]
+fn push_one_sends_the_session_ref_and_no_other() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = session_written(&pair.clone);
+    created(&store, &pair.clone);
+    decision_written(&pair.clone, 1);
+
+    store.push_one("origin", ses(1)).unwrap();
+
+    assert_eq!(
+        refs_of(&pair.authority),
+        [(ref_of(ses(1)), head.to_string())],
+        "the session ref alone, and not a decision or a mission never pushed"
+    );
+}
+
+#[test]
+fn push_one_succeeds_while_another_ref_diverged() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    decision_written(&pair.clone, 1);
+    git(&pair.clone, &["push", "-q", "origin", &ref_of(dec(1))]);
+    // The authority's DEC-0001 moves to a history this clone does not hold.
+    let other = write_commit_at(
+        &pair.authority,
+        &ref_of(dec(1)),
+        None,
+        "{}",
+        "{}",
+        "written on the authority",
+    );
+    let head = session_written(&pair.clone);
+    assert!(store.push("origin").is_err(), "the full push is refused");
+
+    store.push_one("origin", ses(1)).unwrap();
+
+    let held = refs_of(&pair.authority);
+    assert!(held.contains(&(ref_of(dec(1)), other)), "{held:?}");
+    assert!(
+        held.contains(&(ref_of(ses(1)), head.to_string())),
+        "{held:?}"
+    );
+}
+
+#[test]
+fn push_one_moves_the_session_ref_forward_after_a_heartbeat() {
+    use minifactory_model::{Session, SessionEvent};
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    session_written(&pair.clone);
+    decision_written(&pair.clone, 1);
+    store.push("origin").unwrap();
+    write_commit_at(
+        &pair.authority,
+        &ref_of(dec(1)),
+        None,
+        "{}",
+        "{}",
+        "written on the authority",
+    );
+    let head = store.head(ses(1)).unwrap().unwrap();
+    let moved = store
+        .append::<Session>(
+            ses(1),
+            Some(head),
+            &Record::Event(SessionEvent::Heartbeat { at: at(1_000_300) }),
+        )
+        .unwrap();
+
+    store.push_one("origin", ses(1)).unwrap();
+
+    assert_eq!(
+        target(&pair.authority, &ref_of(ses(1))),
+        Some(moved.to_string())
+    );
+}
+
+#[test]
+fn push_one_deletes_nothing_on_the_authority() {
+    let pair = Pair::new();
+    let other = pair.second_clone();
+    decision_written(&other, 9);
+    git(&other, &["push", "-q", "origin", &ref_of(dec(9))]);
+    let store = open(&pair.clone);
+    session_written(&pair.clone);
+    let before = refs_of(&pair.authority);
+    assert_eq!(before.len(), 1);
+
+    store.push_one("origin", ses(1)).unwrap();
+
+    let held = refs_of(&pair.authority);
+    assert_eq!(held.len(), 2, "{held:?}");
+    assert!(held.contains(&before[0]), "{held:?}");
+}
+
+#[test]
+fn push_one_of_a_ref_behind_the_authoritys_is_rejected_and_names_it() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    session_written(&pair.clone);
+    // The authority holds a session SES-0001 this clone's does not lead to.
+    let other = write_commit_at(
+        &pair.authority,
+        &ref_of(ses(1)),
+        None,
+        "{}",
+        "{}",
+        "written on the authority",
+    );
+    let before = refs_of(&pair.authority);
+
+    let err = store.push_one("origin", ses(1)).unwrap_err();
+
+    let StoreError::Rejected { command, reason } = &err else {
+        panic!("expected a refusal, got {err:?}");
+    };
+    assert_eq!(*command, "push");
+    assert!(reason.contains(&ref_of(ses(1))), "{reason}");
+    assert!(reason.contains("rejected"), "{reason}");
+    one_line_without_advice(reason);
+    assert_eq!(refs_of(&pair.authority), before);
+    assert_eq!(target(&pair.authority, &ref_of(ses(1))), Some(other));
+}
+
+#[test]
+fn push_one_of_a_missing_ref_runs_no_git() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    decision_written(&pair.clone, 1);
+    // Were git run against "nowhere", the error would be a refusal, not `Missing`.
+    let err = store.push_one("nowhere", ses(1)).unwrap_err();
+    assert!(
+        matches!(&err, StoreError::Missing { reference } if *reference == ref_of(ses(1))),
+        "{err:?}"
+    );
+    let err = store.push_one("origin", ses(1)).unwrap_err();
+    assert!(
+        matches!(&err, StoreError::Missing { reference } if *reference == ref_of(ses(1))),
+        "{err:?}"
+    );
+    assert_eq!(refs_of(&pair.authority), []);
+}
+
+#[test]
+fn push_one_of_an_unreadable_ref_fails_naming_it_and_runs_no_git() {
+    let name = ref_of(ses(1));
+    for authority_holds_it in [true, false] {
+        let pair = Pair::new();
+        let store = with_a_broken_ref(&pair, &name, authority_holds_it);
+        let before = refs_of(&pair.authority);
+
+        // Git would delete the ref on the authority, or fail on "nowhere" with a refusal.
+        for remote in ["origin", "nowhere"] {
+            let err = store.push_one(remote, ses(1)).unwrap_err();
+            assert!(
+                !matches!(&err, StoreError::Rejected { .. }),
+                "holds={authority_holds_it} {remote}: git ran: {err}"
+            );
+            assert!(
+                err.to_string().contains(&name),
+                "holds={authority_holds_it} {remote}: {err}"
+            );
+        }
+        assert_eq!(refs_of(&pair.authority), before, "{authority_holds_it}");
+    }
+}
+
+#[test]
+fn push_one_to_a_remote_named_like_an_option_runs_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    session_written(&repo.path);
+    let dir = tempfile::tempdir().unwrap();
+    for (n, option) in ["--upload-pack", "--receive-pack", "--exec"]
+        .into_iter()
+        .enumerate()
+    {
+        let marker = dir.path().join(format!("ran-{n}"));
+        let remote = format!("{option}=touch {}", marker.display());
+        let err = store.push_one(&remote, ses(1)).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Rejected { .. }),
+            "{remote}: {err}"
+        );
+        assert!(!marker.exists(), "{remote} ran the command");
+    }
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn a_write_does_not_wait_for_a_push_of_one_ref_in_progress() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    session_written(&authority.a);
+    let started = slow_receive(&authority.a);
+    let clone = authority.a.clone();
+    let pushing = thread::spawn(move || Store::open(&clone).unwrap().push_one("origin", ses(1)));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !started.exists() && std::time::Instant::now() < deadline {
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(started.exists(), "the push never reached the authority");
+    let before = std::time::Instant::now();
+    let writer = a.writer().unwrap();
+    assert_eq!(writer.allocate::<MilestoneId>().unwrap(), mil(1));
+    drop(writer);
+    assert!(!pushing.is_finished(), "the push ended first");
+    assert!(before.elapsed() < std::time::Duration::from_secs(1));
+    pushing.join().unwrap().unwrap();
+}

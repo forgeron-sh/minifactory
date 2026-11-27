@@ -317,6 +317,28 @@ fn remove(path: &Path) -> Result<(), StoreError> {
     }
 }
 
+/// A drive's history, walked once, and the files of any of its saves.
+pub struct DriveRead<'a> {
+    store: &'a Store,
+    drive: Drive,
+    history: Vec<DriveSave>,
+}
+
+impl DriveRead<'_> {
+    /// What [`Store::drive_history`] returns.
+    pub fn history(&self) -> &[DriveSave] {
+        &self.history
+    }
+
+    /// What [`Store::drive_save_files`] returns for `save`.
+    pub fn files(&self, save: usize) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        self.store.save_files(&self.drive, &self.history, save)
+    }
+}
+
+/// A drive and what cleaning it gave: the head its content ref held, or why not.
+type CleanOutcome = (DriveId, Result<Option<Head>, StoreError>);
+
 impl Store {
     /// Creates a mission and its own drive in one ref transaction: both refs exist, or
     /// neither does. The mission must name the drive as its own.
@@ -555,18 +577,25 @@ impl Store {
         Ok(saves)
     }
 
-    /// Every file of save number `save` of drive `id`, with its bytes, sorted by path, as
-    /// `role` may read them. Saves are numbered from 1 in `drive_history` order, and save
-    /// 0 is the content before the first, which holds no file.
-    pub fn drive_save_files(
-        &self,
-        id: DriveId,
-        save: usize,
-        role: Role,
-    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
-        let reference = layout::content_ref(id);
+    /// The drive `id` and its history, read once, for `role`: whoever reads several saves
+    /// of a drive asks here, instead of walking the history once for each. Checks, in
+    /// this order, that the drive exists, that `role` may read it and that it is not
+    /// cleaned, as [`Self::drive_save_files`] does, before anything is read.
+    pub fn drive_read(&self, id: DriveId, role: Role) -> Result<DriveRead<'_>, StoreError> {
+        let drive = self.readable_drive(id, role)?;
+        let history = self.drive_history(id)?;
+        Ok(DriveRead {
+            store: self,
+            drive,
+            history,
+        })
+    }
+
+    /// The drive `id`, once it exists, `role` may read it and it is not cleaned. The
+    /// rule is checked before any save number, so a refused role learns nothing of the
+    /// saves.
+    fn readable_drive(&self, id: DriveId, role: Role) -> Result<Drive, StoreError> {
         let drive = self.drive(id)?;
-        // Before the save number, so a refused role learns nothing of the saves.
         if !drive.may_restore(role) {
             return Err(StoreError::DriveRefused {
                 drive: id,
@@ -576,10 +605,38 @@ impl Store {
             });
         }
         not_cleaned(id, &drive)?;
+        Ok(drive)
+    }
+
+    /// Every file of save number `save` of drive `id`, with its bytes, sorted by path, as
+    /// `role` may read them. Saves are numbered from 1 in `drive_history` order, and save
+    /// 0 is the content before the first, which holds no file.
+    pub fn drive_save_files(
+        &self,
+        id: DriveId,
+        save: usize,
+        role: Role,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let drive = self.readable_drive(id, role)?;
+        if save == 0 {
+            return Ok(Vec::new());
+        }
+        let history = self.drive_history(id)?;
+        self.save_files(&drive, &history, save)
+    }
+
+    /// The files of save number `save` (from 1) of `history`; save 0 holds none.
+    fn save_files(
+        &self,
+        drive: &Drive,
+        history: &[DriveSave],
+        save: usize,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let id = drive.id;
         let Some(index) = save.checked_sub(1) else {
             return Ok(Vec::new());
         };
-        let history = self.drive_history(id)?;
+        let reference = layout::content_ref(id);
         let head = history
             .get(index)
             .ok_or(StoreError::NoSuchSave {
@@ -589,7 +646,7 @@ impl Store {
             })?
             .head;
         let mut files = self
-            .checked_files(&drive, &reference, head)?
+            .checked_files(drive, &reference, head)?
             .into_iter()
             .map(|(path, blob)| {
                 let object = self
@@ -616,11 +673,60 @@ impl Store {
         at: Timestamp,
         remote: Option<&str>,
     ) -> Result<Option<Head>, StoreError> {
+        let outcomes = self.clean_drives(&[id], at, remote)?;
+        // One id asked, so one outcome comes back; the arm is the safe answer if that
+        // ever stops being true.
+        match outcomes.into_iter().next() {
+            Some((_, outcome)) => outcome,
+            None => Err(StoreError::corrupt(
+                &layout::ref_of(id),
+                "no outcome for a drive asked to be cleaned",
+            )),
+        }
+    }
+
+    /// [`Self::clean_drive`] for each of `ids`, in order, under one hold of the store
+    /// lock and, with `remote`, one fetch: another clone's clean cannot land between the
+    /// fetch and a drive's pushes. A failed fetch is the outer error. Each drive's
+    /// outcome follows; a drive that [`Drive::may_clean`] refuses gives `NotCleanable`
+    /// and the next one is tried, but the first outcome that is any other error is the
+    /// last, so nothing is cleaned after a failure whose cause may hold for the rest.
+    pub fn clean_drives(
+        &self,
+        ids: &[DriveId],
+        at: Timestamp,
+        remote: Option<&str>,
+    ) -> Result<Vec<CleanOutcome>, StoreError> {
+        // Nothing to clean, so nothing to fetch.
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let _held = self.lock()?;
         // A clean another clone already sent is seen here, and refused as such.
         if let Some(remote) = remote {
             self.fetch_locked(remote)?;
         }
+        let mut outcomes = Vec::new();
+        for id in ids {
+            let outcome = self.clean_locked(*id, at, remote);
+            // Only a refusal to clean lets the next drive be tried; every other error,
+            // present or future, stops, which is the safe answer.
+            let stop = matches!(&outcome, Err(err) if !matches!(err, StoreError::NotCleanable(_)));
+            outcomes.push((*id, outcome));
+            if stop {
+                break;
+            }
+        }
+        Ok(outcomes)
+    }
+
+    /// What a clean does to one drive once the store is locked and fetched.
+    fn clean_locked(
+        &self,
+        id: DriveId,
+        at: Timestamp,
+        remote: Option<&str>,
+    ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;

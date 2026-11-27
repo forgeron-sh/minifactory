@@ -689,8 +689,28 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
     let at = crate::write::now();
     let mut cleaned: Vec<(DriveId, Option<Head>, PathBuf)> = Vec::new();
     let mut skipped: Vec<(DriveId, String)> = Vec::new();
-    for id in ids {
-        match store.clean_drive(id, at, authority.as_deref()) {
+    let failed = |id: DriveId, done: &[(DriveId, Option<Head>, PathBuf)], err: &StoreError| {
+        let done: Vec<String> = done.iter().map(|(id, _, _)| id.to_string()).collect();
+        let what = if done.is_empty() {
+            format!("cannot clean {id}")
+        } else {
+            format!("cannot clean {id}, after cleaning {}", done.join(", "))
+        };
+        Failure::store_or(
+            what,
+            err,
+            format!("minifactory show {id}, then minifactory drive clean {id}"),
+        )
+    };
+    // One fetch and one hold of the lock for every drive (NB-0077).
+    let outcomes = store
+        .clean_drives(&ids, at, authority.as_deref())
+        .map_err(|err| match ids.first() {
+            Some(first) => failed(*first, &cleaned, &err),
+            None => Failure::store("cannot clean drives", &err),
+        })?;
+    for (id, outcome) in outcomes {
+        match outcome {
             Ok(content) => cleaned.push((id, content, folder(&store, id)?)),
             Err(StoreError::NotCleanable(refusal)) => {
                 if one.is_some() {
@@ -706,20 +726,7 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
             Err(StoreError::Missing { .. }) => {
                 return Err(shown::missing(&id, EntityKind::Drive).into());
             }
-            Err(err) => {
-                let done: Vec<String> = cleaned.iter().map(|(id, _, _)| id.to_string()).collect();
-                let what = if done.is_empty() {
-                    format!("cannot clean {id}")
-                } else {
-                    format!("cannot clean {id}, after cleaning {}", done.join(", "))
-                };
-                return Err(Failure::store_or(
-                    what,
-                    &err,
-                    format!("minifactory show {id}, then minifactory drive clean {id}"),
-                )
-                .into());
-            }
+            Err(err) => return Err(failed(id, &cleaned, &err).into()),
         }
     }
     let reached = match &authority {

@@ -8,7 +8,7 @@ use similar::{ChangeTag, DiffOp, TextDiff};
 
 use anyhow::Result;
 use minifactory_model::{DriveId, EntityKind};
-use minifactory_store::{DriveSave, Store, StoreError};
+use minifactory_store::{DriveSave, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -151,15 +151,13 @@ pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
     let store = crate::init::open()?;
     let role = role_of(actor);
-    let read = |save: usize| {
-        store
-            .drive_save_files(id, save, role)
-            .map_err(|err| failure(id, actor, &err))
-    };
-    // Save 0 reads nothing, so this checks only that the drive exists and that the
-    // role may read it, before its saves are counted.
-    read(0)?;
-    let history = history(&store, id, actor)?;
+    // One walk of the drive's history serves both saves, after the checks that the
+    // drive exists, that the role may read it and that it is not cleaned.
+    let drive = store
+        .drive_read(id, role)
+        .map_err(|err| failure(id, actor, &err))?;
+    let history = drive.history();
+    let read = |save: usize| drive.files(save).map_err(|err| failure(id, actor, &err));
     let to = to.unwrap_or(history.len());
     let from = from.unwrap_or_else(|| to.saturating_sub(1));
     if history.is_empty() && from == 0 && to == 0 {
@@ -167,8 +165,8 @@ pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output
             vec![format!("{id} was never saved")],
             json!({
                 "drive": id.to_string(),
-                "from": save_json(0, &history),
-                "to": save_json(0, &history),
+                "from": save_json(0, history),
+                "to": save_json(0, history),
                 "files": [],
             }),
         ));
@@ -183,17 +181,11 @@ pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output
         text,
         json!({
             "drive": id.to_string(),
-            "from": save_json(from, &history),
-            "to": save_json(to, &history),
+            "from": save_json(from, history),
+            "to": save_json(to, history),
             "files": files.iter().map(file_json).collect::<Vec<_>>(),
         }),
     ))
-}
-
-fn history(store: &Store, id: DriveId, actor: Actor) -> Result<Vec<DriveSave>, Failure> {
-    store
-        .drive_history(id)
-        .map_err(|err| failure(id, actor, &err))
 }
 
 /// The files that differ between `old` and `new`, in path order; an unchanged file is

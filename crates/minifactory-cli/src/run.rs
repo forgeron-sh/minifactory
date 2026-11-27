@@ -1295,9 +1295,19 @@ impl<'a> Recorder<'a> {
             .workdir()
             .unwrap_or_else(|| self.store.common_dir())
             .to_path_buf();
-        let started = push::Pusher::spawn(move || {
+        let session = self.id;
+        let started = push::Pusher::spawn(move |full| {
             Store::open(&dir)
-                .and_then(|own| own.push(&authority))
+                .and_then(|own| {
+                    // After a drive save, the drive's refs go too (DEC-0020). Otherwise
+                    // the session's ref alone: a ref diverged elsewhere must not stop a
+                    // heartbeat (NB-0084).
+                    if full {
+                        own.push(&authority)
+                    } else {
+                        own.push_one(&authority, session)
+                    }
+                })
                 .map_err(|err| err.to_string())
         });
         match started {
@@ -1451,7 +1461,7 @@ impl<'a> Recorder<'a> {
         }
         let message = format!("{} while running", self.id);
         if self.save(&due, &message) {
-            self.push();
+            self.push_save();
         }
     }
 
@@ -1507,7 +1517,7 @@ impl<'a> Recorder<'a> {
         if !existing.is_empty() {
             let message = format!("{} at its end", self.id);
             if self.save(&existing, &message) {
-                self.push();
+                self.push_save();
                 if let (Some(pusher), Some(limit)) = (&self.pusher, limit) {
                     pusher.wait(limit);
                 }
@@ -1588,6 +1598,14 @@ impl<'a> Recorder<'a> {
     fn push(&mut self) {
         if let Some(pusher) = &self.pusher {
             pusher.request();
+        }
+        self.push_failures();
+    }
+
+    /// [`Self::push`] for a push that must send what a drive save wrote.
+    fn push_save(&mut self) {
+        if let Some(pusher) = &self.pusher {
+            pusher.request_save();
         }
         self.push_failures();
     }

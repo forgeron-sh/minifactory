@@ -224,3 +224,204 @@ fn a_drive_that_does_not_exist_gets_the_error_of_a_restore() {
     }
     assert_eq!(written(&repo), before);
 }
+
+// MIS-0048 milestone 4: a drive's history walked once, for every save read (NB-0060).
+
+const THIRD: &[(&str, &[u8])] = &[("a.md", b"newer\n"), ("z.md", b"last\n")];
+
+/// `two_saves`, then a third save, as the coder; the folder it was saved from.
+fn three_saves(store: &Store, id: DriveId) -> Folder {
+    two_saves(store, id);
+    let folder = Folder::new();
+    fill(&folder.path, THIRD);
+    let head = store.drive_head(id).unwrap();
+    store
+        .save_drive(id, &folder.path, Role::Coder, head, "third")
+        .unwrap();
+    folder
+}
+
+#[test]
+fn a_read_gives_the_history_and_the_files_of_each_save_as_the_two_calls_do() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    three_saves(&store, id);
+    let before = written(&repo);
+
+    let read = store.drive_read(id, Role::Coder).unwrap();
+
+    assert_eq!(read.history(), store.drive_history(id).unwrap());
+    assert_eq!(read.history().len(), 3);
+    assert_eq!(read.history()[2].message, "third");
+    for save in 0..=3 {
+        assert_eq!(
+            read.files(save).unwrap(),
+            store.drive_save_files(id, save, Role::Coder).unwrap(),
+            "save {save}"
+        );
+    }
+    assert_eq!(read.files(0).unwrap(), []);
+    assert_eq!(read.files(3).unwrap(), expected(THIRD));
+    assert_eq!(written(&repo), before);
+}
+
+#[test]
+fn a_read_of_a_drive_never_saved_has_no_history_and_save_zero_empty() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+
+    let read = store.drive_read(id, Role::Coder).unwrap();
+
+    assert_eq!(read.history(), []);
+    assert_eq!(read.files(0).unwrap(), []);
+    let err = read.files(1).unwrap_err();
+    assert!(
+        matches!(err, StoreError::NoSuchSave { drive, save: 1, saves: 0 } if drive == id),
+        "{err}"
+    );
+}
+
+#[test]
+fn a_save_past_the_last_gives_the_error_of_drive_save_files() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    three_saves(&store, id);
+    let read = store.drive_read(id, Role::Coder).unwrap();
+
+    for save in [4, 5, usize::MAX] {
+        let err = read.files(save).unwrap_err();
+        assert!(
+            matches!(err, StoreError::NoSuchSave { drive, save: asked, saves: 3 } if drive == id && asked == save),
+            "{err}"
+        );
+        assert_eq!(
+            err.to_string(),
+            store
+                .drive_save_files(id, save, Role::Coder)
+                .unwrap_err()
+                .to_string()
+        );
+    }
+}
+
+#[test]
+fn files_come_from_the_history_the_read_walked_not_from_a_new_walk() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = three_saves(&store, id);
+    let read = store.drive_read(id, Role::Coder).unwrap();
+    // A fourth save lands after the walk: a read that walked again would see it.
+    fill(&folder.path, &[("fourth.md", b"4\n")]);
+    let head = store.drive_head(id).unwrap();
+    store
+        .save_drive(id, &folder.path, Role::Coder, head, "fourth")
+        .unwrap();
+
+    assert_eq!(read.history().len(), 3);
+    let err = read.files(4).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StoreError::NoSuchSave {
+                save: 4,
+                saves: 3,
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert_eq!(read.files(3).unwrap(), expected(THIRD));
+    assert_eq!(
+        store.drive_read(id, Role::Coder).unwrap().history().len(),
+        4
+    );
+}
+
+#[test]
+fn a_refused_role_gets_the_error_of_drive_save_files_before_anything_is_read() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let mut drive = Drive::new(
+        drv(1),
+        "private",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    drive.writers = vec![Role::Coder];
+    drive.readers = Readers::Only(vec![Role::Reviewer]);
+    create_drive(&store, drive);
+    three_saves(&store, drv(1));
+    let before = written(&repo);
+
+    for role in [Role::Coder, Role::Author, Role::Fixer] {
+        let err = store.drive_read(drv(1), role).err().unwrap();
+        assert!(
+            matches!(
+                err,
+                StoreError::DriveRefused { drive, role: refused, action: "read", .. }
+                    if drive == drv(1) && refused == role
+            ),
+            "{role}: {err}"
+        );
+        assert_eq!(
+            err.to_string(),
+            store
+                .drive_save_files(drv(1), 1, role)
+                .unwrap_err()
+                .to_string()
+        );
+    }
+    for role in [Role::Reviewer, HUMAN] {
+        let read = store.drive_read(drv(1), role).unwrap();
+        assert_eq!(read.history().len(), 3, "{role}");
+    }
+    assert_eq!(written(&repo), before);
+}
+
+#[test]
+fn a_cleaned_drive_gets_the_error_of_drive_save_files() {
+    use minifactory_model::MissionState;
+    use minifactory_model::Timestamp;
+    let repo = Repo::new();
+    let (id, _, _folder) = crate::clean::saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    store
+        .clean_drive(id, Timestamp::from_unix_seconds(500), None)
+        .unwrap();
+
+    let err = store.drive_read(id, HUMAN).err().unwrap();
+
+    assert!(
+        matches!(err, StoreError::DriveCleaned { drive, .. } if drive == id),
+        "{err}"
+    );
+    assert_eq!(
+        err.to_string(),
+        store
+            .drive_save_files(id, 1, HUMAN)
+            .unwrap_err()
+            .to_string()
+    );
+}
+
+#[test]
+fn a_drive_that_does_not_exist_gets_the_error_of_drive_save_files_whatever_the_role() {
+    let repo = Repo::new();
+    let store = repo.store();
+    for role in [Role::Coder, HUMAN] {
+        let err = store.drive_read(drv(1), role).err().unwrap();
+        assert!(matches!(err, StoreError::Missing { .. }), "{err}");
+        assert_eq!(
+            err.to_string(),
+            store
+                .drive_save_files(drv(1), 0, role)
+                .unwrap_err()
+                .to_string()
+        );
+    }
+}
