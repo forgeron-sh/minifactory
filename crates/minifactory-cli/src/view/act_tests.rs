@@ -608,3 +608,46 @@ fn act_keys_work_from_the_detail_on_the_item_it_shows() {
         })
     );
 }
+
+/// DEC-0025: a `done` mission whose merge failed is held as `done`. The queue carries
+/// `done` missions for their merge, so the hold is offered on them and must round-trip.
+#[test]
+fn a_done_mission_in_queued_is_held_from_the_view_and_released_back_to_done() {
+    let f = seeded();
+    let done = MissionId::new(4);
+    let hold = || {
+        f.store
+            .read::<MissionSnapshot>(done)
+            .expect("reads")
+            .expect("exists")
+            .snapshot
+            .held
+    };
+    assert_eq!(state_of(&f, 4), MissionState::Done);
+
+    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    for event in goto(&f, Section::Queued, "MIS-0004") {
+        app.press(event);
+    }
+    assert!(app.keys().contains(&('h', "hold")), "{:?}", app.keys());
+
+    let keys = cat(vec![
+        goto(&f, Section::Queued, "MIS-0004"),
+        typed("h"),
+        typed("merge failed"),
+        vec![key(ENTER)],
+    ]);
+    play(&f, with_y(keys));
+    assert_eq!(state_of(&f, 4), MissionState::Held);
+    let held = hold().expect("held");
+    assert_eq!(held.from, MissionState::Done);
+    assert_eq!(held.reason, "merge failed");
+
+    let keys = cat(vec![goto(&f, Section::Waiting, "MIS-0004"), typed("u")]);
+    play(&f, with_y(keys));
+    assert_eq!(state_of(&f, 4), MissionState::Done);
+    assert_eq!(hold(), None);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let queued = items(&snapshot, Section::Queued, f.now);
+    assert!(queued.iter().any(|item| item.id == "MIS-0004"));
+}
