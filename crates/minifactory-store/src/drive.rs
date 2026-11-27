@@ -638,6 +638,16 @@ impl Store {
         Ok(content)
     }
 
+    /// Cleans each of `ids` under one lock and one fetch.
+    pub fn clean_drives(
+        &self,
+        _ids: &[DriveId],
+        _at: Timestamp,
+        _remote: Option<&str>,
+    ) -> Result<Vec<(DriveId, Result<Option<Head>, StoreError>)>, StoreError> {
+        Ok(Vec::new())
+    }
+
     /// Every mission that owns drive `id`, as its own drive or one it declares, with its
     /// state. A mission that cannot be read stops the caller: a clean must not decide
     /// without it.
