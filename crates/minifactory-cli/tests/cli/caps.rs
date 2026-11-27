@@ -250,7 +250,8 @@ fn restore_and_diff_name_the_caps_command_for_a_save_over_lowered_caps() {
     }
     step(dir, &["drive", "caps", "DRV-0001", "--bytes", "11"]);
     step(dir, &["drive", "restore", "DRV-0001"]);
-    step(dir, &["diff", "DRV-0001"]);
+    let after = crate::common::run(dir, &["diff", "DRV-0001"]);
+    assert_eq!(after.code, 0, "{}", after.stderr);
 }
 
 #[test]
@@ -264,5 +265,6 @@ fn notebook_names_the_caps_command_for_a_save_over_lowered_caps() {
     assert_cap_fix(run.assert_one_line_error());
     assert_eq!(refs(dir), before);
     step(dir, &["drive", "caps", "DRV-0001", "--bytes", "11"]);
-    step(dir, &["notebook"]);
+    let after = crate::common::run(dir, &["notebook"]);
+    assert_eq!(after.code, 0, "{}", after.stderr);
 }
