@@ -2,6 +2,8 @@
 //! secret, within a size cap and a file cap. The store reads the folder; these rules
 //! judge what it read, so every reader and writer applies the same ones.
 
+use std::collections::HashMap;
+
 use thiserror::Error;
 
 use crate::drive::{Drive, Layout};
@@ -243,6 +245,45 @@ pub enum ContentIssue {
     TooManyFiles { files: usize, max: usize },
 }
 
+/// Every pair of entries that cannot both be written to disk, once each: the same path
+/// twice, or paths equal after `to_lowercase`, or one the folder of the other. The
+/// rule holds on every file system, since a drive is restored on clones that may be
+/// case-insensitive. The first entry of a pair is the one listed first.
+fn clashes(entries: &[DriveEntry]) -> Vec<ContentIssue> {
+    let folded: Vec<String> = entries
+        .iter()
+        .map(|entry| entry.path.to_lowercase())
+        .collect();
+    let mut by_path: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (index, path) in folded.iter().enumerate() {
+        by_path.entry(path.as_str()).or_default().push(index);
+    }
+    let mut issues = Vec::new();
+    let mut push = |first: usize, second: usize| {
+        if let (Some(first), Some(second)) = (entries.get(first), entries.get(second)) {
+            issues.push(ContentIssue::Clash {
+                path: first.path.clone(),
+                other: second.path.clone(),
+            });
+        }
+    };
+    for (second, path) in folded.iter().enumerate() {
+        for &first in by_path.get(path.as_str()).into_iter().flatten() {
+            if first < second {
+                push(first, second);
+            }
+        }
+        for (at, _) in path.match_indices('/') {
+            // `at` is the index of an ASCII `/`, so it is a char boundary.
+            let folders = path.get(..at).and_then(|up| by_path.get(up));
+            for &folder in folders.into_iter().flatten() {
+                push(folder.min(second), folder.max(second));
+            }
+        }
+    }
+    issues
+}
+
 impl Drive {
     /// Every issue of `entries` in this drive: its layout's, then its caps'.
     pub fn content_issues(&self, entries: &[DriveEntry]) -> Vec<ContentIssue> {
@@ -252,6 +293,7 @@ impl Drive {
             .filter_map(|entry| self.layout.allows(&entry.path).err())
             .collect();
         issues.extend(limits.check(entries));
+        issues.extend(clashes(entries));
         issues
     }
 
