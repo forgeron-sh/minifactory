@@ -99,9 +99,12 @@ pub(crate) fn listed<S: Shown>(store: &Store) -> Result<Listed<S>, Failure> {
 }
 
 /// The rows of one kind, and its strays.
-fn listed_rows<S: Shown>(store: &Store) -> Result<(Vec<Row>, Vec<(String, String)>), Failure> {
+fn listed_rows<S: Shown>(store: &Store) -> Result<Listed<Row>, Failure> {
     let Listed { snapshots, strays } = listed::<S>(store)?;
-    Ok((snapshots.iter().map(Row::of).collect(), strays))
+    Ok(Listed {
+        snapshots: snapshots.iter().map(Row::of).collect(),
+        strays,
+    })
 }
 
 /// The missions that have no drive of their own, in identifier order. One that cannot
@@ -128,7 +131,10 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         Some(Filter::Mission(_)) | None => None,
     };
     let store = crate::init::open()?;
-    let (rows, strays) = match kind {
+    let Listed {
+        snapshots: rows,
+        strays,
+    } = match kind {
         EntityKind::Mission => listed_rows::<MissionSnapshot>(&store)?,
         EntityKind::Milestone => listed_rows::<MilestoneSnapshot>(&store)?,
         EntityKind::Fix => listed_rows::<FixSnapshot>(&store)?,

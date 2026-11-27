@@ -5,7 +5,6 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{Decision, DecisionStatus};
-use minifactory_store::Store;
 use serde_json::json;
 
 use crate::failure::Failure;
@@ -50,13 +49,6 @@ pub fn digest(decisions: &[Decision]) -> String {
     text
 }
 
-/// Every decision the store holds, and the refs it could not read as one: reported as
-/// `list` reports them, never a failure.
-fn decisions(store: &Store) -> Result<(Vec<Decision>, Vec<(String, String)>), Failure> {
-    let Listed { snapshots, strays } = read::listed::<Decision>(store)?;
-    Ok((snapshots, strays))
-}
-
 /// Whether the file holds exactly `text`; a missing file does not.
 fn is_current(path: &Path, text: &str) -> Result<bool, Failure> {
     match std::fs::read(path) {
@@ -81,7 +73,11 @@ pub fn run(check: bool) -> Result<Output> {
         .into());
     };
     let path = root.join(FILE);
-    let (decisions, strays) = decisions(&store)?;
+    // Reported as `list` reports them, never a failure.
+    let Listed {
+        snapshots: decisions,
+        strays,
+    } = read::listed::<Decision>(&store)?;
     let text = digest(&decisions);
     let count = decisions
         .iter()
