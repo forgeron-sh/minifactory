@@ -667,3 +667,73 @@ fn a_push_and_a_deletion_that_both_fail_report_the_push_first_and_the_deletion_a
     assert!(deleted.contains("failed to push"), "{reason}");
     assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
 }
+
+// MIS-0045 milestone 1: a refused push keeps its cause, and an empty push still reaches
+// the remote.
+
+/// What a reason must not hold: git's advice, and a line break.
+fn one_line_without_advice(reason: &str) {
+    assert!(!reason.contains("hint:"), "{reason}");
+    assert!(!reason.contains('\n'), "{reason}");
+}
+
+#[test]
+fn a_push_refused_by_a_hook_keeps_the_hooks_line_and_the_ref() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    created(&store, &pair.clone);
+    executable(
+        &pair.authority.join("hooks").join("pre-receive"),
+        "#!/bin/sh\ncat >/dev/null\necho 'policy: refs are frozen' >&2\nexit 1\n",
+    );
+
+    let err = store.push("origin").unwrap_err();
+
+    let StoreError::Rejected { command, reason } = &err else {
+        panic!("expected a refusal, got {err:?}");
+    };
+    assert_eq!(*command, "push");
+    assert!(reason.contains("policy: refs are frozen"), "{reason}");
+    assert!(reason.contains(&ref_of(mis(1))), "{reason}");
+    assert!(reason.contains("remote rejected"), "{reason}");
+    one_line_without_advice(reason);
+    assert_eq!(refs_of(&pair.authority), []);
+}
+
+#[test]
+fn a_push_over_a_stale_head_names_the_ref_and_says_rejected() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let head = created(&a, &authority.a);
+    a.sync("origin").unwrap();
+    b.sync("origin").unwrap();
+    start(&a, &authority.a, head).unwrap();
+    a.sync("origin").unwrap();
+    start(&b, &authority.b, head).unwrap();
+
+    let err = b.push("origin").unwrap_err();
+
+    let StoreError::Rejected { reason, .. } = &err else {
+        panic!("expected a refusal, got {err:?}");
+    };
+    assert!(reason.contains(&ref_of(mil(1))), "{reason}");
+    assert!(reason.contains("rejected"), "{reason}");
+    one_line_without_advice(reason);
+}
+
+#[test]
+fn a_push_with_nothing_to_send_still_reaches_the_remote() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let err = store.push("nowhere").unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    one_line_without_advice(&err.to_string());
+
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("ran");
+    let remote = format!("--upload-pack=touch {}", marker.display());
+    let err = store.push(&remote).unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    assert!(!marker.exists(), "the push ran the command");
+}
