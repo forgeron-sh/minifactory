@@ -955,6 +955,41 @@ fn a_save_refused_at_the_end_of_a_launch_that_failed_is_warned_of_once_before_th
     assert!(saves[0] < failure, "{lines:?}");
 }
 
+/// A file a human leaves in a mission drive, whose layout is imposed.
+const B: &str = "milestones/MIL-0001/b.md";
+
+#[test]
+fn a_file_left_in_a_watched_folder_before_the_launch_is_warned_of_once_and_still_saved() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    // Under the imposed layout of a mission drive, or the end save would refuse it.
+    write_file(&folder, B, "left by the human\n");
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "3")], &CODER);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    for word in [
+        "DRV-0001",
+        "b.md",
+        "SES-0001",
+        "minifactory drive status",
+        "never saved",
+    ] {
+        assert!(lines[0].contains(word), "{word}: {}", lines[0]);
+    }
+    // The end save is unchanged: the file is the session's.
+    assert_eq!(files_at(&setup.repo.path, CONTENT), [B]);
+}
+
+#[test]
+fn a_watched_folder_equal_to_its_restore_gives_no_such_warning() {
+    let setup = sessioned();
+    restored(&setup, "DRV-0001");
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_EXIT", "3")], &CODER);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+}
+
 #[test]
 fn a_mission_without_a_drive_runs_as_before() {
     let setup = sessioned();
