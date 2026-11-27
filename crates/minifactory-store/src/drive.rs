@@ -317,6 +317,9 @@ fn remove(path: &Path) -> Result<(), StoreError> {
     }
 }
 
+/// A drive and what cleaning it gave: the head its content ref held, or why not.
+type CleanOutcome = (DriveId, Result<Option<Head>, StoreError>);
+
 impl Store {
     /// Creates a mission and its own drive in one ref transaction: both refs exist, or
     /// neither does. The mission must name the drive as its own.
@@ -639,7 +642,7 @@ impl Store {
         ids: &[DriveId],
         at: Timestamp,
         remote: Option<&str>,
-    ) -> Result<Vec<(DriveId, Result<Option<Head>, StoreError>)>, StoreError> {
+    ) -> Result<Vec<CleanOutcome>, StoreError> {
         // Nothing to clean, so nothing to fetch.
         if ids.is_empty() {
             return Ok(Vec::new());
