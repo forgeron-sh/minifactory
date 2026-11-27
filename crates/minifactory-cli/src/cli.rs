@@ -377,7 +377,8 @@ pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
     New {
-        /// A TOML file: title, body, decided, and [[milestones]] with position, title, body.
+        /// A TOML file: title, body, decided, lane, difficulty, model, and [[milestones]] with
+        /// position, title, body.
         #[arg(long, value_name = "PLAN")]
         from: PathBuf,
     },

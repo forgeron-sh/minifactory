@@ -4,13 +4,15 @@
 use std::num::NonZeroU32;
 use std::path::Path;
 
-use minifactory_model::{DecisionId, Milestone, MilestoneId, Mission, MissionId, PlanIssue};
+use minifactory_model::{
+    DecisionId, Difficulty, Lane, Milestone, MilestoneId, Mission, MissionId, ModelName, PlanIssue,
+};
 use serde::Deserialize;
 
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], optionally touches = [\"<path glob>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], lane = \"light\" or \"full\", difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -22,6 +24,9 @@ struct PlanFile {
     decided: Vec<DecisionId>,
     #[serde(default)]
     touches: Vec<String>,
+    lane: String,
+    difficulty: String,
+    model: String,
     milestones: Vec<PlannedFile>,
 }
 
@@ -64,6 +69,9 @@ pub struct Plan {
     pub decided: Vec<DecisionId>,
     /// The path globs the mission may change (DEC-0015).
     pub touches: Vec<String>,
+    pub lane: Lane,
+    pub difficulty: Difficulty,
+    pub model: ModelName,
     pub milestones: Vec<Planned>,
 }
 
@@ -73,6 +81,9 @@ impl Plan {
         let mut mission = Mission::new(id, self.title.clone()).with_body(self.body.clone());
         mission.decided.clone_from(&self.decided);
         mission.touches.clone_from(&self.touches);
+        mission.lane = Some(self.lane);
+        mission.difficulty = Some(self.difficulty);
+        mission.model = Some(self.model.clone());
         mission.milestones = milestones;
         mission
     }
@@ -135,6 +146,18 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
     if file.title.trim().is_empty() {
         return Err(refused("the mission's title is empty".to_owned()));
     }
+    let lane: Lane = file
+        .lane
+        .parse()
+        .map_err(|err| refused(format!("lane: {err}")))?;
+    let difficulty: Difficulty = file
+        .difficulty
+        .parse()
+        .map_err(|err| refused(format!("difficulty: {err}")))?;
+    let model: ModelName = file
+        .model
+        .parse()
+        .map_err(|err| refused(format!("model: {err}")))?;
     if file.milestones.is_empty() {
         return Err(refused(
             "it has no milestone, and a mission without one can never be reviewed".to_owned(),
@@ -165,6 +188,9 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         body: file.body,
         decided: file.decided,
         touches: file.touches,
+        lane,
+        difficulty,
+        model,
         milestones,
     };
     // The model checks the plan on provisional identifiers, one per entry, the mission
