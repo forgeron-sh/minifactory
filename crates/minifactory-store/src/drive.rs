@@ -41,6 +41,18 @@ pub struct Saved {
     pub size: DriveSize,
 }
 
+/// The trailer of a save commit that names the role that saved it.
+const SAVED_BY: &str = "Saved-by: ";
+
+/// The role named by the last paragraph of a save commit's message, `None` when it
+/// names none or names no role. Earlier paragraphs are the saver's own text.
+fn saved_by(raw: &str) -> Option<Role> {
+    let last = raw.trim_end().rsplit("\n\n").next()?;
+    last.lines()
+        .find_map(|line| line.strip_prefix(SAVED_BY))
+        .and_then(|role| role.parse().ok())
+}
+
 /// One save of a drive.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriveSave {
@@ -325,6 +337,13 @@ impl Store {
                 reason: "the mission does not name the drive created with it as its own",
             });
         }
+        // The drive every mission has is the one `Drive::for_mission` makes, uncleaned.
+        if *drive != Drive::for_mission(drive.id, mission.id) {
+            return Err(StoreError::WrongRecord {
+                reference: layout::ref_of(drive.id),
+                reason: "the drive created with a mission is the one Drive::for_mission makes for it",
+            });
+        }
         self.check_allocated(mission.id)?;
         self.check_allocated(drive.id)?;
         let mission_snapshot = MissionSnapshot::create(mission.clone());
@@ -525,7 +544,7 @@ impl Store {
                 head,
                 at: self.written_at(head)?,
                 message: subject.strip_prefix(&prefix).unwrap_or(subject).to_owned(),
-                role: None,
+                role: saved_by(&raw),
             });
         }
         saves.reverse();
@@ -601,7 +620,7 @@ impl Store {
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
-        self.append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
+        self.append_unchecked::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
         // The event first, then the deletion: a reader that finds the content gone can
         // always read why.
         let reference = layout::content_ref(id);
@@ -719,7 +738,9 @@ impl Store {
                 size,
             });
         }
-        let new = self.write_commit_of(actual, &format!("{id}: {message}"), tree)?;
+        let saved_by = format!("{SAVED_BY}{role}");
+        let new =
+            self.write_commit_of(actual, &format!("{id}: {message}"), Some(&saved_by), tree)?;
         match self.transact(&[Move {
             reference: reference.clone(),
             expected: actual,

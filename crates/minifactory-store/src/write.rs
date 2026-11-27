@@ -87,7 +87,7 @@ impl Store {
         files: &[(&str, &[u8])],
     ) -> Result<Head, StoreError> {
         let tree = self.write_flat_tree(files)?;
-        self.write_commit_of(parent, message, tree)
+        self.write_commit_of(parent, message, None, tree)
     }
 
     /// Writes a tree of the blobs `files`, by name.
@@ -113,13 +113,17 @@ impl Store {
             .detach())
     }
 
-    /// Writes a commit of `tree` after `parent`, by the store, with a nonce.
+    /// Writes a commit of `tree` after `parent`, by the store, with a nonce. The `trailer`
+    /// line goes in the last paragraph, next to the nonce, which no message can reach:
+    /// the message is the caller's, and ends before the blank line that opens it.
     pub(crate) fn write_commit_of(
         &self,
         parent: Option<Head>,
         message: &str,
+        trailer: Option<&str>,
         tree: gix::ObjectId,
     ) -> Result<Head, StoreError> {
+        let trailer = trailer.map_or_else(String::new, |line| format!("{line}\n"));
         let signature = signature();
         let commit = gix::objs::Commit {
             tree,
@@ -127,7 +131,7 @@ impl Store {
             author: signature.clone(),
             committer: signature,
             encoding: None,
-            message: BString::from(format!("{message}\n\nNonce: {}\n", nonce())),
+            message: BString::from(format!("{message}\n\n{trailer}Nonce: {}\n", nonce())),
             extra_headers: Vec::new(),
         };
         let id = self
@@ -272,6 +276,23 @@ impl Store {
     /// moves only if it still points at `head`; otherwise the error is a conflict
     /// carrying the head found.
     pub fn append<S: Stored>(
+        &self,
+        id: S::Id,
+        head: Option<Head>,
+        record: &RecordOf<S>,
+    ) -> Result<Head, StoreError> {
+        if let Some(reason) = S::refused_by_append(record) {
+            return Err(StoreError::WrongRecord {
+                reference: layout::ref_of(id),
+                reason,
+            });
+        }
+        self.append_unchecked::<S>(id, head, record)
+    }
+
+    /// [`Store::append`] without the refusal of [`Stored::refused_by_append`], for the
+    /// commands of the store that write what `append` refuses.
+    pub(crate) fn append_unchecked<S: Stored>(
         &self,
         id: S::Id,
         head: Option<Head>,
