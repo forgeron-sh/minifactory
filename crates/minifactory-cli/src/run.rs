@@ -20,7 +20,7 @@ use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
 use crate::failure::Failure;
-use crate::output::Output;
+use crate::output::{Output, warn_now};
 use crate::session::{
     Ended, Relay, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait_with,
 };
@@ -709,16 +709,33 @@ pub(crate) fn sessions(store: &Store) -> Result<Vec<Session>, StoreError> {
     Ok(sessions)
 }
 
-/// Every question of the store. One that cannot be read is left to `list questions`,
-/// which reports it.
-fn questions(store: &Store) -> Result<Vec<Question>, StoreError> {
+/// The questions that could be read, and a warning for each that could not.
+type Questions = (Vec<Question>, Vec<String>);
+
+/// Every question of the store, and the warning for each one that cannot be read, as a
+/// ref that holds no question or an id whose read fails: it is left to `list questions`,
+/// which reports it, and may be the one a role waits for.
+fn questions(store: &Store) -> Result<Questions, StoreError> {
     let mut questions = Vec::new();
-    for id in store.list::<QuestionId>()?.ids {
-        if let Ok(Some(entry)) = store.read::<Question>(id) {
-            questions.push(entry.snapshot);
+    let mut unreadable = Vec::new();
+    let listing = store.list::<QuestionId>()?;
+    for stray in &listing.strays {
+        unreadable.push(one_line(&format!(
+            "{} is not counted: {}; minifactory list questions reports it",
+            stray.reference,
+            crate::shown::stray_reason(stray.reason)
+        )));
+    }
+    for id in listing.ids {
+        match store.read::<Question>(id) {
+            Ok(Some(entry)) => questions.push(entry.snapshot),
+            Ok(None) => {}
+            Err(err) => unreadable.push(one_line(&format!(
+                "{id} cannot be read, so it is not counted: {err}; minifactory list questions reports it"
+            ))),
         }
     }
-    Ok(questions)
+    Ok((questions, unreadable))
 }
 
 /// The machine's name as the system gave it, or `unknown`: the host is free text that
@@ -928,7 +945,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     resolve_lane(read.board().mission(), request.lane, role)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
-    let asked = questions(&store).map_err(|err| Failure::store(&what, &err))?;
+    let (asked, unreadable) = questions(&store).map_err(|err| Failure::store(&what, &err))?;
     if let Some(question) = waiting_on(&asked, id, role) {
         return Err(Failure::new(
             &what,
@@ -951,21 +968,31 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let config = read_config(&path, &what, planted.as_deref())?;
     let plan = plan(&config, read.board().mission(), role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
-    let warn = |mut output: Output| {
-        if let Some(planted) = &planted {
-            output.warn(format!(
-                "{} is not read: the configuration is read from {}; delete it, or move it there",
-                planted.display(),
-                path.display()
-            ));
-        }
-        output
-    };
+    let planted_line = planted.as_ref().map(|planted| {
+        format!(
+            "{} is not read: the configuration is read from {}; delete it, or move it there",
+            planted.display(),
+            path.display()
+        )
+    });
     if request.dry_run {
         // Refused the same way as a launch, so a dry run shows what a launch would do.
         deadline(request.timeout, &what)?;
-        return Ok(warn(dry_run(id, &plan, answered.as_deref())));
+        let mut output = dry_run(id, &plan, answered.as_deref());
+        if let Some(line) = planted_line {
+            output.warn(line);
+        }
+        return Ok(output);
     }
+    // From here on a launch is certain: what is known is said at once, not when the
+    // session ends, and never again. The warnings left in the output are the end's.
+    if let Some(line) = &planted_line {
+        warn_now(line);
+    }
+    for line in &unreadable {
+        warn_now(line);
+    }
+    let told = unreadable;
     let ignored = ignored_signals().map_err(|why| {
         Failure::new(
             &what,
@@ -1000,7 +1027,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // A launch that fails once the session exists still prints the session's warnings
     // (NB-0092), before the failure.
     let failed = |recorder: &Recorder<'_>, failure: Failure| {
-        let mut output = warn(Output::new(Vec::new(), json!({})));
+        let mut output = Output::new(Vec::new(), json!({}));
         for warning in &recorder.warnings {
             output.warn(warning.clone());
         }
@@ -1026,13 +1053,11 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     if watch.raised() {
         recorder.end(Ending::Interrupted);
         let code = watch.pending().exit_code().unwrap_or(1);
-        let mut output = warn(
-            Output::new(
-                Vec::new(),
-                json!({ "mission": id.to_string(), "role": role.as_str(), "session": recorder.id.to_string(), "status": code }),
-            )
-            .with_code(code),
-        );
+        let mut output = Output::new(
+            Vec::new(),
+            json!({ "mission": id.to_string(), "role": role.as_str(), "session": recorder.id.to_string(), "status": code }),
+        )
+        .with_code(code);
         for warning in &recorder.warnings {
             output.warn(warning.clone());
         }
@@ -1068,18 +1093,28 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
     };
     // Read once the agent stopped, so the questions it asked are there.
-    let asked = questions(&store).unwrap_or_else(|err| {
-        recorder.warnings.push(one_line(&format!(
-            "cannot read the questions of {}, so it is not recorded as waiting: {err}",
-            recorder.id
-        )));
-        Vec::new()
-    });
+    let asked = match questions(&store) {
+        Ok((asked, unreadable)) => {
+            // One line per question for the whole run: those read before are not said again.
+            for line in unreadable {
+                if !told.contains(&line) {
+                    warn_now(&line);
+                }
+            }
+            asked
+        }
+        Err(err) => {
+            warn_now(&one_line(&format!(
+                "cannot read the questions of {}, so it is not recorded as waiting: {err}",
+                recorder.id
+            )));
+            Vec::new()
+        }
+    };
     let how = session_ending(ended, recorder.id, &asked);
     recorder.end(how);
     let session = recorder.id.to_string();
-    let warn = |output: Output| {
-        let mut output = warn(output);
+    let warn = |mut output: Output| {
         for warning in &recorder.warnings {
             output.warn(warning.clone());
         }
@@ -1144,6 +1179,8 @@ struct Recorder<'a> {
     authority: Option<String>,
     /// Set when there is an authority and its thread could start.
     pusher: Option<push::Pusher>,
+    /// What only the end knows, kept for the output: the push warning. The others are said
+    /// when they are known.
     warnings: Vec<String>,
     /// Why the first push failed, for the one push warning given at the end.
     push_failed: Option<String>,
@@ -1282,14 +1319,14 @@ impl<'a> Recorder<'a> {
             let drive = match self.store.read::<Drive>(id) {
                 Ok(Some(entry)) => entry.snapshot,
                 Ok(None) => {
-                    self.warnings.push(format!(
+                    warn_now(&format!(
                         "{id} is not watched by {}: it does not exist",
                         self.id
                     ));
                     continue;
                 }
                 Err(err) => {
-                    self.warnings.push(one_line(&format!(
+                    warn_now(&one_line(&format!(
                         "{id} is not watched by {}: cannot read it: {err}",
                         self.id
                     )));
@@ -1302,7 +1339,7 @@ impl<'a> Recorder<'a> {
             let folder = match crate::drive::folder(self.store, id) {
                 Ok(folder) => folder,
                 Err(failure) => {
-                    self.warnings.push(one_line(&format!(
+                    warn_now(&one_line(&format!(
                         "{id} is not watched by {}: {failure}",
                         self.id
                     )));
@@ -1412,8 +1449,7 @@ impl<'a> Recorder<'a> {
         {
             return;
         }
-        self.warnings
-            .push(format!("{id} not saved by {}: {cause}", self.id));
+        warn_now(&format!("{id} not saved by {}: {cause}", self.id));
         self.save_warned.push((id, cause));
     }
 
@@ -1499,7 +1535,7 @@ impl<'a> Recorder<'a> {
             Err(err) => {
                 if !self.write_warned {
                     self.write_warned = true;
-                    self.warnings.push(one_line(&format!(
+                    warn_now(&one_line(&format!(
                         "cannot record {what} of {}: {err}",
                         self.id
                     )));
