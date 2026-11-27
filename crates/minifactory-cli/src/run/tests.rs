@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use minifactory_model::flow::Hold;
-use minifactory_model::{HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
+use minifactory_model::{Difficulty, HumanForm, MAX_FIX_ROUNDS, Mission, MissionState, SessionEnd};
 
 use super::*;
 
@@ -16,6 +16,32 @@ prompt = "You are the {role} of {mission}, in the {lane} lane. Read {mission} fi
 
 fn config() -> AgentConfig {
     AgentConfig::parse(CONFIG_TEXT).unwrap()
+}
+
+/// A mission with none of the three fields, as one created before DEC-0029 is.
+fn bare(number: u32) -> MissionSnapshot {
+    MissionSnapshot::new(Mission::new(MissionId::new(number), "Bare"))
+}
+
+/// A mission with the three fields, in the state of its turn.
+fn filled(
+    number: u32,
+    lane: Lane,
+    difficulty: Difficulty,
+    model: &str,
+    state: MissionState,
+    round: u8,
+) -> MissionSnapshot {
+    let mut mission = Mission::new(MissionId::new(number), "Filled");
+    mission.lane = Some(lane);
+    mission.difficulty = Some(difficulty);
+    mission.model = Some(model.parse().unwrap());
+    MissionSnapshot {
+        mission,
+        state,
+        round,
+        held: None,
+    }
 }
 
 fn issue(text: &str) -> ConfigIssue {
@@ -120,7 +146,7 @@ fn a_syntax_error_names_its_line() {
 
 #[test]
 fn the_plan_runs_the_program_with_its_arguments_then_the_prompt() {
-    let plan = plan(&config(), MissionId::new(7), Role::Coder, Some(Lane::Full)).unwrap();
+    let plan = plan(&config(), &bare(7), Role::Coder, Some(Lane::Full)).unwrap();
     assert_eq!(plan.program, "agent");
     assert_eq!(
         plan.args,
@@ -138,7 +164,7 @@ fn the_plan_runs_the_program_with_its_arguments_then_the_prompt() {
 fn every_placeholder_takes_its_value() {
     for role in AGENTS {
         for (lane, word) in [(Lane::Light, "light"), (Lane::Full, "full")] {
-            let plan = plan(&config(), MissionId::new(12), role, Some(lane)).unwrap();
+            let plan = plan(&config(), &bare(12), role, Some(lane)).unwrap();
             assert_eq!(
                 plan.args.last().map(String::as_str),
                 Some(
@@ -159,14 +185,14 @@ fn a_prompt_without_the_lane_needs_no_lane() {
 prompt = "{role} on {mission}""#,
     )
     .unwrap();
-    let plan = plan(&config, MissionId::new(1), Role::Reviewer, None).unwrap();
+    let plan = plan(&config, &bare(1), Role::Reviewer, None).unwrap();
     assert_eq!(plan.program, "agent");
     assert_eq!(plan.args, ["reviewer on MIS-0001"]);
 }
 
 #[test]
 fn a_prompt_with_the_lane_and_no_lane_given_names_the_prompt() {
-    let found = plan(&config(), MissionId::new(1), Role::Coder, None).unwrap_err();
+    let found = plan(&config(), &bare(1), Role::Coder, None).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("prompt"), "{found:?}");
     assert!(found.why.contains("{lane}"), "{found:?}");
 }
@@ -178,7 +204,7 @@ fn an_unknown_placeholder_names_the_prompt() {
 prompt = "{role} on {mision}""#,
     )
     .unwrap();
-    let found = plan(&config, MissionId::new(1), Role::Coder, Some(Lane::Full)).unwrap_err();
+    let found = plan(&config, &bare(1), Role::Coder, Some(Lane::Full)).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("prompt"), "{found:?}");
     assert!(found.why.contains("{mision}"), "{found:?}");
 }
@@ -191,14 +217,14 @@ prompt = "{role}: answer as { \"done\": true }, or {"
 "##,
     )
     .unwrap();
-    let plan = plan(&config, MissionId::new(1), Role::Fixer, None).unwrap();
+    let plan = plan(&config, &bare(1), Role::Fixer, None).unwrap();
     assert_eq!(plan.args, ["fixer: answer as { \"done\": true }, or {"]);
 }
 
 #[test]
 fn the_one_environment_change_is_the_exact_role_word() {
     for role in AGENTS {
-        let plan = plan(&config(), MissionId::new(1), role, Some(Lane::Light)).unwrap();
+        let plan = plan(&config(), &bare(1), role, Some(Lane::Light)).unwrap();
         assert_eq!(plan.environment(), ("MINIFACTORY_ROLE", role.as_str()));
         let command = plan.command();
         let envs: Vec<_> = command.get_envs().collect();
@@ -234,7 +260,7 @@ fn marker_seen(caller: Option<&str>, plan: &LaunchPlan) -> String {
 #[test]
 fn the_child_gets_the_exact_role_word_whatever_the_caller_had() {
     for role in AGENTS {
-        let plan = plan(&config(), MissionId::new(1), role, Some(Lane::Full)).unwrap();
+        let plan = plan(&config(), &bare(1), role, Some(Lane::Full)).unwrap();
         for caller in [
             None,
             Some(""),
@@ -252,6 +278,188 @@ fn the_child_gets_the_exact_role_word_whatever_the_caller_had() {
                 "{caller:?}"
             );
         }
+    }
+}
+
+// MIS-0042 milestone 3: the lane, the difficulty and the mission's model.
+
+const FILLED_TEXT: &str = r#"
+command = ["agent", "--model", "{model}", "--tag", "{mission}/{role}/{lane}/{difficulty}"]
+prompt = "{role} of {mission}: {lane}, {difficulty}, {model}"
+"#;
+
+fn ready(number: u32) -> MissionSnapshot {
+    filled(
+        number,
+        Lane::Full,
+        Difficulty::Medium,
+        "sonnet",
+        MissionState::Ready,
+        0,
+    )
+}
+
+#[test]
+fn the_mission_fills_the_prompt_and_each_argument_after_the_program() {
+    let config = AgentConfig::parse(FILLED_TEXT).unwrap();
+    let plan = plan(&config, &ready(5), Role::Coder, None).unwrap();
+    assert_eq!(plan.program, "agent");
+    assert_eq!(
+        plan.args,
+        [
+            "--model",
+            "sonnet",
+            "--tag",
+            "MIS-0005/coder/full/medium",
+            "coder of MIS-0005: full, medium, sonnet"
+        ]
+    );
+}
+
+#[test]
+fn the_program_is_never_filled() {
+    let config = AgentConfig::parse(
+        r#"command = ["{model}", "{model}"]
+prompt = "p""#,
+    )
+    .unwrap();
+    let plan = plan(&config, &ready(5), Role::Coder, None).unwrap();
+    assert_eq!(plan.program, "{model}");
+    assert_eq!(plan.args, ["sonnet", "p"]);
+}
+
+#[test]
+fn an_unknown_placeholder_in_an_argument_names_the_command() {
+    let config = AgentConfig::parse(
+        r#"command = ["agent", "{mision}"]
+prompt = "p""#,
+    )
+    .unwrap();
+    let found = plan(&config, &ready(5), Role::Coder, None).unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("command"), "{found:?}");
+    assert!(found.why.contains("{mision}"), "{found:?}");
+}
+
+#[test]
+fn a_lane_flag_equal_to_the_missions_is_accepted_and_a_different_one_refused() {
+    let mission = ready(4);
+    for flag in [None, Some(Lane::Full)] {
+        assert_eq!(
+            resolve_lane(&mission, flag, Role::Coder),
+            Ok(Some(Lane::Full))
+        );
+    }
+    let (why, fix) = resolve_lane(&mission, Some(Lane::Light), Role::Reviewer).unwrap_err();
+    assert!(why.contains("light") && why.contains("full"), "{why}");
+    assert_eq!(fix, "minifactory run MIS-0004 reviewer");
+}
+
+#[test]
+fn the_missions_lane_fills_the_prompt_whatever_the_flag_says() {
+    let config = config();
+    let plan = plan(&config, &ready(4), Role::Coder, Some(Lane::Full)).unwrap();
+    assert!(
+        plan.args
+            .last()
+            .is_some_and(|prompt| prompt.contains("full lane")),
+        "{plan:?}"
+    );
+    let without_flag = self::plan(&config, &ready(4), Role::Coder, None).unwrap();
+    assert!(
+        without_flag
+            .args
+            .last()
+            .is_some_and(|prompt| prompt.contains("full lane")),
+        "{without_flag:?}"
+    );
+}
+
+#[test]
+fn a_mission_without_a_lane_takes_the_flag_or_refuses_naming_the_fix() {
+    let mission = bare(2);
+    assert_eq!(
+        resolve_lane(&mission, Some(Lane::Light), Role::Coder),
+        Ok(Some(Lane::Light))
+    );
+    assert_eq!(resolve_lane(&mission, None, Role::Coder), Ok(None));
+    let plan = plan(&config(), &mission, Role::Coder, Some(Lane::Light)).unwrap();
+    assert!(
+        plan.args
+            .last()
+            .is_some_and(|prompt| prompt.contains("light lane")),
+        "{plan:?}"
+    );
+    let found = self::plan(&config(), &mission, Role::Coder, None).unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("prompt"), "{found:?}");
+    assert!(found.why.contains("{lane}"), "{found:?}");
+    assert_eq!(
+        found.fix.as_deref(),
+        Some("minifactory run MIS-0002 coder --lane light|full")
+    );
+}
+
+#[test]
+fn the_model_of_the_coder_and_of_the_fixer_of_rounds_1_and_2_is_the_missions() {
+    let config = AgentConfig::parse(
+        r#"command = ["agent", "{model}"]
+prompt = "p""#,
+    )
+    .unwrap();
+    let coder = plan(&config, &ready(1), Role::Coder, None).unwrap();
+    assert_eq!(coder.args, ["sonnet", "p"]);
+    for round in 1..MAX_FIX_ROUNDS {
+        let mission = filled(
+            1,
+            Lane::Full,
+            Difficulty::Medium,
+            "sonnet",
+            MissionState::Running,
+            round,
+        );
+        let fixer = plan(&config, &mission, Role::Fixer, None).unwrap();
+        assert_eq!(fixer.args, ["sonnet", "p"], "round {round}");
+    }
+}
+
+#[test]
+fn a_placeholder_the_mission_cannot_fill_is_refused_naming_it() {
+    let mission = bare(2);
+    for (text, name) in [
+        (
+            "command = [\"agent\"]\nprompt = \"{difficulty}\"",
+            "{difficulty}",
+        ),
+        ("command = [\"agent\"]\nprompt = \"{model}\"", "{model}"),
+        (
+            "command = [\"agent\", \"{model}\"]\nprompt = \"p\"",
+            "{model}",
+        ),
+    ] {
+        let config = AgentConfig::parse(text).unwrap();
+        let found = plan(&config, &mission, Role::Coder, None).unwrap_err();
+        assert!(found.why.contains(name), "{found:?}");
+        assert!(found.why.contains("mission has no"), "{found:?}");
+        assert!(found.key.is_some(), "{found:?}");
+    }
+}
+
+#[test]
+fn a_prompt_and_a_command_with_none_of_the_three_launch_on_a_bare_mission() {
+    let config = AgentConfig::parse(
+        r#"command = ["agent", "--tag", "{mission}-{role}"]
+prompt = "{role} on {mission}""#,
+    )
+    .unwrap();
+    for role in AGENTS {
+        let plan = plan(&config, &bare(9), role, None).unwrap();
+        assert_eq!(
+            plan.args,
+            [
+                "--tag",
+                &format!("MIS-0009-{role}"),
+                &format!("{role} on MIS-0009")
+            ]
+        );
     }
 }
 

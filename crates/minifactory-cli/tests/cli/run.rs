@@ -94,6 +94,14 @@ impl Setup {
         setup
     }
 
+    /// A repository whose ready MIS-0001 has the lane `light`.
+    fn light() -> Self {
+        let setup = Self::bare();
+        let plan = plan_text("Ready", &[]).replace("lane = \"full\"", "lane = \"light\"");
+        ready_mission_from(&setup.repo.path, &plan);
+        setup
+    }
+
     /// The agent and its configuration, with no mission.
     fn bare() -> Self {
         let repo = Repo::new();
@@ -241,7 +249,7 @@ fn dry_run_prints_the_command_the_arguments_and_the_one_environment_change() {
 
 #[test]
 fn dry_run_with_json_prints_the_plan_as_one_value() {
-    let setup = Setup::new();
+    let setup = Setup::light();
     let run = setup.run(&[
         "run",
         "MIS-0001",
@@ -380,8 +388,10 @@ fn a_config_that_is_not_toml_names_the_file_and_the_line() {
 #[test]
 fn a_prompt_naming_the_lane_needs_the_lane() {
     let setup = Setup::new();
+    // The mission's lane fills it, so no flag is needed.
     let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run"]);
-    config_refused(&setup, &run, &["prompt", "{lane}", "--lane"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("lane full."), "{}", run.stdout);
     setup.config(&format!(
         "command = [\"/bin/sh\", {:?}]\nprompt = \"{{role}} of {{mission}}\"\n",
         setup.agent()
@@ -1223,4 +1233,55 @@ fn a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code() {
         "{:?}",
         session.end
     );
+}
+
+// MIS-0042 milestone 3: the mission's fields in the command.
+
+#[test]
+fn dry_run_fills_the_lane_the_difficulty_and_the_model_from_the_mission() {
+    let setup = Setup::new();
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}, \"--model\", \"{{model}}\", \"--lane={{lane}}\"]\nprompt = \"{{role}} {{lane}} {{difficulty}} {{model}}\"\n",
+        setup.agent()
+    ));
+    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.json()["arguments"],
+        serde_json::json!([
+            setup.agent(),
+            "--model",
+            "sonnet",
+            "--lane=full",
+            "coder full medium sonnet"
+        ])
+    );
+}
+
+#[test]
+fn a_model_placeholder_as_the_program_is_printed_unfilled() {
+    let setup = Setup::new();
+    setup.config("command = [\"{model}\", \"{model}\"]\nprompt = \"p\"\n");
+    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let value = run.json();
+    assert_eq!(value["command"], "{model}");
+    assert_eq!(value["arguments"], serde_json::json!(["sonnet", "p"]));
+    assert!(!setup.ran());
+}
+
+#[test]
+fn a_lane_flag_that_differs_from_the_missions_is_refused_and_launches_nothing() {
+    let setup = Setup::new();
+    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "light"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("light") && line.contains("full"), "{line}");
+    assert!(line.contains("minifactory run MIS-0001 coder"), "{line}");
+    assert!(!setup.ran(), "the agent ran: {line}");
+    let dry = setup.run(&["run", "MIS-0001", "coder", "--lane", "light", "--dry-run"]);
+    dry.assert_one_line_error();
+
+    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
 }

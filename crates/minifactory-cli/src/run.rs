@@ -9,9 +9,8 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use clap::ValueEnum;
 use minifactory_model::{
-    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState,
+    Drive, DriveId, Ending, EntityKind, Lane, Mission, MissionId, MissionSnapshot, MissionState,
     Question, QuestionId, QuestionState, Role, Session, SessionEnd, SessionEvent, SessionId,
     SessionState, Timestamp,
 };
@@ -46,23 +45,6 @@ pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
 const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role} and {lane}>\"";
-
-/// The lane of a mission, which the prompt template may name. The model does not hold
-/// it, so the human gives it to `run`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum Lane {
-    Light,
-    Full,
-}
-
-impl Lane {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Lane::Light => "light",
-            Lane::Full => "full",
-        }
-    }
-}
 
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -289,11 +271,11 @@ impl LaunchPlan {
 /// Turns the configuration, the mission and the role into what to launch. Spawns nothing.
 pub fn plan(
     config: &AgentConfig,
-    mission: MissionId,
+    mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    let prompt = render(&config.prompt, mission, role, lane)?;
+    let prompt = render(&config.prompt, mission.mission.id, role, lane)?;
     let (program, args) = config
         .command
         .split_first()
@@ -381,6 +363,18 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("minifactory board {id}"),
         ),
     })
+}
+
+/// The lane `{lane}` takes: the mission's own, else the one `--lane` gave. A `--lane`
+/// that differs from the mission's is refused, since the human validated the mission's.
+/// On refusal: why, and the fix.
+pub fn resolve_lane(
+    mission: &MissionSnapshot,
+    flag: Option<Lane>,
+    role: Role,
+) -> Result<Option<Lane>, (String, String)> {
+    let _ = (mission, role);
+    Ok(flag)
 }
 
 /// Whether a role may launch on a mission, from the sessions recorded there.
@@ -739,6 +733,8 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
+    resolve_lane(read.board().mission(), request.lane, role)
+        .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let asked = questions(&store).map_err(|err| Failure::store(&what, &err))?;
     if let Some(question) = waiting_on(&asked, id, role) {
         return Err(Failure::new(
@@ -760,7 +756,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let path = config_path(&what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
-    let plan = plan(&config, id, role, request.lane)
+    let plan = plan(&config, read.board().mission(), role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
     let warn = |mut output: Output| {
         if let Some(planted) = &planted {

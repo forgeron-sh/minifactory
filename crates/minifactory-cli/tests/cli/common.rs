@@ -437,8 +437,13 @@ pub fn plan_file(dir: &Path, name: &str, text: &str) -> String {
 
 /// MIS-0001 created from a two-milestone plan and made ready by the human, in `dir`.
 pub fn ready_mission(dir: &Path) {
+    ready_mission_from(dir, &plan_text("Ready", &[]));
+}
+
+/// [`ready_mission`] from the plan `text`.
+pub fn ready_mission_from(dir: &Path, text: &str) {
     let outside = dir.parent().unwrap();
-    let plan = plan_file(outside, "ready-plan", &plan_text("Ready", &[]));
+    let plan = plan_file(outside, "ready-plan", text);
     step(dir, &["mission", "new", "--from", &plan]);
     step(dir, &["mission", "ready", "MIS-0001"]);
 }
