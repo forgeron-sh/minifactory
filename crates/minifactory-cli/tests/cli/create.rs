@@ -199,7 +199,7 @@ fn mission_new_refuses_a_plan_with_a_gap_or_a_duplicate_naming_the_issue() {
         .replace("position = X", "position = 2");
     let unknown = plan_text("Unknown decision", &["DEC-0007"]);
     let malformed = plan_text("Malformed decision", &["DEC-7"]);
-    let empty = "title = \"Empty\"\nbody = \"\"\ndecided = []\nmilestones = []\n";
+    let empty = "title = \"Empty\"\nbody = \"\"\ndecided = []\nlane = \"full\"\ndifficulty = \"medium\"\nmodel = \"sonnet\"\nmilestones = []\n";
     let untitled = good.replace("title = \"First\"", "title = \"  \"");
     let extra = format!("{good}\nreviewer = \"me\"\n");
     for (name, text, expected) in [
@@ -440,4 +440,68 @@ fn a_plan_with_touches_shows_them_and_one_without_shows_none() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert!(lines.contains(&"touches: none"), "{}", run.stdout);
+}
+
+/// MIS-0042: the plan holds the lane, the difficulty and the model, and `show` prints them.
+#[test]
+fn a_mission_created_with_the_three_fields_shows_them() {
+    let repo = Repo::new();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Fields", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let shown = repo.run(&["show", "MIS-0001"]);
+    assert!(
+        shown
+            .stdout
+            .lines()
+            .any(|line| line == "lane: full, difficulty: medium, model: sonnet"),
+        "{}",
+        shown.stdout
+    );
+    let touches = shown.stdout.lines().position(|l| l.starts_with("touches:"));
+    let fields = shown.stdout.lines().position(|l| l.starts_with("lane:"));
+    assert_eq!(fields, touches.map(|n| n + 1), "{}", shown.stdout);
+    let json = repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert_eq!(json["lane"], "full");
+    assert_eq!(json["difficulty"], "medium");
+    assert_eq!(json["model"], "sonnet");
+}
+
+#[test]
+fn mission_new_refuses_a_plan_without_the_three_fields_or_with_a_bad_one() {
+    let repo = Repo::new();
+    let outside = repo.outside();
+    let good = plan_text("Fields", &[]);
+    let before = refs(&repo.path);
+    let without = |key: &str| {
+        good.lines()
+            .filter(|line| !line.starts_with(&format!("{key} =")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let no_lane = without("lane");
+    let no_difficulty = without("difficulty");
+    let no_model = without("model");
+    let bad_lane = good.replace("lane = \"full\"", "lane = \"fast\"");
+    let bad_difficulty = good.replace("difficulty = \"medium\"", "difficulty = \"hard\"");
+    let bad_model = good.replace("model = \"sonnet\"", "model = \"-x\"");
+    for (name, text, key) in [
+        ("no lane", no_lane.as_str(), "lane"),
+        ("no difficulty", no_difficulty.as_str(), "difficulty"),
+        ("no model", no_model.as_str(), "model"),
+        ("bad lane", bad_lane.as_str(), "lane"),
+        ("bad difficulty", bad_difficulty.as_str(), "difficulty"),
+        ("bad model", bad_model.as_str(), "model"),
+    ] {
+        let plan = plan_file(&outside, name, text);
+        let refused = repo.run(&["mission", "new", "--from", &plan]);
+        let line = refused.assert_one_line_error();
+        assert!(line.contains(key), "{name}: {line}");
+        assert_eq!(refs(&repo.path), before, "{name}: nothing written");
+        let listed = repo.run(&["list", "missions", "--json"]).json();
+        assert!(
+            listed.as_array().is_none_or(Vec::is_empty)
+                || listed["items"].as_array().is_some_and(Vec::is_empty),
+            "{name}: {listed}"
+        );
+    }
 }

@@ -384,6 +384,11 @@ fn touches(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value
     (format!("touches: {line}"), fields)
 }
 
+/// A mission's lane, difficulty and model, as `show` prints them (DEC-0029).
+fn mission_fields(_snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
+    (String::new(), serde_json::Map::new())
+}
+
 pub fn show(input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     let store = crate::init::open()?;
@@ -776,4 +781,23 @@ pub fn board(input: &str) -> Result<Output> {
             "questions": questions.iter().map(Row::json).collect::<Vec<_>>(),
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use minifactory_model::{Mission, MissionId, MissionSnapshot};
+    use serde_json::json;
+
+    use super::mission_fields;
+
+    /// A mission created before the fields has none, and `show` says so.
+    #[test]
+    fn a_mission_without_the_fields_shows_none_and_null() {
+        let snapshot = MissionSnapshot::new(Mission::new(MissionId::new(1), "Older"));
+        let (line, fields) = mission_fields(&snapshot);
+        assert_eq!(line, "lane: none, difficulty: none, model: none");
+        assert_eq!(fields.get("lane"), Some(&json!(null)));
+        assert_eq!(fields.get("difficulty"), Some(&json!(null)));
+        assert_eq!(fields.get("model"), Some(&json!(null)));
+    }
 }
