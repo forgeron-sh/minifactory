@@ -1,7 +1,7 @@
 +++
 id = "MIS-0048"
 title = "run's heartbeats push the session ref alone, drive clean fetches once, and diff walks a drive's history once"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
