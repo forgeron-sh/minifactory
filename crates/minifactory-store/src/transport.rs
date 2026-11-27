@@ -13,7 +13,7 @@ use minifactory_model::{
 };
 
 use crate::layout::{self, Named};
-use crate::read::{Holds, Stray, StrayReason};
+use crate::read::{Entry, Holds, Stray, StrayReason};
 use crate::stored::Stored;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
@@ -258,13 +258,21 @@ impl Store {
         Ok(false)
     }
 
-    /// The snapshot that the last fetch from `remote` recorded for `id`.
+    /// The snapshot that the last fetch from `remote` recorded for `id`, validated as
+    /// [`Self::read`] validates, or `None` when that fetch recorded nothing for it. The
+    /// local ref is not consulted: this is what the authority held, which a ref that
+    /// diverged does not show.
     pub fn read_tracked<S: Stored>(
         &self,
-        _remote: &str,
-        _id: S::Id,
-    ) -> Result<Option<crate::Entry<S>>, StoreError> {
-        Ok(None)
+        remote: &str,
+        id: S::Id,
+    ) -> Result<Option<Entry<S>>, StoreError> {
+        let reference = tracking_ref(remote, &layout::ref_of(id));
+        let Some(head) = self.head_of(&reference)? else {
+            return Ok(None);
+        };
+        let snapshot = self.snapshot_at(&reference, id, head)?;
+        Ok(Some(Entry { head, snapshot }))
     }
 
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
