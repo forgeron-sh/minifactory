@@ -1295,7 +1295,7 @@ impl<'a> Recorder<'a> {
             .workdir()
             .unwrap_or_else(|| self.store.common_dir())
             .to_path_buf();
-        let started = push::Pusher::spawn(move || {
+        let started = push::Pusher::spawn(move |_full| {
             Store::open(&dir)
                 .and_then(|own| own.push(&authority))
                 .map_err(|err| err.to_string())

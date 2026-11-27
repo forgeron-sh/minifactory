@@ -68,7 +68,7 @@ pub struct Pusher {
 impl Pusher {
     /// Starts the thread. `push` sends to the authority, or says why it could not.
     pub fn spawn(
-        mut push: impl FnMut() -> Result<(), String> + Send + 'static,
+        mut push: impl FnMut(bool) -> Result<(), String> + Send + 'static,
     ) -> std::io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let theirs = Arc::clone(&shared);
@@ -86,7 +86,7 @@ impl Pusher {
                     state.requested = false;
                     state.running = true;
                     drop(state);
-                    let pushed = push();
+                    let pushed = push(false);
                     let mut state = theirs.lock();
                     state.running = false;
                     if let Err(why) = pushed {
@@ -107,6 +107,9 @@ impl Pusher {
         self.shared.lock().requested = true;
         self.shared.changed.notify_all();
     }
+
+    /// [`Self::request`], for a push that must send what a drive save wrote.
+    pub fn request_save(&self) {}
 
     /// Whether a push runs or is asked for: until it is not, only this pusher's own
     /// requests can start one.
