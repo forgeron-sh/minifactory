@@ -88,7 +88,11 @@ fn mission_owning(path: &Path, n: u32, drive: DriveId, state: MissionState) {
 }
 
 /// The mission drive DRV-000n of MIS-000n, in `state`, saved once from a folder.
-fn saved_mission_drive(repo: &Repo, n: u32, state: MissionState) -> (DriveId, Head, Folder) {
+pub(crate) fn saved_mission_drive(
+    repo: &Repo,
+    n: u32,
+    state: MissionState,
+) -> (DriveId, Head, Folder) {
     saved_mission_drive_at(&repo.path, n, state)
 }
 

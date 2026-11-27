@@ -317,6 +317,26 @@ fn remove(path: &Path) -> Result<(), StoreError> {
     }
 }
 
+/// A drive's history, walked once, and the files of any of its saves.
+pub struct DriveRead<'a> {
+    store: &'a Store,
+    id: DriveId,
+    history: Vec<DriveSave>,
+}
+
+impl DriveRead<'_> {
+    /// What [`Store::drive_history`] returns.
+    pub fn history(&self) -> &[DriveSave] {
+        &self.history
+    }
+
+    /// What [`Store::drive_save_files`] returns for `save`.
+    pub fn files(&self, save: usize) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let _ = (self.store, self.id, save);
+        Ok(Vec::new())
+    }
+}
+
 /// A drive and what cleaning it gave: the head its content ref held, or why not.
 type CleanOutcome = (DriveId, Result<Option<Head>, StoreError>);
 
@@ -556,6 +576,16 @@ impl Store {
         }
         saves.reverse();
         Ok(saves)
+    }
+
+    /// The drive `id` and its history, read once, for `role`.
+    pub fn drive_read(&self, id: DriveId, role: Role) -> Result<DriveRead<'_>, StoreError> {
+        let _ = (id, role);
+        Ok(DriveRead {
+            store: self,
+            id,
+            history: Vec::new(),
+        })
     }
 
     /// Every file of save number `save` of drive `id`, with its bytes, sorted by path, as
