@@ -18,7 +18,9 @@ use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::{Turn, hold_reason, turn, waiting_on};
-use crate::session::{Ended, Relay, Watch, exit_code, ignored_signals, spawn_and_wait_with};
+use crate::session::{
+    Ended, Relay, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait_with,
+};
 use crate::{merge, mission, shown, worktree};
 use queue::{Candidate, Disposition, Fate};
 
@@ -229,7 +231,17 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
 
 fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output> {
     let mut live = Live::new(id, request, watch);
-    let outcome = drive(id, &mut live)?;
+    let outcome = match drive(id, &mut live) {
+        Ok(outcome) => outcome,
+        // A failure of the first read of the mission is the command's own error.
+        Err(err) if !live.read_once => return Err(err),
+        // Whatever fails after it is a stop, as for each mission of the queue.
+        Err(_) if watch.raised() => Outcome::Stopped(interrupt_stop(id)),
+        Err(err) => Outcome::Stopped(stop_of(
+            &Failure::from_error(&err),
+            &format!("minifactory board {id}"),
+        )),
+    };
     let stop = match &outcome {
         Outcome::Merged => None,
         Outcome::Stopped(stop) => Some(stop),
@@ -314,9 +326,22 @@ fn carry(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<(Fate, V
         Outcome::Merged => return Ok((Fate::Merged, live.steps)),
         Outcome::Stopped(stop) => stop,
     };
-    let store = crate::init::open()?;
-    let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
-    let questions = questions_of(&store);
+    let read = || -> Result<(MissionSnapshot, Vec<Question>)> {
+        let store = crate::init::open()?;
+        let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
+        Ok((snapshot, questions_of(&store)))
+    };
+    let (snapshot, questions) = match read() {
+        Ok(read) => read,
+        // The queue goes on: the stop is reported with what could not be done about it.
+        Err(err) => {
+            let fate = Fate::NotHeld {
+                reason: flat(&stop.reason),
+                why: flat(&Failure::from_error(&err).to_string()),
+            };
+            return Ok((fate, live.steps));
+        }
+    };
     let interrupted = watch.raised() || stop.reason.starts_with(INTERRUPTED);
     let fate = match queue::dispose(interrupted, &snapshot, &questions) {
         Disposition::Interrupted => Fate::Interrupted,
@@ -477,6 +502,8 @@ struct Live<'a> {
     timeout: Option<NonZeroU64>,
     json: bool,
     steps: Vec<String>,
+    /// Whether the mission was read once: what fails before is not a stop.
+    read_once: bool,
     /// Signals noticed since the run started, in any step, not only during a session.
     watch: &'a Watch,
 }
@@ -489,6 +516,7 @@ impl<'a> Live<'a> {
             timeout: request.timeout,
             json: request.json,
             steps: Vec::new(),
+            read_once: false,
             watch,
         }
     }
@@ -623,7 +651,9 @@ impl Ports for Live<'_> {
 
     fn read(&mut self) -> Result<MissionSnapshot> {
         let store = crate::init::open()?;
-        Ok(shown::read::<MissionSnapshot>(&store, self.id)?)
+        let snapshot = shown::read::<MissionSnapshot>(&store, self.id)?;
+        self.read_once = true;
+        Ok(snapshot)
     }
 
     fn launch(&mut self, role: Role) -> Result<After> {
@@ -719,7 +749,15 @@ impl Live<'_> {
         let ended =
             spawn_and_wait_with(command, None, ignored, relay, Some(self.watch), &mut || {})
                 .map_err(|err| {
-                    Failure::new(&what, format!("cannot launch minifactory run: {err}"), None)
+                    let why = match err {
+                        SessionError::NotStarted(_) => {
+                            format!("cannot launch minifactory run: {err}")
+                        }
+                        SessionError::NotWaited(_) => {
+                            format!("cannot wait for minifactory run: {err}")
+                        }
+                    };
+                    Failure::new(&what, why, None)
                 })?;
         let interrupted = matches!(ended, Ended::Interrupted(_));
         let code = match ended {

@@ -40,3 +40,11 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      # The Windows branch of the session code is compiled by nobody else.
+      - name: Check the Windows target
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo check --workspace --target x86_64-pc-windows-gnu

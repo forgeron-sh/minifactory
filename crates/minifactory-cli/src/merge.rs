@@ -149,10 +149,12 @@ pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
     if let Some(failed) = outcomes.iter().find(|outcome| !outcome.verdict.passed()) {
         let failed = failed.clone();
         return Ok(match failed.verdict {
-            Verdict::Interrupted(code) => Course::Interrupted { outcomes, code },
-            Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_) => {
-                Course::Failed { outcomes, failed }
-            }
+            Verdict::Interrupted { code, .. } => Course::Interrupted { outcomes, code },
+            Verdict::Passed
+            | Verdict::Failed(_)
+            | Verdict::TimedOut
+            | Verdict::NotStarted(_)
+            | Verdict::Lost(_) => Course::Failed { outcomes, failed },
         });
     }
     if let Some(code) = steps.interrupted() {
@@ -215,9 +217,13 @@ fn how(verdict: &Verdict) -> String {
         Verdict::Passed => "passed".to_owned(),
         Verdict::Failed(code) => format!("failed with code {code}"),
         Verdict::TimedOut => "timed out".to_owned(),
-        Verdict::Interrupted(_) => "interrupted".to_owned(),
+        Verdict::Interrupted { .. } => "interrupted".to_owned(),
         Verdict::NotStarted(cause) => format!(
             "not started: {}",
+            cause.split_whitespace().collect::<Vec<_>>().join(" ")
+        ),
+        Verdict::Lost(cause) => format!(
+            "lost: {}",
             cause.split_whitespace().collect::<Vec<_>>().join(" ")
         ),
     }
@@ -228,8 +234,9 @@ fn result_name(verdict: &Verdict) -> &'static str {
         Verdict::Passed => "passed",
         Verdict::Failed(_) => "failed",
         Verdict::TimedOut => "timed out",
-        Verdict::Interrupted(_) => "interrupted",
+        Verdict::Interrupted { .. } => "interrupted",
         Verdict::NotStarted(_) => "not started",
+        Verdict::Lost(_) => "lost",
     }
 }
 
@@ -244,11 +251,7 @@ fn entry(outcome: &Outcome) -> Value {
         "seconds": seconds(outcome),
         "log": outcome.log.display().to_string(),
     });
-    let code = match &outcome.verdict {
-        Verdict::Passed => Some(0),
-        Verdict::Failed(code) | Verdict::Interrupted(code) => Some(*code),
-        Verdict::TimedOut | Verdict::NotStarted(_) => None,
-    };
+    let code = outcome.verdict.code();
     if let (Some(code), Value::Object(map)) = (code, &mut entry) {
         map.insert("code".to_owned(), json!(code));
     }
@@ -280,8 +283,12 @@ fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &
         }),
     );
     let output = match &failed.verdict {
-        Verdict::Interrupted(code) => output.with_code(*code),
-        Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_) => output,
+        Verdict::Interrupted { code, .. } => output.with_code(*code),
+        Verdict::Passed
+        | Verdict::Failed(_)
+        | Verdict::TimedOut
+        | Verdict::NotStarted(_)
+        | Verdict::Lost(_) => output,
     };
     output.failed(Failure::new(
         format!("cannot merge {id}"),
@@ -305,7 +312,7 @@ fn interrupted(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], code:
     let mut text: Vec<String> = outcomes.iter().map(line).collect();
     if let Some(last) = outcomes
         .last()
-        .filter(|last| matches!(last.verdict, Verdict::Interrupted(_)))
+        .filter(|last| matches!(last.verdict, Verdict::Interrupted { .. }))
     {
         text.extend(tail(&last.log));
         text.push(format!("log: {}", last.log.display()));

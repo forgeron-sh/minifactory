@@ -13,8 +13,9 @@ use crate::common::*;
 /// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping;
 /// `AGENT_PAUSE` a number of seconds it sleeps before it exits with `AGENT_EXIT`.
 /// `AGENT_WRITE` lists files, separated by spaces, it writes first, before it touches
-/// `AGENT_MARK`; `AGENT_SAVED` names a file where, nine seconds later, it lists the
-/// files of DRV-0001's content ref, and of the authority's when `AGENT_AUTHORITY` is set.
+/// `AGENT_MARK`; `AGENT_SAVED` names a file where, once DRV-0001's content ref exists (and
+/// the authority's when `AGENT_AUTHORITY` is set; thirty seconds at most), it lists the
+/// files of that ref, and of the authority's.
 const AGENT: &str = r#"#!/bin/sh
 printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
@@ -25,7 +26,19 @@ for file in $AGENT_WRITE; do
 done
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
 if [ -n "$AGENT_SAVED" ]; then
-    sleep 9
+    # Waits for the save instead of guessing when it comes: DRV-0001's content ref, and
+    # the authority's when there is one, for thirty seconds at most.
+    tries=0
+    while [ "$tries" -lt 150 ]; do
+        if git rev-parse -q --verify refs/minifactory/drive-content/DRV-0001 >/dev/null 2>&1 &&
+            { [ -z "$AGENT_AUTHORITY" ] ||
+                git --git-dir="$AGENT_AUTHORITY" rev-parse -q --verify \
+                    refs/minifactory/drive-content/DRV-0001 >/dev/null 2>&1; }; then
+            break
+        fi
+        tries=$((tries + 1))
+        sleep 0.2
+    done
     git ls-tree -r --name-only refs/minifactory/drive-content/DRV-0001 > "$AGENT_SAVED" 2>/dev/null
     if [ -n "$AGENT_AUTHORITY" ]; then
         git --git-dir="$AGENT_AUTHORITY" ls-tree -r --name-only \
@@ -219,6 +232,99 @@ impl Setup {
 
     pub(crate) fn ran(&self) -> bool {
         self.mark.exists()
+    }
+
+    /// `run` as the human with `args`, started and not waited for, its stderr read line
+    /// by line as it comes.
+    pub(crate) fn spawn_run(&self, envs: &[(&str, &str)], args: &[&str]) -> Watching {
+        let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+        command
+            .current_dir(&self.repo.path)
+            .env_remove("MINIFACTORY_ROLE");
+        command.envs(self.config_env());
+        command.env("AGENT_MARK", &self.mark);
+        for (name, value) in envs {
+            command.env(name, value);
+        }
+        let mut child = command
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (send, lines) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(stderr)
+                .lines()
+                .map_while(Result::ok)
+            {
+                if send.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        Watching {
+            child,
+            lines,
+            seen: Vec::new(),
+        }
+    }
+}
+
+/// A `run` that is still working, and the lines it has written on stderr so far.
+pub(crate) struct Watching {
+    child: std::process::Child,
+    lines: std::sync::mpsc::Receiver<String>,
+    seen: Vec<String>,
+}
+
+impl Watching {
+    /// The first line of stderr that holds `word`, read while `run` has not exited.
+    pub(crate) fn line_with(&mut self, word: &str) -> String {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
+        loop {
+            if let Some(line) = self.seen.iter().find(|line| line.contains(word)) {
+                let line = line.clone();
+                assert!(
+                    self.child.try_wait().unwrap().is_none(),
+                    "run had already exited when {word:?} was read: {:?}",
+                    self.seen
+                );
+                return line;
+            }
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            match self
+                .lines
+                .recv_timeout(left.min(std::time::Duration::from_millis(100)))
+            {
+                Ok(line) => self.seen.push(line),
+                Err(_) => assert!(
+                    std::time::Instant::now() < deadline,
+                    "no line with {word:?} on stderr: {:?}",
+                    self.seen
+                ),
+            }
+        }
+    }
+
+    /// Ends `run` with TERM, which it passes to its agent, and returns all of its stderr.
+    pub(crate) fn stop(mut self) -> Vec<String> {
+        let killed = std::process::Command::new("kill")
+            .args(["-TERM", &self.child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(killed.success());
+        self.child.wait().unwrap();
+        // Written before it exited; the reader thread may not have passed it on yet.
+        while let Ok(line) = self
+            .lines
+            .recv_timeout(std::time::Duration::from_millis(500))
+        {
+            self.seen.push(line);
+        }
+        self.seen
     }
 }
 
@@ -1128,6 +1234,97 @@ fn a_config_only_in_the_working_tree_is_not_used() {
         assert!(!run.stdout.contains("/bin/sh"), "{}", run.stdout);
         assert!(!planted.exists(), "{args:?}: the planted command ran");
     }
+}
+
+#[test]
+fn run_help_says_term_stops_a_backgrounded_run_and_the_top_level_help_does_not() {
+    let setup = Setup::new();
+    let help = setup.run(&["run", "--help"]);
+    assert_eq!(help.code, 0, "{}", help.stderr);
+    assert!(help.stdout.contains("TERM"), "{}", help.stdout);
+    assert!(help.stdout.contains("INT ignored"), "{}", help.stdout);
+    let top = setup.run(&["--help"]);
+    assert_eq!(top.code, 0, "{}", top.stderr);
+    assert!(!top.stdout.contains("TERM"), "{}", top.stdout);
+}
+
+/// A shell starts a background command with INT ignored: `run` left so is not stopped by
+/// INT, and is by TERM, which is what its help says.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_started_with_int_ignored_ignores_int_and_ends_by_term_with_its_session_ended() {
+    use minifactory_model::{Session, SessionEnd, SessionId};
+    let setup = Setup::new();
+    let mut child = std::process::Command::new("/bin/sh")
+        .arg("-c")
+        .arg("trap '' INT; exec \"$0\" \"$@\"")
+        .arg(assert_cmd::cargo::cargo_bin("minifactory"))
+        .args(CODER)
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
+        .env("AGENT_MARK", &setup.mark)
+        // Waits as `sleep` does: it is the agent itself, so TERM reaches it.
+        .env("AGENT_SLEEP", "30")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !setup.mark.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(setup.ran(), "the session never started");
+    let pid = child.id().to_string();
+    let send = |signal: &str| {
+        let sent = std::process::Command::new("kill")
+            .args([signal, &pid])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    };
+    send("-INT");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "INT stopped a run that was started with it ignored"
+    );
+    send("-TERM");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "run did not end within 10 seconds of TERM"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(status.code(), Some(143), "{status:?}");
+    let store = setup.repo.store();
+    let ids = store.list::<SessionId>().unwrap().ids;
+    assert_eq!(ids.len(), 1, "{ids:?}");
+    let session = store.read::<Session>(ids[0]).unwrap().unwrap().snapshot;
+    assert!(
+        matches!(session.end, Some(SessionEnd::Ended { .. })),
+        "{session:?}"
+    );
+}
+
+#[test]
+fn a_planted_config_is_warned_of_while_the_agent_still_runs_and_once() {
+    let setup = Setup::new();
+    setup.plant();
+    let mut watching = setup.spawn_run(&[("AGENT_SLEEP", "30")], &CODER);
+    let line = watching.line_with("is not read");
+    assert!(
+        line.contains(&setup.planted_path().display().to_string()),
+        "{line}"
+    );
+    let lines = watching.stop();
+    let warned = lines.iter().filter(|l| l.contains("is not read")).count();
+    assert_eq!(warned, 1, "{lines:?}");
 }
 
 #[test]

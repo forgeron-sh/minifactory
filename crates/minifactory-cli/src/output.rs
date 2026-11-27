@@ -1,8 +1,20 @@
 //! What a command prints: the same data as text, or as one JSON value with `--json`.
 
+use std::io::Write;
+
 use serde_json::Value;
 
 use crate::failure::Failure;
+
+/// Says `line` on stderr now, as `minifactory: <line>`, for a command that works for a
+/// long time and tells what it found as it finds it. Like `main`, it drops a write that
+/// fails: nowhere is left to say it.
+pub fn warn_now(line: &str) {
+    let mut stderr = std::io::stderr().lock();
+    writeln!(stderr, "minifactory: {line}")
+        .and_then(|()| stderr.flush())
+        .ok();
+}
 
 pub struct Output {
     text: Vec<String>,

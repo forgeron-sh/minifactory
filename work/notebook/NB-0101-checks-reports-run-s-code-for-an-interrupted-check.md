@@ -1,6 +1,6 @@
 +++
 id = "NB-0101"
-status = "open"
+status = "fixed"
 source = "MIS-0029 review 1, note 2"
 file = "crates/minifactory-cli/src/checks.rs"
 commit = "120175d"
@@ -15,3 +15,5 @@ Two reporting inaccuracies, both from the coder's rulings. An interrupted check 
 A later mission could split the error in `session.rs` and give `Interrupted` the real code next to the exit code (small).
 
 Changed by MIS-0036: the code is now the signal's (130 for INT), still not the check's own; stays open.
+
+Fixed by MIS-0047 (`83aa2a6 and 6d9d801`, valid at review 1, 2026-11-27).

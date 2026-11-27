@@ -384,3 +384,29 @@ fn a_failed_relaunch_keeps_the_answers_for_the_next_agent() {
     launch_seeing(&setup, &after, None);
     assert!(answers_seen(&after).is_empty());
 }
+
+#[test]
+fn an_unreadable_question_is_named_once_and_the_launch_goes_on() {
+    let setup = asking();
+    let tree = setup.repo.git(&["mktree"]);
+    let commit = setup
+        .repo
+        .git(&["commit-tree", &tree, "-m", "not an entity"]);
+    setup
+        .repo
+        .git(&["update-ref", "refs/minifactory/questions/QST-0001", &commit]);
+    let run = launch(&setup, &[("AGENT_EXIT", "4")], &CODER);
+    assert_eq!(run.code, 4, "{}", run.stderr);
+    assert!(setup.ran(), "the agent did not run");
+    let lines: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter(|l| l.contains("QST-0001"))
+        .collect();
+    assert_eq!(lines.len(), 1, "{}", run.stderr);
+    assert!(
+        lines[0].contains("minifactory list questions"),
+        "{}",
+        lines[0]
+    );
+}

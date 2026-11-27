@@ -11,15 +11,17 @@ use serde_json::{Value, json};
 
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::session::{Ended, Ignored, Watch, exit_code, ignored_signals, spawn_and_wait};
+use crate::session::{
+    Ended, Ignored, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait,
+};
 
 /// One check: a program and its arguments, run without a shell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
     /// Also the name of its log, so it is restricted to what a file name can hold safely.
-    pub name: String,
-    pub command: Vec<String>,
-    pub timeout_seconds: Option<NonZeroU64>,
+    name: String,
+    command: Vec<String>,
+    timeout_seconds: Option<NonZeroU64>,
 }
 
 const NAME_MAX: usize = 40;
@@ -126,18 +128,28 @@ pub enum Verdict {
     Failed(u8),
     /// Its time was up: it was stopped with its children.
     TimedOut,
-    /// It ended after an interrupt, a termination or a hangup reached this process: its
-    /// exit code, as `run` computes it.
-    Interrupted(u8),
+    /// It ended after an interrupt, a termination or a hangup reached this process.
+    /// `exited` is the check's own exit code, none when it was stopped before it started.
+    /// `code` is the code the command ends with: the signal's, else 1.
+    Interrupted {
+        exited: Option<u8>,
+        code: u8,
+    },
     /// The program could not be spawned, with the cause.
     NotStarted(String),
+    /// The program was spawned and its end is unknown, with the cause.
+    Lost(String),
 }
 
 impl Verdict {
     pub const fn passed(&self) -> bool {
         match self {
             Self::Passed => true,
-            Self::Failed(_) | Self::TimedOut | Self::Interrupted(_) | Self::NotStarted(_) => false,
+            Self::Failed(_)
+            | Self::TimedOut
+            | Self::Interrupted { .. }
+            | Self::NotStarted(_)
+            | Self::Lost(_) => false,
         }
     }
 
@@ -146,17 +158,20 @@ impl Verdict {
             Self::Passed => "passed",
             Self::Failed(_) => "failed",
             Self::TimedOut => "timed out",
-            Self::Interrupted(_) => "interrupted",
+            Self::Interrupted { .. } => "interrupted",
             Self::NotStarted(_) => "not started",
+            Self::Lost(_) => "lost",
         }
     }
 
     /// The code the check exited with, when it did.
-    const fn code(&self) -> Option<u8> {
+    pub(crate) const fn code(&self) -> Option<u8> {
         match self {
             Self::Passed => Some(0),
-            Self::Failed(code) | Self::Interrupted(code) => Some(*code),
-            Self::TimedOut | Self::NotStarted(_) => None,
+            Self::Failed(code) => Some(*code),
+            // The check's own code, not the command's.
+            Self::Interrupted { exited, .. } => *exited,
+            Self::TimedOut | Self::NotStarted(_) | Self::Lost(_) => None,
         }
     }
 }
@@ -164,10 +179,10 @@ impl Verdict {
 /// What running one check gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
-    pub name: String,
-    pub verdict: Verdict,
-    pub duration: Duration,
-    pub log: PathBuf,
+    pub(crate) name: String,
+    pub(crate) verdict: Verdict,
+    pub(crate) duration: Duration,
+    pub(crate) log: PathBuf,
 }
 
 /// The instant `seconds` from now, or none for a check without a timeout. A time the
@@ -194,6 +209,17 @@ pub fn run_all(
     stop: &dyn Fn() -> Option<u8>,
 ) -> Result<Vec<Outcome>, Failure> {
     let what = "cannot run the checks";
+    // The name is the name of a log: none is written for one that is not a file name.
+    if let Some(check) = checks.iter().find(|check| !valid_name(&check.name)) {
+        return Err(Failure::new(
+            what,
+            format!(
+                "the name {:?} is not 1 to {NAME_MAX} characters from a-z, 0-9 and -, not starting with -",
+                check.name
+            ),
+            Some(format!("rename it in {FILE}")),
+        ));
+    }
     let logs = root.join(LOG_DIR);
     std::fs::create_dir_all(&logs).map_err(|err| {
         Failure::new(
@@ -241,22 +267,26 @@ fn run_one(
     if let Some(code) = stop() {
         return Ok(Outcome {
             name: check.name.clone(),
-            verdict: Verdict::Interrupted(code),
+            verdict: Verdict::Interrupted { exited: None, code },
             duration: Duration::ZERO,
             log,
         });
     }
-    let verdict_of = |ended: Result<Ended, std::io::Error>| match ended {
+    let verdict_of = |ended: Result<Ended, SessionError>| match ended {
         Ok(Ended::Exited(status)) if status.success() => Verdict::Passed,
         Ok(Ended::Exited(status)) => Verdict::Failed(exit_code(status)),
         Ok(Ended::TimedOut) => Verdict::TimedOut,
         // An interrupted check that still exited 0 is not a pass: nothing merges on it.
         // The code is the signal's when the caller holds a watch that tells which came.
-        Ok(Ended::Interrupted(status)) => Verdict::Interrupted(match exit_code(status) {
-            0 => stop().unwrap_or(1),
-            code => code,
-        }),
-        Err(err) => Verdict::NotStarted(err.to_string()),
+        Ok(Ended::Interrupted(status)) => Verdict::Interrupted {
+            exited: Some(exit_code(status)),
+            code: match exit_code(status) {
+                0 => stop().unwrap_or(1),
+                code => code,
+            },
+        },
+        Err(err @ SessionError::NotStarted(_)) => Verdict::NotStarted(err.to_string()),
+        Err(err @ SessionError::NotWaited(_)) => Verdict::Lost(err.to_string()),
     };
     let start = Instant::now();
     let ended = match check.command.split_first() {
@@ -272,7 +302,9 @@ fn run_one(
             spawn_and_wait(command, deadline, ignored, &mut || {})
         }
         // `parse` refuses an empty command; one that got here could not be spawned.
-        None => Err(std::io::Error::other("the command is empty")),
+        None => Err(SessionError::NotStarted(std::io::Error::other(
+            "the command is empty",
+        ))),
     };
     Ok(Outcome {
         name: check.name.clone(),
@@ -372,11 +404,12 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
     for outcome in outcomes {
         let seconds = (outcome.duration.as_secs_f64() * 10.0).round() / 10.0;
         let how = match &outcome.verdict {
-            Verdict::Passed | Verdict::TimedOut | Verdict::Interrupted(_) => {
+            Verdict::Passed | Verdict::TimedOut | Verdict::Interrupted { .. } => {
                 outcome.verdict.name().to_owned()
             }
             Verdict::Failed(code) => format!("failed with code {code}"),
             Verdict::NotStarted(cause) => format!("not started: {}", one_line(cause)),
+            Verdict::Lost(cause) => format!("lost: {}", one_line(cause)),
         };
         text.push(format!("{} {how} ({seconds:.1}s)", outcome.name));
         if !outcome.verdict.passed() {
@@ -397,8 +430,14 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
     let output = Output::new(text, json!({ "passed": passed, "checks": entries }));
     match outcomes.last().map(|o| &o.verdict) {
         _ if passed => output,
-        Some(Verdict::Interrupted(code)) => output.with_code(*code),
-        Some(Verdict::Passed | Verdict::Failed(_) | Verdict::TimedOut | Verdict::NotStarted(_))
+        Some(Verdict::Interrupted { code, .. }) => output.with_code(*code),
+        Some(
+            Verdict::Passed
+            | Verdict::Failed(_)
+            | Verdict::TimedOut
+            | Verdict::NotStarted(_)
+            | Verdict::Lost(_),
+        )
         | None => output.with_code(1),
     }
 }
