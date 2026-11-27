@@ -79,9 +79,10 @@ pub enum StoreError {
         reference: String,
         last: Option<String>,
     },
-    /// A lock file is held: by another writer, which the store waited for, or by one
-    /// that crashed and left it, in which case it must be removed by hand.
-    #[error("{} is held by another writer, or was left by one that crashed: remove it if no writer runs", .file.display())]
+    /// A lock file is held: by another writer, which the store waited for, by this same
+    /// `Store` (a method that takes the lock was called while a writer held it), or by a
+    /// writer that crashed and left it, in which case it must be removed by hand.
+    #[error("{} is held by another writer, by this same process, or was left by one that crashed: remove it if no writer runs", .file.display())]
     Locked { file: PathBuf },
     /// No git repository holds the directory.
     #[error("no git repository here: {reason}")]
