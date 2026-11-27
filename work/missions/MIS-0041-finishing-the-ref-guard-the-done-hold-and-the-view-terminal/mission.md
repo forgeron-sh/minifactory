@@ -1,7 +1,7 @@
 +++
 id = "MIS-0041"
 title = "finishing: the ref guard reads the argument list, a hold on a done mission from the view is tested, and the view's terminal wiring has a pty test"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
