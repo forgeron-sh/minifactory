@@ -359,7 +359,7 @@ impl App {
     fn open(&mut self) {
         if let Some(id) = self.selected() {
             self.detail = Some(Detail {
-                text: detail(&id),
+                text: detail(&self.snapshot, &id),
                 section: self.selection.section,
                 id,
                 scroll: 0,
@@ -372,7 +372,7 @@ impl App {
         self.snapshot = snapshot;
         self.selection = self.selection.settle(&self.snapshot);
         if let Some(open) = &mut self.detail {
-            open.text = detail(&open.id);
+            open.text = detail(&self.snapshot, &open.id);
         }
     }
 

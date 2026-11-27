@@ -60,7 +60,7 @@ impl Fixture {
         }
     }
 
-    fn path(&self) -> &Path {
+    pub fn path(&self) -> &Path {
         self._dir.path()
     }
 
@@ -403,10 +403,10 @@ fn the_detail_of_a_mission_is_the_text_of_board_and_of_a_question_the_text_of_sh
     let f = seeded();
     let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
     assert!(board.contains("MIS-0001"), "{board}");
-    assert_eq!(f.here(|| detail("MIS-0001")), board);
+    assert_eq!(f.here(|| detail(&read_seeded(&f), "MIS-0001")), board);
     let show = f.here(|| crate::read::show("QST-0001").expect("show").text());
     assert!(show.contains("Which parser?"), "{show}");
-    assert_eq!(f.here(|| detail("QST-0001")), show);
+    assert_eq!(f.here(|| detail(&read_seeded(&f), "QST-0001")), show);
 }
 
 #[test]
@@ -420,4 +420,113 @@ fn here_restores_the_directory_after_a_panic_in_its_closure() {
     assert_eq!(std::env::current_dir().expect("cwd"), before);
     // The turn is given back too: the next use works.
     assert_eq!(f.here(|| 1), 1);
+}
+
+/// A repository that is not the fixture's, with its own MIS-0001 and no question.
+fn elsewhere() -> Fixture {
+    let other = Fixture::empty();
+    other.mission("Somebody else's mission", 1);
+    other
+}
+
+#[test]
+fn the_detail_is_read_from_the_repository_of_the_snapshot_not_the_process_directory() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let show = f.here(|| crate::read::show("QST-0001").expect("show").text());
+    let other = elsewhere();
+    let (mission, question) =
+        other.here(|| (detail(&snapshot, "MIS-0001"), detail(&snapshot, "QST-0001")));
+    assert_eq!(mission, board);
+    assert_eq!(question, show);
+    assert!(!mission.contains("Somebody else"), "{mission}");
+}
+
+#[test]
+fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
+    use super::app::{Action, App};
+    let f = seeded();
+    let (board, show) = f.here(|| {
+        (
+            crate::read::board("MIS-0002").expect("board").text(),
+            crate::read::show("SES-0001").expect("show").text(),
+        )
+    });
+    let other = elsewhere();
+    let mut app = App::new(read_seeded(&f));
+    other.here(|| {
+        app.handle(Action::Enter);
+    });
+    let open = app.detail.as_ref().expect("a detail is open");
+    assert_eq!((open.id.as_str(), open.text.as_str()), ("SES-0001", &*show));
+    // The first queued row is a mission: its detail is `board`.
+    app.handle(Action::Esc);
+    app.handle(Action::Tab);
+    app.handle(Action::Tab);
+    other.here(|| {
+        app.handle(Action::Enter);
+    });
+    assert_eq!(app.detail.as_ref().expect("open").text, board);
+    let again = read_seeded(&f);
+    other.here(|| app.refresh(again));
+    assert_eq!(app.detail.as_ref().expect("open").text, board);
+}
+
+#[test]
+fn board_in_and_show_in_print_what_board_and_show_print() {
+    let f = seeded();
+    let (board, show) = f.here(|| {
+        (
+            crate::read::board("MIS-0001").expect("board").text(),
+            crate::read::show("QST-0001").expect("show").text(),
+        )
+    });
+    let other = elsewhere();
+    other.here(|| {
+        assert_eq!(
+            crate::read::board_in(&f.store, "MIS-0001")
+                .expect("board")
+                .text(),
+            board
+        );
+        assert_eq!(
+            crate::read::show_in(&f.store, "QST-0001")
+                .expect("show")
+                .text(),
+            show
+        );
+    });
+}
+
+#[test]
+fn ctrl_c_ends_the_loop_as_an_interrupt_and_q_as_a_quit() {
+    use std::collections::VecDeque;
+
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    use super::act_tests::Seen;
+    use super::screen_tests::{Script, ctrl_c, key};
+    use super::{Exit, Next, event_loop};
+    use crate::actor::Actor;
+    use crate::session::Raised;
+
+    let f = seeded();
+    let run = |next: Next| {
+        let mut world = Seen {
+            f: &f,
+            actor: Actor::Human,
+            raised: Raised::NONE,
+            after_carry: Raised::NONE,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(110, 36)).expect("terminal");
+        let mut input = Script(VecDeque::from([next]));
+        event_loop(&mut terminal, &mut input, &mut world, true).expect("ends")
+    };
+    assert_eq!(run(Next::Key(ctrl_c())), Exit::Interrupt);
+    assert_eq!(
+        run(Next::Key(key(crossterm::event::KeyCode::Char('q')))),
+        Exit::Quit
+    );
 }

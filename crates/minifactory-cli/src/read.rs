@@ -402,12 +402,18 @@ fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String
     (line, fields)
 }
 
+/// `show`, over the store of the current directory.
 pub fn show(input: &str) -> Result<Output> {
-    let id = shown::parse_any(input)?;
     let store = crate::init::open()?;
+    show_in(&store, input)
+}
+
+/// `show`, over `store`.
+pub fn show_in(store: &Store, input: &str) -> Result<Output> {
+    let id = shown::parse_any(input)?;
     match id {
         EntityId::Mission(id) => {
-            shown::<MissionSnapshot>(&store, id, links_of_mission, |_, snapshot| {
+            shown::<MissionSnapshot>(store, id, links_of_mission, |_, snapshot| {
                 let (touches_line, mut fields) = touches(snapshot);
                 let (fields_line, more) = mission_fields(snapshot);
                 fields.extend(more);
@@ -415,7 +421,7 @@ pub fn show(input: &str) -> Result<Output> {
             })
         }
         EntityId::Milestone(id) => shown::<MilestoneSnapshot>(
-            &store,
+            store,
             id,
             |store, snapshot| {
                 Ok(vec![link::<MissionSnapshot>(
@@ -427,7 +433,7 @@ pub fn show(input: &str) -> Result<Output> {
             |_, _| None,
         ),
         EntityId::Fix(id) => shown::<FixSnapshot>(
-            &store,
+            store,
             id,
             |store, snapshot| {
                 Ok(vec![link::<MissionSnapshot>(
@@ -438,9 +444,9 @@ pub fn show(input: &str) -> Result<Output> {
             },
             |_, _| None,
         ),
-        EntityId::Decision(id) => shown::<Decision>(&store, id, |_, _| Ok(Vec::new()), |_, _| None),
+        EntityId::Decision(id) => shown::<Decision>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
         EntityId::Drive(id) => shown::<Drive>(
-            &store,
+            store,
             id,
             |_, _| Ok(Vec::new()),
             |store, drive| {
@@ -454,7 +460,7 @@ pub fn show(input: &str) -> Result<Output> {
             },
         ),
         EntityId::Session(id) => shown::<Session>(
-            &store,
+            store,
             id,
             |store, snapshot| {
                 Ok(vec![link::<MissionSnapshot>(
@@ -469,7 +475,7 @@ pub fn show(input: &str) -> Result<Output> {
             },
         ),
         EntityId::Question(id) => shown::<Question>(
-            &store,
+            store,
             id,
             |store, snapshot| {
                 Ok(vec![
@@ -667,9 +673,15 @@ fn questions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> 
     Ok(rows)
 }
 
+/// `board`, over the store of the current directory.
 pub fn board(input: &str) -> Result<Output> {
-    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
+    board_in(&store, input)
+}
+
+/// `board`, over `store`.
+pub fn board_in(store: &Store, input: &str) -> Result<Output> {
+    let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let read = store.read_board(id).map_err(|err| match err {
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Mission),
         StoreError::Git { .. }
@@ -749,14 +761,14 @@ pub fn board(input: &str) -> Result<Output> {
         text.push(format!("round {round}"));
         text.extend(rows.iter().map(|row| format!("  {}", row.line())));
     }
-    let sessions = sessions_of(&store, id)?;
+    let sessions = sessions_of(store, id)?;
     if sessions.is_empty() {
         text.push("sessions: none".to_owned());
     } else {
         text.push("sessions".to_owned());
         text.extend(sessions.iter().map(session_line));
     }
-    let questions = questions_of(&store, id)?;
+    let questions = questions_of(store, id)?;
     if questions.is_empty() {
         text.push("questions: none".to_owned());
     } else {

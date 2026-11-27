@@ -1,10 +1,10 @@
 //! `minifactory view`: a full-screen, read-only terminal view of what runs, what waits on
 //! the human, what is queued and what was done (DEC-0027).
 
-mod act;
+pub(crate) mod act;
 mod app;
 mod draw;
-mod model;
+pub(crate) mod model;
 
 #[cfg(test)]
 mod act_tests;
@@ -15,7 +15,7 @@ mod screen_tests;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use crossterm::event::{self, Event, KeyEvent};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -133,11 +133,21 @@ pub trait World {
     fn raised(&self) -> Raised;
 }
 
+/// Whether `key` is Ctrl-C pressed, in the raw mode that makes it a key.
+pub fn interrupts(key: KeyEvent) -> bool {
+    key.kind != KeyEventKind::Release
+        && key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.code == KeyCode::Char('c')
+}
+
 /// How the loop ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
     /// The human quit.
     Quit,
+    /// The human pressed Ctrl-C. `minifactory view` alone treats it as a quit; the overview
+    /// asks first (DEC-0030).
+    Interrupt,
     /// A signal was caught: the exit code of a process it ended, as `run`'s.
     Signal(u8),
 }
@@ -182,6 +192,11 @@ pub fn event_loop<B: Backend>(
         }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
+            // Raw mode turns Ctrl-C into a key. It ends the loop in every mode, and says
+            // so, so a caller that asks before quitting can tell it from `q`.
+            if interrupts(key) {
+                return Ok(Exit::Interrupt);
+            }
             match app.press(key) {
                 Flow::Quit => return Ok(Exit::Quit),
                 Flow::Reread => reread = true,
@@ -263,7 +278,7 @@ pub fn run(read_only: bool) -> Result<Output> {
     panic::set_hook(Box::new(move |info| previous(info)));
     let output = Output::new(Vec::new(), serde_json::json!({}));
     Ok(match shown? {
-        Exit::Quit => output,
+        Exit::Quit | Exit::Interrupt => output,
         // The exit code of a process the signal ended, as `run` gives it.
         Exit::Signal(code) => output.with_code(code),
     })

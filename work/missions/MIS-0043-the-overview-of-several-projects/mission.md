@@ -1,7 +1,7 @@
 +++
 id = "MIS-0043"
 title = "overview: minifactory overview lists the projects of projects.toml, one read-only line each, and opens each project's view read-only"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

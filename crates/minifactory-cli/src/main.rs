@@ -18,6 +18,7 @@ mod mission;
 mod notebook;
 mod orchestrate;
 mod output;
+mod overview;
 mod plan;
 mod question;
 mod read;
@@ -75,6 +76,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Agents { check } => agents::run(check),
         Command::Inbox => inbox::run(),
         Command::View { read_only } => view::run(read_only),
+        Command::Overview => overview::run(json),
         Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {

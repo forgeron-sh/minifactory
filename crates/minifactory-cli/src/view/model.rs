@@ -46,6 +46,8 @@ pub struct Finished {
 
 /// One reading of the store.
 pub struct Snapshot {
+    /// Where the store was opened from, so a detail is read from the same repository.
+    pub repository: std::path::PathBuf,
     pub repo: String,
     pub base: String,
     pub read_at: Timestamp,
@@ -97,6 +99,10 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         }
     }
     Ok(Snapshot {
+        repository: store
+            .workdir()
+            .unwrap_or_else(|| store.common_dir())
+            .to_path_buf(),
         repo: repo_name(store),
         base: base_branch(store),
         read_at: now,
@@ -355,15 +361,20 @@ impl Selection {
     }
 }
 
-/// What Enter opens: the text of `board` for a mission, of `show` for anything else.
-/// Both are the commands' own output, so the detail is what they print. A failure is
-/// shown as the line the command would print.
-pub fn detail(id: &str) -> String {
-    let output = if id.starts_with("MIS-") {
-        crate::read::board(id)
-    } else {
-        crate::read::show(id)
-    };
+/// What Enter opens: the text of `board` for a mission, of `show` for anything else, read
+/// from the repository `snapshot` was read from, never from the process directory. Both
+/// are the commands' own output, so the detail is what they print. A failure is shown as
+/// the line the command would print.
+pub fn detail(snapshot: &Snapshot, id: &str) -> String {
+    let output = Store::discover(&snapshot.repository)
+        .map_err(|err| Failure::store("cannot open the git repository", &err).into())
+        .and_then(|store| {
+            if id.starts_with("MIS-") {
+                crate::read::board_in(&store, id)
+            } else {
+                crate::read::show_in(&store, id)
+            }
+        });
     match output {
         Ok(output) => output.text(),
         Err(err) => format!("{}\n", Failure::from_error(&err)),
