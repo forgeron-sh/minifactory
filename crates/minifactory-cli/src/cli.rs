@@ -102,6 +102,12 @@ pub enum Command {
         #[arg(long)]
         read_only: bool,
     },
+    /// One read-only line per project of projects.toml, in the user's configuration
+    /// directory ($XDG_CONFIG_HOME/minifactory, else $HOME/.config/minifactory;
+    /// %APPDATA%\minifactory on Windows): what runs, what waits on you, what is queued, from
+    /// any directory. Enter opens a project's view, which only reads. Without a terminal, or
+    /// with --json, it prints the lines once.
+    Overview,
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
     Checks,

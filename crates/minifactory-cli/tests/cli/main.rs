@@ -50,6 +50,8 @@ mod orchestrate;
 #[cfg(unix)]
 mod orchestrate_queue;
 #[cfg(test)]
+mod overview;
+#[cfg(test)]
 mod pipe;
 #[cfg(test)]
 mod questions;

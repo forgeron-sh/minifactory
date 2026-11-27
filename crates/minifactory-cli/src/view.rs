@@ -4,7 +4,7 @@
 mod act;
 mod app;
 mod draw;
-mod model;
+pub(crate) mod model;
 
 #[cfg(test)]
 mod act_tests;
@@ -15,7 +15,7 @@ mod screen_tests;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
