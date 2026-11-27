@@ -464,6 +464,65 @@ fn base_move(lines: &[&str], number: usize) -> bool {
     only_update_ref && (statement.contains("refs/heads") || statement.contains("&full"))
 }
 
+/// `base_move` on planted text: the line of the first `update-ref` of `text`.
+fn planted(text: &str) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    let number = lines
+        .iter()
+        .position(|line| line.contains("update-ref"))
+        .expect("a planted update-ref");
+    base_move(&lines, number)
+}
+
+const PLANTED_BASE: &str = r#"
+let full = format!("refs/heads/{}", merge.base);
+self.run_git(
+    "update-ref",
+    &["--no-deref", &full, &new, &old],
+)?;
+"#;
+
+#[test]
+fn the_guard_allows_the_base_move_as_written() {
+    assert!(planted(PLANTED_BASE));
+    let today = include_str!("../../src/merge.rs");
+    let lines: Vec<&str> = today.lines().collect();
+    let number = lines
+        .iter()
+        .position(|line| line.contains("\"update-ref\""))
+        .expect("the base move");
+    assert!(base_move(&lines, number));
+}
+
+#[test]
+fn the_guard_refuses_a_comment_holding_update_ref() {
+    assert!(!planted(
+        "let full = format!(\"refs/heads/x\");\n// self.run_git(\"update-ref\", &[&full]);\n"
+    ));
+}
+
+#[test]
+fn the_guard_refuses_a_second_update_ref_on_another_ref_near_the_base_move() {
+    // The planted call is first, so its eight-line window reaches the `&full` of the
+    // base move that follows.
+    let text = format!("self.run_git(\"update-ref\", &[&other, &new]);\n{PLANTED_BASE}");
+    assert!(!planted(&text));
+}
+
+#[test]
+fn the_guard_refuses_a_first_argument_outside_refs_heads() {
+    assert!(!planted(
+        "let full = format!(\"refs/heads/{}\", b);\nself.run_git(\n    \"update-ref\",\n    &[\"--no-deref\", \"refs/minifactory/x\", &full],\n)?;\n"
+    ));
+}
+
+#[test]
+fn the_guard_refuses_a_full_bound_outside_refs_heads() {
+    assert!(!planted(
+        "let full = format!(\"refs/minifactory/{}\", b);\nself.run_git(\n    \"update-ref\",\n    &[\"--no-deref\", &full, &new, &old],\n)?;\n"
+    ));
+}
+
 #[test]
 fn nothing_writes_a_ref_but_the_one_transaction() {
     // Every source of the library, listed at run time so a new module is not missed.
