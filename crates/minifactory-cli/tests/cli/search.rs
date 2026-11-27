@@ -372,6 +372,26 @@ fn a_stray_ref_is_reported_and_the_others_still_searched() {
 }
 
 #[test]
+fn a_lone_carriage_return_in_a_body_splits_the_hits_and_prints_none() {
+    let repo = Repo::new();
+    decision_with(&repo.store(), "carriage", "one needle\rtwo needle\r\nthree");
+    let value = ok(&repo, &["search", QUERY, "--type", "decisions", "--json"]).json();
+    let found = matches(&value);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        hits(&found[0]),
+        [
+            ("body".to_owned(), 1, "one needle".to_owned()),
+            ("body".to_owned(), 2, "two needle".to_owned()),
+        ]
+    );
+    let run = ok(&repo, &["search", QUERY, "--type", "decisions", "--json"]);
+    assert!(!run.stdout.contains("\\r") && !run.stdout.contains('\r'));
+    let text = ok(&repo, &["search", QUERY, "--type", "decisions"]).stdout;
+    assert!(!text.contains('\r'), "{text:?}");
+}
+
+#[test]
 fn an_unreadable_mission_is_reported_and_the_others_still_searched() {
     let repo = seeded();
     let tree = repo.git(&["mktree"]);

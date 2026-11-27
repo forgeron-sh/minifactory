@@ -260,6 +260,21 @@ mod tests {
     }
 
     #[test]
+    fn a_lone_carriage_return_is_a_line_break() {
+        assert_eq!(hits("a", "a\rb"), [hit(1, "a")]);
+        assert_eq!(hits("b", "a\rb"), [hit(2, "b")]);
+        assert!(hits("a", "a\rb").iter().all(|h| !h.text.contains('\r')));
+    }
+
+    #[test]
+    fn crlf_and_lf_breaks_keep_their_line_numbers() {
+        let body = "a\r\nb\nc";
+        assert_eq!(hits("a", body), [hit(1, "a")]);
+        assert_eq!(hits("b", body), [hit(2, "b")]);
+        assert_eq!(hits("c", body), [hit(3, "c")]);
+    }
+
+    #[test]
     fn no_match_gives_no_hit() {
         assert!(hits("needle", "a haystack\nof lines\n").is_empty());
         assert!(hits("needle", "").is_empty());
