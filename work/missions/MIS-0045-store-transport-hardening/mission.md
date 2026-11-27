@@ -1,19 +1,19 @@
 +++
 id = "MIS-0045"
-title = "store transport: push errors keep their cause, a push never sends from an unreadable ref, a clean answers for its own drive, and drive clean and diff do their work once"
-status = "draft"
+title = "store transport: push errors keep their cause, a push never sends from an unreadable ref, and a clean answers for its own drive"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
 decided = ["DEC-0006", "DEC-0014", "DEC-0017"]
 context = ["CLAUDE.md", "work/decisions/DEC-0014-cleaning-mission-drives.md", "work/decisions/DEC-0017-questions-go-through-the-inbox.md", "crates/minifactory-store/src/transport.rs", "crates/minifactory-cli/src/sync.rs", "crates/minifactory-store/tests/store/sync.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-cli/tests/cli/run_push.rs"]
-touches = ["crates/minifactory-store/src/transport.rs", "crates/minifactory-store/src/config.rs", "crates/minifactory-store/src/lock.rs", "crates/minifactory-store/src/lib.rs", "crates/minifactory-store/src/error.rs", "crates/minifactory-store/src/drive.rs", "crates/minifactory-cli/src/sync.rs", "crates/minifactory-cli/src/drive.rs", "crates/minifactory-cli/src/diff.rs", "crates/minifactory-store/tests/store/sync.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-store/tests/store/writer.rs", "crates/minifactory-store/tests/store/diffs.rs", "crates/minifactory-cli/tests/cli/sync.rs", "crates/minifactory-cli/tests/cli/init.rs", "crates/minifactory-cli/tests/cli/run_push.rs", "crates/minifactory-cli/tests/cli/clean.rs"]
+touches = ["crates/minifactory-store/src/transport.rs", "crates/minifactory-store/src/config.rs", "crates/minifactory-store/src/lock.rs", "crates/minifactory-store/src/lib.rs", "crates/minifactory-store/src/error.rs", "crates/minifactory-cli/src/sync.rs", "crates/minifactory-store/tests/store/sync.rs", "crates/minifactory-store/tests/store/clean.rs", "crates/minifactory-store/tests/store/writer.rs", "crates/minifactory-cli/tests/cli/sync.rs", "crates/minifactory-cli/tests/cli/init.rs", "crates/minifactory-cli/tests/cli/run_push.rs"]
 drives = []
 +++
 
 ## Objective
 
-The triage of 2026-11-27 (`work/notebook/TRIAGE-2026-11-27.md`, group 2) left seven notes on the store's transport, and the coordinator added two notes on drives. Each was checked against the code at commit `63ff5dc`. All nine still hold. None is fixed already.
+The triage of 2026-11-27 (`work/notebook/TRIAGE-2026-11-27.md`, group 2) left seven notes on the store's transport. Each was checked against the code at commit `63ff5dc`, and the store's sources are unchanged since (MIS-0042 and MIS-0043 touched none of them). All seven still hold. None is fixed already.
 
 - NB-0042: when the authority refuses a push, `reason` in `transport.rs` reads stderr only and keeps only `error:`, `fatal:`, `!` and "rejected" lines. On git 2.43.0, a pre-receive hook that prints `policy: ...` and refuses gives the reason `error: failed to push some refs to '<url>'`. The `remote: policy: ...` line on stderr is dropped, and so is the porcelain line `!	<ref>	[remote rejected] (pre-receive hook declined)` on stdout.
 - NB-0040: `Store::push` with nothing to send and no cleaned drive runs no git, so a push to an unknown remote returns `Ok`.
@@ -22,19 +22,17 @@ The triage of 2026-11-27 (`work/notebook/TRIAGE-2026-11-27.md`, group 2) left se
 - NB-0036: if a `Store` method that takes the store lock is called while the same `Store` already holds it (for example `store.write_group` under a live `Writer`), it waits `LOCK_WAIT` (10 s). It then reports a lock left by a crashed writer.
 - NB-0029: `Store::set_authority` checks the merged config, which includes the global config. So `init` writes no local `minifactory.authority` when the user's global config already names the same remote. This was reproduced with `HOME` pointing at a `.gitconfig` that sets it.
 - NB-0090: when two clones answer one question, the second `sync` reports the question's ref as diverged. Neither answer is shown.
-- NB-0077: `drive clean` with no identifier calls `clean_drive` once per drive. Each call with an authority runs its own fetch, including for drives it then skips.
-- NB-0060: `diff::run` walks the content ref's history three times: `drive_history`, then once inside each `drive_save_files` call. It checks the readers rule three times too.
 
-After this mission, each of these is fixed as written in the checklist. Each of the nine notes is proven by tests that fail on the current code.
+After this mission, each of these is fixed as written in the checklist. Each of the seven notes is proven by tests that fail on the current code.
 
 ## Scope
 
 **Out of scope.**
-- NB-0084 (run's heartbeat pushes every ref, not only the session ref). It needs a decision first: a push of one ref, or a decision that run's push stays a full push. The coder does not change which refs `Store::push` sends.
+- NB-0084 (run's heartbeat pushes every ref, not only the session ref). The human ruled on 2026-11-27 for a push of the session ref alone; MIS-0048 does it. The coder does not change which refs `Store::push` sends.
+- NB-0077 (`drive clean` fetches once per drive) and NB-0060 (`diff` walks a drive's history three times). Moved to MIS-0048 by the human on 2026-11-27.
 - NB-0114 (an offline push runs an `ls-remote` when a drive is cleaned). It is dormant until the heartbeat warning proves noisy. The `ls-remote` added for NB-0040 runs only when there is nothing to send.
-- `notebook.rs`, which repeats the pattern of NB-0060 (`drive_save_files` then `drive_history`). It belongs to MIS-0046's files. Only `diff.rs` moves to the new call.
-- A new `StoreError` variant. The re-entry of NB-0036 reuses `StoreError::Locked`. A new variant would need an arm in `failure.rs`, `init.rs`, `drive.rs`, `read.rs`, `notebook.rs` and `diff.rs`, which are files of MIS-0042, MIS-0043 and MIS-0046.
-- Changing the signature of `Store::clean_drive`, `Store::drive_history`, `Store::drive_save_files`, `Store::push`, `Store::sync` or `Store::exchange`. Their callers in the tests of `minifactory-store` and in `notebook.rs` stay as they are.
+- A new `StoreError` variant. The re-entry of NB-0036 reuses `StoreError::Locked`. A new variant would need an arm in the CLI's `failure.rs`, `init.rs`, `drive.rs`, `read.rs`, `notebook.rs` and `diff.rs`, which are outside `touches`.
+- Changing the signature of `Store::clean_drive`, `Store::push`, `Store::sync` or `Store::exchange`. Their callers stay as they are.
 - `question answer` warning that the clone is behind. NB-0090 offers it as an alternative. This mission takes the other option, which is in `sync`'s output.
 - The reason of git commands other than `push` (fetch, ls-remote, and the merge and worktree commands). Their reason is unchanged.
 - Pinning or recording the CI's git version (NB-0041).
@@ -42,7 +40,6 @@ After this mission, each of these is fixed as written in the checklist. Each of 
 **Accepted risks.**
 - The re-entry check of NB-0036 is per `Store` value. A second `Store` opened on the same repository in the same thread still waits `LOCK_WAIT`, as today. Accepted: `run` opens its second `Store` on another thread on purpose, and that thread must wait.
 - The CLI's fix for `Locked`, "remove <file> if no minifactory command is running", is also printed for a re-entry. A re-entry is a bug in the caller, and the file is gone once the process exits.
-- `drive clean` with no identifier holds the store lock from its one fetch to the last drive's pushes. A `run` writing meanwhile waits for the whole clean, not for each drive in turn. Accepted: today each drive holds the lock through its own fetch and two pushes. The total is shorter, and `drive clean` is a human command.
 - When the authority refuses the deletion of another drive's content during a clean, this clean does not report it. The next `push` or `sync` deletes it again. This already exists (`a_deletion_that_failed_once_is_done_by_the_next_push_with_nothing_new`).
 - The deletion behaviour of NB-0106 was observed on git 2.43.0 only. The tests prove the authority is unchanged on whatever git runs them.
 
@@ -51,7 +48,6 @@ After this mission, each of these is fixed as written in the checklist. Each of 
 - A push reason taken from the porcelain stdout as well as from stderr, with `hint:` lines left out (milestone 1).
 - Re-entry refused at once on each of the eight lock-taking entry points, and the lock taken again normally once the `Writer` is dropped (milestone 3).
 - A clean whose own deletion succeeds while another drive's deletion is refused (milestone 2).
-- `drive clean` over several drives, some of them skipped, runs exactly one fetch (milestone 5).
 
 ## Milestones
 
@@ -62,8 +58,6 @@ After this mission, each of these is fixed as written in the checklist. Each of 
 3. **A lock taken twice on one store fails at once, and init records its own authority, tests first.** `Store` records whether it holds the store lock. The `Store` value is not `Send` (`run.rs` says so), so this needs no synchronisation. `Store::lock` on a `Store` that already holds the lock returns `StoreError::Locked` for the lock file without waiting. The holder's drop clears the record. The `Locked` message in `error.rs` still names the file. It adds the case "held by this same process". The doc comments of `Writer` and `Store::writer` say that the `Store` methods that take the lock fail at once while the `Writer` lives, and that the `Writer`'s own methods are the ones to call. `Store::set_authority` writes the local entry unless the repository's local config already holds that value. The global and system configs no longer count. `Store::authority` still reads the merged config. Tests written first. In `tests/store/writer.rs`, under a live `Writer`, each of `writer`, `write_group`, `save_drive`, `clean_drive`, `create_mission_with_drive`, `fetch`, `push` and `sync` on the same `Store` returns `Locked` in under 2 s and writes nothing. After the drop, `store.writer()` succeeds. In `tests/cli/init.rs`, `init` run with `HOME` set to a directory whose `.gitconfig` sets `minifactory.authority = origin` leaves `origin` in `git config --local --get minifactory.authority`. `init_is_idempotent` passes unchanged. If an existing path takes the lock twice on one `Store`, stop and say so in the report.
 
 4. **sync names a diverged question's two answers, tests first.** The store gains `Store::read_tracked::<S: Stored>(remote: &str, id: S::Id) -> Result<Option<Entry<S>>, StoreError>` in `transport.rs`. It returns the snapshot that the last fetch from `remote` recorded for `id`, validated as `read` validates. It returns `None` when that fetch recorded nothing for `id`. In `sync.rs`, each diverged line whose ref names a question ends with `; answered here: <A>; on <authority>: <B>`. `A` and `B` are the answer texts, quoted with Rust's `{:?}` so that the line stays one line, or `not answered`. The JSON gains `"answers"`: one object `{"reference", "here", "authority"}` for each diverged question, with `null` for an answer that does not exist. When either snapshot cannot be read, the line keeps today's text and the question has no entry in `"answers"`. The fix line is unchanged. Tests written first. In `tests/store/sync.rs`, `read_tracked` returns the authority's question after a fetch, and `None` for an id the fetch did not record. In `tests/cli/sync.rs`, two clones answer one question `"yes"` and `"no"`, and the second `sync` prints both answers and exits as a refused push. A diverged decision still prints today's line (`sync_reports_a_diverged_ref_instead_of_rewriting_it` passes unchanged).
-
-5. **drive clean fetches once, and diff walks a drive's history once, tests first.** The store gains `Store::clean_drives(&self, ids: &[DriveId], at: Timestamp, remote: Option<&str>)` in `drive.rs`. It takes the store lock once. With a remote, it fetches once. It then applies, drive by drive in the order of `ids`, the eligibility check, the event and `push_clean` of `clean_drive`. It returns each drive's outcome in order, either the content head or its `StoreError`, and stops after the first error that is not `NotCleanable`. `clean_drive` keeps its signature and calls `clean_drives` with one id. `drive clean` in `cli/src/drive.rs` calls `clean_drives` once. Its text, its JSON and its errors are unchanged. The store also gains `Store::drive_read(&self, id: DriveId, role: Role) -> Result<DriveRead<'_>, StoreError>`. `DriveRead` is exported from `lib.rs`. `drive_read` checks the readers rule, then that the drive is not cleaned (both in that order, as `drive_save_files` does), then walks the history once. `DriveRead::history(&self) -> &[DriveSave]` and `DriveRead::files(&self, save: usize) -> Result<Vec<(String, Vec<u8>)>, StoreError>` serve save 0 and `NoSuchSave` as `drive_save_files` does, without walking again. `diff::run` uses `drive_read` only. Tests written first. In `tests/cli/clean.rs`, `drive clean` with an authority over two eligible drives and one skipped drive shows exactly one `fetch` in `GIT_TRACE`, following `traced_sync` in `tests/cli/sync.rs`. In `tests/store/diffs.rs`, on a drive with three saves, `drive_read` gives the same history and files as `drive_history` and `drive_save_files`. A refused role, a cleaned drive and save 4 give the same errors as they do. Every test in `tests/cli/diff.rs` and `tests/cli/clean.rs` passes unchanged.
 
 ## Checklist
 
@@ -78,8 +72,6 @@ After this mission, each of these is fixed as written in the checklist. Each of 
 - [ ] `minifactory init` with `minifactory.authority = origin` in the global config (through `HOME`) writes it to the local config. `init` run twice leaves `.git/config` byte for byte unchanged. Shown by tests through the binary in `tests/cli/init.rs` (milestone 3).
 - [ ] `sync` after two clones answered one question differently prints, on the question's diverged line, the answer made here and the one on the authority, and lists both under `"answers"` in its JSON. A diverged decision prints today's line. Shown by tests through the binary in `tests/cli/sync.rs` (milestone 4).
 - [ ] `Store::read_tracked` returns the authority's snapshot after a fetch, and `None` for an id the fetch did not record. Shown by a store test in `tests/store/sync.rs` (milestone 4).
-- [ ] `minifactory drive clean` with an authority, over two eligible drives and one skipped drive, runs `git fetch` exactly once, shown in `GIT_TRACE` by a test through the binary in `tests/cli/clean.rs`. Its existing tests pass unchanged (milestone 5).
-- [ ] `Store::drive_read` gives the history and files of `drive_history` and `drive_save_files`, and the same errors for a refused role, a cleaned drive and a save past the last, shown by store tests in `tests/store/diffs.rs`. `grep -n "drive_history\|drive_save_files" crates/minifactory-cli/src/diff.rs` prints nothing (milestone 5).
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
@@ -93,21 +85,18 @@ After this mission, each of these is fixed as written in the checklist. Each of 
 - NB-0106: fail before sending, rather than skip the ref as git's pattern push does, because git turns that ref into a deletion.
 - NB-0036: refuse at once rather than make the lock re-entrant. A re-entrant lock would let a command holding a `Writer` push half of what it writes, which is what the `Writer` exists to prevent.
 - NB-0090: the output of `sync`, because NB-0090 calls it the small change.
-- NB-0077: one lock hold for the whole command. A fetch done once and then a lock per drive would let another clone's clean land between the fetch and a drive's push.
 
-**Existing code to reuse.** `tracking_ref`, `snapshot_refspecs`, `delete_cleaned_locked`, `fetch_locked` and `push_clean` in `transport.rs` exist. `content_tree`, `checked_files`, `not_cleaned` and `readers_rule` in `drive.rs` exist. `traced_sync` in `tests/cli/sync.rs` exists: copy its shape into `clean.rs`, since it is private. The question helpers `ask` and `session` in `tests/cli/questions.rs` are `pub`. Use them, and do not edit `tests/cli/common.rs`, which MIS-0042 changes.
+**Existing code to reuse.** `tracking_ref`, `snapshot_refspecs`, `delete_cleaned_locked`, `fetch_locked` and `push_clean` in `transport.rs` exist. The question helpers `ask` and `session` in `tests/cli/questions.rs` are `pub`. Use them, and do not edit `tests/cli/common.rs` or `tests/cli/questions.rs`, which are outside `touches`.
 
 **Stop conditions.** Stop and say so in the report in any of these cases:
 - a broken loose ref cannot be made to fail `sync` before its push without changing a file outside `touches`;
-- an existing code path takes the store lock twice on one `Store`;
-- `clean_drives` needs a change to `Store::clean_drive`'s signature.
+- an existing code path takes the store lock twice on one `Store`.
 
-**Notebook.** This mission settles NB-0029, NB-0036, NB-0040, NB-0042, NB-0060, NB-0077, NB-0090, NB-0106 and NB-0113. NB-0084 and NB-0114 stay open and are not settled here. The git 2.43.0 deletion found under NB-0106 goes in the report as a notebook candidate if any part of it is left open.
+**Notebook.** This mission settles NB-0029, NB-0036, NB-0040, NB-0042, NB-0090, NB-0106 and NB-0113. NB-0060, NB-0077 and NB-0084 are MIS-0048's, and NB-0114 stays open: none of these four is settled here. The git 2.43.0 deletion found under NB-0106 goes in the report as a notebook candidate if any part of it is left open.
 
-**Parallel work.**
-- MIS-0041 (ready): its files (`tests/store/append.rs`, `view/act_tests.rs`, `tests/cli/view.rs`, cli `Cargo.toml`) are not shared with this mission.
-- MIS-0042 (running) and MIS-0043 (after MIS-0042): no file is shared. This mission does not edit `tests/cli/common.rs`, `read.rs` or `run.rs`, and adds no `StoreError` variant, so their exhaustive matches are untouched.
-- MIS-0044 (model and store refusals, being written): in the triage's list it shares `crates/minifactory-store/src/drive.rs`. This mission adds `clean_drives`, `drive_read` and `DriveRead` there, and changes the body of `clean_drive`. If MIS-0044 adds a `StoreError` variant, it also shares `error.rs`, where this mission changes only the message of `Locked`. Order: MIS-0044 merges first.
-- MIS-0046 (CLI drives and readers, being written): it shares `crates/minifactory-cli/src/drive.rs` (here only `clean`), `crates/minifactory-cli/src/diff.rs` (here only `run`) and `crates/minifactory-cli/tests/cli/clean.rs` (here one added test). Order: MIS-0046 merges first.
-- MIS-0047 (run, orchestrate and checks, being written): no file is shared in the triage's list (`run.rs`, `session.rs` and `tests/cli/run_sessions.rs` are not touched here).
-- Overall order: milestones 1 to 4 touch no file of another mission and can start at once. Milestone 5 starts on a base that holds MIS-0044 and MIS-0046. If either has not merged when milestone 4 ends, the coder stops and says so in the report.
+**Parallel work.** Checked against the `touches` of MIS-0044 to MIS-0048 as written on 2026-11-27.
+- MIS-0041, MIS-0042 and MIS-0043 are merged. This mission starts from a base that holds them.
+- MIS-0044 (model and store refusals) shares `crates/minifactory-store/tests/store/clean.rs`: its milestone 4 rewrites the setup of `a_drive_cleaned_by_its_event_alone_is_refused_too`, and this mission adds tests there. It adds no `StoreError` variant, so `error.rs`, where this mission changes only the message of `Locked`, is not shared. Order: MIS-0044 merges first.
+- MIS-0046 (CLI readers and drive folders): no file in common. It may run at the same time.
+- MIS-0047 (run, orchestrate and checks): no file in common. It relies on `a_launch_failure_prints_the_push_warning_with_it` in `tests/cli/run_push.rs`, which this mission leaves unchanged. Either order.
+- MIS-0048 (run's push of one ref, one fetch for `drive clean`, one history walk for `diff`) shares `transport.rs`, the store's `lib.rs`, `tests/store/sync.rs` and `tests/cli/run_push.rs`. It starts after this mission merges.
