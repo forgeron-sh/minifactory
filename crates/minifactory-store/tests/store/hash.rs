@@ -160,3 +160,80 @@ fn the_drives_folder_at_the_root_is_not_hashed() {
         Err(StoreError::Unhashable { .. })
     ));
 }
+
+// MIS-0044: a path that goes through a symbolic link names a file that is not where the
+// hash says it is.
+
+/// The hash of a manifest of `(path, blob id)` lines, as git computes it.
+fn manifest_hash(repo: &Repo, lines: &[(&str, &str)]) -> ContentHash {
+    let mut manifest = Vec::new();
+    for (path, blob) in lines {
+        manifest.extend_from_slice(format!("{path}\0{blob}\n").as_bytes());
+    }
+    git_with_input(&repo.path, &["hash-object", "--stdin"], &manifest)
+        .parse()
+        .unwrap()
+}
+
+fn blob_of(repo: &Repo, text: &str) -> String {
+    git_with_input(&repo.path, &["hash-object", "--stdin"], text.as_bytes())
+}
+
+#[test]
+fn a_path_through_a_link_to_a_directory_is_refused_inside_or_outside_the_tree() {
+    let repo = Repo::new();
+    let store = repo.store();
+    write(&repo.path, "src/file", "inside\n");
+    let outside = tempfile::tempdir().unwrap();
+    write(outside.path(), "file", "outside\n");
+    std::os::unix::fs::symlink(outside.path(), repo.path.join("out")).unwrap();
+    std::os::unix::fs::symlink("src", repo.path.join("in")).unwrap();
+    std::os::unix::fs::symlink("src", repo.path.join("deep")).unwrap();
+    write(&repo.path, "src/nested/leaf", "leaf\n");
+    for path in ["out/file", "in/file", "deep/nested/leaf"] {
+        let err = store.content_hash(&[repo.path.join(path)]).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Unhashable { reason, .. } if reason.contains("symbolic link")),
+            "{path}: {err}"
+        );
+        assert_eq!(err.to_string().lines().count(), 1, "{err}");
+    }
+}
+
+#[test]
+fn a_link_given_directly_or_met_in_a_walk_is_hashed_as_the_path_it_holds() {
+    let repo = Repo::new();
+    let store = repo.store();
+    write(&repo.path, "src/lib.rs", "pub fn f() {}\n");
+    std::os::unix::fs::symlink("lib.rs", repo.path.join("src/link.rs")).unwrap();
+    let held = blob_of(&repo, "lib.rs");
+    let lib = repo.git(&["hash-object", "--", "src/lib.rs"]);
+    assert_eq!(
+        store
+            .content_hash(&[repo.path.join("src/link.rs")])
+            .unwrap(),
+        manifest_hash(&repo, &[("src/link.rs", &held)])
+    );
+    assert_eq!(
+        store.content_hash(&[repo.path.join("src")]).unwrap(),
+        manifest_hash(&repo, &[("src/lib.rs", &lib), ("src/link.rs", &held)])
+    );
+}
+
+#[test]
+fn a_working_tree_reached_through_a_link_to_it_hashes_as_before() {
+    let repo = Repo::new();
+    let store = repo.store();
+    write(&repo.path, "src/lib.rs", "pub fn f() {}\n");
+    let aliases = tempfile::tempdir().unwrap();
+    let alias = aliases.path().join("alias");
+    std::os::unix::fs::symlink(&repo.path, &alias).unwrap();
+    assert_eq!(
+        store.content_hash(&[alias.join("src/lib.rs")]).unwrap(),
+        expected(&repo, &["src/lib.rs"])
+    );
+    assert_eq!(
+        store.content_hash(&[alias.join("src")]).unwrap(),
+        expected(&repo, &["src/lib.rs"])
+    );
+}

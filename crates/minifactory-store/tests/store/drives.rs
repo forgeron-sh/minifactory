@@ -952,3 +952,36 @@ fn a_save_written_without_a_role_reads_as_none() {
         assert_eq!(history[0].role, expected, "{n}: {message:?}");
     }
 }
+
+// MIS-0044: a drive folder that is a symbolic link saves what it points at, which is not
+// what the folder holds.
+
+#[test]
+fn a_drive_folder_that_is_a_symbolic_link_is_refused_by_save_and_changes() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let real = Folder::new();
+    fill(&real.path, &[("notes.md", b"notes\n")]);
+    let holder = Folder::new();
+    let link = holder.path.join("link");
+    std::os::unix::fs::symlink(&real.path, &link).unwrap();
+    let before = repo.minifactory_refs();
+
+    let err = store
+        .save_drive(id, &link, Role::Coder, None, "through a link")
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::DriveFolder { reason, .. } if reason.contains("symbolic link")),
+        "{err}"
+    );
+    assert_eq!(err.to_string().lines().count(), 1, "{err}");
+    let err = store.drive_changes(&link, None).unwrap_err();
+    assert!(matches!(err, StoreError::DriveFolder { .. }), "{err}");
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(store.drive_head(id).unwrap(), None);
+    // The folder itself saves.
+    store
+        .save_drive(id, &real.path, Role::Coder, None, "the folder")
+        .unwrap();
+}
