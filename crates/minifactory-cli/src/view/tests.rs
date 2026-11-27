@@ -498,3 +498,35 @@ fn board_in_and_show_in_print_what_board_and_show_print() {
         );
     });
 }
+
+#[test]
+fn ctrl_c_ends_the_loop_as_an_interrupt_and_q_as_a_quit() {
+    use std::collections::VecDeque;
+
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+
+    use super::act_tests::Seen;
+    use super::screen_tests::{Script, ctrl_c, key};
+    use super::{Exit, Next, event_loop};
+    use crate::actor::Actor;
+    use crate::session::Raised;
+
+    let f = seeded();
+    let run = |next: Next| {
+        let mut world = Seen {
+            f: &f,
+            actor: Actor::Human,
+            raised: Raised::NONE,
+            after_carry: Raised::NONE,
+        };
+        let mut terminal = Terminal::new(TestBackend::new(110, 36)).expect("terminal");
+        let mut input = Script(VecDeque::from([next]));
+        event_loop(&mut terminal, &mut input, &mut world, true).expect("ends")
+    };
+    assert_eq!(run(Next::Key(ctrl_c())), Exit::Interrupt);
+    assert_eq!(
+        run(Next::Key(key(crossterm::event::KeyCode::Char('q')))),
+        Exit::Quit
+    );
+}

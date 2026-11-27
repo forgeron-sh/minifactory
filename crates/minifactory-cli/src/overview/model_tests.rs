@@ -31,14 +31,22 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .to_owned()
 }
 
-/// A store that fails to read: the object a mission's ref points to is gone.
-fn corrupt(f: &Fixture) {
-    f.mission("Lost", 1);
+/// Makes the store of `f` fail to read: the object the ref of mission `id` points to is
+/// gone.
+pub(super) fn lose(f: &Fixture, id: &str) {
     let dir = f.path();
-    let head = git(dir, &["rev-parse", "refs/minifactory/missions/MIS-0001"]);
+    let head = git(
+        dir,
+        &["rev-parse", &format!("refs/minifactory/missions/{id}")],
+    );
     let (fan, rest) = head.split_at(2);
     let object = dir.join(".git").join("objects").join(fan).join(rest);
     std::fs::remove_file(object).expect("a loose object");
+}
+
+fn corrupt(f: &Fixture) {
+    f.mission("Lost", 1);
+    lose(f, "MIS-0001");
 }
 
 /// A ref that holds no entity: `inbox` reports it as a stray.

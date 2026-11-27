@@ -2,11 +2,14 @@
 
 mod model;
 mod projects;
+mod screen;
 
 #[cfg(test)]
 mod model_tests;
 #[cfg(test)]
 mod projects_tests;
+#[cfg(test)]
+mod screen_tests;
 
 use std::io::IsTerminal;
 

@@ -1,7 +1,7 @@
 //! `minifactory view`: a full-screen, read-only terminal view of what runs, what waits on
 //! the human, what is queued and what was done (DEC-0027).
 
-mod act;
+pub(crate) mod act;
 mod app;
 mod draw;
 pub(crate) mod model;
@@ -138,6 +138,9 @@ pub trait World {
 pub enum Exit {
     /// The human quit.
     Quit,
+    /// The human pressed Ctrl-C. `minifactory view` alone treats it as a quit; the overview
+    /// asks first (DEC-0030).
+    Interrupt,
     /// A signal was caught: the exit code of a process it ended, as `run`'s.
     Signal(u8),
 }
@@ -263,7 +266,7 @@ pub fn run(read_only: bool) -> Result<Output> {
     panic::set_hook(Box::new(move |info| previous(info)));
     let output = Output::new(Vec::new(), serde_json::json!({}));
     Ok(match shown? {
-        Exit::Quit => output,
+        Exit::Quit | Exit::Interrupt => output,
         // The exit code of a process the signal ended, as `run` gives it.
         Exit::Signal(code) => output.with_code(code),
     })
