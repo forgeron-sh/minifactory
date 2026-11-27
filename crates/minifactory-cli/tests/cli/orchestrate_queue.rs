@@ -121,8 +121,10 @@ fn two_ready_missions_are_merged_in_validation_order() {
     );
 }
 
+// Not a tie: two validations in one second through the binary would be a flaky test. The
+// tie is the unit test `a_tie_on_validation_time_goes_to_the_lower_number`.
 #[test]
-fn a_tie_on_validation_time_merges_the_lower_number_first() {
+fn missions_validated_in_number_order_merge_in_number_order() {
     let fx = Fx::new();
     let second = fx.add_mission(true);
     assert_eq!(second, 2);
@@ -130,6 +132,35 @@ fn a_tie_on_validation_time_merges_the_lower_number_first() {
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     // Validated in the same second or not, MIS-0001 was validated first.
     assert_eq!(fx.coders(), ["MIS-0001", "MIS-0002"]);
+}
+
+#[test]
+fn a_mission_whose_ref_the_coder_damaged_is_not_held_and_the_queue_goes_on() {
+    let fx = Fx::new();
+    fx.add_mission(true);
+    let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &[]);
+    assert_failed(&run);
+    assert!(
+        summary(&run, "MIS-0001").contains("not held"),
+        "{}",
+        run.stdout
+    );
+    // MIS-0002 has its own line, whatever became of it.
+    let _ = summary(&run, "MIS-0002");
+}
+
+#[test]
+fn the_json_of_a_queue_with_a_damaged_mission_has_both_missions_and_not_held_first() {
+    let fx = Fx::new();
+    fx.add_mission(true);
+    let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &["--json"]);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    let json = run.json();
+    let missions = json["missions"].as_array().unwrap();
+    assert_eq!(missions.len(), 2, "{json}");
+    assert_eq!(missions[0]["mission"], "MIS-0001", "{json}");
+    assert_eq!(missions[0]["result"], "not_held", "{json}");
+    assert_eq!(missions[1]["mission"], "MIS-0002", "{json}");
 }
 
 #[test]
