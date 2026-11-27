@@ -207,6 +207,171 @@ impl Snapshot for Decision {
     }
 }
 
+/// A mission's lane (DEC-0029), written as its word in a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Lane {
+    Light,
+    Full,
+}
+
+impl Lane {
+    pub const ALL: [Lane; 2] = [Lane::Light, Lane::Full];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Lane::Light => "light",
+            Lane::Full => "full",
+        }
+    }
+}
+
+impl fmt::Display for Lane {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("unknown lane {0:?}")]
+pub struct LaneError(String);
+
+impl TryFrom<String> for Lane {
+    type Error = LaneError;
+
+    fn try_from(text: String) -> Result<Self, LaneError> {
+        text.parse()
+    }
+}
+
+impl From<Lane> for String {
+    fn from(lane: Lane) -> Self {
+        lane.as_str().to_owned()
+    }
+}
+
+impl FromStr for Lane {
+    type Err = LaneError;
+
+    fn from_str(input: &str) -> Result<Self, LaneError> {
+        Lane::ALL
+            .into_iter()
+            .find(|lane| lane.as_str() == input)
+            .ok_or_else(|| LaneError(input.to_owned()))
+    }
+}
+
+/// A mission's difficulty (DEC-0029), written as its word in a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Difficulty {
+    Low,
+    Medium,
+    High,
+}
+
+impl Difficulty {
+    pub const ALL: [Difficulty; 3] = [Difficulty::Low, Difficulty::Medium, Difficulty::High];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Difficulty::Low => "low",
+            Difficulty::Medium => "medium",
+            Difficulty::High => "high",
+        }
+    }
+}
+
+impl fmt::Display for Difficulty {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("unknown difficulty {0:?}")]
+pub struct DifficultyError(String);
+
+impl TryFrom<String> for Difficulty {
+    type Error = DifficultyError;
+
+    fn try_from(text: String) -> Result<Self, DifficultyError> {
+        text.parse()
+    }
+}
+
+impl From<Difficulty> for String {
+    fn from(difficulty: Difficulty) -> Self {
+        difficulty.as_str().to_owned()
+    }
+}
+
+impl FromStr for Difficulty {
+    type Err = DifficultyError;
+
+    fn from_str(input: &str) -> Result<Self, DifficultyError> {
+        Difficulty::ALL
+            .into_iter()
+            .find(|difficulty| difficulty.as_str() == input)
+            .ok_or_else(|| DifficultyError(input.to_owned()))
+    }
+}
+
+/// A model name (DEC-0029). It goes into a command line and a prompt, so it is checked
+/// once, here, and never holds what would read as an option, a space or a brace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct ModelName(String);
+
+impl ModelName {
+    pub const MAX_LEN: usize = 64;
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ModelName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("invalid model name {0:?}")]
+pub struct ModelNameError(String);
+
+impl TryFrom<String> for ModelName {
+    type Error = ModelNameError;
+
+    fn try_from(text: String) -> Result<Self, ModelNameError> {
+        let allowed =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/');
+        let starts_well = text
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric());
+        if text.len() > ModelName::MAX_LEN || !starts_well || !text.chars().all(allowed) {
+            return Err(ModelNameError(text));
+        }
+        Ok(ModelName(text))
+    }
+}
+
+impl From<ModelName> for String {
+    fn from(name: ModelName) -> Self {
+        name.0
+    }
+}
+
+impl FromStr for ModelName {
+    type Err = ModelNameError;
+
+    fn from_str(input: &str) -> Result<Self, ModelNameError> {
+        input.to_owned().try_into()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mission {
     pub id: MissionId,
@@ -224,6 +389,15 @@ pub struct Mission {
     /// field, so it reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
+    /// Its lane, difficulty and model (DEC-0029), written once at creation. A mission
+    /// created before them has none, and its snapshot does not write them, so it reads
+    /// back the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lane: Option<Lane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub difficulty: Option<Difficulty>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<ModelName>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -239,6 +413,9 @@ impl Mission {
             drives: Vec::new(),
             drive: None,
             touches: Vec::new(),
+            lane: None,
+            difficulty: None,
+            model: None,
             milestones: Vec::new(),
             body: String::new(),
         }

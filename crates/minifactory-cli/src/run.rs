@@ -9,11 +9,10 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use clap::ValueEnum;
 use minifactory_model::{
-    Drive, DriveId, Ending, EntityKind, Mission, MissionId, MissionSnapshot, MissionState,
-    Question, QuestionId, QuestionState, Role, Session, SessionEnd, SessionEvent, SessionId,
-    SessionState, Timestamp,
+    Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission,
+    MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role,
+    Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -45,21 +44,109 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role} and {lane}>\"";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
 
-/// The lane of a mission, which the prompt template may name. The model does not hold
-/// it, so the human gives it to `run`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
-pub enum Lane {
-    Light,
-    Full,
+/// What `[models]` of `agent.toml` holds (DEC-0029).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Models {
+    author: Option<ModelEntry>,
+    reviewer: Option<ModelEntry>,
+    fixer: Option<ModelEntry>,
 }
 
-impl Lane {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Lane::Light => "light",
-            Lane::Full => "full",
+/// One model for every difficulty, or one for each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ModelEntry {
+    Any(ModelName),
+    ByDifficulty {
+        low: ModelName,
+        medium: ModelName,
+        high: ModelName,
+    },
+}
+
+impl ModelEntry {
+    fn parse(key: &str, value: &toml::Value) -> Result<Self, ConfigIssue> {
+        let name = |key: &str, value: &toml::Value| match value {
+            toml::Value::String(text) => text
+                .parse::<ModelName>()
+                .map_err(|err| ConfigIssue::key(key, format!("is not a model name: {err}"))),
+            other => Err(ConfigIssue::key(
+                key,
+                format!("must be a model name, not a {}", other.type_str()),
+            )),
+        };
+        let table = match value {
+            toml::Value::Table(table) => table,
+            toml::Value::String(_) => return name(key, value).map(ModelEntry::Any),
+            other => {
+                return Err(ConfigIssue::key(
+                    key,
+                    format!(
+                        "must be a model name, or a table with low, medium and high, not a {}",
+                        other.type_str()
+                    ),
+                ));
+            }
+        };
+        if let Some(other) = table
+            .keys()
+            .find(|word| !matches!(word.as_str(), "low" | "medium" | "high"))
+        {
+            return Err(ConfigIssue::key(
+                &format!("{key}.{other}"),
+                "is unknown: only low, medium and high are read",
+            ));
+        }
+        let level = |word: &str| match table.get(word) {
+            Some(value) => name(&format!("{key}.{word}"), value),
+            None => Err(ConfigIssue::key(
+                key,
+                format!("is missing {word}: a table gives low, medium and high"),
+            )),
+        };
+        Ok(ModelEntry::ByDifficulty {
+            low: level("low")?,
+            medium: level("medium")?,
+            high: level("high")?,
+        })
+    }
+}
+
+impl Models {
+    fn parse(table: &toml::Table) -> Result<Self, ConfigIssue> {
+        let mut models = Models::default();
+        for (role, value) in table {
+            let key = format!("models.{role}");
+            let slot = match role.as_str() {
+                "author" => &mut models.author,
+                "reviewer" => &mut models.reviewer,
+                "fixer" => &mut models.fixer,
+                "coder" => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        "is refused: the coder runs on the mission's model",
+                    ));
+                }
+                _ => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        "is unknown: only author, reviewer and fixer are read",
+                    ));
+                }
+            };
+            *slot = Some(ModelEntry::parse(&key, value)?);
+        }
+        Ok(models)
+    }
+
+    /// The entry of a role; the coder's model is the mission's, so it has none.
+    const fn entry(&self, role: Role) -> Option<&ModelEntry> {
+        match role {
+            Role::Author => self.author.as_ref(),
+            Role::Reviewer => self.reviewer.as_ref(),
+            Role::Fixer => self.fixer.as_ref(),
+            Role::Coder | Role::Human(HumanForm::Terminal | HumanForm::Mcp) => None,
         }
     }
 }
@@ -67,6 +154,8 @@ impl Lane {
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
+    /// The model of the roles whose model is not the mission's.
+    pub models: Models,
     /// The program, then its arguments; never empty.
     pub command: Vec<String>,
     /// The template of the prompt, given to the program as its last argument.
@@ -123,13 +212,15 @@ impl AgentConfig {
                 fix: None,
             }
         })?;
-        if let Some(unknown) = table
-            .keys()
-            .find(|key| !matches!(key.as_str(), "command" | "prompt" | "heartbeat_seconds"))
-        {
+        if let Some(unknown) = table.keys().find(|key| {
+            !matches!(
+                key.as_str(),
+                "command" | "prompt" | "heartbeat_seconds" | "models"
+            )
+        }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, prompt and heartbeat_seconds are read",
+                "is unknown: only command, prompt, heartbeat_seconds and models are read",
             ));
         }
         let command = match table.get("command") {
@@ -194,7 +285,18 @@ impl AgentConfig {
                 ));
             }
         };
+        let models = match table.get("models") {
+            None => Models::default(),
+            Some(toml::Value::Table(models)) => Models::parse(models)?,
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "models",
+                    format!("must be a table, not a {}", other.type_str()),
+                ));
+            }
+        };
         Ok(Self {
+            models,
             command,
             prompt,
             heartbeat_seconds,
@@ -202,14 +304,56 @@ impl AgentConfig {
     }
 }
 
-/// The prompt with each placeholder replaced. A `{word}` that is no known placeholder
-/// is refused, since it is most likely a typo; other braces stay as they are.
+/// The placeholders a prompt or an argument of `command` may use.
+const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty} or {model}";
+
+/// The value of `{model}` for `role` on `mission`: the mission's own for the coder and
+/// for the fixer of the rounds before the last, the `[models]` entry of the role for the
+/// others (DEC-0029). The failure says why.
+fn model_of(models: &Models, mission: &MissionSnapshot, role: Role) -> Result<String, String> {
+    let own = || {
+        mission
+            .mission
+            .model
+            .as_ref()
+            .map(ToString::to_string)
+            .ok_or_else(|| "the mission has no model".to_owned())
+    };
+    match role {
+        Role::Coder => own(),
+        Role::Fixer if mission.round < MAX_FIX_ROUNDS => own(),
+        Role::Fixer | Role::Author | Role::Reviewer => match models.entry(role) {
+            None => Err(format!("agent.toml has no [models] entry for the {role}")),
+            Some(ModelEntry::Any(name)) => Ok(name.to_string()),
+            Some(ModelEntry::ByDifficulty { low, medium, high }) => {
+                match mission.mission.difficulty {
+                    Some(Difficulty::Low) => Ok(low.to_string()),
+                    Some(Difficulty::Medium) => Ok(medium.to_string()),
+                    Some(Difficulty::High) => Ok(high.to_string()),
+                    None => Err(format!(
+                        "the [models] entry of the {role} depends on the difficulty, and the mission has none"
+                    )),
+                }
+            }
+        },
+        Role::Human(HumanForm::Terminal | HumanForm::Mcp) => {
+            Err(format!("the {role} is not an agent role"))
+        }
+    }
+}
+
+/// A template with each placeholder replaced, read from `key` of the configuration. A
+/// `{word}` that is no known placeholder is refused, since it is most likely a typo;
+/// other braces stay as they are.
 fn render(
     template: &str,
-    mission: MissionId,
+    key: &str,
+    models: &Models,
+    mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
 ) -> Result<String, ConfigIssue> {
+    let id = mission.mission.id;
     let mut rendered = String::new();
     let mut rest = template;
     while let Some(open) = rest.find('{') {
@@ -227,23 +371,35 @@ fn render(
             continue;
         };
         let value = match name {
-            "mission" => mission.to_string(),
+            "mission" => id.to_string(),
             "role" => role.as_str().to_owned(),
-            "lane" => match lane {
+            "lane" => match mission.mission.lane.or(lane) {
                 Some(lane) => lane.as_str().to_owned(),
                 None => {
                     return Err(ConfigIssue {
-                        fix: Some(format!(
-                            "minifactory run {mission} {role} --lane light|full"
-                        )),
-                        ..ConfigIssue::key("prompt", "uses {lane}, and no --lane was given")
+                        fix: Some(format!("minifactory run {id} {role} --lane light|full")),
+                        ..ConfigIssue::key(
+                            key,
+                            "uses {lane}, and the mission has none and no --lane was given",
+                        )
                     });
                 }
             },
+            "difficulty" => match mission.mission.difficulty {
+                Some(difficulty) => difficulty.as_str().to_owned(),
+                None => {
+                    return Err(ConfigIssue::key(
+                        key,
+                        "uses {difficulty}, and the mission has no difficulty",
+                    ));
+                }
+            },
+            "model" => model_of(models, mission, role)
+                .map_err(|why| ConfigIssue::key(key, format!("uses {{model}}, and {why}")))?,
             unknown => {
                 return Err(ConfigIssue::key(
-                    "prompt",
-                    format!("uses {{{unknown}}}, which is not {{mission}}, {{role}} or {{lane}}"),
+                    key,
+                    format!("uses {{{unknown}}}, which is not {PLACEHOLDERS}"),
                 ));
             }
         };
@@ -289,20 +445,31 @@ impl LaunchPlan {
 /// Turns the configuration, the mission and the role into what to launch. Spawns nothing.
 pub fn plan(
     config: &AgentConfig,
-    mission: MissionId,
+    mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    let prompt = render(&config.prompt, mission, role, lane)?;
+    let prompt = render(
+        &config.prompt,
+        "prompt",
+        &config.models,
+        mission,
+        role,
+        lane,
+    )?;
     let (program, args) = config
         .command
         .split_first()
         .ok_or_else(|| ConfigIssue::key("command", "must start with the program to launch"))?;
-    let mut args = args.to_vec();
-    args.push(prompt);
+    // The program is copied as it is, so a mission's data never chooses what runs.
+    let mut filled = args
+        .iter()
+        .map(|arg| render(arg, "command", &config.models, mission, role, lane))
+        .collect::<Result<Vec<String>, ConfigIssue>>()?;
+    filled.push(prompt);
     Ok(LaunchPlan {
         program: program.clone(),
-        args,
+        args: filled,
         role,
     })
 }
@@ -381,6 +548,26 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("minifactory board {id}"),
         ),
     })
+}
+
+/// The lane `{lane}` takes: the mission's own, else the one `--lane` gave. A `--lane`
+/// that differs from the mission's is refused, since the human validated the mission's.
+/// On refusal: why, and the fix.
+pub fn resolve_lane(
+    mission: &MissionSnapshot,
+    flag: Option<Lane>,
+    role: Role,
+) -> Result<Option<Lane>, (String, String)> {
+    let id = mission.mission.id;
+    match (mission.mission.lane, flag) {
+        (Some(own), Some(asked)) if own != asked => Err((
+            format!(
+                "{id} has the lane {own}, and --lane {asked} was given: its lane is not changed"
+            ),
+            format!("minifactory run {id} {role}"),
+        )),
+        (own, asked) => Ok(own.or(asked)),
+    }
 }
 
 /// Whether a role may launch on a mission, from the sessions recorded there.
@@ -739,6 +926,8 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
+    resolve_lane(read.board().mission(), request.lane, role)
+        .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let asked = questions(&store).map_err(|err| Failure::store(&what, &err))?;
     if let Some(question) = waiting_on(&asked, id, role) {
         return Err(Failure::new(
@@ -760,7 +949,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let path = config_path(&what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
-    let plan = plan(&config, id, role, request.lane)
+    let plan = plan(&config, read.board().mission(), role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
     let warn = |mut output: Output| {
         if let Some(planted) = &planted {

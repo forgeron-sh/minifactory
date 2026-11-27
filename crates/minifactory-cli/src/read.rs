@@ -384,13 +384,34 @@ fn touches(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value
     (format!("touches: {line}"), fields)
 }
 
+/// A mission's lane, difficulty and model, as `show` prints them (DEC-0029): each `none`
+/// in the text and `null` in JSON when a mission created before them lacks it.
+fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
+    let mission = &snapshot.mission;
+    let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
+    let line = format!(
+        "lane: {}, difficulty: {}, model: {}",
+        word(mission.lane.map(|lane| lane.to_string())),
+        word(mission.difficulty.map(|difficulty| difficulty.to_string())),
+        word(mission.model.as_ref().map(ToString::to_string)),
+    );
+    let mut fields = serde_json::Map::new();
+    fields.insert("lane".to_owned(), json!(mission.lane));
+    fields.insert("difficulty".to_owned(), json!(mission.difficulty));
+    fields.insert("model".to_owned(), json!(mission.model));
+    (line, fields)
+}
+
 pub fn show(input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     let store = crate::init::open()?;
     match id {
         EntityId::Mission(id) => {
             shown::<MissionSnapshot>(&store, id, links_of_mission, |_, snapshot| {
-                Some(touches(snapshot))
+                let (touches_line, mut fields) = touches(snapshot);
+                let (fields_line, more) = mission_fields(snapshot);
+                fields.extend(more);
+                Some((format!("{touches_line}\n{fields_line}"), fields))
             })
         }
         EntityId::Milestone(id) => shown::<MilestoneSnapshot>(
@@ -776,4 +797,23 @@ pub fn board(input: &str) -> Result<Output> {
             "questions": questions.iter().map(Row::json).collect::<Vec<_>>(),
         }),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use minifactory_model::{Mission, MissionId, MissionSnapshot};
+    use serde_json::json;
+
+    use super::mission_fields;
+
+    /// A mission created before the fields has none, and `show` says so.
+    #[test]
+    fn a_mission_without_the_fields_shows_none_and_null() {
+        let snapshot = MissionSnapshot::new(Mission::new(MissionId::new(1), "Older"));
+        let (line, fields) = mission_fields(&snapshot);
+        assert_eq!(line, "lane: none, difficulty: none, model: none");
+        assert_eq!(fields.get("lane"), Some(&json!(null)));
+        assert_eq!(fields.get("difficulty"), Some(&json!(null)));
+        assert_eq!(fields.get("model"), Some(&json!(null)));
+    }
 }

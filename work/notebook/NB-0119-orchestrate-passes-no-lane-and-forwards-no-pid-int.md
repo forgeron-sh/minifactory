@@ -1,6 +1,6 @@
 +++
 id = "NB-0119"
-status = "open"
+status = "fixed"
 source = "MIS-0032 review 1, note 4"
 file = "crates/minifactory-cli/src/orchestrate.rs"
 commit = "35f8734"
@@ -15,3 +15,5 @@ disposition = "none"
 Read the lane from the mission when the model holds it; forward a pid-only INT as `run` forwards TERM. Small each.
 
 The signal part is fixed by MIS-0036 (8edca45); the lane part stays open.
+
+Fixed by MIS-0042 (`7121400`, valid at review 1, 2026-11-27) for the lane: `orchestrate` carries the mission's lane through `run` (DEC-0029). The pid and INT part was fixed by MIS-0036.

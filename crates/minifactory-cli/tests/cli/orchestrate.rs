@@ -108,6 +108,7 @@ main() {
     esac
 }
 stamp start
+if [ -n "$AGENT_ARGS" ]; then printf '%s %s %s\n' "$role" "$1" "$2" >> "$AGENT_ARGS"; fi
 printf 'run %s\n' "$(tick "$PPID")" >> "$AGENT_STATE/ticks"
 main
 code=$?
@@ -378,6 +379,40 @@ fn a_not_valid_review_leads_to_a_fixer_then_a_second_review() {
     assert_eq!(
         std::fs::read_to_string(fx.repo.path.join("work.txt")).unwrap(),
         "MIL-0001\nMIL-0002\nfix 1\n"
+    );
+}
+
+/// MIS-0042: the lane and the model each role gets reach the agent's command through
+/// `run`, with no change to the orchestrator.
+#[test]
+fn every_session_gets_the_missions_lane_and_the_model_of_its_role_and_round() {
+    let fx = Fx::new();
+    fx.verdicts(&["notvalid", "notvalid", "notvalid", "valid"]);
+    let agent = fx.repo.outside().join("agent.sh");
+    write_file(
+        &fx.xdg,
+        "minifactory/agent.toml",
+        &format!(
+            "command = [\"/bin/sh\", {:?}, \"{{lane}}\", \"{{model}}\"]\nprompt = \"You are the {{role}} of {{mission}}.\"\n\n[models]\nreviewer = {{ low = \"r-low\", medium = \"r-medium\", high = \"r-high\" }}\nfixer = \"f-model\"\n",
+            agent.to_str().unwrap()
+        ),
+    );
+    let args = fx.state.join("args");
+    let run = fx.orchestrate(&[("AGENT_ARGS", args.to_str().unwrap())], &[]);
+    assert_merged(&fx, &run);
+    let seen = std::fs::read_to_string(&args).unwrap();
+    assert_eq!(
+        seen.lines().collect::<Vec<_>>(),
+        [
+            "coder full sonnet",
+            "reviewer full r-medium",
+            "fixer full sonnet",
+            "reviewer full r-medium",
+            "fixer full sonnet",
+            "reviewer full r-medium",
+            "fixer full f-model",
+            "reviewer full r-medium",
+        ]
     );
 }
 

@@ -4,9 +4,7 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use minifactory_model::{EntityKind, Layout, Lifetime, Resolution, Role, Scope};
-
-use crate::run::Lane;
+use minifactory_model::{EntityKind, Lane, Layout, Lifetime, Resolution, Role, Scope};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -118,8 +116,9 @@ pub enum Command {
         /// author, coder, reviewer or fixer: the session's role marker.
         #[arg(value_name = "ROLE")]
         role: Role,
-        /// The mission's lane, for a prompt that uses {lane}.
-        #[arg(long)]
+        /// light or full: the lane of a mission that has none, for a prompt that uses
+        /// {lane}. Refused when the mission has a different one.
+        #[arg(long, value_parser = |word: &str| word.parse::<Lane>())]
         lane: Option<Lane>,
         /// Stop the session and its children after this many seconds. The session then
         /// runs in a process group of its own, so it cannot read the terminal.
@@ -377,7 +376,8 @@ pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
     New {
-        /// A TOML file: title, body, decided, and [[milestones]] with position, title, body.
+        /// A TOML file: title, body, decided, lane, difficulty, model, and [[milestones]] with
+        /// position, title, body.
         #[arg(long, value_name = "PLAN")]
         from: PathBuf,
     },
