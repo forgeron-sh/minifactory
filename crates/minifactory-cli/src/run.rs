@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use minifactory_model::{
-    Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission, MissionId,
-    MissionSnapshot, MissionState, Question, QuestionId, QuestionState, Role, Session, SessionEnd,
-    SessionEvent, SessionId, SessionState, Timestamp,
+    Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission,
+    MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role,
+    Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -44,11 +44,112 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\"";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
 
 /// What `[models]` of `agent.toml` holds (DEC-0029).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Models {}
+pub struct Models {
+    author: Option<ModelEntry>,
+    reviewer: Option<ModelEntry>,
+    fixer: Option<ModelEntry>,
+}
+
+/// One model for every difficulty, or one for each.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ModelEntry {
+    Any(ModelName),
+    ByDifficulty {
+        low: ModelName,
+        medium: ModelName,
+        high: ModelName,
+    },
+}
+
+impl ModelEntry {
+    fn parse(key: &str, value: &toml::Value) -> Result<Self, ConfigIssue> {
+        let name = |key: &str, value: &toml::Value| match value {
+            toml::Value::String(text) => text
+                .parse::<ModelName>()
+                .map_err(|err| ConfigIssue::key(key, format!("is not a model name: {err}"))),
+            other => Err(ConfigIssue::key(
+                key,
+                format!("must be a model name, not a {}", other.type_str()),
+            )),
+        };
+        let table = match value {
+            toml::Value::Table(table) => table,
+            toml::Value::String(_) => return name(key, value).map(ModelEntry::Any),
+            other => {
+                return Err(ConfigIssue::key(
+                    key,
+                    format!(
+                        "must be a model name, or a table with low, medium and high, not a {}",
+                        other.type_str()
+                    ),
+                ));
+            }
+        };
+        if let Some(other) = table
+            .keys()
+            .find(|word| !matches!(word.as_str(), "low" | "medium" | "high"))
+        {
+            return Err(ConfigIssue::key(
+                &format!("{key}.{other}"),
+                "is unknown: only low, medium and high are read",
+            ));
+        }
+        let level = |word: &str| match table.get(word) {
+            Some(value) => name(&format!("{key}.{word}"), value),
+            None => Err(ConfigIssue::key(
+                key,
+                format!("is missing {word}: a table gives low, medium and high"),
+            )),
+        };
+        Ok(ModelEntry::ByDifficulty {
+            low: level("low")?,
+            medium: level("medium")?,
+            high: level("high")?,
+        })
+    }
+}
+
+impl Models {
+    fn parse(table: &toml::Table) -> Result<Self, ConfigIssue> {
+        let mut models = Models::default();
+        for (role, value) in table {
+            let key = format!("models.{role}");
+            let slot = match role.as_str() {
+                "author" => &mut models.author,
+                "reviewer" => &mut models.reviewer,
+                "fixer" => &mut models.fixer,
+                "coder" => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        "is refused: the coder runs on the mission's model",
+                    ));
+                }
+                _ => {
+                    return Err(ConfigIssue::key(
+                        &key,
+                        "is unknown: only author, reviewer and fixer are read",
+                    ));
+                }
+            };
+            *slot = Some(ModelEntry::parse(&key, value)?);
+        }
+        Ok(models)
+    }
+
+    /// The entry of a role; the coder's model is the mission's, so it has none.
+    const fn entry(&self, role: Role) -> Option<&ModelEntry> {
+        match role {
+            Role::Author => self.author.as_ref(),
+            Role::Reviewer => self.reviewer.as_ref(),
+            Role::Fixer => self.fixer.as_ref(),
+            Role::Coder | Role::Human(HumanForm::Terminal | HumanForm::Mcp) => None,
+        }
+    }
+}
 
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,13 +212,15 @@ impl AgentConfig {
                 fix: None,
             }
         })?;
-        if let Some(unknown) = table
-            .keys()
-            .find(|key| !matches!(key.as_str(), "command" | "prompt" | "heartbeat_seconds"))
-        {
+        if let Some(unknown) = table.keys().find(|key| {
+            !matches!(
+                key.as_str(),
+                "command" | "prompt" | "heartbeat_seconds" | "models"
+            )
+        }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, prompt and heartbeat_seconds are read",
+                "is unknown: only command, prompt, heartbeat_seconds and models are read",
             ));
         }
         let command = match table.get("command") {
@@ -182,8 +285,18 @@ impl AgentConfig {
                 ));
             }
         };
+        let models = match table.get("models") {
+            None => Models::default(),
+            Some(toml::Value::Table(models)) => Models::parse(models)?,
+            Some(other) => {
+                return Err(ConfigIssue::key(
+                    "models",
+                    format!("must be a table, not a {}", other.type_str()),
+                ));
+            }
+        };
         Ok(Self {
-            models: Models::default(),
+            models,
             command,
             prompt,
             heartbeat_seconds,
@@ -195,9 +308,9 @@ impl AgentConfig {
 const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty} or {model}";
 
 /// The value of `{model}` for `role` on `mission`: the mission's own for the coder and
-/// for the fixer of the rounds before the last (DEC-0029); the other roles have none
-/// here. The failure says why.
-fn model_of(mission: &MissionSnapshot, role: Role) -> Result<String, String> {
+/// for the fixer of the rounds before the last, the `[models]` entry of the role for the
+/// others (DEC-0029). The failure says why.
+fn model_of(models: &Models, mission: &MissionSnapshot, role: Role) -> Result<String, String> {
     let own = || {
         mission
             .mission
@@ -209,9 +322,20 @@ fn model_of(mission: &MissionSnapshot, role: Role) -> Result<String, String> {
     match role {
         Role::Coder => own(),
         Role::Fixer if mission.round < MAX_FIX_ROUNDS => own(),
-        Role::Fixer | Role::Author | Role::Reviewer => {
-            Err(format!("agent.toml has no [models] entry for the {role}"))
-        }
+        Role::Fixer | Role::Author | Role::Reviewer => match models.entry(role) {
+            None => Err(format!("agent.toml has no [models] entry for the {role}")),
+            Some(ModelEntry::Any(name)) => Ok(name.to_string()),
+            Some(ModelEntry::ByDifficulty { low, medium, high }) => {
+                match mission.mission.difficulty {
+                    Some(Difficulty::Low) => Ok(low.to_string()),
+                    Some(Difficulty::Medium) => Ok(medium.to_string()),
+                    Some(Difficulty::High) => Ok(high.to_string()),
+                    None => Err(format!(
+                        "the [models] entry of the {role} depends on the difficulty, and the mission has none"
+                    )),
+                }
+            }
+        },
         Role::Human(HumanForm::Terminal | HumanForm::Mcp) => {
             Err(format!("the {role} is not an agent role"))
         }
@@ -224,6 +348,7 @@ fn model_of(mission: &MissionSnapshot, role: Role) -> Result<String, String> {
 fn render(
     template: &str,
     key: &str,
+    models: &Models,
     mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
@@ -269,7 +394,7 @@ fn render(
                     ));
                 }
             },
-            "model" => model_of(mission, role)
+            "model" => model_of(models, mission, role)
                 .map_err(|why| ConfigIssue::key(key, format!("uses {{model}}, and {why}")))?,
             unknown => {
                 return Err(ConfigIssue::key(
@@ -324,7 +449,14 @@ pub fn plan(
     role: Role,
     lane: Option<Lane>,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    let prompt = render(&config.prompt, "prompt", mission, role, lane)?;
+    let prompt = render(
+        &config.prompt,
+        "prompt",
+        &config.models,
+        mission,
+        role,
+        lane,
+    )?;
     let (program, args) = config
         .command
         .split_first()
@@ -332,7 +464,7 @@ pub fn plan(
     // The program is copied as it is, so a mission's data never chooses what runs.
     let mut filled = args
         .iter()
-        .map(|arg| render(arg, "command", mission, role, lane))
+        .map(|arg| render(arg, "command", &config.models, mission, role, lane))
         .collect::<Result<Vec<String>, ConfigIssue>>()?;
     filled.push(prompt);
     Ok(LaunchPlan {
