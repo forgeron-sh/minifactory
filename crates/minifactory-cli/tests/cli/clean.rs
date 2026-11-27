@@ -282,3 +282,49 @@ fn restore_save_and_diff_refuse_a_cleaned_drive() {
         assert_eq!(refs(&repo.path), before, "{args:?}");
     }
 }
+
+const CLEANED_TAIL: &str = ": its content is gone for good (DEC-0014); its folder is not compared";
+
+#[test]
+fn status_on_a_drive_not_cleaned_keeps_its_line_and_adds_a_null_cleaned() {
+    let repo = Repo::new();
+    done(&repo.path, 1);
+    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    let line = run.stdout.trim_end();
+    assert!(line.starts_with("DRV-0001: no change since "), "{line}");
+    assert!(line.ends_with("; the ref has not moved"), "{line}");
+    let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
+    assert_eq!(
+        json.get("cleaned"),
+        Some(&serde_json::Value::Null),
+        "{json}"
+    );
+    assert_eq!(json["id"], "DRV-0001");
+    assert_eq!(json["moved"], false);
+}
+
+#[test]
+fn status_on_a_cleaned_drive_says_so_with_or_without_its_folder() {
+    for remove_folder in [false, true] {
+        let repo = Repo::new();
+        done(&repo.path, 1);
+        step(&repo.path, &["drive", "clean", "DRV-0001"]);
+        if remove_folder {
+            std::fs::remove_dir_all(folder(&repo.path, "DRV-0001")).unwrap();
+        }
+        let before = refs(&repo.path);
+        let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+        let line = run.stdout.trim_end();
+        let at = line
+            .strip_prefix("DRV-0001 was cleaned on ")
+            .and_then(|rest| rest.strip_suffix(CLEANED_TAIL))
+            .unwrap_or_else(|| panic!("{line}"));
+        assert!(!at.is_empty() && !at.contains('\n'), "{line}");
+        assert_eq!(run.stdout.lines().count(), 1, "{}", run.stdout);
+        let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
+        assert_eq!(json["id"], "DRV-0001");
+        assert_eq!(json["cleaned"], at, "{json}");
+        assert_eq!(json.as_object().map(serde_json::Map::len), Some(2));
+        assert_eq!(refs(&repo.path), before);
+    }
+}
