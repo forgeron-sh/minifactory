@@ -239,18 +239,13 @@ pub fn run(mission: Option<&str>, all: bool) -> Result<Output> {
         ));
     };
     let role = role_of(actor);
-    // Save 0 reads nothing, so this checks only that the role may read the notebook,
-    // before its saves are counted.
-    store
-        .drive_save_files(id, 0, role)
+    // One walk of the history gives the count and the last save, after the checks that
+    // the role may read the notebook.
+    let drive = store
+        .drive_read(id, role)
         .map_err(|err| failure(id, actor, &err))?;
-    let saves = store
-        .drive_history(id)
-        .map_err(|err| failure(id, actor, &err))?
-        .len();
-    let files = store
-        .drive_save_files(id, saves, role)
-        .map_err(|err| failure(id, actor, &err))?;
+    let saves = drive.history().len();
+    let files = drive.files(saves).map_err(|err| failure(id, actor, &err))?;
 
     let mut notes = Vec::new();
     let mut unreadable = Vec::new();
