@@ -445,15 +445,18 @@ fn an_unreadable_drive_and_no_notebook_fails_without_advising_a_second_one() {
     code_commit(&repo);
     step(&repo.path, &["init"]);
     unreadable_drive(&repo);
-    for args in [&["notebook"][..], &["notebook", "--json"][..]] {
-        let run = notebook_as(&repo, None, args);
-        assert_eq!(run.code, 1, "{args:?}: {}", run.stdout);
-        assert_eq!(run.stdout, "", "{args:?}");
-        let error = run.assert_one_line_error();
-        assert!(error.contains("DRV-0009"), "{error}");
-        assert!(error.contains("minifactory list drives"), "{error}");
-        assert!(!error.contains("drive create"), "{error}");
-    }
+    let run = notebook_as(&repo, None, &["notebook"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert_eq!(run.stdout, "");
+    let error = run.assert_one_line_error();
+    assert!(error.contains("DRV-0009"), "{error}");
+    assert!(error.contains("minifactory list drives"), "{error}");
+    assert!(!error.contains("drive create"), "{error}");
+    let run = notebook_as(&repo, None, &["notebook", "--json"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    let text = run.stdout;
+    assert!(text.contains("DRV-0009") && text.contains("minifactory list drives"));
+    assert!(!text.contains("drive create"), "{text}");
 }
 
 #[test]

@@ -198,6 +198,70 @@ pub fn cleaned(what: impl Into<String>, id: DriveId, at: Timestamp) -> Failure {
     )
 }
 
+/// Why reading a drive's save failed for `diff` or `notebook`, with the command that
+/// fixes it. `command` is the words the command runs under: its name, then what a reader
+/// types. Only `diff` reads a save by number, so only it can meet `NoSuchSave`.
+pub fn read_failure(
+    what: &str,
+    command: (&str, &str),
+    id: DriveId,
+    actor: Actor,
+    err: &StoreError,
+) -> Failure {
+    let (name, typed) = command;
+    match err {
+        StoreError::DriveRefused { .. } => Failure::new(
+            format!("cannot run {name} as {actor}"),
+            err,
+            Some(format!("a reader of {id} runs {typed}, or the human does")),
+        ),
+        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
+        StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
+        StoreError::NoSuchSave { saves, .. } => Failure::new(
+            what,
+            err,
+            Some(format!("give --from and --to from 0 to {saves}")),
+        ),
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::WorktreeHeld { .. }
+        | StoreError::WorktreeDirty { .. }
+        | StoreError::MergeDetached
+        | StoreError::MergeOntoMissionBranch { .. }
+        | StoreError::MissionBranchMissing { .. }
+        | StoreError::MergeConflict { .. }
+        | StoreError::BaseDirty { .. }
+        | StoreError::BaseMoved { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. }
+        | StoreError::UnreadableItem { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::WrongRecord { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::DriveFolder { .. }
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. } => Failure::store_or(
+            what,
+            err,
+            format!(
+                "minifactory show {id}; minifactory list drives reports a content ref that cannot be read"
+            ),
+        ),
+    }
+}
+
 /// Why a save failed, with the command that fixes it.
 pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     let what = format!("cannot save {id}");

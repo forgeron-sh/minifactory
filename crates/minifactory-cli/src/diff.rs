@@ -106,60 +106,13 @@ fn by_path(files: &[(String, Vec<u8>)]) -> BTreeMap<&str, &[u8]> {
 
 /// Why reading a save failed, with the command that fixes it.
 fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
-    let what = format!("cannot diff {id}");
-    match err {
-        StoreError::DriveRefused { .. } => Failure::new(
-            format!("cannot run minifactory diff as {actor}"),
-            err,
-            Some(format!(
-                "a reader of {id} runs minifactory diff {id}, or the human does"
-            )),
-        ),
-        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
-        StoreError::DriveCleaned { at, .. } => crate::drive::cleaned(what, id, *at),
-        StoreError::NoSuchSave { saves, .. } => Failure::new(
-            what,
-            err,
-            Some(format!("give --from and --to from 0 to {saves}")),
-        ),
-        StoreError::Git { .. }
-        | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
-        | StoreError::Board(_)
-        | StoreError::Refused(_)
-        | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
-        | StoreError::Transport { .. }
-        | StoreError::Rejected { .. }
-        | StoreError::WorktreeHeld { .. }
-        | StoreError::WorktreeDirty { .. }
-        | StoreError::MergeDetached
-        | StoreError::MergeOntoMissionBranch { .. }
-        | StoreError::MissionBranchMissing { .. }
-        | StoreError::MergeConflict { .. }
-        | StoreError::BaseDirty { .. }
-        | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
-        | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
-        | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
-        | StoreError::DriveFolder { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. } => Failure::store_or(
-            what,
-            err,
-            format!(
-                "minifactory show {id}; minifactory list drives reports a content ref that cannot be read"
-            ),
-        ),
-    }
+    crate::drive::read_failure(
+        &format!("cannot diff {id}"),
+        ("minifactory diff", &format!("minifactory diff {id}")),
+        id,
+        actor,
+        err,
+    )
 }
 
 /// A save as the JSON names it: its number, and its time and message above 0.
