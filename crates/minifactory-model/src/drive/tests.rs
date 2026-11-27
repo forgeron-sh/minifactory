@@ -67,10 +67,10 @@ fn a_role_absent_from_set_readers_cannot_read() {
 }
 
 #[test]
-fn the_two_human_forms_are_checked_separately() {
+fn a_human_writer_is_checked_as_a_human() {
     let drive = drive(&[Role::Human(HumanForm::Terminal)], Readers::Everyone);
     assert!(drive.may_write(Role::Human(HumanForm::Terminal)));
-    assert!(!drive.may_write(Role::Human(HumanForm::Mcp)));
+    assert!(!drive.may_write(Role::Coder));
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn drives_whose_writers_read_have_no_issue() {
 fn a_drive_round_trips_through_its_format() {
     let mut shared = drive(
         &[Role::Reviewer],
-        Readers::Only(vec![Role::Reviewer, Role::Human(HumanForm::Mcp)]),
+        Readers::Only(vec![Role::Reviewer, Role::Human(HumanForm::Terminal)]),
     );
     shared.name = "references".to_owned();
     for drive in [
@@ -193,12 +193,12 @@ fn a_drive_round_trips_through_its_format() {
     }
     let text = serde_json::to_string(&drive(
         &[],
-        Readers::Only(vec![Role::Human(HumanForm::Mcp)]),
+        Readers::Only(vec![Role::Human(HumanForm::Terminal)]),
     ))
     .unwrap();
-    assert!(text.contains("\"human via mcp\""), "{text}");
+    assert!(text.contains("\"human\""), "{text}");
     assert!(text.contains("\"shared\""), "{text}");
-    let text = text.replace("human via mcp", "robot");
+    let text = text.replace("\"human\"", "\"robot\"");
     assert!(serde_json::from_str::<Drive>(&text).is_err());
 }
 

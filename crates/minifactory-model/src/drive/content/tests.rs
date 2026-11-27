@@ -390,13 +390,9 @@ fn a_writer_or_the_human_may_save_and_a_reader_or_the_human_may_restore() {
     );
     drive.writers = vec![Role::Coder];
     drive.readers = Readers::Only(vec![Role::Coder, Role::Reviewer]);
-    for human in [
-        Role::Human(HumanForm::Terminal),
-        Role::Human(HumanForm::Mcp),
-    ] {
-        assert!(drive.may_save(human));
-        assert!(drive.may_restore(human));
-    }
+    let human = Role::Human(HumanForm::Terminal);
+    assert!(drive.may_save(human));
+    assert!(drive.may_restore(human));
     assert!(drive.may_save(Role::Coder));
     for role in [Role::Reviewer, Role::Fixer, Role::Author] {
         assert!(!drive.may_save(role), "{role}");

@@ -6,12 +6,11 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// How a human acted. The log keeps the two apart because the guarantee is weaker when
-/// a human confirmed through an agent client than at a terminal.
+/// How a human acted. DEC-0010 leaves the terminal as the only form: a human gate is
+/// never confirmed through an agent client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum HumanForm {
     Terminal,
-    Mcp,
 }
 
 /// Written as its text in a snapshot, and read back through the same parser.
@@ -26,18 +25,17 @@ pub enum Role {
 }
 
 impl Role {
-    pub const ALL: [Role; 6] = [
+    pub const ALL: [Role; 5] = [
         Role::Author,
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
         Role::Human(HumanForm::Terminal),
-        Role::Human(HumanForm::Mcp),
     ];
 
     pub const fn is_human(self) -> bool {
         match self {
-            Role::Human(HumanForm::Terminal | HumanForm::Mcp) => true,
+            Role::Human(HumanForm::Terminal) => true,
             Role::Author | Role::Coder | Role::Reviewer | Role::Fixer => false,
         }
     }
@@ -49,7 +47,6 @@ impl Role {
             Role::Reviewer => "reviewer",
             Role::Fixer => "fixer",
             Role::Human(HumanForm::Terminal) => "human",
-            Role::Human(HumanForm::Mcp) => "human via mcp",
         }
     }
 }

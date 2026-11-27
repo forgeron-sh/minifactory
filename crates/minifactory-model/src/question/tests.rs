@@ -105,8 +105,8 @@ fn a_question_is_asked_by_each_agent_role() {
 
 #[test]
 fn a_human_does_not_ask() {
-    for form in [HumanForm::Terminal, HumanForm::Mcp] {
-        let role = Role::Human(form);
+    {
+        let role = Role::Human(HumanForm::Terminal);
         assert_eq!(
             asked_by(role, "Which name?", Vec::new()),
             Err(QuestionError::NotAnAgent { role })

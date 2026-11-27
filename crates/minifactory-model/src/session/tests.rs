@@ -120,8 +120,8 @@ fn a_session_starts_running_for_each_agent_role() {
 
 #[test]
 fn a_human_cannot_start_a_session() {
-    for form in [HumanForm::Terminal, HumanForm::Mcp] {
-        let role = Role::Human(form);
+    {
+        let role = Role::Human(HumanForm::Terminal);
         assert_eq!(
             Session::start(
                 ses(),
@@ -153,8 +153,8 @@ fn a_session_needs_an_interval() {
 
 #[test]
 fn a_stored_session_that_no_start_makes_is_invalid() {
-    for form in [HumanForm::Terminal, HumanForm::Mcp] {
-        let role = Role::Human(form);
+    {
+        let role = Role::Human(HumanForm::Terminal);
         let session = Session { role, ..started() };
         assert_eq!(
             session.validate(),

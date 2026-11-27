@@ -181,11 +181,7 @@ fn a_role_outside_the_readers_reads_nothing_and_a_reader_reads() {
             );
         }
     }
-    for role in [
-        Role::Reviewer,
-        HUMAN,
-        Role::Human(minifactory_model::HumanForm::Mcp),
-    ] {
+    for role in [Role::Reviewer, HUMAN] {
         assert_eq!(
             store.drive_save_files(drv(1), 2, role).unwrap(),
             expected(SECOND),

@@ -2079,3 +2079,14 @@ fn a_held_board_is_read_back_from_its_snapshots_whatever_it_was_held_in() {
         assert_eq!(rebuilt, Ok(held), "{name}");
     }
 }
+
+#[test]
+fn hold_is_named_at_the_crate_root() {
+    let hold: crate::Hold = crate::Hold {
+        from: MissionState::Review,
+        round: 0,
+        reason: "why".to_owned(),
+        next: "minifactory board".to_owned(),
+    };
+    assert_eq!(hold, super::Hold { ..hold.clone() });
+}
