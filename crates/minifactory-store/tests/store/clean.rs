@@ -323,12 +323,22 @@ fn a_drive_cleaned_by_its_event_alone_is_refused_too() {
     let repo = Repo::new();
     let (id, _, folder) = saved_mission_drive(&repo, 1, MissionState::Done);
     let store = repo.store();
-    let head = store.head(id).unwrap();
+    let head = store.head(id).unwrap().unwrap();
     let snapshot = store.read::<Drive>(id).unwrap().unwrap().snapshot;
-    assert!(snapshot.apply(&DriveEvent::Cleaned { at: at(7) }).is_ok());
-    store
-        .append::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at: at(7) }))
-        .unwrap();
+    // The store's own `append` refuses `Cleaned` (`clean_drive` writes it), so this is a
+    // history written with git, as `write_history_at` writes one.
+    let cleaned = snapshot.apply(&DriveEvent::Cleaned { at: at(7) }).unwrap();
+    write_commit_at(
+        &repo.path,
+        &ref_of(id),
+        Some(&head.to_string()),
+        &serde_json::to_string(&Record::<Drive, DriveEvent>::Event(DriveEvent::Cleaned {
+            at: at(7),
+        }))
+        .unwrap(),
+        &serde_json::to_string(&cleaned).unwrap(),
+        "written by a test",
+    );
     says_cleaned(
         store.save_drive(id, &folder.path, Role::Coder, None, "x"),
         id,
@@ -649,4 +659,84 @@ fn a_clean_keeps_the_content_of_the_drives_that_are_not_cleaned() {
         target(&pair.authority, &content_ref(two)),
         Some(head_two.to_string())
     );
+}
+
+// MIS-0044: `Cleaned` is written by `clean_drive` alone, which applies `Drive::may_clean`.
+
+fn assert_wrong_record(result: Result<Head, StoreError>) {
+    match result {
+        Err(StoreError::WrongRecord { reason, .. }) => {
+            assert!(reason.contains("clean_drive"), "{reason}");
+        }
+        other => panic!("not a wrong record: {other:?}"),
+    }
+}
+
+#[test]
+fn append_refuses_cleaned_on_a_permanent_drive_and_on_the_drive_of_a_running_mission() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let permanent = drv(7);
+    create_drive(
+        &store,
+        Drive::new(
+            permanent,
+            "notes",
+            Scope::Shared,
+            Lifetime::Permanent,
+            Layout::Free,
+        ),
+    );
+    let (running, _, _) = saved_mission_drive(&repo, 1, MissionState::Running);
+    let before = repo.minifactory_refs();
+    for id in [permanent, running] {
+        let head = store.head(id).unwrap();
+        let cleaned = Record::Event(DriveEvent::Cleaned { at: at(5) });
+        assert_wrong_record(store.append::<Drive>(id, head, &cleaned));
+        let writer = store.writer().unwrap();
+        assert_wrong_record(writer.append::<Drive>(id, head, &cleaned));
+        drop(writer);
+        assert_eq!(repo.minifactory_refs(), before, "{id}");
+        assert_eq!(
+            store.read::<Drive>(id).unwrap().unwrap().snapshot.cleaned,
+            None
+        );
+    }
+}
+
+#[test]
+fn clean_drive_still_writes_cleaned_and_caps_changed_still_goes_through_append() {
+    let repo = Repo::new();
+    let (id, _, _) = saved_mission_drive(&repo, 1, MissionState::Done);
+    let store = repo.store();
+    let head = store.head(id).unwrap();
+    let changed = Record::Event(DriveEvent::CapsChanged { bytes: 5, files: 5 });
+    let head = store.append::<Drive>(id, head, &changed).unwrap();
+    assert_eq!(store.head(id).unwrap(), Some(head));
+    store.clean_drive(id, at(9), None).unwrap();
+    let drive = store.read::<Drive>(id).unwrap().unwrap().snapshot;
+    assert_eq!(drive.cleaned, Some(at(9)));
+    assert_eq!(store.drive_head(id).unwrap(), None);
+}
+
+#[test]
+fn a_drive_created_already_cleaned_is_refused_by_append() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, drv(3));
+    let before = repo.minifactory_refs();
+    let mut drive = Drive::new(
+        drv(3),
+        "notes",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    );
+    drive.cleaned = Some(at(1));
+    let result = store.append::<Drive>(drv(3), None, &Record::Created(drive));
+    assert!(
+        matches!(result, Err(StoreError::WrongRecord { .. })),
+        "{result:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
 }

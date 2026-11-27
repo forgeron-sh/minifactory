@@ -47,6 +47,8 @@ pub struct DriveSave {
     pub head: Head,
     pub at: Timestamp,
     pub message: String,
+    /// The role that saved it; `None` for a save written before the store recorded it.
+    pub role: Option<Role>,
 }
 
 /// What a folder holds that a head's tree does not, by path, each list sorted.
@@ -523,6 +525,7 @@ impl Store {
                 head,
                 at: self.written_at(head)?,
                 message: subject.strip_prefix(&prefix).unwrap_or(subject).to_owned(),
+                role: None,
             });
         }
         saves.reverse();
