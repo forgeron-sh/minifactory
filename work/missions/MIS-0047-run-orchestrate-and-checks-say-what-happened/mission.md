@@ -141,6 +141,7 @@ After this mission each of these says what happened, and CI compiles the Windows
    Tests through the binary, written first:
    - with a planted configuration and an agent paused 30 s, the warning is read from `run`'s stderr while `run` has not exited;
    - the same for a refused save of `.env`;
+   - in `run_sessions.rs`, a `.env` left in a restored drive folder before a launch whose command cannot be spawned: the end save is refused, and the `not saved by` line is on stderr exactly once, before the failure line;
    - with `refs/minifactory/questions/QST-0001` pointing at an empty-tree commit, `run` launches the agent, exits with its code, and names QST-0001 once on stderr.
 
    The fake agent's `AGENT_SAVED` (exists in `tests/cli/run.rs`) no longer sleeps 9 s. It polls every 0.2 s, for at most 30 s, for DRV-0001's content ref, and for the authority's too when `AGENT_AUTHORITY` is set, then lists as before. `a_refused_save_warns_once_and_keeps_the_agents_code` uses `AGENT_PAUSE` 9 instead of `AGENT_SAVED`. If a damaged question ref makes the session record refused, stop and say so in the report.
@@ -163,7 +164,7 @@ After this mission each of these says what happened, and CI compiles the Windows
 - [ ] `a_tie_on_validation_time_merges_the_lower_number_first` no longer exists. `missions_validated_in_number_order_merge_in_number_order` does, with a comment that names the unit test of the tie.
 - [ ] With a planted `.minifactory/agent.toml`, the warning is on `run`'s stderr while the agent still runs, and it appears once in the whole stderr. Shown by a binary test.
 - [ ] With a `.env` written to a watched drive, the `not saved by` line is on stderr while the agent still runs, and it appears once. Shown by a binary test.
-- [ ] A launch that fails after the session exists still prints the session's warnings before the failure, each once (existing NB-0092 test in `run_push.rs`, unchanged).
+- [ ] A launch that fails after the session exists still prints the session's warnings before the failure (`a_launch_failure_prints_the_push_warning_with_it` in `run_push.rs`, unchanged). A new binary test, a `.env` in a watched drive and a command that cannot be spawned, shows the `not saved by` line exactly once, before the failure line.
 - [ ] With an unreadable `QST-0001` ref, `run MIS-0001 coder` launches the agent, exits with the agent's code, and names `QST-0001` and `minifactory list questions` on exactly one stderr line. Shown by a binary test in `run_questions.rs`.
 - [ ] The tests that use `AGENT_SAVED` pass with the agent waiting for the ref (at most 30 s), not a fixed 9 s sleep: `grep -n "sleep 9" crates/minifactory-cli/tests/cli/run.rs` prints nothing.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
@@ -171,14 +172,16 @@ After this mission each of these says what happened, and CI compiles the Windows
 
 ## Parallel work
 
-This mission runs after MIS-0042 merges, and is rebased on it before the first milestone.
+This mission runs after MIS-0042 merges, and after MIS-0046 merges if MIS-0046 is validated first. It is rebased on them before the first milestone. Order: MIS-0042, then MIS-0046, then MIS-0047. MIS-0041, MIS-0043, MIS-0044 and MIS-0045 share no file with this mission.
 
 | Mission | Files shared with this one | Order |
 | --- | --- | --- |
 | MIS-0042 (running) | `src/run.rs`, `tests/cli/run.rs`, `tests/cli/orchestrate.rs`. It also changes `run/tests.rs`, `cli.rs`, `main.rs`, `plan.rs`, `read.rs`, `tests/cli/common.rs`, `create.rs` and model `entity.rs`, none of which this mission touches. | MIS-0042 first. |
 | MIS-0043 (after MIS-0042) | No file. It reads `run.rs`, and `view/model.rs` calls `run::sessions`, whose signature this mission keeps. | Either order. |
 | MIS-0041 | No file (`tests/store/append.rs`, `view/act_tests.rs`, `tests/cli/view.rs`, cli `Cargo.toml`). This mission adds no dependency. | Either order. |
-| MIS-0044, MIS-0045, MIS-0046 (being written) | Unknown at this writing. | Any of them that touches a file in this mission's `touches` runs before or after this one, never at the same time. The human compares when validating. |
+| MIS-0046 (draft) | `src/merge.rs`, `src/merge/tests.rs`. Milestone 1 adds `Lost` arms there, and milestone 2 changes the `Interrupted` arms. | Never at the same time. MIS-0046 first, since it does not wait for MIS-0042 on these files: this mission's changes to `merge.rs` are a few arms, which are cheap to rebase. |
+| MIS-0044 (draft) | No file. It changes `run/tests.rs` and `tests/cli/agents.rs`. This mission only reads `agents.rs` for a pattern. Its stricter model reads leave an empty-tree commit unreadable, which is what milestones 3 and 4 rely on. | Either order. |
+| MIS-0045 (draft) | No file. It changes `tests/cli/run_push.rs`, whose `a_launch_failure_prints_the_push_warning_with_it` this mission relies on unchanged. | Either order. If MIS-0045 merges first, that test is read as MIS-0045 left it. |
 
 ## Notes for the coder
 
