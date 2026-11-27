@@ -889,14 +889,13 @@ fn an_unreachable_authority_with_a_drive_warns_once_and_keeps_the_agents_code() 
 fn a_refused_save_warns_once_and_keeps_the_agents_code() {
     let setup = sessioned();
     let folder = restored(&setup, "DRV-0001");
-    let saved = setup.repo.outside().join("saved");
     // Refused while running, five seconds after the write, and again at the end.
     let run = setup.run_with(
         &setup.repo.path,
         None,
         &[
             ("AGENT_WRITE", path(&folder.join(".env"))),
-            ("AGENT_SAVED", path(&saved)),
+            ("AGENT_PAUSE", "9"),
             ("AGENT_EXIT", "5"),
         ],
         &CODER,
@@ -911,6 +910,49 @@ fn a_refused_save_warns_once_and_keeps_the_agents_code() {
         end_of(&sessions(&setup)[0]),
         Some(Ending::Exited { code: 5 })
     );
+}
+
+#[test]
+fn a_refused_save_is_warned_of_while_the_agent_still_runs_and_once() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let mut watching = setup.spawn_run(
+        &[
+            ("AGENT_WRITE", path(&folder.join(".env"))),
+            ("AGENT_SLEEP", "30"),
+        ],
+        &CODER,
+    );
+    let line = watching.line_with("not saved by");
+    assert!(line.contains("DRV-0001"), "{line}");
+    assert!(line.contains(".env"), "{line}");
+    let lines = watching.stop();
+    let warned = lines.iter().filter(|l| l.contains("not saved by")).count();
+    assert_eq!(warned, 1, "{lines:?}");
+}
+
+#[test]
+fn a_save_refused_at_the_end_of_a_launch_that_failed_is_warned_of_once_before_the_failure() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    write_file(&folder, ".env", "left before the launch\n");
+    let missing = setup.repo.outside().join("no-such-agent");
+    setup.config(&format!(
+        "command = [{:?}]\nprompt = {PROMPT:?}\nheartbeat_seconds = 1\n",
+        path(&missing)
+    ));
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    let saves: Vec<usize> = (0..lines.len())
+        .filter(|at| lines[*at].contains("not saved by"))
+        .collect();
+    assert_eq!(saves.len(), 1, "{lines:?}");
+    let failure = lines
+        .iter()
+        .position(|line| line.contains("cannot launch"))
+        .unwrap_or_else(|| panic!("no failure line: {lines:?}"));
+    assert!(saves[0] < failure, "{lines:?}");
 }
 
 #[test]
