@@ -43,6 +43,11 @@ rustix = { version = "1", features = ["process", "system"] }
 # Catches an interrupt while a session runs, so run outlives it and passes it on.
 signal-hook = "0.3"
 
+[target.'cfg(unix)'.dev-dependencies]
+# The pseudo-terminal `view`'s test runs the binary on, and the signals it sends, with no
+# unsafe code. Already a dependency above and in the tree, so no new crate.
+rustix = { version = "1", features = ["pty", "termios", "process"] }
+
 [dev-dependencies]
 # Runs the compiled binary, as a human or an agent would, in the end-to-end tests.
 assert_cmd = "2"
