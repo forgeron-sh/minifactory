@@ -41,3 +41,12 @@ fn unknown_role_is_refused() {
     assert!("Coder".parse::<Role>().is_err());
     assert!("".parse::<Role>().is_err());
 }
+
+#[test]
+fn human_via_mcp_is_no_role() {
+    assert!("human via mcp".parse::<Role>().is_err());
+    assert_eq!(
+        "human".parse::<Role>().unwrap(),
+        Role::Human(HumanForm::Terminal)
+    );
+}

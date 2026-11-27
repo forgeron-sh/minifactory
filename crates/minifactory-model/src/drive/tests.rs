@@ -203,6 +203,14 @@ fn a_drive_round_trips_through_its_format() {
 }
 
 #[test]
+fn a_drive_naming_human_via_mcp_does_not_deserialize() {
+    let text = serde_json::to_string(&drive(&[], Readers::Only(vec![Role::Reviewer]))).unwrap();
+    assert!(text.contains("\"reviewer\""), "{text}");
+    let text = text.replace("reviewer", "human via mcp");
+    assert!(serde_json::from_str::<Drive>(&text).is_err());
+}
+
+#[test]
 fn a_drive_is_its_own_snapshot() {
     use crate::progress::Snapshot;
     let drive = Drive::for_mission(DriveId::new(1), crate::id::MissionId::new(3));
