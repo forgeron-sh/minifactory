@@ -331,4 +331,33 @@ mod tests {
         assert!(split("text\n+++\n").is_err());
         assert!(split("+++\na = 1\n").is_err());
     }
+
+    #[test]
+    fn the_opening_fence_may_have_trailing_blanks_and_follow_a_byte_order_mark() {
+        assert_eq!(split("+++  \na = 1\n+++\nt"), Ok(("a = 1\n", "t")));
+        assert_eq!(split("+++\t \r\na = 1\r\n+++\r\nt"), Ok(("a = 1\r\n", "t")));
+        assert_eq!(split("\u{feff}+++\na = 1\n+++\nt"), Ok(("a = 1\n", "t")));
+        assert_eq!(
+            split("\u{feff}+++ \r\na = 1\r\n+++\r\nt"),
+            Ok(("a = 1\r\n", "t"))
+        );
+    }
+
+    #[test]
+    fn any_other_first_line_keeps_its_reason() {
+        for text in [
+            "",
+            "text\n+++\n",
+            "++++\na\n+++\n",
+            "+++ x\na\n+++\n",
+            "\u{feff}\u{feff}+++\na\n+++\n",
+            " +++\na\n+++\n",
+        ] {
+            assert_eq!(
+                split(text),
+                Err("no front matter between +++ lines".to_owned()),
+                "{text:?}"
+            );
+        }
+    }
 }

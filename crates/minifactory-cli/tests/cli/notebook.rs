@@ -396,3 +396,70 @@ fn a_reader_restricted_notebook_refuses_a_role_outside_its_readers() {
     let lines: Vec<String> = run.stdout.lines().map(str::to_owned).collect();
     assert_eq!(notes(&lines), OPEN, "{lines:?}");
 }
+
+/// A drive ref whose commit holds no entity: the store cannot read it.
+fn unreadable_drive(repo: &Repo) {
+    let tree = repo.git(&["mktree"]);
+    let commit = repo.git(&["commit-tree", &tree, "-m", "not an entity"]);
+    repo.git(&["update-ref", "refs/minifactory/drives/DRV-0009", &commit]);
+}
+
+#[test]
+fn a_note_with_a_byte_order_mark_or_a_blank_after_its_fence_is_listed_open() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    create_notebook(&repo.path, &[]);
+    let here = folder(&repo.path, NOTEBOOK);
+    for (path, fence, eol) in [
+        ("NB-0001-bom.md", "\u{feff}+++", "\n"),
+        ("NB-0002-bom-crlf.md", "\u{feff}+++ ", "\r\n"),
+        ("NB-0003-blank.md", "+++\t ", "\n"),
+    ] {
+        let id = &path[..7];
+        let text = format!(
+            "{fence}{eol}id = \"{id}\"{eol}status = \"open\"{eol}file = \"x\"{eol}+++{eol}{eol}Note {id}.{eol}"
+        );
+        write_file(&here, path, &text);
+    }
+    step(
+        &repo.path,
+        &["drive", "save", NOTEBOOK, "--message", "notes"],
+    );
+    let (lines, json) = listed(&repo, &[]);
+    assert_eq!(
+        notes(&lines),
+        [
+            "NB-0001  open  x  Note NB-0001.",
+            "NB-0002  open  x  Note NB-0002.",
+            "NB-0003  open  x  Note NB-0003."
+        ],
+        "{lines:?}"
+    );
+    assert_eq!(json["unreadable"], serde_json::json!([]));
+}
+
+#[test]
+fn an_unreadable_drive_and_no_notebook_fails_without_advising_a_second_one() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    unreadable_drive(&repo);
+    for args in [&["notebook"][..], &["notebook", "--json"][..]] {
+        let run = notebook_as(&repo, None, args);
+        assert_eq!(run.code, 1, "{args:?}: {}", run.stdout);
+        assert_eq!(run.stdout, "", "{args:?}");
+        let error = run.assert_one_line_error();
+        assert!(error.contains("DRV-0009"), "{error}");
+        assert!(error.contains("minifactory list drives"), "{error}");
+        assert!(!error.contains("drive create"), "{error}");
+    }
+}
+
+#[test]
+fn an_unreadable_drive_beside_a_readable_notebook_leaves_the_notes_listed() {
+    let repo = with_notebook(&[]);
+    unreadable_drive(&repo);
+    let (lines, _) = listed(&repo, &[]);
+    assert_eq!(notes(&lines), OPEN, "{lines:?}");
+}
