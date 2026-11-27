@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use minifactory_model::{
-    Drive, DriveId, Ending, EntityKind, Lane, Mission, MissionId, MissionSnapshot, MissionState,
-    Question, QuestionId, QuestionState, Role, Session, SessionEnd, SessionEvent, SessionId,
-    SessionState, Timestamp,
+    Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission, MissionId,
+    MissionSnapshot, MissionState, Question, QuestionId, QuestionState, Role, Session, SessionEnd,
+    SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Store, StoreError};
@@ -44,7 +44,7 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role} and {lane}>\"";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\"";
 
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,14 +184,44 @@ impl AgentConfig {
     }
 }
 
-/// The prompt with each placeholder replaced. A `{word}` that is no known placeholder
-/// is refused, since it is most likely a typo; other braces stay as they are.
+/// The placeholders a prompt or an argument of `command` may use.
+const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty} or {model}";
+
+/// The value of `{model}` for `role` on `mission`: the mission's own for the coder and
+/// for the fixer of the rounds before the last (DEC-0029); the other roles have none
+/// here. The failure says why.
+fn model_of(mission: &MissionSnapshot, role: Role) -> Result<String, String> {
+    let own = || {
+        mission
+            .mission
+            .model
+            .as_ref()
+            .map(ToString::to_string)
+            .ok_or_else(|| "the mission has no model".to_owned())
+    };
+    match role {
+        Role::Coder => own(),
+        Role::Fixer if mission.round < MAX_FIX_ROUNDS => own(),
+        Role::Fixer | Role::Author | Role::Reviewer => {
+            Err(format!("agent.toml has no [models] entry for the {role}"))
+        }
+        Role::Human(HumanForm::Terminal | HumanForm::Mcp) => {
+            Err(format!("the {role} is not an agent role"))
+        }
+    }
+}
+
+/// A template with each placeholder replaced, read from `key` of the configuration. A
+/// `{word}` that is no known placeholder is refused, since it is most likely a typo;
+/// other braces stay as they are.
 fn render(
     template: &str,
-    mission: MissionId,
+    key: &str,
+    mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
 ) -> Result<String, ConfigIssue> {
+    let id = mission.mission.id;
     let mut rendered = String::new();
     let mut rest = template;
     while let Some(open) = rest.find('{') {
@@ -209,23 +239,35 @@ fn render(
             continue;
         };
         let value = match name {
-            "mission" => mission.to_string(),
+            "mission" => id.to_string(),
             "role" => role.as_str().to_owned(),
-            "lane" => match lane {
+            "lane" => match mission.mission.lane.or(lane) {
                 Some(lane) => lane.as_str().to_owned(),
                 None => {
                     return Err(ConfigIssue {
-                        fix: Some(format!(
-                            "minifactory run {mission} {role} --lane light|full"
-                        )),
-                        ..ConfigIssue::key("prompt", "uses {lane}, and no --lane was given")
+                        fix: Some(format!("minifactory run {id} {role} --lane light|full")),
+                        ..ConfigIssue::key(
+                            key,
+                            "uses {lane}, and the mission has none and no --lane was given",
+                        )
                     });
                 }
             },
+            "difficulty" => match mission.mission.difficulty {
+                Some(difficulty) => difficulty.as_str().to_owned(),
+                None => {
+                    return Err(ConfigIssue::key(
+                        key,
+                        "uses {difficulty}, and the mission has no difficulty",
+                    ));
+                }
+            },
+            "model" => model_of(mission, role)
+                .map_err(|why| ConfigIssue::key(key, format!("uses {{model}}, and {why}")))?,
             unknown => {
                 return Err(ConfigIssue::key(
-                    "prompt",
-                    format!("uses {{{unknown}}}, which is not {{mission}}, {{role}} or {{lane}}"),
+                    key,
+                    format!("uses {{{unknown}}}, which is not {PLACEHOLDERS}"),
                 ));
             }
         };
@@ -275,16 +317,20 @@ pub fn plan(
     role: Role,
     lane: Option<Lane>,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    let prompt = render(&config.prompt, mission.mission.id, role, lane)?;
+    let prompt = render(&config.prompt, "prompt", mission, role, lane)?;
     let (program, args) = config
         .command
         .split_first()
         .ok_or_else(|| ConfigIssue::key("command", "must start with the program to launch"))?;
-    let mut args = args.to_vec();
-    args.push(prompt);
+    // The program is copied as it is, so a mission's data never chooses what runs.
+    let mut filled = args
+        .iter()
+        .map(|arg| render(arg, "command", mission, role, lane))
+        .collect::<Result<Vec<String>, ConfigIssue>>()?;
+    filled.push(prompt);
     Ok(LaunchPlan {
         program: program.clone(),
-        args,
+        args: filled,
         role,
     })
 }
@@ -373,8 +419,16 @@ pub fn resolve_lane(
     flag: Option<Lane>,
     role: Role,
 ) -> Result<Option<Lane>, (String, String)> {
-    let _ = (mission, role);
-    Ok(flag)
+    let id = mission.mission.id;
+    match (mission.mission.lane, flag) {
+        (Some(own), Some(asked)) if own != asked => Err((
+            format!(
+                "{id} has the lane {own}, and --lane {asked} was given: its lane is not changed"
+            ),
+            format!("minifactory run {id} {role}"),
+        )),
+        (own, asked) => Ok(own.or(asked)),
+    }
 }
 
 /// Whether a role may launch on a mission, from the sessions recorded there.
