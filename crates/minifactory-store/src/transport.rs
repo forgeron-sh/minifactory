@@ -603,9 +603,37 @@ impl Store {
         })
     }
 
-    /// Pushes the ref of `id` alone.
-    pub fn push_one<I: NumberedId>(&self, _remote: &str, _id: I) -> Result<(), StoreError> {
-        Ok(())
+    /// Pushes the ref of `id` alone, as it is now, without `+`: a ref that does not move
+    /// forward on `remote` is refused. It sends no other ref, deletes nothing on the
+    /// remote and runs no `ls-remote`, so a ref diverged elsewhere does not stop it. The
+    /// ref's value is read under the store lock (DEC-0034), released before git runs.
+    /// A ref absent here is [`StoreError::Missing`]; one that cannot be read is an error
+    /// naming it, and nothing is sent: git would turn a broken loose ref into a deletion
+    /// on the remote.
+    pub fn push_one<I: NumberedId>(&self, remote: &str, id: I) -> Result<(), StoreError> {
+        let reference = layout::ref_of(id);
+        let head = {
+            let _held = self.lock()?;
+            self.head_of(&reference)
+                .map_err(|err| match err {
+                    // The message of a ref gix cannot parse may not name it.
+                    StoreError::Git { .. } => StoreError::corrupt(&reference, err.to_string()),
+                    other => other,
+                })?
+                .ok_or_else(|| StoreError::Missing {
+                    reference: reference.clone(),
+                })?
+        };
+        self.run_git(
+            "push",
+            &[
+                "--atomic",
+                "--porcelain",
+                "--end-of-options",
+                remote,
+                &format!("{head}:{reference}"),
+            ],
+        )
     }
 
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
