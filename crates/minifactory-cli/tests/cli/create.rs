@@ -504,4 +504,8 @@ fn mission_new_refuses_a_plan_without_the_three_fields_or_with_a_bad_one() {
             "{name}: {listed}"
         );
     }
+    // The same plan with all three fields is accepted, so each refusal above was
+    // about its own key and not about the plan as a whole.
+    let plan = plan_file(&outside, "good", &good);
+    step(&repo.path, &["mission", "new", "--from", &plan]);
 }
