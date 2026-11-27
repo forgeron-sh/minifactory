@@ -737,3 +737,69 @@ fn a_push_with_nothing_to_send_still_reaches_the_remote() {
     assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
     assert!(!marker.exists(), "the push ran the command");
 }
+
+// MIS-0045 milestone 2: a push never sends from an unreadable ref.
+
+/// A loose ref under `refs/minifactory/` whose file is not an object id, in the clone at
+/// `path`. Git's pattern push turns such a ref into a deletion on the authority.
+fn broken_ref(path: &Path, name: &str) {
+    let file = path.join(".git").join(name);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "this is not an object id\n").unwrap();
+}
+
+/// Where the authority and the clone `pair.clone` stand when MIL-0001 is local and a
+/// ref named `name` is broken here: pushed first when `authority_holds_it`, so that the
+/// authority holds a ref of that name while the clone cannot read its own.
+fn with_a_broken_ref(pair: &Pair, name: &str, authority_holds_it: bool) -> Store {
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    if authority_holds_it {
+        git(
+            &pair.clone,
+            &["push", "-q", "origin", &format!("{head}:{name}")],
+        );
+    }
+    broken_ref(&pair.clone, name);
+    store
+}
+
+#[test]
+fn a_push_from_an_unreadable_ref_fails_before_sending_and_names_it() {
+    let name = ref_of(mis(7));
+    for authority_holds_it in [true, false] {
+        let pair = Pair::new();
+        let store = with_a_broken_ref(&pair, &name, authority_holds_it);
+        let before = refs_of(&pair.authority);
+        assert_eq!(before.len(), usize::from(authority_holds_it));
+
+        let err = store.push("origin").unwrap_err();
+
+        assert!(
+            err.to_string().contains(&name),
+            "holds={authority_holds_it}: {err}"
+        );
+        assert_eq!(refs_of(&pair.authority), before, "{authority_holds_it}");
+    }
+}
+
+#[test]
+fn a_sync_from_an_unreadable_ref_fails_before_sending_and_names_it() {
+    let name = ref_of(mis(7));
+    for authority_holds_it in [true, false] {
+        let pair = Pair::new();
+        let store = with_a_broken_ref(&pair, &name, authority_holds_it);
+        let before = refs_of(&pair.authority);
+
+        let err = store.sync("origin").unwrap_err();
+
+        assert!(
+            err.to_string().contains(&name),
+            "holds={authority_holds_it}: {err}"
+        );
+        assert_eq!(refs_of(&pair.authority), before, "{authority_holds_it}");
+        // Nothing is half done: `exchange` reports the same failure.
+        let err = store.exchange("origin").unwrap_err();
+        assert!(err.to_string().contains(&name), "{err}");
+    }
+}
