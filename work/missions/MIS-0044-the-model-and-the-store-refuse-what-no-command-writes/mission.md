@@ -8,6 +8,7 @@ model = "sonnet"
 decided = ["DEC-0004", "DEC-0010", "DEC-0014", "DEC-0016", "DEC-0018", "DEC-0025"]
 context = ["CLAUDE.md", "work/decisions/DEC-0010-human-gates-have-one-actor.md", "work/decisions/DEC-0014-cleaning-mission-drives.md", "work/decisions/DEC-0018-drive-size-limits.md", "work/notebook/TRIAGE-2026-11-27.md", "crates/minifactory-store/tests/store/objects.rs", "crates/minifactory-store/tests/store/drives.rs"]
 touches = [
+  "crates/minifactory-cli/tests/cli/run.rs",
   "crates/minifactory-model/src/role.rs",
   "crates/minifactory-model/src/role/tests.rs",
   "crates/minifactory-model/src/lib.rs",
