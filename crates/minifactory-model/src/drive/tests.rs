@@ -112,21 +112,57 @@ fn the_notebook_is_a_plain_drive_value() {
     }
 }
 
+/// Every `.rs` file of the library sources under `dir`, tests excluded.
+///
+/// This test reads the source tree with `std::fs`: the rule that this crate does no I/O
+/// is about the library, and a list built at compile time cannot see a file added later,
+/// which is how the hand-written list it replaces went stale.
+fn library_sources(dir: &std::path::Path, found: &mut Vec<std::path::PathBuf>) {
+    let mut entries: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    entries.sort();
+    for path in entries {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if path.is_dir() {
+            if name != "tests" {
+                library_sources(&path, found);
+            }
+        } else if name.ends_with(".rs") && name != "tests.rs" {
+            found.push(path);
+        }
+    }
+}
+
 /// No code path may single the notebook out: scan the library sources, tests excluded.
+/// DEC-0018 names the notebook in `drive/caps.rs`, the one file left out.
 #[test]
 fn no_library_source_names_the_notebook() {
-    let sources = [
-        include_str!("../lib.rs"),
-        include_str!("../id.rs"),
-        include_str!("../role.rs"),
-        include_str!("../entity.rs"),
-        include_str!("../drive.rs"),
-        include_str!("content.rs"),
-        include_str!("../progress.rs"),
-        include_str!("../flow.rs"),
-    ];
-    for source in sources {
-        assert!(!source.to_lowercase().contains("notebook"));
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    library_sources(&src, &mut found);
+    let names: Vec<String> = found
+        .iter()
+        .map(|path| {
+            path.strip_prefix(&src)
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    for covered in ["glob.rs", "question.rs", "session.rs", "drive/content.rs"] {
+        assert!(
+            names.iter().any(|name| name == covered),
+            "{covered}: {names:?}"
+        );
+    }
+    for (path, name) in found.iter().zip(&names) {
+        if name == "drive/caps.rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).unwrap();
+        assert!(!source.to_lowercase().contains("notebook"), "{name}");
     }
 }
 

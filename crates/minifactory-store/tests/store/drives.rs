@@ -779,3 +779,80 @@ fn a_restore_never_writes_outside_its_destination() {
         assert!(!folder.path.parent().unwrap().join("slash.md").exists());
     }
 }
+
+/// A drive is restored on other clones, some of them on case-insensitive file systems, so
+/// a folder that cannot be written to every disk is refused. The case-folding half of
+/// this test needs a case-sensitive file system to build the folder (CI runs on Ubuntu).
+#[test]
+fn a_save_of_two_paths_that_differ_only_by_case_is_refused_naming_both() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(
+        &folder.path,
+        &[("Notes.md", b"one\n"), ("notes.md", b"two\n")],
+    );
+    assert_eq!(
+        files_of(&folder.path).len(),
+        2,
+        "a case-sensitive file system"
+    );
+
+    let issues = refused(&repo, &store, id, &folder.path);
+    assert_eq!(
+        issues,
+        [ContentIssue::Clash {
+            path: "Notes.md".to_owned(),
+            other: "notes.md".to_owned()
+        }]
+    );
+    assert_eq!(store.drive_head(id).unwrap(), None);
+}
+
+/// A tree written by another hand can hold a file and a folder of one name. A restore
+/// refuses it before it creates the destination, and `verify_contents` lists it.
+#[test]
+fn a_tree_holding_a_blob_and_a_tree_of_one_name_is_refused_by_restore_and_verify() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    let blob = git_with_input(&repo.path, &["hash-object", "-w", "--stdin"], b"text\n");
+    let inner = git_with_input(
+        &repo.path,
+        &["mktree"],
+        format!("100644 blob {blob}\tb\n").as_bytes(),
+    );
+    let gix_repo = gix::open(&repo.path).unwrap();
+    let oid = |hex: &str| gix::ObjectId::from_hex(hex.as_bytes()).unwrap();
+    let tree = gix::objs::Tree {
+        entries: vec![
+            gix::objs::tree::Entry {
+                mode: gix::objs::tree::EntryKind::Blob.into(),
+                filename: "a".into(),
+                oid: oid(&blob),
+            },
+            gix::objs::tree::Entry {
+                mode: gix::objs::tree::EntryKind::Tree.into(),
+                filename: "a".into(),
+                oid: oid(&inner),
+            },
+        ],
+    };
+    let tree = gix_repo.write_object(&tree).unwrap().to_string();
+    let commit = git(&repo.path, &["commit-tree", &tree, "-m", "by hand"]);
+    repo.git(&["update-ref", &content_ref(id), &commit]);
+
+    let destination = folder.path.join("restore");
+    let err = store
+        .restore_drive(id, &destination, HUMAN, false)
+        .unwrap_err();
+    assert!(err.is_about_content(), "{err}");
+    assert_eq!(err.to_string().lines().count(), 1, "{err}");
+    assert!(!destination.exists());
+
+    let flagged = store.verify_contents().unwrap();
+    let names: Vec<&str> = flagged.iter().map(|flag| flag.reference.as_str()).collect();
+    assert_eq!(names, [content_ref(id).as_str()], "{flagged:?}");
+}

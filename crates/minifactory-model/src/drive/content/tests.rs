@@ -402,3 +402,68 @@ fn a_writer_or_the_human_may_save_and_a_reader_or_the_human_may_restore() {
     assert!(!drive.may_restore(Role::Fixer));
     assert!(!drive.may_restore(Role::Author));
 }
+
+// A drive is restored on other clones, some on case-insensitive file systems, so a tree
+// that cannot be written to every disk is refused.
+
+fn clashes(paths: &[&str]) -> Vec<ContentIssue> {
+    let entries: Vec<DriveEntry> = paths.iter().map(|path| text(path, 1)).collect();
+    Drive::new(
+        DriveId::new(1),
+        "scratch",
+        Scope::Shared,
+        Lifetime::Permanent,
+        Layout::Free,
+    )
+    .content_issues(&entries)
+    .into_iter()
+    .filter(|issue| matches!(issue, ContentIssue::Clash { .. }))
+    .collect()
+}
+
+fn clash(path: &str, other: &str) -> ContentIssue {
+    ContentIssue::Clash {
+        path: path.to_owned(),
+        other: other.to_owned(),
+    }
+}
+
+#[test]
+fn the_same_path_twice_clashes() {
+    assert_eq!(clashes(&["a.md", "a.md"]), [clash("a.md", "a.md")]);
+}
+
+#[test]
+fn two_paths_that_differ_only_by_case_clash() {
+    assert_eq!(
+        clashes(&["Notes.md", "x.md", "notes.md"]),
+        [clash("Notes.md", "notes.md")]
+    );
+    assert_eq!(
+        clashes(&["dir/A.md", "DIR/a.md"]),
+        [clash("dir/A.md", "DIR/a.md")]
+    );
+}
+
+#[test]
+fn a_file_and_a_folder_of_the_same_name_clash() {
+    assert_eq!(clashes(&["a", "a/b"]), [clash("a", "a/b")]);
+    assert_eq!(clashes(&["a/b", "a"]), [clash("a/b", "a")]);
+    assert_eq!(clashes(&["A", "a/b"]), [clash("A", "a/b")]);
+    assert_eq!(clashes(&["a/b", "a/b/c/d"]), [clash("a/b", "a/b/c/d")]);
+}
+
+#[test]
+fn each_clashing_pair_is_reported_once() {
+    assert_eq!(
+        clashes(&["a", "A", "a/b"]),
+        [clash("a", "A"), clash("a", "a/b"), clash("A", "a/b")]
+    );
+}
+
+#[test]
+fn names_that_only_look_alike_do_not_clash() {
+    assert_eq!(clashes(&["a/b", "ab"]), []);
+    assert_eq!(clashes(&["a.md", "b.md"]), []);
+    assert_eq!(clashes(&["a/b", "a/c", "b/b"]), []);
+}

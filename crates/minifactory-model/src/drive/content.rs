@@ -233,6 +233,10 @@ pub enum ContentIssue {
     NulByte { path: String },
     #[error("{path:?} is named like a secret")]
     Secret { path: String },
+    #[error(
+        "{path:?} and {other:?} cannot both be written: one is the other's folder, or they differ only by case"
+    )]
+    Clash { path: String, other: String },
     #[error("the folder holds {bytes} bytes, over the cap of {max}")]
     TooLarge { bytes: u64, max: u64 },
     #[error("the folder holds {files} files, over the cap of {max}")]
