@@ -219,8 +219,10 @@ impl Lane {
     pub const ALL: [Lane; 2] = [Lane::Light, Lane::Full];
 
     pub const fn as_str(self) -> &'static str {
-        let _ = self;
-        ""
+        match self {
+            Lane::Light => "light",
+            Lane::Full => "full",
+        }
     }
 }
 
@@ -252,7 +254,10 @@ impl FromStr for Lane {
     type Err = LaneError;
 
     fn from_str(input: &str) -> Result<Self, LaneError> {
-        Err(LaneError(input.to_owned()))
+        Lane::ALL
+            .into_iter()
+            .find(|lane| lane.as_str() == input)
+            .ok_or_else(|| LaneError(input.to_owned()))
     }
 }
 
@@ -269,8 +274,11 @@ impl Difficulty {
     pub const ALL: [Difficulty; 3] = [Difficulty::Low, Difficulty::Medium, Difficulty::High];
 
     pub const fn as_str(self) -> &'static str {
-        let _ = self;
-        ""
+        match self {
+            Difficulty::Low => "low",
+            Difficulty::Medium => "medium",
+            Difficulty::High => "high",
+        }
     }
 }
 
@@ -302,7 +310,10 @@ impl FromStr for Difficulty {
     type Err = DifficultyError;
 
     fn from_str(input: &str) -> Result<Self, DifficultyError> {
-        Err(DifficultyError(input.to_owned()))
+        Difficulty::ALL
+            .into_iter()
+            .find(|difficulty| difficulty.as_str() == input)
+            .ok_or_else(|| DifficultyError(input.to_owned()))
     }
 }
 
@@ -334,7 +345,16 @@ impl TryFrom<String> for ModelName {
     type Error = ModelNameError;
 
     fn try_from(text: String) -> Result<Self, ModelNameError> {
-        Err(ModelNameError(text))
+        let allowed =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/');
+        let starts_well = text
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric());
+        if text.len() > ModelName::MAX_LEN || !starts_well || !text.chars().all(allowed) {
+            return Err(ModelNameError(text));
+        }
+        Ok(ModelName(text))
     }
 }
 
