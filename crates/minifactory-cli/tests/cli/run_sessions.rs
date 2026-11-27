@@ -1198,3 +1198,139 @@ fn a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code() {
         "the end save reached the authority"
     );
 }
+
+// MIS-0049 milestone 2: a drive save a refused full push left behind reaches the
+// authority at the next push `run` asks for (DEC-0020).
+
+/// An authority whose pre-receive hook refuses the first push that updates `CONTENT` and
+/// accepts every later one; a marker outside the repository records the refusal.
+fn refusing_once_authority(setup: &Setup) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bare = with_authority(setup, true);
+    let marker = setup.repo.outside().join("refused");
+    let hook = bare.join("hooks").join("pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(
+        &hook,
+        format!(
+            "#!/bin/sh\nwhile read old new ref; do\n  if [ \"$ref\" = '{CONTENT}' ] && [ ! -e '{marker}' ]; then\n    : > '{marker}'\n    echo refused >&2\n    exit 1\n  fi\ndone\n",
+            marker = path(&marker)
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    bare
+}
+
+const SESSION: &str = "refs/minifactory/sessions/SES-0001";
+
+fn warning_lines(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|line| line.contains("minifactory sync"))
+        .collect()
+}
+
+#[test]
+fn a_save_refused_once_reaches_the_authority_at_the_next_heartbeat() {
+    let setup = sessioned();
+    let bare = refusing_once_authority(&setup);
+    let folder = restored(&setup, "DRV-0001");
+    let saved = setup.repo.outside().join("saved");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_SAVED", path(&saved)),
+            ("AGENT_AUTHORITY", path(&bare)),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // The retried full push reached the authority while the agent ran.
+    assert_eq!(
+        std::fs::read_to_string(&saved).unwrap(),
+        format!("{NOTES}\nauthority {NOTES}\n")
+    );
+    for reference in [CONTENT, SESSION] {
+        assert_eq!(
+            git(&bare, &["rev-parse", reference]),
+            setup.repo.git(&["rev-parse", reference]),
+            "{reference}"
+        );
+    }
+    assert_eq!(warning_lines(&run.stderr).len(), 1, "{}", run.stderr);
+}
+
+#[test]
+fn a_save_refused_once_reaches_the_authority_at_the_end_when_no_heartbeat_comes() {
+    let setup = Setup::new();
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\nheartbeat_seconds = 3600\n",
+        setup.agent()
+    ));
+    let bare = refusing_once_authority(&setup);
+    let folder = restored(&setup, "DRV-0001");
+    let saved = setup.repo.outside().join("saved");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_SAVED", path(&saved)),
+            ("AGENT_PAUSE", "3"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // No end save wrote a commit that would have asked a push of its own.
+    assert_eq!(
+        subjects(&setup.repo.path, CONTENT),
+        ["DRV-0001: SES-0001 while running"]
+    );
+    for reference in [CONTENT, SESSION] {
+        assert_eq!(
+            git(&bare, &["rev-parse", reference]),
+            setup.repo.git(&["rev-parse", reference]),
+            "{reference}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_ref_after_a_drive_save_is_named_once_and_the_session_ref_still_arrives() {
+    let setup = sessioned();
+    let bare = with_authority(&setup, true);
+    let folder = restored(&setup, "DRV-0001");
+    let broken = "refs/minifactory/broken";
+    std::fs::write(
+        setup.repo.path.join(".git").join(broken),
+        "this is not an object id\n",
+    )
+    .unwrap();
+    let saved = setup.repo.outside().join("saved");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_SAVED", path(&saved)),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(lines.len(), 1, "{}", run.stderr);
+    assert!(
+        lines[0].contains(broken) && lines[0].contains("minifactory sync"),
+        "{}",
+        run.stderr
+    );
+    assert!(!has_ref(&bare, CONTENT));
+    assert!(!has_ref(&bare, broken));
+    assert_eq!(
+        git(&bare, &["rev-parse", SESSION]),
+        setup.repo.git(&["rev-parse", SESSION])
+    );
+}

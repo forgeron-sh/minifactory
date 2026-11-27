@@ -273,6 +273,20 @@ fn unreadable_notes_are_listed_in_every_mode() {
 }
 
 #[test]
+fn the_save_count_is_the_second_save_and_its_files_are_the_last_save_only() {
+    let repo = with_notebook(&[]);
+    let (_, json) = listed(&repo, &["--all"]);
+    assert_eq!(json["save"], 2);
+    let ids: Vec<&str> = json["notes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|note| note["id"].as_str().unwrap())
+        .collect();
+    assert!(!ids.contains(&"NB-0009"), "{ids:?}");
+}
+
+#[test]
 fn for_a_mission_keeps_the_notes_its_touches_match() {
     let repo = with_notebook(&[]);
     mission(&repo, "Touching", &["crates/b/**"]);

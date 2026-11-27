@@ -1,7 +1,7 @@
 +++
 id = "MIS-0049"
 title = "run retries a failed full push after a drive save as a full push, and notebook reads its drive once"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

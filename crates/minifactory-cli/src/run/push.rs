@@ -13,9 +13,10 @@ struct State {
     /// each push sends its refs as they are when it starts, so one push after a burst of
     /// requests sends all of it.
     requested: bool,
-    /// At least one request since the last push started came from a drive save, so that
-    /// push is the full one (DEC-0020): a save writes the drive's refs, which only the
-    /// full push sends. Any other push sends the session's ref alone.
+    /// A drive save is owed to the authority, so the next push is the full one
+    /// (DEC-0020): a save writes the drive's refs, which only the full push sends. Set
+    /// by a save request, and again by a full push that failed; any other push sends the
+    /// session's ref alone.
     saved: bool,
     running: bool,
     /// The thread stops once nothing is requested.
@@ -92,13 +93,20 @@ impl Pusher {
                     let saved = std::mem::take(&mut state.saved);
                     state.running = true;
                     drop(state);
-                    let pushed = push(saved);
+                    let mut pushed = vec![push(saved)];
+                    if saved && pushed.iter().any(Result::is_err) {
+                        // The drive's refs are still owed (DEC-0020): the next push is
+                        // full again. The session's ref goes now on its own, so a full
+                        // push that keeps failing (another ref diverged, a ref that
+                        // cannot be read) never stops it reaching the authority.
+                        theirs.lock().saved = true;
+                        pushed.push(push(false));
+                    }
                     let mut state = theirs.lock();
                     state.running = false;
-                    if let Err(why) = pushed {
-                        state.failures.push(why);
-                    }
-                    drop(state);
+                    state
+                        .failures
+                        .extend(pushed.into_iter().filter_map(Result::err));
                     theirs.changed.notify_all();
                 }
             })?;
