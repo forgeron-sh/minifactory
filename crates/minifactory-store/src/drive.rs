@@ -616,11 +616,60 @@ impl Store {
         at: Timestamp,
         remote: Option<&str>,
     ) -> Result<Option<Head>, StoreError> {
+        let outcomes = self.clean_drives(&[id], at, remote)?;
+        // One id asked, so one outcome comes back; the arm is the safe answer if that
+        // ever stops being true.
+        match outcomes.into_iter().next() {
+            Some((_, outcome)) => outcome,
+            None => Err(StoreError::corrupt(
+                &layout::ref_of(id),
+                "no outcome for a drive asked to be cleaned",
+            )),
+        }
+    }
+
+    /// [`Self::clean_drive`] for each of `ids`, in order, under one hold of the store
+    /// lock and, with `remote`, one fetch: another clone's clean cannot land between the
+    /// fetch and a drive's pushes. A failed fetch is the outer error. Each drive's
+    /// outcome follows; a drive that [`Drive::may_clean`] refuses gives `NotCleanable`
+    /// and the next one is tried, but the first outcome that is any other error is the
+    /// last, so nothing is cleaned after a failure whose cause may hold for the rest.
+    pub fn clean_drives(
+        &self,
+        ids: &[DriveId],
+        at: Timestamp,
+        remote: Option<&str>,
+    ) -> Result<Vec<(DriveId, Result<Option<Head>, StoreError>)>, StoreError> {
+        // Nothing to clean, so nothing to fetch.
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let _held = self.lock()?;
         // A clean another clone already sent is seen here, and refused as such.
         if let Some(remote) = remote {
             self.fetch_locked(remote)?;
         }
+        let mut outcomes = Vec::new();
+        for id in ids {
+            let outcome = self.clean_locked(*id, at, remote);
+            // Only a refusal to clean lets the next drive be tried; every other error,
+            // present or future, stops, which is the safe answer.
+            let stop = matches!(&outcome, Err(err) if !matches!(err, StoreError::NotCleanable(_)));
+            outcomes.push((*id, outcome));
+            if stop {
+                break;
+            }
+        }
+        Ok(outcomes)
+    }
+
+    /// What a clean does to one drive once the store is locked and fetched.
+    fn clean_locked(
+        &self,
+        id: DriveId,
+        at: Timestamp,
+        remote: Option<&str>,
+    ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
@@ -636,16 +685,6 @@ impl Store {
             self.delete_refs(&[(reference, content)])?;
         }
         Ok(content)
-    }
-
-    /// Cleans each of `ids` under one lock and one fetch.
-    pub fn clean_drives(
-        &self,
-        _ids: &[DriveId],
-        _at: Timestamp,
-        _remote: Option<&str>,
-    ) -> Result<Vec<(DriveId, Result<Option<Head>, StoreError>)>, StoreError> {
-        Ok(Vec::new())
     }
 
     /// Every mission that owns drive `id`, as its own drive or one it declares, with its
