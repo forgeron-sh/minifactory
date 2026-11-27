@@ -116,6 +116,26 @@ fn reason(stderr: &[u8]) -> String {
     }
 }
 
+/// Why a push was refused, on one line: the porcelain lines of stdout that start with
+/// `!`, which name each ref and what the authority said about it, then every line of
+/// stderr but git's advice, which holds the authority's own words (`remote: ...`) and
+/// the failures that name no ref. The filter of [`reason`] drops both.
+fn push_reason(stdout: &[u8], stderr: &[u8]) -> String {
+    let stdout = String::from_utf8_lossy(stdout);
+    let stderr = String::from_utf8_lossy(stderr);
+    let refused = stdout.lines().map(str::trim).filter(|l| l.starts_with('!'));
+    let said = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("hint:"));
+    let lines: Vec<&str> = refused.chain(said).collect();
+    if lines.is_empty() {
+        "no output".to_owned()
+    } else {
+        lines.join("; ")
+    }
+}
+
 /// The push's own error, which is the one a caller is told about, with the reason the
 /// deletion of cleaned content failed too.
 fn both_failed(pushed: StoreError, deleted: &StoreError) -> StoreError {
@@ -206,10 +226,12 @@ impl Store {
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
-            Err(StoreError::Rejected {
-                command,
-                reason: reason(&output.stderr),
-            })
+            let reason = if command == "push" {
+                push_reason(&output.stdout, &output.stderr)
+            } else {
+                reason(&output.stderr)
+            };
+            Err(StoreError::Rejected { command, reason })
         }
     }
 
@@ -565,12 +587,19 @@ impl Store {
     /// (DEC-0014). When both fail, the push's error is returned with the deletion's
     /// reason added.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
-        let refspecs = {
+        let (refspecs, nothing_to_do) = {
             let _held = self.lock()?;
-            self.snapshot_refspecs()?
+            let refspecs = self.snapshot_refspecs()?;
+            // With no cleaned drive either, nothing below runs git.
+            let nothing_to_do = refspecs.is_empty() && self.cleaned_drives()?.is_empty();
+            (refspecs, nothing_to_do)
         };
-        // Since git 2.49 a push with nothing to send fails; there is nothing to send.
-        let pushed = if refspecs.is_empty() {
+        // Since git 2.49 a push with nothing to send fails; there is nothing to send. A
+        // remote git cannot reach is still said, so that a push to a mistyped name does
+        // not look done (NB-0040): one listing, when no other command reaches it.
+        let pushed = if nothing_to_do {
+            self.run_git("ls-remote", &["--refs", "--end-of-options", remote])
+        } else if refspecs.is_empty() {
             Ok(())
         } else {
             let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
