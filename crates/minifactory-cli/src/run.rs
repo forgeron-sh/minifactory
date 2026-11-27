@@ -46,9 +46,15 @@ pub const CONFIG: &str = "agent.toml";
 /// What a configuration looks like, for the fix of a failure.
 const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\"";
 
+/// What `[models]` of `agent.toml` holds (DEC-0029).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Models {}
+
 /// What `agent.toml` holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentConfig {
+    /// The model of the roles whose model is not the mission's.
+    pub models: Models,
     /// The program, then its arguments; never empty.
     pub command: Vec<String>,
     /// The template of the prompt, given to the program as its last argument.
@@ -177,6 +183,7 @@ impl AgentConfig {
             }
         };
         Ok(Self {
+            models: Models::default(),
             command,
             prompt,
             heartbeat_seconds,

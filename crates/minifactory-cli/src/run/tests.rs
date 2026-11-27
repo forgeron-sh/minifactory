@@ -55,6 +55,7 @@ fn a_config_reads_the_command_and_the_prompt() {
     assert_eq!(
         config(),
         AgentConfig {
+            models: Models::default(),
             command: vec![
                 "agent".to_owned(),
                 "--print".to_owned(),
@@ -461,6 +462,174 @@ prompt = "{role} on {mission}""#,
             ]
         );
     }
+}
+
+// MIS-0042 milestone 4: `[models]`.
+
+const MODEL_ARGS: &str = r#"command = ["agent", "{model}"]
+prompt = "p"
+"#;
+
+fn with_models(models: &str) -> AgentConfig {
+    AgentConfig::parse(&format!("{MODEL_ARGS}\n[models]\n{models}\n")).unwrap()
+}
+
+fn models_issue(models: &str) -> ConfigIssue {
+    AgentConfig::parse(&format!("{MODEL_ARGS}\n[models]\n{models}\n")).unwrap_err()
+}
+
+const TABLE: &str = "{ low = \"r-low\", medium = \"r-medium\", high = \"r-high\" }";
+
+#[test]
+fn models_entries_as_a_string_or_a_full_table_parse() {
+    with_models(
+        "author = \"a\"\nreviewer = { low = \"r-low\", medium = \"r-medium\", high = \"r-high\" }\nfixer = \"opus\"",
+    );
+    with_models("");
+    with_models("reviewer = \"vendor/model:1.0\"");
+    // The table is optional, and a configuration without it still reads.
+    assert!(AgentConfig::parse(MODEL_ARGS).is_ok());
+}
+
+#[test]
+fn a_models_entry_that_cannot_be_used_is_refused_naming_its_key() {
+    for (models, key, why) in [
+        ("coder = \"sonnet\"", "models.coder", "mission's model"),
+        ("tester = \"sonnet\"", "models.tester", "unknown"),
+        (
+            "reviewer = { low = \"a\", medium = \"b\" }",
+            "models.reviewer",
+            "high",
+        ),
+        (
+            "reviewer = { low = \"a\", medium = \"b\", high = \"c\", extra = \"d\" }",
+            "models.reviewer.extra",
+            "unknown",
+        ),
+        ("reviewer = \"-x\"", "models.reviewer", "-x"),
+        (
+            "reviewer = { low = \"a\", medium = \"b\", high = \"-x\" }",
+            "models.reviewer.high",
+            "-x",
+        ),
+        ("reviewer = 3", "models.reviewer", "integer"),
+        ("fixer = \"son net\"", "models.fixer", "model name"),
+    ] {
+        let found = models_issue(models);
+        assert_eq!(found.key.as_deref(), Some(key), "{models}: {found:?}");
+        assert!(found.why.contains(why), "{models}: {found:?}");
+    }
+    let found = AgentConfig::parse(&format!("{MODEL_ARGS}\nmodels = 3\n")).unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("models"), "{found:?}");
+    let found =
+        AgentConfig::parse("command = [\"a\"]\nprompt = \"p\"\nmodel = \"x\"\n").unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("model"), "{found:?}");
+}
+
+fn at(difficulty: Option<Difficulty>, state: MissionState, round: u8) -> MissionSnapshot {
+    let mut mission = filled(1, Lane::Full, Difficulty::Medium, "sonnet", state, round);
+    mission.mission.difficulty = difficulty;
+    mission
+}
+
+#[test]
+fn the_reviewers_model_is_the_entry_for_the_missions_difficulty() {
+    let config = with_models(&format!("reviewer = {TABLE}"));
+    for (difficulty, model) in [
+        (Difficulty::Low, "r-low"),
+        (Difficulty::Medium, "r-medium"),
+        (Difficulty::High, "r-high"),
+    ] {
+        let mission = at(Some(difficulty), MissionState::Review, 0);
+        let plan = plan(&config, &mission, Role::Reviewer, None).unwrap();
+        assert_eq!(plan.args, [model, "p"]);
+    }
+}
+
+#[test]
+fn the_author_and_the_last_rounds_fixer_take_their_string_entry() {
+    let config = with_models("author = \"a-model\"\nfixer = \"f-model\"\nreviewer = \"r-model\"");
+    let author = plan(
+        &config,
+        &at(None, MissionState::Draft, 0),
+        Role::Author,
+        None,
+    )
+    .unwrap();
+    assert_eq!(author.args, ["a-model", "p"]);
+    let last = at(Some(Difficulty::Low), MissionState::Running, MAX_FIX_ROUNDS);
+    assert_eq!(
+        plan(&config, &last, Role::Fixer, None).unwrap().args,
+        ["f-model", "p"]
+    );
+    for round in 1..MAX_FIX_ROUNDS {
+        let earlier = at(Some(Difficulty::Low), MissionState::Running, round);
+        assert_eq!(
+            plan(&config, &earlier, Role::Fixer, None).unwrap().args,
+            ["sonnet", "p"],
+            "round {round}"
+        );
+    }
+    let coder = plan(
+        &config,
+        &at(None, MissionState::Ready, 0),
+        Role::Coder,
+        None,
+    )
+    .unwrap();
+    assert_eq!(coder.args, ["sonnet", "p"]);
+}
+
+#[test]
+fn a_role_without_an_entry_is_refused_naming_the_role() {
+    let config = with_models("author = \"a-model\"");
+    for (role, state, round) in [
+        (Role::Reviewer, MissionState::Review, 0),
+        (Role::Fixer, MissionState::Running, MAX_FIX_ROUNDS),
+    ] {
+        let found = plan(
+            &config,
+            &at(Some(Difficulty::Low), state, round),
+            role,
+            None,
+        )
+        .unwrap_err();
+        assert!(found.why.contains("{model}"), "{found:?}");
+        assert!(found.why.contains(role.as_str()), "{found:?}");
+        assert!(found.why.contains("[models]"), "{found:?}");
+    }
+    let none = AgentConfig::parse(MODEL_ARGS).unwrap();
+    let found = plan(
+        &none,
+        &at(Some(Difficulty::Low), MissionState::Review, 0),
+        Role::Reviewer,
+        None,
+    )
+    .unwrap_err();
+    assert!(found.why.contains("reviewer"), "{found:?}");
+}
+
+#[test]
+fn a_table_entry_and_a_mission_without_difficulty_is_refused_naming_the_difficulty() {
+    let config = with_models(&format!("reviewer = {TABLE}\nauthor = \"a\""));
+    let found = plan(
+        &config,
+        &at(None, MissionState::Review, 0),
+        Role::Reviewer,
+        None,
+    )
+    .unwrap_err();
+    assert!(found.why.contains("difficulty"), "{found:?}");
+    assert!(found.why.contains("reviewer"), "{found:?}");
+    // A string entry needs no difficulty.
+    let plan = plan(
+        &config,
+        &at(None, MissionState::Draft, 0),
+        Role::Author,
+        None,
+    )
+    .unwrap();
+    assert_eq!(plan.args, ["a", "p"]);
 }
 
 // Milestone 2: which role fits which state.
