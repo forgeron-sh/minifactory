@@ -21,6 +21,7 @@ mod transport;
 mod worktree;
 mod write;
 
+use std::cell::Cell;
 use std::fmt;
 use std::path::Path;
 
@@ -64,6 +65,10 @@ impl std::str::FromStr for Head {
 /// One git repository holding Minifactory's refs.
 pub struct Store {
     repo: gix::Repository,
+    /// Whether this value holds the store lock now. The value is not `Send`, so a plain
+    /// cell is enough: a method that takes the lock while it is held would wait for its
+    /// own holder (NB-0036).
+    holds_lock: Cell<bool>,
 }
 
 impl Store {
@@ -71,6 +76,9 @@ impl Store {
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StoreError> {
         let repo =
             gix::open(path.as_ref()).map_err(StoreError::git("cannot open the repository"))?;
-        Ok(Self { repo })
+        Ok(Self {
+            repo,
+            holds_lock: Cell::new(false),
+        })
     }
 }

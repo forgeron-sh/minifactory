@@ -667,3 +667,220 @@ fn a_push_and_a_deletion_that_both_fail_report_the_push_first_and_the_deletion_a
     assert!(deleted.contains("failed to push"), "{reason}");
     assert_eq!(target(&pair.authority, &content), Some(head.to_string()));
 }
+
+// MIS-0045 milestone 1: a refused push keeps its cause, and an empty push still reaches
+// the remote.
+
+/// What a reason must not hold: git's advice, and a line break.
+fn one_line_without_advice(reason: &str) {
+    assert!(!reason.contains("hint:"), "{reason}");
+    assert!(!reason.contains('\n'), "{reason}");
+}
+
+#[test]
+fn a_push_refused_by_a_hook_keeps_the_hooks_line_and_the_ref() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    created(&store, &pair.clone);
+    executable(
+        &pair.authority.join("hooks").join("pre-receive"),
+        "#!/bin/sh\ncat >/dev/null\necho 'policy: refs are frozen' >&2\nexit 1\n",
+    );
+
+    let err = store.push("origin").unwrap_err();
+
+    let StoreError::Rejected { command, reason } = &err else {
+        panic!("expected a refusal, got {err:?}");
+    };
+    assert_eq!(*command, "push");
+    assert!(reason.contains("policy: refs are frozen"), "{reason}");
+    assert!(reason.contains(&ref_of(mis(1))), "{reason}");
+    assert!(reason.contains("remote rejected"), "{reason}");
+    one_line_without_advice(reason);
+    assert_eq!(refs_of(&pair.authority), []);
+}
+
+#[test]
+fn a_push_over_a_stale_head_names_the_ref_and_says_rejected() {
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let head = created(&a, &authority.a);
+    a.sync("origin").unwrap();
+    b.sync("origin").unwrap();
+    start(&a, &authority.a, head).unwrap();
+    a.sync("origin").unwrap();
+    start(&b, &authority.b, head).unwrap();
+
+    let err = b.push("origin").unwrap_err();
+
+    let StoreError::Rejected { reason, .. } = &err else {
+        panic!("expected a refusal, got {err:?}");
+    };
+    assert!(reason.contains(&ref_of(mil(1))), "{reason}");
+    assert!(reason.contains("rejected"), "{reason}");
+    one_line_without_advice(reason);
+}
+
+#[test]
+fn a_push_with_nothing_to_send_still_reaches_the_remote() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let err = store.push("nowhere").unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    one_line_without_advice(&err.to_string());
+
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("ran");
+    let remote = format!("--upload-pack=touch {}", marker.display());
+    let err = store.push(&remote).unwrap_err();
+    assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
+    assert!(!marker.exists(), "the push ran the command");
+}
+
+// MIS-0045 milestone 2: a push never sends from an unreadable ref.
+
+/// A loose ref under `refs/minifactory/` whose file is not an object id, in the clone at
+/// `path`. Git's pattern push turns such a ref into a deletion on the authority.
+fn broken_ref(path: &Path, name: &str) {
+    let file = path.join(".git").join(name);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, "this is not an object id\n").unwrap();
+}
+
+/// Where the authority and the clone `pair.clone` stand when MIL-0001 is local and a
+/// ref named `name` is broken here: pushed first when `authority_holds_it`, so that the
+/// authority holds a ref of that name while the clone cannot read its own.
+fn with_a_broken_ref(pair: &Pair, name: &str, authority_holds_it: bool) -> Store {
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    if authority_holds_it {
+        git(
+            &pair.clone,
+            &["push", "-q", "origin", &format!("{head}:{name}")],
+        );
+    }
+    broken_ref(&pair.clone, name);
+    store
+}
+
+#[test]
+fn a_push_from_an_unreadable_ref_fails_before_sending_and_names_it() {
+    let name = ref_of(mis(7));
+    for authority_holds_it in [true, false] {
+        let pair = Pair::new();
+        let store = with_a_broken_ref(&pair, &name, authority_holds_it);
+        let before = refs_of(&pair.authority);
+        assert_eq!(before.len(), usize::from(authority_holds_it));
+
+        let err = store.push("origin").unwrap_err();
+
+        assert!(
+            err.to_string().contains(&name),
+            "holds={authority_holds_it}: {err}"
+        );
+        assert_eq!(refs_of(&pair.authority), before, "{authority_holds_it}");
+    }
+}
+
+#[test]
+fn a_sync_from_an_unreadable_ref_fails_before_sending_and_names_it() {
+    let name = ref_of(mis(7));
+    for authority_holds_it in [true, false] {
+        let pair = Pair::new();
+        let store = with_a_broken_ref(&pair, &name, authority_holds_it);
+        let before = refs_of(&pair.authority);
+
+        let err = store.sync("origin").unwrap_err();
+
+        assert!(
+            err.to_string().contains(&name),
+            "holds={authority_holds_it}: {err}"
+        );
+        assert_eq!(refs_of(&pair.authority), before, "{authority_holds_it}");
+        // Nothing is half done: `exchange` reports the same failure.
+        let err = store.exchange("origin").unwrap_err();
+        assert!(err.to_string().contains(&name), "{err}");
+    }
+}
+
+// MIS-0045 milestone 4: what the last fetch recorded of the authority.
+
+fn qst(n: u32) -> minifactory_model::QuestionId {
+    minifactory_model::QuestionId::new(n)
+}
+
+/// QST-0001, asked and answered `text`, written in the clone at `path` with plumbing.
+fn answered_question(path: &Path, text: &str) -> Head {
+    use minifactory_model::{Question, QuestionEvent, Role, SessionId};
+    let asked = Question::ask(
+        qst(1),
+        mis(1),
+        SessionId::new(2),
+        Role::Coder,
+        "Keep the old flag?",
+        vec!["yes".to_owned(), "no".to_owned()],
+        at(1_000_000),
+    )
+    .unwrap();
+    write_history_at::<Question>(
+        path,
+        &ref_of(qst(1)),
+        &[
+            Record::Created(asked),
+            Record::Event(QuestionEvent::Answered {
+                at: at(1_000_100),
+                text: text.to_owned(),
+            }),
+        ],
+    );
+    Store::open(path).unwrap().head(qst(1)).unwrap().unwrap()
+}
+
+#[test]
+fn read_tracked_returns_what_the_last_fetch_recorded_of_the_authority() {
+    use minifactory_model::Question;
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    let theirs = answered_question(&authority.a, "yes");
+    a.sync("origin").unwrap();
+    // Nothing fetched yet: nothing is recorded.
+    assert_eq!(b.read_tracked::<Question>("origin", qst(1)).unwrap(), None);
+
+    b.fetch("origin").unwrap();
+    let tracked = b
+        .read_tracked::<Question>("origin", qst(1))
+        .unwrap()
+        .expect("the fetch recorded QST-0001");
+    assert_eq!(tracked.head, theirs);
+    assert_eq!(tracked.snapshot.answer.unwrap().text, "yes");
+    // An id the fetch did not record, and a remote it did not fetch from.
+    assert_eq!(b.read_tracked::<Question>("origin", qst(2)).unwrap(), None);
+    assert_eq!(
+        b.read_tracked::<Question>("elsewhere", qst(1)).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn read_tracked_is_the_authoritys_while_the_local_ref_diverged() {
+    use minifactory_model::Question;
+    let authority = Authority::new();
+    let a = open(&authority.a);
+    let b = open(&authority.b);
+    answered_question(&authority.a, "yes");
+    a.sync("origin").unwrap();
+    answered_question(&authority.b, "no");
+
+    let fetched = b.fetch("origin").unwrap();
+
+    assert_eq!(fetched.diverged, [ref_of(qst(1))]);
+    let here = b.read::<Question>(qst(1)).unwrap().unwrap();
+    let there = b
+        .read_tracked::<Question>("origin", qst(1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(here.snapshot.answer.unwrap().text, "no");
+    assert_eq!(there.snapshot.answer.unwrap().text, "yes");
+}

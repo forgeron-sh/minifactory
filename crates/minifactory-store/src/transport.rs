@@ -13,7 +13,7 @@ use minifactory_model::{
 };
 
 use crate::layout::{self, Named};
-use crate::read::{Holds, Stray, StrayReason};
+use crate::read::{Entry, Holds, Stray, StrayReason};
 use crate::stored::Stored;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
@@ -116,6 +116,26 @@ fn reason(stderr: &[u8]) -> String {
     }
 }
 
+/// Why a push was refused, on one line: the porcelain lines of stdout that start with
+/// `!`, which name each ref and what the authority said about it, then every line of
+/// stderr but git's advice, which holds the authority's own words (`remote: ...`) and
+/// the failures that name no ref. The filter of [`reason`] drops both.
+fn push_reason(stdout: &[u8], stderr: &[u8]) -> String {
+    let stdout = String::from_utf8_lossy(stdout);
+    let stderr = String::from_utf8_lossy(stderr);
+    let refused = stdout.lines().map(str::trim).filter(|l| l.starts_with('!'));
+    let said = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("hint:"));
+    let lines: Vec<&str> = refused.chain(said).collect();
+    if lines.is_empty() {
+        "no output".to_owned()
+    } else {
+        lines.join("; ")
+    }
+}
+
 /// The push's own error, which is the one a caller is told about, with the reason the
 /// deletion of cleaned content failed too.
 fn both_failed(pushed: StoreError, deleted: &StoreError) -> StoreError {
@@ -206,10 +226,12 @@ impl Store {
         if output.status.success() {
             Ok(String::from_utf8_lossy(&output.stdout).into_owned())
         } else {
-            Err(StoreError::Rejected {
-                command,
-                reason: reason(&output.stderr),
-            })
+            let reason = if command == "push" {
+                push_reason(&output.stdout, &output.stderr)
+            } else {
+                reason(&output.stderr)
+            };
+            Err(StoreError::Rejected { command, reason })
         }
     }
 
@@ -234,6 +256,23 @@ impl Store {
             next.extend(commit.parent_ids().map(|id| Head(id.detach())));
         }
         Ok(false)
+    }
+
+    /// The snapshot that the last fetch from `remote` recorded for `id`, validated as
+    /// [`Self::read`] validates, or `None` when that fetch recorded nothing for it. The
+    /// local ref is not consulted: this is what the authority held, which a ref that
+    /// diverged does not show.
+    pub fn read_tracked<S: Stored>(
+        &self,
+        remote: &str,
+        id: S::Id,
+    ) -> Result<Option<Entry<S>>, StoreError> {
+        let reference = tracking_ref(remote, &layout::ref_of(id));
+        let Some(head) = self.head_of(&reference)? else {
+            return Ok(None);
+        };
+        let snapshot = self.snapshot_at(&reference, id, head)?;
+        Ok(Some(Entry { head, snapshot }))
     }
 
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
@@ -406,9 +445,10 @@ impl Store {
         Ok(())
     }
 
-    /// Pushes the drive ref of `id`, then deletes on `remote` the content of every cleaned
-    /// drive it holds: two pushes, so the authority never holds the content gone without
-    /// the event that says why. A failure of either leaves the content ref here. The
+    /// Pushes the drive ref of `id`, then deletes on `remote` the content of `id` alone:
+    /// two pushes, so the authority never holds the content gone without the event that
+    /// says why. A failure of either is the clean's. The content of the other cleaned
+    /// drives is then deleted in a push of its own, whose failure is not the clean's. The
     /// caller holds the store lock.
     pub(crate) fn push_clean(&self, remote: &str, id: DriveId) -> Result<(), StoreError> {
         let not_pushed = |sent: bool| {
@@ -434,10 +474,21 @@ impl Store {
             ],
         )
         .map_err(not_pushed(false))?;
-        // The caller holds the store lock, and the event is recorded here, so this drive is
-        // among the cleaned ones. Whatever the authority holds of their content goes,
-        // including what another clone pushed after the fetch.
-        self.delete_cleaned_locked(remote).map_err(not_pushed(true))
+        // The caller holds the store lock, and the event is recorded here. This drive's
+        // content goes alone, including what another clone pushed after the fetch: the
+        // authority's refusal about another drive is not this clean's failure (NB-0113).
+        self.delete_content_locked(remote, vec![id])
+            .map_err(not_pushed(true))?;
+        // The content of the other cleaned drives, in a push of its own. The next push or
+        // sync deletes what stays, so a refusal is not reported here.
+        let others: Vec<DriveId> = self
+            .cleaned_drives()?
+            .into_iter()
+            .filter(|cleaned| *cleaned != id)
+            .collect();
+        match self.delete_content_locked(remote, others) {
+            Ok(()) | Err(_) => Ok(()),
+        }
     }
 
     /// Whether `head` is a commit, rather than a blob, a tree or a tag.
@@ -565,12 +616,19 @@ impl Store {
     /// (DEC-0014). When both fail, the push's error is returned with the deletion's
     /// reason added.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
-        let refspecs = {
+        let (refspecs, nothing_to_do) = {
             let _held = self.lock()?;
-            self.snapshot_refspecs()?
+            let refspecs = self.snapshot_refspecs()?;
+            // With no cleaned drive either, nothing below runs git.
+            let nothing_to_do = refspecs.is_empty() && self.cleaned_drives()?.is_empty();
+            (refspecs, nothing_to_do)
         };
-        // Since git 2.49 a push with nothing to send fails; there is nothing to send.
-        let pushed = if refspecs.is_empty() {
+        // Since git 2.49 a push with nothing to send fails; there is nothing to send. A
+        // remote git cannot reach is still said, so that a push to a mistyped name does
+        // not look done (NB-0040): one listing, when no other command reaches it.
+        let pushed = if nothing_to_do {
+            self.run_git("ls-remote", &["--refs", "--end-of-options", remote])
+        } else if refspecs.is_empty() {
             Ok(())
         } else {
             let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
@@ -595,13 +653,17 @@ impl Store {
     }
 
     /// Deletes on `remote` the content ref of every drive cleaned here that the remote
-    /// holds, in one atomic push after one `ls-remote`. The caller holds the store lock.
+    /// holds. The caller holds the store lock.
     fn delete_cleaned_locked(&self, remote: &str) -> Result<(), StoreError> {
-        let cleaned: Vec<String> = self
-            .cleaned_drives()?
-            .into_iter()
-            .map(layout::content_ref)
-            .collect();
+        let cleaned = self.cleaned_drives()?;
+        self.delete_content_locked(remote, cleaned)
+    }
+
+    /// Deletes on `remote` the content ref of each of `drives` that the remote holds, in
+    /// one atomic push after one `ls-remote`; nothing runs for no drive. The caller holds
+    /// the store lock.
+    fn delete_content_locked(&self, remote: &str, drives: Vec<DriveId>) -> Result<(), StoreError> {
+        let cleaned: Vec<String> = drives.into_iter().map(layout::content_ref).collect();
         if cleaned.is_empty() {
             return Ok(());
         }
@@ -632,6 +694,19 @@ impl Store {
             .into_iter()
             .map(layout::content_ref)
             .collect();
+        Ok(self
+            .readable_refs()?
+            .into_iter()
+            .filter(|(name, _)| !cleaned.contains(name))
+            .map(|(name, id)| format!("{id}:{name}"))
+            .collect())
+    }
+
+    /// Every ref under `refs/minifactory/` here with the object it leads to, or the
+    /// error of the first that cannot be read; the error names it. A symbolic ref is
+    /// followed, as git's own push of a pattern sends it as the object it leads to; an
+    /// annotated tag is not peeled.
+    fn readable_refs(&self) -> Result<Vec<(String, gix::ObjectId)>, StoreError> {
         let platform = self
             .repo
             .references()
@@ -639,21 +714,16 @@ impl Store {
         let refs = platform
             .prefixed(layout::ROOT)
             .map_err(StoreError::git("cannot list refs"))?;
-        let mut refspecs = Vec::new();
+        let mut readable = Vec::new();
         for found in refs {
             let mut found = found.map_err(StoreError::git("cannot read a ref"))?;
             let name = found.name().as_bstr().to_string();
-            if cleaned.contains(&name) {
-                continue;
-            }
-            // A symbolic ref is sent as the object it leads to, as git's own push of a
-            // pattern sends it; an annotated tag is sent as the tag, not peeled.
             let id = found
                 .follow_to_object()
                 .map_err(StoreError::git("cannot read a ref"))?;
-            refspecs.push(format!("{id}:{name}"));
+            readable.push((name, id.detach()));
         }
-        Ok(refspecs)
+        Ok(readable)
     }
 
     /// With `after_fetch`, the fetch just run says which content refs the authority
@@ -665,6 +735,10 @@ impl Store {
         if !self.has_local_refs()? {
             return Ok(());
         }
+        // The pattern below is sent as git reads it, and git turns a loose ref whose
+        // file is no object id into a deletion on the authority: nothing is sent while
+        // a ref cannot be read.
+        self.readable_refs()?;
         // No `+`: a ref that does not move forward is refused.
         let mut refspecs = vec![format!("{root}*:{root}*", root = layout::ROOT)];
         // The content of a cleaned drive is never sent (DEC-0014). A deletion rides in
@@ -684,7 +758,7 @@ impl Store {
     }
 
     /// Whether any ref exists under `refs/minifactory/` here. An entry that cannot be
-    /// read still counts, so the push runs and git reports it.
+    /// read still counts: [`Self::readable_refs`] then reports it by name.
     fn has_local_refs(&self) -> Result<bool, StoreError> {
         let platform = self
             .repo

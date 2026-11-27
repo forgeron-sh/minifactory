@@ -3,6 +3,7 @@
 //! half of it. Every write of several refs and every send to the authority holds this
 //! one lock, so a push never reads a group in the middle of its renames.
 
+use std::cell::Cell;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,9 +30,17 @@ const POLL: Duration = Duration::from_millis(2);
 /// The resource the store-wide lock guards; its lock file adds `.lock`.
 const RESOURCE: &str = "minifactory";
 
-/// Held while it lives; the lock file is removed when it is dropped.
-pub(crate) struct StoreLock {
+/// Held while it lives; the lock file is removed when it is dropped, and the store that
+/// took it no longer holds it.
+pub(crate) struct StoreLock<'a> {
+    holds_lock: &'a Cell<bool>,
     _marker: Marker,
+}
+
+impl Drop for StoreLock<'_> {
+    fn drop(&mut self) {
+        self.holds_lock.set(false);
+    }
 }
 
 impl Store {
@@ -44,13 +53,26 @@ impl Store {
     /// Takes the store-wide lock, waiting for another writer to release it. The wait
     /// polls at a short fixed interval rather than backing off: a writer that pushes in
     /// a loop releases the lock only briefly, and a waiter that sleeps longer and longer
-    /// would keep missing it.
-    pub(crate) fn lock(&self) -> Result<StoreLock, StoreError> {
+    /// would keep missing it. A store that already holds the lock does not wait for
+    /// itself: the caller holds a [`Writer`] or is inside a method that takes the lock,
+    /// which is a bug in the caller, so it fails at once.
+    pub(crate) fn lock(&self) -> Result<StoreLock<'_>, StoreError> {
+        if self.holds_lock.get() {
+            return Err(StoreError::Locked {
+                file: self.lock_file(RESOURCE),
+            });
+        }
         let resource = self.repo.common_dir().join(RESOURCE);
         let deadline = Instant::now() + LOCK_WAIT;
         loop {
             match Marker::acquire_to_hold_resource(&resource, Fail::Immediately, None, 0) {
-                Ok(marker) => return Ok(StoreLock { _marker: marker }),
+                Ok(marker) => {
+                    self.holds_lock.set(true);
+                    return Ok(StoreLock {
+                        holds_lock: &self.holds_lock,
+                        _marker: marker,
+                    });
+                }
                 Err(source) if Instant::now() >= deadline => {
                     let file = self.lock_file(RESOURCE);
                     return Err(if file.exists() {
@@ -71,14 +93,20 @@ impl Store {
 /// Writes under the store-wide lock, held from [`Store::writer`] until the value is
 /// dropped. A command that reads, decides and writes several refs holds it throughout,
 /// so a `sync` never pushes part of what the command writes, and another writer of this
-/// repository waits instead of reading what is about to change.
+/// repository waits instead of reading what is about to change. While it lives, the
+/// `Store` methods that take the lock (`writer`, `write_group`, `save_drive`,
+/// `clean_drive`, `create_mission_with_drive`, `fetch`, `push` and `sync`) fail at once
+/// with [`StoreError::Locked`] on the same `Store`: the writer's own methods are the ones
+/// to call.
 pub struct Writer<'a> {
     store: &'a Store,
-    _held: StoreLock,
+    _held: StoreLock<'a>,
 }
 
 impl Store {
-    /// Takes the store-wide lock for a series of writes, waiting for another writer.
+    /// Takes the store-wide lock for a series of writes, waiting for another writer. The
+    /// `Store` methods that take the lock fail at once while the returned [`Writer`]
+    /// lives; call the writer's own methods instead.
     pub fn writer(&self) -> Result<Writer<'_>, StoreError> {
         Ok(Writer {
             store: self,

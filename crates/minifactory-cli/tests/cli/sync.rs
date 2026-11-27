@@ -377,3 +377,57 @@ fn a_counter_that_diverged_alone_gets_no_log_command() {
     );
     ok(&pair.b, &["sync"]);
 }
+
+/// NB-0090: two clones answered one question, so `sync` shows both answers on its
+/// diverged line, in the text and under `"answers"` in the JSON. A diverged decision keeps
+/// its line (`sync_reports_a_diverged_ref_instead_of_rewriting_it`).
+#[test]
+fn sync_shows_the_two_answers_of_a_question_answered_in_two_clones() {
+    use crate::questions::{ask, session};
+    use minifactory_model::Role;
+
+    const QST: &str = "refs/minifactory/questions/QST-0001";
+    let pair = Pair::new();
+    ok(&pair.a, &["init"]);
+    ok(&pair.b, &["init"]);
+    let (mission, _) = crate::common::mission(&store(&pair.a), "Asking", 1);
+    let coder = session(&store(&pair.a), mission, Role::Coder, &[]);
+    ask(&pair.a, "coder", coder, &["Keep the old flag?"]);
+    ok(&pair.a, &["sync"]);
+    ok(&pair.b, &["sync"]);
+    step(&pair.a, &["question", "answer", "QST-0001", "yes"]);
+    step(&pair.b, &["question", "answer", "QST-0001", "no\nnot now"]);
+    ok(&pair.a, &["sync"]);
+    let authority = Pair::refs(&pair.authority);
+    let local = Pair::refs(&pair.b);
+
+    let refused = run(&pair.b, &["sync"]);
+
+    refused.assert_one_line_error();
+    let diverged: Vec<&str> = refused
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with("diverged"))
+        .collect();
+    assert_eq!(diverged.len(), 1, "{}", refused.stdout);
+    // The line stays one line: each answer is quoted, a line break in one is escaped.
+    assert!(
+        diverged[0].ends_with(r#"; answered here: "no\nnot now"; on origin: "yes""#),
+        "{}",
+        diverged[0]
+    );
+    assert!(diverged[0].contains(QST), "{}", diverged[0]);
+    assert_eq!(Pair::refs(&pair.b), local);
+    assert_eq!(Pair::refs(&pair.authority), authority);
+
+    let value = run(&pair.b, &["sync", "--json"]).json();
+    assert_eq!(value["diverged"], serde_json::json!([QST]));
+    assert_eq!(
+        value["answers"],
+        serde_json::json!([{
+            "reference": QST,
+            "here": "no\nnot now",
+            "authority": "yes",
+        }])
+    );
+}
