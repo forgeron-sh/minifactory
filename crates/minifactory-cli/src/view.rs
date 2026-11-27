@@ -23,7 +23,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use crossterm::event::{self, Event, KeyEvent};
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use crossterm::terminal::{
     EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
 };
@@ -133,6 +133,13 @@ pub trait World {
     fn raised(&self) -> Raised;
 }
 
+/// Whether `key` is Ctrl-C pressed, in the raw mode that makes it a key.
+pub fn interrupts(key: KeyEvent) -> bool {
+    key.kind != KeyEventKind::Release
+        && key.modifiers.contains(KeyModifiers::CONTROL)
+        && key.code == KeyCode::Char('c')
+}
+
 /// How the loop ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Exit {
@@ -185,6 +192,11 @@ pub fn event_loop<B: Backend>(
         }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
+            // Raw mode turns Ctrl-C into a key. It ends the loop in every mode, and says
+            // so, so a caller that asks before quitting can tell it from `q`.
+            if interrupts(key) {
+                return Ok(Exit::Interrupt);
+            }
             match app.press(key) {
                 Flow::Quit => return Ok(Exit::Quit),
                 Flow::Reread => reread = true,
