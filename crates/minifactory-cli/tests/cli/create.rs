@@ -497,12 +497,8 @@ fn mission_new_refuses_a_plan_without_the_three_fields_or_with_a_bad_one() {
         let line = refused.assert_one_line_error();
         assert!(line.contains(key), "{name}: {line}");
         assert_eq!(refs(&repo.path), before, "{name}: nothing written");
-        let listed = repo.run(&["list", "missions", "--json"]).json();
-        assert!(
-            listed.as_array().is_none_or(Vec::is_empty)
-                || listed["items"].as_array().is_some_and(Vec::is_empty),
-            "{name}: {listed}"
-        );
+        let listed = repo.run(&["list", "missions"]);
+        assert!(!listed.stdout.contains("MIS-"), "{name}: {}", listed.stdout);
     }
     // The same plan with all three fields is accepted, so each refusal above was
     // about its own key and not about the plan as a whole.
