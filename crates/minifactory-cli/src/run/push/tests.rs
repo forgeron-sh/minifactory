@@ -235,3 +235,54 @@ fn the_last_push_of_finish_is_plain_when_no_save_asked() {
     assert!(pusher.finish(Duration::from_secs(5)));
     assert_eq!(fake.full(), [false]);
 }
+
+// MIS-0049 milestone 1: a save stays owed until a full push succeeds (DEC-0020), and a
+// failed full push is followed at once by a push of the session's ref alone.
+
+#[test]
+fn a_failed_full_push_makes_the_next_pushes_full_until_one_succeeds() {
+    let fake = Fake::new(Duration::from_millis(10));
+    *fake.failing.lock().unwrap() = 1;
+    let pusher = fake.pusher();
+    let deadline = || Instant::now() + Duration::from_secs(5);
+    pusher.request_save();
+    assert!(pusher.wait(deadline()));
+    pusher.request();
+    assert!(pusher.wait(deadline()));
+    pusher.request();
+    assert!(pusher.wait(deadline()));
+    assert_eq!(fake.full(), [true, false, true, false]);
+}
+
+#[test]
+fn finish_after_a_failed_full_push_is_a_full_push() {
+    let fake = Fake::new(Duration::from_millis(10));
+    *fake.failing.lock().unwrap() = 1;
+    let mut pusher = fake.pusher();
+    pusher.request_save();
+    assert!(pusher.finish(Duration::from_secs(5)));
+    assert_eq!(fake.full(), [true, false, true]);
+}
+
+#[test]
+fn a_failed_plain_push_leaves_the_next_one_plain() {
+    let fake = Fake::new(Duration::from_millis(10));
+    *fake.failing.lock().unwrap() = 1;
+    let pusher = fake.pusher();
+    pusher.request();
+    assert!(pusher.wait(Instant::now() + Duration::from_secs(5)));
+    pusher.request();
+    assert!(pusher.wait(Instant::now() + Duration::from_secs(5)));
+    assert_eq!(fake.full(), [false, false]);
+}
+
+#[test]
+fn wait_after_a_failed_full_push_returns_once_its_one_ref_push_completed() {
+    let fake = Fake::new(Duration::from_millis(100));
+    *fake.failing.lock().unwrap() = 1;
+    let pusher = fake.pusher();
+    pusher.request_save();
+    assert!(pusher.wait(Instant::now() + Duration::from_secs(5)));
+    assert_eq!(fake.completed(), 2);
+    assert_eq!(pusher.failures().len(), 1);
+}
