@@ -100,13 +100,12 @@ impl Unreadable {
 /// The front matter of `text` and the text after it, or why there is none.
 fn split(text: &str) -> Result<(&str, &str), String> {
     let no_front_matter = || format!("no front matter between {FENCE} lines");
-    let rest = text
-        .strip_prefix(FENCE)
-        .and_then(|rest| {
-            rest.strip_prefix("\r\n")
-                .or_else(|| rest.strip_prefix('\n'))
-        })
-        .ok_or_else(no_front_matter)?;
+    // A byte order mark is not part of the first line.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let (opening, rest) = text.split_once('\n').ok_or_else(no_front_matter)?;
+    if opening.trim_end() != FENCE {
+        return Err(no_front_matter());
+    }
     let mut offset = 0;
     for line in rest.split_inclusive('\n') {
         if line.trim_end() == FENCE {
@@ -165,71 +164,54 @@ fn parse(path: &str, bytes: &[u8]) -> Result<Note, Unreadable> {
     })
 }
 
-/// The drive named `notebook`, the one with the lowest identifier if several are; a
-/// drive that cannot be read is left to `list drives`, which reports it.
+/// The readable drive named `notebook`, the one with the lowest identifier if several
+/// are. With none, a drive that cannot be read might be the notebook, so it is a
+/// failure: creating a second one would hide it.
 fn find(store: &Store) -> Result<Option<DriveId>, Failure> {
     let listing = store
         .list::<DriveId>()
         .map_err(|err| Failure::store("cannot list drives", &err))?;
     let mut ids = listing.ids;
     ids.sort();
-    Ok(ids.into_iter().find(
-        |id| matches!(store.read::<Drive>(*id), Ok(Some(entry)) if entry.snapshot.name == NAME),
-    ))
+    let mut unreadable: Option<(String, String)> = None;
+    for id in ids {
+        match store.read::<Drive>(id) {
+            Ok(Some(entry)) if entry.snapshot.name == NAME => return Ok(Some(id)),
+            Ok(Some(_) | None) => {}
+            Err(err) => {
+                unreadable.get_or_insert((id.to_string(), err.to_string()));
+            }
+        }
+    }
+    // A ref the store skips is a drive that cannot be read too, after those that were
+    // listed.
+    let unreadable = unreadable.or_else(|| {
+        listing.strays.first().map(|stray| {
+            (
+                stray.reference.clone(),
+                shown::stray_reason(stray.reason).to_owned(),
+            )
+        })
+    });
+    match unreadable {
+        None => Ok(None),
+        Some((which, reason)) => Err(Failure::new(
+            format!("cannot tell whether a drive named {NAME} exists: {which} cannot be read"),
+            reason,
+            Some("minifactory list drives reports it".to_owned()),
+        )),
+    }
 }
 
 /// Why reading the notebook failed, with the command that fixes it.
 fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
-    let what = format!("cannot read the notebook {id}");
-    match err {
-        StoreError::DriveRefused { .. } => Failure::new(
-            format!("cannot run minifactory notebook as {actor}"),
-            err,
-            Some(format!(
-                "a reader of {id} runs minifactory notebook, or the human does"
-            )),
-        ),
-        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
-        StoreError::DriveCleaned { at, .. } => crate::drive::cleaned(&what, id, *at),
-        StoreError::NoSuchSave { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. }
-        | StoreError::Git { .. }
-        | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
-        | StoreError::Board(_)
-        | StoreError::Refused(_)
-        | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
-        | StoreError::Transport { .. }
-        | StoreError::Rejected { .. }
-        | StoreError::WorktreeHeld { .. }
-        | StoreError::WorktreeDirty { .. }
-        | StoreError::MergeDetached
-        | StoreError::MergeOntoMissionBranch { .. }
-        | StoreError::MissionBranchMissing { .. }
-        | StoreError::MergeConflict { .. }
-        | StoreError::BaseDirty { .. }
-        | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
-        | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::UnreadableItem { .. }
-        | StoreError::Unhashable { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
-        | StoreError::DriveFolder { .. } => Failure::store_or(
-            what,
-            err,
-            format!(
-                "minifactory show {id}; minifactory list drives reports a content ref that cannot be read"
-            ),
-        ),
-    }
+    crate::drive::read_failure(
+        &format!("cannot read the notebook {id}"),
+        ("minifactory notebook", "minifactory notebook"),
+        id,
+        actor,
+        err,
+    )
 }
 
 pub fn run(mission: Option<&str>, all: bool) -> Result<Output> {
@@ -330,5 +312,34 @@ mod tests {
         );
         assert!(split("text\n+++\n").is_err());
         assert!(split("+++\na = 1\n").is_err());
+    }
+
+    #[test]
+    fn the_opening_fence_may_have_trailing_blanks_and_follow_a_byte_order_mark() {
+        assert_eq!(split("+++  \na = 1\n+++\nt"), Ok(("a = 1\n", "t")));
+        assert_eq!(split("+++\t \r\na = 1\r\n+++\r\nt"), Ok(("a = 1\r\n", "t")));
+        assert_eq!(split("\u{feff}+++\na = 1\n+++\nt"), Ok(("a = 1\n", "t")));
+        assert_eq!(
+            split("\u{feff}+++ \r\na = 1\r\n+++\r\nt"),
+            Ok(("a = 1\r\n", "t"))
+        );
+    }
+
+    #[test]
+    fn any_other_first_line_keeps_its_reason() {
+        for text in [
+            "",
+            "text\n+++\n",
+            "++++\na\n+++\n",
+            "+++ x\na\n+++\n",
+            "\u{feff}\u{feff}+++\na\n+++\n",
+            " +++\na\n+++\n",
+        ] {
+            assert_eq!(
+                split(text),
+                Err("no front matter between +++ lines".to_owned()),
+                "{text:?}"
+            );
+        }
     }
 }

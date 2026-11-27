@@ -480,3 +480,81 @@ fn an_own_drive_also_declared_is_restored_once_and_listed_first_in_json() {
         "{added}"
     );
 }
+
+#[test]
+fn a_save_over_lowered_caps_names_the_caps_command_and_a_raise_lets_the_add_pass() {
+    let repo = setup();
+    step(&repo.path, &["drive", "caps", "DRV-0001", "--bytes", "10"]);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("over the cap of 10"), "{line}");
+    assert!(
+        line.contains("minifactory drive caps DRV-0001 --bytes"),
+        "{line}"
+    );
+    assert!(line.contains("then runs this command again"), "{line}");
+    step(&repo.path, &["drive", "caps", "DRV-0001", "--bytes", "100"]);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let saved = files_of(&folder(&wt_path(&repo), "DRV-0001"));
+    assert_eq!(saved["notes.md"], b"saved notes\n");
+}
+
+/// The marker of drive `id` in the worktree, removed as a crash between a restore's
+/// rename and its marker would leave it.
+fn remove_marker(repo: &Repo, id: &str) {
+    let marker = wt_path(repo).join(".minifactory/heads").join(id);
+    assert!(marker.is_file(), "{}", marker.display());
+    std::fs::remove_file(marker).unwrap();
+}
+
+#[test]
+fn a_drive_folder_with_no_marker_and_no_entry_is_restored() {
+    let repo = setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    remove_marker(&repo, "DRV-0002");
+    let run = repo.run(&["--json", "worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    let drives = json["drives"].as_array().unwrap();
+    let second = drives.iter().find(|d| d["id"] == "DRV-0002").unwrap();
+    assert_eq!(second["restored"], true, "{json}");
+    assert!(wt_path(&repo).join(".minifactory/heads/DRV-0002").is_file());
+}
+
+#[test]
+fn a_drive_folder_with_no_marker_and_an_entry_is_kept_with_a_warning() {
+    let repo = setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let here = folder(&wt_path(&repo), "DRV-0001");
+    write_file(&here, "notes.md", "edited\n");
+    write_file(&here, "extra.md", "unsaved\n");
+    remove_marker(&repo, "DRV-0001");
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == format!("DRV-0001 kept in {}", here.display())),
+        "{}",
+        run.stdout
+    );
+    let warning = run.stderr.trim_end();
+    assert_eq!(warning.lines().count(), 1, "{warning}");
+    assert!(warning.contains("DRV-0001"), "{warning}");
+    assert!(warning.contains(&here.display().to_string()), "{warning}");
+    assert!(warning.contains("no restore marker"), "{warning}");
+    let files = files_of(&here);
+    assert_eq!(files["notes.md"], b"edited\n");
+    assert_eq!(files["extra.md"], b"unsaved\n");
+    let json = repo.run(&["--json", "worktree", "MIS-0001"]).json();
+    let first = json["drives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["id"] == "DRV-0001")
+        .unwrap()
+        .clone();
+    assert_eq!(first["restored"], false);
+}

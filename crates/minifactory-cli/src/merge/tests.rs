@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 
 fn log_of(lines: usize) -> tempfile::NamedTempFile {

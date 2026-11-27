@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use crate::failure::Failure;
 use crate::output::Output;
-use crate::shown::{self, Row, Shown, plural};
+use crate::read;
+use crate::shown::{Row, Shown, plural};
 
 /// The kinds a search without `--type` reads, in the order it prints them.
 const KINDS: [EntityKind; 6] = [
@@ -75,26 +76,12 @@ fn searched<S: Shown>(
     strays: &mut Vec<(String, String)>,
 ) -> Result<(), Failure> {
     let kind = <S::Id as NumberedId>::KIND;
-    let listing = store
-        .list::<S::Id>()
-        .map_err(|err| Failure::store(format!("cannot list {}", plural(kind)), &err))?;
-    strays.extend(listing.strays.iter().map(|stray| {
-        (
-            stray.reference.clone(),
-            shown::stray_reason(stray.reason).to_owned(),
-        )
-    }));
-    for id in listing.ids {
-        let snapshot = match store.read::<S>(id) {
-            Ok(Some(entry)) => entry.snapshot,
-            // Removed since it was listed.
-            Ok(None) => continue,
-            Err(err) if err.is_about_content() => {
-                strays.push((minifactory_store::layout::ref_of(id), err.to_string()));
-                continue;
-            }
-            Err(err) => return Err(shown::unreadable(&id, &err)),
-        };
+    let read::Listed {
+        snapshots,
+        strays: more,
+    } = read::listed::<S>(store)?;
+    strays.extend(more);
+    for snapshot in snapshots {
         let mut hits: Vec<(&'static str, Hit)> = self::hits(query, &snapshot.title())
             .into_iter()
             .map(|hit| (title_field(kind), hit))
@@ -192,7 +179,9 @@ pub fn checked(query: &str) -> Result<&str, Failure> {
 /// Each line of `text` that holds `query`, ignoring case.
 pub fn hits(query: &str, text: &str) -> Vec<Hit> {
     let query = query.to_lowercase();
-    text.lines()
+    // A lone `\r` is a line break too, as in `checked`.
+    text.split("\r\n")
+        .flat_map(|part| part.split(['\n', '\r']))
         .enumerate()
         .filter(|(_, line)| line.to_lowercase().contains(&query))
         .map(|(index, line)| Hit {
@@ -257,6 +246,21 @@ mod tests {
             hits("needle", "none\nnone\nlast needle\n"),
             [hit(3, "last needle")]
         );
+    }
+
+    #[test]
+    fn a_lone_carriage_return_is_a_line_break() {
+        assert_eq!(hits("a", "a\rb"), [hit(1, "a")]);
+        assert_eq!(hits("b", "a\rb"), [hit(2, "b")]);
+        assert!(hits("a", "a\rb").iter().all(|h| !h.text.contains('\r')));
+    }
+
+    #[test]
+    fn crlf_and_lf_breaks_keep_their_line_numbers() {
+        let body = "a\r\nb\nc";
+        assert_eq!(hits("a", body), [hit(1, "a")]);
+        assert_eq!(hits("b", body), [hit(2, "b")]);
+        assert_eq!(hits("c", body), [hit(3, "c")]);
     }
 
     #[test]

@@ -1,3 +1,6 @@
+#![cfg(unix)]
+// The tests spawn `sh` to hold the binary back until the pipe's read end is closed.
+
 //! MIS-0015: help, version and failures written into a closed pipe end with exit code 1
 //! and no panic. The read end is closed before the binary writes, so the write fails
 //! with a broken pipe, which a closed file descriptor would not (std ignores that).
@@ -95,12 +98,28 @@ fn a_json_failure_into_a_closed_stdout_exits_1_without_a_panic() {
     assert!(!run.stderr.contains("panicked"), "{}", run.stderr);
 }
 
+/// The whole of `decision --help`, as the binary at the base commit of MIS-0046 prints it.
+const DECISION_HELP: &str = "Propose a decision, or pass one of its human gates
+
+Usage: minifactory decision [OPTIONS] <COMMAND>
+
+Commands:
+  propose    Allocate a decision identifier and create the decision, proposed
+  accept     Accept a proposed decision. A human gate
+  reject     Reject a proposed decision. A human gate
+  supersede  Supersede an accepted decision by another accepted one. A human gate
+  help       Print this message or the help of the given subcommand(s)
+
+Options:
+      --json  Print one JSON value instead of text
+  -h, --help  Print help
+";
+
 #[test]
 fn help_with_both_streams_open_exits_0_and_prints_the_help() {
     let repo = Repo::new();
     let run = repo.run(&["decision", "--help"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(run.stdout.starts_with("Usage") || run.stdout.contains("Usage:"));
-    assert!(run.stdout.contains("propose"), "{}", run.stdout);
+    assert_eq!(run.stdout, DECISION_HELP);
     assert_eq!(run.stderr, "");
 }

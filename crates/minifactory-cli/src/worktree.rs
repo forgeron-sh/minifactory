@@ -79,8 +79,18 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
         };
         let folder = drive::folder(&inside, drive_id)?;
         // A folder that is there may hold files never saved, which a restore would drop.
-        if folder.exists() {
+        // Without its marker it cannot be compared with anything: with an entry, it is the
+        // human's own.
+        let marker = drive::marker(&inside, drive_id)?.exists();
+        if folder.exists() && (marker || has_entry(&folder)?) {
             lines.push(format!("{drive_id} kept in {}", folder.display()));
+            if !marker {
+                warnings.push(format!(
+                    "{drive_id} is kept as it is: its folder {} holds files and has no restore marker; minifactory drive restore {drive_id} in {} replaces it with the last save, after the files are saved or removed",
+                    folder.display(),
+                    added.path.display()
+                ));
+            }
             restored.push(json!({
                 "id": drive_id.to_string(),
                 "folder": folder.display().to_string(),
@@ -89,10 +99,9 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
             continue;
         }
         let drive_what = format!("cannot restore {drive_id} in the worktree of {id}");
-        let head = inside
-            .restore_drive(drive_id, &folder, role, !drive.may_save(role))
-            .map_err(|err| restore_failure(&drive_what, drive_id, &err))?;
-        drive::record(&inside, drive_id, head)?;
+        drive::restore_folder(&inside, &drive, role, |err| {
+            restore_failure(&drive_what, drive_id, &err)
+        })?;
         lines.push(format!("{drive_id} restored in {}", folder.display()));
         restored.push(json!({
             "id": drive_id.to_string(),
@@ -116,7 +125,17 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
 }
 
 fn restore_failure(what: &str, id: DriveId, err: &StoreError) -> Failure {
-    Failure::store_or(what, err, format!("minifactory show {id}"))
+    match drive::over_cap_fix(id, err) {
+        Some(fix) => Failure::new(what, err, Some(fix)),
+        None => Failure::store_or(what, err, format!("minifactory show {id}")),
+    }
+}
+
+/// Whether the folder holds any entry at all.
+fn has_entry(folder: &Path) -> Result<bool, Failure> {
+    let mut entries = std::fs::read_dir(folder)
+        .map_err(|err| Failure::new(format!("cannot read {}", folder.display()), err, None))?;
+    Ok(entries.next().is_some())
 }
 
 /// The files of the drives' folders in the worktree that were never saved, as a failure

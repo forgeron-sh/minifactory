@@ -198,6 +198,90 @@ pub fn cleaned(what: impl Into<String>, id: DriveId, at: Timestamp) -> Failure {
     )
 }
 
+/// The fix for a save read over the caps of today, when the issues name a cap: the human
+/// raises it and runs the command again. `None` when no issue is about a cap.
+pub fn over_cap_fix(id: DriveId, err: &StoreError) -> Option<String> {
+    let StoreError::DriveContent { issues, .. } = err else {
+        return None;
+    };
+    let options = exceeded_caps(issues);
+    if options.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "the human raises the cap with minifactory drive caps {id} {}, then runs this command again",
+            options.join(" ")
+        ))
+    }
+}
+
+/// Why reading a drive's save failed for `diff` or `notebook`, with the command that
+/// fixes it. `command` is the words the command runs under: its name, then what a reader
+/// types. Only `diff` reads a save by number, so only it can meet `NoSuchSave`.
+pub fn read_failure(
+    what: &str,
+    command: (&str, &str),
+    id: DriveId,
+    actor: Actor,
+    err: &StoreError,
+) -> Failure {
+    let (name, typed) = command;
+    match err {
+        StoreError::DriveRefused { .. } => Failure::new(
+            format!("cannot run {name} as {actor}"),
+            err,
+            Some(format!("a reader of {id} runs {typed}, or the human does")),
+        ),
+        StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
+        StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
+        StoreError::NoSuchSave { saves, .. } => Failure::new(
+            what,
+            err,
+            Some(format!("give --from and --to from 0 to {saves}")),
+        ),
+        StoreError::DriveContent { .. } if over_cap_fix(id, err).is_some() => {
+            Failure::new(what, err, over_cap_fix(id, err))
+        }
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::WorktreeHeld { .. }
+        | StoreError::WorktreeDirty { .. }
+        | StoreError::MergeDetached
+        | StoreError::MergeOntoMissionBranch { .. }
+        | StoreError::MissionBranchMissing { .. }
+        | StoreError::MergeConflict { .. }
+        | StoreError::BaseDirty { .. }
+        | StoreError::BaseMoved { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. }
+        | StoreError::UnreadableItem { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::WrongRecord { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::DriveFolder { .. }
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. } => Failure::store_or(
+            what,
+            err,
+            format!(
+                "minifactory show {id}; minifactory list drives reports a content ref that cannot be read"
+            ),
+        ),
+    }
+}
+
 /// Why a save failed, with the command that fixes it.
 pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     let what = format!("cannot save {id}");
@@ -366,6 +450,23 @@ pub(crate) fn unsaved(
     Ok(paths)
 }
 
+/// Restores drive `id`'s folder in the working tree of `store` from its last save,
+/// read-only when `role` may not save it, and writes its marker. `fail` words a refusal
+/// of the store, for the command that asked.
+pub(crate) fn restore_folder(
+    store: &Store,
+    drive: &Drive,
+    role: Role,
+    fail: impl FnOnce(StoreError) -> Failure,
+) -> Result<(Option<Head>, PathBuf), Failure> {
+    let folder = folder(store, drive.id)?;
+    let head = store
+        .restore_drive(drive.id, &folder, role, !drive.may_save(role))
+        .map_err(fail)?;
+    record(store, drive.id, head)?;
+    Ok((head, folder))
+}
+
 pub fn restore(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
     let id: DriveId = shown::parse(input, EntityKind::Drive)?;
@@ -410,21 +511,23 @@ pub fn restore(input: &str) -> Result<Output> {
     }
     // A role that may read but not write gets a folder it cannot change (DEC-0004).
     let read_only = !drive.may_save(role);
-    let head = store
-        .restore_drive(id, &folder, role, read_only)
-        .map_err(|err| match err {
-            StoreError::DriveRefused { .. } => Failure::new(
-                format!("cannot run minifactory drive restore as {actor}"),
-                &err,
-                None,
-            ),
-            other => Failure::store_or(
+    let (head, _) = restore_folder(&store, &drive, role, |err| match err {
+        StoreError::DriveRefused { .. } => Failure::new(
+            format!("cannot run minifactory drive restore as {actor}"),
+            &err,
+            None,
+        ),
+        other => match over_cap_fix(id, &other) {
+            Some(fix) => Failure::new(&what, &other, Some(fix)),
+            None => Failure::store_or(
                 &what,
                 &other,
-                format!("minifactory show {id}; minifactory list drives reports a content ref that cannot be restored"),
+                format!(
+                    "minifactory show {id}; minifactory list drives reports a content ref that cannot be restored"
+                ),
             ),
-        })?;
-    record(&store, id, head)?;
+        },
+    })?;
     let size = store
         .drive_size(id)
         .map_err(|err| Failure::store(&what, &err))?;
@@ -464,6 +567,16 @@ pub fn status(input: &str) -> Result<Output> {
             None,
         )
         .into());
+    }
+    // What the folder holds can no longer be saved: it is compared with nothing.
+    if let Some(at) = drive.cleaned {
+        let at = crate::time::utc(at);
+        return Ok(Output::new(
+            vec![format!(
+                "{id} was cleaned on {at}: its content is gone for good (DEC-0014); its folder is not compared"
+            )],
+            json!({ "id": id.to_string(), "cleaned": at }),
+        ));
     }
     let what = format!("cannot compare the folder of {id}");
     let folder = folder(&store, id)?;
@@ -521,6 +634,7 @@ pub fn status(input: &str) -> Result<Output> {
             "since": since.map(|head| head.to_string()),
             "head": head.map(|head| head.to_string()),
             "moved": moved,
+            "cleaned": null,
             "added": changes.added,
             "modified": changes.modified,
             "removed": changes.removed,

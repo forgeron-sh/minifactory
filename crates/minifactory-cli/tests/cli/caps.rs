@@ -213,3 +213,58 @@ fn raised_caps_let_a_refused_save_pass() {
     let run = step(dir, &["drive", "save", "DRV-0001"]);
     assert!(run.stdout.contains("2 files, 12 bytes"), "{}", run.stdout);
 }
+
+/// A free shared drive named `name` saved with 11 bytes, then its cap lowered to 10, as
+/// the human does after a save: the save is now over the caps of today.
+fn saved_then_lowered(dir: &Path, name: &str) {
+    create(dir, name);
+    write(dir, "DRV-0001", &[("a.md", "0123456789a")]);
+    step(dir, &["drive", "save", "DRV-0001"]);
+    step(dir, &["drive", "caps", "DRV-0001", "--bytes", "10"]);
+}
+
+fn assert_cap_fix(line: &str) {
+    assert!(line.contains("over the cap of 10"), "{line}");
+    assert!(
+        line.contains("minifactory drive caps DRV-0001 --bytes"),
+        "{line}"
+    );
+    assert!(line.contains("then runs this command again"), "{line}");
+    assert!(!line.contains("--files"), "{line}");
+}
+
+#[test]
+fn restore_and_diff_name_the_caps_command_for_a_save_over_lowered_caps() {
+    let repo = Repo::new();
+    let dir = &repo.path;
+    saved_then_lowered(dir, "references");
+    for args in [
+        &["drive", "restore", "DRV-0001"][..],
+        &["diff", "DRV-0001"][..],
+    ] {
+        let before = refs(dir);
+        let run = run(dir, args);
+        assert_eq!(run.code, 1, "{args:?}: {}", run.stdout);
+        assert_cap_fix(run.assert_one_line_error());
+        assert_eq!(refs(dir), before, "{args:?}");
+    }
+    step(dir, &["drive", "caps", "DRV-0001", "--bytes", "11"]);
+    step(dir, &["drive", "restore", "DRV-0001"]);
+    let after = crate::common::run(dir, &["diff", "DRV-0001"]);
+    assert_eq!(after.code, 0, "{}", after.stderr);
+}
+
+#[test]
+fn notebook_names_the_caps_command_for_a_save_over_lowered_caps() {
+    let repo = Repo::new();
+    let dir = &repo.path;
+    saved_then_lowered(dir, "notebook");
+    let before = refs(dir);
+    let run = run(dir, &["notebook"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert_cap_fix(run.assert_one_line_error());
+    assert_eq!(refs(dir), before);
+    step(dir, &["drive", "caps", "DRV-0001", "--bytes", "11"]);
+    let after = crate::common::run(dir, &["notebook"]);
+    assert_eq!(after.code, 0, "{}", after.stderr);
+}

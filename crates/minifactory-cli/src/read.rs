@@ -59,18 +59,21 @@ fn filter(kind: EntityKind, filter: Option<&str>) -> Result<Option<Filter>, Fail
     }
 }
 
-struct Listed {
-    rows: Vec<Row>,
+/// Every entity of one kind, read, and the refs that could not be.
+pub(crate) struct Listed<S> {
+    /// In identifier order.
+    pub(crate) snapshots: Vec<S>,
     /// A ref the store skips, or an entity it cannot read: reference and reason.
-    strays: Vec<(String, String)>,
+    pub(crate) strays: Vec<(String, String)>,
 }
 
-fn listed<S: Shown>(store: &Store) -> Result<Listed, Failure> {
+/// Reads every entity of one kind: a stray is collected, never a failure.
+pub(crate) fn listed<S: Shown>(store: &Store) -> Result<Listed<S>, Failure> {
     let kind = <S::Id as NumberedId>::KIND;
     let listing = store
         .list::<S::Id>()
         .map_err(|err| Failure::store(format!("cannot list {}", plural(kind)), &err))?;
-    let mut rows = Vec::new();
+    let mut snapshots = Vec::new();
     let mut strays: Vec<(String, String)> = listing
         .strays
         .iter()
@@ -83,7 +86,7 @@ fn listed<S: Shown>(store: &Store) -> Result<Listed, Failure> {
         .collect();
     for id in listing.ids {
         match store.read::<S>(id) {
-            Ok(Some(entry)) => rows.push(Row::of(&entry.snapshot)),
+            Ok(Some(entry)) => snapshots.push(entry.snapshot),
             // Removed since it was listed.
             Ok(None) => {}
             Err(err) if err.is_about_content() => {
@@ -92,7 +95,16 @@ fn listed<S: Shown>(store: &Store) -> Result<Listed, Failure> {
             Err(err) => return Err(shown::unreadable(&id, &err)),
         }
     }
-    Ok(Listed { rows, strays })
+    Ok(Listed { snapshots, strays })
+}
+
+/// The rows of one kind, and its strays.
+fn listed_rows<S: Shown>(store: &Store) -> Result<Listed<Row>, Failure> {
+    let Listed { snapshots, strays } = listed::<S>(store)?;
+    Ok(Listed {
+        snapshots: snapshots.iter().map(Row::of).collect(),
+        strays,
+    })
 }
 
 /// The missions that have no drive of their own, in identifier order. One that cannot
@@ -119,14 +131,17 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         Some(Filter::Mission(_)) | None => None,
     };
     let store = crate::init::open()?;
-    let Listed { rows, strays } = match kind {
-        EntityKind::Mission => listed::<MissionSnapshot>(&store)?,
-        EntityKind::Milestone => listed::<MilestoneSnapshot>(&store)?,
-        EntityKind::Fix => listed::<FixSnapshot>(&store)?,
-        EntityKind::Decision => listed::<Decision>(&store)?,
-        EntityKind::Drive => listed::<Drive>(&store)?,
-        EntityKind::Session => listed::<Session>(&store)?,
-        EntityKind::Question => listed::<Question>(&store)?,
+    let Listed {
+        snapshots: rows,
+        strays,
+    } = match kind {
+        EntityKind::Mission => listed_rows::<MissionSnapshot>(&store)?,
+        EntityKind::Milestone => listed_rows::<MilestoneSnapshot>(&store)?,
+        EntityKind::Fix => listed_rows::<FixSnapshot>(&store)?,
+        EntityKind::Decision => listed_rows::<Decision>(&store)?,
+        EntityKind::Drive => listed_rows::<Drive>(&store)?,
+        EntityKind::Session => listed_rows::<Session>(&store)?,
+        EntityKind::Question => listed_rows::<Question>(&store)?,
     };
     let mut rows: Vec<Row> = rows
         .into_iter()
