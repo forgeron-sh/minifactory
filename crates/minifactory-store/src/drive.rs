@@ -138,7 +138,11 @@ fn walk(dir: &Path, prefix: &str, found: &mut Vec<(String, Found)>) -> Result<()
 /// drive's cap, so a folder holding a huge file is refused for its size without reading
 /// it.
 fn read_folder(folder: &Path, limits: &DriveLimits) -> Result<Vec<File>, StoreError> {
-    let metadata = std::fs::metadata(folder).map_err(|err| folder_error(folder, err))?;
+    // Not following a link: the folder is what the drive holds, not what it points at.
+    let metadata = std::fs::symlink_metadata(folder).map_err(|err| folder_error(folder, err))?;
+    if metadata.is_symlink() {
+        return Err(folder_error(folder, "it is a symbolic link"));
+    }
     if !metadata.is_dir() {
         return Err(folder_error(folder, "it is not a folder"));
     }
