@@ -13,3 +13,5 @@ disposition = "none"
 A save warning is printed only when `run` ends, with its other warnings, so a refusal while running stays invisible for a long session. The coder ruled this. The cause key is the failure's own text, so a refusal whose text changes (another file list) prints one line per variant.
 
 Fine for now; revisit if sessions grow long or if warnings move to a live channel.
+
+First half fixed by MIS-0047 (`821a2e6`, 2026-11-27): `run` shows its warnings when they happen. The second half stays open.

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0047"
 title = "run, orchestrate and checks: a wait error is not a spawn error, a check keeps its own code, errors after the first read are stops, run's warnings print when they happen, its help says TERM stops it, and it warns of edits it did not make"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
