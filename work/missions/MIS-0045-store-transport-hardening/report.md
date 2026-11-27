@@ -34,7 +34,7 @@ Complete: 12 of 12 checklist lines covered; format, lint and tests pass on 76209
 |---|---|
 | `cargo fmt --check` | clean |
 | `cargo clippy --workspace --all-targets -- -D warnings` | clean |
-| `cargo test --workspace` | model 252, store 211, CLI 377 (1 ignored, as before), others 270, 3 and 0; 0 failed |
+| `cargo test --workspace` | 8 test binaries, 0 failed: 270, 377 (1 ignored, as before), 252, 0, 211 (the store's integration suite), 0, 1 and 2 passed |
 
 ## Tests run against the code before the change
 
