@@ -203,6 +203,40 @@ fn an_interrupt_during_a_check_ends_the_run_with_the_checks_code() {
 }
 
 #[test]
+fn an_interrupted_check_that_exits_0_keeps_its_own_code_in_json_and_the_command_exits_130() {
+    let repo = Repo::new();
+    let started = repo.outside().join("started");
+    let script = format!(
+        "trap 'exit 0' INT; touch {}; while :; do sleep 0.1; done",
+        started.display()
+    );
+    write_file(&repo.path, FILE, &check("trapping", &script, Some(60)));
+    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .args(["--json", "checks"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !started.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(started.exists(), "the check never started");
+    let killed = std::process::Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(130), "{output:?}");
+    let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(json["checks"][0]["result"], "interrupted", "{json}");
+    assert_eq!(json["checks"][0]["code"], 0, "{json}");
+}
+
+#[test]
 fn a_program_that_does_not_exist_is_not_started() {
     let repo = repo_with(
         "[[check]]\nname = \"ghost\"\ncommand = [\"/no/such/program\"]\n\n[[check]]\nname = \"after\"\ncommand = [\"true\"]\n",
