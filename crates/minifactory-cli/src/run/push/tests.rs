@@ -256,10 +256,12 @@ fn a_failed_full_push_makes_the_next_pushes_full_until_one_succeeds() {
 
 #[test]
 fn finish_after_a_failed_full_push_is_a_full_push() {
-    let fake = Fake::new(Duration::from_millis(10));
+    let fake = Fake::new(Duration::from_millis(100));
     *fake.failing.lock().unwrap() = 1;
     let mut pusher = fake.pusher();
     pusher.request_save();
+    // Once the save's push started, so finish's request does not coalesce with it.
+    fake.wait_started(1);
     assert!(pusher.finish(Duration::from_secs(5)));
     assert_eq!(fake.full(), [true, false, true]);
 }
