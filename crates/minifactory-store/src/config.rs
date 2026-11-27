@@ -1,6 +1,7 @@
 //! The repository and its settings that the CLI keeps: where the store writes, and which
 //! remote is the authority it synchronizes with.
 
+use std::cell::Cell;
 use std::path::Path;
 
 use crate::{Store, StoreError};
@@ -14,7 +15,10 @@ impl Store {
         let repo = gix::discover(dir.as_ref()).map_err(|err| StoreError::NoRepository {
             reason: err.to_string(),
         })?;
-        Ok(Self { repo })
+        Ok(Self {
+            repo,
+            holds_lock: Cell::new(false),
+        })
     }
 
     /// The directory that holds the refs every worktree shares, the store's among them.
@@ -87,7 +91,20 @@ impl Store {
                 remotes,
             });
         }
-        if self.authority().as_deref() == Some(remote) {
+        // The repository's own config alone: a global config that names the same remote
+        // is not this repository's, and a clone that lacks that file would lose it.
+        let local = self.git_output(
+            "config",
+            &[
+                "--local",
+                "--default",
+                "",
+                "--get",
+                "--end-of-options",
+                AUTHORITY_KEY,
+            ],
+        )?;
+        if local.trim_end() == remote {
             return Ok(());
         }
         self.run_git(

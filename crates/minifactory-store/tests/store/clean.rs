@@ -650,3 +650,75 @@ fn a_clean_keeps_the_content_of_the_drives_that_are_not_cleaned() {
         Some(head_two.to_string())
     );
 }
+
+// MIS-0045 milestone 2: a clean answers for its own drive.
+
+/// Both drives, DRV-0001 and DRV-0002, done and saved once in clone A of `pair`, and on
+/// the authority with their content.
+fn two_shared(pair: &Pair) -> (DriveId, DriveId) {
+    let (one, _, _folder_one) = saved_mission_drive_at(&pair.clone, 1, MissionState::Done);
+    let (two, _, _folder_two) = saved_mission_drive_at(&pair.clone, 2, MissionState::Done);
+    Store::open(&pair.clone).unwrap().push("origin").unwrap();
+    for id in [one, two] {
+        assert!(target(&pair.authority, &content_ref(id)).is_some());
+    }
+    (one, two)
+}
+
+#[test]
+fn a_clean_succeeds_while_the_authority_refuses_the_content_of_another_cleaned_drive() {
+    let pair = Pair::new();
+    let (one, two) = two_shared(&pair);
+    let a = Store::open(&pair.clone).unwrap();
+    let held_back = target(&pair.authority, &content_ref(two)).unwrap();
+    // B, DRV-0002, was cleaned here alone, and the authority refuses to delete its content.
+    a.clean_drive(two, at(400), None).unwrap();
+    hook(&pair.authority, Some(&content_ref(two)));
+
+    a.clean_drive(one, at(500), Some("origin")).unwrap();
+
+    // A's clean is whole: its event and the deletion of its content are on the authority.
+    assert_eq!(
+        target(&pair.authority, &ref_of(one)),
+        target(&pair.clone, &ref_of(one))
+    );
+    assert_eq!(target(&pair.authority, &content_ref(one)), None);
+    assert_eq!(target(&pair.clone, &content_ref(one)), None);
+    // B's content stays on the authority, which refused it.
+    assert_eq!(
+        target(&pair.authority, &content_ref(two)),
+        Some(held_back.clone())
+    );
+
+    // Once the refusal is lifted, a push deletes it.
+    std::fs::remove_file(pair.authority.join("hooks").join("update")).unwrap();
+    a.push("origin").unwrap();
+    assert_eq!(target(&pair.authority, &content_ref(two)), None);
+    assert_eq!(
+        target(&pair.authority, &ref_of(two)),
+        target(&pair.clone, &ref_of(two))
+    );
+}
+
+#[test]
+fn a_refusal_of_the_drives_own_content_is_still_a_clean_not_pushed() {
+    let pair = Pair::new();
+    let (one, two) = two_shared(&pair);
+    let a = Store::open(&pair.clone).unwrap();
+    hook(&pair.authority, Some(&content_ref(one)));
+
+    let err = a.clean_drive(one, at(500), Some("origin")).unwrap_err();
+
+    match &err {
+        StoreError::CleanNotPushed { drive, sent, .. } => assert_eq!((*drive, *sent), (one, true)),
+        other => panic!("expected the deletion refused, got {other:?}"),
+    }
+    // The event is on the authority; the content of both drives still is.
+    assert_eq!(
+        target(&pair.authority, &ref_of(one)),
+        target(&pair.clone, &ref_of(one))
+    );
+    for id in [one, two] {
+        assert!(target(&pair.authority, &content_ref(id)).is_some());
+    }
+}

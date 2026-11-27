@@ -328,6 +328,29 @@ fn a_launch_failure_prints_the_push_warning_with_it() {
     assert_eq!(end_of(&session(&setup)), Some(Ending::Failed));
 }
 
+// MIS-0045 milestone 2: a push never sends from a ref that cannot be read, and `run` says
+// which.
+
+#[test]
+fn a_ref_that_cannot_be_read_gives_one_push_warning_that_names_it() {
+    let (setup, dir) = setup();
+    let (bare, _log) = logged_authority(&setup);
+    // A loose ref whose file is no object id: git's own push would delete it on the
+    // authority. The name is none the layout reads, so only the push meets it.
+    let broken = "refs/minifactory/broken";
+    let file = setup.repo.path.join(".git").join(broken);
+    std::fs::write(&file, "this is not an object id\n").unwrap();
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_DIR", path(&dir))], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(
+        lines[0].contains("cannot push SES-0001") && lines[0].contains(broken),
+        "{lines:?}"
+    );
+    assert_eq!(git(&bare, &["for-each-ref", "refs/minifactory/"]), "");
+}
+
 /// Run by [`the_suite_helper_does_not_pass_an_inherited_session_on`] in a test process
 /// that has `MINIFACTORY_SESSION` set: a question asked through the suite's helper sees
 /// no session.

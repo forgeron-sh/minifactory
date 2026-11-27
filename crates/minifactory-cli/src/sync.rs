@@ -2,7 +2,9 @@
 //! what did not.
 
 use anyhow::Result;
-use minifactory_model::{DecisionId, DriveId, FixId, MilestoneId, MissionId, NumberedId};
+use minifactory_model::{
+    DecisionId, DriveId, EntityId, FixId, MilestoneId, MissionId, NumberedId, Question,
+};
 use minifactory_store::layout::{self, Named};
 use minifactory_store::{Flagged, Pushed, Store, Stray, Synced};
 use serde_json::{Value, json};
@@ -81,7 +83,41 @@ fn id_of(reference: &str) -> &str {
     reference.rsplit('/').next().unwrap_or(reference)
 }
 
-fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
+/// The two answers of a question whose ref diverged: the one given here and the one on
+/// the authority, `None` for a question not answered yet.
+struct Answers {
+    reference: String,
+    here: Option<String>,
+    authority: Option<String>,
+}
+
+/// The answers of each diverged ref that names a question. A question whose snapshot
+/// cannot be read on either side is left out, and its line stays as it is.
+fn answers(store: &Store, authority: &str, diverged: &[String]) -> Vec<Answers> {
+    diverged
+        .iter()
+        .filter_map(|reference| match layout::named(reference) {
+            Some(Named::Entity(EntityId::Question(id))) => {
+                let here = store.read::<Question>(id).ok()??;
+                let there = store.read_tracked::<Question>(authority, id).ok()??;
+                Some(Answers {
+                    reference: reference.clone(),
+                    here: here.snapshot.answer.map(|answer| answer.text),
+                    authority: there.snapshot.answer.map(|answer| answer.text),
+                })
+            }
+            // Only a question is answered; every other ref keeps the same line.
+            Some(Named::Entity(_) | Named::Counter(_) | Named::Content(_)) | None => None,
+        })
+        .collect()
+}
+
+/// An answer as one line: quoted, so a line break in it is escaped.
+fn quoted(answer: Option<&String>) -> String {
+    answer.map_or_else(|| "not answered".to_owned(), |text| format!("{text:?}"))
+}
+
+fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers]) -> Output {
     let fetched = &synced.fetched;
     let mut text = Vec::new();
     text.extend(
@@ -91,7 +127,17 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
             .map(|reference| format!("fetched {reference}")),
     );
     text.extend(fetched.diverged.iter().map(|reference| {
-        format!("diverged {reference}: written here and on {authority} since the last sync; left as it is")
+        let line = format!(
+            "diverged {reference}: written here and on {authority} since the last sync; left as it is"
+        );
+        match answers.iter().find(|answers| answers.reference == *reference) {
+            Some(answers) => format!(
+                "{line}; answered here: {}; on {authority}: {}",
+                quoted(answers.here.as_ref()),
+                quoted(answers.authority.as_ref())
+            ),
+            None => line,
+        }
     }));
     text.extend(fetched.refused.iter().map(|stray| {
         format!(
@@ -157,6 +203,14 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray]) -> Output {
             "contents": flagged_json(&fetched.contents),
             "dropped": fetched.dropped,
             "junk": strays_json(junk),
+            "answers": answers
+                .iter()
+                .map(|answers| json!({
+                    "reference": answers.reference,
+                    "here": answers.here,
+                    "authority": answers.authority,
+                }))
+                .collect::<Vec<_>>(),
             "pushed": pushed,
         }),
     );
@@ -244,5 +298,6 @@ pub fn run() -> Result<Output> {
     let synced = store
         .exchange(&authority)
         .map_err(|err| Failure::store(format!("cannot sync with {authority}"), &err))?;
-    Ok(report(&authority, &synced, &junk))
+    let answers = answers(&store, &authority, &synced.fetched.diverged);
+    Ok(report(&authority, &synced, &junk, &answers))
 }
