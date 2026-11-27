@@ -320,7 +320,7 @@ fn remove(path: &Path) -> Result<(), StoreError> {
 /// A drive's history, walked once, and the files of any of its saves.
 pub struct DriveRead<'a> {
     store: &'a Store,
-    id: DriveId,
+    drive: Drive,
     history: Vec<DriveSave>,
 }
 
@@ -332,8 +332,7 @@ impl DriveRead<'_> {
 
     /// What [`Store::drive_save_files`] returns for `save`.
     pub fn files(&self, save: usize) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
-        let _ = (self.store, self.id, save);
-        Ok(Vec::new())
+        self.store.save_files(&self.drive, &self.history, save)
     }
 }
 
@@ -578,14 +577,35 @@ impl Store {
         Ok(saves)
     }
 
-    /// The drive `id` and its history, read once, for `role`.
+    /// The drive `id` and its history, read once, for `role`: whoever reads several saves
+    /// of a drive asks here, instead of walking the history once for each. Checks, in
+    /// this order, that the drive exists, that `role` may read it and that it is not
+    /// cleaned, as [`Self::drive_save_files`] does, before anything is read.
     pub fn drive_read(&self, id: DriveId, role: Role) -> Result<DriveRead<'_>, StoreError> {
-        let _ = (id, role);
+        let drive = self.readable_drive(id, role)?;
+        let history = self.drive_history(id)?;
         Ok(DriveRead {
             store: self,
-            id,
-            history: Vec::new(),
+            drive,
+            history,
         })
+    }
+
+    /// The drive `id`, once it exists, `role` may read it and it is not cleaned. The
+    /// rule is checked before any save number, so a refused role learns nothing of the
+    /// saves.
+    fn readable_drive(&self, id: DriveId, role: Role) -> Result<Drive, StoreError> {
+        let drive = self.drive(id)?;
+        if !drive.may_restore(role) {
+            return Err(StoreError::DriveRefused {
+                drive: id,
+                role,
+                action: "read",
+                rule: readers_rule(&drive),
+            });
+        }
+        not_cleaned(id, &drive)?;
+        Ok(drive)
     }
 
     /// Every file of save number `save` of drive `id`, with its bytes, sorted by path, as
@@ -597,22 +617,26 @@ impl Store {
         save: usize,
         role: Role,
     ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
-        let reference = layout::content_ref(id);
-        let drive = self.drive(id)?;
-        // Before the save number, so a refused role learns nothing of the saves.
-        if !drive.may_restore(role) {
-            return Err(StoreError::DriveRefused {
-                drive: id,
-                role,
-                action: "read",
-                rule: readers_rule(&drive),
-            });
+        let drive = self.readable_drive(id, role)?;
+        if save == 0 {
+            return Ok(Vec::new());
         }
-        not_cleaned(id, &drive)?;
+        let history = self.drive_history(id)?;
+        self.save_files(&drive, &history, save)
+    }
+
+    /// The files of save number `save` (from 1) of `history`; save 0 holds none.
+    fn save_files(
+        &self,
+        drive: &Drive,
+        history: &[DriveSave],
+        save: usize,
+    ) -> Result<Vec<(String, Vec<u8>)>, StoreError> {
+        let id = drive.id;
         let Some(index) = save.checked_sub(1) else {
             return Ok(Vec::new());
         };
-        let history = self.drive_history(id)?;
+        let reference = layout::content_ref(id);
         let head = history
             .get(index)
             .ok_or(StoreError::NoSuchSave {
@@ -622,7 +646,7 @@ impl Store {
             })?
             .head;
         let mut files = self
-            .checked_files(&drive, &reference, head)?
+            .checked_files(drive, &reference, head)?
             .into_iter()
             .map(|(path, blob)| {
                 let object = self
