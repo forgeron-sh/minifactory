@@ -1,9 +1,12 @@
 //! MIS-0053 milestone 4: `run --timeout` stops a descendant of the session that left its
 //! process group (DEC-0036), and its help says where. Through an agent script of its own.
 
+#[cfg(target_os = "linux")]
 use std::time::{Duration, Instant};
 
-use crate::run::{CODER, PROMPT, Setup};
+use crate::run::Setup;
+#[cfg(target_os = "linux")]
+use crate::run::{CODER, PROMPT};
 
 /// The pid and the start time (field 22 of `/proc/<pid>/stat`) of a process, which name
 /// it for good where a pid alone can be reused; `None` when it has no entry.

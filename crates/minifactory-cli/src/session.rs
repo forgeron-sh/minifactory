@@ -243,13 +243,13 @@ pub(crate) fn fail_next_poll() {
 
 // A failure a test makes the next setting of the subreaper give: a real kernel does not
 // refuse it.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 thread_local! {
     static FAIL_NEXT_SUBREAPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Makes the next setting of the subreaper on this thread fail.
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 pub(crate) fn fail_next_subreaper() {
     FAIL_NEXT_SUBREAPER.with(|fail| fail.set(true));
 }
