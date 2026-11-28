@@ -532,7 +532,7 @@ mod imp {
         let caught = catch(ignored).map_err(SessionError::NotStarted)?;
         // Set before the spawn, cleared when this call returns by any path.
         #[cfg(target_os = "linux")]
-        let _subreaper = Subreaper::new(own_group);
+        let subreaper = Subreaper::new(own_group);
         // A signal that landed after the caller read its watch and before the handlers
         // above were set reached the watch only, which nobody reads again: read it now,
         // so it is relayed like one raised earlier.
@@ -604,7 +604,21 @@ mod imp {
                             }
                         }
                         None => {
-                            stop_group(&mut child, pid)?;
+                            #[cfg(target_os = "linux")]
+                            let adopting = subreaper.set;
+                            stop_group(&mut child, pid, || {
+                                #[cfg(target_os = "linux")]
+                                if adopting {
+                                    reap_zombies(pid)?;
+                                }
+                                Ok(())
+                            })?;
+                            // The group is stopped: a descendant that left it, and whose
+                            // parents are gone, is a child of this process now.
+                            #[cfg(target_os = "linux")]
+                            if adopting {
+                                sweep(pid)?;
+                            }
                             Ok(Ended::TimedOut)
                         }
                     }
@@ -616,13 +630,20 @@ mod imp {
     }
 
     /// Stops the session's group: TERM, a grace for it to end, then KILL for what is left.
-    fn stop_group(child: &mut Child, group: Pid) -> io::Result<()> {
+    /// `reap` runs before each probe of the group: a member that died after its parent is
+    /// a zombie of this process under a subreaper, and counts in the group until reaped.
+    fn stop_group(
+        child: &mut Child,
+        group: Pid,
+        mut reap: impl FnMut() -> io::Result<()>,
+    ) -> io::Result<()> {
         stop(
             GRACE,
             |signal| sent(kill_process_group(group, signal)),
             || {
                 // Reaped, the leader no longer counts in its group.
                 child.try_wait()?;
+                reap()?;
                 match test_kill_process_group(group) {
                     Err(Errno::SRCH) => Ok(false),
                     Ok(()) => Ok(true),
@@ -632,6 +653,132 @@ mod imp {
         )?;
         child.wait()?;
         Ok(())
+    }
+
+    /// The children of this process that are not in its own group, with their state, found
+    /// in `/proc`: a descendant of the session that left its group, or a member of the
+    /// session's group whose parent died, adopted under the subreaper. A child in the
+    /// process's own group, such as the `git` of the push thread, is never one, and
+    /// `session` is the session's own leader, which `spawn_and_wait` waits for itself.
+    #[cfg(target_os = "linux")]
+    fn adopted(session: Option<Pid>) -> io::Result<Vec<(Pid, char)>> {
+        let me = rustix::process::getpid().as_raw_nonzero().get();
+        let mine = rustix::process::getpgrp().as_raw_nonzero().get();
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            // A process may end between the listing and the read: it is no child then.
+            let Ok(entry) = entry else { continue };
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<i32>().ok())
+                .and_then(Pid::from_raw)
+            else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            let Some(stat) = super::parse_proc_stat(&text) else {
+                continue;
+            };
+            if stat.parent == me && stat.group != mine && Some(pid) != session {
+                found.push((pid, stat.state));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether `pid`, a child of this process, is reaped: by its own pid, so the exit
+    /// status of no other child is taken.
+    #[cfg(target_os = "linux")]
+    fn reaped(pid: Pid) -> io::Result<bool> {
+        match rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG) {
+            Ok(Some(_)) => Ok(true),
+            Ok(None) => Ok(false),
+            // Not a child, or reaped already.
+            Err(Errno::CHILD) => Ok(true),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Reaps the adopted children that have ended, except `session`.
+    #[cfg(target_os = "linux")]
+    fn reap_zombies(session: Pid) -> io::Result<()> {
+        for (pid, state) in adopted(Some(session))? {
+            if state == 'Z' {
+                reaped(pid)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Drops from `left` the children that are reaped.
+    #[cfg(target_os = "linux")]
+    fn reap_left(left: &std::cell::RefCell<Vec<Pid>>) -> io::Result<bool> {
+        let mut still = Vec::new();
+        for pid in left.borrow().iter() {
+            if !reaped(*pid)? {
+                still.push(*pid);
+            }
+        }
+        let any = !still.is_empty();
+        *left.borrow_mut() = still;
+        Ok(any)
+    }
+
+    /// TERM, the grace, then KILL for `found`, and reaps them all.
+    #[cfg(target_os = "linux")]
+    fn stop_adopted(found: &[(Pid, char)]) -> io::Result<()> {
+        let left = std::cell::RefCell::new(found.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
+        stop(
+            GRACE,
+            |signal| {
+                for pid in left.borrow().iter() {
+                    sent(kill_process(*pid, signal))?;
+                }
+                Ok(())
+            },
+            || reap_left(&left),
+        )?;
+        // KILL was sent to what is left: it ends at once, bar a process the kernel holds.
+        let until = Instant::now() + GRACE;
+        while reap_left(&left)? {
+            if Instant::now() >= until {
+                return Err(io::Error::other(
+                    "a descendant of the session did not end after KILL",
+                ));
+            }
+            std::thread::sleep(POLL);
+        }
+        Ok(())
+    }
+
+    /// After the group is stopped, stops the adopted children, and the children they leave
+    /// orphaned in turn, until none is left. A group that is not empty and holds no adopted
+    /// child is a member still ending, before its children are handed over: it is waited
+    /// for one grace.
+    #[cfg(target_os = "linux")]
+    fn sweep(group: Pid) -> io::Result<()> {
+        let mut quiet_since: Option<Instant> = None;
+        loop {
+            let found = adopted(None)?;
+            if found.is_empty() {
+                match test_kill_process_group(group) {
+                    Err(Errno::SRCH) => return Ok(()),
+                    Ok(()) => {}
+                    Err(err) => return Err(err.into()),
+                }
+                let since = *quiet_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= GRACE {
+                    return Ok(());
+                }
+                std::thread::sleep(POLL);
+                continue;
+            }
+            quiet_since = None;
+            stop_adopted(&found)?;
+        }
     }
 
     /// The order of [`stop_group`], apart from the system: `signal` sends to the group,
