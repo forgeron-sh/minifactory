@@ -23,7 +23,7 @@ minifactory init              # takes origin when it exists
 
 `init` records the authority in the git config (`minifactory.authority`) and adds `/.minifactory/` to `.git/info/exclude`, since drives and worktrees live there and never in the history. With another remote name: `minifactory init --authority <remote>`. A URL or a path is refused: the authority must be a remote's name.
 
-Use an absolute path or a URL for the remote. Sessions run in a worktree under `.minifactory/worktrees/`, and a relative remote such as `../authority.git` then fails to push from there.
+A relative local path such as `../authority.git` works: Minifactory reads it against the repository's root, also from the worktrees under `.minifactory/worktrees/`.
 
 ### Checks
 
@@ -144,7 +144,7 @@ Human gates are marked (gate). An agent with a role is refused at every one of t
    **Or one role at a time** (gate): `minifactory worktree MIS-0001` prints the worktree's path; `cd` there, then `minifactory run MIS-0001 coder`. `run` launches the agent in the current directory, so run it from the worktree, never from the main tree. A role that is not the mission's turn is refused with the role that is.
 5. **Review.** The reviewer agent records `review valid` or `review not-valid`. After three rounds still not valid, the mission goes to `problem` and you decide: `minifactory mission resolve MIS-0001 done|abandoned` (gate).
 6. **Merge** (gate), from the main working tree: `minifactory merge MIS-0001` merges the branch in a temporary worktree, runs the checks there, and moves the base only if they pass. It removes the mission's worktree and keeps the branch. `orchestrate` does this step itself.
-7. **Share.** `minifactory sync` pushes the refs under `refs/minifactory/`. The base branch is not pushed by `merge` or `sync`: push it with git.
+7. **Share.** `merge` pushes the mission branch, and the base branch unless it is the authority's default branch (DEC-0021, DEC-0022), which a human pushes with git. A push that fails is a warning naming the `git push` to run. `minifactory sync` sends the refs under `refs/minifactory/`; the human gates (`decision accept`, `mission ready`, ...) are written locally and print a line naming `sync` when an authority is set.
 
 Other gates: `mission hold`, `mission release`, `question answer`, `decision reject`, `decision supersede`, and `drive create`, `drive caps`, `drive clean`.
 

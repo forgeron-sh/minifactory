@@ -1,7 +1,7 @@
 +++
 id = "MIS-0056"
 title = "The full cycle on a fresh project needs no hand-run git step and counts no merged mission as queued"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
