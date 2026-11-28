@@ -187,10 +187,7 @@ fn a_verdict_and_its_fix_items_are_written_together() {
             fix_item(id.number(), 1)
         })
         .collect();
-    let group = read
-        .board()
-        .decide(&Declaration::NotValid { findings })
-        .unwrap();
+    let group = read.board().decide(&not_valid(findings)).unwrap();
     let after = store.write_group(&read, &group).unwrap();
     assert_eq!(after.board().mission().round, 1);
     assert_eq!(store.list::<FixId>().unwrap(), [fix(1), fix(2)]);
@@ -226,9 +223,7 @@ fn a_fix_item_created_by_another_writer_meanwhile_is_a_conflict() {
     allocated_up_to(&store, fix(1));
     let group = read
         .board()
-        .decide(&Declaration::NotValid {
-            findings: vec![fix_item(1, 1)],
-        })
+        .decide(&not_valid(vec![fix_item(1, 1)]))
         .unwrap();
     // Written by another writer: the store creates fix items only with their verdict.
     repo.write_history::<minifactory_model::FixSnapshot>(
@@ -300,5 +295,58 @@ fn of_racing_groups_from_one_board_exactly_one_is_written() {
             store.read_board(mis(1)).unwrap().board().mission().state,
             MissionState::Review
         );
+    }
+}
+
+#[test]
+fn a_group_whose_verdict_and_new_items_differ_is_refused_with_nothing_written() {
+    let repo = Repo::new();
+    let store = repo.store();
+    mission_in(&store);
+    let mut declarations = before_the_last_done();
+    declarations.push(last_done());
+    let read = declare(&store, declarations);
+    let verdict = |fixes: Vec<FixId>| {
+        Change::Mission(MissionEvent::Verdict {
+            mission: mis(1),
+            verdict: minifactory_model::Verdict::NotValid,
+            fixes,
+            findings: Vec::new(),
+        })
+    };
+    let cases = [
+        (
+            vec![
+                verdict(vec![fix(1), fix(2)]),
+                Change::NewFix(fix_item(1, 1)),
+            ],
+            Refusal::FixNotCreated { item: fix(2) },
+        ),
+        (
+            vec![
+                verdict(vec![fix(1)]),
+                Change::NewFix(fix_item(1, 1)),
+                Change::NewFix(fix_item(2, 1)),
+            ],
+            Refusal::FixNotListed { item: fix(2) },
+        ),
+        (
+            vec![
+                verdict(vec![fix(1), fix(1)]),
+                Change::NewFix(fix_item(1, 1)),
+            ],
+            Refusal::FixListedTwice { item: fix(1) },
+        ),
+    ];
+    let refs = repo.minifactory_refs();
+    let objects = repo.git(&["count-objects", "-v"]);
+    for (changes, expected) in cases {
+        let err = store.write_group(&read, &Group::new(changes)).unwrap_err();
+        assert!(
+            matches!(&err, StoreError::Refused(refusal) if *refusal == expected),
+            "{err}"
+        );
+        assert_eq!(repo.minifactory_refs(), refs);
+        assert_eq!(repo.git(&["count-objects", "-v"]), objects);
     }
 }

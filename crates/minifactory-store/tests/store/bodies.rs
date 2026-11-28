@@ -2,8 +2,8 @@
 //! written at creation and read back by every reader.
 
 use minifactory_model::{
-    Decision, DecisionId, Declaration, FixId, FixItem, FixSnapshot, MilestoneId, MilestoneSnapshot,
-    MissionId, MissionSnapshot,
+    Decision, DecisionId, FixId, FixItem, FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId,
+    MissionSnapshot,
 };
 use minifactory_store::Record;
 
@@ -41,10 +41,7 @@ fn board_with_bodies(store: &minifactory_store::Store) {
     let read = declare(store, declarations);
     let id = store.allocate::<FixId>().unwrap();
     let findings: Vec<FixItem> = vec![fix_item(id.number(), 1).with_body(body_of(9))];
-    let group = read
-        .board()
-        .decide(&Declaration::NotValid { findings })
-        .unwrap();
+    let group = read.board().decide(&not_valid(findings)).unwrap();
     store.write_group(&read, &group).unwrap();
 }
 

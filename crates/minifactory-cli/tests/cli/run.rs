@@ -578,9 +578,9 @@ fn missions_in_every_state(repo: &Repo) -> Vec<(String, &'static str, Option<&'s
     declare(
         &store,
         fixing,
-        vec![Declaration::NotValid {
-            findings: vec![FixItem::new(item, fixing, 1, "wrong").with_body(BODY)],
-        }],
+        vec![not_valid(vec![
+            FixItem::new(item, fixing, 1, "wrong").with_body(BODY),
+        ])],
     );
     found.push((fixing, "running", Some("fixer")));
 

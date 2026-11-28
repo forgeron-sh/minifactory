@@ -14,9 +14,7 @@ fn board_with_a_fix(store: &Store) {
     let mut declarations = before_the_last_done();
     declarations.push(last_done());
     let id = store.allocate::<FixId>().unwrap();
-    declarations.push(Declaration::NotValid {
-        findings: vec![FixItem::new(id, mis(1), 1, "finding")],
-    });
+    declarations.push(not_valid(vec![FixItem::new(id, mis(1), 1, "finding")]));
     declare(store, declarations);
 }
 

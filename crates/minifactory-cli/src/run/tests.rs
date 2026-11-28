@@ -41,6 +41,7 @@ fn filled(
         state,
         round,
         held: None,
+        round_fixes: Vec::new(),
     }
 }
 
@@ -645,6 +646,7 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
             reason: "the reviewer ended without moving the mission".to_owned(),
             next: "minifactory board MIS-0003".to_owned(),
         }),
+        round_fixes: Vec::new(),
     }
 }
 

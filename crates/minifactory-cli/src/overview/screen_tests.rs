@@ -9,7 +9,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use minifactory_model::{Decision, DecisionId, Declaration, FixEvent, FixId, FixItem, Timestamp};
+use minifactory_model::{
+    Decision, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem, Timestamp,
+};
 use minifactory_store::Record;
 use ratatui::Terminal;
 use ratatui::backend::{CrosstermBackend, TestBackend};
@@ -23,6 +25,20 @@ use crate::view::{Exit, Input, Next, scoped};
 
 const CONFIRM: &str =
     "Quit minifactory overview? Ctrl-C again or y to quit, any other key to stay.";
+
+/// A refusal that opens a round with `items`, or none after the last round.
+fn not_valid(items: Vec<FixItem>) -> Declaration {
+    Declaration::NotValid {
+        fixes: items.iter().map(|item| item.id).collect(),
+        findings: items
+            .into_iter()
+            .map(|item| Finding {
+                title: item.title,
+                body: item.body,
+            })
+            .collect(),
+    }
+}
 
 fn key(code: KeyCode) -> Next {
     Next::Key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -141,9 +157,7 @@ fn acting() -> Fixture {
         f.declare(
             problem,
             vec![
-                Declaration::NotValid {
-                    findings: vec![finding],
-                },
+                not_valid(vec![finding]),
                 Declaration::Fix(FixEvent::Started { item }),
                 Declaration::Fix(FixEvent::Done {
                     item,
@@ -152,12 +166,7 @@ fn acting() -> Fixture {
             ],
         );
     }
-    f.declare(
-        problem,
-        vec![Declaration::NotValid {
-            findings: Vec::new(),
-        }],
-    );
+    f.declare(problem, vec![not_valid(Vec::new())]);
     f
 }
 

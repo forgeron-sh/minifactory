@@ -55,9 +55,7 @@ fn abandoned(dir: &Path, n: u32) {
         &store,
         id,
         vec![
-            Declaration::NotValid {
-                findings: Vec::new(),
-            },
+            not_valid(Vec::new()),
             Declaration::Resolve {
                 resolution: Resolution::Abandoned,
             },
