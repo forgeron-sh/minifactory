@@ -142,4 +142,69 @@ mod tests {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
         }
     }
+
+    /// What every text names: how to read the work, how to ask, the notebook, and the
+    /// commands it never runs.
+    const COMMON: [&str; 8] = [
+        "minifactory show",
+        "minifactory question ask",
+        "--option",
+        "MINIFACTORY_ANSWERS",
+        "minifactory notebook",
+        "minifactory mission ready",
+        "minifactory merge",
+        "minifactory orchestrate",
+    ];
+
+    /// A project on Minifactory has no such files and may not use Rust.
+    const FORBIDDEN: [&str; 5] = ["work/", "mission.md", ".claude/", "fix-brief", "cargo"];
+
+    fn required(role: &str) -> Vec<&'static str> {
+        let own: &[&str] = match role {
+            "coder" => &[
+                "minifactory board",
+                "minifactory milestone start",
+                "minifactory milestone tests-written",
+                "minifactory milestone implementation-done",
+                "minifactory milestone done",
+                "--files",
+                "minifactory checks",
+                "minifactory drive save",
+                "milestones/",
+            ],
+            "fixer" => &[
+                "minifactory board",
+                "minifactory fix start",
+                "minifactory fix done",
+                "minifactory log",
+                "minifactory checks",
+                "fixes/",
+            ],
+            _ => &[],
+        };
+        COMMON.iter().chain(own).copied().collect()
+    }
+
+    #[test]
+    fn each_text_names_the_commands_of_its_role() {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER)] {
+            for needed in required(role) {
+                assert!(text.contains(needed), "{role} lacks {needed:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn no_text_names_a_file_of_this_repository_or_a_rust_tool() {
+        for (role, text) in [
+            ("author", AUTHOR),
+            ("coder", CODER),
+            ("reviewer", REVIEWER),
+            ("fixer", FIXER),
+        ] {
+            for banned in FORBIDDEN {
+                assert!(!text.contains(banned), "{role} holds {banned:?}");
+            }
+        }
+    }
 }
