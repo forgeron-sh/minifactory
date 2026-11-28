@@ -1384,3 +1384,61 @@ fn run_records_heartbeats_and_its_end_while_another_process_holds_the_lock() {
     assert_eq!(output.status.code(), Some(5), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
 }
+
+// MIS-0055 (DEC-0032): `run` is a human gate, so its session records name the human; its
+// saves keep the session's role in their `Saved-by:` line.
+
+#[test]
+fn a_runs_session_records_and_counter_name_the_human_and_its_save_the_session_role() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_WRITE", path(&folder.join(NOTES))),
+            ("AGENT_PAUSE", "3"),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(heartbeats(&setup, ses(1)) >= 1);
+    let found = actors(&setup.repo.path, "SES-0001");
+    assert!(found.len() >= 3, "created, heartbeats, ended: {found:?}");
+    assert!(found.iter().all(|actor| actor == "human"), "{found:?}");
+    let counter = "refs/minifactory/counters/sessions";
+    assert!(
+        last_paragraph(&setup.repo.path, counter).starts_with("Written-by: human\nNonce: "),
+        "{}",
+        last_paragraph(&setup.repo.path, counter)
+    );
+    // The save the run made for the coder: its role, and no line of the entity commits.
+    let message = git(&setup.repo.path, &["log", "-1", "--format=%B", CONTENT]);
+    assert!(
+        last_paragraph(&setup.repo.path, CONTENT).starts_with("Saved-by: coder\nNonce: "),
+        "{message}"
+    );
+    assert!(
+        !message.lines().any(|line| line.starts_with("Written-by:")),
+        "{message}"
+    );
+}
+
+#[test]
+fn the_lost_record_of_a_stale_session_names_the_human() {
+    let setup = sessioned();
+    let store = setup.repo.store();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let old = Timestamp::from_unix_seconds(unix_now() - 10_000);
+    let stale = Session::start(id, mis1(), Role::Coder, "dead-box", old, 300).unwrap();
+    store
+        .append::<Session>(id, None, &Record::Created(stale), Role::Reviewer)
+        .unwrap();
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // Created by a reviewer in this test, so only the record `run` wrote is the human's.
+    assert_eq!(
+        actors(&setup.repo.path, "SES-0001"),
+        ["agent:reviewer", "human"]
+    );
+}
