@@ -846,6 +846,101 @@ fn windows_relative_appdata_is_refused() {
     }
 }
 
+// MIS-0051 milestone 1: the variable that placed the configuration.
+
+fn unix_variable(xdg_config_home: Option<&str>, home: Option<&str>) -> Option<&'static str> {
+    config_variable(
+        Platform::Unix,
+        &ConfigVars {
+            xdg_config_home: xdg_config_home.and_then(os),
+            home: home.and_then(os),
+            appdata: os("C:\\Users\\a\\AppData\\Roaming"),
+        },
+    )
+}
+
+fn windows_variable(appdata: Option<&str>) -> Option<&'static str> {
+    config_variable(
+        Platform::Windows,
+        &ConfigVars {
+            xdg_config_home: os("/home/a/.xdg"),
+            home: os("/home/a"),
+            appdata: appdata.and_then(os),
+        },
+    )
+}
+
+#[test]
+fn the_variable_is_xdg_config_home_when_it_is_absolute() {
+    assert_eq!(
+        unix_variable(Some("/home/a/.xdg"), Some("/home/a")),
+        Some("XDG_CONFIG_HOME")
+    );
+    assert_eq!(
+        unix_variable(Some("/home/a/.xdg"), None),
+        Some("XDG_CONFIG_HOME")
+    );
+}
+
+#[test]
+fn the_variable_is_home_when_xdg_config_home_is_unset_empty_or_relative() {
+    for xdg in [None, Some(""), Some("xdg")] {
+        assert_eq!(unix_variable(xdg, Some("/home/a")), Some("HOME"), "{xdg:?}");
+    }
+}
+
+#[test]
+fn there_is_no_variable_when_neither_is_absolute() {
+    for xdg in [None, Some(""), Some("xdg")] {
+        for home in [None, Some(""), Some("home/a")] {
+            assert_eq!(unix_variable(xdg, home), None, "{xdg:?} {home:?}");
+        }
+    }
+}
+
+#[test]
+fn the_variable_is_appdata_on_windows_when_it_is_absolute() {
+    for appdata in ["C:\\Users\\a\\AppData\\Roaming", "\\\\server\\share"] {
+        assert_eq!(
+            windows_variable(Some(appdata)),
+            Some("APPDATA"),
+            "{appdata}"
+        );
+    }
+    for appdata in [None, Some(""), Some("AppData\\Roaming"), Some("/home/a")] {
+        assert_eq!(windows_variable(appdata), None, "{appdata:?}");
+    }
+}
+
+#[test]
+fn the_variable_is_none_exactly_when_the_location_fails() {
+    let values = [None, Some(""), Some("rel"), Some("/abs")];
+    for xdg in values {
+        for home in values {
+            assert_eq!(
+                unix_variable(xdg, home).is_none(),
+                unix(xdg, home).is_err(),
+                "{xdg:?} {home:?}"
+            );
+        }
+    }
+    let appdata = [
+        None,
+        Some(""),
+        Some("rel"),
+        Some("/abs"),
+        Some("C:\\a"),
+        Some("\\\\s\\h"),
+    ];
+    for value in appdata {
+        assert_eq!(
+            windows_variable(value).is_none(),
+            windows(value).is_err(),
+            "{value:?}"
+        );
+    }
+}
+
 // MIS-0021 milestone 1: the session's lifecycle.
 
 const NOW: u64 = 1_800_000_000;

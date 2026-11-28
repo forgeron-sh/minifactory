@@ -844,6 +844,11 @@ pub fn config_location<'a>(platform: Platform, vars: &ConfigVars<'a>) -> Result<
     }
 }
 
+/// The variable `config_location` placed the configuration with, so a refusal can name it.
+pub fn config_variable(_platform: Platform, _vars: &ConfigVars<'_>) -> Option<&'static str> {
+    None
+}
+
 /// The configuration file in the user's configuration directory, from this process's
 /// environment.
 fn config_path(what: &str) -> Result<PathBuf, Failure> {
