@@ -299,6 +299,7 @@ pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<Miss
         candidates.push(Candidate {
             snapshot: entry.snapshot,
             validated,
+            merged: false,
         });
     }
     Ok(queue::build(&candidates, questions))

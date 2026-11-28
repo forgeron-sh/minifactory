@@ -217,6 +217,15 @@ impl Store {
         })
     }
 
+    /// Whether the mission's branch is merged into the base, by the rule of
+    /// [`Prepared::AlreadyMerged`]: the branch exists and has no commit the base lacks.
+    /// False when it does not exist, when it has such a commit, and when the current
+    /// branch is detached or a mission's, so there is no base.
+    pub fn branch_merged(&self, mission: MissionId) -> Result<bool, StoreError> {
+        let _ = mission;
+        Ok(false)
+    }
+
     /// The commit a ref names, `None` when it does not exist.
     fn commit_of(&self, name: &str) -> Result<Option<Head>, StoreError> {
         let out = self.git_output("for-each-ref", &["--format=%(objectname)", name])?;

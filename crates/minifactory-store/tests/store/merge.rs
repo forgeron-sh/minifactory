@@ -614,3 +614,52 @@ fn the_default_branch_of_a_remote_whose_head_names_a_missing_branch_is_none() {
     git(&bare, &["symbolic-ref", "HEAD", "refs/heads/nothing"]);
     assert_eq!(repo.store().remote_default_branch("origin").unwrap(), None);
 }
+
+// MIS-0056 milestone 3: whether a mission's branch is merged into the base.
+
+#[test]
+fn a_mission_with_no_branch_is_not_merged() {
+    let repo = Repo::new();
+    write_and_commit(&repo.path, "README.md", "code\n");
+    assert!(!repo.store().branch_merged(mission()).unwrap());
+}
+
+#[test]
+fn a_branch_with_a_commit_the_base_lacks_is_not_merged() {
+    let repo = repo_with_mission();
+    assert!(!repo.store().branch_merged(mission()).unwrap());
+}
+
+#[test]
+fn a_branch_with_no_commit_of_its_own_is_merged() {
+    let repo = Repo::new();
+    write_and_commit(&repo.path, "README.md", "code\n");
+    repo.store().add_mission_worktree(mission()).unwrap();
+    repo.store().remove_mission_worktree(mission()).unwrap();
+    assert!(repo.store().branch_merged(mission()).unwrap());
+}
+
+#[test]
+fn a_branch_is_merged_once_the_base_moved_to_include_it() {
+    let repo = repo_with_mission();
+    let store = repo.store();
+    let merge = ready(store.prepare_merge(mission()).unwrap());
+    assert!(!store.branch_merged(mission()).unwrap(), "before the move");
+    store.move_base(&merge).unwrap();
+    assert!(store.branch_merged(mission()).unwrap(), "after the move");
+}
+
+#[test]
+fn on_a_detached_head_or_a_mission_branch_there_is_no_base_and_nothing_is_merged() {
+    let repo = Repo::new();
+    write_and_commit(&repo.path, "README.md", "code\n");
+    repo.store().add_mission_worktree(mission()).unwrap();
+    repo.store().remove_mission_worktree(mission()).unwrap();
+    repo.git(&["checkout", "-q", "minifactory/MIS-0031"]);
+    assert!(
+        !repo.store().branch_merged(mission()).unwrap(),
+        "on its branch"
+    );
+    detach(&repo);
+    assert!(!repo.store().branch_merged(mission()).unwrap(), "detached");
+}

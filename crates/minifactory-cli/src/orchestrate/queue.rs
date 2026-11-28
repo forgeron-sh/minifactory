@@ -14,6 +14,10 @@ pub struct Candidate {
     pub snapshot: MissionSnapshot,
     /// When its `Validated` event was written; none if the log has no such event.
     pub validated: Option<Timestamp>,
+    /// Whether its branch is merged into the base. Read for `done` missions only: any
+    /// other state is false, since a running mission's fresh branch has no commit of its
+    /// own and must stay queued.
+    pub merged: bool,
 }
 
 /// The missions to carry, in order: oldest validation first, the lower number on equal

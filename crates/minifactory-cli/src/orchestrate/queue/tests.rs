@@ -20,6 +20,14 @@ fn candidate(number: u32, state: MissionState, validated: Option<Timestamp>) -> 
             round_fixes: Vec::new(),
         },
         validated,
+        merged: false,
+    }
+}
+
+fn merged(number: u32, state: MissionState, validated: Option<Timestamp>) -> Candidate {
+    Candidate {
+        merged: true,
+        ..candidate(number, state, validated)
     }
 }
 
@@ -231,4 +239,34 @@ fn any_other_stop_in_a_carried_state_is_held() {
             "{state:?}"
         );
     }
+}
+
+// MIS-0056 milestone 3: a done mission whose branch is merged is not carried.
+
+#[test]
+fn a_done_mission_whose_branch_is_merged_is_left_out() {
+    let candidates = [
+        merged(1, MissionState::Done, at(100)),
+        candidate(2, MissionState::Ready, at(200)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [2]);
+}
+
+#[test]
+fn a_done_mission_whose_branch_is_not_merged_is_kept() {
+    let candidates = [
+        candidate(1, MissionState::Done, at(100)),
+        merged(2, MissionState::Done, at(50)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [1]);
+}
+
+#[test]
+fn a_ready_running_or_review_mission_is_kept_whatever_its_merged_flag_says() {
+    let candidates = [
+        merged(1, MissionState::Review, at(300)),
+        merged(2, MissionState::Ready, at(100)),
+        merged(3, MissionState::Running, at(200)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &[])), [2, 3, 1]);
 }
