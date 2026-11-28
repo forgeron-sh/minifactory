@@ -191,6 +191,13 @@ impl Store {
         args: &[&str],
     ) -> Result<String, StoreError> {
         let mut git = Command::new("git");
+        // A relative URL of a remote is read against the process's directory, which is
+        // wherever the human or a mission's worktree put it. Git itself reads it
+        // against the main worktree when run there, so the store runs there too. A
+        // store with no working tree keeps the process's directory.
+        if dir.is_none() && self.workdir().is_some() {
+            git.current_dir(self.main_root()?);
+        }
         match dir {
             // Read-only commands of a worktree would otherwise refresh its index.
             Some(dir) => git.arg("-C").arg(dir).arg("--no-optional-locks"),
