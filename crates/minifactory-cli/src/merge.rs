@@ -15,6 +15,12 @@ use crate::shown;
 use crate::worktree;
 
 pub fn run(input: &str) -> Result<Output> {
+    run_said(input).map(|(output, _)| output)
+}
+
+/// [`run`], and the lines `orchestrate` says for the merge: the first line of the text,
+/// and the push's.
+pub(crate) fn run_said(input: &str) -> Result<(Output, Vec<String>)> {
     require_human(Actor::from_env()?, "merge")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     // Before the first step, so no signal of the whole merge goes unseen (DEC-0026).
@@ -53,12 +59,23 @@ pub fn run(input: &str) -> Result<Output> {
                     "resolve the conflict on minifactory/{id}, then run minifactory merge {id} again"
                 ),
             )
+        } else if matches!(err, StoreError::MergeOntoMissionBranch { .. }) {
+            // A mission worktree is where the human is when the merge is refused: the
+            // fix is the main worktree, where the base is checked out.
+            let main = store
+                .main_root()
+                .map_or_else(|_| "the main worktree".to_owned(), |path| path.display().to_string());
+            Failure::store_or(
+                &what,
+                &err,
+                format!("cd {main}, then minifactory merge {id}"),
+            )
         } else {
             Failure::store(&what, &err)
         }
     })?;
     let merge = match prepared {
-        Prepared::AlreadyMerged => return Ok(already_merged(id)),
+        Prepared::AlreadyMerged => return Ok(said_first(already_merged(id))),
         Prepared::Ready(merge) => merge,
     };
     let mut steps = Real {
@@ -69,14 +86,27 @@ pub fn run(input: &str) -> Result<Output> {
         watch: &watch,
     };
     Ok(match proceed(&mut steps)? {
-        Course::Failed { outcomes, failed } => failing(id, &merge, &outcomes, &failed),
-        Course::Interrupted { outcomes, code } => interrupted(id, &merge, &outcomes, code),
+        Course::Failed { outcomes, failed } => said_first(failing(id, &merge, &outcomes, &failed)),
+        Course::Interrupted { outcomes, code } => {
+            said_first(interrupted(id, &merge, &outcomes, code))
+        }
         Course::Moved {
             outcomes,
             then,
             pushes,
-        } => merged(&store, id, &merge, &outcomes, then, &pushes),
+        } => {
+            let output = merged(&store, id, &merge, &outcomes, then, &pushes);
+            let mut said: Vec<String> = output.text().lines().take(1).map(str::to_owned).collect();
+            said.extend(pushes.lines.iter().cloned());
+            (output, said)
+        }
     })
+}
+
+/// An output whose first line is all `orchestrate` says of it.
+fn said_first(output: Output) -> (Output, Vec<String>) {
+    let said = output.text().lines().take(1).map(str::to_owned).collect();
+    (output, said)
 }
 
 /// The steps of a merge on the repository, watching the signals.
@@ -112,8 +142,55 @@ impl Steps for Real<'_> {
     }
 
     fn push(&mut self) -> Pushes {
-        Pushes::default()
+        push_to_authority(self.store, self.merge, self.id)
     }
+}
+
+/// Pushes the mission's branch, then the base, to the authority when one is set
+/// (DEC-0022). The base goes only when it is not the authority's default branch: that
+/// one is the human's (DEC-0021), and so it is when the default cannot be read. Each
+/// branch goes on its own, so a refusal of one stops neither the other nor the merge,
+/// whose base has moved: it is a warning that names the push to do by hand.
+fn push_to_authority(store: &Store, merge: &PreparedMerge, id: MissionId) -> Pushes {
+    let mut pushes = Pushes::default();
+    let Some(authority) = store.authority() else {
+        return pushes;
+    };
+    let base = merge.base.as_str();
+    let mission = format!("minifactory/{id}");
+    let mut push = |pushes: &mut Pushes, branch: &str| match store.push_branch(&authority, branch) {
+        Ok(()) => {
+            pushes.lines.push(format!("pushed {branch} to {authority}"));
+            pushes.pushed.push(branch.to_owned());
+        }
+        Err(err) => pushes.warnings.push(format!(
+            "{branch} not pushed to {authority}: {}; git push {authority} {branch}",
+            cause(&err)
+        )),
+    };
+    push(&mut pushes, &mission);
+    match store.remote_default_branch(&authority) {
+        Ok(Some(default)) if default == base => pushes.lines.push(format!(
+            "{base} not pushed: it is the default branch of {authority}; git push {authority} {base} publishes it"
+        )),
+        Ok(None) => pushes.lines.push(format!(
+            "{base} not pushed: the default branch of {authority} cannot be read; git push {authority} {base} publishes it"
+        )),
+        Ok(Some(_)) => push(&mut pushes, base),
+        Err(err) => pushes.warnings.push(format!(
+            "{base} not pushed to {authority}: {}; git push {authority} {base}",
+            cause(&err)
+        )),
+    }
+    pushes
+}
+
+/// What a store error says, on one line.
+fn cause(err: &StoreError) -> String {
+    err.to_string()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// How far a merge got, in the order of its steps (DEC-0026).
@@ -183,10 +260,16 @@ pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
     }
     steps.move_base()?;
     let then = steps.interrupted();
+    // No step starts once an interrupt is seen: the human pushes by hand.
+    let pushes = if then.is_none() {
+        steps.push()
+    } else {
+        Pushes::default()
+    };
     Ok(Course::Moved {
         outcomes,
         then,
-        pushes: Pushes::default(),
+        pushes,
     })
 }
 
@@ -372,7 +455,7 @@ fn merged(
     merge: &PreparedMerge,
     outcomes: &[Outcome],
     then: Option<u8>,
-    _pushes: &Pushes,
+    pushes: &Pushes,
 ) -> Output {
     let had_worktree = matches!(store.mission_worktree(id), Ok(Some(_)));
     // The rules of `minifactory worktree --remove`: refused while it holds uncommitted
@@ -388,6 +471,7 @@ fn merged(
         format!("merged {id} into {} at {}", merge.base, merge.commit)
     };
     let mut text = vec![first];
+    text.extend(pushes.lines.iter().cloned());
     text.extend(outcomes.iter().map(line));
     let mut warning = None;
     let removed = match removal {
@@ -415,10 +499,14 @@ fn merged(
             "tip": merge.tip.to_string(),
             "checks": outcomes.iter().map(entry).collect::<Vec<_>>(),
             "worktree_removed": removed,
+            "pushed": pushes.pushed,
         }),
     );
     if let Some(warning) = warning {
         output.warn(warning);
+    }
+    for warning in &pushes.warnings {
+        output.warn(warning.clone());
     }
     if then.is_some() {
         output.insert("interrupted", json!(true));

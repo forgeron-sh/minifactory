@@ -647,8 +647,8 @@ fn an_authority_that_cannot_be_reached_warns_once_for_each_branch() {
 #[test]
 fn an_authority_that_names_no_remote_warns_and_the_merge_stands() {
     let repo = setup(&passing());
-    let set = repo.run(&["init", "--authority", "nowhere"]);
-    assert_eq!(set.code, 0, "{}", set.stderr);
+    // `init` refuses a name that is no remote, so the key is set by hand.
+    repo.git(&["config", "minifactory.authority", "nowhere"]);
     let run = repo.run(&["merge", "MIS-0001"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert!(

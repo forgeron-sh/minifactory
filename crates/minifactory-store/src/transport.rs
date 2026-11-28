@@ -843,13 +843,24 @@ impl Store {
     /// Pushes the local branch `branch` to the remote's branch of the same name, never
     /// forced: a branch that does not move forward on the remote is refused and left.
     pub fn push_branch(&self, remote: &str, branch: &str) -> Result<(), StoreError> {
-        let _ = (remote, branch);
-        Ok(())
+        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.run_git(
+            "push",
+            &["--porcelain", "--end-of-options", remote, &refspec],
+        )
     }
 
-    /// The branch the remote's HEAD names, `None` when it names nothing.
+    /// The branch the remote's HEAD names, `None` when it names nothing: a HEAD that
+    /// names a branch the remote does not have yet is not listed by git.
     pub fn remote_default_branch(&self, remote: &str) -> Result<Option<String>, StoreError> {
-        let _ = remote;
-        Ok(None)
+        let listed = self.git_output(
+            "ls-remote",
+            &["--symref", "--end-of-options", remote, "HEAD"],
+        )?;
+        Ok(listed.lines().find_map(|line| {
+            let (target, name) = line.split_once('\t')?;
+            let branch = target.strip_prefix("ref: refs/heads/")?;
+            (name == "HEAD").then(|| branch.to_owned())
+        }))
     }
 }

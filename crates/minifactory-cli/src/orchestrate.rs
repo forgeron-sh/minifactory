@@ -16,7 +16,7 @@ use serde_json::json;
 
 use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
-use crate::output::Output;
+use crate::output::{Output, warn_now};
 use crate::run::{Turn, hold_reason, turn, waiting_on};
 use crate::session::{
     Ended, Relay, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait_with,
@@ -666,7 +666,7 @@ impl Ports for Live<'_> {
     }
 
     fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
-        let output = match merge::run(&self.text) {
+        let (output, said) = match merge::run_said(&self.text) {
             Ok(output) => output,
             Err(err) => {
                 return Ok(Err(stop_of(
@@ -681,9 +681,12 @@ impl Ports for Live<'_> {
                 &format!("minifactory merge {}", self.id),
             )));
         }
-        let text = output.text();
-        let line = text.lines().next().unwrap_or_default().to_owned();
-        self.say(line);
+        for warning in output.warnings() {
+            warn_now(warning);
+        }
+        for line in said {
+            self.say(line);
+        }
         Ok(Ok(()))
     }
 }
