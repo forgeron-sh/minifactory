@@ -1246,15 +1246,15 @@ struct Watched {
     watch: watch::Watch,
 }
 
+/// How many unsaved paths the warning names.
+const UNSAVED_SHOWN: usize = 3;
+
 /// The record of the session `run` launches (DEC-0016): created before the agent, a
 /// heartbeat at its interval, its end, each pushed to the authority when there is one.
 /// It also saves the drives the session's role may write, once writing stops and at the
 /// end (DEC-0020). Once the session exists, no write, save or push stops the agent: a
 /// failure is one warning. Pushes run on a thread of their own (NB-0083), so none holds
 /// the poll loop.
-/// How many unsaved paths the warning names.
-const UNSAVED_SHOWN: usize = 3;
-
 struct Recorder<'a> {
     store: &'a Store,
     id: SessionId,
