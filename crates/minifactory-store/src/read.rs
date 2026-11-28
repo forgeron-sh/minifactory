@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use minifactory_model::{
     Board, Decision, Drive, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Question, Session, Timestamp,
+    MissionSnapshot, NumberedId, Question, Role, Session, Timestamp,
 };
 use serde::de::DeserializeOwned;
 
@@ -94,6 +94,9 @@ pub struct Logged<R> {
     /// The commit time, which the store sets to the time of the write.
     pub at: Timestamp,
     pub record: R,
+    /// Who wrote the commit, from the `Written-by:` line of its last paragraph; `None`
+    /// when it has none or names no role, as every commit written before DEC-0032 does.
+    pub actor: Option<Role>,
 }
 
 /// An entity whose latest snapshot is not what its history replays to.
@@ -343,6 +346,7 @@ impl Store {
                 head,
                 at: self.written_at(head)?,
                 record: parse(reference, EVENT_FILE, &commit.event)?,
+                actor: None,
             });
         }
         logged.reverse();
