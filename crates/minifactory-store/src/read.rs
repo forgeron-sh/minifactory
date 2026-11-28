@@ -4,12 +4,13 @@ use std::collections::BTreeMap;
 
 use minifactory_model::{
     Board, Decision, Drive, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Question, Session, Timestamp,
+    MissionSnapshot, NumberedId, Question, Role, Session, Timestamp,
 };
 use serde::de::DeserializeOwned;
 
 use crate::layout::{self, Named};
 use crate::stored::{Record, RecordOf, Stored};
+use crate::write::{WRITTEN_BY, role_in_last_paragraph};
 use crate::{Head, Store, StoreError};
 
 /// File names in the tree of every entity commit.
@@ -94,6 +95,9 @@ pub struct Logged<R> {
     /// The commit time, which the store sets to the time of the write.
     pub at: Timestamp,
     pub record: R,
+    /// Who wrote the commit, from the `Written-by:` line of its last paragraph; `None`
+    /// when it has none or names no role, as every commit written before DEC-0032 does.
+    pub actor: Option<Role>,
 }
 
 /// An entity whose latest snapshot is not what its history replays to.
@@ -125,6 +129,7 @@ struct Commit {
     parents: Vec<Head>,
     event: Vec<u8>,
     state: Vec<u8>,
+    message: String,
 }
 
 /// The entity a `state.json` is the snapshot of, whatever its type. Each type's
@@ -199,6 +204,7 @@ impl Store {
             parents,
             event: file(EVENT_FILE)?,
             state: file(STATE_FILE)?,
+            message: String::from_utf8_lossy(commit.message_raw_sloppy()).into_owned(),
         })
     }
 
@@ -343,6 +349,7 @@ impl Store {
                 head,
                 at: self.written_at(head)?,
                 record: parse(reference, EVENT_FILE, &commit.event)?,
+                actor: role_in_last_paragraph(&commit.message, WRITTEN_BY),
             });
         }
         logged.reverse();

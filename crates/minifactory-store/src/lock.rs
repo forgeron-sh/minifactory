@@ -126,8 +126,8 @@ impl Writer<'_> {
     }
 
     /// [`Store::allocate`], under the lock this writer holds.
-    pub fn allocate<I: NumberedId>(&self) -> Result<I, StoreError> {
-        self.store.allocate::<I>()
+    pub fn allocate<I: NumberedId>(&self, actor: Role) -> Result<I, StoreError> {
+        self.store.allocate::<I>(actor)
     }
 
     /// [`Store::append`], under the lock this writer holds.
@@ -136,13 +136,19 @@ impl Writer<'_> {
         id: S::Id,
         head: Option<Head>,
         record: &RecordOf<S>,
+        actor: Role,
     ) -> Result<Head, StoreError> {
-        self.store.append::<S>(id, head, record)
+        self.store.append::<S>(id, head, record, actor)
     }
 
     /// [`Store::write_group`], under the lock this writer holds.
-    pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
-        self.store.write_group_held(read, group)
+    pub fn write_group(
+        &self,
+        read: &BoardRead,
+        group: &Group,
+        actor: Role,
+    ) -> Result<BoardRead, StoreError> {
+        self.store.write_group_held(read, group, actor)
     }
 
     /// [`Store::create_mission_with_drive`], under the lock this writer holds.
@@ -150,8 +156,10 @@ impl Writer<'_> {
         &self,
         mission: &minifactory_model::Mission,
         drive: &minifactory_model::Drive,
+        actor: Role,
     ) -> Result<(crate::Head, crate::Head), StoreError> {
-        self.store.create_mission_with_drive_held(mission, drive)
+        self.store
+            .create_mission_with_drive_held(mission, drive, actor)
     }
 
     /// [`Store::save_drive`], under the lock this writer holds.

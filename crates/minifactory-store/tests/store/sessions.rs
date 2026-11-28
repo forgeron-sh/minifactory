@@ -34,9 +34,9 @@ fn exited(seconds: u64) -> RecordOf<Session> {
 
 /// SES-0001 allocated and created through the store.
 fn created(store: &Store) -> minifactory_store::Head {
-    assert_eq!(store.allocate::<SessionId>().unwrap(), ses(1));
+    assert_eq!(store.allocate::<SessionId>(HUMAN_ACTOR).unwrap(), ses(1));
     store
-        .append::<Session>(ses(1), None, &Record::Created(session(1)))
+        .append::<Session>(ses(1), None, &Record::Created(session(1)), HUMAN_ACTOR)
         .unwrap()
 }
 
@@ -72,10 +72,12 @@ fn a_session_lives_at_its_ref_and_its_counter() {
             .is_some()
     );
     // Its own counter: other kinds still start at 1.
-    assert_eq!(store.allocate::<SessionId>().unwrap(), ses(2));
-    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(1));
+    assert_eq!(store.allocate::<SessionId>(HUMAN_ACTOR).unwrap(), ses(2));
+    assert_eq!(store.allocate::<MissionId>(HUMAN_ACTOR).unwrap(), mis(1));
     assert_eq!(
-        store.allocate::<minifactory_model::DriveId>().unwrap(),
+        store
+            .allocate::<minifactory_model::DriveId>(HUMAN_ACTOR)
+            .unwrap(),
         minifactory_model::DriveId::new(1)
     );
 }
@@ -86,10 +88,10 @@ fn allocate_create_heartbeat_end() {
     let store = repo.store();
     let head = created(&store);
     let head = store
-        .append::<Session>(ses(1), Some(head), &heartbeat(START + 300))
+        .append::<Session>(ses(1), Some(head), &heartbeat(START + 300), HUMAN_ACTOR)
         .unwrap();
     let head = store
-        .append::<Session>(ses(1), Some(head), &exited(START + 400))
+        .append::<Session>(ses(1), Some(head), &exited(START + 400), HUMAN_ACTOR)
         .unwrap();
 
     let expected = session(1)
@@ -141,7 +143,7 @@ fn a_creation_is_a_start() {
         at: at(START + 900),
     });
     store
-        .append::<Session>(ses(1), None, &Record::Created(definition))
+        .append::<Session>(ses(1), None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     let read = store.read::<Session>(ses(1)).unwrap().unwrap().snapshot;
     assert_eq!(read, session(1));
@@ -153,11 +155,11 @@ fn a_refused_session_event_writes_nothing() {
     let store = repo.store();
     let head = created(&store);
     let head = store
-        .append::<Session>(ses(1), Some(head), &heartbeat(START + 600))
+        .append::<Session>(ses(1), Some(head), &heartbeat(START + 600), HUMAN_ACTOR)
         .unwrap();
     let before = repo.minifactory_refs();
 
-    let earlier = store.append::<Session>(ses(1), Some(head), &heartbeat(START + 599));
+    let earlier = store.append::<Session>(ses(1), Some(head), &heartbeat(START + 599), HUMAN_ACTOR);
     assert!(matches!(
         earlier,
         Err(StoreError::Refused(Refusal::SessionBackwards { .. }))
@@ -165,11 +167,11 @@ fn a_refused_session_event_writes_nothing() {
     assert_eq!(repo.minifactory_refs(), before);
 
     let head = store
-        .append::<Session>(ses(1), Some(head), &exited(START + 700))
+        .append::<Session>(ses(1), Some(head), &exited(START + 700), HUMAN_ACTOR)
         .unwrap();
     let before = repo.minifactory_refs();
     for record in [heartbeat(START + 800), exited(START + 800)] {
-        let after_end = store.append::<Session>(ses(1), Some(head), &record);
+        let after_end = store.append::<Session>(ses(1), Some(head), &record, HUMAN_ACTOR);
         assert!(
             matches!(
                 after_end,
@@ -185,6 +187,7 @@ fn a_refused_session_event_writes_nothing() {
         &Record::Event(SessionEvent::Lost {
             at: at(START + 800),
         }),
+        HUMAN_ACTOR,
     );
     assert!(matches!(
         lost,
@@ -195,7 +198,7 @@ fn a_refused_session_event_writes_nothing() {
     // An end before any start: an event on a session that was never created.
     allocated_up_to(&store, ses(2));
     let before = repo.minifactory_refs();
-    let no_start = store.append::<Session>(ses(2), None, &exited(START));
+    let no_start = store.append::<Session>(ses(2), None, &exited(START), HUMAN_ACTOR);
     assert!(matches!(no_start, Err(StoreError::WrongRecord { .. })));
     assert_eq!(repo.minifactory_refs(), before);
 
@@ -204,7 +207,7 @@ fn a_refused_session_event_writes_nothing() {
     let before = repo.minifactory_refs();
     let mut human = session(3);
     human.role = Role::Human(HumanForm::Terminal);
-    let refused = store.append::<Session>(ses(3), None, &Record::Created(human));
+    let refused = store.append::<Session>(ses(3), None, &Record::Created(human), HUMAN_ACTOR);
     assert!(
         matches!(
             refused,
@@ -268,7 +271,7 @@ fn a_session_reaches_a_second_clone_through_sync() {
     let store = Store::open(&pair.clone).unwrap();
     let head = created(&store);
     store
-        .append::<Session>(ses(1), Some(head), &heartbeat(START + 300))
+        .append::<Session>(ses(1), Some(head), &heartbeat(START + 300), HUMAN_ACTOR)
         .unwrap();
     store.sync("origin").unwrap();
 
@@ -281,7 +284,7 @@ fn a_session_reaches_a_second_clone_through_sync() {
     assert_eq!(there, here);
     assert_eq!(other.verify::<Session>(ses(1)).unwrap(), None);
     // The counter came too: the other clone takes the next number.
-    assert_eq!(other.allocate::<SessionId>().unwrap(), ses(2));
+    assert_eq!(other.allocate::<SessionId>(HUMAN_ACTOR).unwrap(), ses(2));
     assert_eq!(
         refs_of(&other_path)
             .into_iter()
@@ -303,7 +306,7 @@ fn a_session_created_with_a_line_break_in_its_host_is_refused_and_nothing_is_wri
         let mut evil = session(1);
         evil.host = format!("evil{control}SES-9999  running");
         let err = store
-            .append::<Session>(ses(1), None, &Record::Created(evil))
+            .append::<Session>(ses(1), None, &Record::Created(evil), HUMAN_ACTOR)
             .unwrap_err();
         assert!(
             matches!(
@@ -328,7 +331,7 @@ fn a_lost_end_on_a_running_session_is_refused_and_nothing_is_written() {
     let before = repo.minifactory_refs();
     let stale = START + 3 * 300;
     let lost = |seconds| Record::Event(SessionEvent::Lost { at: at(seconds) });
-    let refused = store.append::<Session>(ses(1), Some(head), &lost(stale - 1));
+    let refused = store.append::<Session>(ses(1), Some(head), &lost(stale - 1), HUMAN_ACTOR);
     assert!(
         matches!(
             refused,
@@ -338,7 +341,7 @@ fn a_lost_end_on_a_running_session_is_refused_and_nothing_is_written() {
     );
     assert_eq!(repo.minifactory_refs(), before);
     store
-        .append::<Session>(ses(1), Some(head), &lost(stale))
+        .append::<Session>(ses(1), Some(head), &lost(stale), HUMAN_ACTOR)
         .unwrap();
 }
 
@@ -360,7 +363,7 @@ fn an_append_while_another_store_holds_the_lock_is_not_held_up() {
     for record in [heartbeat(START + 300), exited(START + 400)] {
         let started = std::time::Instant::now();
         head = other
-            .append::<Session>(ses(1), Some(head), &record)
+            .append::<Session>(ses(1), Some(head), &record, HUMAN_ACTOR)
             .unwrap();
         let took = started.elapsed();
         assert!(took < std::time::Duration::from_secs(2), "{took:?}");

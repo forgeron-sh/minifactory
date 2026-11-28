@@ -1,6 +1,6 @@
 //! Allocation of global identifiers from counter refs (DEC-0009).
 
-use minifactory_model::{NumberedId, next};
+use minifactory_model::{NumberedId, Role, next};
 
 use crate::layout;
 use crate::write::Move;
@@ -97,7 +97,7 @@ impl Store {
     /// use std::fmt;
     /// use std::str::FromStr;
     ///
-    /// use minifactory_model::{EntityKind, IdError, MissionId, NumberedId};
+    /// use minifactory_model::{EntityKind, IdError, MissionId, NumberedId, Role};
     /// use minifactory_store::{Store, StoreError};
     ///
     /// /// Takes any number, and always prints MIS-0001.
@@ -128,10 +128,10 @@ impl Store {
     /// }
     ///
     /// fn rewind(store: &Store) -> Result<Rewind, StoreError> {
-    ///     store.allocate::<Rewind>()
+    ///     store.allocate::<Rewind>(Role::Coder)
     /// }
     /// ```
-    pub fn allocate<I: NumberedId>(&self) -> Result<I, StoreError> {
+    pub fn allocate<I: NumberedId>(&self, actor: Role) -> Result<I, StoreError> {
         let reference = layout::counter_ref(I::KIND);
         // Each lost round means another writer took a number, so the loop ends.
         loop {
@@ -145,6 +145,7 @@ impl Store {
                 head,
                 &format!("counters/{}: {id}", layout::folder(I::KIND)),
                 &[(LAST_FILE, text.as_bytes())],
+                actor,
             )?;
             match self.transact(&[Move {
                 reference: reference.clone(),

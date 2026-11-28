@@ -393,7 +393,7 @@ fn with_a_diverged_decision(setup: &Setup) -> (PathBuf, String) {
         let store = Store::open(dir).unwrap();
         let head = store.head(id).unwrap();
         store
-            .append::<Decision>(id, head, &Record::Event(event))
+            .append::<Decision>(id, head, &Record::Event(event), HUMAN_ACTOR)
             .unwrap();
     };
     reject(&other, DecisionEvent::Rejected { decision: id });

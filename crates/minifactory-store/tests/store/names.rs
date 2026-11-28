@@ -13,7 +13,7 @@ fn board_with_a_fix(store: &Store) {
     mission_in(store);
     let mut declarations = before_the_last_done();
     declarations.push(last_done());
-    let id = store.allocate::<FixId>().unwrap();
+    let id = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
     declarations.push(not_valid(vec![FixItem::new(id, mis(1), 1, "finding")]));
     declare(store, declarations);
 }
@@ -301,8 +301,8 @@ const ACROSS: [(&str, &str); 7] = [
 /// DEC-0001, all through the store.
 fn two_boards_and_a_decision(store: &Store) {
     board_with_a_fix(store);
-    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(2));
-    assert_eq!(store.allocate::<MilestoneId>().unwrap(), mil(3));
+    assert_eq!(store.allocate::<MissionId>(HUMAN_ACTOR).unwrap(), mis(2));
+    assert_eq!(store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(3));
     let mut second = minifactory_model::Mission::new(mis(2), "Second");
     second.milestones = vec![mil(3)];
     store
@@ -310,6 +310,7 @@ fn two_boards_and_a_decision(store: &Store) {
             mis(2),
             None,
             &minifactory_store::Record::Created(second),
+            HUMAN_ACTOR,
         )
         .unwrap();
     store
@@ -322,14 +323,18 @@ fn two_boards_and_a_decision(store: &Store) {
                 std::num::NonZeroU32::new(1).unwrap(),
                 "the second board's milestone",
             )),
+            HUMAN_ACTOR,
         )
         .unwrap();
-    let id = store.allocate::<minifactory_model::DecisionId>().unwrap();
+    let id = store
+        .allocate::<minifactory_model::DecisionId>(HUMAN_ACTOR)
+        .unwrap();
     store
         .append::<minifactory_model::Decision>(
             id,
             None,
             &minifactory_store::Record::Created(decision(1)),
+            HUMAN_ACTOR,
         )
         .unwrap();
 }

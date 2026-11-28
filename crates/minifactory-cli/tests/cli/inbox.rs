@@ -37,7 +37,7 @@ fn waiting() -> Repo {
     let (done, milestones) = mission(&store, "Done", 1);
     to_review(&store, done, &milestones);
     declare(&store, done, vec![Declaration::Valid]);
-    let drive = store.allocate::<DriveId>().unwrap();
+    let drive = store.allocate::<DriveId>(HUMAN_ACTOR).unwrap();
     store
         .append::<Drive>(
             drive,
@@ -49,6 +49,7 @@ fn waiting() -> Repo {
                 Lifetime::Permanent,
                 Layout::Free,
             )),
+            HUMAN_ACTOR,
         )
         .unwrap();
     next_second();
@@ -211,7 +212,7 @@ fn two_questions_in_their_asking_order() {
     let coder = session(&store, ready, Role::Coder, &[]);
     let now = now();
     for (asked, text) in [(now - 10, "Asked last"), (now - 100, "Asked first")] {
-        let id = store.allocate::<QuestionId>().unwrap();
+        let id = store.allocate::<QuestionId>(HUMAN_ACTOR).unwrap();
         let question = Question::ask(
             id,
             MissionId::new(1),
@@ -223,7 +224,7 @@ fn two_questions_in_their_asking_order() {
         )
         .unwrap();
         store
-            .append::<Question>(id, None, &Record::Created(question))
+            .append::<Question>(id, None, &Record::Created(question), HUMAN_ACTOR)
             .unwrap();
     }
     let items = items(&repo);

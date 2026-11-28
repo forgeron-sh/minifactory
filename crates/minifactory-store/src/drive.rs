@@ -17,7 +17,7 @@ use minifactory_model::{
 use crate::layout::{self, Named};
 use crate::stored::{Record, Stored};
 use crate::transport::Flagged;
-use crate::write::Move;
+use crate::write::{Move, role_in_last_paragraph};
 use crate::{Head, Store, StoreError};
 
 /// The directory git keeps its own files in: a drive holding one is refused, so it is
@@ -44,13 +44,9 @@ pub struct Saved {
 /// The trailer of a save commit that names the role that saved it.
 const SAVED_BY: &str = "Saved-by: ";
 
-/// The role named by the last paragraph of a save commit's message, `None` when it
-/// names none or names no role. Earlier paragraphs are the saver's own text.
+/// The role a save commit's message names (DEC-0032: `Saved-by:`).
 fn saved_by(raw: &str) -> Option<Role> {
-    let last = raw.trim_end().rsplit("\n\n").next()?;
-    last.lines()
-        .find_map(|line| line.strip_prefix(SAVED_BY))
-        .and_then(|role| role.parse().ok())
+    role_in_last_paragraph(raw, SAVED_BY)
 }
 
 /// One save of a drive.
@@ -346,15 +342,17 @@ impl Store {
         &self,
         mission: &minifactory_model::Mission,
         drive: &Drive,
+        actor: Role,
     ) -> Result<(Head, Head), StoreError> {
         let _held = self.lock()?;
-        self.create_mission_with_drive_held(mission, drive)
+        self.create_mission_with_drive_held(mission, drive, actor)
     }
 
     pub(crate) fn create_mission_with_drive_held(
         &self,
         mission: &minifactory_model::Mission,
         drive: &Drive,
+        actor: Role,
     ) -> Result<(Head, Head), StoreError> {
         let mission_ref = layout::ref_of(mission.id);
         if mission.drive != Some(drive.id) {
@@ -388,12 +386,14 @@ impl Store {
             None,
             &Record::Created(mission.clone()),
             &mission_snapshot,
+            actor,
         )?;
         let drive_head = self.write_record::<Drive>(
             drive.id,
             None,
             &Record::Created(drive.clone()),
             &drive_snapshot,
+            actor,
         )?;
         self.transact(&[
             Move {
@@ -672,8 +672,9 @@ impl Store {
         id: DriveId,
         at: Timestamp,
         remote: Option<&str>,
+        actor: Role,
     ) -> Result<Option<Head>, StoreError> {
-        let outcomes = self.clean_drives(&[id], at, remote)?;
+        let outcomes = self.clean_drives(&[id], at, remote, actor)?;
         // One id asked, so one outcome comes back; the arm is the safe answer if that
         // ever stops being true.
         match outcomes.into_iter().next() {
@@ -696,6 +697,7 @@ impl Store {
         ids: &[DriveId],
         at: Timestamp,
         remote: Option<&str>,
+        actor: Role,
     ) -> Result<Vec<CleanOutcome>, StoreError> {
         // Nothing to clean, so nothing to fetch.
         if ids.is_empty() {
@@ -708,7 +710,7 @@ impl Store {
         }
         let mut outcomes = Vec::new();
         for id in ids {
-            let outcome = self.clean_locked(*id, at, remote);
+            let outcome = self.clean_locked(*id, at, remote, actor);
             // Only a refusal to clean lets the next drive be tried; every other error,
             // present or future, stops, which is the safe answer.
             let stop = matches!(&outcome, Err(err) if !matches!(err, StoreError::NotCleanable(_)));
@@ -726,11 +728,17 @@ impl Store {
         id: DriveId,
         at: Timestamp,
         remote: Option<&str>,
+        actor: Role,
     ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
-        self.append_unchecked::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
+        self.append_unchecked::<Drive>(
+            id,
+            head,
+            &Record::Event(DriveEvent::Cleaned { at }),
+            actor,
+        )?;
         // The event first, then the deletion: a reader that finds the content gone can
         // always read why.
         let reference = layout::content_ref(id);

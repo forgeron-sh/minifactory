@@ -9,12 +9,16 @@ use std::time::Duration;
 
 use assert_cmd::Command;
 use minifactory_model::{
-    Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem,
-    MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Timestamp,
+    Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem, HumanForm,
+    MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role,
+    Timestamp,
 };
 use minifactory_store::{Record, Store};
 use serde_json::Value;
 use tempfile::TempDir;
+
+/// The actor of every write whose test is about something else than who acted.
+pub const HUMAN_ACTOR: Role = Role::Human(HumanForm::Terminal);
 
 /// Runs git in `dir` and returns its trimmed output. Fails the test when git fails.
 pub fn git(dir: &Path, args: &[&str]) -> String {
@@ -191,12 +195,13 @@ pub fn next_second() {
 
 /// A proposed decision, with its body.
 pub fn decision(store: &Store, title: &str) -> DecisionId {
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     store
         .append::<Decision>(
             id,
             None,
             &Record::Created(Decision::new(id, title).with_body(BODY)),
+            HUMAN_ACTOR,
         )
         .unwrap();
     id
@@ -206,20 +211,20 @@ pub fn decision(store: &Store, title: &str) -> DecisionId {
 pub fn decide(store: &Store, id: DecisionId, event: DecisionEvent) {
     let head = store.head(id).unwrap();
     store
-        .append::<Decision>(id, head, &Record::Event(event))
+        .append::<Decision>(id, head, &Record::Event(event), HUMAN_ACTOR)
         .unwrap();
 }
 
 /// A draft mission with `milestones` milestones, each with its body.
 pub fn mission(store: &Store, title: &str, milestones: u32) -> (MissionId, Vec<MilestoneId>) {
-    let id = store.allocate::<MissionId>().unwrap();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let ids: Vec<MilestoneId> = (0..milestones)
-        .map(|_| store.allocate::<MilestoneId>().unwrap())
+        .map(|_| store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap())
         .collect();
     let mut definition = Mission::new(id, title).with_body(BODY);
     definition.milestones.clone_from(&ids);
     store
-        .append::<MissionSnapshot>(id, None, &Record::Created(definition))
+        .append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     for (index, milestone) in ids.iter().enumerate() {
         let position = NonZeroU32::new(u32::try_from(index).unwrap() + 1).unwrap();
@@ -236,6 +241,7 @@ pub fn mission(store: &Store, title: &str, milestones: u32) -> (MissionId, Vec<M
                     )
                     .with_body(BODY),
                 ),
+                HUMAN_ACTOR,
             )
             .unwrap();
     }
@@ -247,7 +253,7 @@ pub fn declare(store: &Store, mission: MissionId, declarations: Vec<Declaration>
     for declaration in declarations {
         let read = store.read_board(mission).unwrap();
         let group = read.board().decide(&declaration).unwrap();
-        store.write_group(&read, &group).unwrap();
+        store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     }
 }
 
@@ -295,7 +301,7 @@ pub fn not_valid(items: Vec<FixItem>) -> Declaration {
 
 /// A `not valid` verdict with one finding, then the finding fixed: back to review.
 pub fn round(store: &Store, mission: MissionId, round: u8) -> FixId {
-    let item = store.allocate::<FixId>().unwrap();
+    let item = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
     let finding =
         FixItem::new(item, mission, round, format!("finding of round {round}")).with_body(BODY);
     declare(
@@ -519,4 +525,31 @@ pub fn fix_all(dir: &Path, items: &[&str]) {
         step_as(dir, "fixer", &["fix", "start", item]);
         step_as(dir, "fixer", &["fix", "done", item]);
     }
+}
+
+/// The `actor` of each record `log <id> --json` prints, oldest first.
+pub fn actors(dir: &Path, id: &str) -> Vec<String> {
+    run(dir, &["log", id, "--json"])
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["actor"].as_str().unwrap_or("null").to_owned())
+        .collect()
+}
+
+/// The last paragraph of the message of the commit `reference` points to.
+pub fn last_paragraph(dir: &Path, reference: &str) -> String {
+    let message = git(dir, &["log", "-1", "--format=%B", reference]);
+    message.rsplit("\n\n").next().unwrap().to_owned()
+}
+
+/// Asserts every record of `id` after the first `skip` is written by `actor`.
+pub fn assert_actor_after(dir: &Path, id: &str, skip: usize, actor: &str) {
+    let found = actors(dir, id);
+    assert!(found.len() > skip, "{id}: {found:?}");
+    assert!(
+        found[skip..].iter().all(|found| found == actor),
+        "{id}: {found:?}, expected {actor} after the first {skip}"
+    );
 }

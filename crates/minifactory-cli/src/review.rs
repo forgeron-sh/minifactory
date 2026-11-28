@@ -5,7 +5,7 @@ use minifactory_model::{Declaration, EntityKind, Finding, FixId, MissionId, Role
 use serde_json::json;
 
 use crate::actor::owned_by;
-use crate::drive::at_boundary;
+use crate::drive::{at_boundary, role_of};
 use crate::failure::Failure;
 use crate::mission::{board, declare, moved};
 use crate::output::Output;
@@ -13,7 +13,7 @@ use crate::shown;
 use crate::write::{Fault, retried, writer};
 
 pub fn valid(input: &str) -> Result<Output> {
-    owned_by(Role::Reviewer, "review valid")?;
+    let actor = owned_by(Role::Reviewer, "review valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
@@ -23,6 +23,7 @@ pub fn valid(input: &str) -> Result<Output> {
         &format!("minifactory board {id}"),
         |_| Ok(id),
         &Declaration::Valid,
+        actor,
     )?;
     let state = read.board().mission().state;
     Ok(moved(
@@ -91,14 +92,18 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
         let mut ids = Vec::new();
         if round.is_some() {
             for _ in &found {
-                ids.push(writer.allocate::<FixId>()?);
+                ids.push(writer.allocate::<FixId>(role_of(actor))?);
             }
         }
         let group = read.board().decide(&Declaration::NotValid {
             findings: found.clone(),
             fixes: ids.clone(),
         })?;
-        Ok((writer.write_group(&read, &group)?, group, ids))
+        Ok((
+            writer.write_group(&read, &group, role_of(actor))?,
+            group,
+            ids,
+        ))
     })?;
     let mission = read.board().mission();
     let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();

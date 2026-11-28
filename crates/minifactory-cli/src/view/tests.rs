@@ -66,14 +66,26 @@ impl Fixture {
 
     /// A draft mission with `milestones` milestones.
     pub fn mission(&self, title: &str, milestones: u32) -> (MissionId, Vec<MilestoneId>) {
-        let id = self.store.allocate::<MissionId>().expect("id");
+        let id = self
+            .store
+            .allocate::<MissionId>(crate::drive::role_of(crate::actor::Actor::Human))
+            .expect("id");
         let ids: Vec<MilestoneId> = (0..milestones)
-            .map(|_| self.store.allocate::<MilestoneId>().expect("id"))
+            .map(|_| {
+                self.store
+                    .allocate::<MilestoneId>(crate::drive::role_of(crate::actor::Actor::Human))
+                    .expect("id")
+            })
             .collect();
         let mut definition = Mission::new(id, title).with_body("## Objective\n\nShow it.\n");
         definition.milestones.clone_from(&ids);
         self.store
-            .append::<MissionSnapshot>(id, None, &Record::Created(definition))
+            .append::<MissionSnapshot>(
+                id,
+                None,
+                &Record::Created(definition),
+                crate::drive::role_of(crate::actor::Actor::Human),
+            )
             .expect("mission");
         for (index, milestone) in ids.iter().enumerate() {
             let position = NonZeroU32::new(u32::try_from(index).expect("small") + 1).expect("one");
@@ -85,6 +97,7 @@ impl Fixture {
                         Milestone::new(*milestone, id, position, "a milestone")
                             .with_body("## Objective\n\nDo it.\n"),
                     ),
+                    crate::drive::role_of(crate::actor::Actor::Human),
                 )
                 .expect("milestone");
         }
@@ -95,7 +108,13 @@ impl Fixture {
         for declaration in declarations {
             let read = self.store.read_board(mission).expect("board");
             let group = read.board().decide(&declaration).expect("decided");
-            self.store.write_group(&read, &group).expect("written");
+            self.store
+                .write_group(
+                    &read,
+                    &group,
+                    crate::drive::role_of(crate::actor::Actor::Human),
+                )
+                .expect("written");
         }
     }
 
@@ -139,23 +158,39 @@ impl Fixture {
         started: u64,
         events: &[SessionEvent],
     ) -> SessionId {
-        let id = self.store.allocate::<SessionId>().expect("id");
+        let id = self
+            .store
+            .allocate::<SessionId>(crate::drive::role_of(crate::actor::Actor::Human))
+            .expect("id");
         let definition = Session::start(id, mission, role, host, at(started), 300).expect("start");
         let mut head = self
             .store
-            .append::<Session>(id, None, &Record::Created(definition))
+            .append::<Session>(
+                id,
+                None,
+                &Record::Created(definition),
+                crate::drive::role_of(crate::actor::Actor::Human),
+            )
             .expect("session");
         for event in events {
             head = self
                 .store
-                .append::<Session>(id, Some(head), &Record::Event(event.clone()))
+                .append::<Session>(
+                    id,
+                    Some(head),
+                    &Record::Event(event.clone()),
+                    crate::drive::role_of(crate::actor::Actor::Human),
+                )
                 .expect("event");
         }
         id
     }
 
     pub fn ask(&self, mission: MissionId, session: SessionId, text: &str) -> QuestionId {
-        let id = self.store.allocate::<QuestionId>().expect("id");
+        let id = self
+            .store
+            .allocate::<QuestionId>(crate::drive::role_of(crate::actor::Actor::Human))
+            .expect("id");
         let question = Question::ask(
             id,
             mission,
@@ -167,7 +202,12 @@ impl Fixture {
         )
         .expect("question");
         self.store
-            .append::<Question>(id, None, &Record::Created(question))
+            .append::<Question>(
+                id,
+                None,
+                &Record::Created(question),
+                crate::drive::role_of(crate::actor::Actor::Human),
+            )
             .expect("asked");
         id
     }
