@@ -1,16 +1,24 @@
 //! MIS-0013: a role marker that is set but is not exactly an agent role is refused by
-//! every command that derives its actor (DEC-0012), and ignored by the read commands.
+//! every command that writes (DEC-0012, DEC-0035), and ignored by the read commands.
 
 use crate::common::*;
 use crate::drive::{code_commit, folder};
 
-/// Every command that derives its actor, with arguments the human could run it with.
-const DERIVING: [&[&str]; 19] = [
+/// Every command that writes (DEC-0035), with arguments the human could run it with.
+const WRITING: [&[&str]; 32] = [
+    &["init"],
+    &["agents"],
+    &["sync"],
+    &["checks"],
+    &["decision", "propose", "--title", "T", "--body", BODY],
     &["decision", "accept", "DEC-0001"],
     &["decision", "reject", "DEC-0001"],
     &["decision", "supersede", "DEC-0002", "--by", "DEC-0003"],
+    &["mission", "new", "--from", "plan.toml"],
     &["mission", "ready", "MIS-0001"],
     &["mission", "resolve", "MIS-0001", "done"],
+    &["mission", "hold", "MIS-0001", "why", "--next", "go"],
+    &["mission", "release", "MIS-0001"],
     &["milestone", "start", "MIL-0001"],
     &["milestone", "tests-written", "MIL-0001", "--files", "tests"],
     &[
@@ -25,6 +33,8 @@ const DERIVING: [&[&str]; 19] = [
     &["review", "not-valid", "MIS-0001", "--finding", "one"],
     &["fix", "start", "FIX-0001"],
     &["fix", "done", "FIX-0001"],
+    &["question", "ask", "why"],
+    &["question", "answer", "QST-0001", "yes"],
     &[
         "drive",
         "create",
@@ -39,9 +49,12 @@ const DERIVING: [&[&str]; 19] = [
     ],
     &["drive", "save", "DRV-0001"],
     &["drive", "restore", "DRV-0001"],
-    &["drive", "status", "DRV-0001"],
-    &["diff", "DRV-0001"],
+    &["drive", "clean"],
+    &["drive", "caps", "DRV-0001", "--bytes", "10"],
     &["run", "MIS-0001", "coder", "--lane", "full"],
+    &["worktree", "MIS-0001"],
+    &["merge", "MIS-0001"],
+    &["orchestrate", "MIS-0001"],
 ];
 
 /// The values DEC-0012 refuses that look most like a marker.
@@ -78,7 +91,8 @@ fn repository() -> Repo {
 }
 
 /// Runs `args` with the marker `value`, expecting the refusal of DEC-0012 on one line
-/// naming the value, and the repository left as it was.
+/// naming the value, equal byte for byte to that of `decision accept`, nothing on
+/// stdout, and the repository left as it was.
 fn refused(repo: &Repo, value: &str, args: &[&str]) {
     let before = state_of(&repo.path);
     let run = run_as(&repo.path, value, args);
@@ -91,15 +105,77 @@ fn refused(repo: &Repo, value: &str, args: &[&str]) {
         line.contains("author, coder, reviewer, fixer"),
         "{value:?} {args:?}: {line}"
     );
+    let reference = run_as(&repo.path, value, &["decision", "accept", "DEC-0001"]);
+    assert_eq!(run.stderr, reference.stderr, "{value:?} {args:?}");
+    assert_eq!(run.stdout, "", "{value:?} {args:?}");
     assert_eq!(state_of(&repo.path), before, "{value:?} {args:?} wrote");
 }
 
+/// `sync` under a malformed marker, in a repository whose authority holds its refs:
+/// neither side moves.
+fn sync_refused(value: &str) {
+    let pair = Pair::new();
+    step(&pair.a, &["init"]);
+    step(
+        &pair.a,
+        &["decision", "propose", "--title", "Open", "--body", BODY],
+    );
+    step(&pair.a, &["sync"]);
+    let authority = Pair::refs(&pair.authority);
+    assert!(!authority.is_empty(), "the authority holds no ref");
+    let repo_state = state_of(&pair.a);
+    let run = run_as(&pair.a, value, &["sync"]);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains(&format!("MINIFACTORY_ROLE={value:?}")),
+        "{value:?}: {line}"
+    );
+    assert_eq!(Pair::refs(&pair.authority), authority, "sync pushed");
+    assert_eq!(state_of(&pair.a), repo_state, "sync wrote");
+}
+
 #[test]
-fn every_command_that_derives_its_actor_refuses_a_malformed_marker_and_writes_nothing() {
+fn every_command_that_writes_refuses_a_malformed_marker_and_writes_nothing() {
     let repo = repository();
-    for args in DERIVING {
-        refused(&repo, "Coder", args);
+    for args in WRITING {
+        if args == ["sync"] {
+            sync_refused("Coder");
+        } else {
+            refused(&repo, "Coder", args);
+        }
     }
+}
+
+#[test]
+fn decision_propose_refuses_each_malformed_marker() {
+    let repo = repository();
+    for value in MALFORMED {
+        refused(
+            &repo,
+            value,
+            &["decision", "propose", "--title", "T", "--body", BODY],
+        );
+    }
+}
+
+#[test]
+fn decision_propose_with_json_prints_the_failure_of_decision_accept() {
+    let repo = repository();
+    let propose = run_as(
+        &repo.path,
+        "Coder",
+        &[
+            "decision", "propose", "--title", "T", "--body", BODY, "--json",
+        ],
+    );
+    let accept = run_as(
+        &repo.path,
+        "Coder",
+        &["decision", "accept", "DEC-0001", "--json"],
+    );
+    assert_eq!(propose.code, 1, "{}", propose.stderr);
+    assert!(!propose.stdout.is_empty());
+    assert_eq!(propose.stdout, accept.stdout);
 }
 
 #[test]
