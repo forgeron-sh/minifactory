@@ -65,9 +65,9 @@ fn entered(dir: &Path) -> usize {
 fn the_authority_refuses_a_push_over_a_head_it_moved_since_advertising_it() {
     let pair = Pair::new();
     let a = Store::open(&pair.clone).unwrap();
-    let id = a.allocate::<DecisionId>().unwrap();
+    let id = a.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     let created = a
-        .append::<Decision>(id, None, &Record::Created(decision(1)))
+        .append::<Decision>(id, None, &Record::Created(decision(1)), HUMAN_ACTOR)
         .unwrap();
     a.push("origin").unwrap();
     let other = pair.second_clone();
@@ -79,6 +79,7 @@ fn the_authority_refuses_a_push_over_a_head_it_moved_since_advertising_it() {
             id,
             Some(created),
             &Record::Event(DecisionEvent::Accepted { decision: id }),
+            HUMAN_ACTOR,
         )
         .unwrap();
     let rejected = b
@@ -86,10 +87,11 @@ fn the_authority_refuses_a_push_over_a_head_it_moved_since_advertising_it() {
             id,
             Some(created),
             &Record::Event(DecisionEvent::Rejected { decision: id }),
+            HUMAN_ACTOR,
         )
         .unwrap();
-    let second = b.allocate::<DecisionId>().unwrap();
-    b.append::<Decision>(second, None, &Record::Created(decision(2)))
+    let second = b.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
+    b.append::<Decision>(second, None, &Record::Created(decision(2)), HUMAN_ACTOR)
         .unwrap();
     let before = refs_of(&pair.authority);
 
@@ -189,9 +191,9 @@ fn unrelated(path: &Path, title: &str) -> String {
 fn append_refuses_to_extend_a_merge_head() {
     let repo = Repo::new();
     let store = repo.store();
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     let created = store
-        .append::<Decision>(id, None, &Record::Created(decision(1)))
+        .append::<Decision>(id, None, &Record::Created(decision(1)), HUMAN_ACTOR)
         .unwrap();
     let other = unrelated(&repo.path, "another root");
     let merge = decision_commit(
@@ -213,6 +215,7 @@ fn append_refuses_to_extend_a_merge_head() {
                 decision: id,
                 by: minifactory_model::DecisionId::new(9),
             }),
+            HUMAN_ACTOR,
         )
         .unwrap_err();
     assert!(
@@ -286,7 +289,7 @@ fn write_group_refuses_to_extend_a_merge_head() {
             tests: hash("aa"),
         }))
         .unwrap();
-    let err = store.write_group(&read, &group).unwrap_err();
+    let err = store.write_group(&read, &group, HUMAN_ACTOR).unwrap_err();
     assert!(
         matches!(&err, StoreError::Corrupt { reference, reason } if *reference == ref_of(mil(1)) && reason.contains("merge")),
         "{err}"
@@ -297,9 +300,9 @@ fn write_group_refuses_to_extend_a_merge_head() {
 /// One decision in the authority and the clone; `pair.clone` holds `created`.
 fn shared_decision(pair: &Pair) -> (Store, String) {
     let store = Store::open(&pair.clone).unwrap();
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     let created = store
-        .append::<Decision>(id, None, &Record::Created(decision(1)))
+        .append::<Decision>(id, None, &Record::Created(decision(1)), HUMAN_ACTOR)
         .unwrap();
     store.push("origin").unwrap();
     (store, created.to_string())

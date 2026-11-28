@@ -244,9 +244,9 @@ fn there_is_no_command_that_adds_a_milestone_to_a_mission() {
 /// milestone numbers allocated, MIL-0001 created for MIS-0001, nothing else.
 fn half_created(repo: &Repo) {
     let store = repo.store();
-    let mission = store.allocate::<MissionId>().unwrap();
-    let first = store.allocate::<MilestoneId>().unwrap();
-    store.allocate::<MilestoneId>().unwrap();
+    let mission = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let first = store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
+    store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
     store
         .append::<MilestoneSnapshot>(
             first,
@@ -255,6 +255,7 @@ fn half_created(repo: &Repo) {
                 Milestone::new(first, mission, NonZeroU32::new(1).unwrap(), "First")
                     .with_body("The first milestone."),
             ),
+            HUMAN_ACTOR,
         )
         .unwrap();
 }
@@ -370,14 +371,14 @@ fn mission_ready_refuses_a_plan_with_issues_naming_them() {
     // lists three milestones, the second was never created and the third claims
     // position 3.
     let store = repo.store();
-    let mission = store.allocate::<MissionId>().unwrap();
+    let mission = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let ids: Vec<MilestoneId> = (0..3)
-        .map(|_| store.allocate::<MilestoneId>().unwrap())
+        .map(|_| store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap())
         .collect();
     let mut definition = Mission::new(mission, "Broken plan").with_body(BODY);
     definition.milestones.clone_from(&ids);
     store
-        .append::<MissionSnapshot>(mission, None, &Record::Created(definition))
+        .append::<MissionSnapshot>(mission, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     for (id, position) in [(ids[0], 1), (ids[2], 3)] {
         store
@@ -390,6 +391,7 @@ fn mission_ready_refuses_a_plan_with_issues_naming_them() {
                     NonZeroU32::new(position).unwrap(),
                     "milestone",
                 )),
+                HUMAN_ACTOR,
             )
             .unwrap();
     }

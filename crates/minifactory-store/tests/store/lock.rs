@@ -31,12 +31,12 @@ fn write_missions(path: &Path) -> Vec<Step> {
     let store = Store::open(path).unwrap();
     let mut steps = Vec::new();
     for _ in 0..MISSIONS {
-        let mission_id = store.allocate::<MissionId>().unwrap();
-        let milestone_id = store.allocate::<MilestoneId>().unwrap();
+        let mission_id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+        let milestone_id = store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
         let mut definition = Mission::new(mission_id, "Racing");
         definition.milestones = vec![milestone_id];
         let head = store
-            .append::<MissionSnapshot>(mission_id, None, &Record::Created(definition))
+            .append::<MissionSnapshot>(mission_id, None, &Record::Created(definition), HUMAN_ACTOR)
             .unwrap();
         steps.push(vec![(ref_of(mission_id), head.to_string())]);
         let milestone = Milestone::new(
@@ -46,7 +46,12 @@ fn write_missions(path: &Path) -> Vec<Step> {
             "the only milestone",
         );
         let head = store
-            .append::<MilestoneSnapshot>(milestone_id, None, &Record::Created(milestone))
+            .append::<MilestoneSnapshot>(
+                milestone_id,
+                None,
+                &Record::Created(milestone),
+                HUMAN_ACTOR,
+            )
             .unwrap();
         steps.push(vec![(ref_of(milestone_id), head.to_string())]);
 
@@ -73,7 +78,7 @@ fn write_missions(path: &Path) -> Vec<Step> {
         );
         let findings = (0..FIXES)
             .map(|n| {
-                let id = store.allocate::<FixId>().unwrap();
+                let id = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
                 FixItem::new(id, mission_id, 1, format!("finding {n}"))
             })
             .collect();
@@ -82,7 +87,7 @@ fn write_missions(path: &Path) -> Vec<Step> {
         let mut read = store.read_board(mission_id).unwrap();
         for declaration in declarations {
             let group = read.board().decide(&declaration).unwrap();
-            read = store.write_group(&read, &group).unwrap();
+            read = store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
             steps.push(
                 group
                     .entities()
@@ -237,7 +242,7 @@ fn a_stale_store_lock_is_reported_with_its_file() {
 
     // In parallel, since each one waits for the lock before it gives up.
     let calls: Vec<Call> = vec![
-        Box::new(move |store| store.write_group(&read, &group).map(|_| ())),
+        Box::new(move |store| store.write_group(&read, &group, HUMAN_ACTOR).map(|_| ())),
         Box::new(|store| store.push("origin")),
         Box::new(|store| store.sync("origin").map(|_| ())),
     ];
@@ -265,13 +270,18 @@ fn a_stale_store_lock_is_reported_with_its_file() {
 fn a_stale_ref_lock_is_reported_with_its_file() {
     let repo = Repo::new();
     let store = repo.store();
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     let file = repo.path.join(".git").join(format!("{}.lock", ref_of(id)));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     std::fs::write(&file, b"").unwrap();
     let before = repo.minifactory_refs();
 
-    let written = store.append::<Decision>(id, None, &Record::Created(decision(id.number())));
+    let written = store.append::<Decision>(
+        id,
+        None,
+        &Record::Created(decision(id.number())),
+        HUMAN_ACTOR,
+    );
     assert_locked(written.map(|_| ()), &file);
     assert_eq!(repo.minifactory_refs(), before);
 }

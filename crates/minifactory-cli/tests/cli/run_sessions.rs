@@ -282,11 +282,11 @@ fn unix_now() -> u64 {
 fn a_stale_session_is_recorded_lost_and_the_run_launches() {
     let setup = sessioned();
     let store = setup.repo.store();
-    let id = store.allocate::<SessionId>().unwrap();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
     let old = Timestamp::from_unix_seconds(unix_now() - 10_000);
     let stale = Session::start(id, mis1(), Role::Coder, "dead-box", old, 300).unwrap();
     store
-        .append::<Session>(id, None, &Record::Created(stale))
+        .append::<Session>(id, None, &Record::Created(stale), HUMAN_ACTOR)
         .unwrap();
     let run = setup.run(&CODER);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -741,8 +741,8 @@ fn drv(number: u32) -> DriveId {
 /// when `own` and the declared drives `drives`.
 fn second_mission(setup: &Setup, own: bool, drives: Vec<DriveId>) {
     let store = setup.repo.store();
-    let id = store.allocate::<MissionId>().unwrap();
-    let milestone = store.allocate::<MilestoneId>().unwrap();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let milestone = store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
     store
         .append::<MilestoneSnapshot>(
             milestone,
@@ -753,20 +753,21 @@ fn second_mission(setup: &Setup, own: bool, drives: Vec<DriveId>) {
                 NonZeroU32::MIN,
                 "Only".to_owned(),
             )),
+            HUMAN_ACTOR,
         )
         .unwrap();
     let mut mission = Mission::new(id, "Linked");
     mission.milestones = vec![milestone];
     mission.drives = drives;
     if own {
-        let drive = store.allocate::<DriveId>().unwrap();
+        let drive = store.allocate::<DriveId>(HUMAN_ACTOR).unwrap();
         mission.drive = Some(drive);
         store
-            .create_mission_with_drive(&mission, &Drive::for_mission(drive, id))
+            .create_mission_with_drive(&mission, &Drive::for_mission(drive, id), HUMAN_ACTOR)
             .unwrap();
     } else {
         store
-            .append::<MissionSnapshot>(id, None, &Record::Created(mission))
+            .append::<MissionSnapshot>(id, None, &Record::Created(mission), HUMAN_ACTOR)
             .unwrap();
     }
     step(&setup.repo.path, &["mission", "ready", &id.to_string()]);

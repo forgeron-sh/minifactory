@@ -69,7 +69,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 /// The store's own types still go through `append`, `read`, `history` and `replay`:
 ///
 /// ```no_run
-/// use minifactory_model::{MilestoneId, MilestoneSnapshot};
+/// use minifactory_model::{MilestoneId, MilestoneSnapshot, Role};
 /// use minifactory_store::{Head, RecordOf, Store, StoreError};
 ///
 /// fn step(
@@ -78,7 +78,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 ///     head: Head,
 ///     record: &RecordOf<MilestoneSnapshot>,
 /// ) -> Result<Head, StoreError> {
-///     store.append::<MilestoneSnapshot>(id, Some(head), record)
+///     store.append::<MilestoneSnapshot>(id, Some(head), record, Role::Coder)
 /// }
 ///
 /// fn latest(store: &Store, id: MilestoneId) -> Result<bool, StoreError> {

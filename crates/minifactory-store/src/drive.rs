@@ -342,15 +342,17 @@ impl Store {
         &self,
         mission: &minifactory_model::Mission,
         drive: &Drive,
+        actor: Role,
     ) -> Result<(Head, Head), StoreError> {
         let _held = self.lock()?;
-        self.create_mission_with_drive_held(mission, drive)
+        self.create_mission_with_drive_held(mission, drive, actor)
     }
 
     pub(crate) fn create_mission_with_drive_held(
         &self,
         mission: &minifactory_model::Mission,
         drive: &Drive,
+        _actor: Role,
     ) -> Result<(Head, Head), StoreError> {
         let mission_ref = layout::ref_of(mission.id);
         if mission.drive != Some(drive.id) {
@@ -668,8 +670,9 @@ impl Store {
         id: DriveId,
         at: Timestamp,
         remote: Option<&str>,
+        actor: Role,
     ) -> Result<Option<Head>, StoreError> {
-        let outcomes = self.clean_drives(&[id], at, remote)?;
+        let outcomes = self.clean_drives(&[id], at, remote, actor)?;
         // One id asked, so one outcome comes back; the arm is the safe answer if that
         // ever stops being true.
         match outcomes.into_iter().next() {
@@ -692,6 +695,7 @@ impl Store {
         ids: &[DriveId],
         at: Timestamp,
         remote: Option<&str>,
+        actor: Role,
     ) -> Result<Vec<CleanOutcome>, StoreError> {
         // Nothing to clean, so nothing to fetch.
         if ids.is_empty() {
@@ -704,7 +708,7 @@ impl Store {
         }
         let mut outcomes = Vec::new();
         for id in ids {
-            let outcome = self.clean_locked(*id, at, remote);
+            let outcome = self.clean_locked(*id, at, remote, actor);
             // Only a refusal to clean lets the next drive be tried; every other error,
             // present or future, stops, which is the safe answer.
             let stop = matches!(&outcome, Err(err) if !matches!(err, StoreError::NotCleanable(_)));
@@ -722,11 +726,17 @@ impl Store {
         id: DriveId,
         at: Timestamp,
         remote: Option<&str>,
+        actor: Role,
     ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
         drive.may_clean(&self.owners_of(id)?)?;
         let head = self.head(id)?;
-        self.append_unchecked::<Drive>(id, head, &Record::Event(DriveEvent::Cleaned { at }))?;
+        self.append_unchecked::<Drive>(
+            id,
+            head,
+            &Record::Event(DriveEvent::Cleaned { at }),
+            actor,
+        )?;
         // The event first, then the deletion: a reader that finds the content gone can
         // always read why.
         let reference = layout::content_ref(id);

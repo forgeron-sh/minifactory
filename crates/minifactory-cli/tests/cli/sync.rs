@@ -185,11 +185,11 @@ fn a_mission_whose_creation_is_in_progress_is_not_called_tampered() {
     // A creates the mission, which lists its milestone, but not the milestone yet: what
     // another clone sees while A is still writing the creation.
     let a = store(&pair.a);
-    let id = a.allocate::<MissionId>().unwrap();
-    let milestone = a.allocate::<MilestoneId>().unwrap();
+    let id = a.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let milestone = a.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
     let mut definition = Mission::new(id, "Half created").with_body(BODY);
     definition.milestones.push(milestone);
-    a.append::<MissionSnapshot>(id, None, &Record::Created(definition))
+    a.append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     ok(&pair.a, &["sync"]);
 
@@ -351,7 +351,7 @@ fn a_counter_that_diverged_alone_gets_no_log_command() {
     ok(&pair.b, &["init"]);
     decision(&store(&pair.a), "From A");
     // B allocates a number and creates nothing with it.
-    store(&pair.b).allocate::<DecisionId>().unwrap();
+    store(&pair.b).allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     ok(&pair.a, &["sync"]);
     let refused = run(&pair.b, &["sync"]);
     let line = refused.assert_one_line_error();

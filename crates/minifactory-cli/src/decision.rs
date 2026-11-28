@@ -6,6 +6,7 @@ use minifactory_store::{Record, Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
+use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::shown;
@@ -43,12 +44,14 @@ pub fn propose(title: &str, body: &str) -> Result<Output> {
         )
         .into());
     }
+    // Open to every role (DEC-0010): the agent's role under a marker, the human without.
+    let actor = role_of(Actor::from_env()?);
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let decision = retried(what, "minifactory list decisions", || {
-        let id = writer.allocate::<DecisionId>()?;
+        let id = writer.allocate::<DecisionId>(actor)?;
         let decision = Decision::new(id, title).with_body(body);
-        writer.append::<Decision>(id, None, &Record::Created(decision.clone()))?;
+        writer.append::<Decision>(id, None, &Record::Created(decision.clone()), actor)?;
         Ok(decision)
     })?;
     Ok(written(&decision, "proposed"))
@@ -89,7 +92,12 @@ fn gate(
         let (head, decision) = read(writer.store(), id)?;
         let event = make(writer.store(), &decision)?;
         let after = decision.apply(&event)?;
-        writer.append::<Decision>(id, Some(head), &Record::Event(event.clone()))?;
+        writer.append::<Decision>(
+            id,
+            Some(head),
+            &Record::Event(event.clone()),
+            role_of(actor),
+        )?;
         Ok((after, event))
     })?;
     Ok(written)

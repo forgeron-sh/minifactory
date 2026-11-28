@@ -33,6 +33,7 @@ fn set_caps(store: &Store, id: DriveId, bytes: u64, files: u64) {
             id,
             head,
             &Record::Event(DriveEvent::CapsChanged { bytes, files }),
+            HUMAN_ACTOR,
         )
         .unwrap();
 }

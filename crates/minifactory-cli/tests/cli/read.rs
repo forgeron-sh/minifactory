@@ -25,7 +25,7 @@ fn seeded() -> Repo {
     let (second, milestones) = mission(&store, "Store", 1);
     to_review(&store, second, &milestones);
     round(&store, second, 1);
-    let drive = store.allocate::<DriveId>().unwrap();
+    let drive = store.allocate::<DriveId>(HUMAN_ACTOR).unwrap();
     store
         .append::<Drive>(
             drive,
@@ -37,6 +37,7 @@ fn seeded() -> Repo {
                 Lifetime::Permanent,
                 Layout::Free,
             )),
+            HUMAN_ACTOR,
         )
         .unwrap();
     repo

@@ -18,31 +18,33 @@ fn body_of(n: u32) -> String {
 /// MIS-0001 with two milestones, every one with its body, written through the store, and
 /// a round of fix opened with one finding, which has its body too.
 fn board_with_bodies(store: &minifactory_store::Store) {
-    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(1));
+    assert_eq!(store.allocate::<MissionId>(HUMAN_ACTOR).unwrap(), mis(1));
     store
         .append::<MissionSnapshot>(
             mis(1),
             None,
             &Record::Created(mission(&[1, 2]).with_body(body_of(0))),
+            HUMAN_ACTOR,
         )
         .unwrap();
     for n in [1, 2] {
-        assert_eq!(store.allocate::<MilestoneId>().unwrap(), mil(n));
+        assert_eq!(store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(n));
         store
             .append::<MilestoneSnapshot>(
                 mil(n),
                 None,
                 &Record::Created(milestone(n).with_body(body_of(n))),
+                HUMAN_ACTOR,
             )
             .unwrap();
     }
     let mut declarations = before_the_last_done();
     declarations.push(last_done());
     let read = declare(store, declarations);
-    let id = store.allocate::<FixId>().unwrap();
+    let id = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
     let findings: Vec<FixItem> = vec![fix_item(id.number(), 1).with_body(body_of(9))];
     let group = read.board().decide(&not_valid(findings)).unwrap();
-    store.write_group(&read, &group).unwrap();
+    store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
 }
 
 #[test]
@@ -88,12 +90,12 @@ fn a_body_reads_back_through_read_replay_and_history() {
 fn a_decisions_body_survives_its_creation_as_proposed() {
     let repo = Repo::new();
     let store = repo.store();
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     // The definition says accepted: the store creates it proposed, and keeps the body.
     let mut definition = Decision::new(id, "One ref per entity").with_body(BODY);
     definition.status = minifactory_model::DecisionStatus::Accepted;
     store
-        .append::<Decision>(id, None, &Record::Created(definition))
+        .append::<Decision>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     let read = store.read::<Decision>(id).unwrap().unwrap();
     assert_eq!(read.snapshot.body, BODY);

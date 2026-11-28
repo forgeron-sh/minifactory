@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use minifactory_model::{
     Change, EntityId, FixSnapshot, Group, MilestoneSnapshot, MissionEvent, MissionId,
-    MissionSnapshot,
+    MissionSnapshot, Role,
 };
 
 use crate::layout;
@@ -89,9 +89,14 @@ impl Store {
     /// expects the head the board was read at: a conflict on any of them leaves all of
     /// them as they were. The refs move under the store-wide lock, so a push never
     /// sends part of the group. Returns the board after the group, with the new heads.
-    pub fn write_group(&self, read: &BoardRead, group: &Group) -> Result<BoardRead, StoreError> {
+    pub fn write_group(
+        &self,
+        read: &BoardRead,
+        group: &Group,
+        actor: Role,
+    ) -> Result<BoardRead, StoreError> {
         let _held = self.lock()?;
-        self.write_group_held(read, group)
+        self.write_group_held(read, group, actor)
     }
 
     /// [`Store::write_group`] by a caller that already holds the store-wide lock.
@@ -99,6 +104,7 @@ impl Store {
         &self,
         read: &BoardRead,
         group: &Group,
+        _actor: Role,
     ) -> Result<BoardRead, StoreError> {
         let after = read.board().apply(group)?;
         // After the model, so its refusal is the one reported.

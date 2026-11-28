@@ -11,6 +11,7 @@ use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
+use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::plan::{self, Plan};
@@ -84,12 +85,16 @@ struct Created {
 /// Creates the plan's milestones, then the mission that lists them, so a mission never
 /// lists a milestone that does not exist. A creation that stopped half way is finished
 /// rather than started again.
-fn create(writer: &Writer<'_>, plan: &Plan) -> Result<Created, Fault> {
+fn create(
+    writer: &Writer<'_>,
+    plan: &Plan,
+    actor: minifactory_model::Role,
+) -> Result<Created, Fault> {
     let orphans = orphans(writer.store())?;
     let (mission, slots) = match resumable(plan, &orphans) {
         Some(found) => found,
         None => (
-            writer.allocate::<MissionId>()?,
+            writer.allocate::<MissionId>(actor)?,
             vec![None; plan.milestones.len()],
         ),
     };
@@ -102,21 +107,22 @@ fn create(writer: &Writer<'_>, plan: &Plan) -> Result<Created, Fault> {
                 ids.push(id);
             }
             None => {
-                let id = writer.allocate::<MilestoneId>()?;
+                let id = writer.allocate::<MilestoneId>(actor)?;
                 writer.append::<MilestoneSnapshot>(
                     id,
                     None,
                     &Record::Created(planned.milestone(id, mission)),
+                    actor,
                 )?;
                 ids.push(id);
             }
         }
     }
     // The mission's own drive (DEC-0004) is created with it, in one transaction.
-    let drive = writer.allocate::<DriveId>()?;
+    let drive = writer.allocate::<DriveId>(actor)?;
     let mut definition = plan.mission(mission, ids);
     definition.drive = Some(drive);
-    writer.create_mission_with_drive(&definition, &Drive::for_mission(drive, mission))?;
+    writer.create_mission_with_drive(&definition, &Drive::for_mission(drive, mission), actor)?;
     Ok(Created {
         mission: MissionSnapshot::new(definition),
         reused,
@@ -131,6 +137,8 @@ fn joined(ids: &[MilestoneId]) -> String {
 }
 
 pub fn new(path: &Path) -> Result<Output> {
+    // Open to every role (DEC-0010): the agent's role under a marker, the human without.
+    let actor = role_of(Actor::from_env()?);
     let plan = plan::read(path)?;
     let store = crate::init::open()?;
     let what = format!("cannot create a mission from {}", path.display());
@@ -150,7 +158,7 @@ pub fn new(path: &Path) -> Result<Output> {
     }
     let writer = writer(&store)?;
     let created = retried(&what, "minifactory list milestones", || {
-        create(&writer, &plan)
+        create(&writer, &plan, actor)
     })?;
     let mission = &created.mission.mission;
     let drive = mission
@@ -237,11 +245,12 @@ pub fn declare(
     fix: &str,
     mission_of: impl Fn(&Store) -> Result<MissionId, Fault>,
     declaration: &Declaration,
+    actor: Actor,
 ) -> Result<(BoardRead, Group), Failure> {
     retried(what, fix, || {
         let read = board(writer.store(), mission_of(writer.store())?, what)?;
         let group = read.board().decide(declaration)?;
-        Ok((writer.write_group(&read, &group)?, group))
+        Ok((writer.write_group(&read, &group, role_of(actor))?, group))
     })
 }
 
@@ -274,6 +283,7 @@ fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Ou
         &format!("minifactory board {id}"),
         |_| Ok(id),
         &Declaration::Resolve { resolution },
+        Actor::Human,
     )?;
     let mission = read.board().mission();
     Ok(moved(
@@ -341,6 +351,7 @@ fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Out
             reason: reason.to_owned(),
             next: next.to_owned(),
         },
+        Actor::Human,
     )?;
     let mission = read.board().mission();
     Ok(moved(
@@ -374,6 +385,7 @@ fn release_of(store: &Store, id: MissionId) -> Result<Output> {
         &format!("minifactory board {id}"),
         |_| Ok(id),
         &Declaration::Release,
+        Actor::Human,
     )?;
     let mission = read.board().mission();
     Ok(moved(
@@ -434,7 +446,10 @@ fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
             )
             .into());
         }
-        Ok((writer.write_group(&read, &group)?, group))
+        Ok((
+            writer.write_group(&read, &group, role_of(Actor::Human))?,
+            group,
+        ))
     })?;
     let mission = read.board().mission();
     Ok(moved(

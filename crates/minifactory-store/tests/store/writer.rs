@@ -15,17 +15,17 @@ fn a_writer_holds_the_store_lock_until_it_is_dropped() {
         let writer = store.writer().unwrap();
         assert!(lock.exists(), "the lock is taken with the writer");
         // Every write goes through the writer without taking the lock a second time.
-        assert_eq!(writer.allocate::<MissionId>().unwrap(), mis(1));
+        assert_eq!(writer.allocate::<MissionId>(HUMAN_ACTOR).unwrap(), mis(1));
         writer
-            .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
+            .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])), HUMAN_ACTOR)
             .unwrap();
-        assert_eq!(writer.allocate::<MilestoneId>().unwrap(), mil(1));
+        assert_eq!(writer.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
         writer
-            .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+            .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)), HUMAN_ACTOR)
             .unwrap();
         let read = writer.store().read_board(mis(1)).unwrap();
         let group = read.board().decide(&Declaration::Validate).unwrap();
-        let read = writer.write_group(&read, &group).unwrap();
+        let read = writer.write_group(&read, &group, HUMAN_ACTOR).unwrap();
         assert_eq!(
             read.board().mission().state,
             minifactory_model::MissionState::Ready
@@ -36,7 +36,7 @@ fn a_writer_holds_the_store_lock_until_it_is_dropped() {
     // The store's own writes, which take the lock themselves, work again.
     let read = store.read_board(mis(1)).unwrap();
     let group = read.board().decide(&steps(1)[0]).unwrap();
-    store.write_group(&read, &group).unwrap();
+    store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
 }
 
 #[test]
@@ -86,7 +86,7 @@ fn a_store_method_under_its_own_live_writer_fails_at_once_and_writes_nothing() {
         ("writer", Box::new(|| store.writer().map(|_| ()))),
         (
             "write_group",
-            Box::new(|| store.write_group(&read, &group).map(|_| ())),
+            Box::new(|| store.write_group(&read, &group, HUMAN_ACTOR).map(|_| ())),
         ),
         (
             "save_drive",
@@ -98,13 +98,17 @@ fn a_store_method_under_its_own_live_writer_fails_at_once_and_writes_nothing() {
         ),
         (
             "clean_drive",
-            Box::new(|| store.clean_drive(drv(1), at(5), None).map(|_| ())),
+            Box::new(|| {
+                store
+                    .clean_drive(drv(1), at(5), None, HUMAN_ACTOR)
+                    .map(|_| ())
+            }),
         ),
         (
             "create_mission_with_drive",
             Box::new(|| {
                 store
-                    .create_mission_with_drive(&mission(&[1]), &drive(1))
+                    .create_mission_with_drive(&mission(&[1]), &drive(1), HUMAN_ACTOR)
                     .map(|_| ())
             }),
         ),

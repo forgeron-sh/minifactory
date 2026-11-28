@@ -391,7 +391,7 @@ fn a_cleaned_drive_gets_the_error_of_drive_save_files() {
     let (id, _, _folder) = crate::clean::saved_mission_drive(&repo, 1, MissionState::Done);
     let store = repo.store();
     store
-        .clean_drive(id, Timestamp::from_unix_seconds(500), None)
+        .clean_drive(id, Timestamp::from_unix_seconds(500), None, HUMAN_ACTOR)
         .unwrap();
 
     let err = store.drive_read(id, HUMAN).err().unwrap();

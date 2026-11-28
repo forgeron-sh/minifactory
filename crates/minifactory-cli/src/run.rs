@@ -19,6 +19,7 @@ use minifactory_store::{Head, Record, Store, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
+use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::{Output, warn_now};
 use crate::session::{
@@ -1334,15 +1335,18 @@ impl<'a> Recorder<'a> {
                         session.id,
                         Some(*head),
                         &Record::Event(SessionEvent::Lost { at }),
+                        role_of(Actor::Human),
                     )
                     .map_err(stored)?;
             }
         }
-        let id = writer.allocate::<SessionId>().map_err(stored)?;
+        let id = writer
+            .allocate::<SessionId>(role_of(Actor::Human))
+            .map_err(stored)?;
         let session = Session::start(id, mission, role, host(), now, interval.get())
             .map_err(|err| Failure::new(what, err, None))?;
         let head = writer
-            .append::<Session>(id, None, &Record::Created(session))
+            .append::<Session>(id, None, &Record::Created(session), role_of(Actor::Human))
             .map_err(stored)?;
         drop(writer);
         let authority = store.authority();
@@ -1658,9 +1662,12 @@ impl<'a> Recorder<'a> {
         };
         // One record on the session's own ref, moved by compare-and-swap: it needs no
         // store lock, so another writer of this repository never holds it up.
-        let written = self
-            .store
-            .append::<Session>(self.id, Some(self.head), &Record::Event(event));
+        let written = self.store.append::<Session>(
+            self.id,
+            Some(self.head),
+            &Record::Event(event),
+            role_of(Actor::Human),
+        );
         match written {
             Ok(head) => {
                 self.head = head;

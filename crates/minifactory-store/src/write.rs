@@ -296,6 +296,7 @@ impl Store {
         id: S::Id,
         head: Option<Head>,
         record: &RecordOf<S>,
+        actor: Role,
     ) -> Result<Head, StoreError> {
         if let Some(reason) = S::refused_by_append(record) {
             return Err(StoreError::WrongRecord {
@@ -303,7 +304,7 @@ impl Store {
                 reason,
             });
         }
-        self.append_unchecked::<S>(id, head, record)
+        self.append_unchecked::<S>(id, head, record, actor)
     }
 
     /// [`Store::append`] without the refusal of [`Stored::refused_by_append`], for the
@@ -313,6 +314,7 @@ impl Store {
         id: S::Id,
         head: Option<Head>,
         record: &RecordOf<S>,
+        _actor: Role,
     ) -> Result<Head, StoreError> {
         let reference = layout::ref_of(id);
         let wrong = |reason| StoreError::WrongRecord {
