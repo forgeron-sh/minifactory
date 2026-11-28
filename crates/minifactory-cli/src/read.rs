@@ -850,10 +850,11 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
 
 #[cfg(test)]
 mod tests {
-    use minifactory_model::{Mission, MissionId, MissionSnapshot};
-    use serde_json::json;
+    use minifactory_model::{HumanForm, Mission, MissionId, MissionSnapshot, Role, Timestamp};
+    use minifactory_store::Logged;
+    use serde_json::{Value, json};
 
-    use super::mission_fields;
+    use super::{Event, mission_fields};
 
     /// A mission created before the fields has none, and `show` says so.
     #[test]
@@ -864,5 +865,54 @@ mod tests {
         assert_eq!(fields.get("lane"), Some(&json!(null)));
         assert_eq!(fields.get("difficulty"), Some(&json!(null)));
         assert_eq!(fields.get("model"), Some(&json!(null)));
+    }
+
+    fn event(actor: Option<Role>) -> Event {
+        Event {
+            id: "MIS-0001".to_owned(),
+            logged: Logged {
+                head: "a".repeat(40).parse().unwrap(),
+                at: Timestamp::from_unix_seconds(0),
+                record: json!({ "created": {} }),
+                actor,
+            },
+        }
+    }
+
+    /// The last word of an event's text line, and its `actor` in JSON.
+    fn shown(actor: Option<Role>) -> (String, Value) {
+        let event = event(actor);
+        let word = event.line().split(' ').next_back().unwrap().to_owned();
+        (word, event.json()["actor"].clone())
+    }
+
+    #[test]
+    fn an_event_whose_commit_names_no_actor_prints_unknown_and_null() {
+        assert_eq!(shown(None), ("unknown".to_owned(), json!(null)));
+    }
+
+    #[test]
+    fn an_event_written_by_an_agent_prints_agent_and_its_role() {
+        assert_eq!(
+            shown(Some(Role::Coder)),
+            ("agent:coder".to_owned(), json!("agent:coder"))
+        );
+    }
+
+    #[test]
+    fn an_event_written_by_the_human_prints_human() {
+        assert_eq!(
+            shown(Some(Role::Human(HumanForm::Terminal))),
+            ("human".to_owned(), json!("human"))
+        );
+    }
+
+    #[test]
+    fn the_actor_follows_the_head_after_two_spaces() {
+        let line = event(Some(Role::Reviewer)).line();
+        assert!(
+            line.ends_with(&format!("{}  agent:reviewer", "a".repeat(40))),
+            "{line}"
+        );
     }
 }

@@ -526,3 +526,30 @@ pub fn fix_all(dir: &Path, items: &[&str]) {
         step_as(dir, "fixer", &["fix", "done", item]);
     }
 }
+
+/// The `actor` of each record `log <id> --json` prints, oldest first.
+pub fn actors(dir: &Path, id: &str) -> Vec<String> {
+    run(dir, &["log", id, "--json"])
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["actor"].as_str().unwrap_or("null").to_owned())
+        .collect()
+}
+
+/// The last paragraph of the message of the commit `reference` points to.
+pub fn last_paragraph(dir: &Path, reference: &str) -> String {
+    let message = git(dir, &["log", "-1", "--format=%B", reference]);
+    message.rsplit("\n\n").next().unwrap().to_owned()
+}
+
+/// Asserts every record of `id` after the first `skip` is written by `actor`.
+pub fn assert_actor_after(dir: &Path, id: &str, skip: usize, actor: &str) {
+    let found = actors(dir, id);
+    assert!(found.len() > skip, "{id}: {found:?}");
+    assert!(
+        found[skip..].iter().all(|found| found == actor),
+        "{id}: {found:?}, expected {actor} after the first {skip}"
+    );
+}
