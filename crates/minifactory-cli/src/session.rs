@@ -93,6 +93,40 @@ fn parse_sig_ign(status: &str) -> Result<Ignored, String> {
         .map_err(|err| format!("the SigIgn line of {PROC_STATUS} is not a mask: {err}"))
 }
 
+/// What `/proc/<pid>/stat` says of a process that a sweep for adopted children needs.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProcStat {
+    /// One letter: `Z` is a zombie, `X` dead.
+    state: char,
+    parent: i32,
+    group: i32,
+    /// In clock ticks since boot; with the pid it names a process for good, as a pid
+    /// alone can be reused.
+    start: u64,
+}
+
+/// The fields 3, 4, 5 and 22 of the text of `/proc/<pid>/stat`, or `None` when it holds
+/// no such fields.
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_stat(text: &str) -> Option<ProcStat> {
+    // The command name is field 2, in parentheses, and may hold spaces and parentheses
+    // itself: only what follows the last `)` is split into fields.
+    let (_, rest) = text.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    let parent = fields.next()?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    // Fields 6 to 21 sit between the group and the start time.
+    let start = fields.nth(16)?.parse().ok()?;
+    Some(ProcStat {
+        state,
+        parent,
+        group,
+        start,
+    })
+}
+
 /// The signals among INT, TERM and HUP that `run` was started with ignored, read before
 /// `run` sets any handler. Elsewhere than on Linux the disposition cannot be read
 /// without unsafe code, so none counts as ignored and all three are caught.
@@ -205,6 +239,19 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn fail_next_poll() {
     FAIL_NEXT_POLL.with(|fail| fail.set(true));
+}
+
+// A failure a test makes the next setting of the subreaper give: a real kernel does not
+// refuse it.
+#[cfg(all(test, target_os = "linux"))]
+thread_local! {
+    static FAIL_NEXT_SUBREAPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes the next setting of the subreaper on this thread fail.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn fail_next_subreaper() {
+    FAIL_NEXT_SUBREAPER.with(|fail| fail.set(true));
 }
 
 /// Waits for `child` until `deadline`; `None` when the deadline passed first. `tick` runs
@@ -417,6 +464,55 @@ mod imp {
         }
     }
 
+    /// The process as a child subreaper, for the time a timed session runs (DEC-0036): a
+    /// descendant that left the session's group becomes a child of this process once its
+    /// parents are gone, instead of a child of init, so a timeout can still find it.
+    /// Cleared when dropped, so an untimed session after it adopts nothing.
+    #[cfg(target_os = "linux")]
+    struct Subreaper {
+        set: bool,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Subreaper {
+        /// Set only when `timed`. A failure is one warning line, and the session runs and
+        /// is stopped as without it.
+        fn new(timed: bool) -> Self {
+            if !timed {
+                return Self { set: false };
+            }
+            #[cfg(test)]
+            let refused = super::FAIL_NEXT_SUBREAPER.with(|fail| fail.replace(false));
+            #[cfg(not(test))]
+            let refused = false;
+            let result = if refused {
+                Err(Errno::PERM)
+            } else {
+                rustix::process::set_child_subreaper(Some(rustix::process::getpid()))
+            };
+            match result {
+                Ok(()) => Self { set: true },
+                Err(err) => {
+                    crate::output::warn_now(&format!(
+                        "cannot set the child subreaper, so a descendant of the session that leaves its group is not stopped at the timeout: {err}"
+                    ));
+                    Self { set: false }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Subreaper {
+        fn drop(&mut self) {
+            if self.set
+                && let Err(err) = rustix::process::set_child_subreaper(None)
+            {
+                crate::output::warn_now(&format!("cannot clear the child subreaper: {err}"));
+            }
+        }
+    }
+
     pub fn spawn_and_wait(
         mut command: Command,
         deadline: Option<Instant>,
@@ -434,6 +530,9 @@ mod imp {
         // Declared first, so it is released after the handlers of this call.
         let _listener = Listener::new(ignored).map_err(SessionError::NotStarted)?;
         let caught = catch(ignored).map_err(SessionError::NotStarted)?;
+        // Set before the spawn, cleared when this call returns by any path.
+        #[cfg(target_os = "linux")]
+        let subreaper = Subreaper::new(own_group);
         // A signal that landed after the caller read its watch and before the handlers
         // above were set reached the watch only, which nobody reads again: read it now,
         // so it is relayed like one raised earlier.
@@ -505,7 +604,21 @@ mod imp {
                             }
                         }
                         None => {
-                            stop_group(&mut child, pid)?;
+                            #[cfg(target_os = "linux")]
+                            let adopting = subreaper.set;
+                            stop_group(&mut child, pid, || {
+                                #[cfg(target_os = "linux")]
+                                if adopting {
+                                    reap_zombies(pid)?;
+                                }
+                                Ok(())
+                            })?;
+                            // The group is stopped: a descendant that left it, and whose
+                            // parents are gone, is a child of this process now.
+                            #[cfg(target_os = "linux")]
+                            if adopting {
+                                sweep(pid)?;
+                            }
                             Ok(Ended::TimedOut)
                         }
                     }
@@ -517,13 +630,20 @@ mod imp {
     }
 
     /// Stops the session's group: TERM, a grace for it to end, then KILL for what is left.
-    fn stop_group(child: &mut Child, group: Pid) -> io::Result<()> {
+    /// `reap` runs before each probe of the group: a member that died after its parent is
+    /// a zombie of this process under a subreaper, and counts in the group until reaped.
+    fn stop_group(
+        child: &mut Child,
+        group: Pid,
+        mut reap: impl FnMut() -> io::Result<()>,
+    ) -> io::Result<()> {
         stop(
             GRACE,
             |signal| sent(kill_process_group(group, signal)),
             || {
                 // Reaped, the leader no longer counts in its group.
                 child.try_wait()?;
+                reap()?;
                 match test_kill_process_group(group) {
                     Err(Errno::SRCH) => Ok(false),
                     Ok(()) => Ok(true),
@@ -533,6 +653,132 @@ mod imp {
         )?;
         child.wait()?;
         Ok(())
+    }
+
+    /// The children of this process that are not in its own group, with their state, found
+    /// in `/proc`: a descendant of the session that left its group, or a member of the
+    /// session's group whose parent died, adopted under the subreaper. A child in the
+    /// process's own group, such as the `git` of the push thread, is never one, and
+    /// `session` is the session's own leader, which `spawn_and_wait` waits for itself.
+    #[cfg(target_os = "linux")]
+    fn adopted(session: Option<Pid>) -> io::Result<Vec<(Pid, char)>> {
+        let me = rustix::process::getpid().as_raw_nonzero().get();
+        let mine = rustix::process::getpgrp().as_raw_nonzero().get();
+        let mut found = Vec::new();
+        for entry in std::fs::read_dir("/proc")? {
+            // A process may end between the listing and the read: it is no child then.
+            let Ok(entry) = entry else { continue };
+            let Some(pid) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.parse::<i32>().ok())
+                .and_then(Pid::from_raw)
+            else {
+                continue;
+            };
+            let Ok(text) = std::fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            let Some(stat) = super::parse_proc_stat(&text) else {
+                continue;
+            };
+            if stat.parent == me && stat.group != mine && Some(pid) != session {
+                found.push((pid, stat.state));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether `pid`, a child of this process, is reaped: by its own pid, so the exit
+    /// status of no other child is taken.
+    #[cfg(target_os = "linux")]
+    fn reaped(pid: Pid) -> io::Result<bool> {
+        match rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG) {
+            Ok(Some(_)) => Ok(true),
+            Ok(None) => Ok(false),
+            // Not a child, or reaped already.
+            Err(Errno::CHILD) => Ok(true),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Reaps the adopted children that have ended, except `session`.
+    #[cfg(target_os = "linux")]
+    fn reap_zombies(session: Pid) -> io::Result<()> {
+        for (pid, state) in adopted(Some(session))? {
+            if state == 'Z' {
+                reaped(pid)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Drops from `left` the children that are reaped.
+    #[cfg(target_os = "linux")]
+    fn reap_left(left: &std::cell::RefCell<Vec<Pid>>) -> io::Result<bool> {
+        let mut still = Vec::new();
+        for pid in left.borrow().iter() {
+            if !reaped(*pid)? {
+                still.push(*pid);
+            }
+        }
+        let any = !still.is_empty();
+        *left.borrow_mut() = still;
+        Ok(any)
+    }
+
+    /// TERM, the grace, then KILL for `found`, and reaps them all.
+    #[cfg(target_os = "linux")]
+    fn stop_adopted(found: &[(Pid, char)]) -> io::Result<()> {
+        let left = std::cell::RefCell::new(found.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
+        stop(
+            GRACE,
+            |signal| {
+                for pid in left.borrow().iter() {
+                    sent(kill_process(*pid, signal))?;
+                }
+                Ok(())
+            },
+            || reap_left(&left),
+        )?;
+        // KILL was sent to what is left: it ends at once, bar a process the kernel holds.
+        let until = Instant::now() + GRACE;
+        while reap_left(&left)? {
+            if Instant::now() >= until {
+                return Err(io::Error::other(
+                    "a descendant of the session did not end after KILL",
+                ));
+            }
+            std::thread::sleep(POLL);
+        }
+        Ok(())
+    }
+
+    /// After the group is stopped, stops the adopted children, and the children they leave
+    /// orphaned in turn, until none is left. A group that is not empty and holds no adopted
+    /// child is a member still ending, before its children are handed over: it is waited
+    /// for one grace.
+    #[cfg(target_os = "linux")]
+    fn sweep(group: Pid) -> io::Result<()> {
+        let mut quiet_since: Option<Instant> = None;
+        loop {
+            let found = adopted(None)?;
+            if found.is_empty() {
+                match test_kill_process_group(group) {
+                    Err(Errno::SRCH) => return Ok(()),
+                    Ok(()) => {}
+                    Err(err) => return Err(err.into()),
+                }
+                let since = *quiet_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= GRACE {
+                    return Ok(());
+                }
+                std::thread::sleep(POLL);
+                continue;
+            }
+            quiet_since = None;
+            stop_adopted(&found)?;
+        }
     }
 
     /// The order of [`stop_group`], apart from the system: `signal` sends to the group,
@@ -662,6 +908,70 @@ mod tests {
         assert_eq!(why.lines().count(), 1, "{why}");
     }
 
+    fn stat(rest: &str) -> String {
+        rest.to_owned()
+    }
+
+    #[test]
+    fn proc_stat_reads_state_parent_group_and_start_of_a_plain_name() {
+        let text = stat(
+            "1234 (sleep) S 1 1234 1234 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 987654 5000000 100 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0",
+        );
+        assert_eq!(
+            parse_proc_stat(&text),
+            Some(ProcStat {
+                state: 'S',
+                parent: 1,
+                group: 1234,
+                start: 987_654
+            })
+        );
+    }
+
+    #[test]
+    fn proc_stat_reads_after_the_last_parenthesis_of_a_name_that_holds_some() {
+        let text = stat(
+            "77 (a) (b c) Z 5 6 7 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 424242 0 0 18446744073709551615",
+        );
+        assert_eq!(
+            parse_proc_stat(&text),
+            Some(ProcStat {
+                state: 'Z',
+                parent: 5,
+                group: 6,
+                start: 424_242
+            })
+        );
+    }
+
+    #[test]
+    fn proc_stat_reads_a_name_with_spaces_and_a_closing_parenthesis() {
+        let text = stat("9 (a) (b c) R 2 3 3 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 11 0");
+        let read = parse_proc_stat(&text).unwrap();
+        assert_eq!(
+            (read.state, read.parent, read.group, read.start),
+            ('R', 2, 3, 11)
+        );
+    }
+
+    #[test]
+    fn proc_stat_gives_none_for_text_it_cannot_read() {
+        let cut = "1234 (sleep) S 1 1234 1234 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0";
+        let bad_number = "1234 (sleep) S x 1234 1234 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5 0";
+        let bad_start = "1234 (sleep) S 1 1234 1234 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 -5 0";
+        let no_state = "1234 (sleep)";
+        for text in [
+            "",
+            cut,
+            bad_number,
+            bad_start,
+            no_state,
+            "no parenthesis S 1 2 3",
+        ] {
+            assert_eq!(parse_proc_stat(text), None, "{text:?}");
+        }
+    }
+
     #[cfg(unix)]
     fn stopped(grace: Duration, alive: bool) -> Vec<i32> {
         let mut sent = Vec::new();
@@ -755,6 +1065,172 @@ mod tests {
             command
         }
 
+        /// Whether this process is a child subreaper.
+        #[cfg(target_os = "linux")]
+        fn subreaper_set() -> bool {
+            matches!(rustix::process::child_subreaper(), Ok(Some(_)))
+        }
+
+        /// Shell text that writes the pid and the start time of the shell that runs it.
+        #[cfg(target_os = "linux")]
+        fn record(file: &std::path::Path) -> String {
+            format!(
+                "echo $$ $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20) > {}",
+                file.display()
+            )
+        }
+
+        /// Shell text that waits until every file is written.
+        #[cfg(target_os = "linux")]
+        fn wait_for(files: &[&std::path::Path]) -> String {
+            let missing: Vec<String> = files
+                .iter()
+                .map(|file| format!("[ ! -s {} ]", file.display()))
+                .collect();
+            format!("while {}; do sleep 0.05; done", missing.join(" || "))
+        }
+
+        /// The pid and start time a detached process recorded.
+        #[cfg(target_os = "linux")]
+        fn recorded(file: &std::path::Path) -> Option<(i32, u64)> {
+            let text = std::fs::read_to_string(file).ok()?;
+            let mut words = text.split_whitespace();
+            Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
+        }
+
+        /// Whether the process a file names is gone, read at once: its entry is absent or
+        /// another process's (start time), so a zombie, still in `/proc`, is not gone.
+        #[cfg(target_os = "linux")]
+        fn gone(file: &std::path::Path) -> bool {
+            let Some((pid, start)) = recorded(file) else {
+                return false;
+            };
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Err(_) => true,
+                Ok(text) => parse_proc_stat(&text).is_none_or(|stat| stat.start != start),
+            }
+        }
+
+        /// A timed session of an agent script that starts detached processes, in `dir`.
+        #[cfg(target_os = "linux")]
+        fn detached(case: &str, dir: &std::path::Path) {
+            let write = |name: &str, text: String| {
+                std::fs::write(dir.join(name), text).unwrap();
+            };
+            let a = dir.join("a");
+            let b = dir.join("b");
+            let away = "</dev/null >/dev/null 2>&1 &";
+            let mut deadline = Some(Duration::from_secs(1));
+            let mut files = vec![a.clone()];
+            let agent = match case {
+                "setsid" => {
+                    write("det.sh", format!("{}; exec sleep 30", record(&a)));
+                    format!(
+                        "setsid sh {}/det.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                "setpgid" => {
+                    write("det.sh", format!("{}; exec sleep 30", record(&a)));
+                    format!(
+                        "set -m\nsh {}/det.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                "deaf" => {
+                    write(
+                        "det.sh",
+                        format!("trap '' TERM; {}; exec sleep 30", record(&a)),
+                    );
+                    format!(
+                        "setsid sh {}/det.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                "nested" => {
+                    write("inner.sh", format!("{}; exec sleep 30", record(&b)));
+                    write(
+                        "outer.sh",
+                        format!(
+                            "setsid sh {}/inner.sh {away}\n{}\nwait",
+                            dir.display(),
+                            record(&a)
+                        ),
+                    );
+                    files.push(b.clone());
+                    format!(
+                        "setsid sh {}/outer.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a, &b])
+                    )
+                }
+                "orphan" => {
+                    files.clear();
+                    "(sleep 30 &)\nsleep 30".to_owned()
+                }
+                "untimed" => {
+                    deadline = None;
+                    write("det.sh", format!("{}; exec sleep 30", record(&a)));
+                    format!(
+                        "setsid sh {}/det.sh {away}\n{}",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                other => panic!("unknown case {other}"),
+            };
+            let started = Instant::now();
+            let result = spawn_and_wait(
+                sh(&agent),
+                deadline.map(|left| Instant::now() + left),
+                quiet(),
+                &mut || {},
+            );
+            let ms = started.elapsed().as_millis();
+            let all_gone = files.iter().all(|file| gone(file));
+            if case == "untimed" {
+                let alive = !all_gone;
+                if let Some((pid, _)) = recorded(&a)
+                    && let Some(pid) = rustix::process::Pid::from_raw(pid)
+                {
+                    assert!(
+                        rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_ok()
+                    );
+                }
+                say(&format!("{} alive={alive}", ended(result)));
+            } else {
+                say(&format!("{} gone={all_gone} ms={ms}", ended(result)));
+            }
+        }
+
+        /// A child of this process in its own group, spawned by another thread while the
+        /// session runs, and waited for by its own pid after the call.
+        #[cfg(target_os = "linux")]
+        fn other_thread() {
+            let (send, receive) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                let mut sleep = Command::new("sleep");
+                sleep.arg("3").stdout(Stdio::null()).stderr(Stdio::null());
+                assert!(send.send(sleep.spawn()).is_ok());
+            });
+            let result = spawn_and_wait(
+                sh("sleep 30"),
+                Some(Instant::now() + Duration::from_secs(1)),
+                quiet(),
+                &mut || {},
+            );
+            let waited = receive
+                .recv()
+                .unwrap()
+                .and_then(|mut other| other.wait())
+                .map(|status| status.success());
+            say(&format!("{} wait={waited:?}", ended(result)));
+        }
+
         fn say(what: &str) {
             println!("{what}");
         }
@@ -776,6 +1252,18 @@ mod tests {
             let Ok(mode) = std::env::var(MODE) else {
                 return;
             };
+            #[cfg(target_os = "linux")]
+            {
+                let dir = std::env::var(FILE).unwrap_or_default();
+                if let Some(case) = mode.strip_prefix("detached-") {
+                    detached(case, std::path::Path::new(&dir));
+                    return;
+                }
+                if mode == "other-thread" {
+                    other_thread();
+                    return;
+                }
+            }
             match mode.as_str() {
                 "twice" => {
                     for _ in 0..2 {
@@ -854,11 +1342,61 @@ mod tests {
                         started.elapsed() < Duration::from_secs(2)
                     ));
                 }
+                #[cfg(target_os = "linux")]
+                "reaper-exits" | "reaper-times-out" | "reaper-untimed" => {
+                    let (script, deadline) = match mode.as_str() {
+                        "reaper-exits" => ("sleep 0.2", Some(Duration::from_secs(10))),
+                        "reaper-times-out" => ("sleep 30", Some(Duration::from_millis(300))),
+                        _ => ("sleep 0.2", None),
+                    };
+                    let mut during = false;
+                    let result = spawn_and_wait(
+                        sh(script),
+                        deadline.map(|left| Instant::now() + left),
+                        quiet(),
+                        &mut || during |= subreaper_set(),
+                    );
+                    say(&format!(
+                        "{} during={during} after={}",
+                        ended(result),
+                        subreaper_set()
+                    ));
+                }
+                #[cfg(target_os = "linux")]
+                "reaper-fails" => {
+                    let file = std::env::var(FILE).unwrap_or_default();
+                    fail_next_subreaper();
+                    let result = spawn_and_wait(
+                        sh(&format!("echo $$ > {file}; sleep 30")),
+                        Some(Instant::now() + Duration::from_millis(500)),
+                        quiet(),
+                        &mut || {},
+                    );
+                    let leader = std::fs::read_to_string(&file).unwrap_or_default();
+                    let gone = leader
+                        .trim()
+                        .parse::<i32>()
+                        .ok()
+                        .and_then(rustix::process::Pid::from_raw)
+                        .is_some_and(|pid| {
+                            rustix::process::test_kill_process_group(pid)
+                                == Err(rustix::io::Errno::SRCH)
+                        });
+                    say(&format!(
+                        "{} group_gone={gone} after={}",
+                        ended(result),
+                        subreaper_set()
+                    ));
+                }
                 other => panic!("unknown mode {other}"),
             }
         }
 
         fn child(mode: &str, file: &str) -> std::process::Child {
+            child_with(mode, file, Stdio::null())
+        }
+
+        fn child_with(mode: &str, file: &str, stderr: Stdio) -> std::process::Child {
             Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
@@ -869,7 +1407,7 @@ mod tests {
                 .env(MODE, mode)
                 .env(FILE, file)
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
+                .stderr(stderr)
                 .spawn()
                 .unwrap()
         }
@@ -938,6 +1476,127 @@ mod tests {
                 "the child waited for its sleep: {text}"
             );
             assert!(got, "the child never got the signal: {text}");
+        }
+
+        // MIS-0053 milestone 2.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_timed_session_that_exits_in_time_runs_under_a_subreaper_cleared_after() {
+            let text = output_of(child("reaper-exits", ""));
+            assert!(text.contains("Exited during=true after=false"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_timed_session_that_times_out_runs_under_a_subreaper_cleared_after() {
+            let text = output_of(child("reaper-times-out", ""));
+            assert!(text.contains("TimedOut during=true after=false"), "{text}");
+        }
+
+        // Guards preserved behaviour: it passes before the change too.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn an_untimed_session_never_runs_under_a_subreaper() {
+            let text = output_of(child("reaper-untimed", ""));
+            assert!(text.contains("Exited during=false after=false"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_subreaper_that_cannot_be_set_is_one_warning_line_and_the_session_is_stopped_as_before()
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("pid");
+            let mut child = child_with("reaper-fails", file.to_str().unwrap(), Stdio::piped());
+            let mut err = String::new();
+            child
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut err)
+                .unwrap();
+            let text = output_of(child);
+            assert!(
+                text.contains("TimedOut group_gone=true after=false"),
+                "{text}"
+            );
+            assert_eq!(err.lines().count(), 1, "{err}");
+            assert!(err.contains("subreaper"), "{err}");
+        }
+
+        // MIS-0053 milestone 3.
+        #[cfg(target_os = "linux")]
+        fn detached_run(case: &str) -> String {
+            let dir = tempfile::tempdir().unwrap();
+            output_of(child(
+                &format!("detached-{case}"),
+                dir.path().to_str().unwrap(),
+            ))
+        }
+
+        #[cfg(target_os = "linux")]
+        fn millis(text: &str) -> u128 {
+            let word = text.split("ms=").nth(1).unwrap_or("");
+            word.split_whitespace()
+                .next()
+                .and_then(|ms| ms.parse().ok())
+                .unwrap_or_else(|| panic!("no ms in {text}"))
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_descendant_that_called_setsid_is_gone_when_the_timeout_returns() {
+            let text = detached_run("setsid");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_descendant_in_a_group_of_its_own_is_gone_when_the_timeout_returns() {
+            let text = detached_run("setpgid");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_detached_descendant_that_ignores_term_is_killed_after_the_grace() {
+            let text = detached_run("deaf");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+            let ms = millis(&text);
+            assert!((3000..8000).contains(&ms), "{ms} ms: {text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_detached_descendant_of_a_detached_descendant_is_gone_too() {
+            let text = detached_run("nested");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+        }
+
+        // Fails on the old code where init is slow to reap the orphan, as here.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_group_with_a_member_orphaned_inside_it_is_not_waited_the_whole_grace() {
+            let text = detached_run("orphan");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+            let ms = millis(&text);
+            assert!(ms < 2500, "{ms} ms: {text}");
+        }
+
+        // Guards preserved behaviour: it passes on the old code too.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_child_of_the_caller_in_its_own_group_keeps_its_exit_status() {
+            let text = output_of(child("other-thread", ""));
+            assert!(text.contains("TimedOut wait=Ok(true)"), "{text}");
+        }
+
+        // Guards preserved behaviour: it passes on the old code too.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn without_a_deadline_a_detached_descendant_is_left_running() {
+            let text = detached_run("untimed");
+            assert!(text.contains("Exited alive=true"), "{text}");
         }
     }
 }

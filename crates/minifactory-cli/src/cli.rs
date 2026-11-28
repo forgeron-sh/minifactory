@@ -130,7 +130,9 @@ pub enum Command {
         #[arg(long, value_parser = |word: &str| word.parse::<Lane>())]
         lane: Option<Lane>,
         /// Stop the session and its children after this many seconds. The session then
-        /// runs in a process group of its own, so it cannot read the terminal.
+        /// runs in a process group of its own, so it cannot read the terminal. On Linux a
+        /// descendant that leaves the group is stopped too; on macOS and Windows such a
+        /// descendant can outlive the timeout.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<NonZeroU64>,
         /// Print the command, its arguments and the environment change; launch nothing.
