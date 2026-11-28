@@ -924,6 +924,166 @@ mod tests {
             matches!(rustix::process::child_subreaper(), Ok(Some(_)))
         }
 
+        /// Shell text that writes the pid and the start time of the shell that runs it.
+        #[cfg(target_os = "linux")]
+        fn record(file: &std::path::Path) -> String {
+            format!(
+                "echo $$ $(sed 's/.*) //' /proc/$$/stat | cut -d' ' -f20) > {}",
+                file.display()
+            )
+        }
+
+        /// Shell text that waits until every file is written.
+        #[cfg(target_os = "linux")]
+        fn wait_for(files: &[&std::path::Path]) -> String {
+            let missing: Vec<String> = files
+                .iter()
+                .map(|file| format!("[ ! -s {} ]", file.display()))
+                .collect();
+            format!("while {}; do sleep 0.05; done", missing.join(" || "))
+        }
+
+        /// The pid and start time a detached process recorded.
+        #[cfg(target_os = "linux")]
+        fn recorded(file: &std::path::Path) -> Option<(i32, u64)> {
+            let text = std::fs::read_to_string(file).ok()?;
+            let mut words = text.split_whitespace();
+            Some((words.next()?.parse().ok()?, words.next()?.parse().ok()?))
+        }
+
+        /// Whether the process a file names is gone, read at once: its entry is absent or
+        /// another process's (start time), so a zombie, still in `/proc`, is not gone.
+        #[cfg(target_os = "linux")]
+        fn gone(file: &std::path::Path) -> bool {
+            let Some((pid, start)) = recorded(file) else {
+                return false;
+            };
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Err(_) => true,
+                Ok(text) => parse_proc_stat(&text).is_none_or(|stat| stat.start != start),
+            }
+        }
+
+        /// A timed session of an agent script that starts detached processes, in `dir`.
+        #[cfg(target_os = "linux")]
+        fn detached(case: &str, dir: &std::path::Path) {
+            let write = |name: &str, text: String| {
+                std::fs::write(dir.join(name), text).unwrap();
+            };
+            let a = dir.join("a");
+            let b = dir.join("b");
+            let away = "</dev/null >/dev/null 2>&1 &";
+            let mut deadline = Some(Duration::from_secs(1));
+            let mut files = vec![a.clone()];
+            let agent = match case {
+                "setsid" => {
+                    write("det.sh", format!("{}; exec sleep 30", record(&a)));
+                    format!(
+                        "setsid sh {}/det.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                "setpgid" => {
+                    write("det.sh", format!("{}; exec sleep 30", record(&a)));
+                    format!(
+                        "set -m\nsh {}/det.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                "deaf" => {
+                    write(
+                        "det.sh",
+                        format!("trap '' TERM; {}; exec sleep 30", record(&a)),
+                    );
+                    format!(
+                        "setsid sh {}/det.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                "nested" => {
+                    write("inner.sh", format!("{}; exec sleep 30", record(&b)));
+                    write(
+                        "outer.sh",
+                        format!(
+                            "setsid sh {}/inner.sh {away}\n{}\nwait",
+                            dir.display(),
+                            record(&a)
+                        ),
+                    );
+                    files.push(b.clone());
+                    format!(
+                        "setsid sh {}/outer.sh {away}\n{}\nsleep 30",
+                        dir.display(),
+                        wait_for(&[&a, &b])
+                    )
+                }
+                "orphan" => {
+                    files.clear();
+                    "(sleep 30 &)\nsleep 30".to_owned()
+                }
+                "untimed" => {
+                    deadline = None;
+                    write("det.sh", format!("{}; exec sleep 30", record(&a)));
+                    format!(
+                        "setsid sh {}/det.sh {away}\n{}",
+                        dir.display(),
+                        wait_for(&[&a])
+                    )
+                }
+                other => panic!("unknown case {other}"),
+            };
+            let started = Instant::now();
+            let result = spawn_and_wait(
+                sh(&agent),
+                deadline.map(|left| Instant::now() + left),
+                quiet(),
+                &mut || {},
+            );
+            let ms = started.elapsed().as_millis();
+            let all_gone = files.iter().all(|file| gone(file));
+            if case == "untimed" {
+                let alive = !all_gone;
+                if let Some((pid, _)) = recorded(&a)
+                    && let Some(pid) = rustix::process::Pid::from_raw(pid)
+                {
+                    assert!(
+                        rustix::process::kill_process(pid, rustix::process::Signal::KILL).is_ok()
+                    );
+                }
+                say(&format!("{} alive={alive}", ended(result)));
+            } else {
+                say(&format!("{} gone={all_gone} ms={ms}", ended(result)));
+            }
+        }
+
+        /// A child of this process in its own group, spawned by another thread while the
+        /// session runs, and waited for by its own pid after the call.
+        #[cfg(target_os = "linux")]
+        fn other_thread() {
+            let (send, receive) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                let mut sleep = Command::new("sleep");
+                sleep.arg("3").stdout(Stdio::null()).stderr(Stdio::null());
+                assert!(send.send(sleep.spawn()).is_ok());
+            });
+            let result = spawn_and_wait(
+                sh("sleep 30"),
+                Some(Instant::now() + Duration::from_secs(1)),
+                quiet(),
+                &mut || {},
+            );
+            let waited = receive
+                .recv()
+                .unwrap()
+                .and_then(|mut other| other.wait())
+                .map(|status| status.success());
+            say(&format!("{} wait={waited:?}", ended(result)));
+        }
+
         fn say(what: &str) {
             println!("{what}");
         }
@@ -945,6 +1105,18 @@ mod tests {
             let Ok(mode) = std::env::var(MODE) else {
                 return;
             };
+            #[cfg(target_os = "linux")]
+            {
+                let dir = std::env::var(FILE).unwrap_or_default();
+                if let Some(case) = mode.strip_prefix("detached-") {
+                    detached(case, std::path::Path::new(&dir));
+                    return;
+                }
+                if mode == "other-thread" {
+                    other_thread();
+                    return;
+                }
+            }
             match mode.as_str() {
                 "twice" => {
                     for _ in 0..2 {
@@ -1203,6 +1375,81 @@ mod tests {
             );
             assert_eq!(err.lines().count(), 1, "{err}");
             assert!(err.contains("subreaper"), "{err}");
+        }
+
+        // MIS-0053 milestone 3.
+        #[cfg(target_os = "linux")]
+        fn detached_run(case: &str) -> String {
+            let dir = tempfile::tempdir().unwrap();
+            output_of(child(
+                &format!("detached-{case}"),
+                dir.path().to_str().unwrap(),
+            ))
+        }
+
+        #[cfg(target_os = "linux")]
+        fn millis(text: &str) -> u128 {
+            let word = text.split("ms=").nth(1).unwrap_or("");
+            word.split_whitespace()
+                .next()
+                .and_then(|ms| ms.parse().ok())
+                .unwrap_or_else(|| panic!("no ms in {text}"))
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_descendant_that_called_setsid_is_gone_when_the_timeout_returns() {
+            let text = detached_run("setsid");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_descendant_in_a_group_of_its_own_is_gone_when_the_timeout_returns() {
+            let text = detached_run("setpgid");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_detached_descendant_that_ignores_term_is_killed_after_the_grace() {
+            let text = detached_run("deaf");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+            let ms = millis(&text);
+            assert!((3000..8000).contains(&ms), "{ms} ms: {text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_detached_descendant_of_a_detached_descendant_is_gone_too() {
+            let text = detached_run("nested");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+        }
+
+        // Fails on the old code where init is slow to reap the orphan, as here.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_group_with_a_member_orphaned_inside_it_is_not_waited_the_whole_grace() {
+            let text = detached_run("orphan");
+            assert!(text.contains("TimedOut gone=true"), "{text}");
+            let ms = millis(&text);
+            assert!(ms < 2500, "{ms} ms: {text}");
+        }
+
+        // Guards preserved behaviour: it passes on the old code too.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_child_of_the_caller_in_its_own_group_keeps_its_exit_status() {
+            let text = output_of(child("other-thread", ""));
+            assert!(text.contains("TimedOut wait=Ok(true)"), "{text}");
+        }
+
+        // Guards preserved behaviour: it passes on the old code too.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn without_a_deadline_a_detached_descendant_is_left_running() {
+            let text = detached_run("untimed");
+            assert!(text.contains("Exited alive=true"), "{text}");
         }
     }
 }
