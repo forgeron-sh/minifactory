@@ -16,6 +16,40 @@ use crate::shown::{plural, stray_reason};
 /// The fix for an authority that cannot be used.
 const SET_AUTHORITY: &str = "git remote add <name> <url>, then minifactory init --authority <name>";
 
+/// `output` of a human gate with the line that says the authority has not seen it, and
+/// `"sent": false`, when an authority is set. A gate writes locally and sends nothing:
+/// nothing gives gates a push, so the human is told what sends it. Without an authority,
+/// or for a failed output, `output` is returned as it is.
+pub fn unsent(output: Output) -> Output {
+    if output.failure().is_some() {
+        return output;
+    }
+    let Ok(store) = crate::init::open() else {
+        return output;
+    };
+    let Some(authority) = store.authority() else {
+        return output;
+    };
+    let Ok(mut json) = serde_json::from_str::<Value>(&output.json_line()) else {
+        return output;
+    };
+    let mut lines: Vec<String> = output.text().lines().map(str::to_owned).collect();
+    lines.push(format!(
+        "not sent to {authority}: minifactory sync sends it"
+    ));
+    if let Value::Object(map) = &mut json {
+        map.insert("sent".to_owned(), json!(false));
+    }
+    let mut next = Output::new(lines, json);
+    for warning in output.warnings() {
+        next.warn(warning.clone());
+    }
+    match output.code() {
+        Some(code) => next.with_code(code),
+        None => next,
+    }
+}
+
 /// The configured authority, checked to be a remote's name: the store names its tracking
 /// refs after it, so a URL or a path would fail every fetch while pushes went through.
 pub fn authority(store: &Store) -> Result<String, Failure> {

@@ -91,9 +91,11 @@ fn agents_writes_only_the_accepted_decisions() {
     let repo = seeded();
     let run = ok(&repo.path, &["agents"]);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 1, "{}", run.stdout);
+    // The second line is the file's not being committed yet.
+    assert_eq!(lines.len(), 2, "{}", run.stdout);
     assert!(lines[0].contains("AGENTS.md"), "{}", lines[0]);
     assert!(lines[0].contains(" 2 "), "{}", lines[0]);
+    assert_eq!(lines[1], UNCOMMITTED);
     let text = read(&repo);
     assert_eq!(text, expected());
     for absent in [

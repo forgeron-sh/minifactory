@@ -250,6 +250,23 @@ impl Store {
         Ok(ahead.trim() == "0")
     }
 
+    /// The text of `path` in `HEAD` of this worktree, `None` when `HEAD` holds no such file
+    /// or there is no commit. A reason git gives for a failed read is not told apart: the
+    /// caller asks whether the file is committed, and for any failure it is not.
+    pub fn committed_text(&self, path: &str) -> Result<Option<String>, StoreError> {
+        match self.git_output("cat-file", &["blob", &format!("HEAD:{path}")]) {
+            Ok(text) => Ok(Some(text)),
+            Err(StoreError::Rejected { .. }) => Ok(None),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// Whether `path` is in the index of this worktree.
+    pub fn is_tracked(&self, path: &str) -> Result<bool, StoreError> {
+        let listed = self.git_output("ls-files", &["--", path])?;
+        Ok(!listed.trim().is_empty())
+    }
+
     /// The commit a ref names, `None` when it does not exist.
     fn commit_of(&self, name: &str) -> Result<Option<Head>, StoreError> {
         let out = self.git_output("for-each-ref", &["--format=%(objectname)", name])?;

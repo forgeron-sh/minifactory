@@ -11,7 +11,8 @@ fn init_records_origin_when_it_exists_and_says_where_it_writes() {
         git(&pair.a, &["config", "--get", "minifactory.authority"]),
         "origin"
     );
-    assert_eq!(run.stdout.trim_end().lines().count(), 1, "{}", run.stdout);
+    // The second line is the checks file, not tracked yet.
+    assert_eq!(run.stdout.trim_end().lines().count(), 2, "{}", run.stdout);
     assert!(run.stdout.contains("refs/minifactory/"), "{}", run.stdout);
     assert!(run.stdout.contains("origin"), "{}", run.stdout);
     let git_dir = std::fs::canonicalize(pair.a.join(".git")).unwrap();
@@ -44,7 +45,7 @@ fn init_without_origin_records_no_authority_and_says_so() {
     let repo = Repo::new();
     let run = repo.run(&["init"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout.trim_end().lines().count(), 1, "{}", run.stdout);
+    assert_eq!(run.stdout.trim_end().lines().count(), 2, "{}", run.stdout);
     assert!(run.stdout.contains("no authority"), "{}", run.stdout);
     let config = std::fs::read_to_string(repo.path.join(".git/config")).unwrap();
     assert!(!config.contains("minifactory"), "{config}");
