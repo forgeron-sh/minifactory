@@ -67,6 +67,10 @@ mod roles;
 #[cfg(test)]
 #[cfg(unix)]
 mod run;
+// Through an agent script of its own.
+#[cfg(test)]
+#[cfg(unix)]
+mod run_detached;
 // Through the fake agent of `run`.
 #[cfg(test)]
 #[cfg(unix)]
