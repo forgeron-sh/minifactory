@@ -1,7 +1,7 @@
 +++
 id = "MIS-0050"
 title = "A not valid verdict records the fix items of its round, or the findings that send the mission to problem"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
