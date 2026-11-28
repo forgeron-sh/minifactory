@@ -181,6 +181,8 @@ mod tests {
                 "minifactory checks",
                 "minifactory drive save",
                 "milestones/",
+                "minifactory show <MIL-ID>",
+                "git worktree list",
             ],
             "fixer" => &[
                 "minifactory board",
@@ -189,6 +191,7 @@ mod tests {
                 "minifactory log",
                 "minifactory checks",
                 "fixes/",
+                "minifactory show <FIX-ID>",
             ],
             "reviewer" => &[
                 "minifactory board",
@@ -199,6 +202,8 @@ mod tests {
                 "--finding",
                 "minifactory drive restore",
                 "minifactory drive save",
+                "minifactory show <FIX-ID>",
+                "git worktree list",
             ],
             "author" => &[
                 "minifactory mission new --from",
