@@ -1,7 +1,7 @@
 +++
 id = "MIS-0054"
 title = "cli: every command that writes refuses a malformed role marker"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
