@@ -153,9 +153,7 @@ fn the_latest_state_equals_the_replay_for_every_entity_type_written_by_append() 
     let mut declarations = vec![Declaration::Validate];
     declarations.extend(steps(1));
     declarations.extend(steps(2));
-    declarations.push(Declaration::NotValid {
-        findings: vec![fix_item(1, 1)],
-    });
+    declarations.push(not_valid(vec![fix_item(1, 1)]));
     let read = declare(&store, declarations);
     let head = |id| read.head(id).unwrap();
     check_written::<MissionSnapshot>(
@@ -738,9 +736,7 @@ fn a_fix_item_outside_its_verdicts_group_is_refused_by_append() {
     allocated_up_to(&store, fix(1));
     let mut declarations = before_the_last_done();
     declarations.push(last_done());
-    declarations.push(Declaration::NotValid {
-        findings: vec![fix_item(1, 1)],
-    });
+    declarations.push(not_valid(vec![fix_item(1, 1)]));
     let read = declare(&store, declarations);
     let refs = repo.minifactory_refs();
     let objects = repo.git(&["count-objects", "-v"]);
@@ -798,6 +794,8 @@ fn a_review_request_then_a_verdict_with_milestones_planned_is_refused_by_append(
         &Record::Event(MissionEvent::Verdict {
             mission: mis(1),
             verdict: Verdict::Valid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         }),
     );
     assert_needs_group(written, &ref_of(mis(1)));

@@ -267,6 +267,16 @@ pub enum Refusal {
     ReviewNotRequested { mission: MissionId },
     #[error("{item} must be created in the group of the verdict that opens its round")]
     FixOutsideVerdict { item: FixId },
+    #[error("the verdict lists {item} but the group does not create it")]
+    FixNotCreated { item: FixId },
+    #[error("the group creates {item} but the verdict does not list it")]
+    FixNotListed { item: FixId },
+    #[error("the verdict lists {item} twice")]
+    FixListedTwice { item: FixId },
+    #[error("findings are kept only by the verdict that sends the mission to problem")]
+    FindingsOutsideProblem,
+    #[error("{findings} findings need as many fix items, got {fixes}")]
+    FixesForFindings { findings: usize, fixes: usize },
     #[error("{decision} is {status}: it cannot become {got}")]
     DecisionOutOfOrder {
         decision: DecisionId,

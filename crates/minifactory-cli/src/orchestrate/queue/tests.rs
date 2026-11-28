@@ -17,6 +17,7 @@ fn candidate(number: u32, state: MissionState, validated: Option<Timestamp>) -> 
             state,
             round: 0,
             held: None,
+            round_fixes: Vec::new(),
         },
         validated,
     }

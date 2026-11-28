@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use assert_cmd::Command;
 use minifactory_model::{
-    Decision, DecisionEvent, DecisionId, Declaration, FixEvent, FixId, FixItem, MilestoneEvent,
-    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Timestamp,
+    Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem,
+    MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Timestamp,
 };
 use minifactory_store::{Record, Store};
 use serde_json::Value;
@@ -279,6 +279,20 @@ pub fn to_review(store: &Store, mission: MissionId, milestones: &[MilestoneId]) 
     declare(store, mission, declarations);
 }
 
+/// A refusal that opens a round with `items`, or none after the last round.
+pub fn not_valid(items: Vec<FixItem>) -> Declaration {
+    Declaration::NotValid {
+        fixes: items.iter().map(|item| item.id).collect(),
+        findings: items
+            .into_iter()
+            .map(|item| Finding {
+                title: item.title,
+                body: item.body,
+            })
+            .collect(),
+    }
+}
+
 /// A `not valid` verdict with one finding, then the finding fixed: back to review.
 pub fn round(store: &Store, mission: MissionId, round: u8) -> FixId {
     let item = store.allocate::<FixId>().unwrap();
@@ -288,9 +302,7 @@ pub fn round(store: &Store, mission: MissionId, round: u8) -> FixId {
         store,
         mission,
         vec![
-            Declaration::NotValid {
-                findings: vec![finding],
-            },
+            not_valid(vec![finding]),
             Declaration::Fix(FixEvent::Started { item }),
             Declaration::Fix(FixEvent::Done { item, at: at(20) }),
         ],
@@ -305,13 +317,7 @@ pub fn in_problem(store: &Store, title: &str) -> MissionId {
     for n in 1..=minifactory_model::MAX_FIX_ROUNDS {
         round(store, id, n);
     }
-    declare(
-        store,
-        id,
-        vec![Declaration::NotValid {
-            findings: Vec::new(),
-        }],
-    );
+    declare(store, id, vec![not_valid(Vec::new())]);
     id
 }
 

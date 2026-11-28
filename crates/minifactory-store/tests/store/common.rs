@@ -8,10 +8,10 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use minifactory_model::{
-    ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, FixEvent, FixId,
-    FixItem, FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent, MilestoneId,
-    MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId, Scope,
-    Timestamp, Verdict,
+    ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, Finding,
+    FixEvent, FixId, FixItem, FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent,
+    MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
+    Scope, Timestamp, Verdict,
 };
 use minifactory_store::layout::ref_of;
 use minifactory_store::{BoardRead, Record, RecordOf, Store, Stored};
@@ -304,6 +304,20 @@ pub fn milestone(n: u32) -> Milestone {
     )
 }
 
+/// The declaration of a refusal that opens a round with `items`, each as a finding.
+pub fn not_valid(items: Vec<FixItem>) -> Declaration {
+    Declaration::NotValid {
+        fixes: items.iter().map(|item| item.id).collect(),
+        findings: items
+            .into_iter()
+            .map(|item| Finding {
+                title: item.title,
+                body: item.body,
+            })
+            .collect(),
+    }
+}
+
 pub fn fix_item(n: u32, round: u8) -> FixItem {
     FixItem::new(fix(n), mis(1), round, format!("finding {n}"))
 }
@@ -351,6 +365,8 @@ pub fn mission_history() -> Vec<RecordOf<MissionSnapshot>> {
         Record::Event(MissionEvent::Verdict {
             mission: mis(1),
             verdict: Verdict::NotValid,
+            fixes: vec![fix(1)],
+            findings: Vec::new(),
         }),
     ]
 }

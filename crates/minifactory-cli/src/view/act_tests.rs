@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use minifactory_model::{
-    Decision, DecisionId, DecisionStatus, Declaration, FixEvent, FixId, FixItem, MissionId,
-    MissionSnapshot, MissionState, Question, QuestionId, Resolution, Role, Timestamp,
+    Decision, DecisionId, DecisionStatus, Declaration, Finding, FixEvent, FixId, FixItem,
+    MissionId, MissionSnapshot, MissionState, Question, QuestionId, Resolution, Role, Timestamp,
 };
 use minifactory_store::Record;
 use ratatui::Terminal;
@@ -25,6 +25,20 @@ use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::session::Raised;
+
+/// A refusal that opens a round with `items`, or none after the last round.
+fn not_valid(items: Vec<FixItem>) -> Declaration {
+    Declaration::NotValid {
+        fixes: items.iter().map(|item| item.id).collect(),
+        findings: items
+            .into_iter()
+            .map(|item| Finding {
+                title: item.title,
+                body: item.body,
+            })
+            .collect(),
+    }
+}
 
 /// `seeded()` and a proposed decision (DEC-0001), a mission in problem (MIS-0006) and a
 /// validated mission that waits on nothing (MIS-0007), which is queued.
@@ -47,9 +61,7 @@ pub(super) fn acting() -> Fixture {
         f.declare(
             problem,
             vec![
-                Declaration::NotValid {
-                    findings: vec![finding],
-                },
+                not_valid(vec![finding]),
                 Declaration::Fix(FixEvent::Started { item }),
                 Declaration::Fix(FixEvent::Done {
                     item,
@@ -58,12 +70,7 @@ pub(super) fn acting() -> Fixture {
             ],
         );
     }
-    f.declare(
-        problem,
-        vec![Declaration::NotValid {
-            findings: Vec::new(),
-        }],
-    );
+    f.declare(problem, vec![not_valid(Vec::new())]);
     let (ready, _) = f.mission("Ready one", 1);
     f.declare(ready, vec![Declaration::Validate]);
     f

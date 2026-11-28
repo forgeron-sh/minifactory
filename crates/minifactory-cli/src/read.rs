@@ -542,6 +542,24 @@ impl Event {
         )
     }
 
+    /// The findings a `not valid` verdict kept after the last round (DEC-0032), for the
+    /// human who decides: one line with the title, then the body indented. Every other
+    /// event has none.
+    fn finding_lines(&self) -> Vec<String> {
+        let findings = self
+            .logged
+            .record
+            .pointer("/event/verdict/findings")
+            .and_then(Value::as_array);
+        let mut lines = Vec::new();
+        for (number, finding) in findings.into_iter().flatten().enumerate() {
+            let text = |key| finding.get(key).and_then(Value::as_str).unwrap_or_default();
+            lines.push(format!("  finding {}: {}", number + 1, text("title")));
+            lines.extend(text("body").lines().map(|line| format!("    {line}")));
+        }
+        lines
+    }
+
     fn json(&self) -> Value {
         json!({
             "id": self.id,
@@ -628,7 +646,10 @@ pub fn log(input: Option<&str>) -> Result<Output> {
             events
         }
     };
-    let mut text: Vec<String> = events.iter().map(Event::line).collect();
+    let mut text: Vec<String> = events
+        .iter()
+        .flat_map(|event| std::iter::once(event.line()).chain(event.finding_lines()))
+        .collect();
     if events.is_empty() {
         text.push("no events".to_owned());
     }

@@ -326,3 +326,163 @@ fn a_valid_verdict_is_refused_while_a_fix_item_cannot_be_read() {
     assert!(line.contains("FIX-0002"), "{line}");
     assert_eq!(refs(&repo.path), before);
 }
+
+/// DEC-0031: a round of two items, opened through the binary.
+fn round_of_two(repo: &Repo) {
+    in_review(&repo.path);
+    reviewer(
+        repo,
+        &[
+            "review",
+            "not-valid",
+            "MIS-0001",
+            "--finding",
+            "The parser panics\n\nOn an empty input.",
+            "--finding",
+            "A test is missing",
+        ],
+    );
+}
+
+#[test]
+fn a_round_records_its_fix_items_in_the_verdict_and_the_snapshot() {
+    let repo = Repo::new();
+    round_of_two(&repo);
+    let shown = repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert_eq!(
+        shown["snapshot"]["round_fixes"],
+        json!(["FIX-0001", "FIX-0002"])
+    );
+    let log = repo.run(&["log", "MIS-0001", "--json"]).json();
+    let verdict = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|event| event["event"] == "verdict")
+        .unwrap();
+    let event = &verdict["record"]["event"]["verdict"];
+    assert_eq!(event["fixes"], json!(["FIX-0001", "FIX-0002"]));
+    assert!(event.get("findings").is_none(), "{event}");
+}
+
+#[test]
+fn a_deleted_fix_item_stops_the_fixer_and_the_board_naming_it() {
+    let repo = Repo::new();
+    round_of_two(&repo);
+    repo.git(&["update-ref", "-d", "refs/minifactory/fixes/FIX-0002"]);
+    let before = refs(&repo.path);
+    let args: [(&str, &[&str]); 2] = [
+        ("fixer", &["fix", "start", "FIX-0001"]),
+        ("fixer", &["board", "MIS-0001"]),
+    ];
+    for (role, args) in args {
+        let run = run_as(&repo.path, role, args);
+        let line = run.assert_one_line_error();
+        assert!(line.contains("FIX-0002"), "{line}");
+        assert_eq!(refs(&repo.path), before);
+    }
+}
+
+#[test]
+fn a_fix_item_deleted_after_the_review_was_requested_stops_the_verdict() {
+    let repo = Repo::new();
+    round_of_two(&repo);
+    fix_all(&repo.path, &["FIX-0001", "FIX-0002"]);
+    repo.git(&["update-ref", "-d", "refs/minifactory/fixes/FIX-0002"]);
+    let before = refs(&repo.path);
+    let run = run_as(&repo.path, "reviewer", &["review", "valid", "MIS-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("FIX-0002"), "{line}");
+    assert_eq!(refs(&repo.path), before);
+}
+
+#[test]
+fn the_verdict_after_the_last_round_keeps_the_findings_for_log() {
+    let repo = Repo::new();
+    in_review(&repo.path);
+    for round in 1..=3 {
+        let finding = format!("finding of round {round}");
+        let value = reviewer(
+            &repo,
+            &[
+                "review",
+                "not-valid",
+                "MIS-0001",
+                "--finding",
+                &finding,
+                "--json",
+            ],
+        )
+        .json();
+        let fixes = ids(&value["fixes"]);
+        let items: Vec<&str> = fixes.iter().map(String::as_str).collect();
+        fix_all(&repo.path, &items);
+    }
+    let counters = refs(&repo.path)
+        .into_iter()
+        .filter(|line| line.contains("counters/fixes"))
+        .collect::<Vec<_>>();
+    reviewer(
+        &repo,
+        &[
+            "review",
+            "not-valid",
+            "MIS-0001",
+            "--finding",
+            "The parser panics\n\nOn an empty input.",
+            "--finding",
+            "A test is missing",
+        ],
+    );
+    assert_eq!(
+        repo.run(&["show", "MIS-0001", "--json"]).json()["state"],
+        "problem"
+    );
+    assert_eq!(
+        refs(&repo.path)
+            .into_iter()
+            .filter(|line| line.contains("counters/fixes"))
+            .collect::<Vec<_>>(),
+        counters
+    );
+    let text = repo.run(&["log", "MIS-0001"]).stdout;
+    let lines: Vec<&str> = text.lines().collect();
+    let first = lines
+        .iter()
+        .position(|line| *line == "  finding 1: The parser panics")
+        .unwrap_or_else(|| panic!("{text}"));
+    assert_eq!(
+        lines[first..],
+        [
+            "  finding 1: The parser panics",
+            "    The parser panics",
+            "    ",
+            "    On an empty input.",
+            "  finding 2: A test is missing",
+            "    A test is missing",
+        ]
+    );
+    let log = repo.run(&["log", "MIS-0001", "--json"]).json();
+    let last = log.as_array().unwrap().last().unwrap();
+    let verdict = &last["record"]["event"]["verdict"];
+    assert_eq!(
+        verdict["findings"],
+        json!([
+            {"title": "The parser panics", "body": "The parser panics\n\nOn an empty input."},
+            {"title": "A test is missing", "body": "A test is missing"}
+        ])
+    );
+    assert!(verdict.get("fixes").is_none(), "{verdict}");
+    // Rounds 1 to 3 carry fixes and no findings.
+    let verdicts: Vec<&serde_json::Value> = log
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["event"] == "verdict")
+        .map(|event| &event["record"]["event"]["verdict"])
+        .collect();
+    assert_eq!(verdicts.len(), 4);
+    for round in &verdicts[..3] {
+        assert!(round.get("fixes").is_some() && round.get("findings").is_none());
+    }
+}

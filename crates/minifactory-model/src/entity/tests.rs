@@ -424,6 +424,8 @@ fn a_body_written_at_creation_is_kept_by_every_event() {
             MissionEvent::Verdict {
                 mission: MissionId::new(1),
                 verdict: Verdict::NotValid,
+                fixes: Vec::new(),
+                findings: Vec::new(),
             },
         ])
         .unwrap();

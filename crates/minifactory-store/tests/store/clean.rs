@@ -39,7 +39,12 @@ const UNFINISHED: [MissionState; 6] = [
 fn events_to(mission: MissionId, state: MissionState) -> Vec<MissionEvent> {
     let review = |events: &mut Vec<MissionEvent>, verdict| {
         events.push(MissionEvent::ReviewRequested { mission });
-        events.push(MissionEvent::Verdict { mission, verdict });
+        events.push(MissionEvent::Verdict {
+            mission,
+            verdict,
+            fixes: Vec::new(),
+            findings: Vec::new(),
+        });
     };
     let mut events = Vec::new();
     if state == MissionState::Draft {

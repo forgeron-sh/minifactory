@@ -17,6 +17,7 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
         state,
         round,
         held: None,
+        round_fixes: Vec::new(),
     }
 }
 

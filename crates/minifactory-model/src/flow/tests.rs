@@ -4,8 +4,8 @@ use super::*;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
-    ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneState,
-    Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
+    ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent,
+    MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
 
 fn item(text: &str) -> WorkItemId {
@@ -122,10 +122,23 @@ fn fix_item(id: &str, round: u8) -> FixItem {
     FixItem::new(fix(id), mission(), round, format!("finding {id}"))
 }
 
-/// The reviewer refuses with these findings, for the given round.
+/// The reviewer refuses with these findings. The round is the board's: `round` says
+/// which one the caller means, and after the last one no item is listed.
 fn not_valid(round: u8, items: &[&str]) -> Declaration {
     Declaration::NotValid {
-        findings: items.iter().map(|i| fix_item(i, round)).collect(),
+        findings: items.iter().map(|i| finding(i)).collect(),
+        fixes: if round > MAX_FIX_ROUNDS {
+            Vec::new()
+        } else {
+            items.iter().map(|i| fix(i)).collect()
+        },
+    }
+}
+
+fn finding(id: &str) -> Finding {
+    Finding {
+        title: format!("finding {id}"),
+        body: String::new(),
     }
 }
 
@@ -705,8 +718,21 @@ fn review_needs_a_milestone() {
 #[test]
 fn rounds_are_numbered_in_sequence() {
     let board = run(after_milestones());
+    // Built by hand: `declare` numbers the round itself.
     assert_eq!(
-        refusal(&board, not_valid(2, &["FIX-0001"])),
+        apply_raw(
+            &board,
+            vec![
+                Change::Mission(MissionEvent::Verdict {
+                    mission: mission(),
+                    verdict: Verdict::NotValid,
+                    fixes: vec![fix("FIX-0001")],
+                    findings: Vec::new(),
+                }),
+                Change::NewFix(fix_item("FIX-0001", 2)),
+            ]
+        )
+        .unwrap_err(),
         Refusal::RoundOutOfSequence {
             expected: 1,
             got: 2
@@ -752,13 +778,18 @@ fn a_fix_item_belongs_to_the_mission() {
     let board = run(after_milestones());
     let mut stranger = fix_item("FIX-0001", 1);
     stranger.mission = MissionId::new(2);
+    // Built by hand: `declare` gives every item the board's mission.
+    let group = Group::new(vec![
+        Change::Mission(MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::NotValid,
+            fixes: vec![fix("FIX-0001")],
+            findings: Vec::new(),
+        }),
+        Change::NewFix(stranger),
+    ]);
     assert_eq!(
-        refusal(
-            &board,
-            Declaration::NotValid {
-                findings: vec![stranger]
-            }
-        ),
+        board.apply(&group).unwrap_err(),
         Refusal::OtherMission {
             expected: mission(),
             got: MissionId::new(2),
@@ -789,6 +820,8 @@ fn a_valid_verdict_ends_in_done() {
         [Change::Mission(MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::Valid,
+            fixes: Vec::new(),
+            findings: Vec::new()
         })]
     );
     let board = board.declare(&Declaration::Valid).unwrap().1;
@@ -823,6 +856,8 @@ fn a_not_valid_verdict_opens_a_fix_round() {
             Change::Mission(MissionEvent::Verdict {
                 mission: mission(),
                 verdict: Verdict::NotValid,
+                fixes: vec![fix("FIX-0001"), fix("FIX-0002")],
+                findings: Vec::new()
             }),
             Change::NewFix(fix_item("FIX-0001", 1)),
             Change::NewFix(fix_item("FIX-0002", 1)),
@@ -859,6 +894,8 @@ fn a_refusal_after_the_third_round_ends_in_problem() {
         [Change::Mission(MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: vec![finding("FIX-0004")]
         })]
     );
     let board = board.declare(&not_valid(4, &["FIX-0004"])).unwrap().1;
@@ -885,6 +922,8 @@ fn a_fourth_round_is_refused() {
                 Change::Mission(MissionEvent::Verdict {
                     mission: mission(),
                     verdict: Verdict::NotValid,
+                    fixes: Vec::new(),
+                    findings: Vec::new()
                 }),
                 Change::NewFix(fix_item("FIX-0004", 4)),
             ]
@@ -971,11 +1010,15 @@ fn the_mission_state_is_a_fold_of_its_own_events() {
         MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
         MissionEvent::ReviewRequested { mission: mission() },
         MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::Valid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
     ];
     let mut incremental = start.clone();
@@ -1260,6 +1303,8 @@ fn a_fix_item_outside_the_opening_verdicts_group_is_refused() {
             Change::Mission(MissionEvent::Verdict {
                 mission: mission(),
                 verdict: Verdict::NotValid,
+                fixes: vec![fix("FIX-0001"), fix("FIX-0002")],
+                findings: Vec::new(),
             }),
             Change::NewFix(fix_item("FIX-0001", 1)),
             Change::NewFix(fix_item("FIX-0002", 1)),
@@ -1510,6 +1555,8 @@ fn a_board_left_half_way_through_a_transition_is_refused_by_from_snapshots() {
         &MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
     );
     assert_eq!(
@@ -1554,10 +1601,14 @@ fn mission_events_round_trip_through_their_format() {
         MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::Valid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
         MissionEvent::Verdict {
             mission: mission(),
             verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
     ] {
         let text = serde_json::to_string(&event).unwrap();
@@ -1567,6 +1618,8 @@ fn mission_events_round_trip_through_their_format() {
     let text = serde_json::to_string(&MissionEvent::Verdict {
         mission: mission(),
         verdict: Verdict::NotValid,
+        fixes: Vec::new(),
+        findings: Vec::new(),
     })
     .unwrap();
     assert!(text.contains("not_valid"), "{text}");
@@ -1945,10 +1998,14 @@ fn events_but_release() -> Vec<MissionEvent> {
         MissionEvent::Verdict {
             mission: id,
             verdict: Verdict::Valid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
         MissionEvent::Verdict {
             mission: id,
             verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
         },
         MissionEvent::Resolved {
             mission: id,
@@ -2162,4 +2219,355 @@ fn a_mission_held_by_its_event_from_running_passes_validate() {
         .apply(&MissionEvent::Released { mission: mission() })
         .unwrap();
     assert_eq!(released.validate(), Ok(()));
+}
+
+// DEC-0031 and DEC-0032: the verdict records its fix items or its findings.
+
+fn verdict_not_valid(fixes: &[&str], findings: Vec<Finding>) -> Change {
+    Change::Mission(MissionEvent::Verdict {
+        mission: mission(),
+        verdict: Verdict::NotValid,
+        fixes: fixes.iter().map(|id| fix(id)).collect(),
+        findings,
+    })
+}
+
+#[test]
+fn a_round_opening_group_lists_its_items_in_finding_order() {
+    let board = run(after_milestones());
+    let (group, after) = board
+        .declare(&not_valid(1, &["FIX-0002", "FIX-0001"]))
+        .unwrap();
+    assert_eq!(
+        &group.changes()[..1],
+        [verdict_not_valid(&["FIX-0002", "FIX-0001"], Vec::new())]
+    );
+    assert_eq!(
+        after.mission().round_fixes,
+        [fix("FIX-0002"), fix("FIX-0001")]
+    );
+    // Every other event keeps the list, through review and the hold.
+    let done = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+            Declaration::Valid,
+        ],
+    ));
+    assert_eq!(done.mission().round_fixes, [fix("FIX-0001")]);
+}
+
+#[test]
+fn the_verdict_after_the_last_round_keeps_the_findings_and_opens_nothing() {
+    let board = run(three_rounds());
+    let kept = vec![
+        Finding {
+            title: "first".to_owned(),
+            body: "first\n\nmore".to_owned(),
+        },
+        Finding {
+            title: "second".to_owned(),
+            body: "second".to_owned(),
+        },
+    ];
+    let declaration = Declaration::NotValid {
+        findings: kept.clone(),
+        fixes: Vec::new(),
+    };
+    assert_eq!(
+        group(&board, declaration.clone()),
+        [verdict_not_valid(&[], kept)]
+    );
+    let after = board.declare(&declaration).unwrap().1;
+    assert_eq!(state(&after), MissionState::Problem);
+    // The round's list is the third round's, untouched.
+    assert_eq!(after.mission().round_fixes, [fix("FIX-0003")]);
+    // Rounds 1 to 3 carry no findings.
+    for change in group(&run(after_milestones()), not_valid(1, &["FIX-0001"])) {
+        if let Change::Mission(MissionEvent::Verdict { findings, .. }) = change {
+            assert!(findings.is_empty());
+        }
+    }
+}
+
+#[test]
+fn the_declaration_needs_as_many_items_as_findings_when_a_round_opens() {
+    let board = run(after_milestones());
+    let two = vec![finding("a"), finding("b")];
+    assert_eq!(
+        refusal(
+            &board,
+            Declaration::NotValid {
+                findings: two.clone(),
+                fixes: vec![fix("FIX-0001")],
+            }
+        ),
+        Refusal::FixesForFindings {
+            findings: 2,
+            fixes: 1
+        }
+    );
+    let last = run(three_rounds());
+    assert_eq!(
+        refusal(
+            &last,
+            Declaration::NotValid {
+                findings: two,
+                fixes: vec![fix("FIX-0004")],
+            }
+        ),
+        Refusal::FixesForFindings {
+            findings: 2,
+            fixes: 1
+        }
+    );
+}
+
+#[test]
+fn a_group_whose_verdict_and_new_items_differ_is_refused_and_changes_nothing() {
+    let in_review = run(after_milestones());
+    let before = in_review.clone();
+    let valid = |fixes: &[&str]| {
+        Change::Mission(MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::Valid,
+            fixes: fixes.iter().map(|id| fix(id)).collect(),
+            findings: Vec::new(),
+        })
+    };
+    let cases = [
+        // Listed, not created.
+        (
+            vec![
+                verdict_not_valid(&["FIX-0001", "FIX-0002"], Vec::new()),
+                Change::NewFix(fix_item("FIX-0001", 1)),
+            ],
+            Refusal::FixNotCreated {
+                item: fix("FIX-0002"),
+            },
+        ),
+        // Created, not listed.
+        (
+            vec![
+                verdict_not_valid(&["FIX-0001"], Vec::new()),
+                Change::NewFix(fix_item("FIX-0001", 1)),
+                Change::NewFix(fix_item("FIX-0002", 1)),
+            ],
+            Refusal::FixNotListed {
+                item: fix("FIX-0002"),
+            },
+        ),
+        // Listed twice.
+        (
+            vec![
+                verdict_not_valid(&["FIX-0001", "FIX-0001"], Vec::new()),
+                Change::NewFix(fix_item("FIX-0001", 1)),
+            ],
+            Refusal::FixListedTwice {
+                item: fix("FIX-0001"),
+            },
+        ),
+        // A valid verdict lists nothing.
+        (
+            vec![valid(&["FIX-0001"])],
+            Refusal::FixNotCreated {
+                item: fix("FIX-0001"),
+            },
+        ),
+        // Findings only where the mission goes to problem.
+        (
+            vec![Change::Mission(MissionEvent::Verdict {
+                mission: mission(),
+                verdict: Verdict::Valid,
+                fixes: Vec::new(),
+                findings: vec![finding("a")],
+            })],
+            Refusal::FindingsOutsideProblem,
+        ),
+        (
+            vec![
+                verdict_not_valid(&["FIX-0001"], vec![finding("a")]),
+                Change::NewFix(fix_item("FIX-0001", 1)),
+            ],
+            Refusal::FindingsOutsideProblem,
+        ),
+    ];
+    for (changes, expected) in cases {
+        assert_eq!(apply_raw(&in_review, changes).unwrap_err(), expected);
+        assert_eq!(in_review, before);
+    }
+}
+
+#[test]
+fn a_verdict_stored_before_reads_back_with_empty_lists_and_writes_the_same_text() {
+    let text = r#"{"verdict":{"mission":"MIS-0001","verdict":"not_valid"}}"#;
+    let event: MissionEvent = serde_json::from_str(text).unwrap();
+    assert_eq!(
+        event,
+        MissionEvent::Verdict {
+            mission: mission(),
+            verdict: Verdict::NotValid,
+            fixes: Vec::new(),
+            findings: Vec::new(),
+        }
+    );
+    assert_eq!(serde_json::to_string(&event).unwrap(), text);
+    // A snapshot written before `round_fixes` does the same.
+    let snapshot = planned().mission().clone();
+    let text = serde_json::to_string(&snapshot).unwrap();
+    assert!(!text.contains("round_fixes"), "{text}");
+    let read: MissionSnapshot = serde_json::from_str(&text).unwrap();
+    assert!(read.round_fixes.is_empty());
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+}
+
+/// A round of two items, FIX-0002 missing from what was read.
+fn round_of_two_without_the_second() -> (MissionSnapshot, Vec<MilestoneSnapshot>, Vec<FixSnapshot>)
+{
+    let board = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001", "FIX-0002"])],
+    ));
+    (
+        board.mission().clone(),
+        board.milestones().to_vec(),
+        board.fixes().iter().take(1).cloned().collect(),
+    )
+}
+
+fn missing(board: Result<Board, BoardError>, round: u8) {
+    assert_eq!(
+        board.unwrap_err(),
+        BoardError::Flow(FlowIssue::MissingFix {
+            mission: mission(),
+            round,
+            item: fix("FIX-0002")
+        })
+    );
+}
+
+#[test]
+fn a_listed_item_that_is_gone_is_named_whatever_the_state_of_the_round() {
+    let whole = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001", "FIX-0002"])],
+    ));
+    // Running with FIX-0001 pending.
+    let (mission_snapshot, milestones, fixes) = round_of_two_without_the_second();
+    missing(rebuild(mission_snapshot, milestones, fixes), 1);
+    // Running with FIX-0001 done.
+    let one_done = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+        ],
+    ));
+    missing(
+        rebuild(
+            one_done.mission().clone(),
+            one_done.milestones().to_vec(),
+            one_done.fixes().iter().take(1).cloned().collect(),
+        ),
+        1,
+    );
+    // In review, and held from review.
+    let reviewed = run(with(
+        after_milestones(),
+        [
+            not_valid(1, &["FIX-0001", "FIX-0002"]),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+            item_started("FIX-0002"),
+            item_done("FIX-0002"),
+        ],
+    ));
+    assert_eq!(state(&reviewed), MissionState::Review);
+    let held = reviewed
+        .declare(&Declaration::Hold {
+            reason: "r".to_owned(),
+            next: "n".to_owned(),
+        })
+        .unwrap()
+        .1;
+    for board in [reviewed.clone(), held] {
+        missing(
+            rebuild(
+                board.mission().clone(),
+                board.milestones().to_vec(),
+                board.fixes().iter().take(1).cloned().collect(),
+            ),
+            1,
+        );
+    }
+    // And the other states a round can be read in.
+    let done = reviewed.declare(&Declaration::Valid).unwrap().1;
+    missing(
+        rebuild(
+            done.mission().clone(),
+            done.milestones().to_vec(),
+            done.fixes().iter().take(1).cloned().collect(),
+        ),
+        1,
+    );
+    // The whole round reads.
+    assert!(
+        rebuild(
+            whole.mission().clone(),
+            whole.milestones().to_vec(),
+            whole.fixes().to_vec()
+        )
+        .is_ok()
+    );
+}
+
+#[test]
+fn a_listed_item_of_another_round_is_missing_and_one_beyond_the_round_is_refused() {
+    let second = run(with(
+        with(after_milestones(), through_round(1, "FIX-0001")),
+        [not_valid(2, &["FIX-0002"])],
+    ));
+    let mut fixes = second.fixes().to_vec();
+    fixes[1].item.round = 1;
+    missing(
+        rebuild(
+            second.mission().clone(),
+            second.milestones().to_vec(),
+            fixes,
+        ),
+        2,
+    );
+    // FIX-0002 read with round 2 on a round-1 board: refused by the snapshot check.
+    let first = run(with(
+        after_milestones(),
+        [not_valid(1, &["FIX-0001", "FIX-0002"])],
+    ));
+    let mut fixes = first.fixes().to_vec();
+    fixes[1].item.round = 2;
+    assert!(matches!(
+        rebuild(first.mission().clone(), first.milestones().to_vec(), fixes),
+        Err(BoardError::Snapshot(
+            SnapshotIssue::FixRoundNotOpened { .. }
+        ))
+    ));
+}
+
+#[test]
+fn an_unreadable_listed_item_is_not_missing_and_an_empty_list_checks_nothing() {
+    let (mission_snapshot, milestones, fixes) = round_of_two_without_the_second();
+    let read = Board::from_read(
+        mission_snapshot.clone(),
+        milestones.clone(),
+        fixes.clone(),
+        &[fix("FIX-0002")],
+    )
+    .unwrap();
+    assert_eq!(read.fixes().len(), 1);
+    // A round opened before verdicts listed their items.
+    let mut old = mission_snapshot;
+    old.round_fixes.clear();
+    assert!(rebuild(old, milestones, fixes).is_ok());
 }

@@ -587,7 +587,26 @@ impl Store {
             fixes.push(fix.snapshot);
         }
 
-        let board = Board::from_snapshots(entry.snapshot, milestones, fixes)?;
+        // A listed fix item with no ref is missing; one whose ref exists but cannot be
+        // read is left to the writes' refusal (NB-0023), so the walk for those runs only
+        // when a listed identifier is absent.
+        let unreadable = if entry
+            .snapshot
+            .round_fixes
+            .iter()
+            .any(|id| !fixes.iter().any(|f| f.item.id == *id))
+        {
+            self.unreadable_items(mission)?
+                .iter()
+                .filter_map(|reference| match layout::named(reference) {
+                    Some(Named::Entity(EntityId::Fix(id))) => Some(id),
+                    Some(_) | None => None,
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let board = Board::from_read(entry.snapshot, milestones, fixes, &unreadable)?;
         Ok(BoardRead { board, heads })
     }
 }

@@ -77,7 +77,7 @@ fn write_missions(path: &Path) -> Vec<Step> {
                 FixItem::new(id, mission_id, 1, format!("finding {n}"))
             })
             .collect();
-        declarations.push(Declaration::NotValid { findings });
+        declarations.push(not_valid(findings));
 
         let mut read = store.read_board(mission_id).unwrap();
         for declaration in declarations {
