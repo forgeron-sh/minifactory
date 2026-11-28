@@ -28,10 +28,10 @@ The drive is saved by `minifactory milestone start`, `minifactory milestone done
 ## Phase 0: read
 
 1. Run `minifactory show <MIS-ID>`: the mission, its objective, scope, checklist, `touches` and the decisions it lists as decided. Run `minifactory show <DEC-ID>` for each decision listed, and read the project's `AGENTS.md` when it exists.
-2. Run `minifactory board <MIS-ID>`: the milestones in order, with their identifiers, and the drive identifier on the first line.
+2. Run `minifactory board <MIS-ID>`: the milestones in order, with their identifiers, and the drive identifier on the first line. It prints titles only: run `minifactory show <MIL-ID>` for each milestone and read its body, which is the specification your contract rows cover.
 3. Run `minifactory notebook --for <MIS-ID>`: the open notes whose file matches the mission's touches. Read the ones the mission names. Nothing else is required reading.
 4. Find the code you will change or call with a search, read those ranges, and stop reading once you can name the exact change.
-5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below.
+5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below. Read the body of the milestone you resume with `minifactory show <MIL-ID>` too.
 
 ## Phase 1: the contract, before any code
 
@@ -74,7 +74,7 @@ Replay what the reviewer will do, on artifacts, not on impressions. Each item pa
 
 1. Each contract row: open its test and read the assertion. Would it fail if the requirement were false? Does it cover every variant of the row?
 2. Three lists: missing (a requirement with no change), extra (a change with no requirement), misunderstood (a requirement built differently from its words).
-3. Every file in the diff (`git diff --stat` against the base) is inside the mission's `touches`.
+3. Every file in the diff (`git diff --stat <base>...HEAD`; the base is the branch checked out in the project's main working tree, the first line of `git worktree list`, and your branch is `minifactory/<MIS-ID>`) is inside the mission's `touches`.
 4. Each milestone has its tests commit before its code commit, and each tests commit builds alone.
 5. Every existing test you changed: setup only, or an assertion? No assertion weakened.
 6. The rules of the project hold in the diff, and no dependency was added without a stated reason.

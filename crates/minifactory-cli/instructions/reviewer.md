@@ -13,14 +13,14 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 ## Read
 
-1. `minifactory show <MIS-ID>`: the mission (objective, scope, milestones, checklist, `touches`, `lane`). `minifactory board <MIS-ID>`: its milestones, its fix items by round, and on the first line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, with the findings of the last verdict.
+1. `minifactory show <MIS-ID>`: the mission (objective, scope, milestones, checklist, `touches`, `lane`). `minifactory board <MIS-ID>`: its milestones, its fix items by round, and on the first line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, where each verdict lists the identifiers of the fix items it created (the findings themselves are in `minifactory show <FIX-ID>`, one item each).
 2. The mission drive holds the coder's work. Run `minifactory drive restore <DRV-ID>`, then read in `.minifactory/drives/<DRV-ID>/`: the coder's notes and contracts in `milestones/<MIL-ID>/`, the coder's report (`report.md`, in the folder of the last milestone), and, after a fix round, the fixer's `fixes/<N>/report.md`. The coder's and fixer's `findings/` are proposals for the notebook: see "The notebook".
 3. `minifactory notebook --for <MIS-ID>`: the open notes whose file matches the mission's touches. A note whose disposition is `accepted` is an accepted risk: do not block on it or on a variant of it.
 4. If the branch is still moving, stop and say so. A report that starts with `Blocked:` has the same outcome as a blocking finding that needs a human (see "Verdicts").
 
 ## Check
 
-5. Run `minifactory checks`: the project's checks, in order, stopping at the first that fails. Record exact results and counts. Read the branch's diff against its base with git (`git diff <base>...HEAD`, `git log <base>..HEAD`).
+5. Run `minifactory checks`: the project's checks, in order, stopping at the first that fails. Record exact results and counts. Read the branch's diff against its base with git (`git diff <base>...HEAD`, `git log <base>..HEAD`). The base is the branch checked out in the project's main working tree, the first line of `git worktree list`; the mission's branch is `minifactory/<MIS-ID>`.
 6. For each checklist line, find the test that makes it true by reading it, and name it. A line with no test, or with a test that cannot fail, is a finding.
 7. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, and that no existing assertion was weakened.
 8. Try to break the one or two riskiest invariants, starting from the mission's review focus, with inputs from the classes the mission names, plus normal use and plausible misuse. A failed attempt is a result: record it and move on. Do not keep searching for an input that works.

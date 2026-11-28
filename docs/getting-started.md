@@ -89,7 +89,7 @@ command = [
   "claude",
   "--model", "{model}",
   "--permission-mode", "acceptEdits",
-  "--allowedTools=Bash(minifactory *),Bash(git *)",
+  "--allowedTools=Bash(minifactory *),Bash(git *),Bash(cargo *),Edit,Write",
   "-p",
 ]
 prompt = "Run \"minifactory instructions {role}\" and follow it for {mission}."
@@ -103,8 +103,8 @@ fixer = "opus"
 `minifactory run <MIS-ID> coder --dry-run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332. Check them on your machine:
 
 - `-p` (print mode) takes the prompt as its argument, which `run` puts last.
-- `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. Add your project's build and test commands there, such as `Bash(cargo *)`. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
-- The `Bash(git *)` pattern syntax is the one `claude --help` shows; that `-p` accepts these exact patterns is an assumption.
+- `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. The example allows `minifactory` and `git`, the file tools `Edit` and `Write`, and `Bash(cargo *)` for a Rust project's build and tests: replace the last with your project's own build and test commands. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
+- The `Bash(git *)` pattern syntax is the one `claude --help` shows; that `-p` accepts these exact patterns is an assumption. `Edit` is in the same help example; that `Write` is a tool name `--allowedTools` accepts is an assumption, and so is that this exact list is enough for your project: check it on your machine.
 
 The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
 
