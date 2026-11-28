@@ -1,7 +1,7 @@
 +++
 id = "MIS-0052"
 title = "run writes its heartbeats and its end while another process holds the store lock"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

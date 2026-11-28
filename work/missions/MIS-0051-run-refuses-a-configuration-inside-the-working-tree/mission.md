@@ -1,7 +1,7 @@
 +++
 id = "MIS-0051"
 title = "run refuses an agent configuration whose path is inside the working tree"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
