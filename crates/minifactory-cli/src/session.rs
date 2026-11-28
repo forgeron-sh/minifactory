@@ -93,6 +93,26 @@ fn parse_sig_ign(status: &str) -> Result<Ignored, String> {
         .map_err(|err| format!("the SigIgn line of {PROC_STATUS} is not a mask: {err}"))
 }
 
+/// What `/proc/<pid>/stat` says of a process that a sweep for adopted children needs.
+#[cfg(any(target_os = "linux", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ProcStat {
+    /// One letter: `Z` is a zombie, `X` dead.
+    state: char,
+    parent: i32,
+    group: i32,
+    /// In clock ticks since boot; with the pid it names a process for good, as a pid
+    /// alone can be reused.
+    start: u64,
+}
+
+/// The fields 3, 4, 5 and 22 of the text of `/proc/<pid>/stat`, or `None` when it holds
+/// no such fields.
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_stat(_text: &str) -> Option<ProcStat> {
+    None
+}
+
 /// The signals among INT, TERM and HUP that `run` was started with ignored, read before
 /// `run` sets any handler. Elsewhere than on Linux the disposition cannot be read
 /// without unsafe code, so none counts as ignored and all three are caught.
@@ -660,6 +680,70 @@ mod tests {
         let why = parse_sig_ign("Name:\tminifactory\n").unwrap_err();
         assert!(why.contains("/proc/self/status"), "{why}");
         assert_eq!(why.lines().count(), 1, "{why}");
+    }
+
+    fn stat(rest: &str) -> String {
+        rest.to_owned()
+    }
+
+    #[test]
+    fn proc_stat_reads_state_parent_group_and_start_of_a_plain_name() {
+        let text = stat(
+            "1234 (sleep) S 1 1234 1234 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 987654 5000000 100 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0 0 0 0",
+        );
+        assert_eq!(
+            parse_proc_stat(&text),
+            Some(ProcStat {
+                state: 'S',
+                parent: 1,
+                group: 1234,
+                start: 987_654
+            })
+        );
+    }
+
+    #[test]
+    fn proc_stat_reads_after_the_last_parenthesis_of_a_name_that_holds_some() {
+        let text = stat(
+            "77 (a) (b c) Z 5 6 7 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 424242 0 0 18446744073709551615",
+        );
+        assert_eq!(
+            parse_proc_stat(&text),
+            Some(ProcStat {
+                state: 'Z',
+                parent: 5,
+                group: 6,
+                start: 424_242
+            })
+        );
+    }
+
+    #[test]
+    fn proc_stat_reads_a_name_with_spaces_and_a_closing_parenthesis() {
+        let text = stat("9 (a) (b c) R 2 3 3 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 11 0");
+        let read = parse_proc_stat(&text).unwrap();
+        assert_eq!(
+            (read.state, read.parent, read.group, read.start),
+            ('R', 2, 3, 11)
+        );
+    }
+
+    #[test]
+    fn proc_stat_gives_none_for_text_it_cannot_read() {
+        let cut = "1234 (sleep) S 1 1234 1234 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0";
+        let bad_number = "1234 (sleep) S x 1234 1234 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5 0";
+        let bad_start = "1234 (sleep) S 1 1234 1234 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 -5 0";
+        let no_state = "1234 (sleep)";
+        for text in [
+            "",
+            cut,
+            bad_number,
+            bad_start,
+            no_state,
+            "no parenthesis S 1 2 3",
+        ] {
+            assert_eq!(parse_proc_stat(text), None, "{text:?}");
+        }
     }
 
     #[cfg(unix)]
