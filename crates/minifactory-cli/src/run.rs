@@ -845,8 +845,15 @@ pub fn config_location<'a>(platform: Platform, vars: &ConfigVars<'a>) -> Result<
 }
 
 /// The variable `config_location` placed the configuration with, so a refusal can name it.
-pub fn config_variable(_platform: Platform, _vars: &ConfigVars<'_>) -> Option<&'static str> {
-    None
+pub fn config_variable(platform: Platform, vars: &ConfigVars<'_>) -> Option<&'static str> {
+    let absolute = |value: Option<&OsStr>| set(value).is_some_and(|v| absolute_on(platform, v));
+    match platform {
+        Platform::Unix if absolute(vars.xdg_config_home) => Some("XDG_CONFIG_HOME"),
+        Platform::Unix if absolute(vars.home) => Some("HOME"),
+        Platform::Unix => None,
+        Platform::Windows if absolute(vars.appdata) => Some("APPDATA"),
+        Platform::Windows => None,
+    }
 }
 
 /// The configuration file in the user's configuration directory, from this process's
