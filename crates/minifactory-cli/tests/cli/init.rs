@@ -188,3 +188,44 @@ fn init_records_the_authority_locally_when_the_global_config_names_it() {
         "origin"
     );
 }
+
+// MIS-0056 milestone 5: `init` says that its exclusion hides the tracked checks file.
+
+const HIDES: &str = "merge reads .minifactory/checks.toml, which this exclusion hides: once it exists, git add -f .minifactory/checks.toml";
+
+#[test]
+fn an_untracked_checks_file_is_named_with_the_command_that_tracks_it() {
+    let repo = Repo::new();
+    let run = repo.run(&["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.lines().any(|line| line == HIDES),
+        "{}",
+        run.stdout
+    );
+    let json = repo.run(&["init", "--json"]).json();
+    assert_eq!(json["checks_tracked"], false, "{json}");
+}
+
+#[test]
+fn a_tracked_checks_file_adds_no_line_and_the_json_says_true() {
+    let repo = Repo::new();
+    repo.run(&["init"]);
+    write_file(&repo.path, ".minifactory/checks.toml", "");
+    repo.git(&["add", "-f", ".minifactory/checks.toml"]);
+    let run = repo.run(&["init"]);
+    assert_eq!(run.stdout.lines().count(), 1, "{}", run.stdout);
+    let json = repo.run(&["init", "--json"]).json();
+    assert_eq!(json["checks_tracked"], true, "{json}");
+}
+
+#[test]
+fn a_repository_with_no_working_tree_gets_no_line_and_null() {
+    let pair = Pair::new();
+    let run = run(&pair.authority, &["init", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    assert!(json["checks_tracked"].is_null(), "{json}");
+    let text = crate::common::run(&pair.authority, &["init"]);
+    assert_eq!(text.stdout.lines().count(), 1, "{}", text.stdout);
+}
