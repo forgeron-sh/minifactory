@@ -1,0 +1,195 @@
+# Getting started
+
+This guide takes a git project from nothing to a mission merged by local agents. Every command below was run against the binary of this repository on Linux; where something was not run, the guide says so.
+
+## 1. Install
+
+```sh
+cargo install --path crates/minifactory-cli
+minifactory --version        # minifactory 0.1.0
+```
+
+`cargo install` puts the binary in `~/.cargo/bin`. That folder must be on `PATH` for you and for the agents: an agent declares its steps by calling `minifactory` itself.
+
+## 2. Set up a project
+
+Minifactory keeps its state in git refs under `refs/minifactory/`, and shares them through one remote, the authority.
+
+```sh
+cd demo                       # a git repository with at least one commit
+git remote add origin <url>   # the authority; a bare repository is enough
+minifactory init              # takes origin when it exists
+```
+
+`init` records the authority in the git config (`minifactory.authority`) and adds `/.minifactory/` to `.git/info/exclude`, since drives and worktrees live there and never in the history. With another remote name: `minifactory init --authority <remote>`. A URL or a path is refused: the authority must be a remote's name.
+
+Use an absolute path or a URL for the remote. Sessions run in a worktree under `.minifactory/worktrees/`, and a relative remote such as `../authority.git` then fails to push from there.
+
+### Checks
+
+`merge` refuses to merge without `.minifactory/checks.toml` (DEC-0023). Each check is a program and its arguments, run without a shell, and all must exit 0:
+
+```toml
+[[check]]
+name = "test"
+command = ["cargo", "test"]
+timeout_seconds = 600
+```
+
+Since `.minifactory/` is excluded, add it with `git add -f .minifactory/checks.toml`, then commit. `minifactory checks` runs the same list in the current directory; the log of each check goes to `.minifactory/checks/<name>.log`.
+
+### AGENTS.md
+
+`minifactory agents` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents --check` writes nothing and exits 1 when the file is missing or stale.
+
+The skills in this repository's `.claude/skills/` are not installed by any command. They are written for this repository's own file-based flow (`mission.md`, `report.md`), not for the CLI, so the agent's prompt below carries the steps instead.
+
+## 3. Configure the agent
+
+`run` launches the program named in `agent.toml` (DEC-0013). The file is per user and per machine, never in a repository:
+
+| System | Path |
+| --- | --- |
+| Linux, macOS | `$XDG_CONFIG_HOME/minifactory/agent.toml` when `XDG_CONFIG_HOME` is an absolute path, else `$HOME/.config/minifactory/agent.toml` |
+| Windows | `%APPDATA%\minifactory\agent.toml` |
+
+No option or variable of Minifactory moves it. A path that falls inside the working tree is refused (DEC-0033), because a session writes its tree and could rewrite the command of the next session:
+
+```
+minifactory: cannot run MIS-0001 as coder: the configuration …/demo/.minifactory/minifactory/agent.toml is placed by XDG_CONFIG_HOME inside …/demo, which a session can write; fix: set XDG_CONFIG_HOME to a folder outside …/demo
+```
+
+A file left at `.minifactory/agent.toml` in the tree is never read; `run` warns about it.
+
+### The format
+
+- `command`: the program, then its arguments. `run` adds the prompt as the last argument.
+- `prompt`: the text of the prompt.
+- `heartbeat_seconds`: how often a running session records that it is alive; 300 by default.
+- `[models]`: optional, see below.
+
+Placeholders, filled in `prompt` and in every argument of `command` after the program (never in the program itself, so a mission never chooses what runs):
+
+| Placeholder | Value |
+| --- | --- |
+| `{mission}` | the mission's identifier, such as `MIS-0001` |
+| `{role}` | `author`, `coder`, `reviewer` or `fixer` |
+| `{lane}` | the mission's lane, `light` or `full` |
+| `{difficulty}` | the mission's difficulty, `low`, `medium` or `high` |
+| `{model}` | the model of this role on this mission |
+
+Any other `{word}` is refused as a likely typo; other braces stay as they are.
+
+`{model}` is the mission's own model for the `coder` and for the `fixer` of rounds 1 and 2 (DEC-0029). For the `reviewer`, the `author` and the `fixer` of round 3, it comes from `[models]`, either one name for every difficulty or a table of `low`, `medium` and `high`. A `coder` entry is refused.
+
+### Example for the Claude Code CLI
+
+```toml
+command = [
+  "claude",
+  "--model", "{model}",
+  "--permission-mode", "acceptEdits",
+  "--allowedTools=Bash(minifactory *),Bash(git *)",
+  "-p",
+]
+prompt = """
+You are the {role} of the Minifactory mission {mission} (lane {lane}, difficulty {difficulty}).
+Read AGENTS.md, then minifactory show {mission} and minifactory board {mission}.
+Declare every step through the minifactory CLI.
+- coder: for each milestone in order, minifactory milestone start <MIL-ID>, write the tests, minifactory milestone tests-written <MIL-ID> --files <paths>, implement, minifactory milestone implementation-done <MIL-ID> --files <paths>, git commit, minifactory milestone done <MIL-ID>.
+- reviewer: run minifactory checks and read this branch's diff against the base, then minifactory review valid {mission}, or minifactory review not-valid {mission} with one --finding per blocking finding (its first line is the title). Never edit code.
+- fixer: for each open fix item on the board, minifactory fix start <FIX-ID>, fix it, git commit, minifactory fix done <FIX-ID>.
+If only the human can decide, run minifactory question ask "<question>" --option "<answer>" and stop.
+"""
+
+[models]
+author = "opus"
+reviewer = { low = "sonnet", medium = "sonnet", high = "opus" }
+fixer = "opus"
+```
+
+`minifactory run <MIS-ID> coder --dry-run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332. Check them on your machine:
+
+- `-p` (print mode) takes the prompt as its argument, which `run` puts last.
+- `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. Add your project's build and test commands there, such as `Bash(cargo *)`. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
+- The `Bash(git *)` pattern syntax is the one `claude --help` shows; that `-p` accepts these exact patterns is an assumption.
+
+The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
+
+## 4. The cycle
+
+Human gates are marked (gate). An agent with a role is refused at every one of them.
+
+1. **Decision.** `minifactory decision propose --title "<title>" --body "<markdown>"`, then `minifactory decision accept DEC-0001` (gate). Then `minifactory agents` and commit `AGENTS.md`.
+2. **Mission.** Write a plan file:
+
+   ```toml
+   title = "Write a greeting"
+   body = "Create hello.txt at the root with one line: Hello."
+   decided = ["DEC-0001"]
+   touches = ["hello.txt"]
+   lane = "light"
+   difficulty = "low"
+   model = "sonnet"
+
+   [[milestones]]
+   position = 1
+   title = "Write hello.txt"
+   body = "hello.txt holds Hello."
+   ```
+
+   `minifactory mission new --from plan.toml` creates it as a draft, with its milestones and its drive. The plan never changes afterwards; a different plan is a new mission.
+3. **Ready.** `minifactory show MIS-0001` shows what you validate, then `minifactory mission ready MIS-0001` (gate).
+4. **Orchestrate** (gate), from the main working tree:
+
+   ```sh
+   minifactory run MIS-0001 coder --dry-run    # see the exact command first
+   minifactory orchestrate MIS-0001 --timeout 1800
+   ```
+
+   It creates the branch `minifactory/MIS-0001` and its worktree at `.minifactory/worktrees/MIS-0001/`, launches the coder there, then the reviewer, a fixer after each review that is not valid, and merges when the mission is done. It prints one line per session, for example `coder SES-0001 exited 0`, and stops where only you can go on, with the command to run next. Without a mission, `minifactory orchestrate` carries every validated mission in turn, oldest validation first.
+
+   **Or one role at a time** (gate): `minifactory worktree MIS-0001` prints the worktree's path; `cd` there, then `minifactory run MIS-0001 coder`. `run` launches the agent in the current directory, so run it from the worktree, never from the main tree. A role that is not the mission's turn is refused with the role that is.
+5. **Review.** The reviewer agent records `review valid` or `review not-valid`. After three rounds still not valid, the mission goes to `problem` and you decide: `minifactory mission resolve MIS-0001 done|abandoned` (gate).
+6. **Merge** (gate), from the main working tree: `minifactory merge MIS-0001` merges the branch in a temporary worktree, runs the checks there, and moves the base only if they pass. It removes the mission's worktree and keeps the branch. `orchestrate` does this step itself.
+7. **Share.** `minifactory sync` pushes the refs under `refs/minifactory/`. The base branch is not pushed by `merge` or `sync`: push it with git.
+
+Other gates: `mission hold`, `mission release`, `question answer`, `decision reject`, `decision supersede`, and `drive create`, `drive caps`, `drive clean`.
+
+## 5. Supervise
+
+| Command | What it shows |
+| --- | --- |
+| `minifactory inbox` | what waits on you, oldest first: proposed decisions, drafts, questions, missions in problem or held |
+| `minifactory board MIS-0001` | a mission, its milestones, its fix items by round, its sessions and questions |
+| `minifactory log [ID]` | the events of one entity, or of all, oldest first, with the actor of each: `human`, `agent:coder`, … |
+| `minifactory list sessions` | each session: role, host, start, last heartbeat, how it ended |
+| `minifactory view` | a full-screen view of what runs, waits, is queued and is done; arrows and Tab move, Enter opens, `r` rereads, `q` quits. On the selected item, `v` validates a draft or accepts a decision, `x` rejects or abandons, `a` answers a question, `h` holds, `u` releases, `d` resolves done; each act shows its command and waits for `y`. `--read-only` binds none. It needs a terminal; it was not run while writing this guide. |
+| `minifactory overview` | one line per project listed in `projects.toml`, next to `agent.toml`: `[[projects]]` with `path = "/abs/path"` and an optional `name`. Without a terminal it prints the lines once. |
+| `minifactory notebook` | the open notes of the drive named `notebook`; `--for MIS-0001` only those a mission's touches match, `--all` the closed ones too. Without that drive it prints the command that creates it: `minifactory drive create --name notebook --scope shared --lifetime permanent --layout free --writer reviewer`. |
+
+Every command takes `--json` for one JSON value instead of text.
+
+## 6. When it stops
+
+**A question.** The agent ran `question ask` and ended; its session is recorded as waiting. `run` then refuses that role (`the coder waits for the answer to QST-0001`) until you run `minifactory question answer QST-0001 "<text>"`. The next session gets `MINIFACTORY_ANSWERS=QST-0001`.
+
+**A timeout.** With `--timeout`, a session is stopped with its children after that many seconds and `run` exits 124:
+
+```
+minifactory: MIS-0002 coder session stopped: it timed out after 3 seconds, so it was stopped with its children; fix: minifactory run MIS-0002 coder with a longer --timeout
+```
+
+The session runs in its own process group then, so it cannot read the terminal. On Linux a descendant that leaves the group is stopped too; on macOS and Windows it can outlive the timeout.
+
+**The lock file.** Writers share one lock in the git directory. A writer waits 10 seconds for it, then fails:
+
+```
+minifactory: cannot take the store lock: …/.git/minifactory.lock is held by another writer, by this same process, or was left by one that crashed: remove it if no writer runs; fix: remove …/.git/minifactory.lock if no minifactory command is running
+```
+
+Remove the file only when no `minifactory` command runs.
+
+**A push that failed.** `run` pushes its session's records when the agent stops, and only warns if it cannot (`it is recorded here, and minifactory sync sends it`). `minifactory sync` fetches from the authority, then pushes, and says what moved and what diverged.
+
+**An orchestrator stop.** `orchestrate` exits 1 with the reason and the next command, for example `stopped: the coder ended without moving the mission; next: minifactory board MIS-0001`. When it carries the queue, a mission stopped for any other reason than a question, `problem` or an interrupt is held; `minifactory inbox` lists it with its reason, and `minifactory mission release <MIS-ID>` puts it back. Ctrl-C stops the running session and starts nothing new.
