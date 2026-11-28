@@ -11,6 +11,7 @@ touches = [
   "crates/minifactory-cli/src/main.rs",
   "crates/minifactory-cli/src/cli.rs",
   "crates/minifactory-cli/tests/cli/marker.rs",
+  "crates/minifactory-cli/tests/cli/agents.rs",
 ]
 drives = []
 +++
@@ -89,3 +90,5 @@ Today a `MINIFACTORY_ROLE` that is set but is not exactly `author`, `coder`, `re
 - a command of `cli.rs` is in neither set and is not `view`.
 
 **Notebook.** This mission settles NB-0061.
+
+**Amendment (supervisor, 2026-11-28).** `tests/cli/agents.rs` is added to `touches`, for `no_actor_is_derived` only. That test asserts that `agents` without `--check` runs under `human` and `bogus`. DEC-0035 now refuses `bogus` there. The test changes as follows: `agents --check` still exits 0 under every value of its list; `agents` without `--check` still exits 0 under the five exact roles; `agents` without `--check` under `bogus` is refused with the marker refusal. Nothing else in `agents.rs` changes.
