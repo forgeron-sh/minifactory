@@ -464,6 +464,55 @@ mod imp {
         }
     }
 
+    /// The process as a child subreaper, for the time a timed session runs (DEC-0036): a
+    /// descendant that left the session's group becomes a child of this process once its
+    /// parents are gone, instead of a child of init, so a timeout can still find it.
+    /// Cleared when dropped, so an untimed session after it adopts nothing.
+    #[cfg(target_os = "linux")]
+    struct Subreaper {
+        set: bool,
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Subreaper {
+        /// Set only when `timed`. A failure is one warning line, and the session runs and
+        /// is stopped as without it.
+        fn new(timed: bool) -> Self {
+            if !timed {
+                return Self { set: false };
+            }
+            #[cfg(test)]
+            let refused = super::FAIL_NEXT_SUBREAPER.with(|fail| fail.replace(false));
+            #[cfg(not(test))]
+            let refused = false;
+            let result = if refused {
+                Err(Errno::PERM)
+            } else {
+                rustix::process::set_child_subreaper(Some(rustix::process::getpid()))
+            };
+            match result {
+                Ok(()) => Self { set: true },
+                Err(err) => {
+                    crate::output::warn_now(&format!(
+                        "cannot set the child subreaper, so a descendant of the session that leaves its group is not stopped at the timeout: {err}"
+                    ));
+                    Self { set: false }
+                }
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    impl Drop for Subreaper {
+        fn drop(&mut self) {
+            if self.set
+                && let Err(err) = rustix::process::set_child_subreaper(None)
+            {
+                crate::output::warn_now(&format!("cannot clear the child subreaper: {err}"));
+            }
+        }
+    }
+
     pub fn spawn_and_wait(
         mut command: Command,
         deadline: Option<Instant>,
@@ -481,6 +530,9 @@ mod imp {
         // Declared first, so it is released after the handlers of this call.
         let _listener = Listener::new(ignored).map_err(SessionError::NotStarted)?;
         let caught = catch(ignored).map_err(SessionError::NotStarted)?;
+        // Set before the spawn, cleared when this call returns by any path.
+        #[cfg(target_os = "linux")]
+        let _subreaper = Subreaper::new(own_group);
         // A signal that landed after the caller read its watch and before the handlers
         // above were set reached the watch only, which nobody reads again: read it now,
         // so it is relayed like one raised earlier.
