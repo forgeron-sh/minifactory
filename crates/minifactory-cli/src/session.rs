@@ -109,8 +109,22 @@ struct ProcStat {
 /// The fields 3, 4, 5 and 22 of the text of `/proc/<pid>/stat`, or `None` when it holds
 /// no such fields.
 #[cfg(any(target_os = "linux", test))]
-fn parse_proc_stat(_text: &str) -> Option<ProcStat> {
-    None
+fn parse_proc_stat(text: &str) -> Option<ProcStat> {
+    // The command name is field 2, in parentheses, and may hold spaces and parentheses
+    // itself: only what follows the last `)` is split into fields.
+    let (_, rest) = text.rsplit_once(')')?;
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    let parent = fields.next()?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    // Fields 6 to 21 sit between the group and the start time.
+    let start = fields.nth(16)?.parse().ok()?;
+    Some(ProcStat {
+        state,
+        parent,
+        group,
+        start,
+    })
 }
 
 /// The signals among INT, TERM and HUP that `run` was started with ignored, read before
