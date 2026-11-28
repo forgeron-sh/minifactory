@@ -1,7 +1,7 @@
 +++
 id = "MIS-0053"
 title = "run adopts and stops the detached descendants of a timed out session on Linux"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
