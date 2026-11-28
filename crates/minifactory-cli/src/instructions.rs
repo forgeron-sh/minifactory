@@ -180,6 +180,22 @@ mod tests {
                 "minifactory checks",
                 "fixes/",
             ],
+            "reviewer" => &[
+                "minifactory board",
+                "minifactory log",
+                "minifactory checks",
+                "minifactory review valid",
+                "minifactory review not-valid",
+                "--finding",
+                "minifactory drive restore",
+                "minifactory drive save",
+            ],
+            "author" => &[
+                "minifactory mission new --from",
+                "minifactory list decisions",
+                "minifactory decision propose",
+                "[[milestones]]",
+            ],
             _ => &[],
         };
         COMMON.iter().chain(own).copied().collect()
@@ -187,7 +203,12 @@ mod tests {
 
     #[test]
     fn each_text_names_the_commands_of_its_role() {
-        for (role, text) in [("coder", CODER), ("fixer", FIXER)] {
+        for (role, text) in [
+            ("author", AUTHOR),
+            ("coder", CODER),
+            ("reviewer", REVIEWER),
+            ("fixer", FIXER),
+        ] {
             for needed in required(role) {
                 assert!(text.contains(needed), "{role} lacks {needed:?}");
             }
