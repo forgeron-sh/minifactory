@@ -1,7 +1,7 @@
 +++
 id = "MIS-0055"
 title = "Every commit the store writes under refs/minifactory/ names its actor, and log prints it"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
