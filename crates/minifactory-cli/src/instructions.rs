@@ -1,4 +1,14 @@
-//! The embedded instruction texts, one per agent role (DEC-0037).
+//! The embedded instruction texts, one per agent role (DEC-0037), each the method of a set
+//! of skills of `.claude/skills/` (DEC-0011) adapted to a project that runs on Minifactory:
+//!
+//! - `author.md`: `write-mission` and `write-milestone`;
+//! - `coder.md`: `implement-mission`, with its references `report-format.md` and `variants.md`;
+//! - `reviewer.md`: `review-mission`, with its reference `note-template.md`, and
+//!   `write-fix-brief`;
+//! - `fixer.md`: `apply-fixes`.
+//!
+//! The texts and the skills are two sets kept in line by hand: a change of method touches
+//! both.
 
 use anyhow::Result;
 #[cfg(test)]
