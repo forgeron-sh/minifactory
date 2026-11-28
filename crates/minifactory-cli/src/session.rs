@@ -241,6 +241,19 @@ pub(crate) fn fail_next_poll() {
     FAIL_NEXT_POLL.with(|fail| fail.set(true));
 }
 
+// A failure a test makes the next setting of the subreaper give: a real kernel does not
+// refuse it.
+#[cfg(test)]
+thread_local! {
+    static FAIL_NEXT_SUBREAPER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes the next setting of the subreaper on this thread fail.
+#[cfg(test)]
+pub(crate) fn fail_next_subreaper() {
+    FAIL_NEXT_SUBREAPER.with(|fail| fail.set(true));
+}
+
 /// Waits for `child` until `deadline`; `None` when the deadline passed first. `tick` runs
 /// between two checks, and the session is checked once more after it before the deadline
 /// is judged.
@@ -853,6 +866,12 @@ mod tests {
             command
         }
 
+        /// Whether this process is a child subreaper.
+        #[cfg(target_os = "linux")]
+        fn subreaper_set() -> bool {
+            matches!(rustix::process::child_subreaper(), Ok(Some(_)))
+        }
+
         fn say(what: &str) {
             println!("{what}");
         }
@@ -952,11 +971,61 @@ mod tests {
                         started.elapsed() < Duration::from_secs(2)
                     ));
                 }
+                #[cfg(target_os = "linux")]
+                "reaper-exits" | "reaper-times-out" | "reaper-untimed" => {
+                    let (script, deadline) = match mode.as_str() {
+                        "reaper-exits" => ("sleep 0.2", Some(Duration::from_secs(10))),
+                        "reaper-times-out" => ("sleep 30", Some(Duration::from_millis(300))),
+                        _ => ("sleep 0.2", None),
+                    };
+                    let mut during = false;
+                    let result = spawn_and_wait(
+                        sh(script),
+                        deadline.map(|left| Instant::now() + left),
+                        quiet(),
+                        &mut || during |= subreaper_set(),
+                    );
+                    say(&format!(
+                        "{} during={during} after={}",
+                        ended(result),
+                        subreaper_set()
+                    ));
+                }
+                #[cfg(target_os = "linux")]
+                "reaper-fails" => {
+                    let file = std::env::var(FILE).unwrap_or_default();
+                    fail_next_subreaper();
+                    let result = spawn_and_wait(
+                        sh(&format!("echo $$ > {file}; sleep 30")),
+                        Some(Instant::now() + Duration::from_millis(500)),
+                        quiet(),
+                        &mut || {},
+                    );
+                    let leader = std::fs::read_to_string(&file).unwrap_or_default();
+                    let gone = leader
+                        .trim()
+                        .parse::<i32>()
+                        .ok()
+                        .and_then(rustix::process::Pid::from_raw)
+                        .is_some_and(|pid| {
+                            rustix::process::test_kill_process_group(pid)
+                                == Err(rustix::io::Errno::SRCH)
+                        });
+                    say(&format!(
+                        "{} group_gone={gone} after={}",
+                        ended(result),
+                        subreaper_set()
+                    ));
+                }
                 other => panic!("unknown mode {other}"),
             }
         }
 
         fn child(mode: &str, file: &str) -> std::process::Child {
+            child_with(mode, file, Stdio::null())
+        }
+
+        fn child_with(mode: &str, file: &str, stderr: Stdio) -> std::process::Child {
             Command::new(std::env::current_exe().unwrap())
                 .args([
                     "--exact",
@@ -967,7 +1036,7 @@ mod tests {
                 .env(MODE, mode)
                 .env(FILE, file)
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
+                .stderr(stderr)
                 .spawn()
                 .unwrap()
         }
@@ -1036,6 +1105,52 @@ mod tests {
                 "the child waited for its sleep: {text}"
             );
             assert!(got, "the child never got the signal: {text}");
+        }
+
+        // MIS-0053 milestone 2.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_timed_session_that_exits_in_time_runs_under_a_subreaper_cleared_after() {
+            let text = output_of(child("reaper-exits", ""));
+            assert!(text.contains("Exited during=true after=false"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_timed_session_that_times_out_runs_under_a_subreaper_cleared_after() {
+            let text = output_of(child("reaper-times-out", ""));
+            assert!(text.contains("TimedOut during=true after=false"), "{text}");
+        }
+
+        // Guards preserved behaviour: it passes before the change too.
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn an_untimed_session_never_runs_under_a_subreaper() {
+            let text = output_of(child("reaper-untimed", ""));
+            assert!(text.contains("Exited during=false after=false"), "{text}");
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn a_subreaper_that_cannot_be_set_is_one_warning_line_and_the_session_is_stopped_as_before()
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("pid");
+            let mut child = child_with("reaper-fails", file.to_str().unwrap(), Stdio::piped());
+            let mut err = String::new();
+            child
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut err)
+                .unwrap();
+            let text = output_of(child);
+            assert!(
+                text.contains("TimedOut group_gone=true after=false"),
+                "{text}"
+            );
+            assert_eq!(err.lines().count(), 1, "{err}");
+            assert!(err.contains("subreaper"), "{err}");
         }
     }
 }
