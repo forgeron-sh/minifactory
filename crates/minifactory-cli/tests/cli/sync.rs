@@ -431,3 +431,26 @@ fn sync_shows_the_two_answers_of_a_question_answered_in_two_clones() {
         }])
     );
 }
+
+// MIS-0056 milestone 4: a relative authority URL is read against the main root.
+
+#[test]
+fn sync_from_a_subdirectory_reads_a_relative_authority_url_against_the_main_root() {
+    let pair = Pair::new();
+    ok(&pair.a, &["init"]);
+    git(
+        &pair.a,
+        &["remote", "set-url", "origin", "../authority.git"],
+    );
+    decision(&store(&pair.a), "Pushed from below");
+    let sub = pair.a.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let run = ok(&sub, &["sync"]);
+    assert_eq!(run.stderr, "");
+    assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+    assert!(
+        Pair::refs(&pair.authority)
+            .iter()
+            .any(|line| line.starts_with(DEC))
+    );
+}

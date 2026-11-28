@@ -1639,3 +1639,115 @@ fn a_lane_flag_that_differs_from_the_missions_is_refused_and_launches_nothing() 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 }
+
+// MIS-0056 milestone 4: a mission role run outside the mission's worktree is warned of.
+
+/// The warning of `run` for `role` of `id` started in `dir`, with the worktree `repo`
+/// expects for it.
+fn outside_line(repo: &Repo, id: &str, role: &str, dir: &Path) -> String {
+    let wanted = repo
+        .path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees")
+        .join(id);
+    format!(
+        "{id} {role} runs in {}, not in the mission's worktree {}: minifactory worktree {id}, then run it from {}",
+        dir.canonicalize().unwrap().display(),
+        wanted.display(),
+        wanted.display()
+    )
+}
+
+/// The ready mission, the one in review and the one being fixed, with their roles.
+fn mission_roles(setup: &Setup) -> Vec<(String, &'static str)> {
+    missions_in_every_state(&setup.repo)
+        .into_iter()
+        .filter_map(|(id, state, fit)| match (state, fit) {
+            ("ready", Some(role)) | ("running", Some(role)) => Some((id, role)),
+            ("review", Some(role)) => Some((id, role)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_mission_role_run_from_the_main_tree_warns_once_and_still_launches() {
+    let setup = Setup::bare();
+    for (id, role) in mission_roles(&setup) {
+        let main = setup.repo.path.clone();
+        let line = outside_line(&setup.repo, &id, role, &main);
+        let run = setup.run(&["run", &id, role, "--lane", "full"]);
+        assert_eq!(run.code, 0, "{role} on {id}: {}", run.stderr);
+        assert!(setup.ran(), "{role} on {id} did not launch");
+        let lines: Vec<&str> = run.stderr.lines().collect();
+        assert_eq!(lines.len(), 1, "{role} on {id}: {:?}", run.stderr);
+        assert_eq!(lines[0], format!("minifactory: {line}"), "{role} on {id}");
+        std::fs::remove_file(&setup.mark).unwrap();
+    }
+}
+
+#[test]
+fn a_dry_run_from_the_main_tree_keeps_the_warning_and_plans_as_before() {
+    let setup = Setup::bare();
+    for (id, role) in mission_roles(&setup) {
+        let main = setup.repo.path.clone();
+        let line = outside_line(&setup.repo, &id, role, &main);
+        let run = setup.run(&["run", &id, role, "--lane", "full", "--dry-run"]);
+        assert_eq!(run.code, 0, "{role} on {id}: {}", run.stderr);
+        assert!(!setup.ran(), "a dry run launched the agent");
+        assert!(
+            run.stdout.contains(&format!("MINIFACTORY_ROLE={role}")),
+            "{}",
+            run.stdout
+        );
+        assert_eq!(
+            run.stderr,
+            format!("minifactory: {line}\n"),
+            "{role} on {id}"
+        );
+    }
+}
+
+#[test]
+fn the_coder_run_from_its_worktree_or_a_subdirectory_of_it_is_not_warned() {
+    let setup = Setup::new();
+    crate::drive::code_commit(&setup.repo);
+    let added = setup.repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let wt = setup
+        .repo
+        .path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees/MIS-0001");
+    std::fs::create_dir(wt.join("sub")).unwrap();
+    for dir in [wt.clone(), wt.join("sub")] {
+        let run = setup.run_in(&dir, None, &CODER);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(run.stderr, "", "run from {}", dir.display());
+        assert!(setup.ran());
+        std::fs::remove_file(&setup.mark).unwrap();
+        let dry = setup.run_in(
+            &dir,
+            None,
+            &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+        );
+        assert_eq!(dry.stderr, "", "dry run from {}", dir.display());
+    }
+}
+
+#[test]
+fn the_author_run_from_the_main_tree_is_not_warned() {
+    let setup = Setup::bare();
+    let drafts: Vec<String> = missions_in_every_state(&setup.repo)
+        .into_iter()
+        .filter(|(_, state, _)| *state == "draft")
+        .map(|(id, ..)| id)
+        .collect();
+    assert_eq!(drafts.len(), 1);
+    let run = setup.run(&["run", &drafts[0], "author", "--lane", "full"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
+    assert_eq!(run.stderr, "");
+}
