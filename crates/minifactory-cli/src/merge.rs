@@ -158,7 +158,7 @@ fn push_to_authority(store: &Store, merge: &PreparedMerge, id: MissionId) -> Pus
     };
     let base = merge.base.as_str();
     let mission = format!("minifactory/{id}");
-    let mut push = |pushes: &mut Pushes, branch: &str| match store.push_branch(&authority, branch) {
+    let push = |pushes: &mut Pushes, branch: &str| match store.push_branch(&authority, branch) {
         Ok(()) => {
             pushes.lines.push(format!("pushed {branch} to {authority}"));
             pushes.pushed.push(branch.to_owned());
