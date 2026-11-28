@@ -1,6 +1,8 @@
 //! MIS-0013: a role marker that is set but is not exactly an agent role is refused by
 //! every command that writes (DEC-0012, DEC-0035), and ignored by the read commands.
 
+use std::path::Path;
+
 use crate::common::*;
 use crate::drive::{code_commit, folder};
 
@@ -194,14 +196,79 @@ fn with_no_marker_decision_accept_still_passes_as_the_human() {
     assert_eq!(shown["snapshot"]["status"], "accepted", "{shown}");
 }
 
+/// `args` in `dir` with `marker` set, or unset, and a configuration directory of its own.
+fn run_marked(dir: &Path, home: &Path, marker: Option<&str>, args: &[&str]) -> Run {
+    let mut command = minifactory(dir);
+    command
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("HOME", home);
+    if let Some(marker) = marker {
+        command.env("MINIFACTORY_ROLE", marker);
+    }
+    let output = command.args(args).output().unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
 #[test]
 fn a_read_command_ignores_a_malformed_marker() {
     let repo = repository();
-    let args = ["list", "missions"];
-    let unset = repo.run(&args);
-    assert_eq!(unset.code, 0, "{}", unset.stderr);
-    let marked = run_as(&repo.path, "Coder", &args);
-    assert_eq!(marked.code, 0, "{}", marked.stderr);
-    assert_eq!(marked.stdout, unset.stdout);
-    assert_eq!(marked.stderr, unset.stderr);
+    let home = repo.outside();
+    // The read commands that derive no actor (DEC-0035).
+    let reads: [&[&str]; 8] = [
+        &["list", "missions"],
+        &["show", "DEC-0001"],
+        &["search", "Marked"],
+        &["log"],
+        &["board", "MIS-0001"],
+        &["inbox"],
+        &["overview"],
+        &["agents", "--check"],
+    ];
+    for args in reads {
+        let unset = run_marked(&repo.path, &home, None, args);
+        let marked = run_marked(&repo.path, &home, Some("Coder"), args);
+        assert_eq!(marked.code, unset.code, "{args:?}: {}", marked.stderr);
+        assert_eq!(marked.stdout, unset.stdout, "{args:?}");
+        assert_eq!(marked.stderr, unset.stderr, "{args:?}");
+        assert!(!marked.stderr.contains("MINIFACTORY_ROLE"), "{args:?}");
+    }
+    // list missions must itself succeed, so the comparison is not of two refusals.
+    assert_eq!(run_marked(&repo.path, &home, None, reads[0]).code, 0);
+}
+
+#[test]
+fn the_read_commands_that_derive_their_actor_still_refuse_a_malformed_marker() {
+    let repo = repository();
+    for args in [
+        &["notebook", "--all"][..],
+        &["diff", "DRV-0001"],
+        &["drive", "status", "DRV-0001"],
+    ] {
+        refused(&repo, "Coder", args);
+    }
+}
+
+#[test]
+fn init_and_agents_pass_with_an_exact_role_and_with_no_marker() {
+    let init_with = |marker: Option<&str>| {
+        let repo = Repo::new();
+        code_commit(&repo);
+        let run = run_marked(&repo.path, &repo.outside(), marker, &["init"]);
+        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
+        // The repository's own path differs between runs.
+        run.stdout.replace(repo.path.to_str().unwrap(), "<repo>")
+    };
+    assert_eq!(init_with(Some("coder")), init_with(None));
+    let agents_with = |marker: Option<&str>| {
+        let repo = repository();
+        let run = run_marked(&repo.path, &repo.outside(), marker, &["agents"]);
+        assert_eq!(run.code, 0, "{marker:?}: {}", run.stderr);
+        assert!(repo.path.join("AGENTS.md").is_file(), "{marker:?}");
+        run.stdout.replace(repo.path.to_str().unwrap(), "<repo>")
+    };
+    assert_eq!(agents_with(Some("coder")), agents_with(None));
 }
