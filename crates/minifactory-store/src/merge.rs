@@ -218,6 +218,12 @@ impl Store {
     /// False when it does not exist, when it has such a commit, and when the current
     /// branch is detached or a mission's, so there is no base.
     pub fn branch_merged(&self, mission: MissionId) -> Result<bool, StoreError> {
+        // The branch first: a repository with no commit has no branch and no HEAD to
+        // read either.
+        let branch_ref = format!("refs/heads/minifactory/{mission}");
+        if self.commit_of(&branch_ref)?.is_none() {
+            return Ok(false);
+        }
         let head = self
             .git_output("rev-parse", &["--symbolic-full-name", "HEAD"])?
             .trim()
@@ -226,10 +232,6 @@ impl Store {
             return Ok(false);
         };
         if base.starts_with("minifactory/") {
-            return Ok(false);
-        }
-        let branch_ref = format!("refs/heads/minifactory/{mission}");
-        if self.commit_of(&branch_ref)?.is_none() {
             return Ok(false);
         }
         let Some(tip) = self.commit_of(&head)? else {

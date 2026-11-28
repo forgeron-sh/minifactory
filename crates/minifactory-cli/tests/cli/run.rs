@@ -163,8 +163,21 @@ impl Setup {
         self.run_with(dir, marker, &[], args)
     }
 
-    /// [`Setup::run_in`] with more variables for the agent.
+    /// [`Setup::run_in`] with more variables for the agent, without the line `run` writes
+    /// for a mission role started outside its worktree.
     pub(crate) fn run_with(
+        &self,
+        dir: &Path,
+        marker: Option<&str>,
+        envs: &[(&str, &str)],
+        args: &[&str],
+    ) -> Run {
+        self.run_raw(dir, marker, envs, args)
+            .without_worktree_warning()
+    }
+
+    /// [`Setup::run_with`] as it ran, that line included.
+    pub(crate) fn run_raw(
         &self,
         dir: &Path,
         marker: Option<&str>,
@@ -721,7 +734,14 @@ fn the_session_inherits_stdin_stdout_and_stderr() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("from the caller\n"), "{stdout}");
-    assert_eq!(String::from_utf8(output.stderr).unwrap(), "on stderr\n");
+    let stderr = Run {
+        code: 0,
+        stdout: String::new(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+    .without_worktree_warning()
+    .stderr;
+    assert_eq!(stderr, "on stderr\n");
 }
 
 #[test]
@@ -1677,7 +1697,12 @@ fn a_mission_role_run_from_the_main_tree_warns_once_and_still_launches() {
     for (id, role) in mission_roles(&setup) {
         let main = setup.repo.path.clone();
         let line = outside_line(&setup.repo, &id, role, &main);
-        let run = setup.run(&["run", &id, role, "--lane", "full"]);
+        let run = setup.run_raw(
+            &setup.repo.path,
+            None,
+            &[],
+            &["run", &id, role, "--lane", "full"],
+        );
         assert_eq!(run.code, 0, "{role} on {id}: {}", run.stderr);
         assert!(setup.ran(), "{role} on {id} did not launch");
         let lines: Vec<&str> = run.stderr.lines().collect();
@@ -1693,7 +1718,12 @@ fn a_dry_run_from_the_main_tree_keeps_the_warning_and_plans_as_before() {
     for (id, role) in mission_roles(&setup) {
         let main = setup.repo.path.clone();
         let line = outside_line(&setup.repo, &id, role, &main);
-        let run = setup.run(&["run", &id, role, "--lane", "full", "--dry-run"]);
+        let run = setup.run_raw(
+            &setup.repo.path,
+            None,
+            &[],
+            &["run", &id, role, "--lane", "full", "--dry-run"],
+        );
         assert_eq!(run.code, 0, "{role} on {id}: {}", run.stderr);
         assert!(!setup.ran(), "a dry run launched the agent");
         assert!(
@@ -1723,14 +1753,15 @@ fn the_coder_run_from_its_worktree_or_a_subdirectory_of_it_is_not_warned() {
         .join(".minifactory/worktrees/MIS-0001");
     std::fs::create_dir(wt.join("sub")).unwrap();
     for dir in [wt.clone(), wt.join("sub")] {
-        let run = setup.run_in(&dir, None, &CODER);
+        let run = setup.run_raw(&dir, None, &[], &CODER);
         assert_eq!(run.code, 0, "{}", run.stderr);
         assert_eq!(run.stderr, "", "run from {}", dir.display());
         assert!(setup.ran());
         std::fs::remove_file(&setup.mark).unwrap();
-        let dry = setup.run_in(
+        let dry = setup.run_raw(
             &dir,
             None,
+            &[],
             &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
         );
         assert_eq!(dry.stderr, "", "dry run from {}", dir.display());
@@ -1746,7 +1777,12 @@ fn the_author_run_from_the_main_tree_is_not_warned() {
         .map(|(id, ..)| id)
         .collect();
     assert_eq!(drafts.len(), 1);
-    let run = setup.run(&["run", &drafts[0], "author", "--lane", "full"]);
+    let run = setup.run_raw(
+        &setup.repo.path,
+        None,
+        &[],
+        &["run", &drafts[0], "author", "--lane", "full"],
+    );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
     assert_eq!(run.stderr, "");

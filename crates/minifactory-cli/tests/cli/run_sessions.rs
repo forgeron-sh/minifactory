@@ -1382,7 +1382,14 @@ fn run_records_heartbeats_and_its_end_while_another_process_holds_the_lock() {
         "the lock was not held while the records were read"
     );
     assert_eq!(output.status.code(), Some(5), "{output:?}");
-    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    let stderr = Run {
+        code: 5,
+        stdout: String::new(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    }
+    .without_worktree_warning()
+    .stderr;
+    assert_eq!(stderr, "");
 }
 
 // MIS-0055 (DEC-0032): `run` is a human gate, so its session records name the human; its

@@ -93,6 +93,24 @@ impl Run {
     }
 }
 
+/// The word of the line `run` writes for a mission role started outside the mission's
+/// worktree (MIS-0056).
+const OUTSIDE_WORKTREE: &str = ", not in the mission's worktree ";
+
+impl Run {
+    /// This run without that line on stderr: the tests of `run` that start it from the
+    /// main tree are about what they assert, not about where they started.
+    pub fn without_worktree_warning(mut self) -> Self {
+        self.stderr = self
+            .stderr
+            .lines()
+            .filter(|line| !line.contains(OUTSIDE_WORKTREE))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        self
+    }
+}
+
 pub fn run(dir: &Path, args: &[&str]) -> Run {
     let output = minifactory(dir).args(args).output().unwrap();
     Run {
