@@ -415,6 +415,8 @@ fn done_drive_with_content_not_pushed(path: &Path) -> minifactory_model::DriveId
             MissionEvent::Verdict {
                 mission,
                 verdict: Verdict::Valid,
+                fixes: Vec::new(),
+                findings: Vec::new(),
             },
         ]
         .map(Record::Event),

@@ -3,7 +3,8 @@
 //! complete.
 
 use minifactory_model::{
-    Declaration, FixEvent, FixId, FixItem, FixSnapshot, MissionState, Snapshot,
+    BoardError, Declaration, FixEvent, FixId, FixItem, FixSnapshot, FlowIssue, MissionState,
+    Snapshot,
 };
 use minifactory_store::layout::{counter_ref, ref_of};
 use minifactory_store::{Record, StoreError};
@@ -22,9 +23,7 @@ fn round_of_two(repo: &Repo) -> minifactory_store::Store {
     }
     declare(
         &store,
-        vec![Declaration::NotValid {
-            findings: vec![fix_item(1, 1), fix_item(2, 1)],
-        }],
+        vec![not_valid(vec![fix_item(1, 1), fix_item(2, 1)])],
     );
     store
 }
@@ -105,9 +104,7 @@ fn a_valid_verdict_is_refused_while_an_item_of_the_board_cannot_be_read() {
     // So is a refusal, which would open the next round past the unread item.
     let group = read
         .board()
-        .decide(&Declaration::NotValid {
-            findings: vec![FixItem::new(fix(3), mis(1), 2, "next")],
-        })
+        .decide(&not_valid(vec![FixItem::new(fix(3), mis(1), 2, "next")]))
         .unwrap();
     store.allocate::<FixId>().unwrap();
     assert!(matches!(
@@ -162,4 +159,60 @@ fn steps_that_do_not_advance_the_mission_are_not_blocked() {
     let read = store.read_board(mis(1)).unwrap();
     let group = read.board().decide(&item_done(1)[0]).unwrap();
     store.write_group(&read, &group).unwrap();
+}
+
+#[test]
+fn a_listed_item_whose_ref_is_deleted_stops_the_board_naming_it() {
+    let repo = Repo::new();
+    let store = round_of_two(&repo);
+    assert_eq!(store.read_board(mis(1)).unwrap().board().fixes().len(), 2);
+    repo.git(&["update-ref", "-d", &ref_of(fix(2))]);
+    let err = store.read_board(mis(1)).unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            StoreError::Board(BoardError::Flow(FlowIssue::MissingFix { item, round: 1, .. }))
+                if *item == fix(2)
+        ),
+        "{err}"
+    );
+    assert!(err.to_string().contains("FIX-0002"), "{err}");
+}
+
+#[test]
+fn a_listed_item_whose_ref_cannot_be_read_still_lets_the_board_read() {
+    let repo = Repo::new();
+    let store = round_of_two(&repo);
+    break_latest(&repo, &ref_of(fix(2)));
+    let read = store.read_board(mis(1)).unwrap();
+    assert_eq!(read.board().fixes().len(), 1);
+}
+
+/// A round whose verdict lists nothing, as one stored before DEC-0031 did: with one of
+/// its two fix refs deleted, the board reads and holds the other item.
+#[test]
+fn a_round_opened_before_the_verdict_listed_its_items_reads_with_one_ref_deleted() {
+    let repo = Repo::new();
+    let mut history = mission_history();
+    history.pop();
+    history.push(Record::Event(minifactory_model::MissionEvent::Verdict {
+        mission: mis(1),
+        verdict: minifactory_model::Verdict::NotValid,
+        fixes: Vec::new(),
+        findings: Vec::new(),
+    }));
+    repo.write_history::<minifactory_model::MissionSnapshot>(&ref_of(mis(1)), &history);
+    for n in [1, 2] {
+        repo.write_history::<minifactory_model::MilestoneSnapshot>(
+            &ref_of(mil(n)),
+            &milestone_history(n),
+        );
+        repo.write_history::<FixSnapshot>(&ref_of(fix(n)), &[Record::Created(fix_item(n, 1))]);
+    }
+    let store = repo.store();
+    assert_eq!(store.read_board(mis(1)).unwrap().board().fixes().len(), 2);
+    repo.git(&["update-ref", "-d", &ref_of(fix(2))]);
+    let read = store.read_board(mis(1)).unwrap();
+    assert_eq!(read.board().fixes().len(), 1);
+    assert_eq!(read.board().fixes()[0].item.id, fix(1));
 }

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::common::*;
+use crate::drive::code_commit;
 
 /// The fake agent: prints its role marker, its arguments and its directory, touches the
 /// file `AGENT_MARK` names so a test can tell it ran, and exits with `AGENT_EXIT`. The
@@ -578,9 +579,9 @@ fn missions_in_every_state(repo: &Repo) -> Vec<(String, &'static str, Option<&'s
     declare(
         &store,
         fixing,
-        vec![Declaration::NotValid {
-            findings: vec![FixItem::new(item, fixing, 1, "wrong").with_body(BODY)],
-        }],
+        vec![not_valid(vec![
+            FixItem::new(item, fixing, 1, "wrong").with_body(BODY),
+        ])],
     );
     found.push((fixing, "running", Some("fixer")));
 
@@ -1233,6 +1234,152 @@ fn a_config_only_in_the_working_tree_is_not_used() {
         config_refused(&setup, &run, &["does not exist", "command = ", "prompt = "]);
         assert!(!run.stdout.contains("/bin/sh"), "{}", run.stdout);
         assert!(!planted.exists(), "{args:?}: the planted command ran");
+    }
+}
+
+// MIS-0051: a configuration whose path is inside the working tree is refused (DEC-0033).
+
+/// The refs of `repo` and its `git status`, to show a refusal wrote nothing.
+fn repo_state(repo: &Path) -> (Vec<String>, String) {
+    (refs(repo), git(repo, &["status", "--porcelain"]))
+}
+
+/// The setup's configuration, copied to `dir/minifactory/agent.toml`.
+fn copy_config(setup: &Setup, dir: &Path) {
+    let text = std::fs::read_to_string(setup.config_path()).unwrap();
+    write_file(dir, "minifactory/agent.toml", &text);
+}
+
+/// Asserts both launches of `LAUNCHES`, started by `launch`, are refused on one line that
+/// names `file` and `variable` and says to move it outside; and that the refusal launched
+/// nothing, wrote nothing, and was not preceded by the planted file's command or warning.
+fn refused_in_tree(setup: &Setup, file: &Path, variable: &str, launch: &dyn Fn(&[&str]) -> Run) {
+    let planted = setup.plant();
+    for args in LAUNCHES {
+        let before = repo_state(&setup.repo.path);
+        let run = launch(args);
+        let line = run.assert_one_line_error();
+        let file = file.display().to_string();
+        assert!(
+            line.contains(&file),
+            "{args:?}: {file} is not named: {line}"
+        );
+        assert!(
+            line.contains(variable),
+            "{args:?}: {variable} is not named: {line}"
+        );
+        assert!(line.contains("outside"), "{args:?}: {line}");
+        assert!(line.contains("fix:"), "{args:?}: {line}");
+        assert!(!line.contains("does not exist"), "{args:?}: {line}");
+        assert!(!line.contains("is not read"), "{args:?}: {line}");
+        let other = if variable == "HOME" {
+            line.contains("XDG_CONFIG_HOME")
+        } else {
+            line.replace("XDG_CONFIG_HOME", "").contains("HOME")
+        };
+        assert!(!other, "{args:?}: the other variable is named: {line}");
+        assert!(!run.stdout.contains("/bin/sh"), "{args:?}: {}", run.stdout);
+        assert!(!setup.ran(), "{args:?}: the agent ran");
+        assert!(!planted.exists(), "{args:?}: the planted command ran");
+        assert_eq!(repo_state(&setup.repo.path), before, "{args:?}");
+    }
+}
+
+/// `refused_in_tree` for launches started in the repository with `XDG_CONFIG_HOME` set.
+fn xdg_refused_in_tree(setup: &Setup, xdg: &Path) {
+    let file = xdg.join("minifactory").join("agent.toml");
+    let value = xdg.to_str().unwrap();
+    refused_in_tree(setup, &file, "XDG_CONFIG_HOME", &|args| {
+        setup.run_vars(&[("XDG_CONFIG_HOME", Some(value))], args)
+    });
+}
+
+#[test]
+fn a_config_in_the_working_tree_through_xdg_config_home_is_refused() {
+    let setup = Setup::new();
+    let xdg = setup.repo.path.join("cfg");
+    copy_config(&setup, &xdg);
+    xdg_refused_in_tree(&setup, &xdg);
+}
+
+#[test]
+fn a_config_in_the_working_tree_through_home_is_refused_naming_home() {
+    let setup = Setup::new();
+    copy_config(&setup, &setup.repo.path.join(".config"));
+    let home = setup.repo.path.to_str().unwrap();
+    let file = setup.repo.path.join(".config/minifactory/agent.toml");
+    for xdg in [None, Some("")] {
+        refused_in_tree(&setup, &file, "HOME", &|args| {
+            setup.run_vars(&[("HOME", Some(home)), ("XDG_CONFIG_HOME", xdg)], args)
+        });
+    }
+}
+
+#[test]
+fn a_config_that_does_not_exist_yet_in_the_working_tree_is_refused_not_reported_missing() {
+    let setup = Setup::new();
+    let xdg = setup.repo.path.join("new");
+    assert!(!xdg.exists());
+    xdg_refused_in_tree(&setup, &xdg);
+}
+
+#[test]
+fn a_link_from_outside_into_the_working_tree_is_refused() {
+    let setup = Setup::new();
+    let outside = setup.repo.outside();
+    let cfg = setup.repo.path.join("cfg");
+    copy_config(&setup, &cfg);
+    let link = outside.join("link");
+    std::os::unix::fs::symlink(&cfg, &link).unwrap();
+    xdg_refused_in_tree(&setup, &link);
+    // Pointed at the tree's root, with nothing under it yet.
+    let root = outside.join("root");
+    std::os::unix::fs::symlink(&setup.repo.path, &root).unwrap();
+    xdg_refused_in_tree(&setup, &root);
+}
+
+#[test]
+fn a_link_from_the_working_tree_is_judged_by_where_it_leads() {
+    let setup = Setup::new();
+    let link = setup.repo.path.join("link");
+    std::os::unix::fs::symlink(&setup.xdg, &link).unwrap();
+    for args in LAUNCHES {
+        let run = setup.run_vars(&[("XDG_CONFIG_HOME", Some(link.to_str().unwrap()))], args);
+        used_the_setup_agent(&setup, args, &run);
+    }
+    // Retargeted into the tree, it is refused.
+    let cfg = setup.repo.path.join("cfg");
+    copy_config(&setup, &cfg);
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(&cfg, &link).unwrap();
+    xdg_refused_in_tree(&setup, &link);
+}
+
+#[test]
+fn a_config_in_the_main_tree_or_the_worktree_is_refused_for_a_run_in_a_worktree() {
+    let setup = Setup::new();
+    code_commit(&setup.repo);
+    let added = setup.repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let (_, path) = added
+        .stdout
+        .lines()
+        .next()
+        .unwrap()
+        .split_once(" created at ")
+        .unwrap();
+    let worktree = PathBuf::from(path);
+    assert!(worktree.is_dir(), "{}", added.stdout);
+    let main = setup.repo.path.join("cfg");
+    let own = worktree.join("cfg");
+    copy_config(&setup, &main);
+    copy_config(&setup, &own);
+    for xdg in [&main, &own] {
+        let value = xdg.to_str().unwrap();
+        let file = xdg.join("minifactory").join("agent.toml");
+        refused_in_tree(&setup, &file, "XDG_CONFIG_HOME", &|args| {
+            setup.run_with(&worktree, None, &[("XDG_CONFIG_HOME", value)], args)
+        });
     }
 }
 

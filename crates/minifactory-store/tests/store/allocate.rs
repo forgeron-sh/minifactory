@@ -5,7 +5,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use minifactory_model::{
-    DecisionId, Declaration, DriveId, EntityKind, FixId, MilestoneId, MilestoneSnapshot, MissionId,
+    DecisionId, DriveId, EntityKind, FixId, MilestoneId, MilestoneSnapshot, MissionId,
     MissionSnapshot,
 };
 use minifactory_store::layout::{counter_ref, ref_of};
@@ -251,9 +251,7 @@ fn a_fix_item_above_the_counter_is_refused_in_its_group() {
     assert_eq!(store.allocate::<FixId>().unwrap(), fix(1));
     let group = read
         .board()
-        .decide(&Declaration::NotValid {
-            findings: vec![fix_item(1, 1), fix_item(2, 1)],
-        })
+        .decide(&not_valid(vec![fix_item(1, 1), fix_item(2, 1)]))
         .unwrap();
     let before = repo.minifactory_refs();
 

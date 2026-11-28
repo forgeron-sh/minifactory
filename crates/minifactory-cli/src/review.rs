@@ -1,7 +1,7 @@
 //! `minifactory review`: the reviewer's verdict on a mission in review (DEC-0002).
 
 use anyhow::Result;
-use minifactory_model::{Declaration, EntityKind, FixId, FixItem, MissionId, Role};
+use minifactory_model::{Declaration, EntityKind, Finding, FixId, MissionId, Role};
 use serde_json::json;
 
 use crate::actor::owned_by;
@@ -33,14 +33,17 @@ pub fn valid(input: &str) -> Result<Output> {
     ))
 }
 
-/// A finding as a fix item: its first line is the title, the whole text the body.
-fn item(id: FixId, mission: MissionId, round: u8, finding: &str) -> FixItem {
-    let title = finding
+/// A finding: its first line is the title, the whole text the body.
+fn finding(text: &str) -> Finding {
+    let title = text
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or_default();
-    FixItem::new(id, mission, round, title).with_body(finding)
+    Finding {
+        title: title.to_owned(),
+        body: text.to_owned(),
+    }
 }
 
 pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
@@ -58,20 +61,22 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
     }
     let store = crate::init::open()?;
     let writer = writer(&store)?;
-    let (read, group, items) = retried(&what, &fix, || {
+    let found: Vec<Finding> = findings.iter().map(|text| finding(text)).collect();
+    let (read, group, ids) = retried(&what, &fix, || {
         let read = board(writer.store(), id, &what)?;
         let round = read.board().next_round();
         // Checked first on identifiers no counter reaches, so a verdict the model
         // refuses allocates nothing.
-        let provisional: Vec<FixItem> = round.map_or_else(Vec::new, |round| {
-            findings
-                .iter()
-                .zip((0..u32::MAX).rev())
-                .map(|(finding, number)| item(FixId::new(number), id, round, finding))
+        let provisional: Vec<FixId> = round.map_or_else(Vec::new, |_| {
+            (0..u32::MAX)
+                .rev()
+                .take(found.len())
+                .map(FixId::new)
                 .collect()
         });
         read.board().decide(&Declaration::NotValid {
-            findings: provisional,
+            findings: found.clone(),
+            fixes: provisional,
         })?;
         // A verdict that advances the mission past an unread item is refused by the
         // store; finding it here keeps the counter where it is too (NB-0023).
@@ -83,20 +88,21 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
                 },
             ));
         }
-        let mut items = Vec::new();
-        if let Some(round) = round {
-            for finding in findings {
-                items.push(item(writer.allocate::<FixId>()?, id, round, finding));
+        let mut ids = Vec::new();
+        if round.is_some() {
+            for _ in &found {
+                ids.push(writer.allocate::<FixId>()?);
             }
         }
         let group = read.board().decide(&Declaration::NotValid {
-            findings: items.clone(),
+            findings: found.clone(),
+            fixes: ids.clone(),
         })?;
-        Ok((writer.write_group(&read, &group)?, group, items))
+        Ok((writer.write_group(&read, &group)?, group, ids))
     })?;
     let mission = read.board().mission();
-    let ids: Vec<String> = items.iter().map(|item| item.id.to_string()).collect();
-    let line = if items.is_empty() {
+    let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    let line = if ids.is_empty() {
         format!(
             "{id} not valid after round {}: {}, a human decides with minifactory mission resolve {id} done|abandoned",
             mission.round, mission.state

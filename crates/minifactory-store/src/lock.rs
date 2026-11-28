@@ -2,6 +2,10 @@
 //! one ref after another, so a reader that takes no lock, `git push` included, can see
 //! half of it. Every write of several refs and every send to the authority holds this
 //! one lock, so a push never reads a group in the middle of its renames.
+//!
+//! One append on one ref takes no lock (DEC-0034): its compare-and-swap is enough, and a
+//! send never sees half of it. `run` writes its heartbeats and its end that way, so a
+//! push or a save in progress never holds them up.
 
 use std::cell::Cell;
 use std::path::PathBuf;

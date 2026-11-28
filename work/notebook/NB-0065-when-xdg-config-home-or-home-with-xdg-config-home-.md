@@ -1,9 +1,9 @@
 +++
 id = "NB-0065"
-status = "open"
+status = "fixed"
 source = "MIS-0016 review 1, note 1"
 file = "crates/minifactory-cli/src/run.rs"
-commit = "c373925"
+commit = "88e4cdb"
 kind = "risk"
 actor = "plausible misuse"
 evidence = "reproduced"

@@ -2,8 +2,8 @@
 //! written by it.
 
 use minifactory_model::{
-    Decision, DecisionId, Declaration, Drive, DriveId, FixId, FixItem, Layout, Lifetime,
-    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role, Scope,
+    Decision, DecisionId, Drive, DriveId, FixId, FixItem, Layout, Lifetime, MilestoneId,
+    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role, Scope,
 };
 use minifactory_store::{Record, Store};
 use serde_json::Value;
@@ -102,12 +102,10 @@ fn seeded() -> Repo {
     declare(
         &store,
         first,
-        vec![Declaration::NotValid {
-            findings: vec![
-                FixItem::new(matching, first, 1, "finding one").with_body(matching_body("fix")),
-                FixItem::new(plain, first, 1, "finding two").with_body(BODY),
-            ],
-        }],
+        vec![not_valid(vec![
+            FixItem::new(matching, first, 1, "finding one").with_body(matching_body("fix")),
+            FixItem::new(plain, first, 1, "finding two").with_body(BODY),
+        ])],
     );
     mission_with(&store, "Plain mission", BODY, &[("milestone 1", BODY)]);
     decision_with(&store, "One ref per entity", &matching_body("decision"));

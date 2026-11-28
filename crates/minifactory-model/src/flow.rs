@@ -175,6 +175,13 @@ impl fmt::Display for Resolution {
     }
 }
 
+/// One finding of the reviewer: the title is its first line, the body the whole text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Finding {
+    pub title: String,
+    pub body: String,
+}
+
 /// An event on a mission's own ref.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -185,9 +192,17 @@ pub enum MissionEvent {
     Started { mission: MissionId },
     /// The last milestone, or the last fix item of a round, is done.
     ReviewRequested { mission: MissionId },
+    /// The reviewer's verdict. A `not valid` one that opens a round lists the fix items
+    /// of that round in the order of the findings (DEC-0031); the one after the last
+    /// round keeps the findings (DEC-0032). Both lists are empty otherwise, and a verdict
+    /// stored before them reads back with none.
     Verdict {
         mission: MissionId,
         verdict: Verdict,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        fixes: Vec<FixId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        findings: Vec<Finding>,
     },
     /// A human decided what becomes of a mission in problem.
     Resolved {
@@ -286,6 +301,10 @@ pub struct MissionSnapshot {
     /// does not write the field, so it reads back with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<Hold>,
+    /// The fix items the verdict that opened the current round listed (DEC-0031). Empty
+    /// for a mission with no round, and for a round opened before verdicts listed them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub round_fixes: Vec<FixId>,
 }
 
 impl MissionSnapshot {
@@ -295,6 +314,7 @@ impl MissionSnapshot {
             state: MissionState::Draft,
             round: 0,
             held: None,
+            round_fixes: Vec::new(),
         }
     }
 }
@@ -314,6 +334,7 @@ impl Snapshot for MissionSnapshot {
             got: event.step(),
             state: self.state,
         };
+        let mut round_fixes = self.round_fixes.clone();
         let (state, round, held) = match (self.state, event) {
             (MissionState::Draft, MissionEvent::Validated { .. }) => {
                 (MissionState::Ready, self.round, None)
@@ -324,9 +345,10 @@ impl Snapshot for MissionSnapshot {
             (MissionState::Running, MissionEvent::ReviewRequested { .. }) => {
                 (MissionState::Review, self.round, None)
             }
-            (MissionState::Review, MissionEvent::Verdict { verdict, .. }) => match verdict {
+            (MissionState::Review, MissionEvent::Verdict { verdict, fixes, .. }) => match verdict {
                 Verdict::Valid => (MissionState::Done, self.round, None),
                 Verdict::NotValid if self.round < MAX_FIX_ROUNDS => {
+                    round_fixes.clone_from(fixes);
                     (MissionState::Running, self.round.saturating_add(1), None)
                 }
                 Verdict::NotValid => (MissionState::Problem, self.round, None),
@@ -434,6 +456,7 @@ impl Snapshot for MissionSnapshot {
             state,
             round,
             held,
+            round_fixes,
         })
     }
 
@@ -535,7 +558,12 @@ pub enum Declaration {
     Valid,
     /// The reviewer refuses, with findings that become the fix items of the next round.
     /// After the last round they open no round: the mission goes to problem.
-    NotValid { findings: Vec<FixItem> },
+    /// `fixes` gives the identifier of each finding's item, in order, when a round opens
+    /// and is empty otherwise.
+    NotValid {
+        findings: Vec<Finding>,
+        fixes: Vec<FixId>,
+    },
     /// A human decides what becomes of a mission in problem.
     Resolve { resolution: Resolution },
     /// A human stops the mission for a reason only a human can clear.
@@ -569,6 +597,12 @@ pub enum FlowIssue {
     ReviewNotRequested { mission: MissionId },
     #[error("{mission} is running round {round} without any item of it")]
     EmptyRound { mission: MissionId, round: u8 },
+    #[error("{mission} is at round {round} but {item} of that round is missing")]
+    MissingFix {
+        mission: MissionId,
+        round: u8,
+        item: FixId,
+    },
     #[error("{mission} is {state} at round {round} while {item} is not done")]
     Unfinished {
         mission: MissionId,
@@ -609,6 +643,18 @@ impl Board {
         milestones: Vec<MilestoneSnapshot>,
         fixes: Vec<FixSnapshot>,
     ) -> Result<Self, BoardError> {
+        Self::from_read(mission, milestones, fixes, &[])
+    }
+
+    /// [`Board::from_snapshots`] for a reader that also knows which fix items it could
+    /// not read: a listed item of the open round that is in `unreadable` is not missing,
+    /// it is left to the store's own refusal (NB-0023).
+    pub fn from_read(
+        mission: MissionSnapshot,
+        milestones: Vec<MilestoneSnapshot>,
+        fixes: Vec<FixSnapshot>,
+        unreadable: &[FixId],
+    ) -> Result<Self, BoardError> {
         mission.validate().map_err(BoardError::Snapshot)?;
         for milestone in &milestones {
             milestone.validate().map_err(BoardError::Snapshot)?;
@@ -640,7 +686,7 @@ impl Board {
             }
         }
         let board = Self::planned(mission, milestones, fixes).map_err(BoardError::Plan)?;
-        match board.flow_issue() {
+        match board.flow_issue(unreadable) {
             Some(issue) => Err(BoardError::Flow(issue)),
             None => Ok(board),
         }
@@ -648,7 +694,7 @@ impl Board {
 
     /// What makes this board one no sequence of whole groups produces, if anything. Each
     /// case is a rule [`Board::apply`] enforces on a group, seen from its result.
-    fn flow_issue(&self) -> Option<FlowIssue> {
+    fn flow_issue(&self, unreadable: &[FixId]) -> Option<FlowIssue> {
         let mission = self.mission.mission.id;
         // A held board is read as it was when held: a hold changes none of its items.
         let state = match (&self.mission.state, &self.mission.held) {
@@ -674,6 +720,30 @@ impl Board {
             round,
             item,
         };
+        // Checked first, so a deleted item is named rather than read as a round that is
+        // complete or empty.
+        let missing = match state {
+            MissionState::Running if round == 0 => None,
+            MissionState::Running
+            | MissionState::Review
+            | MissionState::Done
+            | MissionState::Problem
+            | MissionState::Abandoned => self.mission.round_fixes.iter().find(|id| {
+                !unreadable.contains(id)
+                    && !self
+                        .fixes
+                        .iter()
+                        .any(|f| f.item.id == **id && f.item.round == round)
+            }),
+            MissionState::Draft | MissionState::Ready | MissionState::Held => None,
+        };
+        if let Some(item) = missing {
+            return Some(FlowIssue::MissingFix {
+                mission,
+                round,
+                item: *item,
+            });
+        }
         match state {
             // Held without a hold: nothing says what to check.
             MissionState::Held => None,
@@ -808,16 +878,45 @@ impl Board {
             Declaration::Valid => vec![Change::Mission(MissionEvent::Verdict {
                 mission,
                 verdict: Verdict::Valid,
+                fixes: Vec::new(),
+                findings: Vec::new(),
             })],
-            Declaration::NotValid { findings } => {
-                let mut changes = vec![Change::Mission(MissionEvent::Verdict {
-                    mission,
-                    verdict: Verdict::NotValid,
-                })];
+            Declaration::NotValid { findings, fixes } => {
                 if self.mission.round < MAX_FIX_ROUNDS {
-                    changes.extend(findings.iter().cloned().map(Change::NewFix));
+                    if fixes.len() != findings.len() {
+                        return Err(Refusal::FixesForFindings {
+                            findings: findings.len(),
+                            fixes: fixes.len(),
+                        });
+                    }
+                    let round = self.mission.round.saturating_add(1);
+                    let mut changes = vec![Change::Mission(MissionEvent::Verdict {
+                        mission,
+                        verdict: Verdict::NotValid,
+                        fixes: fixes.clone(),
+                        findings: Vec::new(),
+                    })];
+                    changes.extend(fixes.iter().zip(findings).map(|(id, finding)| {
+                        Change::NewFix(
+                            FixItem::new(*id, mission, round, &finding.title)
+                                .with_body(&finding.body),
+                        )
+                    }));
+                    changes
+                } else {
+                    if !fixes.is_empty() {
+                        return Err(Refusal::FixesForFindings {
+                            findings: findings.len(),
+                            fixes: fixes.len(),
+                        });
+                    }
+                    vec![Change::Mission(MissionEvent::Verdict {
+                        mission,
+                        verdict: Verdict::NotValid,
+                        fixes: Vec::new(),
+                        findings: findings.clone(),
+                    })]
                 }
-                changes
             }
             Declaration::Resolve { resolution } => {
                 vec![Change::Mission(MissionEvent::Resolved {
@@ -862,7 +961,14 @@ impl Board {
             // the reviewer's findings are the whole round.
             let opened_here = next.mission.round > self.mission.round;
             next.apply_change(change, opened_here)?;
+            if let Change::Mission(MissionEvent::Verdict { findings, .. }) = change
+                && !findings.is_empty()
+                && next.mission.state != MissionState::Problem
+            {
+                return Err(Refusal::FindingsOutsideProblem);
+            }
         }
+        Self::check_verdict_lists(changes)?;
         // A verdict that opens a round must bring its items in the same group.
         if next.mission.state == MissionState::Running
             && next.mission.round > 0
@@ -874,6 +980,36 @@ impl Board {
             return Err(Refusal::EmptyRound);
         }
         Ok(next)
+    }
+
+    /// The items a verdict lists are the items the group creates, each once (DEC-0031).
+    /// Checked here, not in `declare`, so a group built by hand or read back is held to it.
+    fn check_verdict_lists(changes: &[Change]) -> Result<(), Refusal> {
+        let created: Vec<FixId> = changes
+            .iter()
+            .filter_map(|change| match change {
+                Change::NewFix(item) => Some(item.id),
+                Change::Mission(_) | Change::Milestone(_) | Change::Fix(_) => None,
+            })
+            .collect();
+        let mut listed: Vec<FixId> = Vec::new();
+        for change in changes {
+            if let Change::Mission(MissionEvent::Verdict { fixes, .. }) = change {
+                for id in fixes {
+                    if listed.contains(id) {
+                        return Err(Refusal::FixListedTwice { item: *id });
+                    }
+                    if !created.contains(id) {
+                        return Err(Refusal::FixNotCreated { item: *id });
+                    }
+                    listed.push(*id);
+                }
+            }
+        }
+        match created.iter().find(|id| !listed.contains(id)) {
+            Some(id) => Err(Refusal::FixNotListed { item: *id }),
+            None => Ok(()),
+        }
     }
 
     /// Running, with nothing left to do before the reviewer looks.

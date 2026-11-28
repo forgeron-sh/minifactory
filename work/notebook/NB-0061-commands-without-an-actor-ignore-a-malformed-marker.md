@@ -1,9 +1,9 @@
 +++
 id = "NB-0061"
-status = "open"
+status = "fixed"
 source = "MIS-0013 review 1, note 1"
 file = "crates/minifactory-cli/src/decision.rs"
-commit = "1388141"
+commit = "9fa2503"
 kind = "question"
 actor = "plausible misuse"
 evidence = "read only"
