@@ -1129,3 +1129,139 @@ fn a_write_does_not_wait_for_a_push_of_one_ref_in_progress() {
     assert!(before.elapsed() < std::time::Duration::from_secs(1));
     pushing.join().unwrap().unwrap();
 }
+
+// MIS-0056 milestone 1: a relative authority URL is read against the main root.
+
+/// Serialises the tests that change the process's working directory.
+static CWD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Puts the process's working directory back when dropped, panic included: a test
+/// that fails inside a directory it then deletes would break every test after it.
+struct Back(PathBuf);
+
+impl Back {
+    fn into(dir: &Path) -> Self {
+        let before = std::env::current_dir().unwrap();
+        std::env::set_current_dir(dir).unwrap();
+        Self(before)
+    }
+}
+
+impl Drop for Back {
+    fn drop(&mut self) {
+        let _ = std::env::set_current_dir(&self.0);
+    }
+}
+
+/// Where a store for the relative-URL tests is opened or run from.
+#[derive(Clone, Copy, Debug)]
+enum Place {
+    MainRoot,
+    Subdirectory,
+    MissionWorktree,
+}
+
+/// The authority's remote in clone A set to the literal `../authority.git`, which names
+/// the authority only from the main root of A.
+fn relative(authority: &Authority) {
+    git(
+        &authority.a,
+        &["remote", "set-url", "origin", "../authority.git"],
+    );
+}
+
+/// Runs `check` with a store for `place` in clone A, and the process's working
+/// directory there for a subdirectory, where git would otherwise read the URL.
+fn at_place(authority: &Authority, place: Place, check: impl FnOnce(&Store)) {
+    let _serial = CWD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    created(&open(&authority.a), &authority.a);
+    git(
+        &authority.a,
+        &["commit", "-q", "--allow-empty", "-m", "base"],
+    );
+    relative(authority);
+    let store = open(&authority.a);
+    match place {
+        Place::MainRoot => check(&store),
+        Place::Subdirectory => {
+            let sub = authority.a.join("sub");
+            std::fs::create_dir(&sub).unwrap();
+            let _back = Back::into(&sub);
+            check(&store);
+        }
+        Place::MissionWorktree => {
+            let added = store.add_mission_worktree(mis(1)).unwrap();
+            let _back = Back::into(&added.path);
+            check(&open(&added.path));
+        }
+    }
+}
+
+fn relative_url_pushes(place: Place) {
+    let authority = Authority::new();
+    at_place(&authority, place, |store| {
+        store.push("origin").unwrap();
+        assert_eq!(
+            authority.refs(),
+            refs_of(&authority.a),
+            "push from {place:?}"
+        );
+    });
+    let authority = Authority::new();
+    at_place(&authority, place, |store| {
+        store.push_one("origin", mil(1)).unwrap();
+        assert!(
+            authority
+                .refs()
+                .iter()
+                .any(|(name, _)| name == &ref_of(mil(1))),
+            "push_one from {place:?}"
+        );
+    });
+    let authority = Authority::new();
+    at_place(&authority, place, |store| {
+        store.sync("origin").unwrap();
+        assert_eq!(
+            authority.refs(),
+            refs_of(&authority.a),
+            "sync from {place:?}"
+        );
+    });
+}
+
+#[test]
+fn a_relative_url_pushes_from_the_main_root() {
+    relative_url_pushes(Place::MainRoot);
+}
+
+#[test]
+fn a_relative_url_pushes_from_a_subdirectory() {
+    relative_url_pushes(Place::Subdirectory);
+}
+
+#[test]
+fn a_relative_url_pushes_from_a_mission_worktree() {
+    relative_url_pushes(Place::MissionWorktree);
+}
+
+#[test]
+fn a_relative_url_fetches_from_each_place() {
+    for place in [Place::MainRoot, Place::Subdirectory, Place::MissionWorktree] {
+        let authority = Authority::new();
+        let b = open(&authority.b);
+        created(&b, &authority.b);
+        b.push("origin").unwrap();
+        at_place(&authority, place, |store| {
+            // `created` wrote the same refs here: drop them so the fetch has work.
+            for (name, _) in refs_of(&authority.a) {
+                git(&authority.a, &["update-ref", "-d", &name]);
+            }
+            store.fetch("origin").unwrap();
+            assert_eq!(
+                refs_of(&authority.a),
+                refs_of(&authority.b),
+                "fetch from {place:?}"
+            );
+        });
+    }
+}

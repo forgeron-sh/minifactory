@@ -86,6 +86,7 @@ pub fn run(check: bool) -> Result<Output> {
     let shown_path = path.display().to_string();
     let mut lines = Vec::new();
     let mut failure = None;
+    let mut committed = None;
     let current = if check {
         let current = is_current(&path, &text)?;
         if current {
@@ -104,6 +105,18 @@ pub fn run(check: bool) -> Result<Output> {
         std::fs::write(&path, &text)
             .map_err(|err| Failure::new(format!("cannot write {shown_path}"), err, None))?;
         lines.push(format!("wrote {shown_path}: {count} accepted decisions"));
+        // A mission worktree starts from the base, so it sees the file only once the
+        // base holds it as written.
+        let same = store
+            .committed_text(FILE)
+            .map_err(|err| Failure::store(format!("cannot read {FILE} in HEAD"), &err))?
+            .is_some_and(|committed| committed == text);
+        if !same {
+            lines.push(format!(
+                "{FILE} is not committed: mission worktrees start from the base and see it once it is; git add {FILE}, then git commit"
+            ));
+        }
+        committed = Some(same);
         None
     };
     lines.extend(
@@ -125,6 +138,9 @@ pub fn run(check: bool) -> Result<Output> {
     );
     if let Some(current) = current {
         output.insert("current", json!(current));
+    }
+    if let Some(committed) = committed {
+        output.insert("committed", json!(committed));
     }
     Ok(match failure {
         Some(failure) => output.failed(failure),

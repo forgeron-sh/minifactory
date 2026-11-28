@@ -143,7 +143,7 @@ fn answerable(actor: Actor, input: &str, text: &str) -> Result<QuestionId, Failu
 
 pub fn answer(input: &str, text: &str) -> Result<Output> {
     let id = answerable(Actor::from_env()?, input, text)?;
-    answered(&crate::init::open()?, id, text)
+    answered(&crate::init::open()?, id, text).map(crate::sync::unsent)
 }
 
 /// [`answer`] on an opened store, for `actor`: what `minifactory view` calls.

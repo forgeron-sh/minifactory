@@ -35,6 +35,8 @@ fn the_tail_of_a_log_that_cannot_be_read_says_so() {
 /// them (none: never).
 struct Fake {
     ran: Vec<&'static str>,
+    /// How many times the push ran, apart from `ran`, which the order tests compare.
+    pushed: u32,
     raise_after: Option<usize>,
     verdict: Verdict,
 }
@@ -43,6 +45,7 @@ impl Fake {
     fn new(raise_after: Option<usize>) -> Self {
         Self {
             ran: Vec::new(),
+            pushed: 0,
             raise_after,
             verdict: Verdict::Passed,
         }
@@ -73,6 +76,14 @@ impl Steps for Fake {
     fn move_base(&mut self) -> Result<()> {
         self.step("move");
         Ok(())
+    }
+
+    fn push(&mut self) -> Pushes {
+        self.pushed += 1;
+        Pushes {
+            pushed: vec!["pushed".to_owned()],
+            ..Pushes::default()
+        }
     }
 }
 
@@ -143,4 +154,44 @@ fn a_lost_check_is_a_failure_and_the_base_does_not_move() {
     let course = proceed(&mut fake).unwrap();
     assert_eq!(fake.ran, ["checks"]);
     assert!(matches!(course, Course::Failed { .. }), "{course:?}");
+}
+
+#[test]
+fn the_push_runs_once_after_the_move() {
+    let mut fake = Fake::new(None);
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.pushed, 1);
+    match course {
+        Course::Moved { pushes, .. } => assert_eq!(pushes.pushed, ["pushed"]),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_push_does_not_run_when_an_interrupt_was_seen_after_the_move() {
+    let mut fake = Fake::new(Some(2));
+    let course = proceed(&mut fake).unwrap();
+    assert_eq!(fake.ran, ["checks", "move"]);
+    assert_eq!(fake.pushed, 0);
+    match course {
+        Course::Moved { pushes, then, .. } => {
+            assert_eq!(then, Some(130));
+            assert!(pushes.pushed.is_empty());
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_push_does_not_run_when_the_base_did_not_move() {
+    for (raise_after, verdict) in [
+        (Some(0), Verdict::Passed),
+        (Some(1), Verdict::Passed),
+        (None, Verdict::Failed(1)),
+    ] {
+        let mut fake = Fake::new(raise_after);
+        fake.verdict = verdict;
+        proceed(&mut fake).unwrap();
+        assert_eq!(fake.pushed, 0, "{raise_after:?}");
+    }
 }

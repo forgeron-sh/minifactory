@@ -999,6 +999,39 @@ fn config_failure(what: &str, path: &Path, issue: &ConfigIssue) -> Failure {
     Failure::new(what, why, Some(fix))
 }
 
+/// The line a mission role gets when it is run outside the mission's worktree, and
+/// none from the worktree, a subdirectory of it, or for `author`, which runs on a draft
+/// before any worktree exists. DEC-0022 keeps a `run` by hand as it is: this warns and
+/// does not refuse. The line is `None` when the directory cannot be told.
+fn outside_worktree_line(store: &Store, id: MissionId, role: Role) -> Option<String> {
+    match role {
+        Role::Coder | Role::Reviewer | Role::Fixer => {}
+        // Not a mission role: no worktree to run in. A human role never gets here.
+        Role::Author | Role::Human(_) => return None,
+    }
+    let here = std::env::current_dir().ok()?.canonicalize().ok()?;
+    let expected = match store.mission_worktree(id).ok()? {
+        Some(path) => path,
+        None => store
+            .main_root()
+            .ok()?
+            .join(minifactory_store::layout::LOCAL_DIR)
+            .join("worktrees")
+            .join(id.to_string()),
+    };
+    // A worktree that is not there yet cannot be canonicalized: compare as written.
+    let wanted = expected.canonicalize().unwrap_or_else(|_| expected.clone());
+    if here.starts_with(&wanted) {
+        return None;
+    }
+    Some(format!(
+        "{id} {role} runs in {}, not in the mission's worktree {}: minifactory worktree {id}, then run it from {}",
+        here.display(),
+        expected.display(),
+        expected.display()
+    ))
+}
+
 /// What `minifactory run` was asked.
 pub struct Request<'a> {
     pub mission: &'a str,
@@ -1055,6 +1088,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let config = read_config(&path, &what, planted.as_deref())?;
     let plan = plan(&config, read.board().mission(), role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
+    let outside_line = outside_worktree_line(&store, id, role);
     let planted_line = planted.as_ref().map(|planted| {
         format!(
             "{} is not read: the configuration is read from {}; delete it, or move it there",
@@ -1066,6 +1100,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         // Refused the same way as a launch, so a dry run shows what a launch would do.
         deadline(request.timeout, &what)?;
         let mut output = dry_run(id, &plan, answered.as_deref());
+        if let Some(line) = outside_line {
+            output.warn(line);
+        }
         if let Some(line) = planted_line {
             output.warn(line);
         }
@@ -1073,6 +1110,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     }
     // From here on a launch is certain: what is known is said at once, not when the
     // session ends, and never again. The warnings left in the output are the end's.
+    if let Some(line) = &outside_line {
+        warn_now(line);
+    }
     if let Some(line) = &planted_line {
         warn_now(line);
     }

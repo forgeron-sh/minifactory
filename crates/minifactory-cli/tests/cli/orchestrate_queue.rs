@@ -5,7 +5,7 @@ use std::os::unix::process::CommandExt;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use minifactory_model::{MissionId, MissionSnapshot, MissionState};
+use minifactory_model::{Declaration, MilestoneId, MissionId, MissionSnapshot, MissionState};
 
 use crate::common::*;
 use crate::orchestrate::{Fx, passing};
@@ -411,4 +411,87 @@ fn a_mission_named_still_runs_as_before() {
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert_eq!(fx.coders(), ["MIS-0002"]);
     assert_eq!(fx.mission_n(1).state, MissionState::Ready);
+}
+
+// MIS-0056 milestone 3: a done mission whose branch is merged is not carried again.
+
+/// `minifactory overview` for the one project of `fx`, as its line.
+fn overview_line(fx: &Fx) -> String {
+    let projects = fx.xdg.join("minifactory/projects.toml");
+    std::fs::write(
+        &projects,
+        format!(
+            "[[projects]]\nname = \"fx\"\npath = \"{}\"\n",
+            fx.repo.path.display()
+        ),
+    )
+    .unwrap();
+    let mut command = minifactory(&fx.repo.outside());
+    command.envs(fx.envs()).arg("overview");
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{:?}", output);
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn two_merged_missions_are_not_carried_again_and_overview_counts_none_queued() {
+    let fx = Fx::with(&passing(), false);
+    fx.add_mission(false);
+    fx.validate(1);
+    fx.validate(2);
+    assert!(overview_line(&fx).contains("queued 2"));
+    let run = fx.queue(&[], &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let coders = fx.coders();
+    let again = fx.queue(&[], &[]);
+    assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
+    assert_eq!(again.stdout, "nothing to orchestrate\n");
+    assert!(!again.stdout.contains("carrying"), "{}", again.stdout);
+    assert_eq!(fx.coders(), coders, "nothing was launched again");
+    assert!(
+        overview_line(&fx).contains("queued 0"),
+        "{}",
+        overview_line(&fx)
+    );
+}
+
+#[test]
+fn a_done_mission_whose_branch_has_a_commit_the_base_lacks_is_queued_and_merged() {
+    let fx = Fx::with(&passing(), false);
+    let number = fx.add_mission(false);
+    assert_eq!(number, 2);
+    let store = fx.repo.store();
+    let milestones = vec![MilestoneId::new(3), MilestoneId::new(4)];
+    to_review(&store, MissionId::new(2), &milestones);
+    declare(&store, MissionId::new(2), vec![Declaration::Valid]);
+    let added = fx.repo.run(&["worktree", "MIS-0002"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let wt = fx
+        .repo
+        .path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees/MIS-0002");
+    write_file(&wt, "work.txt", "work\n");
+    git(&wt, &["add", "work.txt"]);
+    git(&wt, &["commit", "-q", "-m", "work"]);
+    assert!(
+        overview_line(&fx).contains("queued 1"),
+        "{}",
+        overview_line(&fx)
+    );
+    let run = fx.queue(&[], &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(run.stdout.contains("carrying MIS-0002"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("merged MIS-0002 into"),
+        "{}",
+        run.stdout
+    );
+    assert!(fx.repo.path.join("work.txt").is_file());
+    assert!(
+        overview_line(&fx).contains("queued 0"),
+        "{}",
+        overview_line(&fx)
+    );
 }

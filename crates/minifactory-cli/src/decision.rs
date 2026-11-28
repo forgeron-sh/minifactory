@@ -104,7 +104,7 @@ fn gate(
 }
 
 pub fn accept(input: &str) -> Result<Output> {
-    accepted(None, Actor::from_env()?, input)
+    accepted(None, Actor::from_env()?, input).map(crate::sync::unsent)
 }
 
 /// [`accept`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -129,7 +129,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
 }
 
 pub fn reject(input: &str) -> Result<Output> {
-    rejected(None, Actor::from_env()?, input)
+    rejected(None, Actor::from_env()?, input).map(crate::sync::unsent)
 }
 
 /// [`reject`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -172,5 +172,5 @@ pub fn supersede(input: &str, by: &str) -> Result<Output> {
     };
     let mut output = written(&decision, &format!("superseded by {by}"));
     output.insert("by", json!(by));
-    Ok(output)
+    Ok(crate::sync::unsent(output))
 }

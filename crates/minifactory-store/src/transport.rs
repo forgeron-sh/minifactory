@@ -191,6 +191,13 @@ impl Store {
         args: &[&str],
     ) -> Result<String, StoreError> {
         let mut git = Command::new("git");
+        // A relative URL of a remote is read against the process's directory, which is
+        // wherever the human or a mission's worktree put it. Git itself reads it
+        // against the main worktree when run there, so the store runs there too. A
+        // store with no working tree keeps the process's directory.
+        if dir.is_none() && self.workdir().is_some() {
+            git.current_dir(self.main_root()?);
+        }
         match dir {
             // Read-only commands of a worktree would otherwise refresh its index.
             Some(dir) => git.arg("-C").arg(dir).arg("--no-optional-locks"),
@@ -829,5 +836,31 @@ impl Store {
             Err(err) => return Err(err),
         };
         Ok(Synced { fetched, pushed })
+    }
+}
+
+impl Store {
+    /// Pushes the local branch `branch` to the remote's branch of the same name, never
+    /// forced: a branch that does not move forward on the remote is refused and left.
+    pub fn push_branch(&self, remote: &str, branch: &str) -> Result<(), StoreError> {
+        let refspec = format!("refs/heads/{branch}:refs/heads/{branch}");
+        self.run_git(
+            "push",
+            &["--porcelain", "--end-of-options", remote, &refspec],
+        )
+    }
+
+    /// The branch the remote's HEAD names, `None` when it names nothing: a HEAD that
+    /// names a branch the remote does not have yet is not listed by git.
+    pub fn remote_default_branch(&self, remote: &str) -> Result<Option<String>, StoreError> {
+        let listed = self.git_output(
+            "ls-remote",
+            &["--symref", "--end-of-options", remote, "HEAD"],
+        )?;
+        Ok(listed.lines().find_map(|line| {
+            let (target, name) = line.split_once('\t')?;
+            let branch = target.strip_prefix("ref: refs/heads/")?;
+            (name == "HEAD").then(|| branch.to_owned())
+        }))
     }
 }

@@ -264,3 +264,44 @@ fn it_writes_nothing_in_any_project_or_in_the_configuration_directory() {
     );
     assert_eq!(before, after);
 }
+
+// MIS-0056 milestone 3: a done mission whose branch is merged is not queued.
+
+/// A project with one commit and MIS-0001 done, with its branch holding `own` commits
+/// the base lacks.
+fn done_project(world: &World, own: bool) -> PathBuf {
+    let path = world.root.path().join("done");
+    std::fs::create_dir(&path).unwrap();
+    git(&path, &["init", "-q"]);
+    write_file(&path, "README.md", "code\n");
+    git(&path, &["add", "README.md"]);
+    git(&path, &["commit", "-q", "-m", "code"]);
+    let store = minifactory_store::Store::open(&path).unwrap();
+    let (id, milestones) = mission(&store, "done", 1);
+    to_review(&store, id, &milestones);
+    declare(&store, id, vec![Declaration::Valid]);
+    git(&path, &["branch", "minifactory/MIS-0001"]);
+    if own {
+        git(&path, &["checkout", "-q", "minifactory/MIS-0001"]);
+        write_file(&path, "work.txt", "work\n");
+        git(&path, &["add", "work.txt"]);
+        git(&path, &["commit", "-q", "-m", "work"]);
+        git(&path, &["checkout", "-q", "-"]);
+    }
+    path
+}
+
+#[test]
+fn a_done_mission_merged_into_the_base_is_not_queued_and_one_with_work_of_its_own_is() {
+    let world = World::new();
+    let merged = done_project(&world, false);
+    world.projects(&[("merged", &merged)]);
+    let run = world.run(world.root.path(), &["overview"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("queued 0"), "{}", run.stdout);
+    std::fs::remove_dir_all(&merged).unwrap();
+    let ahead = done_project(&world, true);
+    world.projects(&[("ahead", &ahead)]);
+    let run = world.run(world.root.path(), &["overview"]);
+    assert!(run.stdout.contains("queued 1"), "{}", run.stdout);
+}
