@@ -586,6 +586,7 @@ fn events_of<S: Shown>(store: &Store, id: S::Id) -> Result<Vec<Event>, Failure> 
                     head: logged.head,
                     at: logged.at,
                     record,
+                    actor: logged.actor,
                 },
             })
         })

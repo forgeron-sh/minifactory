@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use gix::bstr::BString;
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 use gix::refs::{FullName, Target};
+use minifactory_model::Role;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -42,6 +43,21 @@ fn signature() -> gix::actor::Signature {
         time: gix::date::Time::now_utc(),
     }
 }
+
+/// The role named by the first line of the last paragraph of a commit message that starts
+/// with `key`, `None` when there is none or its rest is no role. The last paragraph is
+/// the text after the last blank line, trailing whitespace trimmed: earlier paragraphs
+/// are a caller's own text, which must not forge who acted. Both readers of an actor
+/// line, `Saved-by:` and `Written-by:`, apply this rule.
+pub(crate) fn role_in_last_paragraph(raw: &str, key: &str) -> Option<Role> {
+    let last = raw.trim_end().rsplit("\n\n").next()?;
+    last.lines()
+        .find_map(|line| line.strip_prefix(key))
+        .and_then(|role| role.parse().ok())
+}
+
+/// The trailer of an entity commit that names the role that wrote it.
+pub(crate) const WRITTEN_BY: &str = "Written-by: ";
 
 /// A value no other write produces. Git commit times are in seconds, so two writers of
 /// the same content in the same second would write the same commit, and a ref that must

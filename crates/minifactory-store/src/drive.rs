@@ -17,7 +17,7 @@ use minifactory_model::{
 use crate::layout::{self, Named};
 use crate::stored::{Record, Stored};
 use crate::transport::Flagged;
-use crate::write::Move;
+use crate::write::{Move, role_in_last_paragraph};
 use crate::{Head, Store, StoreError};
 
 /// The directory git keeps its own files in: a drive holding one is refused, so it is
@@ -44,13 +44,9 @@ pub struct Saved {
 /// The trailer of a save commit that names the role that saved it.
 const SAVED_BY: &str = "Saved-by: ";
 
-/// The role named by the last paragraph of a save commit's message, `None` when it
-/// names none or names no role. Earlier paragraphs are the saver's own text.
+/// The role a save commit's message names (DEC-0032: `Saved-by:`).
 fn saved_by(raw: &str) -> Option<Role> {
-    let last = raw.trim_end().rsplit("\n\n").next()?;
-    last.lines()
-        .find_map(|line| line.strip_prefix(SAVED_BY))
-        .and_then(|role| role.parse().ok())
+    role_in_last_paragraph(raw, SAVED_BY)
 }
 
 /// One save of a drive.
