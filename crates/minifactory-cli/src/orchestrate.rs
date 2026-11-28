@@ -296,10 +296,16 @@ pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<Miss
                 matches!(logged.record, Record::Event(MissionEvent::Validated { .. }))
                     .then_some(logged.at)
             });
+        // Only a done mission is tested: a running mission's fresh branch has no commit
+        // of its own either, and must stay queued.
+        let merged = entry.snapshot.state == MissionState::Done
+            && store
+                .branch_merged(id)
+                .map_err(|err| Failure::store(what, &err))?;
         candidates.push(Candidate {
             snapshot: entry.snapshot,
             validated,
-            merged: false,
+            merged,
         });
     }
     Ok(queue::build(&candidates, questions))

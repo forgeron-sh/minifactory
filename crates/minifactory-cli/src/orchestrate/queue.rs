@@ -26,6 +26,8 @@ pub fn build(candidates: &[Candidate], questions: &[Question]) -> Vec<MissionId>
     let mut queued: Vec<&Candidate> = candidates
         .iter()
         .filter(|candidate| carried(candidate.snapshot.state))
+        // Its merge is done: carrying it again would only say "already merged".
+        .filter(|candidate| !(candidate.merged && candidate.snapshot.state == MissionState::Done))
         .filter(|candidate| waiting(&candidate.snapshot, questions).is_none())
         .collect();
     // No validation time sorts after every time: a log without one is odd, and the
