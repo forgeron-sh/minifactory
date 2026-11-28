@@ -9,6 +9,7 @@ use minifactory_model::{
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
 
+use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::shown::{self, Row, Shown, plural};
@@ -532,13 +533,22 @@ impl Event {
         .unwrap_or_else(|| "event".to_owned())
     }
 
+    /// Who wrote the commit, as `Actor` displays it, or `unknown` when it names none.
+    fn actor(&self) -> String {
+        self.logged.actor.map_or_else(
+            || "unknown".to_owned(),
+            |role| Actor::from(role).to_string(),
+        )
+    }
+
     fn line(&self) -> String {
         format!(
-            "{}  {}  {:<20} {}",
+            "{}  {}  {:<20} {}  {}",
             utc(self.logged.at),
             self.id,
             self.name(),
-            self.logged.head
+            self.logged.head,
+            self.actor()
         )
     }
 
@@ -566,6 +576,7 @@ impl Event {
             "at": self.logged.at.as_unix_seconds(),
             "head": self.logged.head.to_string(),
             "event": self.name(),
+            "actor": self.logged.actor.map(|role| Actor::from(role).to_string()),
             "record": self.logged.record,
         })
     }

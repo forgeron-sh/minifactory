@@ -49,9 +49,11 @@ impl Actor {
 /// The actor a commit's `Written-by:` role names (DEC-0032): the human, or that agent.
 impl From<Role> for Actor {
     fn from(role: Role) -> Self {
-        // The stub of milestone 3's tests: every role reads as the human.
-        let _ = role;
-        Actor::Human
+        if role.is_human() {
+            Actor::Human
+        } else {
+            Actor::Agent(role)
+        }
     }
 }
 
