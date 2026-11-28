@@ -40,6 +40,7 @@ use std::process::ExitCode;
 use clap::Parser;
 use clap::error::ErrorKind;
 
+use crate::actor::Actor;
 use crate::cli::{
     Cli, Command, DecisionCommand, DriveCommand, FixCommand, MilestoneCommand, MissionCommand,
     QuestionCommand, ReviewCommand,
@@ -64,6 +65,10 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 }
 
 fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
+    // DEC-0035: a malformed role marker is refused before any command that writes.
+    if command.writes() {
+        Actor::from_env()?;
+    }
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
         Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),

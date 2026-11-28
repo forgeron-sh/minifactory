@@ -311,14 +311,27 @@ fn a_repository_without_a_working_tree_is_refused() {
     assert!(!bare.join("AGENTS.md").exists());
 }
 
+// MIS-0054 (amendment): `agents` writes, so it refuses a value that is not an agent role
+// (DEC-0035); `agents --check` reads and ignores the marker.
 #[test]
 fn no_actor_is_derived() {
     let repo = seeded();
     for marker in ["coder", "reviewer", "author", "fixer", "human", "bogus"] {
         std::fs::remove_file(file(&repo)).ok();
         let run = run_as(&repo.path, marker, &["agents"]);
-        assert_eq!(run.code, 0, "{marker}: {}", run.stderr);
-        assert_eq!(read(&repo), expected(), "{marker}");
+        if matches!(marker, "human" | "bogus") {
+            let line = run.assert_one_line_error();
+            assert!(
+                line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
+                "{marker}: {line}"
+            );
+            assert!(!file(&repo).exists(), "{marker}: AGENTS.md written");
+            // Written for the check below, which must pass under every value.
+            ok(&repo.path, &["agents"]);
+        } else {
+            assert_eq!(run.code, 0, "{marker}: {}", run.stderr);
+            assert_eq!(read(&repo), expected(), "{marker}");
+        }
         let run = run_as(&repo.path, marker, &["agents", "--check"]);
         assert_eq!(run.code, 0, "{marker}: {}", run.stderr);
     }
