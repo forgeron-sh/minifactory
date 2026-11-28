@@ -1,7 +1,7 @@
 +++
 id = "MIS-0057"
 title = "minifactory instructions prints the method of each agent role, written for a project that runs on Minifactory"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
