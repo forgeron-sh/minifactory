@@ -431,3 +431,159 @@ fn sync_shows_the_two_answers_of_a_question_answered_in_two_clones() {
         }])
     );
 }
+
+// MIS-0056 milestone 4: a relative authority URL is read against the main root.
+
+#[test]
+fn sync_from_a_subdirectory_reads_a_relative_authority_url_against_the_main_root() {
+    let pair = Pair::new();
+    ok(&pair.a, &["init"]);
+    git(
+        &pair.a,
+        &["remote", "set-url", "origin", "../authority.git"],
+    );
+    decision(&store(&pair.a), "Pushed from below");
+    let sub = pair.a.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let run = ok(&sub, &["sync"]);
+    assert_eq!(run.stderr, "");
+    assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+    assert!(
+        Pair::refs(&pair.authority)
+            .iter()
+            .any(|line| line.starts_with(DEC))
+    );
+}
+
+// MIS-0056 milestone 5: a human gate says that the authority has not seen what it wrote.
+
+const NOT_SENT: &str = "not sent to origin: minifactory sync sends it";
+
+/// A clone with a decision to accept, one to reject and one to supersede, a draft mission,
+/// a mission in problem, an open question, and everything pushed. With `authority`, its
+/// remote `origin` is the authority; without, it has no remote at all.
+fn gated(authority: bool) -> (Option<Pair>, Repo, std::path::PathBuf) {
+    use minifactory_model::{DecisionEvent, Role};
+    let (pair, repo, dir) = if authority {
+        let pair = Pair::new();
+        let dir = pair.a.clone();
+        (Some(pair), Repo::new(), dir)
+    } else {
+        let repo = Repo::new();
+        let dir = repo.path.clone();
+        (None, repo, dir)
+    };
+    ok(&dir, &["init"]);
+    let store = store(&dir);
+    for title in ["One", "Two", "Three", "Four"] {
+        decision(&store, title);
+    }
+    for number in [3, 4] {
+        decide(
+            &store,
+            DecisionId::new(number),
+            DecisionEvent::Accepted {
+                decision: DecisionId::new(number),
+            },
+        );
+    }
+    let (first, _) = mission(&store, "Draft", 1);
+    in_problem(&store, "Problem");
+    let coder = crate::questions::session(&store, first, Role::Coder, &[]);
+    crate::questions::ask(&dir, "coder", coder, &["Which name?"]);
+    if authority {
+        ok(&dir, &["sync"]);
+    }
+    (pair, repo, dir)
+}
+
+/// Each human gate of the milestone, in an order every one of them accepts.
+const GATES: [&[&str]; 10] = [
+    &["decision", "accept", "DEC-0001"],
+    &["decision", "reject", "DEC-0002"],
+    &["decision", "supersede", "DEC-0003", "--by", "DEC-0004"],
+    &["mission", "ready", "MIS-0001"],
+    &["mission", "hold", "MIS-0001", "why", "--next", "cmd"],
+    &["mission", "release", "MIS-0001"],
+    &["mission", "resolve", "MIS-0002", "abandoned"],
+    &["question", "answer", "QST-0001", "yes"],
+    &[
+        "drive",
+        "create",
+        "--name",
+        "d",
+        "--scope",
+        "shared",
+        "--lifetime",
+        "permanent",
+        "--layout",
+        "free",
+    ],
+    &["drive", "caps", "DRV-0001", "--bytes", "1000000"],
+];
+
+#[test]
+fn each_human_gate_with_an_authority_ends_by_saying_it_sent_nothing() {
+    let (pair, _repo, dir) = gated(true);
+    let pair = pair.unwrap();
+    let before = Pair::refs(&pair.authority);
+    for gate in GATES {
+        let run = ok(&dir, gate);
+        assert_eq!(
+            run.stdout.lines().last(),
+            Some(NOT_SENT),
+            "{gate:?}: {}",
+            run.stdout
+        );
+        assert_eq!(
+            Pair::refs(&pair.authority),
+            before,
+            "{gate:?} reached the authority"
+        );
+    }
+}
+
+#[test]
+fn each_human_gate_with_an_authority_has_sent_false_in_json() {
+    let (pair, _repo, dir) = gated(true);
+    let pair = pair.unwrap();
+    let before = Pair::refs(&pair.authority);
+    for gate in GATES {
+        let mut args = gate.to_vec();
+        args.push("--json");
+        let run = ok(&dir, &args);
+        assert_eq!(run.json()["sent"], false, "{gate:?}: {}", run.stdout);
+        assert_eq!(
+            Pair::refs(&pair.authority),
+            before,
+            "{gate:?} reached the authority"
+        );
+    }
+}
+
+#[test]
+fn without_an_authority_a_human_gate_prints_what_it_printed_before() {
+    let (_, _repo, dir) = gated(false);
+    for gate in GATES {
+        let run = ok(&dir, gate);
+        assert!(!run.stdout.contains("not sent"), "{gate:?}: {}", run.stdout);
+    }
+    let (_, _repo, dir) = gated(false);
+    for gate in GATES {
+        let mut args = gate.to_vec();
+        args.push("--json");
+        let run = ok(&dir, &args);
+        assert!(run.json().get("sent").is_none(), "{gate:?}: {}", run.stdout);
+    }
+}
+
+#[test]
+fn drive_clean_with_an_authority_prints_no_such_line() {
+    let (_pair, _repo, dir) = gated(true);
+    ok(&dir, GATES[8]);
+    for args in [&["drive", "clean"][..], &["drive", "clean", "--json"][..]] {
+        let run = ok(&dir, args);
+        assert!(!run.stdout.contains("not sent"), "{}", run.stdout);
+        assert!(!run.stdout.contains("\"sent\""), "{}", run.stdout);
+    }
+}

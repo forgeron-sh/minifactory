@@ -262,7 +262,7 @@ fn gated(actor: Actor, command: &str, input: &str) -> Result<MissionId, Failure>
 
 pub fn resolve(input: &str, resolution: Resolution) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission resolve", input)?;
-    resolve_of(&crate::init::open()?, id, resolution)
+    resolve_of(&crate::init::open()?, id, resolution).map(crate::sync::unsent)
 }
 
 /// [`resolve`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -325,7 +325,7 @@ fn held(actor: Actor, input: &str, reason: &str, next: &str) -> Result<MissionId
 
 pub fn hold(input: &str, reason: &str, next: &str) -> Result<Output> {
     let id = held(Actor::from_env()?, input, reason, next)?;
-    hold_of(&crate::init::open()?, id, reason, next)
+    hold_of(&crate::init::open()?, id, reason, next).map(crate::sync::unsent)
 }
 
 /// [`hold`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -369,7 +369,7 @@ fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Out
 
 pub fn release(input: &str) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission release", input)?;
-    release_of(&crate::init::open()?, id)
+    release_of(&crate::init::open()?, id).map(crate::sync::unsent)
 }
 
 /// [`release`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -401,7 +401,7 @@ fn release_of(store: &Store, id: MissionId) -> Result<Output> {
 
 pub fn ready(input: &str) -> Result<Output> {
     let id = gated(Actor::from_env()?, "mission ready", input)?;
-    ready_of(&crate::init::open()?, id)
+    ready_of(&crate::init::open()?, id).map(crate::sync::unsent)
 }
 
 /// [`ready`] on an opened store, for `actor`: what `minifactory view` calls.

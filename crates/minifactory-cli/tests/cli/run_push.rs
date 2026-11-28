@@ -489,3 +489,35 @@ fn the_suite_helper_does_not_pass_an_inherited_session_on() {
     assert!(output.status.success(), "{stdout}");
     assert!(stdout.contains("1 passed"), "{stdout}");
 }
+
+// MIS-0056 milestone 4: an authority whose URL is relative is read against the main root.
+
+#[test]
+fn a_relative_authority_url_takes_the_session_pushes_of_a_coder_run_in_its_worktree() {
+    let (setup, dir) = setup();
+    crate::drive::code_commit(&setup.repo);
+    let added = setup.repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let wt = setup
+        .repo
+        .path
+        .canonicalize()
+        .unwrap()
+        .join(".minifactory/worktrees/MIS-0001");
+    // `../authority.git` names the bare repository next to the main root.
+    let bare = setup.repo.path.parent().unwrap().join("authority.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    setup
+        .repo
+        .git(&["remote", "add", "origin", "../authority.git"]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
+    let run = setup.run_with(&wt, None, &[("AGENT_DIR", path(&dir))], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "", "no push warning");
+    let reference = "refs/minifactory/sessions/SES-0001";
+    assert_eq!(
+        git(&bare, &["rev-parse", reference]),
+        setup.repo.git(&["rev-parse", reference])
+    );
+}

@@ -93,6 +93,24 @@ impl Run {
     }
 }
 
+/// The word of the line `run` writes for a mission role started outside the mission's
+/// worktree (MIS-0056).
+const OUTSIDE_WORKTREE: &str = ", not in the mission's worktree ";
+
+impl Run {
+    /// This run without that line on stderr: the tests of `run` that start it from the
+    /// main tree are about what they assert, not about where they started.
+    pub fn without_worktree_warning(mut self) -> Self {
+        self.stderr = self
+            .stderr
+            .lines()
+            .filter(|line| !line.contains(OUTSIDE_WORKTREE))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        self
+    }
+}
+
 pub fn run(dir: &Path, args: &[&str]) -> Run {
     let output = minifactory(dir).args(args).output().unwrap();
     Run {
@@ -378,11 +396,25 @@ pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
     }
 }
 
-/// Asserts a write succeeded and printed one line, or one JSON value with `--json`.
+/// A line that tells the human what to do next after a command (MIS-0056): a human gate
+/// that sent nothing to the authority, `init` with the checks file untracked, `agents`
+/// with the file uncommitted. It is no part of what a write prints.
+fn is_note(line: &str) -> bool {
+    (line.starts_with("not sent to ") && line.ends_with(": minifactory sync sends it"))
+        || line.starts_with("merge reads .minifactory/checks.toml, which this exclusion hides")
+        || line.starts_with("AGENTS.md is not committed: ")
+}
+
+/// Asserts a write succeeded and printed one line, or one JSON value with `--json`. The
+/// notes of [`is_note`] are not counted.
 pub fn assert_one_line(run: &Run, args: &[&str]) {
     assert_eq!(run.code, 0, "{args:?}: {}\n{}", run.stderr, run.stdout);
     assert_eq!(
-        run.stdout.trim_end().lines().count(),
+        run.stdout
+            .trim_end()
+            .lines()
+            .filter(|line| !is_note(line))
+            .count(),
         1,
         "{args:?} printed more than one line: {}",
         run.stdout

@@ -16,7 +16,7 @@ use serde_json::json;
 
 use crate::actor::{Actor, require_human};
 use crate::failure::Failure;
-use crate::output::Output;
+use crate::output::{Output, warn_now};
 use crate::run::{Turn, hold_reason, turn, waiting_on};
 use crate::session::{
     Ended, Relay, SessionError, Watch, exit_code, ignored_signals, spawn_and_wait_with,
@@ -296,9 +296,16 @@ pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<Miss
                 matches!(logged.record, Record::Event(MissionEvent::Validated { .. }))
                     .then_some(logged.at)
             });
+        // Only a done mission is tested: a running mission's fresh branch has no commit
+        // of its own either, and must stay queued.
+        let merged = entry.snapshot.state == MissionState::Done
+            && store
+                .branch_merged(id)
+                .map_err(|err| Failure::store(what, &err))?;
         candidates.push(Candidate {
             snapshot: entry.snapshot,
             validated,
+            merged,
         });
     }
     Ok(queue::build(&candidates, questions))
@@ -666,7 +673,7 @@ impl Ports for Live<'_> {
     }
 
     fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
-        let output = match merge::run(&self.text) {
+        let (output, said) = match merge::run_said(&self.text) {
             Ok(output) => output,
             Err(err) => {
                 return Ok(Err(stop_of(
@@ -681,9 +688,12 @@ impl Ports for Live<'_> {
                 &format!("minifactory merge {}", self.id),
             )));
         }
-        let text = output.text();
-        let line = text.lines().next().unwrap_or_default().to_owned();
-        self.say(line);
+        for warning in output.warnings() {
+            warn_now(warning);
+        }
+        for line in said {
+            self.say(line);
+        }
         Ok(Ok(()))
     }
 }

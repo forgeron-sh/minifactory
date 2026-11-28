@@ -113,6 +113,13 @@ pub enum Command {
     Checks,
     /// Fetch from the authority, then push to it.
     Sync,
+    /// Print the method of an agent role for a project that runs on Minifactory. It reads
+    /// nothing and needs no repository.
+    Instructions {
+        /// author, coder, reviewer or fixer.
+        #[arg(value_name = "ROLE")]
+        role: Role,
+    },
     /// Launch an agent session for a role on a mission, from minifactory/agent.toml in the
     /// user's configuration directory ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on
     /// Windows), and wait for it: its exit status is run's. A human gate.
@@ -216,6 +223,7 @@ impl Command {
             | Command::Log { .. }
             | Command::Board { .. }
             | Command::Inbox
+            | Command::Instructions { .. }
             | Command::View { .. }
             | Command::Overview => false,
             Command::Decision(command) => match command {

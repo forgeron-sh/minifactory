@@ -1,6 +1,6 @@
 +++
 id = "NB-0079"
-status = "open"
+status = "obsolete"
 source = "MIS-0020 review 1, note 2"
 file = "crates/minifactory-store/tests/store/sessions.rs"
 commit = "da145e2"
@@ -18,3 +18,5 @@ The author of a mission adding a kind should put the variant and every arm in on
 Second occurrence, MIS-0022 review 1, note 4 (commit 6fcca70): As in MIS-0020, the workspace does not build from the model milestone's code commit (`6dfcc33`) to the store milestone's (`3c7ff3c`): the store library lacks the new arms (`E0004` ×3 at `6fcca70`). Each tests commit still runs red as intended, at the crate level. A second occurrence of NB-0079.
 
 The authoring rule NB-0079 suggests (the variant and every arm in one milestone) would remove it; a change to the write-mission skill.
+
+Closed as obsolete by the triage of 2026-11-28 (`work/notebook/TRIAGE-2026-11-28.md`), approved by the human: in `.claude/skills/write-mission/SKILL.md:72` and `.claude/skills/write-milestone/SKILL.md:25`

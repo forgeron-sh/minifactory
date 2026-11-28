@@ -8,7 +8,7 @@ This repository restarts the project. The previous attempt lives in `forgeron-sh
 
 ## Status
 
-Skeleton only. The direction is written in [`docs/direction.fr.md`](docs/direction.fr.md) (French, the source the decisions come from) and its first decisions are in [`work/decisions/`](work/decisions/), all `proposed` until a human accepts them.
+The `minifactory` CLI runs the whole cycle on a local machine: decisions, missions, agent sessions launched through `run` or `orchestrate`, review, fix rounds and a checked merge. [`docs/getting-started.md`](docs/getting-started.md) takes a project from `init` to a merged mission. The direction is in [`docs/direction.fr.md`](docs/direction.fr.md) and the decisions in [`work/decisions/`](work/decisions/).
 
 ## Layout
 

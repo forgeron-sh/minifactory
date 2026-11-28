@@ -14,6 +14,10 @@ pub struct Candidate {
     pub snapshot: MissionSnapshot,
     /// When its `Validated` event was written; none if the log has no such event.
     pub validated: Option<Timestamp>,
+    /// Whether its branch is merged into the base. Read for `done` missions only: any
+    /// other state is false, since a running mission's fresh branch has no commit of its
+    /// own and must stay queued.
+    pub merged: bool,
 }
 
 /// The missions to carry, in order: oldest validation first, the lower number on equal
@@ -22,6 +26,8 @@ pub fn build(candidates: &[Candidate], questions: &[Question]) -> Vec<MissionId>
     let mut queued: Vec<&Candidate> = candidates
         .iter()
         .filter(|candidate| carried(candidate.snapshot.state))
+        // Its merge is done: carrying it again would only say "already merged".
+        .filter(|candidate| !(candidate.merged && candidate.snapshot.state == MissionState::Done))
         .filter(|candidate| waiting(&candidate.snapshot, questions).is_none())
         .collect();
     // No validation time sorts after every time: a log without one is odd, and the

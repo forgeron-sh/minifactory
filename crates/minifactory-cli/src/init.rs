@@ -45,13 +45,30 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             "{where_}; no authority: sync does nothing until minifactory init --authority <remote>"
         ),
     };
+    // `merge` reads the checks file from the merged result, and the exclusion above hides
+    // the folder it lives in: git tracks it only when it is added by force.
+    let checks = format!("{}/checks.toml", minifactory_store::layout::LOCAL_DIR);
+    let checks_tracked = if store.workdir().is_some() {
+        Some(store.is_tracked(&checks).map_err(|err| {
+            Failure::store(format!("cannot tell whether {checks} is tracked"), &err)
+        })?)
+    } else {
+        None
+    };
+    let mut lines = vec![line];
+    if checks_tracked == Some(false) {
+        lines.push(format!(
+            "merge reads {checks}, which this exclusion hides: once it exists, git add -f {checks}"
+        ));
+    }
     Ok(Output::new(
-        vec![line],
+        lines,
         json!({
             "dir": dir,
             "refs": minifactory_store::layout::ROOT,
             "authority": chosen,
             "excluded": format!("/{}/", minifactory_store::layout::LOCAL_DIR),
+            "checks_tracked": checks_tracked,
         }),
     ))
 }

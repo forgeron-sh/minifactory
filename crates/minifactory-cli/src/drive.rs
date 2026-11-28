@@ -176,7 +176,7 @@ pub fn create(
     if !issues.is_empty() {
         line = format!("{line}; note: {}", issues.join("; "));
     }
-    Ok(Output::new(
+    Ok(crate::sync::unsent(Output::new(
         vec![line],
         json!({
             "id": drive.id.to_string(),
@@ -188,7 +188,7 @@ pub fn create(
             "readers": readers_json(&drive.readers),
             "issues": issues,
         }),
-    ))
+    )))
 }
 
 /// The one line a command on a cleaned drive fails with: when it was cleaned (DEC-0014).
@@ -823,10 +823,10 @@ pub fn caps(input: &str, bytes: Option<u64>, files: Option<u64>) -> Result<Outpu
         Ok(after)
     })?;
     let caps = drive.caps();
-    Ok(Output::new(
+    Ok(crate::sync::unsent(Output::new(
         vec![format!("{id} caps: {}", caps_text(caps))],
         json!({ "id": id.to_string(), "caps": caps_json(caps) }),
-    ))
+    )))
 }
 
 /// The options of `drive caps` that raise the caps `issues` exceed; empty when none.

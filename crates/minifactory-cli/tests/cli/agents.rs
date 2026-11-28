@@ -91,9 +91,11 @@ fn agents_writes_only_the_accepted_decisions() {
     let repo = seeded();
     let run = ok(&repo.path, &["agents"]);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 1, "{}", run.stdout);
+    // The second line is the file's not being committed yet.
+    assert_eq!(lines.len(), 2, "{}", run.stdout);
     assert!(lines[0].contains("AGENTS.md"), "{}", lines[0]);
     assert!(lines[0].contains(" 2 "), "{}", lines[0]);
+    assert_eq!(lines[1], UNCOMMITTED);
     let text = read(&repo);
     assert_eq!(text, expected());
     for absent in [
@@ -355,4 +357,61 @@ fn a_title_with_a_line_break_is_refused_before_an_identifier_is_allocated() {
     ok(&repo.path, &["agents"]);
     assert_eq!(std::fs::read(file(&repo)).unwrap(), before_file);
     assert_eq!(before_file, expected().into_bytes());
+}
+
+// MIS-0056 milestone 5: `agents` says that a mission worktree sees the file once it is
+// committed on the base.
+
+const UNCOMMITTED: &str = "AGENTS.md is not committed: mission worktrees start from the base and see it once it is; git add AGENTS.md, then git commit";
+
+#[test]
+fn an_agents_file_that_is_not_committed_says_so_and_the_json_says_false() {
+    let repo = seeded();
+    let run = ok(&repo.path, &["agents"]);
+    assert!(
+        run.stdout.lines().any(|line| line == UNCOMMITTED),
+        "{}",
+        run.stdout
+    );
+    let json = ok(&repo.path, &["agents", "--json"]).json();
+    assert_eq!(json["committed"], false, "{json}");
+}
+
+#[test]
+fn an_agents_file_that_differs_from_the_committed_one_says_so() {
+    let repo = seeded();
+    ok(&repo.path, &["agents"]);
+    repo.git(&["add", "AGENTS.md"]);
+    repo.git(&["commit", "-q", "-m", "agents"]);
+    let store = repo.store();
+    let again = decision(&store, "Accepted later");
+    decide(&store, again, DecisionEvent::Accepted { decision: again });
+    let run = ok(&repo.path, &["agents"]);
+    assert!(
+        run.stdout.lines().any(|line| line == UNCOMMITTED),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn a_committed_agents_file_adds_no_line_and_the_json_says_true() {
+    let repo = seeded();
+    ok(&repo.path, &["agents"]);
+    repo.git(&["add", "AGENTS.md"]);
+    repo.git(&["commit", "-q", "-m", "agents"]);
+    let run = ok(&repo.path, &["agents"]);
+    assert_eq!(run.stdout.lines().count(), 1, "{}", run.stdout);
+    let json = ok(&repo.path, &["agents", "--json"]).json();
+    assert_eq!(json["committed"], true, "{json}");
+}
+
+#[test]
+fn check_says_nothing_of_the_commit() {
+    let repo = seeded();
+    ok(&repo.path, &["agents"]);
+    let run = ok(&repo.path, &["agents", "--check"]);
+    assert_eq!(run.stdout.lines().count(), 1, "{}", run.stdout);
+    let json = ok(&repo.path, &["agents", "--check", "--json"]).json();
+    assert!(json.get("committed").is_none(), "{json}");
 }
