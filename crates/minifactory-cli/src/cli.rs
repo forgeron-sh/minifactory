@@ -192,6 +192,70 @@ pub enum Command {
     Question(QuestionCommand),
 }
 
+impl Command {
+    /// Whether this command writes (DEC-0035), so that a malformed role marker is
+    /// refused before it runs. One exhaustive match: a new command must be classed here.
+    /// `view` is out: it reads the marker itself, after its terminal check.
+    pub fn writes(&self) -> bool {
+        match self {
+            Command::Init { .. }
+            | Command::Checks
+            | Command::Sync
+            | Command::Run { .. }
+            | Command::Worktree { .. }
+            | Command::Merge { .. }
+            | Command::Orchestrate { .. } => true,
+            Command::Agents { check } => !check,
+            Command::List { .. }
+            | Command::Show { .. }
+            | Command::Search { .. }
+            | Command::Diff { .. }
+            | Command::Notebook { .. }
+            | Command::Log { .. }
+            | Command::Board { .. }
+            | Command::Inbox
+            | Command::View { .. }
+            | Command::Overview => false,
+            Command::Decision(command) => match command {
+                DecisionCommand::Propose { .. }
+                | DecisionCommand::Accept { .. }
+                | DecisionCommand::Reject { .. }
+                | DecisionCommand::Supersede { .. } => true,
+            },
+            Command::Mission(command) => match command {
+                MissionCommand::New { .. }
+                | MissionCommand::Ready { .. }
+                | MissionCommand::Resolve { .. }
+                | MissionCommand::Hold { .. }
+                | MissionCommand::Release { .. } => true,
+            },
+            Command::Milestone(command) => match command {
+                MilestoneCommand::Start { .. }
+                | MilestoneCommand::TestsWritten { .. }
+                | MilestoneCommand::ImplementationDone { .. }
+                | MilestoneCommand::Done { .. } => true,
+            },
+            Command::Review(command) => match command {
+                ReviewCommand::Valid { .. } | ReviewCommand::NotValid { .. } => true,
+            },
+            Command::Fix(command) => match command {
+                FixCommand::Start { .. } | FixCommand::Done { .. } => true,
+            },
+            Command::Drive(command) => match command {
+                DriveCommand::Create { .. }
+                | DriveCommand::Save { .. }
+                | DriveCommand::Restore { .. }
+                | DriveCommand::Clean { .. }
+                | DriveCommand::Caps { .. } => true,
+                DriveCommand::Status { .. } => false,
+            },
+            Command::Question(command) => match command {
+                QuestionCommand::Ask { .. } | QuestionCommand::Answer { .. } => true,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Subcommand)]
 pub enum QuestionCommand {
     /// Ask the human from an agent session: the question waits in the inbox. Its
