@@ -1,6 +1,6 @@
 # MIS-0053 report
 
-On Linux, `run --timeout` (and `checks`, which share `spawn_and_wait`) now sets the process as a child subreaper before it spawns a timed session, stops the group as before, then stops and reaps every adopted child: TERM, the grace, KILL, scanning again until none is left. Without a deadline nothing is set. Final commit: see the push message. Nothing outside `touches` changed; `Cargo.toml`, `Cargo.lock` and `run.rs` are untouched.
+On Linux, `run --timeout` (and `checks`, which share `spawn_and_wait`) now sets the process as a child subreaper before it spawns a timed session, stops the group as before, then stops and reaps every adopted child: TERM, the grace, KILL, scanning again until none is left. Without a deadline nothing is set. Final code commit: `54d167c219bb25381227abacfa3e9be62ac3035e` (the review fix, below); a report-only commit follows it. Nothing outside `touches` changed; `Cargo.toml`, `Cargo.lock` and `run.rs` are untouched.
 
 ## Checks on the final commit
 
@@ -11,18 +11,27 @@ On Linux, `run --timeout` (and `checks`, which share `spawn_and_wait`) now sets 
 
 ## Checklist, line by line
 
-1. `/proc/<pid>/stat` parsing: unit tests `proc_stat_*` (4, in `session.rs`).
-2. Subreaper while timed, not untimed, cleared after: `a_timed_session_that_exits_in_time_*`, `a_timed_session_that_times_out_*`, `an_untimed_session_never_*`.
-3. Failed set: one `subreaper` line on stderr, session still `TimedOut` with the group gone: `a_subreaper_that_cannot_be_set_*`.
-4. `setsid` and `set -m` descendants gone at once: `a_descendant_that_called_setsid_*`, `a_descendant_in_a_group_of_its_own_*`.
-5. TERM ignored, 3 s to under 8 s; nested detached: `a_detached_descendant_that_ignores_term_*`, `a_detached_descendant_of_a_detached_descendant_*`.
-6. Orphan inside the group, under 2.5 s: `a_group_with_a_member_orphaned_inside_it_*`.
-7. Other thread's child keeps its status: `a_child_of_the_caller_in_its_own_group_keeps_its_exit_status`.
-8. No deadline, descendant left running: `without_a_deadline_a_detached_descendant_is_left_running`.
-9. Binary test with a `setsid` descendant: `run_detached::the_timeout_stops_a_descendant_that_left_the_group`.
-10. Help names macOS and Windows; `cli.rs` diff is the `--timeout` doc comment only (+3/-1): `run_detached::the_help_of_the_timeout_*`.
-11. Existing tests pass unchanged: the workspace run above. The only edit to an existing test helper is that `child` now calls a new `child_with` that takes the stderr setting; its assertions are untouched.
-12. Windows check: see above. Every subreaper and `/proc` use is under `cfg(target_os = "linux")`, apart from the pure parser (`any(linux, test)`).
+Each line names its test and the output observed on `54d167c`. Timed cases show the `say` line of the child process the test reads.
+
+1. `/proc/<pid>/stat` parsing: `proc_stat_reads_state_parent_group_and_start_of_a_plain_name ... ok`, `proc_stat_reads_after_the_last_parenthesis_of_a_name_that_holds_some ... ok`, `proc_stat_reads_a_name_with_spaces_and_a_closing_parenthesis ... ok`, `proc_stat_gives_none_for_text_it_cannot_read ... ok`.
+2. Subreaper while timed, not untimed, cleared after (`during` is read in `tick`, `after` once the call returned):
+   - `Exited during=true after=false` (`a_timed_session_that_exits_in_time_*`);
+   - `TimedOut during=true after=false` (`a_timed_session_that_times_out_*`);
+   - `Exited during=false after=false` (`an_untimed_session_never_runs_under_a_subreaper`).
+3. Failed set (`a_subreaper_that_cannot_be_set_*`): stderr is exactly `minifactory: cannot set the child subreaper, so a descendant of the session that leaves its group is not stopped at the timeout: Operation not permitted (os error 1)`; stdout `TimedOut group_gone=true after=false`.
+4. `setsid` and `set -m` descendants, gone at once: `TimedOut gone=true ms=1052` and `TimedOut gone=true ms=1029`.
+5. TERM ignored: `TimedOut gone=true ms=3067` (between 3000 and 8000). Nested: `TimedOut gone=true ms=1073`.
+6. Orphan inside the group: `TimedOut gone=true ms=1034` (under 2500).
+7. Other thread's child: `TimedOut wait=Ok(true)`.
+8. No deadline: `Exited alive=true`.
+9. Binary test `run_detached::the_timeout_stops_a_descendant_that_left_the_group ... ok` (`run` exit non-zero, one `timed out after 1 second` line, descendant gone within 5 s).
+10. Help: `run_detached::the_help_of_the_timeout_says_where_a_detached_descendant_outlives_it ... ok`; `minifactory run --help` shows "On Linux a descendant that leaves the group is stopped too; on macOS and Windows such a descendant can outlive the timeout". `cli.rs` diff: +3/-1, the doc comment only.
+11. Existing tests pass unchanged: `cargo test --workspace` passes, 0 failed. The only edit to an existing test helper is that `child` calls a new `child_with` that takes the stderr setting.
+12. Windows check: passes (see above). Subreaper and `/proc` uses are under `cfg(target_os = "linux")`, apart from the pure parser (`any(linux, test)`).
+
+## Review round 1, note 3: a non-Linux unix test build
+
+The reviewer found three warnings on a non-Linux unix target: unused `Duration`, `Instant`, `CODER` and `PROMPT` in `tests/cli/run_detached.rs`, and an unused `fail_next_subreaper`. Fixed in `54d167c`: those imports are under `cfg(target_os = "linux")`, and `fail_next_subreaper` and its thread-local are under `cfg(all(test, target_os = "linux"))`. `cargo clippy -p minifactory-cli --all-targets --target x86_64-unknown-freebsd -- -D warnings` (target added with `rustup`) now ends with `Finished`, no warning. On Linux, clippy over the workspace is clean and `session::` (30) and `run_detached` (2) pass.
 
 ## Old-code run
 
