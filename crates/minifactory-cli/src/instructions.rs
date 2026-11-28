@@ -1,16 +1,85 @@
-//! The embedded instruction texts, one per agent role.
+//! The embedded instruction texts, one per agent role (DEC-0037).
 
+use anyhow::Result;
+#[cfg(test)]
 use clap::Command;
+use minifactory_model::Role;
+use serde_json::json;
+
+use crate::failure::Failure;
+use crate::output::Output;
 
 pub const AUTHOR: &str = include_str!("../instructions/author.md");
 pub const CODER: &str = include_str!("../instructions/coder.md");
 pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
 
-/// The commands of `text` that `commands` does not have.
+/// Prints the text of an agent role. It reads nothing and needs no repository.
+pub fn run(role: Role) -> Result<Output> {
+    let text = match role {
+        Role::Author => AUTHOR,
+        Role::Coder => CODER,
+        Role::Reviewer => REVIEWER,
+        Role::Fixer => FIXER,
+        Role::Human(_) => {
+            return Err(Failure::new(
+                format!("cannot print the instructions of {role}"),
+                format!("{role} is not an agent role"),
+                Some("give one of author, coder, reviewer, fixer".to_owned()),
+            )
+            .into());
+        }
+    };
+    let lines = text.split_terminator('\n').map(str::to_owned).collect();
+    Ok(Output::new(
+        lines,
+        json!({ "role": role.to_string(), "text": text }),
+    ))
+}
+
+// Only the tests use it: no command checks a text at run time.
+#[cfg(test)]
+/// The commands of `text` that `commands` does not have: each `minifactory` followed by
+/// one space and a word of lowercase letters and hyphens must name a top-level command,
+/// and when that command has subcommands, the next word must name one of them. Returns
+/// the offending words, such as `frobnicate` or `milestone finish`.
 pub fn wrong_commands(text: &str, commands: &Command) -> Vec<String> {
-    let _ = (text, commands);
-    Vec::new()
+    const MARK: &str = "minifactory ";
+    let mut wrong = Vec::new();
+    let mut rest = text;
+    while let Some((_, tail)) = rest.split_once(MARK) {
+        rest = tail;
+        let (word, after) = word(rest);
+        if word.is_empty() {
+            continue;
+        }
+        let Some(command) = commands.find_subcommand(word) else {
+            wrong.push(word.to_owned());
+            continue;
+        };
+        if !command.has_subcommands() {
+            continue;
+        }
+        let next = after.strip_prefix(' ').map_or("", |tail| word_of(tail));
+        if command.find_subcommand(next).is_none() {
+            wrong.push(format!("{word} {next}").trim_end().to_owned());
+        }
+    }
+    wrong
+}
+
+#[cfg(test)]
+/// The leading word of lowercase letters and hyphens, and what follows it.
+fn word(text: &str) -> (&str, &str) {
+    let end = text
+        .find(|c: char| !(c.is_ascii_lowercase() || c == '-'))
+        .unwrap_or(text.len());
+    text.split_at(end)
+}
+
+#[cfg(test)]
+fn word_of(text: &str) -> &str {
+    word(text).0
 }
 
 #[cfg(test)]

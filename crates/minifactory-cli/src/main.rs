@@ -81,6 +81,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Board { id } => read::board(&id),
         Command::Agents { check } => agents::run(check),
         Command::Inbox => inbox::run(),
+        Command::Instructions { role } => instructions::run(role),
         Command::View { read_only } => view::run(read_only),
         Command::Overview => overview::run(json),
         Command::Checks => checks::run(),
