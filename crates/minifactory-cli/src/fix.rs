@@ -33,6 +33,7 @@ fn step(
                 .ok_or_else(|| Fault::Stop(shown::missing(&id, EntityKind::Fix)))
         },
         &Declaration::Fix(event(id)),
+        actor,
     )?;
     let state = read
         .board()

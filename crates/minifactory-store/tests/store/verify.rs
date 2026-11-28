@@ -39,9 +39,14 @@ fn accepted(id: DecisionId) -> Decision {
 fn verify_reports_a_decision_whose_state_was_edited_by_hand() {
     let repo = Repo::new();
     let store = repo.store();
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     store
-        .append::<Decision>(id, None, &Record::Created(decision(id.number())))
+        .append::<Decision>(
+            id,
+            None,
+            &Record::Created(decision(id.number())),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     assert_eq!(store.verify::<Decision>(id).unwrap(), None);
 
@@ -76,11 +81,11 @@ fn fetch_reports_a_tampered_ref_and_still_stores_it() {
     let pair = Pair::new();
     let store = Store::open(&pair.clone).unwrap();
     for _ in 0..3 {
-        store.allocate::<DecisionId>().unwrap();
+        store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     }
     let id = DecisionId::new(1);
     let created = store
-        .append::<Decision>(id, None, &Record::Created(decision(1)))
+        .append::<Decision>(id, None, &Record::Created(decision(1)), HUMAN_ACTOR)
         .unwrap();
     store.push("origin").unwrap();
     let other = pair.second_clone();

@@ -34,14 +34,14 @@ pub fn session(
     role: Role,
     events: &[SessionEvent],
 ) -> SessionId {
-    let id = store.allocate::<SessionId>().unwrap();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
     let definition = Session::start(id, mission, role, "laptop", at(now() - 60), 300).unwrap();
     let mut head = store
-        .append::<Session>(id, None, &Record::Created(definition))
+        .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     for event in events {
         head = store
-            .append::<Session>(id, Some(head), &Record::Event(event.clone()))
+            .append::<Session>(id, Some(head), &Record::Event(event.clone()), HUMAN_ACTOR)
             .unwrap();
     }
     id
@@ -651,4 +651,21 @@ fn reading_questions_writes_nothing() {
         ok(&repo, args);
         assert_eq!(state_of(&repo.path), before, "{args:?}");
     }
+}
+
+// MIS-0055 (DEC-0032): the actor of a question's records.
+
+#[test]
+fn a_question_names_the_agent_that_asked_it_and_the_human_that_answered() {
+    let (repo, coder) = seeded();
+    ask(&repo.path, "coder", coder, &["which one?"]);
+    assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder"]);
+    let run = with(
+        &repo.path,
+        None,
+        None,
+        &["question", "answer", "QST-0001", "this one"],
+    );
+    assert_one_line(&run, &["question", "answer"]);
+    assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder", "human"]);
 }

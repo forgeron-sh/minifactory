@@ -27,14 +27,14 @@ fn session(
     started: u64,
     events: &[SessionEvent],
 ) -> SessionId {
-    let id = store.allocate::<SessionId>().unwrap();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
     let definition = Session::start(id, mission, role, host, at(started), INTERVAL).unwrap();
     let mut head = store
-        .append::<Session>(id, None, &Record::Created(definition))
+        .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     for event in events {
         head = store
-            .append::<Session>(id, Some(head), &Record::Event(event.clone()))
+            .append::<Session>(id, Some(head), &Record::Event(event.clone()), HUMAN_ACTOR)
             .unwrap();
     }
     id

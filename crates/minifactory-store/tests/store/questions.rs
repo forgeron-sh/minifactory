@@ -39,9 +39,9 @@ fn answer(seconds: u64, text: &str) -> RecordOf<Question> {
 
 /// QST-0001 allocated and created through the store.
 fn created(store: &Store) -> minifactory_store::Head {
-    assert_eq!(store.allocate::<QuestionId>().unwrap(), qst(1));
+    assert_eq!(store.allocate::<QuestionId>(HUMAN_ACTOR).unwrap(), qst(1));
     store
-        .append::<Question>(qst(1), None, &Record::Created(question(1)))
+        .append::<Question>(qst(1), None, &Record::Created(question(1)), HUMAN_ACTOR)
         .unwrap()
 }
 
@@ -77,9 +77,12 @@ fn a_question_lives_at_its_ref_and_its_counter() {
             .is_some()
     );
     // Its own counter: other kinds still start at 1.
-    assert_eq!(store.allocate::<QuestionId>().unwrap(), qst(2));
-    assert_eq!(store.allocate::<SessionId>().unwrap(), SessionId::new(1));
-    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(1));
+    assert_eq!(store.allocate::<QuestionId>(HUMAN_ACTOR).unwrap(), qst(2));
+    assert_eq!(
+        store.allocate::<SessionId>(HUMAN_ACTOR).unwrap(),
+        SessionId::new(1)
+    );
+    assert_eq!(store.allocate::<MissionId>(HUMAN_ACTOR).unwrap(), mis(1));
 }
 
 #[test]
@@ -94,7 +97,7 @@ fn allocate_create_answer() {
     assert_eq!(store.replay::<Question>(qst(1)).unwrap(), Some(question(1)));
 
     let head = store
-        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "yes"))
+        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "yes"), HUMAN_ACTOR)
         .unwrap();
     let expected = question(1)
         .replay(&[QuestionEvent::Answered {
@@ -136,7 +139,7 @@ fn a_creation_is_an_asking() {
         at: at(ASKED + 1),
     });
     store
-        .append::<Question>(qst(1), None, &Record::Created(definition))
+        .append::<Question>(qst(1), None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     let read = store.read::<Question>(qst(1)).unwrap().unwrap().snapshot;
     assert_eq!(read, question(1));
@@ -150,7 +153,8 @@ fn a_refused_answer_writes_nothing() {
 
     // Before the question, and blank: refused on an open question.
     let before = repo.minifactory_refs();
-    let earlier = store.append::<Question>(qst(1), Some(head), &answer(ASKED - 1, "yes"));
+    let earlier =
+        store.append::<Question>(qst(1), Some(head), &answer(ASKED - 1, "yes"), HUMAN_ACTOR);
     assert!(
         matches!(
             earlier,
@@ -159,7 +163,7 @@ fn a_refused_answer_writes_nothing() {
         "{earlier:?}"
     );
     assert_eq!(repo.minifactory_refs(), before);
-    let blank = store.append::<Question>(qst(1), Some(head), &answer(ASKED + 1, " "));
+    let blank = store.append::<Question>(qst(1), Some(head), &answer(ASKED + 1, " "), HUMAN_ACTOR);
     assert!(
         matches!(blank, Err(StoreError::Refused(Refusal::BlankAnswer { .. }))),
         "{blank:?}"
@@ -168,11 +172,11 @@ fn a_refused_answer_writes_nothing() {
 
     // A second answer, the same or another.
     let head = store
-        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "yes"))
+        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "yes"), HUMAN_ACTOR)
         .unwrap();
     let before = repo.minifactory_refs();
     for record in [answer(ASKED + 120, "no"), answer(ASKED + 60, "yes")] {
-        let second = store.append::<Question>(qst(1), Some(head), &record);
+        let second = store.append::<Question>(qst(1), Some(head), &record, HUMAN_ACTOR);
         assert!(
             matches!(
                 second,
@@ -190,7 +194,7 @@ fn a_refused_answer_writes_nothing() {
     // An answer to a question that was never asked.
     allocated_up_to(&store, qst(2));
     let before = repo.minifactory_refs();
-    let no_question = store.append::<Question>(qst(2), None, &answer(ASKED, "yes"));
+    let no_question = store.append::<Question>(qst(2), None, &answer(ASKED, "yes"), HUMAN_ACTOR);
     assert!(matches!(no_question, Err(StoreError::WrongRecord { .. })));
     assert_eq!(repo.minifactory_refs(), before);
 
@@ -199,7 +203,7 @@ fn a_refused_answer_writes_nothing() {
     let before = repo.minifactory_refs();
     let mut human = question(3);
     human.role = Role::Human(HumanForm::Terminal);
-    let refused = store.append::<Question>(qst(3), None, &Record::Created(human));
+    let refused = store.append::<Question>(qst(3), None, &Record::Created(human), HUMAN_ACTOR);
     assert!(
         matches!(
             refused,
@@ -266,7 +270,7 @@ fn a_question_reaches_a_second_clone_through_sync() {
     let store = Store::open(&pair.clone).unwrap();
     let head = created(&store);
     store
-        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "no"))
+        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "no"), HUMAN_ACTOR)
         .unwrap();
     store.sync("origin").unwrap();
 
@@ -279,7 +283,7 @@ fn a_question_reaches_a_second_clone_through_sync() {
     assert_eq!(there, here);
     assert_eq!(other.verify::<Question>(qst(1)).unwrap(), None);
     // The counter came too: the other clone takes the next number.
-    assert_eq!(other.allocate::<QuestionId>().unwrap(), qst(2));
+    assert_eq!(other.allocate::<QuestionId>(HUMAN_ACTOR).unwrap(), qst(2));
     assert_eq!(
         refs_of(&other_path)
             .into_iter()

@@ -144,13 +144,18 @@ pub fn create(
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let drive = retried(&what, "minifactory list drives", || {
-        let id = writer.allocate::<DriveId>()?;
+        let id = writer.allocate::<DriveId>(role_of(Actor::Human))?;
         let mut drive = Drive::new(id, name, scope, lifetime, layout);
         drive.writers.clone_from(&writers);
         if !readers.is_empty() {
             drive.readers = Readers::Only(readers.clone());
         }
-        writer.append::<Drive>(id, None, &Record::Created(drive.clone()))?;
+        writer.append::<Drive>(
+            id,
+            None,
+            &Record::Created(drive.clone()),
+            role_of(Actor::Human),
+        )?;
         Ok(drive)
     })?;
     let issues: Vec<String> = drive.issues().iter().map(ToString::to_string).collect();
@@ -704,7 +709,7 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
     };
     // One fetch and one hold of the lock for every drive (NB-0077).
     let outcomes = store
-        .clean_drives(&ids, at, authority.as_deref())
+        .clean_drives(&ids, at, authority.as_deref(), role_of(Actor::Human))
         .map_err(|err| match ids.first() {
             Some(first) => failed(*first, &cleaned, &err),
             None => Failure::store("cannot clean drives", &err),
@@ -809,7 +814,12 @@ pub fn caps(input: &str, bytes: Option<u64>, files: Option<u64>) -> Result<Outpu
             files: files.unwrap_or(current.files),
         };
         let after = entry.snapshot.apply(&event)?;
-        writer.append::<Drive>(id, Some(entry.head), &Record::Event(event))?;
+        writer.append::<Drive>(
+            id,
+            Some(entry.head),
+            &Record::Event(event),
+            role_of(Actor::Human),
+        )?;
         Ok(after)
     })?;
     let caps = drive.caps();

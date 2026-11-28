@@ -140,18 +140,25 @@ fn project(name: &str, path: &Path) -> Project {
 /// bound to in `view`.
 fn acting() -> Fixture {
     let f = seeded();
-    let decision = f.store.allocate::<DecisionId>().expect("id");
+    let decision = f
+        .store
+        .allocate::<DecisionId>(crate::drive::role_of(crate::actor::Actor::Human))
+        .expect("id");
     f.store
         .append::<Decision>(
             decision,
             None,
             &Record::Created(Decision::new(decision, "Use X")),
+            crate::drive::role_of(crate::actor::Actor::Human),
         )
         .expect("decision");
     let (problem, milestones) = f.mission("In problem", 1);
     f.to_review(problem, &milestones);
     for round in 1..=minifactory_model::MAX_FIX_ROUNDS {
-        let item = f.store.allocate::<FixId>().expect("id");
+        let item = f
+            .store
+            .allocate::<FixId>(crate::drive::role_of(crate::actor::Actor::Human))
+            .expect("id");
         let finding =
             FixItem::new(item, problem, round, format!("finding {round}")).with_body("a finding\n");
         f.declare(

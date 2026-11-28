@@ -9,13 +9,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use minifactory_model::{
     ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, Finding,
-    FixEvent, FixId, FixItem, FixSnapshot, Layout, Lifetime, Milestone, MilestoneEvent,
+    FixEvent, FixId, FixItem, FixSnapshot, HumanForm, Layout, Lifetime, Milestone, MilestoneEvent,
     MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
-    Scope, Timestamp, Verdict,
+    Role, Scope, Timestamp, Verdict,
 };
 use minifactory_store::layout::ref_of;
 use minifactory_store::{BoardRead, Record, RecordOf, Store, Stored};
 use tempfile::TempDir;
+
+/// The actor of every write whose test is about something else than who acted.
+pub const HUMAN_ACTOR: Role = Role::Human(HumanForm::Terminal);
 
 /// Runs git in `dir` and returns its trimmed output. Fails the test when git fails.
 pub fn git(dir: &Path, args: &[&str]) -> String {
@@ -404,21 +407,26 @@ pub fn drive_history(n: u32) -> Vec<RecordOf<Drive>> {
 /// Allocates identifiers of `id`'s type until its counter has handed `id` out, so the
 /// store accepts its creation.
 pub fn allocated_up_to<I: NumberedId>(store: &Store, id: I) {
-    while store.allocate::<I>().unwrap() < id {}
+    while store.allocate::<I>(HUMAN_ACTOR).unwrap() < id {}
 }
 
 // Boards written through the store, the one path for flow events.
 
 /// MIS-0001 with milestones MIL-0001 and MIL-0002, created through the store.
 pub fn mission_in(store: &Store) {
-    assert_eq!(store.allocate::<MissionId>().unwrap(), mis(1));
+    assert_eq!(store.allocate::<MissionId>(HUMAN_ACTOR).unwrap(), mis(1));
     store
-        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1, 2])))
+        .append::<MissionSnapshot>(
+            mis(1),
+            None,
+            &Record::Created(mission(&[1, 2])),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     for n in [1, 2] {
-        assert_eq!(store.allocate::<MilestoneId>().unwrap(), mil(n));
+        assert_eq!(store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(n));
         store
-            .append::<MilestoneSnapshot>(mil(n), None, &Record::Created(milestone(n)))
+            .append::<MilestoneSnapshot>(mil(n), None, &Record::Created(milestone(n)), HUMAN_ACTOR)
             .unwrap();
     }
 }
@@ -428,7 +436,7 @@ pub fn declare(store: &Store, declarations: Vec<Declaration>) -> BoardRead {
     let mut read = store.read_board(mis(1)).unwrap();
     for declaration in declarations {
         let group = read.board().decide(&declaration).unwrap();
-        read = store.write_group(&read, &group).unwrap();
+        read = store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     }
     read
 }

@@ -41,11 +41,11 @@ fn setup() -> Repo {
 
 fn add_mission(repo: &Repo, drives: Vec<DriveId>) {
     let store = repo.store();
-    let id = store.allocate::<MissionId>().unwrap();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let mut mission = Mission::new(id, "Worktree");
     mission.drives = drives;
     store
-        .append::<MissionSnapshot>(id, None, &Record::Created(mission))
+        .append::<MissionSnapshot>(id, None, &Record::Created(mission), HUMAN_ACTOR)
         .unwrap();
 }
 
@@ -455,13 +455,13 @@ fn an_own_drive_also_declared_is_restored_once_and_listed_first_in_json() {
         ],
     );
     let store = repo.store();
-    let id = store.allocate::<MissionId>().unwrap();
-    let own = store.allocate::<DriveId>().unwrap();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let own = store.allocate::<DriveId>(HUMAN_ACTOR).unwrap();
     let mut mission = Mission::new(id, "Both");
     mission.drive = Some(own);
     mission.drives = vec![DriveId::new(1), own, DriveId::new(1)];
     store
-        .create_mission_with_drive(&mission, &Drive::for_mission(own, id))
+        .create_mission_with_drive(&mission, &Drive::for_mission(own, id), HUMAN_ACTOR)
         .unwrap();
     let added = repo.run(&["--json", "worktree", "MIS-0001"]).json();
     let ids: Vec<&str> = added["drives"]

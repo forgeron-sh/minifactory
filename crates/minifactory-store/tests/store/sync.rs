@@ -83,7 +83,7 @@ fn sync_moves_refs_to_and_from_the_authority() {
     let a = open(&authority.a);
     let b = open(&authority.b);
     created(&a, &authority.a);
-    assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
+    assert_eq!(a.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
     a.sync("origin").unwrap();
     assert_eq!(authority.refs(), refs_of(&authority.a));
     assert_eq!(authority.refs().len(), 3);
@@ -98,7 +98,7 @@ fn sync_moves_refs_to_and_from_the_authority() {
         MilestoneSnapshot::new(milestone(1))
     );
     // The counter came along: B continues the numbering.
-    assert_eq!(b.allocate::<MilestoneId>().unwrap(), mil(2));
+    assert_eq!(b.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(2));
 
     // B's work reaches A through the authority.
     let head = b.head(mil(1)).unwrap().unwrap();
@@ -232,8 +232,8 @@ fn two_clones_allocating_the_same_number_cannot_both_push_it() {
         let a = open(&authority.a);
         let b = open(&authority.b);
         // Both take MIL-0001 locally, in the same second.
-        assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
-        assert_eq!(b.allocate::<MilestoneId>().unwrap(), mil(1));
+        assert_eq!(a.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
+        assert_eq!(b.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
         let results = race_pushes(&authority);
         let winners = results.iter().filter(|r| r.is_ok()).count();
         assert_eq!(winners, 1, "{results:?}");
@@ -363,7 +363,7 @@ fn a_write_does_not_wait_for_a_push_in_progress() {
     let pushing = push_in_background(&authority.a, &started);
     let before = std::time::Instant::now();
     let writer = a.writer().unwrap();
-    assert_eq!(writer.allocate::<MilestoneId>().unwrap(), mil(1));
+    assert_eq!(writer.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
     drop(writer);
     let waited = before.elapsed();
     assert!(
@@ -383,7 +383,7 @@ fn a_push_sends_the_refs_as_they_were_when_it_began() {
     let started = slow_receive(&authority.a);
     let pushing = push_in_background(&authority.a, &started);
     // A ref written while the push runs: the counter of milestones.
-    assert_eq!(a.allocate::<MilestoneId>().unwrap(), mil(1));
+    assert_eq!(a.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
     pushing.join().unwrap().unwrap();
     assert_eq!(authority.refs(), read);
     assert_ne!(refs_of(&authority.a), read);
@@ -466,6 +466,7 @@ fn clean_during_push(
         id,
         minifactory_model::Timestamp::from_unix_seconds(500),
         Some("origin"),
+        HUMAN_ACTOR,
     )
     .unwrap();
     assert!(!pushing.is_finished(), "the push ended before the clean");
@@ -572,7 +573,7 @@ fn a_push_deletes_content_put_on_the_authority_behind_the_stores_back() {
     let a = Store::open(&pair.clone).unwrap();
     let content = minifactory_store::layout::content_ref(id);
     let head = a
-        .clean_drive(id, at(500), None)
+        .clean_drive(id, at(500), None, HUMAN_ACTOR)
         .unwrap()
         .expect("the drive was saved");
     // A push of the old content that `run` abandoned at its exit, landing late.
@@ -598,7 +599,10 @@ fn a_deletion_that_failed_once_is_done_by_the_next_push_with_nothing_new() {
     let id = done_drive_with_content_not_pushed(&pair.clone);
     let a = Store::open(&pair.clone).unwrap();
     let content = minifactory_store::layout::content_ref(id);
-    let head = a.clean_drive(id, at(500), None).unwrap().unwrap();
+    let head = a
+        .clean_drive(id, at(500), None, HUMAN_ACTOR)
+        .unwrap()
+        .unwrap();
     git(
         &pair.clone,
         &["push", "-q", "origin", &format!("{head}:{content}")],
@@ -646,7 +650,10 @@ fn a_push_and_a_deletion_that_both_fail_report_the_push_first_and_the_deletion_a
     let id = done_drive_with_content_not_pushed(&pair.clone);
     let a = Store::open(&pair.clone).unwrap();
     let content = minifactory_store::layout::content_ref(id);
-    let head = a.clean_drive(id, at(500), None).unwrap().unwrap();
+    let head = a
+        .clean_drive(id, at(500), None, HUMAN_ACTOR)
+        .unwrap()
+        .unwrap();
     git(
         &pair.clone,
         &["push", "-q", "origin", &format!("{head}:{content}")],
@@ -977,6 +984,7 @@ fn push_one_moves_the_session_ref_forward_after_a_heartbeat() {
             ses(1),
             Some(head),
             &Record::Event(SessionEvent::Heartbeat { at: at(1_000_300) }),
+            HUMAN_ACTOR,
         )
         .unwrap();
 
@@ -1115,7 +1123,7 @@ fn a_write_does_not_wait_for_a_push_of_one_ref_in_progress() {
     assert!(started.exists(), "the push never reached the authority");
     let before = std::time::Instant::now();
     let writer = a.writer().unwrap();
-    assert_eq!(writer.allocate::<MilestoneId>().unwrap(), mil(1));
+    assert_eq!(writer.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap(), mil(1));
     drop(writer);
     assert!(!pushing.is_finished(), "the push ended first");
     assert!(before.elapsed() < std::time::Duration::from_secs(1));

@@ -125,7 +125,7 @@ fn a_done_missions_drive_is_cleaned_and_its_history_kept() {
     let store = repo.store();
     let before = count_commits(&repo.path, &ref_of(id));
 
-    let deleted = store.clean_drive(id, at(500), None).unwrap();
+    let deleted = store.clean_drive(id, at(500), None, HUMAN_ACTOR).unwrap();
 
     assert_eq!(deleted, Some(head));
     assert_eq!(repo.ref_target(&content_ref(id)), None);
@@ -149,7 +149,10 @@ fn an_abandoned_missions_drive_is_cleaned() {
     let repo = Repo::new();
     let (id, head, _folder) = saved_mission_drive(&repo, 1, MissionState::Abandoned);
     let store = repo.store();
-    assert_eq!(store.clean_drive(id, at(500), None).unwrap(), Some(head));
+    assert_eq!(
+        store.clean_drive(id, at(500), None, HUMAN_ACTOR).unwrap(),
+        Some(head)
+    );
     assert_eq!(repo.ref_target(&content_ref(id)), None);
     assert_eq!(
         store.read::<Drive>(id).unwrap().unwrap().snapshot.cleaned,
@@ -163,7 +166,12 @@ fn a_drive_never_saved_is_cleaned_too() {
     let store = repo.store();
     create_drive(&store, Drive::for_mission(drv(1), MissionId::new(1)));
     mission_owning(&repo.path, 1, drv(1), MissionState::Done);
-    assert_eq!(store.clean_drive(drv(1), at(500), None).unwrap(), None);
+    assert_eq!(
+        store
+            .clean_drive(drv(1), at(500), None, HUMAN_ACTOR)
+            .unwrap(),
+        None
+    );
     assert_eq!(
         store
             .read::<Drive>(drv(1))
@@ -179,7 +187,9 @@ fn a_drive_never_saved_is_cleaned_too() {
 fn refused(repo: &Repo, id: DriveId, expected: &CleanRefusal) {
     let store = repo.store();
     let before = repo.minifactory_refs();
-    let err = store.clean_drive(id, at(900), None).unwrap_err();
+    let err = store
+        .clean_drive(id, at(900), None, HUMAN_ACTOR)
+        .unwrap_err();
     match &err {
         StoreError::NotCleanable(refusal) => assert_eq!(refusal, expected),
         other => panic!("{id}: expected {expected:?}, got {other:?}"),
@@ -241,7 +251,9 @@ fn every_refused_clean_writes_nothing() {
     // A drive cleaned already: the second clean is told when.
     let repo = Repo::new();
     let (id, _, _folder) = saved_mission_drive(&repo, 1, MissionState::Done);
-    repo.store().clean_drive(id, at(500), None).unwrap();
+    repo.store()
+        .clean_drive(id, at(500), None, HUMAN_ACTOR)
+        .unwrap();
     refused(
         &repo,
         id,
@@ -257,7 +269,7 @@ fn every_mission_state_but_done_and_abandoned_is_refused() {
     for state in ALL_STATES {
         let repo = Repo::new();
         let (id, _, _folder) = saved_mission_drive(&repo, 1, state);
-        let cleaned = repo.store().clean_drive(id, at(500), None);
+        let cleaned = repo.store().clean_drive(id, at(500), None, HUMAN_ACTOR);
         match state {
             MissionState::Done | MissionState::Abandoned => {
                 assert!(cleaned.is_ok(), "{state}: {cleaned:?}");
@@ -296,7 +308,7 @@ fn save_restore_and_reading_a_save_refuse_a_cleaned_drive() {
     let repo = Repo::new();
     let (id, head, folder) = saved_mission_drive(&repo, 1, MissionState::Done);
     let store = repo.store();
-    store.clean_drive(id, at(500), None).unwrap();
+    store.clean_drive(id, at(500), None, HUMAN_ACTOR).unwrap();
     let before = repo.minifactory_refs();
 
     // The folder still holds what was saved; a save from it, from the head it was
@@ -419,7 +431,8 @@ fn a_clean_with_an_authority_sends_the_event_then_deletes_the_content_there() {
     let a = Store::open(&pair.clone).unwrap();
 
     assert_eq!(
-        a.clean_drive(id, at(500), Some("origin")).unwrap(),
+        a.clean_drive(id, at(500), Some("origin"), HUMAN_ACTOR)
+            .unwrap(),
         Some(head)
     );
 
@@ -446,7 +459,9 @@ fn a_refused_event_push_deletes_nothing_and_a_sync_finishes_the_clean() {
     let a = Store::open(&pair.clone).unwrap();
     let authority_drive = target(&pair.authority, &ref_of(id));
 
-    let err = a.clean_drive(id, at(500), Some("origin")).unwrap_err();
+    let err = a
+        .clean_drive(id, at(500), Some("origin"), HUMAN_ACTOR)
+        .unwrap_err();
     match &err {
         StoreError::CleanNotPushed { drive, sent, .. } => {
             assert_eq!((*drive, *sent), (id, false));
@@ -491,7 +506,7 @@ fn a_clean_here_alone_is_finished_on_the_authority_by_the_next_sync() {
     let pair = Pair::new();
     let (id, _, _folder, _b) = shared(&pair);
     let a = Store::open(&pair.clone).unwrap();
-    a.clean_drive(id, at(500), None).unwrap();
+    a.clean_drive(id, at(500), None, HUMAN_ACTOR).unwrap();
     assert!(target(&pair.authority, &content_ref(id)).is_some());
     hook(&pair.authority, None);
 
@@ -515,7 +530,7 @@ fn a_fetch_drops_the_content_of_a_cleaned_drive() {
     let (id, _, _folder, b) = shared(&pair);
     Store::open(&pair.clone)
         .unwrap()
-        .clean_drive(id, at(500), Some("origin"))
+        .clean_drive(id, at(500), Some("origin"), HUMAN_ACTOR)
         .unwrap();
     let b_store = Store::open(&b).unwrap();
 
@@ -534,7 +549,7 @@ fn another_clone_syncs_and_loses_the_content_and_the_authority_never_gets_it_bac
     let (id, head, _folder, b) = shared(&pair);
     Store::open(&pair.clone)
         .unwrap()
-        .clean_drive(id, at(500), Some("origin"))
+        .clean_drive(id, at(500), Some("origin"), HUMAN_ACTOR)
         .unwrap();
     let b_store = Store::open(&b).unwrap();
     assert_eq!(target(&b, &content_ref(id)), Some(head.to_string()));
@@ -562,7 +577,7 @@ fn a_push_never_sends_the_content_of_a_cleaned_drive() {
     let (id, head, _folder, b) = shared(&pair);
     Store::open(&pair.clone)
         .unwrap()
-        .clean_drive(id, at(500), Some("origin"))
+        .clean_drive(id, at(500), Some("origin"), HUMAN_ACTOR)
         .unwrap();
     // B takes the cleaned drive ref by hand and keeps its stale content ref, as a clone
     // that did not fetch through the store would.
@@ -628,7 +643,7 @@ fn content_another_clone_pushes_after_the_clean_fetched_is_deleted_by_the_clean(
     let cleaning = std::thread::spawn(move || {
         Store::open(&clone)
             .unwrap()
-            .clean_drive(id, at(500), Some("origin"))
+            .clean_drive(id, at(500), Some("origin"), HUMAN_ACTOR)
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while !marker.exists() && std::time::Instant::now() < deadline {
@@ -656,7 +671,8 @@ fn a_clean_keeps_the_content_of_the_drives_that_are_not_cleaned() {
     a.push("origin").unwrap();
     assert!(target(&pair.authority, &content_ref(one)).is_some());
 
-    a.clean_drive(one, at(500), Some("origin")).unwrap();
+    a.clean_drive(one, at(500), Some("origin"), HUMAN_ACTOR)
+        .unwrap();
 
     assert_eq!(target(&pair.authority, &content_ref(one)), None);
     assert_eq!(
@@ -691,10 +707,11 @@ fn a_clean_succeeds_while_the_authority_refuses_the_content_of_another_cleaned_d
     let a = Store::open(&pair.clone).unwrap();
     let held_back = target(&pair.authority, &content_ref(two)).unwrap();
     // B, DRV-0002, was cleaned here alone, and the authority refuses to delete its content.
-    a.clean_drive(two, at(400), None).unwrap();
+    a.clean_drive(two, at(400), None, HUMAN_ACTOR).unwrap();
     hook(&pair.authority, Some(&content_ref(two)));
 
-    a.clean_drive(one, at(500), Some("origin")).unwrap();
+    a.clean_drive(one, at(500), Some("origin"), HUMAN_ACTOR)
+        .unwrap();
 
     // A's clean is whole: its event and the deletion of its content are on the authority.
     assert_eq!(
@@ -726,7 +743,9 @@ fn a_refusal_of_the_drives_own_content_is_still_a_clean_not_pushed() {
     let a = Store::open(&pair.clone).unwrap();
     hook(&pair.authority, Some(&content_ref(one)));
 
-    let err = a.clean_drive(one, at(500), Some("origin")).unwrap_err();
+    let err = a
+        .clean_drive(one, at(500), Some("origin"), HUMAN_ACTOR)
+        .unwrap_err();
 
     match &err {
         StoreError::CleanNotPushed { drive, sent, .. } => assert_eq!((*drive, *sent), (one, true)),
@@ -773,9 +792,9 @@ fn append_refuses_cleaned_on_a_permanent_drive_and_on_the_drive_of_a_running_mis
     for id in [permanent, running] {
         let head = store.head(id).unwrap();
         let cleaned = Record::Event(DriveEvent::Cleaned { at: at(5) });
-        assert_wrong_record(store.append::<Drive>(id, head, &cleaned));
+        assert_wrong_record(store.append::<Drive>(id, head, &cleaned, HUMAN_ACTOR));
         let writer = store.writer().unwrap();
-        assert_wrong_record(writer.append::<Drive>(id, head, &cleaned));
+        assert_wrong_record(writer.append::<Drive>(id, head, &cleaned, HUMAN_ACTOR));
         drop(writer);
         assert_eq!(repo.minifactory_refs(), before, "{id}");
         assert_eq!(
@@ -792,9 +811,11 @@ fn clean_drive_still_writes_cleaned_and_caps_changed_still_goes_through_append()
     let store = repo.store();
     let head = store.head(id).unwrap();
     let changed = Record::Event(DriveEvent::CapsChanged { bytes: 5, files: 5 });
-    let head = store.append::<Drive>(id, head, &changed).unwrap();
+    let head = store
+        .append::<Drive>(id, head, &changed, HUMAN_ACTOR)
+        .unwrap();
     assert_eq!(store.head(id).unwrap(), Some(head));
-    store.clean_drive(id, at(9), None).unwrap();
+    store.clean_drive(id, at(9), None, HUMAN_ACTOR).unwrap();
     let drive = store.read::<Drive>(id).unwrap().unwrap().snapshot;
     assert_eq!(drive.cleaned, Some(at(9)));
     assert_eq!(store.drive_head(id).unwrap(), None);
@@ -814,7 +835,7 @@ fn a_drive_created_already_cleaned_is_refused_by_append() {
         Layout::Free,
     );
     drive.cleaned = Some(at(1));
-    let result = store.append::<Drive>(drv(3), None, &Record::Created(drive));
+    let result = store.append::<Drive>(drv(3), None, &Record::Created(drive), HUMAN_ACTOR);
     assert!(
         matches!(result, Err(StoreError::WrongRecord { .. })),
         "{result:?}"
@@ -847,7 +868,7 @@ fn clean_drives_cleans_the_eligible_ones_in_order_and_goes_past_a_skipped_one() 
     let (three, head_three, _b) = saved_mission_drive(&repo, 3, MissionState::Abandoned);
 
     let outcomes = store
-        .clean_drives(&[one, drv(2), three], at(500), None)
+        .clean_drives(&[one, drv(2), three], at(500), None, HUMAN_ACTOR)
         .unwrap();
 
     assert_eq!(outcomes.len(), 3, "{outcomes:?}");
@@ -878,7 +899,7 @@ fn clean_drives_stops_after_a_missing_drive() {
     let store = repo.store();
 
     let outcomes = store
-        .clean_drives(&[one, drv(2), three], at(500), None)
+        .clean_drives(&[one, drv(2), three], at(500), None, HUMAN_ACTOR)
         .unwrap();
 
     assert_eq!(outcomes.len(), 2, "no outcome for the third: {outcomes:?}");
@@ -905,7 +926,7 @@ fn clean_drives_stops_after_a_clean_the_authority_refused() {
     hook(&pair.authority, Some(&content_ref(one)));
 
     let outcomes = a
-        .clean_drives(&[one, two], at(500), Some("origin"))
+        .clean_drives(&[one, two], at(500), Some("origin"), HUMAN_ACTOR)
         .unwrap();
 
     assert_eq!(outcomes.len(), 1, "no outcome for the second: {outcomes:?}");
@@ -926,7 +947,7 @@ fn clean_drives_with_an_authority_cleans_each_drive_there() {
     let a = Store::open(&pair.clone).unwrap();
 
     let outcomes = a
-        .clean_drives(&[one, two], at(500), Some("origin"))
+        .clean_drives(&[one, two], at(500), Some("origin"), HUMAN_ACTOR)
         .unwrap();
 
     assert_eq!(outcomes.len(), 2);
@@ -950,7 +971,7 @@ fn clean_drives_whose_fetch_fails_cleans_nothing_and_says_so_as_a_whole() {
     let before = repo.minifactory_refs();
 
     let err = store
-        .clean_drives(&[one], at(500), Some("nowhere"))
+        .clean_drives(&[one], at(500), Some("nowhere"), HUMAN_ACTOR)
         .unwrap_err();
 
     assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");

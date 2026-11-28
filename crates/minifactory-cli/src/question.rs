@@ -9,6 +9,7 @@ use minifactory_store::{Record, Store};
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
+use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::run::SESSION_VAR;
@@ -95,7 +96,7 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
         let live = live_session(writer.store(), session, role)?;
-        let id = writer.allocate::<QuestionId>()?;
+        let id = writer.allocate::<QuestionId>(role)?;
         let question = Question::ask(
             id,
             live.mission,
@@ -106,7 +107,7 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
             now(),
         )
         .map_err(rule)?;
-        writer.append::<Question>(id, None, &Record::Created(question.clone()))?;
+        writer.append::<Question>(id, None, &Record::Created(question.clone()), role)?;
         Ok(question)
     })?;
     Ok(Output::new(
@@ -174,7 +175,12 @@ fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
             text: text.to_owned(),
         };
         let after = entry.snapshot.apply(&event)?;
-        writer.append::<Question>(id, Some(entry.head), &Record::Event(event))?;
+        writer.append::<Question>(
+            id,
+            Some(entry.head),
+            &Record::Event(event),
+            role_of(Actor::Human),
+        )?;
         Ok(after)
     })?;
     let at = question.answer.as_ref().map(|answer| answer.at);

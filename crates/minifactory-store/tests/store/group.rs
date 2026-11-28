@@ -29,7 +29,7 @@ fn a_declaration_touching_two_entities_moves_both_refs() {
         group.entities(),
         [EntityId::Mission(mis(1)), EntityId::Milestone(mil(1))]
     );
-    let after = store.write_group(&read, &group).unwrap();
+    let after = store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     for id in group.entities() {
         let head = after.head(id).unwrap();
         assert_ne!(Some(head), read.head(id), "{id}");
@@ -73,7 +73,7 @@ fn the_last_milestone_done_and_the_review_request_are_written_together() {
             Change::Mission(MissionEvent::ReviewRequested { mission: mis(1) }),
         ]
     );
-    let after = store.write_group(&read, &group).unwrap();
+    let after = store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     assert_eq!(after.board().mission().state, MissionState::Review);
     assert_eq!(
         store.history::<MissionSnapshot>(mis(1)).unwrap().last(),
@@ -130,7 +130,7 @@ fn a_group_with_one_conflicting_ref_leaves_all_refs_as_they_were() {
         };
         let before = repo.minifactory_refs();
 
-        let err = store.write_group(&read, &group).unwrap_err();
+        let err = store.write_group(&read, &group, HUMAN_ACTOR).unwrap_err();
         match &err {
             StoreError::Conflict {
                 reference,
@@ -162,7 +162,7 @@ fn a_group_the_model_refuses_is_not_written() {
         milestone: mil(2),
         at: at(30),
     })]);
-    let err = store.write_group(&read, &half).unwrap_err();
+    let err = store.write_group(&read, &half, HUMAN_ACTOR).unwrap_err();
     assert!(
         matches!(
             &err,
@@ -183,12 +183,12 @@ fn a_verdict_and_its_fix_items_are_written_together() {
     let read = declare(&store, declarations);
     let findings: Vec<FixItem> = (0..2)
         .map(|_| {
-            let id = store.allocate::<FixId>().unwrap();
+            let id = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
             fix_item(id.number(), 1)
         })
         .collect();
     let group = read.board().decide(&not_valid(findings)).unwrap();
-    let after = store.write_group(&read, &group).unwrap();
+    let after = store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     assert_eq!(after.board().mission().round, 1);
     assert_eq!(store.list::<FixId>().unwrap(), [fix(1), fix(2)]);
     assert_eq!(store.read_board(mis(1)).unwrap(), after);
@@ -231,7 +231,7 @@ fn a_fix_item_created_by_another_writer_meanwhile_is_a_conflict() {
         &[Record::Created(fix_item(1, 1))],
     );
     let before = repo.minifactory_refs();
-    let err = store.write_group(&read, &group).unwrap_err();
+    let err = store.write_group(&read, &group, HUMAN_ACTOR).unwrap_err();
     assert!(
         matches!(&err, StoreError::Conflict { reference, expected: None, .. } if *reference == ref_of(fix(1))),
         "{err}"
@@ -262,7 +262,7 @@ fn of_racing_groups_from_one_board_exactly_one_is_written() {
                     let group = read.board().decide(&done).unwrap();
                     barrier.wait();
                     store
-                        .write_group(&read, &group)
+                        .write_group(&read, &group, HUMAN_ACTOR)
                         .map(|after| after.head(EntityId::Mission(mis(1))))
                 })
             })
@@ -341,7 +341,9 @@ fn a_group_whose_verdict_and_new_items_differ_is_refused_with_nothing_written() 
     let refs = repo.minifactory_refs();
     let objects = repo.git(&["count-objects", "-v"]);
     for (changes, expected) in cases {
-        let err = store.write_group(&read, &Group::new(changes)).unwrap_err();
+        let err = store
+            .write_group(&read, &Group::new(changes), HUMAN_ACTOR)
+            .unwrap_err();
         assert!(
             matches!(&err, StoreError::Refused(refusal) if *refusal == expected),
             "{err}"

@@ -381,3 +381,22 @@ fn with_an_authority_and_several_drives_the_clean_fetches_once() {
             .any(|r| r.starts_with(&content("DRV-0001")) || r.starts_with(&content("DRV-0002"))),
     );
 }
+
+// MIS-0055 (DEC-0032): the human gates of the drive commands name the human.
+
+#[test]
+fn drive_create_caps_and_clean_name_the_human() {
+    let repo = Repo::new();
+    notebook(&repo.path);
+    step(
+        &repo.path,
+        &["drive", "caps", "DRV-0001", "--bytes", "1048576"],
+    );
+    assert_eq!(actors(&repo.path, "DRV-0001"), ["human", "human"]);
+    let other = Repo::new();
+    done(&other.path, 1);
+    step(&other.path, &["drive", "clean", "DRV-0001"]);
+    let found = actors(&other.path, "DRV-0001");
+    assert_eq!(found.last().unwrap(), "human", "{found:?}");
+    assert!(found.iter().all(|actor| actor == "human"), "{found:?}");
+}

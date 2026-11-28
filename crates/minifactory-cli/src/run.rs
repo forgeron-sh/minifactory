@@ -19,6 +19,7 @@ use minifactory_store::{Head, Record, Store, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
+use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::{Output, warn_now};
 use crate::session::{
@@ -1245,15 +1246,15 @@ struct Watched {
     watch: watch::Watch,
 }
 
+/// How many unsaved paths the warning names.
+const UNSAVED_SHOWN: usize = 3;
+
 /// The record of the session `run` launches (DEC-0016): created before the agent, a
 /// heartbeat at its interval, its end, each pushed to the authority when there is one.
 /// It also saves the drives the session's role may write, once writing stops and at the
 /// end (DEC-0020). Once the session exists, no write, save or push stops the agent: a
 /// failure is one warning. Pushes run on a thread of their own (NB-0083), so none holds
 /// the poll loop.
-/// How many unsaved paths the warning names.
-const UNSAVED_SHOWN: usize = 3;
-
 struct Recorder<'a> {
     store: &'a Store,
     id: SessionId,
@@ -1334,15 +1335,18 @@ impl<'a> Recorder<'a> {
                         session.id,
                         Some(*head),
                         &Record::Event(SessionEvent::Lost { at }),
+                        role_of(Actor::Human),
                     )
                     .map_err(stored)?;
             }
         }
-        let id = writer.allocate::<SessionId>().map_err(stored)?;
+        let id = writer
+            .allocate::<SessionId>(role_of(Actor::Human))
+            .map_err(stored)?;
         let session = Session::start(id, mission, role, host(), now, interval.get())
             .map_err(|err| Failure::new(what, err, None))?;
         let head = writer
-            .append::<Session>(id, None, &Record::Created(session))
+            .append::<Session>(id, None, &Record::Created(session), role_of(Actor::Human))
             .map_err(stored)?;
         drop(writer);
         let authority = store.authority();
@@ -1658,9 +1662,12 @@ impl<'a> Recorder<'a> {
         };
         // One record on the session's own ref, moved by compare-and-swap: it needs no
         // store lock, so another writer of this repository never holds it up.
-        let written = self
-            .store
-            .append::<Session>(self.id, Some(self.head), &Record::Event(event));
+        let written = self.store.append::<Session>(
+            self.id,
+            Some(self.head),
+            &Record::Event(event),
+            role_of(Actor::Human),
+        );
         match written {
             Ok(head) => {
                 self.head = head;

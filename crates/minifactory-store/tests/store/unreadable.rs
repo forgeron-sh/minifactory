@@ -19,7 +19,7 @@ fn round_of_two(repo: &Repo) -> minifactory_store::Store {
     declarations.push(last_done());
     declare(&store, declarations);
     for n in [1, 2] {
-        assert_eq!(store.allocate::<FixId>().unwrap(), fix(n));
+        assert_eq!(store.allocate::<FixId>(HUMAN_ACTOR).unwrap(), fix(n));
     }
     declare(
         &store,
@@ -54,11 +54,15 @@ fn the_last_fix_done_is_refused_while_an_item_of_the_board_cannot_be_read() {
     let read = store.read_board(mis(1)).unwrap();
     assert_eq!(read.board().fixes().len(), 1);
     let read = store
-        .write_group(&read, &read.board().decide(&item_done(1)[0]).unwrap())
+        .write_group(
+            &read,
+            &read.board().decide(&item_done(1)[0]).unwrap(),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     let before = repo.minifactory_refs();
     let group = read.board().decide(&item_done(1)[1]).unwrap();
-    let err = store.write_group(&read, &group).unwrap_err();
+    let err = store.write_group(&read, &group, HUMAN_ACTOR).unwrap_err();
     match &err {
         StoreError::UnreadableItem { reference, mission } => {
             assert_eq!(reference, &ref_of(fix(2)));
@@ -79,7 +83,7 @@ fn the_last_fix_done_is_refused_while_an_item_of_the_board_cannot_be_read() {
     // The same refusal through a writer.
     let writer = store.writer().unwrap();
     assert!(matches!(
-        writer.write_group(&read, &group),
+        writer.write_group(&read, &group, HUMAN_ACTOR),
         Err(StoreError::UnreadableItem { .. })
     ));
 }
@@ -97,7 +101,7 @@ fn a_valid_verdict_is_refused_while_an_item_of_the_board_cannot_be_read() {
     let before = repo.minifactory_refs();
     let group = read.board().decide(&Declaration::Valid).unwrap();
     assert!(matches!(
-        store.write_group(&read, &group),
+        store.write_group(&read, &group, HUMAN_ACTOR),
         Err(StoreError::UnreadableItem { .. })
     ));
     assert_eq!(repo.minifactory_refs(), before);
@@ -106,9 +110,9 @@ fn a_valid_verdict_is_refused_while_an_item_of_the_board_cannot_be_read() {
         .board()
         .decide(&not_valid(vec![FixItem::new(fix(3), mis(1), 2, "next")]))
         .unwrap();
-    store.allocate::<FixId>().unwrap();
+    store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
     assert!(matches!(
-        store.write_group(&read, &group),
+        store.write_group(&read, &group, HUMAN_ACTOR),
         Err(StoreError::UnreadableItem { .. })
     ));
 }
@@ -137,7 +141,7 @@ fn an_unreadable_fix_ref_that_names_no_mission_blocks_too_but_another_missions_d
         .ref_target(&counter_ref(minifactory_model::EntityKind::Fix))
         .unwrap();
     repo.git(&["update-ref", &ref_of(fix(6)), &counter]);
-    let err = store.write_group(&read, &group).unwrap_err();
+    let err = store.write_group(&read, &group, HUMAN_ACTOR).unwrap_err();
     assert!(
         matches!(&err, StoreError::UnreadableItem { reference, .. } if *reference == ref_of(fix(6))),
         "{err}"
@@ -145,7 +149,7 @@ fn an_unreadable_fix_ref_that_names_no_mission_blocks_too_but_another_missions_d
     assert_eq!(repo.minifactory_refs().len(), before.len() + 1);
 
     repo.git(&["update-ref", "-d", &ref_of(fix(6))]);
-    let read = store.write_group(&read, &group).unwrap();
+    let read = store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
     assert_eq!(read.board().mission().state, MissionState::Done);
 }
 
@@ -158,7 +162,7 @@ fn steps_that_do_not_advance_the_mission_are_not_blocked() {
     // what NB-0023 is about: they never make the board read as complete.
     let read = store.read_board(mis(1)).unwrap();
     let group = read.board().decide(&item_done(1)[0]).unwrap();
-    store.write_group(&read, &group).unwrap();
+    store.write_group(&read, &group, HUMAN_ACTOR).unwrap();
 }
 
 #[test]

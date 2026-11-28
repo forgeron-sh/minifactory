@@ -26,15 +26,15 @@ fn mission_with(
     body: &str,
     milestones: &[(&str, &str)],
 ) -> (MissionId, Vec<MilestoneId>) {
-    let id = store.allocate::<MissionId>().unwrap();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let ids: Vec<MilestoneId> = milestones
         .iter()
-        .map(|_| store.allocate::<MilestoneId>().unwrap())
+        .map(|_| store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap())
         .collect();
     let mut definition = Mission::new(id, title).with_body(body);
     definition.milestones.clone_from(&ids);
     store
-        .append::<MissionSnapshot>(id, None, &Record::Created(definition))
+        .append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)
         .unwrap();
     for (index, (milestone, (title, body))) in ids.iter().zip(milestones).enumerate() {
         let position = std::num::NonZeroU32::new(u32::try_from(index).unwrap() + 1).unwrap();
@@ -46,6 +46,7 @@ fn mission_with(
                     minifactory_model::Milestone::new(*milestone, id, position, *title)
                         .with_body(*body),
                 ),
+                HUMAN_ACTOR,
             )
             .unwrap();
     }
@@ -53,18 +54,19 @@ fn mission_with(
 }
 
 fn decision_with(store: &Store, title: &str, body: &str) {
-    let id = store.allocate::<DecisionId>().unwrap();
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     store
         .append::<Decision>(
             id,
             None,
             &Record::Created(Decision::new(id, title).with_body(body)),
+            HUMAN_ACTOR,
         )
         .unwrap();
 }
 
 fn drive_named(store: &Store, name: &str) {
-    let drive = store.allocate::<DriveId>().unwrap();
+    let drive = store.allocate::<DriveId>(HUMAN_ACTOR).unwrap();
     store
         .append::<Drive>(
             drive,
@@ -76,6 +78,7 @@ fn drive_named(store: &Store, name: &str) {
                 Lifetime::Permanent,
                 Layout::Free,
             )),
+            HUMAN_ACTOR,
         )
         .unwrap();
 }
@@ -97,8 +100,8 @@ fn seeded() -> Repo {
         &[("milestone 1", &milestone_body), ("milestone 2", BODY)],
     );
     to_review(&store, first, &milestones);
-    let matching = store.allocate::<FixId>().unwrap();
-    let plain = store.allocate::<FixId>().unwrap();
+    let matching = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
+    let plain = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
     declare(
         &store,
         first,

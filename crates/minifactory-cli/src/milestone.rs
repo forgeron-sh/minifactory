@@ -41,6 +41,7 @@ fn declare(
                 .ok_or_else(|| Fault::Stop(shown::missing(&id, EntityKind::Milestone)))
         },
         &Declaration::Milestone(make(id)),
+        actor,
     )?;
     let state = read
         .board()

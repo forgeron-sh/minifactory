@@ -46,6 +46,17 @@ impl Actor {
     }
 }
 
+/// The actor a commit's `Written-by:` role names (DEC-0032): the human, or that agent.
+impl From<Role> for Actor {
+    fn from(role: Role) -> Self {
+        if role.is_human() {
+            Actor::Human
+        } else {
+            Actor::Agent(role)
+        }
+    }
+}
+
 impl fmt::Display for Actor {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -96,6 +107,8 @@ pub fn owned_by(owner: Role, command: &str) -> Result<Actor, Failure> {
 
 #[cfg(test)]
 mod tests {
+    use minifactory_model::HumanForm;
+
     use super::*;
 
     const AGENTS: [(&str, Role); 4] = [
@@ -111,6 +124,14 @@ mod tests {
             let actor = Actor::from_marker(Some(marker)).unwrap();
             assert_eq!(actor, Actor::Agent(role));
             assert_eq!(actor.to_string(), format!("agent:{marker}"));
+        }
+    }
+
+    #[test]
+    fn a_role_read_from_a_commit_is_the_human_or_that_agent() {
+        assert_eq!(Actor::from(Role::Human(HumanForm::Terminal)), Actor::Human);
+        for (_, role) in AGENTS {
+            assert_eq!(Actor::from(role), Actor::Agent(role));
         }
     }
 

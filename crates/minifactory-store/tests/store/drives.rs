@@ -24,7 +24,7 @@ pub fn drv(n: u32) -> DriveId {
 pub fn create_drive(store: &Store, drive: Drive) {
     allocated_up_to(store, drive.id);
     store
-        .append::<Drive>(drive.id, None, &Record::Created(drive))
+        .append::<Drive>(drive.id, None, &Record::Created(drive), HUMAN_ACTOR)
         .unwrap();
 }
 
@@ -652,7 +652,9 @@ fn a_mission_and_its_drive_are_created_in_one_transaction() {
     allocated_up_to(&store, drv(1));
     let (mission, drive) = mission_with_drive();
     let writer = store.writer().unwrap();
-    writer.create_mission_with_drive(&mission, &drive).unwrap();
+    writer
+        .create_mission_with_drive(&mission, &drive, HUMAN_ACTOR)
+        .unwrap();
     drop(writer);
     let read = store
         .read::<minifactory_model::MissionSnapshot>(mis(1))
@@ -685,7 +687,7 @@ fn a_mission_creation_that_fails_leaves_neither_the_mission_nor_its_drive() {
     std::fs::write(&lock, "").unwrap();
     let before = repo.minifactory_refs();
     let err = store
-        .create_mission_with_drive(&mission, &drive)
+        .create_mission_with_drive(&mission, &drive, HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(err, StoreError::Locked { .. }), "{err}");
     assert_eq!(repo.minifactory_refs(), before);
@@ -703,18 +705,22 @@ fn a_mission_is_created_only_with_the_drive_it_names() {
     let (mut mission, drive) = mission_with_drive();
     mission.drive = Some(drv(2));
     let err = store
-        .create_mission_with_drive(&mission, &drive)
+        .create_mission_with_drive(&mission, &drive, HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(err, StoreError::WrongRecord { .. }), "{err}");
     mission.drive = None;
-    assert!(store.create_mission_with_drive(&mission, &drive).is_err());
+    assert!(
+        store
+            .create_mission_with_drive(&mission, &drive, HUMAN_ACTOR)
+            .is_err()
+    );
     // An identifier the counter never handed out is refused, as for any creation.
     let (mission, mut drive) = mission_with_drive();
     drive.id = drv(3);
     let mut mission = mission;
     mission.drive = Some(drv(3));
     let err = store
-        .create_mission_with_drive(&mission, &drive)
+        .create_mission_with_drive(&mission, &drive, HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(err, StoreError::NotAllocated { .. }), "{err}");
     assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
@@ -731,7 +737,7 @@ fn a_mission_is_created_only_with_the_drive_it_names() {
     );
     free.writers = vec![Role::Reviewer];
     let err = store
-        .create_mission_with_drive(&mission, &free)
+        .create_mission_with_drive(&mission, &free, HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(err, StoreError::WrongRecord { .. }), "{err}");
     assert_eq!(err.to_string().lines().count(), 1);
@@ -740,14 +746,16 @@ fn a_mission_is_created_only_with_the_drive_it_names() {
     let mut cleaned = Drive::for_mission(drv(1), mis(1));
     cleaned.cleaned = Some(at(1));
     let err = store
-        .create_mission_with_drive(&mission, &cleaned)
+        .create_mission_with_drive(&mission, &cleaned, HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(err, StoreError::WrongRecord { .. }), "{err}");
     assert_eq!(repo.minifactory_refs().len(), 2, "only the two counters");
     // The drive the mission names is still written, with its mission.
     let (mission, drive) = mission_with_drive();
     assert_eq!(drive, Drive::for_mission(drv(1), mis(1)));
-    store.create_mission_with_drive(&mission, &drive).unwrap();
+    store
+        .create_mission_with_drive(&mission, &drive, HUMAN_ACTOR)
+        .unwrap();
     assert!(store.head(mis(1)).unwrap().is_some());
     assert!(store.head(drv(1)).unwrap().is_some());
 }

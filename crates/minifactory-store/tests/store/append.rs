@@ -21,7 +21,7 @@ fn append_all<S: Stored>(store: &Store, id: S::Id, records: &[RecordOf<S>]) -> H
     allocated_up_to(store, id);
     let mut head = None;
     for record in records {
-        head = Some(store.append::<S>(id, head, record).unwrap());
+        head = Some(store.append::<S>(id, head, record, HUMAN_ACTOR).unwrap());
     }
     head.unwrap()
 }
@@ -41,13 +41,28 @@ fn running_before_mil1(store: &Store) -> BoardRead {
     allocated_up_to(store, mis(1));
     allocated_up_to(store, mil(2));
     store
-        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[2, 1])))
+        .append::<MissionSnapshot>(
+            mis(1),
+            None,
+            &Record::Created(mission(&[2, 1])),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     store
-        .append::<MilestoneSnapshot>(mil(2), None, &Record::Created(at_position(2, 1)))
+        .append::<MilestoneSnapshot>(
+            mil(2),
+            None,
+            &Record::Created(at_position(2, 1)),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(at_position(1, 2)))
+        .append::<MilestoneSnapshot>(
+            mil(1),
+            None,
+            &Record::Created(at_position(1, 2)),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     let mut declarations = vec![Declaration::Validate];
     declarations.extend(steps(2));
@@ -80,7 +95,7 @@ fn an_entity_is_created_then_appended_to() {
     allocated_up_to(&store, mil(1));
     allocated_up_to(&store, mis(1));
     let created = store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)), HUMAN_ACTOR)
         .unwrap();
     assert_eq!(
         repo.ref_target("refs/minifactory/milestones/MIL-0001"),
@@ -92,12 +107,12 @@ fn an_entity_is_created_then_appended_to() {
 
     // A milestone moves through its mission's board, as a group.
     store
-        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])), HUMAN_ACTOR)
         .unwrap();
     let read = declare(&store, vec![Declaration::Validate]);
     let group = read.board().decide(&start_mil1()).unwrap();
     let started = store
-        .write_group(&read, &group)
+        .write_group(&read, &group, HUMAN_ACTOR)
         .unwrap()
         .head(EntityId::Milestone(mil(1)))
         .unwrap();
@@ -209,6 +224,7 @@ fn an_event_the_model_refuses_is_not_written() {
                 milestone: mil(1),
                 at: at(10),
             }),
+            HUMAN_ACTOR,
         )
         .unwrap_err();
     assert!(
@@ -228,7 +244,7 @@ fn an_event_the_model_refuses_is_not_written() {
 
     // The same for a creation the model cannot validate: a fix item of round 0.
     let err = store
-        .append::<FixSnapshot>(fix(1), None, &Record::Created(fix_item(1, 0)))
+        .append::<FixSnapshot>(fix(1), None, &Record::Created(fix_item(1, 0)), HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(&err, StoreError::Invalid { .. }), "{err}");
     assert_eq!(repo.ref_target(&ref_of(fix(1))), None);
@@ -237,7 +253,12 @@ fn an_event_the_model_refuses_is_not_written() {
     // And for a decision that cannot be superseded before it is accepted.
     allocated_up_to(&store, DecisionId::new(1));
     let err = store
-        .append::<Decision>(DecisionId::new(1), None, &Record::Created(decision(1)))
+        .append::<Decision>(
+            DecisionId::new(1),
+            None,
+            &Record::Created(decision(1)),
+            HUMAN_ACTOR,
+        )
         .and_then(|head| {
             store.append::<Decision>(
                 DecisionId::new(1),
@@ -246,6 +267,7 @@ fn an_event_the_model_refuses_is_not_written() {
                     decision: DecisionId::new(1),
                     by: DecisionId::new(9),
                 }),
+                HUMAN_ACTOR,
             )
         })
         .unwrap_err();
@@ -266,13 +288,13 @@ fn a_stale_head_is_a_conflict_carrying_the_new_head() {
     let created = read.head(EntityId::Milestone(mil(1))).unwrap();
     let group = read.board().decide(&start_mil1()).unwrap();
     let started = store
-        .write_group(&read, &group)
+        .write_group(&read, &group, HUMAN_ACTOR)
         .unwrap()
         .head(EntityId::Milestone(mil(1)))
         .unwrap();
     // Writing after `created` again: the event would apply to that snapshot, but the
     // ref has moved.
-    let err = store.write_group(&read, &group).unwrap_err();
+    let err = store.write_group(&read, &group, HUMAN_ACTOR).unwrap_err();
     match err {
         StoreError::Conflict {
             reference,
@@ -289,7 +311,7 @@ fn a_stale_head_is_a_conflict_carrying_the_new_head() {
 
     // Creating what exists is a conflict as well.
     let err = store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)), HUMAN_ACTOR)
         .unwrap_err();
     assert!(
         matches!(&err, StoreError::Conflict { expected: None, actual: Some(actual), .. } if *actual == started),
@@ -308,20 +330,26 @@ fn a_record_that_does_not_fit_the_head_is_refused() {
             mil(1),
             None,
             &Record::Event(MilestoneEvent::Started { milestone: mil(1) }),
+            HUMAN_ACTOR,
         )
         .unwrap_err();
     assert!(matches!(&err, StoreError::WrongRecord { .. }), "{err}");
     // A creation names the entity of the ref.
     let err = store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(2)))
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(2)), HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(&err, StoreError::WrongRecord { .. }), "{err}");
     let head = store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)), HUMAN_ACTOR)
         .unwrap();
     // A creation does not follow a head.
     let err = store
-        .append::<MilestoneSnapshot>(mil(1), Some(head), &Record::Created(milestone(1)))
+        .append::<MilestoneSnapshot>(
+            mil(1),
+            Some(head),
+            &Record::Created(milestone(1)),
+            HUMAN_ACTOR,
+        )
         .unwrap_err();
     assert!(matches!(&err, StoreError::WrongRecord { .. }), "{err}");
     assert_eq!(repo.ref_target(&ref_of(mil(1))), Some(head.to_string()));
@@ -363,7 +391,7 @@ fn of_racing_appends_to_one_entity_exactly_one_wins() {
         let group = read.board().decide(&start_mil1()).unwrap();
         let results = race(&repo, move |store, _| {
             store
-                .write_group(&read, &group)
+                .write_group(&read, &group, HUMAN_ACTOR)
                 .map(|after| after.head(EntityId::Milestone(mil(1))).unwrap())
         });
         let winners: Vec<Head> = results
@@ -410,7 +438,12 @@ fn of_racing_creations_of_one_entity_exactly_one_wins() {
         let results = race(&repo, |store, n| {
             let mut definition = milestone(1);
             definition.title = format!("written by racer {n}");
-            store.append::<MilestoneSnapshot>(mil(1), None, &Record::Created(definition))
+            store.append::<MilestoneSnapshot>(
+                mil(1),
+                None,
+                &Record::Created(definition),
+                HUMAN_ACTOR,
+            )
         });
         let winners: Vec<Head> = results
             .iter()
@@ -635,7 +668,12 @@ fn of_racing_identical_creations_exactly_one_wins() {
         let repo = Repo::new();
         allocated_up_to(&repo.store(), mil(1));
         let results = race(&repo, |store, _| {
-            store.append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+            store.append::<MilestoneSnapshot>(
+                mil(1),
+                None,
+                &Record::Created(milestone(1)),
+                HUMAN_ACTOR,
+            )
         });
         let winners: Vec<Head> = results
             .iter()
@@ -669,6 +707,7 @@ fn of_racing_appends_to_one_decision_exactly_one_wins() {
                 id,
                 Some(created),
                 &Record::Event(DecisionEvent::Accepted { decision: id }),
+                HUMAN_ACTOR,
             )
         });
         let winners: Vec<Head> = results
@@ -721,6 +760,7 @@ fn the_last_milestone_done_alone_is_refused_by_append() {
             milestone: mil(2),
             at: at(30),
         }),
+        HUMAN_ACTOR,
     );
     assert_needs_group(written, &ref_of(mil(2)));
     assert_eq!(repo.minifactory_refs(), refs);
@@ -742,13 +782,15 @@ fn a_fix_item_outside_its_verdicts_group_is_refused_by_append() {
     let objects = repo.git(&["count-objects", "-v"]);
 
     // A new item of the open round, after its verdict was written.
-    let written = store.append::<FixSnapshot>(fix(2), None, &Record::Created(fix_item(2, 1)));
+    let written =
+        store.append::<FixSnapshot>(fix(2), None, &Record::Created(fix_item(2, 1)), HUMAN_ACTOR);
     assert_needs_group(written, &ref_of(fix(2)));
     // An event of an item of the round.
     let written = store.append::<FixSnapshot>(
         fix(1),
         read.head(EntityId::Fix(fix(1))),
         &Record::Event(FixEvent::Started { item: fix(1) }),
+        HUMAN_ACTOR,
     );
     assert_needs_group(written, &ref_of(fix(1)));
 
@@ -772,6 +814,7 @@ fn a_review_request_then_a_verdict_with_milestones_planned_is_refused_by_append(
         mis(1),
         mission_head,
         &Record::Event(MissionEvent::ReviewRequested { mission: mis(1) }),
+        HUMAN_ACTOR,
     );
     assert_needs_group(written, &ref_of(mis(1)));
     assert_eq!(repo.minifactory_refs(), refs);
@@ -797,6 +840,7 @@ fn a_review_request_then_a_verdict_with_milestones_planned_is_refused_by_append(
             fixes: Vec::new(),
             findings: Vec::new(),
         }),
+        HUMAN_ACTOR,
     );
     assert_needs_group(written, &ref_of(mis(1)));
     assert_eq!(repo.minifactory_refs(), refs);
@@ -813,23 +857,29 @@ fn creations_and_decision_events_still_go_through_append() {
     allocated_up_to(&store, DriveId::new(1));
     allocated_up_to(&store, DecisionId::new(1));
     store
-        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])))
+        .append::<MissionSnapshot>(mis(1), None, &Record::Created(mission(&[1])), HUMAN_ACTOR)
         .unwrap();
     store
-        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)))
+        .append::<MilestoneSnapshot>(mil(1), None, &Record::Created(milestone(1)), HUMAN_ACTOR)
         .unwrap();
     store
-        .append::<Drive>(DriveId::new(1), None, &Record::Created(drive(1)))
+        .append::<Drive>(
+            DriveId::new(1),
+            None,
+            &Record::Created(drive(1)),
+            HUMAN_ACTOR,
+        )
         .unwrap();
     let id = DecisionId::new(1);
     let created = store
-        .append::<Decision>(id, None, &Record::Created(decision(1)))
+        .append::<Decision>(id, None, &Record::Created(decision(1)), HUMAN_ACTOR)
         .unwrap();
     let accepted = store
         .append::<Decision>(
             id,
             Some(created),
             &Record::Event(DecisionEvent::Accepted { decision: id }),
+            HUMAN_ACTOR,
         )
         .unwrap();
     store
@@ -840,6 +890,7 @@ fn creations_and_decision_events_still_go_through_append() {
                 decision: id,
                 by: DecisionId::new(9),
             }),
+            HUMAN_ACTOR,
         )
         .unwrap();
 

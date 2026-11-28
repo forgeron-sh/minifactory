@@ -575,7 +575,9 @@ fn missions_in_every_state(repo: &Repo) -> Vec<(String, &'static str, Option<&'s
 
     let (fixing, milestones) = mission(&store, "Fixing", 1);
     to_review(&store, fixing, &milestones);
-    let item = store.allocate::<minifactory_model::FixId>().unwrap();
+    let item = store
+        .allocate::<minifactory_model::FixId>(HUMAN_ACTOR)
+        .unwrap();
     declare(
         &store,
         fixing,
