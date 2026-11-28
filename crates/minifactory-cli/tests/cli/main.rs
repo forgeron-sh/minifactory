@@ -34,6 +34,8 @@ mod inbox;
 #[cfg(test)]
 mod init;
 #[cfg(test)]
+mod instructions;
+#[cfg(test)]
 mod marker;
 // Its checks are shell scripts.
 #[cfg(test)]

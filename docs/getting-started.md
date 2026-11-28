@@ -42,7 +42,7 @@ Since `.minifactory/` is excluded, add it with `git add -f .minifactory/checks.t
 
 `minifactory agents` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents --check` writes nothing and exits 1 when the file is missing or stale.
 
-The skills in this repository's `.claude/skills/` are not installed by any command. They are written for this repository's own file-based flow (`mission.md`, `report.md`), not for the CLI, so the agent's prompt below carries the steps instead.
+The skills in this repository's `.claude/skills/` are not installed by any command. They are written for this repository's own file-based flow (`mission.md`, `report.md`), not for the CLI. The method of each role for a project that runs on Minifactory is in the binary: `minifactory instructions <role>` prints it, and the agent's prompt below points to it.
 
 ## 3. Configure the agent
 
@@ -89,18 +89,10 @@ command = [
   "claude",
   "--model", "{model}",
   "--permission-mode", "acceptEdits",
-  "--allowedTools=Bash(minifactory *),Bash(git *)",
+  "--allowedTools=Bash(minifactory *),Bash(git *),Bash(cargo *),Edit,Write",
   "-p",
 ]
-prompt = """
-You are the {role} of the Minifactory mission {mission} (lane {lane}, difficulty {difficulty}).
-Read AGENTS.md, then minifactory show {mission} and minifactory board {mission}.
-Declare every step through the minifactory CLI.
-- coder: for each milestone in order, minifactory milestone start <MIL-ID>, write the tests, minifactory milestone tests-written <MIL-ID> --files <paths>, implement, minifactory milestone implementation-done <MIL-ID> --files <paths>, git commit, minifactory milestone done <MIL-ID>.
-- reviewer: run minifactory checks and read this branch's diff against the base, then minifactory review valid {mission}, or minifactory review not-valid {mission} with one --finding per blocking finding (its first line is the title). Never edit code.
-- fixer: for each open fix item on the board, minifactory fix start <FIX-ID>, fix it, git commit, minifactory fix done <FIX-ID>.
-If only the human can decide, run minifactory question ask "<question>" --option "<answer>" and stop.
-"""
+prompt = "Run \"minifactory instructions {role}\" and follow it for {mission}."
 
 [models]
 author = "opus"
@@ -111,8 +103,8 @@ fixer = "opus"
 `minifactory run <MIS-ID> coder --dry-run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332. Check them on your machine:
 
 - `-p` (print mode) takes the prompt as its argument, which `run` puts last.
-- `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. Add your project's build and test commands there, such as `Bash(cargo *)`. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
-- The `Bash(git *)` pattern syntax is the one `claude --help` shows; that `-p` accepts these exact patterns is an assumption.
+- `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. The example allows `minifactory` and `git`, the file tools `Edit` and `Write`, and `Bash(cargo *)` for a Rust project's build and tests: replace the last with your project's own build and test commands. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
+- The `Bash(git *)` pattern syntax is the one `claude --help` shows; that `-p` accepts these exact patterns is an assumption. `Edit` is in the same help example; that `Write` is a tool name `--allowedTools` accepts is an assumption, and so is that this exact list is enough for your project: check it on your machine.
 
 The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
 

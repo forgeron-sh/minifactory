@@ -1,0 +1,97 @@
+//! `minifactory instructions <role>`: the embedded text of one agent role.
+
+use crate::common::{minifactory, run};
+
+const AUTHOR: &str = include_str!("../../instructions/author.md");
+const CODER: &str = include_str!("../../instructions/coder.md");
+const REVIEWER: &str = include_str!("../../instructions/reviewer.md");
+const FIXER: &str = include_str!("../../instructions/fixer.md");
+
+const ROLES: [(&str, &str); 4] = [
+    ("author", AUTHOR),
+    ("coder", CODER),
+    ("reviewer", REVIEWER),
+    ("fixer", FIXER),
+];
+
+/// A directory that is not a git repository.
+fn outside() -> tempfile::TempDir {
+    tempfile::tempdir().unwrap()
+}
+
+#[test]
+fn each_agent_role_prints_its_file_outside_a_repository() {
+    let dir = outside();
+    for (role, text) in ROLES {
+        let result = run(dir.path(), &["instructions", role]);
+        assert_eq!(result.code, 0, "{role}: {}", result.stderr);
+        assert_eq!(result.stdout, text, "{role}");
+        assert_eq!(result.stderr, "", "{role}");
+    }
+}
+
+#[test]
+fn a_malformed_role_marker_does_not_stop_a_read_command() {
+    let dir = outside();
+    for (role, text) in ROLES {
+        let output = minifactory(dir.path())
+            .env("MINIFACTORY_ROLE", "Coder")
+            .args(["instructions", role])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{role}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), text, "{role}");
+        assert!(output.stderr.is_empty(), "{role}");
+    }
+}
+
+#[test]
+fn human_is_not_an_agent_role() {
+    let dir = outside();
+    let result = run(dir.path(), &["instructions", "human"]);
+    let line = result.assert_one_line_error();
+    assert!(line.contains("human"), "{line}");
+    assert!(line.contains("not an agent role"), "{line}");
+    for role in ["author", "coder", "reviewer", "fixer"] {
+        assert!(line.contains(role), "{line}");
+    }
+    assert_eq!(result.stdout, "");
+}
+
+#[test]
+fn an_unknown_or_capitalized_word_prints_nothing() {
+    let dir = outside();
+    for word in ["robot", "Coder"] {
+        let result = run(dir.path(), &["instructions", word]);
+        result.assert_one_line_error();
+        assert_eq!(result.stdout, "", "{word}");
+    }
+}
+
+#[test]
+fn no_role_is_a_usage_error() {
+    let dir = outside();
+    let result = run(dir.path(), &["instructions"]);
+    result.assert_one_line_error();
+    assert_eq!(result.stdout, "");
+}
+
+#[test]
+fn json_holds_the_role_and_the_text() {
+    let dir = outside();
+    for (role, text) in ROLES {
+        let result = run(dir.path(), &["instructions", role, "--json"]);
+        assert_eq!(result.code, 0, "{role}: {}", result.stderr);
+        let value = result.json();
+        assert_eq!(value["role"], role);
+        assert_eq!(value["text"], text);
+    }
+}
+
+#[test]
+fn the_text_files_end_with_one_newline_and_hold_no_carriage_return() {
+    for (role, text) in ROLES {
+        assert!(text.ends_with('\n') && !text.ends_with("\n\n"), "{role}");
+        assert!(!text.contains('\r'), "{role}");
+    }
+}
