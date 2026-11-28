@@ -1334,3 +1334,52 @@ fn a_broken_ref_after_a_drive_save_is_named_once_and_the_session_ref_still_arriv
         setup.repo.git(&["rev-parse", SESSION])
     );
 }
+
+// MIS-0052 (DEC-0034): `run` records its heartbeats and its end with `Store::append`, so
+// another process holding the store lock does not hold them up.
+
+#[test]
+fn run_records_heartbeats_and_its_end_while_another_process_holds_the_lock() {
+    let setup = sessioned();
+    let started = setup.repo.outside().join("started");
+    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
+        .env("AGENT_MARK", &started)
+        .env("AGENT_PAUSE", "5")
+        .env("AGENT_EXIT", "5")
+        .args(CODER)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&started);
+    // The session was created before the agent started. Hold the lock, as another process
+    // of this repository would, until the end is on SES-0001 or ten seconds have passed.
+    let store = setup.repo.store();
+    let writer = store.writer().unwrap();
+    let held_since = Instant::now();
+    let ended = |setup: &Setup| {
+        sessions(setup)
+            .first()
+            .is_some_and(|session| end_of(session).is_some())
+    };
+    while !ended(&setup) && held_since.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Read while the lock is still held: an append that waited for it cannot be counted.
+    let beats = heartbeats(&setup, ses(1));
+    let end = end_of(&sessions(&setup)[0]);
+    let lock_held = setup.repo.path.join(".git/minifactory.lock").exists();
+    drop(writer);
+    let output = child.wait_with_output().unwrap();
+    assert!(beats >= 3, "{beats} heartbeats while the lock was held");
+    assert_eq!(end, Some(Ending::Exited { code: 5 }));
+    assert!(
+        lock_held,
+        "the lock was not held while the records were read"
+    );
+    assert_eq!(output.status.code(), Some(5), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}

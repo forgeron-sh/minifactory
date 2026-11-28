@@ -341,3 +341,41 @@ fn a_lost_end_on_a_running_session_is_refused_and_nothing_is_written() {
         .append::<Session>(ses(1), Some(head), &lost(stale))
         .unwrap();
 }
+
+// MIS-0052 (DEC-0034): one append takes no store lock, so it is not held up by a writer.
+
+#[test]
+fn an_append_while_another_store_holds_the_lock_is_not_held_up() {
+    let repo = Repo::new();
+    let holder = repo.store();
+    let head = created(&holder);
+    let writer = holder.writer().unwrap();
+    let lock_file = repo.path.join(".git/minifactory.lock");
+    assert!(lock_file.exists());
+
+    // A second store of the same repository, as another process would be. Its appends go
+    // through `Store::append`, not through the writer the first store holds.
+    let other = repo.store();
+    let mut head = head;
+    for record in [heartbeat(START + 300), exited(START + 400)] {
+        let started = std::time::Instant::now();
+        head = other
+            .append::<Session>(ses(1), Some(head), &record)
+            .unwrap();
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    }
+    assert!(lock_file.exists(), "the lock was released by an append");
+
+    let history = other.history::<Session>(ses(1)).unwrap();
+    assert_eq!(
+        history,
+        [
+            Record::Created(session(1)),
+            heartbeat(START + 300),
+            exited(START + 400)
+        ]
+    );
+    drop(writer);
+    assert!(!lock_file.exists(), "the lock outlived its writer");
+}
