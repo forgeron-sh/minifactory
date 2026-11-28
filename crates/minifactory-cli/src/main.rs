@@ -12,6 +12,7 @@ mod failure;
 mod fix;
 mod inbox;
 mod init;
+mod instructions;
 mod merge;
 mod milestone;
 mod mission;
