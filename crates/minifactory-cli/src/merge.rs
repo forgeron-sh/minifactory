@@ -71,7 +71,11 @@ pub fn run(input: &str) -> Result<Output> {
     Ok(match proceed(&mut steps)? {
         Course::Failed { outcomes, failed } => failing(id, &merge, &outcomes, &failed),
         Course::Interrupted { outcomes, code } => interrupted(id, &merge, &outcomes, code),
-        Course::Moved { outcomes, then } => merged(&store, id, &merge, &outcomes, then),
+        Course::Moved {
+            outcomes,
+            then,
+            pushes,
+        } => merged(&store, id, &merge, &outcomes, then, &pushes),
     })
 }
 
@@ -106,6 +110,10 @@ impl Steps for Real<'_> {
             .map_err(|err| Failure::store(format!("{}: the base moved, but", self.what), &err))?;
         Ok(())
     }
+
+    fn push(&mut self) -> Pushes {
+        Pushes::default()
+    }
 }
 
 /// How far a merge got, in the order of its steps (DEC-0026).
@@ -123,7 +131,17 @@ pub(crate) enum Course {
     Moved {
         outcomes: Vec<Outcome>,
         then: Option<u8>,
+        pushes: Pushes,
     },
+}
+
+/// What the push to the authority said after the base moved: the lines for stdout, a
+/// warning for each branch the authority did not take, and the branches it took.
+#[derive(Debug, Default)]
+pub(crate) struct Pushes {
+    pub(crate) lines: Vec<String>,
+    pub(crate) warnings: Vec<String>,
+    pub(crate) pushed: Vec<String>,
 }
 
 /// The steps of a merge that the order decides, apart from git.
@@ -134,6 +152,9 @@ pub(crate) trait Steps {
     /// The move of the base and the removal of the temporary worktree: one step, which
     /// finishes once started.
     fn move_base(&mut self) -> Result<()>;
+    /// The push of the mission's branch and of the base to the authority, when one is
+    /// set. The base has moved, so it never fails the merge.
+    fn push(&mut self) -> Pushes;
 }
 
 /// Runs the steps in order: no step starts once an interrupt is seen, and the move of the
@@ -162,7 +183,11 @@ pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
     }
     steps.move_base()?;
     let then = steps.interrupted();
-    Ok(Course::Moved { outcomes, then })
+    Ok(Course::Moved {
+        outcomes,
+        then,
+        pushes: Pushes::default(),
+    })
 }
 
 fn already_merged(id: MissionId) -> Output {
@@ -347,6 +372,7 @@ fn merged(
     merge: &PreparedMerge,
     outcomes: &[Outcome],
     then: Option<u8>,
+    _pushes: &Pushes,
 ) -> Output {
     let had_worktree = matches!(store.mission_worktree(id), Ok(Some(_)));
     // The rules of `minifactory worktree --remove`: refused while it holds uncommitted

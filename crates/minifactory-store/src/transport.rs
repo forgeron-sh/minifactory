@@ -838,3 +838,18 @@ impl Store {
         Ok(Synced { fetched, pushed })
     }
 }
+
+impl Store {
+    /// Pushes the local branch `branch` to the remote's branch of the same name, never
+    /// forced: a branch that does not move forward on the remote is refused and left.
+    pub fn push_branch(&self, remote: &str, branch: &str) -> Result<(), StoreError> {
+        let _ = (remote, branch);
+        Ok(())
+    }
+
+    /// The branch the remote's HEAD names, `None` when it names nothing.
+    pub fn remote_default_branch(&self, remote: &str) -> Result<Option<String>, StoreError> {
+        let _ = remote;
+        Ok(None)
+    }
+}

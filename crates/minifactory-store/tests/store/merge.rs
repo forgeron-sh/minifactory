@@ -536,3 +536,81 @@ fn a_fixture_commit_ignores_a_global_configuration_that_signs() {
         &[("GIT_CONFIG_GLOBAL", global)],
     );
 }
+
+// MIS-0056 milestone 2: the push of one branch and the read of the remote's default.
+
+/// `repo_with_mission` with a bare authority at `../authority.git` as `origin`.
+fn with_authority() -> (Repo, PathBuf) {
+    let repo = repo_with_mission();
+    let bare = repo.path.parent().unwrap().join("authority.git");
+    std::fs::create_dir(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    repo.git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    (repo, bare)
+}
+
+#[test]
+fn a_branch_push_puts_the_branch_on_the_remote_at_the_local_commit() {
+    let (repo, bare) = with_authority();
+    repo.store()
+        .push_branch("origin", "minifactory/MIS-0031")
+        .unwrap();
+    assert_eq!(
+        git(&bare, &["rev-parse", BRANCH]),
+        repo.ref_target(BRANCH).unwrap()
+    );
+}
+
+#[test]
+fn a_branch_that_does_not_move_forward_is_refused_and_left_unchanged() {
+    let (repo, bare) = with_authority();
+    // The remote holds a branch of that name that the local one does not lead from.
+    let tree = git(&bare, &["hash-object", "-t", "tree", "-w", "--stdin"]);
+    let other = git(&bare, &["commit-tree", &tree, "-m", "another history"]);
+    git(&bare, &["update-ref", BRANCH, &other]);
+    let before = git(&bare, &["rev-parse", BRANCH]);
+    let err = repo
+        .store()
+        .push_branch("origin", "minifactory/MIS-0031")
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            StoreError::Rejected {
+                command: "push",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+    assert_eq!(git(&bare, &["rev-parse", BRANCH]), before);
+}
+
+#[test]
+fn the_default_branch_of_a_remote_is_the_branch_its_head_names() {
+    let (repo, bare) = with_authority();
+    repo.git(&["push", "-q", "origin", &base_ref(&repo)]);
+    git(&bare, &["symbolic-ref", "HEAD", &base_ref(&repo)]);
+    assert_eq!(
+        repo.store().remote_default_branch("origin").unwrap(),
+        Some(base(&repo))
+    );
+    repo.git(&[
+        "push",
+        "-q",
+        "origin",
+        &format!("{}:refs/heads/trunk", base_ref(&repo)),
+    ]);
+    git(&bare, &["symbolic-ref", "HEAD", "refs/heads/trunk"]);
+    assert_eq!(
+        repo.store().remote_default_branch("origin").unwrap(),
+        Some("trunk".to_owned())
+    );
+}
+
+#[test]
+fn the_default_branch_of_a_remote_whose_head_names_a_missing_branch_is_none() {
+    let (repo, bare) = with_authority();
+    git(&bare, &["symbolic-ref", "HEAD", "refs/heads/nothing"]);
+    assert_eq!(repo.store().remote_default_branch("origin").unwrap(), None);
+}
