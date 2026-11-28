@@ -131,7 +131,7 @@ impl Store {
     ///     store.allocate::<Rewind>(Role::Coder)
     /// }
     /// ```
-    pub fn allocate<I: NumberedId>(&self, _actor: Role) -> Result<I, StoreError> {
+    pub fn allocate<I: NumberedId>(&self, actor: Role) -> Result<I, StoreError> {
         let reference = layout::counter_ref(I::KIND);
         // Each lost round means another writer took a number, so the loop ends.
         loop {
@@ -145,6 +145,7 @@ impl Store {
                 head,
                 &format!("counters/{}: {id}", layout::folder(I::KIND)),
                 &[(LAST_FILE, text.as_bytes())],
+                actor,
             )?;
             match self.transact(&[Move {
                 reference: reference.clone(),

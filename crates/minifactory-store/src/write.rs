@@ -34,8 +34,8 @@ struct Step<'a> {
     new: Option<Head>,
 }
 
-/// The identity of the store's commits. Who acted is a rule of the CLI (DEC-0009), not
-/// something the store records yet.
+/// The identity of the store's commits. Who acted is not in it but in the message
+/// (DEC-0032), so every commit has the same author.
 fn signature() -> gix::actor::Signature {
     gix::actor::Signature {
         name: "minifactory".into(),
@@ -101,9 +101,11 @@ impl Store {
         parent: Option<Head>,
         message: &str,
         files: &[(&str, &[u8])],
+        actor: Role,
     ) -> Result<Head, StoreError> {
         let tree = self.write_flat_tree(files)?;
-        self.write_commit_of(parent, message, None, tree)
+        let written_by = format!("{WRITTEN_BY}{actor}");
+        self.write_commit_of(parent, message, Some(&written_by), tree)
     }
 
     /// Writes a tree of the blobs `files`, by name.
@@ -164,6 +166,7 @@ impl Store {
         parent: Option<Head>,
         record: &RecordOf<S>,
         snapshot: &S,
+        actor: Role,
     ) -> Result<Head, StoreError> {
         let reference = layout::ref_of(id);
         let subject = match record {
@@ -178,6 +181,7 @@ impl Store {
             parent,
             &format!("{id}: {subject}"),
             &[(EVENT_FILE, &event), (STATE_FILE, &state)],
+            actor,
         )
     }
 
@@ -314,7 +318,7 @@ impl Store {
         id: S::Id,
         head: Option<Head>,
         record: &RecordOf<S>,
-        _actor: Role,
+        actor: Role,
     ) -> Result<Head, StoreError> {
         let reference = layout::ref_of(id);
         let wrong = |reason| StoreError::WrongRecord {
@@ -347,7 +351,7 @@ impl Store {
         if let Record::Created(_) = record {
             self.check_allocated(id)?;
         }
-        let new = self.write_record(id, head, record, &snapshot)?;
+        let new = self.write_record(id, head, record, &snapshot, actor)?;
         self.transact(&[Move {
             reference,
             expected: head,

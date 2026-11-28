@@ -34,6 +34,7 @@ impl Store {
         id: S::Id,
         start: Option<(Head, &S)>,
         record: &RecordOf<S>,
+        actor: Role,
     ) -> Result<(), StoreError> {
         let reference = layout::ref_of(id);
         let (expected, parent, snapshot) = match (chains.get(&id), record) {
@@ -69,7 +70,7 @@ impl Store {
             reference: reference.clone(),
             issue,
         })?;
-        let tip = self.write_record(id, parent, record, &snapshot)?;
+        let tip = self.write_record(id, parent, record, &snapshot, actor)?;
         chains.insert(
             id,
             Chain {
@@ -104,7 +105,7 @@ impl Store {
         &self,
         read: &BoardRead,
         group: &Group,
-        _actor: Role,
+        actor: Role,
     ) -> Result<BoardRead, StoreError> {
         let after = read.board().apply(group)?;
         // After the model, so its refusal is the one reported.
@@ -124,21 +125,39 @@ impl Store {
                 Change::Mission(event) => {
                     let id = event.mission();
                     let start = head.map(|head| (head, board.mission()));
-                    self.chain(&mut missions, id, start, &Record::Event(event.clone()))?;
+                    self.chain(
+                        &mut missions,
+                        id,
+                        start,
+                        &Record::Event(event.clone()),
+                        actor,
+                    )?;
                 }
                 Change::Milestone(event) => {
                     let id = event.milestone();
                     let start = head.zip(board.milestone(id));
-                    self.chain(&mut milestones, id, start, &Record::Event(event.clone()))?;
+                    self.chain(
+                        &mut milestones,
+                        id,
+                        start,
+                        &Record::Event(event.clone()),
+                        actor,
+                    )?;
                 }
                 Change::Fix(event) => {
                     let id = event.item();
                     let start = head.zip(board.fix(id));
-                    self.chain(&mut fixes, id, start, &Record::Event(event.clone()))?;
+                    self.chain(&mut fixes, id, start, &Record::Event(event.clone()), actor)?;
                 }
                 Change::NewFix(item) => {
                     self.check_allocated(item.id)?;
-                    self.chain(&mut fixes, item.id, None, &Record::Created(item.clone()))?;
+                    self.chain(
+                        &mut fixes,
+                        item.id,
+                        None,
+                        &Record::Created(item.clone()),
+                        actor,
+                    )?;
                 }
             }
         }

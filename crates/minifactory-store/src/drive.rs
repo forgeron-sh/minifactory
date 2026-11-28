@@ -352,7 +352,7 @@ impl Store {
         &self,
         mission: &minifactory_model::Mission,
         drive: &Drive,
-        _actor: Role,
+        actor: Role,
     ) -> Result<(Head, Head), StoreError> {
         let mission_ref = layout::ref_of(mission.id);
         if mission.drive != Some(drive.id) {
@@ -386,12 +386,14 @@ impl Store {
             None,
             &Record::Created(mission.clone()),
             &mission_snapshot,
+            actor,
         )?;
         let drive_head = self.write_record::<Drive>(
             drive.id,
             None,
             &Record::Created(drive.clone()),
             &drive_snapshot,
+            actor,
         )?;
         self.transact(&[
             Move {
