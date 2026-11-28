@@ -876,6 +876,79 @@ fn config_path(what: &str) -> Result<PathBuf, Failure> {
     })
 }
 
+/// `path` with symbolic links resolved for the part that exists, the rest as written.
+fn resolve_existing(path: &Path) -> std::io::Result<PathBuf> {
+    for ancestor in path.ancestors() {
+        match ancestor.canonicalize() {
+            Ok(resolved) => {
+                // `ancestor` is a prefix of `path`, so the strip cannot fail.
+                return Ok(path
+                    .strip_prefix(ancestor)
+                    .map_or(resolved.clone(), |rest| resolved.join(rest)));
+            }
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(path.to_path_buf())
+}
+
+/// Refuses a configuration at `path` that is inside the working tree `store` opens, or
+/// inside the main working tree that holds the mission worktrees (DEC-0033): a session
+/// writes its tree, so it could rewrite the command the next session runs. Both sides
+/// are compared after symbolic links are resolved. A bare repository has no tree.
+fn refuse_inside_tree(store: &Store, path: &Path, what: &str) -> Result<(), Failure> {
+    let Some(workdir) = store.workdir() else {
+        return Ok(());
+    };
+    let unresolved = |file: &Path, err: std::io::Error| {
+        Failure::new(
+            what,
+            format!("cannot resolve {}: {err}", file.display()),
+            Some("make it a readable path".to_owned()),
+        )
+    };
+    let resolved = resolve_existing(path).map_err(|err| unresolved(path, err))?;
+    let current = workdir
+        .canonicalize()
+        .map_err(|err| unresolved(workdir, err))?;
+    let main = store
+        .main_root()
+        .map_err(|err| Failure::store(what, &err))?;
+    let Some(tree) = [current, main]
+        .into_iter()
+        .find(|tree| resolved.starts_with(tree))
+    else {
+        return Ok(());
+    };
+    let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME");
+    let home = std::env::var_os("HOME");
+    let appdata = std::env::var_os("APPDATA");
+    let variable = config_variable(
+        Platform::CURRENT,
+        &ConfigVars {
+            xdg_config_home: xdg_config_home.as_deref(),
+            home: home.as_deref(),
+            appdata: appdata.as_deref(),
+        },
+    )
+    // `config_path` succeeded, so a variable placed it.
+    .unwrap_or("its variable");
+    let file = path.display();
+    let tree = tree.display();
+    Err(Failure::new(
+        what,
+        format!(
+            "the configuration {file} is placed by {variable} inside {tree}, which a session can write"
+        ),
+        Some(format!("set {variable} to a folder outside {tree}")),
+    ))
+}
+
 /// The configuration a session could have written in the working tree `store` opens,
 /// when one is there. It is never read: only named, so the human moves it.
 fn planted_config(store: &Store) -> Option<PathBuf> {
@@ -976,6 +1049,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let ran = sessions(&store).map_err(|err| Failure::store(&what, &err))?;
     let answered = answers(&ran, &asked, id, role);
     let path = config_path(&what)?;
+    refuse_inside_tree(&store, &path, &what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
     let plan = plan(&config, read.board().mission(), role, request.lane)

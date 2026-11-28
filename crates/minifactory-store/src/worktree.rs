@@ -34,7 +34,7 @@ pub(crate) struct Entry {
 
 impl Store {
     /// The root of the main worktree: the parent of the directory every worktree shares.
-    pub(crate) fn main_root(&self) -> Result<PathBuf, StoreError> {
+    pub fn main_root(&self) -> Result<PathBuf, StoreError> {
         let common = self.common_dir();
         let common = common
             .canonicalize()
