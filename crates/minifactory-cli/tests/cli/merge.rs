@@ -260,7 +260,7 @@ fn an_agent_role_is_refused_with_nothing_made() {
     let before = state(&repo);
     for role in ROLES {
         let run = run_as(&repo.path, role, &["merge", "MIS-0001"]);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(line.contains("minifactory merge"), "{role}: {line}");
         assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
     }

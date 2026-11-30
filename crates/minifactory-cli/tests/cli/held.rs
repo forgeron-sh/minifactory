@@ -42,7 +42,7 @@ fn hold(repo: &Repo) -> Run {
 /// release, with the agent never started.
 fn assert_run_refused(setup: &Setup, role: &str) {
     let run = setup.run(&["run", "MIS-0001", "--launch", role, "--lane", "full"]);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(line.contains(REASON), "{role}: {line}");
     assert!(line.contains(RELEASE), "{role}: {line}");
     assert!(!setup.ran(), "{role} was launched");
@@ -88,7 +88,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         "full",
         "--dry-run",
     ]);
-    let line = dry.assert_one_line_error();
+    let line = dry.assert_one_line_refusal();
     assert!(line.contains(RELEASE), "{line}");
 
     let released = step(dir, &["mission", "release", "MIS-0001"]);
@@ -233,7 +233,7 @@ fn hold_and_release_are_refused_to_every_agent_role_with_nothing_recorded() {
             role,
             &["mission", "hold", "MIS-0001", REASON, "--next", NEXT],
         );
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(line.contains("minifactory mission hold"), "{role}: {line}");
         assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
         assert_eq!(refs(&repo.path), held_before, "{role} held it");
@@ -242,7 +242,7 @@ fn hold_and_release_are_refused_to_every_agent_role_with_nothing_recorded() {
     let held_before = refs(&repo.path);
     for role in ROLES {
         let run = run_as(&repo.path, role, &["mission", "release", "MIS-0001"]);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(
             line.contains("minifactory mission release"),
             "{role}: {line}"

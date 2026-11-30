@@ -198,7 +198,7 @@ fn every_gate_is_refused_to_every_role_and_sync_carries_the_whole_history() {
     for role in ["author", "coder", "reviewer", "fixer"] {
         for args in gates {
             let run = run_as(dir, role, args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(line.contains(&format!("agent:{role}")), "{line}");
             assert!(line.contains("human gate"), "{line}");
         }

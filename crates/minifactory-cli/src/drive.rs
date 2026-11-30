@@ -236,7 +236,8 @@ pub fn read_failure(
             format!("cannot run {name} as {actor}"),
             err,
             Some(format!("a reader of {id} runs {typed}, or the human does")),
-        ),
+        )
+        .refused(),
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
         StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
         StoreError::NoSuchSave { saves, .. } => Failure::new(
@@ -297,7 +298,8 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
             Some(format!(
                 "a writer of {id} runs minifactory drive save {id}, or the human does; minifactory show {id} lists its writers"
             )),
-        ),
+        )
+        .refused(),
         StoreError::DriveMoved { .. } => Failure::new(
             what,
             err,
@@ -490,6 +492,7 @@ pub fn restore(input: &str) -> Result<Output> {
                 "a reader of {id} runs minifactory drive restore {id}, or the human does"
             )),
         )
+        .refused()
         .into());
     }
     // Before the folder is compared: what it holds can no longer be saved anyway.
@@ -521,7 +524,8 @@ pub fn restore(input: &str) -> Result<Output> {
             format!("cannot run minifactory drive restore as {actor}"),
             &err,
             None,
-        ),
+        )
+        .refused(),
         other => match over_cap_fix(id, &other) {
             Some(fix) => Failure::new(&what, &other, Some(fix)),
             None => Failure::store_or(

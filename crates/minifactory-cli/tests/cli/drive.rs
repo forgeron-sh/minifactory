@@ -76,9 +76,13 @@ fn create(dir: &Path, name: &str, writers: &[&str], readers: &[&str]) -> Run {
 
 /// Asserts a refusal on one line naming the command and the role, with nothing written.
 fn refused_to(dir: &Path, role: &str, args: &[&str], command: &str) -> String {
+    refused_with(dir, role, args, command, 3)
+}
+
+fn refused_with(dir: &Path, role: &str, args: &[&str], command: &str, code: i32) -> String {
     let before = refs(dir);
     let run = run_as(dir, role, args);
-    let line = run.assert_one_line_error().to_owned();
+    let line = run.assert_one_line_with_code(code).to_owned();
     assert!(
         line.contains(&format!("minifactory {command}")),
         "{role} {args:?}: {line}"

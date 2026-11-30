@@ -20,9 +20,11 @@ pub fn warn_now(line: &str) {
 pub fn warning_text(line: &str) -> String {
     let reader = crate::form::reader();
     match reader.form {
-        crate::form::Form::Human => {
-            crate::ui::paint_with(reader.colour, crate::ui::Tone::Warning, &format!("! {line}"))
-        }
+        crate::form::Form::Human => crate::ui::paint_with(
+            reader.colour,
+            crate::ui::Tone::Warning,
+            &format!("! {line}"),
+        ),
         crate::form::Form::Plain | crate::form::Form::Json => format!("warning: {line}"),
     }
 }

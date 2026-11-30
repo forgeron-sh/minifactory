@@ -65,6 +65,10 @@ fn live_session(store: &Store, id: SessionId, role: Role) -> Result<Session, Fau
         None => None,
     };
     match why {
+        // A session of another role is a refusal; an ended one is a failure.
+        Some(why) if session.role != role && session.end.is_none() => {
+            Err(Failure::new(ASK, why, fix()).refused().into())
+        }
         Some(why) => Err(Failure::new(ASK, why, fix()).into()),
         None => Ok(session),
     }
@@ -78,6 +82,7 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
                 "a human decides and does not ask: a question comes from an agent session (DEC-0017)",
                 Some("answer an agent's question with minifactory answer <QST-ID> <TEXT>".to_owned()),
             )
+            .refused()
             .into());
         }
         Actor::Agent(role) => role,

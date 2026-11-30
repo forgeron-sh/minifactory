@@ -107,10 +107,7 @@ mod tests {
     #[test]
     fn colour_on_uses_the_16_colour_codes_and_resets() {
         assert_eq!(paint_with(true, Tone::Danger, "x"), "\u{1b}[31mx\u{1b}[0m");
-        assert_eq!(
-            state_with(true, "done"),
-            "\u{1b}[32m✓ done\u{1b}[0m"
-        );
+        assert_eq!(state_with(true, "done"), "\u{1b}[32m✓ done\u{1b}[0m");
         assert!(!paint_with(true, Tone::Warning, "x").contains("38;"));
     }
 

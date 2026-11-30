@@ -118,7 +118,7 @@ impl Run {
     }
 
     #[track_caller]
-    fn assert_one_line_with_code(&self, code: i32) -> &str {
+    pub fn assert_one_line_with_code(&self, code: i32) -> &str {
         assert_eq!(
             self.code, code,
             "stdout: {}\nstderr: {}",

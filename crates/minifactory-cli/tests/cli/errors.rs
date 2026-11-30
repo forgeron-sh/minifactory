@@ -46,9 +46,7 @@ fn the_human_form_is_the_failure_the_reason_and_the_fix_on_three_lines() {
     assert_eq!(run.code, 1);
     assert_eq!(
         run.stderr,
-        format!(
-            "✗ cannot read DEC-0099\n  it does not exist in this repository\n  → {FIX}\n"
-        )
+        format!("✗ cannot read DEC-0099\n  it does not exist in this repository\n  → {FIX}\n")
     );
     assert_eq!(run.stdout, "");
 }
@@ -58,7 +56,8 @@ fn the_human_form_paints_the_failure_in_the_danger_colour() {
     let repo = Repo::new();
     let run = failing(&repo.path, "human", &[], &["show", "DEC-0099"]);
     assert!(
-        run.stderr.starts_with("\u{1b}[31m✗ cannot read DEC-0099\u{1b}[0m\n"),
+        run.stderr
+            .starts_with("\u{1b}[31m✗ cannot read DEC-0099\u{1b}[0m\n"),
         "{:?}",
         run.stderr
     );
@@ -76,7 +75,10 @@ fn the_json_form_writes_the_flat_object_on_stderr_and_keeps_stdout_as_before() {
     // As before: the same failure under `error` on stdout, with what, why and fix.
     let nested = run.json();
     assert_eq!(nested["error"]["what"], "cannot read DEC-0099");
-    assert_eq!(nested["error"]["why"], "it does not exist in this repository");
+    assert_eq!(
+        nested["error"]["why"],
+        "it does not exist in this repository"
+    );
     assert_eq!(nested["error"]["fix"], FIX);
 }
 
@@ -90,10 +92,22 @@ fn a_usage_error_speaks_to_its_reader_too() {
         &["--no-such-option"],
     );
     assert_eq!(human.code, 2);
-    assert!(human.stderr.starts_with("✗ invalid command line\n  "), "{}", human.stderr);
-    assert!(human.stderr.ends_with("  → minifactory --help\n"), "{}", human.stderr);
+    assert!(
+        human.stderr.starts_with("✗ invalid command line\n  "),
+        "{}",
+        human.stderr
+    );
+    assert!(
+        human.stderr.ends_with("  → minifactory --help\n"),
+        "{}",
+        human.stderr
+    );
     let plain = failing(&repo.path, "plain", &[], &["--no-such-option"]);
-    assert!(plain.stderr.starts_with("minifactory: invalid command line: "));
+    assert!(
+        plain
+            .stderr
+            .starts_with("minifactory: invalid command line: ")
+    );
     assert_eq!(plain.stderr.trim_end().lines().count(), 1);
     let json = failing(&repo.path, "plain", &[], &["--json", "--no-such-option"]);
     let flat: serde_json::Value = serde_json::from_str(json.stderr.trim_end()).unwrap();

@@ -323,7 +323,7 @@ fn no_actor_is_derived() {
         std::fs::remove_file(file(&repo)).ok();
         let run = run_as(&repo.path, marker, &["agents"]);
         if matches!(marker, "human" | "bogus") {
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(
                 line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
                 "{marker}: {line}"
@@ -484,7 +484,7 @@ fn a_failure_to_write_agents_md_is_a_warning_and_the_decision_is_accepted() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("DEC-0001"), "{}", run.stdout);
     assert!(run.stderr.contains("AGENTS.md"), "{}", run.stderr);
-    assert!(run.stderr.starts_with("minifactory: "), "{}", run.stderr);
+    assert!(run.stderr.starts_with("warning: "), "{}", run.stderr);
     let shown = repo.run(&["show", "DEC-0001", "--json"]).json();
     assert_eq!(shown["state"], "accepted", "{shown}");
     // No line telling to commit a file that was not written.

@@ -296,7 +296,7 @@ fn an_agent_role_outside_the_readers_reads_nothing_and_the_human_and_a_reader_re
             &["diff", DRV, "--to", "9"],
         ] {
             let run = diff_as(&repo, Some(role), args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(
                 line.contains("minifactory diff")
                     && line.contains(&format!("agent:{role}"))
@@ -320,7 +320,7 @@ fn an_agent_role_outside_the_readers_is_refused_on_a_drive_never_saved() {
     step(&repo.path, &["init"]);
     create(&repo.path, &["reviewer"]);
     let run = diff_as(&repo, Some("coder"), &["diff", DRV]);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(line.contains("agent:coder"), "{line}");
     assert_eq!(
         lines(&diff_as(&repo, Some("reviewer"), &["diff", DRV])),

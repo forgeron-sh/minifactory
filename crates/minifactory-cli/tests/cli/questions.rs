@@ -76,11 +76,20 @@ pub fn ask(dir: &Path, role: &str, session: SessionId, args: &[&str]) -> Run {
     run
 }
 
-/// A refused command: exit 1, one line on stderr, and nothing written.
+/// A command that failed: exit 1, one line on stderr, and nothing written.
 fn refused(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> String {
     let before = state_of(dir);
     let run = with(dir, role, session, args);
     let line = run.assert_one_line_error().to_owned();
+    assert_eq!(state_of(dir), before, "{args:?} wrote something");
+    line
+}
+
+/// A command refused for who runs it: exit 3, one line on stderr, nothing written.
+fn refused_for_who(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> String {
+    let before = state_of(dir);
+    let run = with(dir, role, session, args);
+    let line = run.assert_one_line_refusal().to_owned();
     assert_eq!(state_of(dir), before, "{args:?} wrote something");
     line
 }
@@ -177,7 +186,7 @@ fn ask_with_options_records_them() {
 #[test]
 fn ask_refuses_the_human() {
     let (repo, coder) = seeded();
-    let line = refused(
+    let line = refused_for_who(
         &repo.path,
         None,
         Some(&coder.to_string()),
@@ -234,7 +243,7 @@ fn ask_refuses_a_session_that_is_not_live_or_not_its_role() {
     assert!(line.contains(&lost.to_string()), "{line}");
     assert!(line.contains("was lost"), "{line}");
     for marker in ["author", "reviewer", "fixer"] {
-        let line = refused(&repo.path, Some(marker), Some(&coder.to_string()), &args);
+        let line = refused_for_who(&repo.path, Some(marker), Some(&coder.to_string()), &args);
         assert!(line.contains(&coder.to_string()), "{line}");
         assert!(line.contains("coder"), "{line}");
         assert!(line.contains(marker), "{line}");
@@ -311,7 +320,7 @@ fn answer_refuses_each_agent_role() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
     for (marker, _) in AGENTS {
-        let line = refused(
+        let line = refused_for_who(
             &repo.path,
             Some(marker),
             Some(&coder.to_string()),

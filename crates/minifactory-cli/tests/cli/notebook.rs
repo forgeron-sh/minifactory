@@ -399,9 +399,9 @@ fn a_reader_restricted_notebook_refuses_a_role_outside_its_readers() {
     let repo = with_notebook(&["reviewer"]);
     for role in ["coder", "author", "fixer"] {
         let run = notebook_as(&repo, Some(role), &["notebook"]);
-        assert_eq!(run.code, 1, "{role}: {}", run.stdout);
+        assert_eq!(run.code, 3, "{role}: {}", run.stdout);
         assert_eq!(run.stdout, "", "{role}");
-        let error = run.assert_one_line_error();
+        let error = run.assert_one_line_refusal();
         assert!(error.contains(role), "{error}");
         assert!(error.contains(NOTEBOOK), "{error}");
     }

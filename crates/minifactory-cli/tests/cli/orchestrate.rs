@@ -852,7 +852,7 @@ fn an_agent_role_is_refused() {
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
         };
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(line.contains("run"), "{role}: {line}");
         assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
         assert!(line.contains("human gate"), "{role}: {line}");

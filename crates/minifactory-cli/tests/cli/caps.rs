@@ -147,7 +147,7 @@ fn drive_caps_is_a_human_gate_refused_to_every_agent_role() {
             ][..],
         ] {
             let run = run_as(&repo.path, role, args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(line.contains("minifactory drive caps"), "{role}: {line}");
             assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
             assert!(line.contains("human gate"), "{role}: {line}");
