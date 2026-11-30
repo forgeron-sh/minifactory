@@ -29,7 +29,7 @@ const KEYS: &str = "up/down move  Enter open  r read now  q quit  Ctrl-C quit (a
 
 /// What the loop does after a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Flow {
+pub(super) enum Flow {
     Continue,
     /// Read every project now.
     Reread,
@@ -39,7 +39,7 @@ enum Flow {
 }
 
 /// The state of the screen and what each key does to it. No terminal here.
-struct Screen {
+pub(super) struct Screen {
     lines: Vec<Line>,
     selected: usize,
     read_at: Timestamp,
@@ -50,7 +50,7 @@ struct Screen {
 }
 
 impl Screen {
-    fn new(lines: Vec<Line>, read_at: Timestamp) -> Self {
+    pub(super) fn new(lines: Vec<Line>, read_at: Timestamp) -> Self {
         Self {
             lines,
             selected: 0,
@@ -66,7 +66,7 @@ impl Screen {
         self.selected = self.selected.min(self.lines.len().saturating_sub(1));
     }
 
-    fn press(&mut self, key: KeyEvent) -> Flow {
+    pub(super) fn press(&mut self, key: KeyEvent) -> Flow {
         // Some terminals send a release too: only the press acts.
         if key.kind == KeyEventKind::Release {
             return Flow::Continue;
@@ -108,7 +108,12 @@ impl Screen {
         Flow::Continue
     }
 
-    fn draw(&self, frame: &mut Frame<'_>) {
+    pub(super) fn draw(&self, frame: &mut Frame<'_>) {
+        self.draw_with(frame, crate::form::reader().colour);
+    }
+
+    /// Draws the screen, with colour for the states when `colour` is on.
+    pub(super) fn draw_with(&self, frame: &mut Frame<'_>, _colour: bool) {
         let [header, body, status, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
