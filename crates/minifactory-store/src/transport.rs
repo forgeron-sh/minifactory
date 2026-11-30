@@ -330,13 +330,15 @@ impl Store {
                 continue;
             };
             let reference = format!("{}{suffix}", layout::ROOT);
-            let Some(named) = layout::named(&reference) else {
+            // A log is no entity, counter or content, so `named` does not know it.
+            let named = layout::named(&reference);
+            if named.is_none() && layout::log_session(&reference).is_none() {
                 fetched.refused.push(Stray {
                     reference,
                     reason: StrayReason::Misnamed,
                 });
                 continue;
-            };
+            }
             let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
                 fetched.refused.push(Stray {
                     reference,
@@ -350,15 +352,19 @@ impl Store {
             // snapshot is stored and reported as tampered, as any other bad commit of an
             // entity's ref is.
             let reason = match named {
-                Named::Entity(id) => match self.holds(&reference, id, theirs)? {
+                Some(Named::Entity(id)) => match self.holds(&reference, id, theirs)? {
                     Holds::Other => Some(StrayReason::OtherEntity),
                     Holds::NotACommit => Some(StrayReason::Unreadable),
                     Holds::Own | Holds::NoSnapshot => None,
                 },
                 // A content commit holds any folder, so only what is no commit is kept
                 // out; a tree that breaks its drive's rules is stored and reported.
-                Named::Content(_) => (!self.is_commit(theirs)?).then_some(StrayReason::Unreadable),
-                Named::Counter(_) => None,
+                // A log is the other ref that is no entity: only what is no commit is
+                // kept out, and a commit that is no log is read as none when asked for.
+                Some(Named::Content(_)) | None => {
+                    (!self.is_commit(theirs)?).then_some(StrayReason::Unreadable)
+                }
+                Some(Named::Counter(_)) => None,
             };
             if let Some(reason) = reason {
                 fetched.refused.push(Stray { reference, reason });
