@@ -519,7 +519,9 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
     let id = mission.mission.id;
     let state = mission.state;
     let turn = turn(mission);
-    if turn == Turn::Agent(role) {
+    // The coder resumes milestones it left under way: after a crash, a question or a
+    // restart, nothing else can continue them.
+    if turn == Turn::Agent(role) || (turn == Turn::Milestones && role == Role::Coder) {
         return Ok(());
     }
     let refused = format!("{id} is {state}, which is not the {role}'s turn");
@@ -529,12 +531,8 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("minifactory run {id} {fitting}"),
         ),
         Turn::Milestones => (
-            format!(
-                "{refused}: its milestones are under way, and a coder starts only on a ready mission"
-            ),
-            format!(
-                "minifactory board {id}; the reviewer's turn comes when the last milestone is done"
-            ),
+            format!("{refused} but the coder's: its milestones are under way"),
+            format!("minifactory run {id} coder"),
         ),
         Turn::Human => (
             format!("{refused}: a human decides"),

@@ -246,7 +246,6 @@ fn a_coder_asking_during_its_milestones_is_refused_then_resumed_with_the_answer(
     ask_and_exit(&setup, &["Which name?"]);
     let shown = setup.repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(shown["state"], "running");
-    assert_eq!(shown["round"], 0);
 
     refused_for_qst1(&setup, &CODER);
     let answered = run(

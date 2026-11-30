@@ -166,6 +166,8 @@ Every command takes `--json` for one JSON value instead of text.
 
 **A question.** The agent ran `question ask` and ended; its session is recorded as waiting. `run` then refuses that role (`the coder waits for the answer to QST-0001`) until you run `minifactory question answer QST-0001 "<text>"`. The next session gets `MINIFACTORY_ANSWERS=QST-0001`.
 
+**A coder that ended mid-way.** The coder ended with milestones under way, whether it crashed, was refused a command, or asked a question that is now answered: the mission stays `running`. Run `minifactory orchestrate <MIS-ID>` again, or `minifactory run <MIS-ID> coder` from the worktree; the coder resumes from its notes.
+
 **A timeout.** With `--timeout`, a session is stopped with its children after that many seconds and `run` exits 124:
 
 ```

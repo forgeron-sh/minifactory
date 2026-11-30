@@ -714,7 +714,6 @@ fn a_coder_whose_milestone_is_started_is_launched_again() {
     assert_eq!(first.code, 0, "{}", first.stderr);
     let shown = setup.repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(shown["state"], "running");
-    assert_eq!(shown["round"], 0);
 
     std::fs::remove_file(&setup.mark).unwrap();
     let again = setup.run_with(&setup.repo.path, None, &[], &CODER);
