@@ -1959,8 +1959,10 @@ fn the_session_log_is_whole_when_the_agent_exits_non_zero() {
     );
     assert_eq!(run.code, 3, "{}", run.stderr);
     let log = session_log(&setup);
-    assert!(log.contains("role=[coder]\n"), "{log}");
-    assert!(log.ends_with("on stderr\n"), "{log}");
+    // Two copiers write stdout and stderr, so no order between the streams is promised.
+    for line in ["role=[coder]", "on stderr"] {
+        assert!(log.lines().any(|each| each == line), "{line}: {log}");
+    }
 }
 
 #[test]
