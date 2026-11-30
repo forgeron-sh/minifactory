@@ -57,9 +57,7 @@ fn run_captured(script: &str, log: &Path) -> std::process::ExitStatus {
     command.args(["-c", script]);
     command.stdin(Stdio::null());
     let capture = capture(&mut command, log);
-    let status = command
-        .status()
-        .expect("the stand-in agent runs");
+    let status = command.status().expect("the stand-in agent runs");
     drop(command);
     capture.finish();
     status
