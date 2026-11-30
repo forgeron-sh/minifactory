@@ -744,3 +744,140 @@ fn rows_carry_what_the_left_panel_draws_in_every_section() {
     assert_eq!(finished.right.len(), 7, "{}", finished.right);
     assert!(finished.right.chars().all(|c| c.is_ascii_hexdigit()));
 }
+
+/// MIS-0001 in state `running` at round 0 with a coder session that ended (`session`
+/// is `None`), or that is live, or stale; and no question.
+fn running_mission(session: Option<&str>) -> Fixture {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let (mission, milestones) = f.mission("Coder stopped", 2);
+    let first = milestones[0];
+    f.declare(
+        mission,
+        vec![
+            Declaration::Validate,
+            Declaration::Milestone(MilestoneEvent::Started { milestone: first }),
+        ],
+    );
+    match session {
+        Some("live") => {
+            f.session(
+                mission,
+                Role::Coder,
+                "laptop",
+                now - 60,
+                &[SessionEvent::Heartbeat { at: at(now - 5) }],
+            );
+        }
+        Some("stale") => {
+            f.session(mission, Role::Coder, "laptop", now - 7200, &[]);
+        }
+        Some("ended") => {
+            f.session(
+                mission,
+                Role::Coder,
+                "laptop",
+                now - 600,
+                &[SessionEvent::Ended {
+                    at: at(now - 500),
+                    how: Ending::Exited { code: 1 },
+                }],
+            );
+        }
+        Some(other) => panic!("unknown session {other}"),
+        None => {}
+    }
+    f
+}
+
+fn rows_of(f: &Fixture, section: Section) -> Vec<super::model::Item> {
+    items(&read_seeded(f), section, f.now)
+}
+
+#[test]
+fn a_running_mission_whose_coder_ended_is_under_needs_you_with_its_run_command() {
+    for session in [Some("ended"), None] {
+        let f = running_mission(session);
+        let waiting = rows_of(&f, Section::Waiting);
+        assert_eq!(ids(&waiting), ["MIS-0001"], "{session:?}");
+        let row = &waiting[0];
+        assert_eq!(row.state, "running");
+        assert_eq!(row.title, "coder ended mid-way");
+        assert_eq!(row.mission.as_deref(), Some("MIS-0001"));
+        assert!(row.text.contains("coder ended mid-way"), "{}", row.text);
+        assert!(
+            row.text.contains("minifactory run MIS-0001"),
+            "{}",
+            row.text
+        );
+        // Not as running, and not as queued.
+        assert!(rows_of(&f, Section::Running).is_empty(), "{session:?}");
+        assert!(rows_of(&f, Section::Queued).is_empty(), "{session:?}");
+    }
+}
+
+#[test]
+fn a_running_mission_in_a_fix_round_names_the_fixer() {
+    let f = Fixture::empty();
+    let (mission, milestones) = f.mission("Fix stopped", 1);
+    f.to_review(mission, &milestones);
+    let item = f
+        .store
+        .allocate::<minifactory_model::FixId>(crate::drive::role_of(crate::actor::Actor::Human))
+        .expect("id");
+    let finding = minifactory_model::FixItem::new(item, mission, 1, "a finding");
+    f.declare(
+        mission,
+        vec![Declaration::NotValid {
+            fixes: vec![item],
+            findings: vec![minifactory_model::Finding {
+                title: finding.title,
+                body: finding.body,
+            }],
+        }],
+    );
+    let waiting = rows_of(&f, Section::Waiting);
+    assert_eq!(ids(&waiting), ["MIS-0001"]);
+    assert_eq!(waiting[0].title, "fixer ended mid-way");
+    assert!(waiting[0].text.contains("minifactory run MIS-0001"));
+    assert!(rows_of(&f, Section::Queued).is_empty());
+}
+
+#[test]
+fn a_running_mission_with_a_session_is_not_taken_for_one_that_stopped() {
+    // A live session: under RUNNING, never under NEEDS YOU.
+    let f = running_mission(Some("live"));
+    assert!(rows_of(&f, Section::Waiting).is_empty());
+    assert_eq!(ids(&rows_of(&f, Section::Running)), ["SES-0001"]);
+    // A stale one is still listed as a session, where its silence is shown.
+    let f = running_mission(Some("stale"));
+    assert!(rows_of(&f, Section::Waiting).is_empty());
+    assert_eq!(rows_of(&f, Section::Running)[0].state, "stale");
+}
+
+#[test]
+fn a_mission_that_waits_on_its_open_question_is_not_listed_twice() {
+    let f = running_mission(Some("ended"));
+    let session = SessionId::new(1);
+    f.ask(MissionId::new(1), session, "Which parser?");
+    let waiting = rows_of(&f, Section::Waiting);
+    assert_eq!(ids(&waiting), ["QST-0001"]);
+}
+
+#[test]
+fn what_is_not_running_is_never_taken_for_an_orphan() {
+    // Ready, held, review, done and draft missions have no session and are not orphans.
+    let f = seeded();
+    let waiting = rows_of(&f, Section::Waiting);
+    assert!(
+        waiting
+            .iter()
+            .all(|row| !row.title.contains("ended mid-way")),
+        "{waiting:?}"
+    );
+}
+
+/// [`running_mission`] with an ended coder, for the tests of the drawing.
+pub fn stopped_for_screen() -> Fixture {
+    running_mission(Some("ended"))
+}

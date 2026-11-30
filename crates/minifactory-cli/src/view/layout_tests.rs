@@ -463,3 +463,33 @@ fn the_right_panel_of_what_waits_names_the_command_that_settles_it() {
     let again = screen_of(&render(&app, 120, 40, false));
     assert_ne!(again, text);
 }
+
+#[test]
+fn a_mission_that_stopped_mid_way_is_drawn_under_needs_you_with_its_run_command() {
+    let f = super::tests::stopped_for_screen();
+    let app = App::new(read(&f.store, f.now).expect("reads"));
+    for (width, height) in SIZES {
+        let terminal = render(&app, width, height, false);
+        let lines = lines_of(&terminal);
+        let at = |heading: &str| line_index(&lines, heading);
+        let waiting = left_half(&lines, width);
+        assert!(waiting[at("NEEDS YOU · 1")].contains("NEEDS YOU · 1"));
+        let row = &waiting[at("NEEDS YOU · 1") + 1];
+        assert!(row.contains('◆') && row.contains("MIS-0001"), "{row}");
+        assert!(row.contains("coder"), "{row}");
+        let text = lines.join("\n");
+        assert!(text.contains("RUNNING · 0"), "{text}");
+        assert!(text.contains("QUEUED · 0"), "{text}");
+        assert!(
+            text.contains("coder ended mid-way"),
+            "{width}x{height}\n{text}"
+        );
+        assert!(text.contains("→ minifactory run MIS-0001"), "{text}");
+        // What acts need a different kind of item: no key is offered.
+        let footer = lines.last().expect("footer");
+        assert!(
+            !footer.contains("answer") && !footer.contains("validate"),
+            "{footer}"
+        );
+    }
+}
