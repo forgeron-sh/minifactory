@@ -454,7 +454,13 @@ fn the_detail_of_a_mission_is_the_text_of_board_and_of_a_question_the_text_of_sh
 #[test]
 fn here_restores_the_directory_after_a_panic_in_its_closure() {
     let f = Fixture::empty();
-    let before = std::env::current_dir().expect("cwd");
+    // Read under the turn: a test that is inside `here` has moved the directory.
+    let before = {
+        let _turn = CWD
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::env::current_dir().expect("cwd")
+    };
     let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         f.here(|| panic!("boom"));
     }));
