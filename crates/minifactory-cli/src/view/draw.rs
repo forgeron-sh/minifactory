@@ -54,7 +54,7 @@ fn footer_text(app: &App) -> String {
     let strays = app.snapshot.strays.len();
     if strays > 0 {
         let s = if strays == 1 { "" } else { "s" };
-        parts.push(format!("{strays} stray{s} (minifactory inbox)"));
+        parts.push(format!("{strays} stray{s} (minifactory status)"));
     }
     parts.push(
         if app.detail.is_some() {

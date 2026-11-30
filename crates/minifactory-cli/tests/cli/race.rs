@@ -132,10 +132,8 @@ fn concurrent_proposals_each_get_their_own_identifier() {
         let run = finish(child);
         assert_eq!(run.code, 0, "{}", run.stderr);
     }
-    let listed = repo.run(&["list", "decisions", "--json"]).json();
-    let ids: Vec<&str> = listed["entities"]
-        .as_array()
-        .unwrap()
+    let listed = repo.run(&["list", "decisions", "--json"]).json_lines();
+    let ids: Vec<&str> = listed
         .iter()
         .map(|row| row["id"].as_str().unwrap())
         .collect();

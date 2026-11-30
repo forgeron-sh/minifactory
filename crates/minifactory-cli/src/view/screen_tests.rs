@@ -123,10 +123,7 @@ fn enter_opens_the_detail_of_a_question_with_show_and_esc_goes_back() {
         assert!(screen.contains(line.trim()), "{line:?} missing:\n{screen}");
     }
     // The acts stay with their commands, which the detail names.
-    assert!(
-        screen.contains("minifactory question answer QST-0001"),
-        "{screen}"
-    );
+    assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
     assert!(!screen.contains("Recently done"), "{screen}");
     app.handle(Action::Esc);
     let screen = drawn(&app);
@@ -143,7 +140,9 @@ fn enter_on_a_mission_shows_the_text_of_board() {
     assert_eq!(app.selection.section, Section::Queued);
     let board = f.here(|| {
         app.handle(Action::Enter);
-        crate::read::board("MIS-0002").expect("board").text()
+        crate::read::board_in(&f.store, "MIS-0002")
+            .expect("board")
+            .text()
     });
     let screen = drawn(&app);
     for line in board.lines().take(6) {

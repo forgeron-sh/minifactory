@@ -8,8 +8,8 @@ use minifactory_model::{
 use minifactory_store::Store;
 
 use crate::failure::Failure;
-use crate::inbox::Waiting;
 use crate::run::{Turn, turn};
+use crate::status::Waiting;
 use crate::time::utc;
 
 /// How many finished missions the last section lists (DEC-0027).
@@ -56,7 +56,7 @@ pub struct Snapshot {
     pub waiting: Vec<Waiting>,
     /// What the agent proposed for each open question waiting, by question identifier.
     pub proposals: std::collections::BTreeMap<String, Vec<String>>,
-    /// The entities `inbox` could not read, as it prints them after its items.
+    /// The entities `status` could not read, as it prints them after its items.
     pub strays: Vec<String>,
     /// The missions of the queue of `orchestrate`, in its order.
     pub queued: Vec<MissionSnapshot>,
@@ -71,7 +71,7 @@ pub struct Item {
 }
 
 /// Reads the four sections from `store` at the clock `now`. Each one is read as the
-/// command it mirrors reads it, so the view never disagrees with `inbox`, with the queue
+/// command it mirrors reads it, so the view never disagrees with `status`, with the queue
 /// of `orchestrate` or with `list sessions`.
 pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let sessions = crate::run::sessions(store)
@@ -83,7 +83,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             SessionState::Ended | SessionState::Lost => false,
         })
         .collect();
-    let gathered = crate::inbox::gather(store)?;
+    let gathered = crate::status::gather(store)?;
     let (waiting, strays) = (gathered.found, gathered.strays);
     let proposals = proposals_of(store, &waiting)?;
     let questions = crate::orchestrate::questions_of(store);
@@ -389,7 +389,7 @@ fn log_block(snapshot: &Snapshot, store: &Store, id: &str) -> String {
     block
 }
 
-/// A detail cut into what `board` or `show` print and the block of log lines that ends
+/// A detail cut into what `show` prints and the block of log lines that ends
 /// it: its title line and its lines.
 pub fn split_log(text: &str) -> (&str, Option<(&str, Vec<&str>)>) {
     let Some(at) = text.rfind(&format!("\n{LOG_TITLE}")) else {
@@ -401,7 +401,7 @@ pub fn split_log(text: &str) -> (&str, Option<(&str, Vec<&str>)>) {
     (main, Some((title, lines.collect())))
 }
 
-/// What Enter opens: the text of `board` for a mission, of `show` for anything else, read
+/// What Enter opens: the text of the board part of `show` for a mission (`board_in`), of `show` for anything else, read
 /// from the repository `snapshot` was read from, never from the process directory. Both
 /// are the commands' own output, so the detail is what they print. A failure is shown as
 /// the line the command would print.

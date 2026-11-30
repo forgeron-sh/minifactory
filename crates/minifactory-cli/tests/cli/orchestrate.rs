@@ -58,6 +58,11 @@ main() {
         arm coder
         # `AGENT_CODER_<n>` sets the coder of mission <n> alone.
         eval "mode=\${AGENT_CODER_$n:-\${AGENT_CODER:-all}}"
+        # `gate` waits for the file `go` in AGENT_STATE, then does everything.
+        if [ "$mode" = gate ]; then
+            while [ ! -e "$AGENT_STATE/go" ]; do sleep 0.05; done
+            mode=all
+        fi
         case "$mode" in
         none) ;;
         ask) mf question ask "Which name?" || exit 70 ;;
@@ -224,11 +229,29 @@ impl Fx {
         ]
     }
 
-    fn orchestrate(&self, extra: &[(&str, &str)], args: &[&str]) -> Run {
+    pub(crate) fn run_mission(&self, extra: &[(&str, &str)], args: &[&str]) -> Run {
         let mut command = minifactory(&self.repo.path);
         command.envs(self.envs());
         command.envs(extra.iter().copied());
-        command.arg("orchestrate").arg("MIS-0001").args(args);
+        command.arg("run").arg("MIS-0001").args(args);
+        let output = command.output().unwrap();
+        Run {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    /// `minifactory run` with `ids` and options as given, in the environment of the run.
+    pub(crate) fn run_mission_ids(&self, args: &[&str]) -> Run {
+        self.run_mission_ids_with(&[], args)
+    }
+
+    pub(crate) fn run_mission_ids_with(&self, extra: &[(&str, &str)], args: &[&str]) -> Run {
+        let mut command = minifactory(&self.repo.path);
+        command.envs(self.envs());
+        command.envs(extra.iter().copied());
+        command.arg("run").args(args);
         let output = command.output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
@@ -291,7 +314,7 @@ impl Fx {
             .collect()
     }
 
-    fn mission(&self) -> MissionSnapshot {
+    pub(crate) fn mission(&self) -> MissionSnapshot {
         self.repo
             .store()
             .read::<MissionSnapshot>(MissionId::new(1))
@@ -300,7 +323,7 @@ impl Fx {
             .snapshot
     }
 
-    fn sessions(&self) -> Vec<Session> {
+    pub(crate) fn sessions(&self) -> Vec<Session> {
         let store = self.repo.store();
         store
             .list::<SessionId>()
@@ -311,11 +334,11 @@ impl Fx {
             .collect()
     }
 
-    fn base_tip(&self) -> String {
+    pub(crate) fn base_tip(&self) -> String {
         self.repo.git(&["rev-parse", "HEAD"])
     }
 
-    fn worktree(&self) -> PathBuf {
+    pub(crate) fn worktree(&self) -> PathBuf {
         self.repo
             .path
             .canonicalize()
@@ -340,7 +363,7 @@ fn assert_stop(run: &Run, reason: &str, next: &str) {
     assert!(line.contains(next), "{line}");
     // The last line: `run` may have said why its own session failed just before.
     let error = run.stderr.trim_end().lines().last().unwrap_or_default();
-    assert!(error.starts_with("minifactory: orchestrate"), "{error}");
+    assert!(error.starts_with("minifactory: run"), "{error}");
     assert!(error.contains(reason), "{error}");
     assert!(error.contains(next), "{error}");
 }
@@ -362,7 +385,7 @@ fn assert_merged(fx: &Fx, run: &Run) {
 fn a_ready_mission_is_carried_to_its_merge() {
     let fx = Fx::new();
     let before = fx.base_tip();
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_merged(&fx, &run);
     assert_ne!(fx.base_tip(), before, "the base did not advance");
     assert_eq!(fx.launched(), ["coder", "reviewer"]);
@@ -382,7 +405,7 @@ fn a_ready_mission_is_carried_to_its_merge() {
 #[test]
 fn with_json_it_prints_one_value() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[], &["--json"]);
+    let run = fx.run_mission(&[], &["--json"]);
     assert_merged(&fx, &run);
     let json = run.json();
     assert_eq!(json["mission"], "MIS-0001");
@@ -396,7 +419,7 @@ fn with_json_it_prints_one_value() {
 fn a_not_valid_review_leads_to_a_fixer_then_a_second_review() {
     let fx = Fx::new();
     fx.verdicts(&["notvalid", "valid"]);
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_merged(&fx, &run);
     assert_eq!(fx.launched(), ["coder", "reviewer", "fixer", "reviewer"]);
     assert_eq!(fx.mission().round, 1);
@@ -422,7 +445,7 @@ fn every_session_gets_the_missions_lane_and_the_model_of_its_role_and_round() {
         ),
     );
     let args = fx.state.join("args");
-    let run = fx.orchestrate(&[("AGENT_ARGS", args.to_str().unwrap())], &[]);
+    let run = fx.run_mission(&[("AGENT_ARGS", args.to_str().unwrap())], &[]);
     assert_merged(&fx, &run);
     let seen = std::fs::read_to_string(&args).unwrap();
     assert_eq!(
@@ -445,7 +468,7 @@ fn a_reviewer_that_refuses_every_round_ends_in_problem() {
     let fx = Fx::new();
     fx.verdicts(&["notvalid", "notvalid", "notvalid", "notvalid"]);
     let before = fx.base_tip();
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_stop(
         &run,
         "a human decides",
@@ -465,11 +488,11 @@ fn a_reviewer_that_refuses_every_round_ends_in_problem() {
 #[test]
 fn a_coder_that_does_nothing_stops_the_run() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "none")], &[]);
+    let run = fx.run_mission(&[("AGENT_CODER", "none")], &[]);
     assert_stop(
         &run,
         "the coder ended without moving the mission",
-        "minifactory board MIS-0001",
+        "minifactory show MIS-0001",
     );
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
@@ -479,16 +502,16 @@ fn a_coder_that_does_nothing_stops_the_run() {
 #[test]
 fn a_coder_that_ended_mid_way_is_resumed_by_the_next_run_only() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "half")], &[]);
+    let run = fx.run_mission(&[("AGENT_CODER", "half")], &[]);
     assert_stop(
         &run,
         "the coder ended with milestones under way",
-        "minifactory board MIS-0001",
+        "minifactory show MIS-0001",
     );
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.mission().state, MissionState::Running);
 
-    let run = fx.orchestrate(&[("AGENT_CODER", "rest")], &[]);
+    let run = fx.run_mission(&[("AGENT_CODER", "rest")], &[]);
     assert_merged(&fx, &run);
     assert_eq!(fx.launched(), ["coder", "coder", "reviewer"]);
 }
@@ -496,8 +519,8 @@ fn a_coder_that_ended_mid_way_is_resumed_by_the_next_run_only() {
 #[test]
 fn a_coder_that_asks_stops_the_run_naming_the_question() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "ask")], &[]);
-    assert_stop(&run, "QST-0001", "minifactory question answer QST-0001");
+    let run = fx.run_mission(&[("AGENT_CODER", "ask")], &[]);
+    assert_stop(&run, "QST-0001", "minifactory answer QST-0001");
     assert!(run.stdout.contains("Which name?"), "{}", run.stdout);
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
@@ -525,7 +548,7 @@ fn an_interrupt_stops_the_session_and_the_run() {
         .env_remove("MINIFACTORY_SESSION")
         .envs(fx.envs())
         .env("AGENT_CODER", "hang")
-        .args(["orchestrate", "MIS-0001"])
+        .args(["run", "MIS-0001"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         // Its own group, as a foreground program of a terminal has: the interrupt then
@@ -549,7 +572,7 @@ fn an_interrupt_stops_the_session_and_the_run() {
         stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8(output.stderr).unwrap(),
     };
-    assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+    assert_stop(&run, "interrupted", "minifactory run MIS-0001");
     line_with(&run, &["coder", "interrupted"]);
     assert_eq!(fx.sessions().len(), 1);
     assert_eq!(
@@ -571,8 +594,8 @@ fn an_interrupt_stops_the_session_and_the_run() {
 fn an_agent_ended_by_an_interrupt_stops_the_run_even_if_run_missed_it() {
     // Killed by INT at once, before `run` polls: recorded as exited 130, not interrupted.
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "signal")], &[]);
-    assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+    let run = fx.run_mission(&[("AGENT_CODER", "signal")], &[]);
+    assert_stop(&run, "interrupted", "minifactory run MIS-0001");
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
 }
@@ -590,7 +613,7 @@ fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothin
             .env_remove("MINIFACTORY_SESSION")
             .envs(fx.envs())
             .env("AGENT_CODER", "hang")
-            .args(["orchestrate", "MIS-0001"])
+            .args(["run", "MIS-0001"])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
@@ -611,7 +634,7 @@ fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothin
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
         };
-        assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+        assert_stop(&run, "interrupted", "minifactory run MIS-0001");
         assert!(
             fx.state.join("got").exists(),
             "{signal}: the agent never got the signal"
@@ -636,7 +659,7 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
             .env_remove("MINIFACTORY_SESSION")
             .envs(fx.envs())
             .env("AGENT_CODER", "sleep")
-            .args(["orchestrate", "MIS-0001"])
+            .args(["run", "MIS-0001"])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0)
@@ -674,7 +697,7 @@ fn in_a_group(fx: &Fx, envs: &[(&str, &str)]) -> Run {
         .env_remove("MINIFACTORY_SESSION")
         .envs(fx.envs())
         .envs(envs.iter().copied())
-        .args(["orchestrate", "MIS-0001"])
+        .args(["run", "MIS-0001"])
         .process_group(0)
         .output()
         .unwrap();
@@ -701,7 +724,7 @@ fn a_signal_after_a_session_has_ended_launches_nothing_and_merges_nothing() {
             &[("AGENT_SIGNAL_ROLE", "coder"), ("AGENT_SIGNAL", signal)],
         );
         let what = format!("{signal} after the coder");
-        assert_stop(&run, "interrupted", "minifactory orchestrate MIS-0001");
+        assert_stop(&run, "interrupted", "minifactory run MIS-0001");
         assert!(!run.stdout.contains("merged"), "{what}: {}", run.stdout);
         assert_eq!(fx.base_tip(), before, "{what}: the base moved");
         // The coder, and at most the reviewer when the helper was late.
@@ -731,7 +754,7 @@ fn a_signal_after_a_session_has_ended_launches_nothing_and_merges_nothing() {
 fn a_failing_check_stops_the_merge_and_leaves_the_base() {
     let fx = Fx::with(&check("boom", "echo broken; exit 3"), true);
     let before = fx.base_tip();
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_stop(&run, "boom", "minifactory merge MIS-0001");
     assert_eq!(fx.base_tip(), before, "the base moved");
     assert_eq!(fx.mission().state, MissionState::Done);
@@ -741,7 +764,7 @@ fn a_failing_check_stops_the_merge_and_leaves_the_base() {
 #[test]
 fn a_draft_is_a_stop_before_any_session() {
     let fx = Fx::with(&passing(), false);
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_stop(
         &run,
         "a draft is written and validated by the human first",
@@ -755,8 +778,8 @@ fn a_draft_is_a_stop_before_any_session() {
 #[test]
 fn a_mission_ref_damaged_by_the_coder_is_a_stop_that_keeps_the_coder_step() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "corrupt")], &[]);
-    assert_stop(&run, "MIS-0001", "minifactory board MIS-0001");
+    let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &[]);
+    assert_stop(&run, "MIS-0001", "minifactory show MIS-0001");
     // The coder step was said before the failure, and is not lost.
     let _ = line_with(&run, &["coder"]);
     assert_eq!(fx.launched(), ["coder"]);
@@ -765,11 +788,11 @@ fn a_mission_ref_damaged_by_the_coder_is_a_stop_that_keeps_the_coder_step() {
 #[test]
 fn a_mission_ref_damaged_by_the_coder_gives_a_stop_and_the_coder_step_in_json() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "corrupt")], &["--json"]);
+    let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &["--json"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let json = run.json();
     assert_eq!(json["merged"], false, "{json}");
-    assert_eq!(json["stop"]["next"], "minifactory board MIS-0001", "{json}");
+    assert_eq!(json["stop"]["next"], "minifactory show MIS-0001", "{json}");
     assert!(
         json["stop"]["reason"]
             .as_str()
@@ -792,8 +815,8 @@ fn a_plain_file_at_the_worktree_path_is_a_stop_that_names_the_worktree_and_launc
     let path = fx.worktree();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "not a worktree").unwrap();
-    let run = fx.orchestrate(&[], &[]);
-    assert_stop(&run, "worktree", "minifactory board MIS-0001");
+    let run = fx.run_mission(&[], &[]);
+    assert_stop(&run, "worktree", "minifactory show MIS-0001");
     assert!(fx.log().is_empty(), "a session was launched");
     assert!(fx.sessions().is_empty());
 }
@@ -802,7 +825,7 @@ fn a_plain_file_at_the_worktree_path_is_a_stop_that_names_the_worktree_and_launc
 fn a_mission_that_does_not_exist_is_refused() {
     let fx = Fx::new();
     let mut command = minifactory(&fx.repo.path);
-    command.envs(fx.envs()).args(["orchestrate", "MIS-0009"]);
+    command.envs(fx.envs()).args(["run", "MIS-0009"]);
     let output = command.output().unwrap();
     let run = Run {
         code: output.status.code().unwrap_or(-1),
@@ -822,7 +845,7 @@ fn an_agent_role_is_refused() {
         command
             .envs(fx.envs())
             .env("MINIFACTORY_ROLE", role)
-            .args(["orchestrate", "MIS-0001"]);
+            .args(["run", "MIS-0001"]);
         let output = command.output().unwrap();
         let run = Run {
             code: output.status.code().unwrap_or(-1),
@@ -830,7 +853,7 @@ fn an_agent_role_is_refused() {
             stderr: String::from_utf8(output.stderr).unwrap(),
         };
         let line = run.assert_one_line_error();
-        assert!(line.contains("orchestrate"), "{role}: {line}");
+        assert!(line.contains("run"), "{role}: {line}");
         assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
         assert!(line.contains("human gate"), "{role}: {line}");
     }
@@ -842,7 +865,7 @@ fn an_agent_role_is_refused() {
 fn every_session_runs_in_the_worktree_one_at_a_time() {
     let fx = Fx::new();
     fx.verdicts(&["notvalid", "valid"]);
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_merged(&fx, &run);
     let wt = fx.worktree();
     let log = fx.log();
@@ -866,11 +889,11 @@ fn every_session_runs_in_the_worktree_one_at_a_time() {
 #[test]
 fn the_timeout_reaches_run() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "sleep")], &["--timeout", "1"]);
+    let run = fx.run_mission(&[("AGENT_CODER", "sleep")], &["--timeout", "1"]);
     assert_stop(
         &run,
         "the coder ended without moving the mission",
-        "minifactory board MIS-0001",
+        "minifactory show MIS-0001",
     );
     line_with(&run, &["coder", "timed out"]);
     assert_eq!(fx.sessions().len(), 1);
@@ -880,7 +903,7 @@ fn the_timeout_reaches_run() {
 #[test]
 fn a_stop_with_json_says_why_in_one_value() {
     let fx = Fx::new();
-    let run = fx.orchestrate(&[("AGENT_CODER", "none")], &["--json"]);
+    let run = fx.run_mission(&[("AGENT_CODER", "none")], &["--json"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let json = run.json();
     assert_eq!(json["merged"], false);
@@ -888,7 +911,7 @@ fn a_stop_with_json_says_why_in_one_value() {
         json["stop"]["reason"],
         "the coder ended without moving the mission"
     );
-    assert_eq!(json["stop"]["next"], "minifactory board MIS-0001");
+    assert_eq!(json["stop"]["next"], "minifactory show MIS-0001");
     assert_eq!(json["steps"].as_array().unwrap().len(), 1, "{json}");
     assert!(json["error"]["why"].is_string(), "{json}");
 }
@@ -917,7 +940,7 @@ fn authority_on_base(fx: &Fx) -> PathBuf {
 fn the_push_lines_follow_the_merge_line_and_the_mission_branch_reaches_the_authority() {
     let fx = Fx::new();
     let bare = authority_on_base(&fx);
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_merged(&fx, &run);
     let base = fx.repo.git(&["symbolic-ref", "--short", "HEAD"]);
     let lines: Vec<&str> = run.stdout.lines().collect();
@@ -947,7 +970,7 @@ fn a_push_the_authority_refuses_is_a_warning_on_stderr_and_the_mission_is_merged
         &bare,
         &["update-ref", "refs/heads/minifactory/MIS-0001", &other],
     );
-    let run = fx.orchestrate(&[], &[]);
+    let run = fx.run_mission(&[], &[]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert_eq!(fx.mission().state, MissionState::Done);
     assert!(

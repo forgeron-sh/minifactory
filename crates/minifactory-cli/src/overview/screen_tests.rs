@@ -24,7 +24,7 @@ use crate::view::tests::{Fixture, seeded};
 use crate::view::{Exit, Input, Next, scoped};
 
 const CONFIRM: &str =
-    "Quit minifactory overview? Ctrl-C again or y to quit, any other key to stay.";
+    "Quit minifactory view --all? Ctrl-C again or y to quit, any other key to stay.";
 
 /// A refusal that opens a round with `items`, or none after the last round.
 fn not_valid(items: Vec<FixItem>) -> Declaration {
@@ -238,7 +238,7 @@ fn status(screen: &str) -> &str {
 }
 
 fn at_overview(screen: &str) -> bool {
-    screen.contains("minifactory overview") && !screen.contains("minifactory view")
+    screen.contains("minifactory view --all")
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn the_screen_draws_the_header_one_line_per_project_with_an_unreadable_one_and_t
     assert_eq!(played.exit, Exit::Signal(143));
     let screen = played.screen;
     let header = screen.lines().next().expect("header");
-    assert!(header.contains("minifactory overview"), "{header}");
+    assert!(header.contains("minifactory view --all"), "{header}");
     assert!(header.contains("3 projects"), "{header}");
     assert!(header.contains("read 20"), "{header}");
     let lines = read_all(&projects, three.alpha.now);
@@ -321,7 +321,7 @@ fn enter_opens_the_project_read_only_q_comes_back_and_q_quits() {
     let opened = play(&projects, vec![key(KeyCode::Enter)]);
     let screen = &opened.screen;
     assert!(screen.contains("minifactory view"), "{screen}");
-    assert!(!screen.contains("minifactory overview"), "{screen}");
+    assert!(!screen.contains("minifactory view --all"), "{screen}");
     assert!(screen.contains(&repo_name(&three.alpha)), "{screen}");
     for section in ["Running", "Waiting on you", "Queued", "Recently done"] {
         assert!(screen.contains(section), "{section}:\n{screen}");

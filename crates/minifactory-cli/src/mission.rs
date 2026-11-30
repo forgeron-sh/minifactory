@@ -5,7 +5,7 @@ use std::path::Path;
 use anyhow::Result;
 use minifactory_model::{
     BoardError, Decision, Declaration, Drive, DriveId, EntityKind, Group, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, Resolution, Unsettled,
+    MilestoneSnapshot, MissionId, MissionSnapshot, Resolution, SessionState, Unsettled,
 };
 use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
@@ -280,7 +280,7 @@ fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Ou
     let (read, group) = declare(
         &writer,
         &format!("cannot resolve {id} as {resolution}"),
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Resolve { resolution },
         Actor::Human,
@@ -290,6 +290,58 @@ fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Ou
         &read,
         &group,
         format!("{id} resolved as {resolution}: {}", mission.mission.title),
+        json!({ "id": id.to_string(), "state": mission.state.as_str() }),
+    ))
+}
+
+pub fn abandon(input: &str) -> Result<Output> {
+    let id = gated(Actor::from_env()?, "mission abandon", input)?;
+    abandon_of(&crate::init::open()?, id).map(crate::sync::unsent)
+}
+
+/// The mission's session that is live: no end recorded and a heartbeat younger than three
+/// of its intervals. Abandoning under it would leave an agent working on a closed mission.
+fn live_session(store: &Store, id: MissionId, what: &str) -> Result<(), Failure> {
+    let now = crate::write::now();
+    let sessions =
+        crate::run::sessions(store).map_err(|err| Failure::store(what.to_owned(), &err))?;
+    let live = sessions.iter().find(|session| {
+        session.mission == id
+            && match session.state(now) {
+                SessionState::Running => true,
+                SessionState::Stale | SessionState::Ended | SessionState::Lost => false,
+            }
+    });
+    match live {
+        Some(session) => Err(Failure::new(
+            what,
+            format!(
+                "the {} session {} of it is live: its heartbeat is recent and it has not ended",
+                session.role, session.id
+            ),
+            Some(format!("minifactory logs {id}")),
+        )),
+        None => Ok(()),
+    }
+}
+
+fn abandon_of(store: &Store, id: MissionId) -> Result<Output> {
+    let what = format!("cannot abandon {id}");
+    live_session(store, id, &what)?;
+    let writer = writer(store)?;
+    let (read, group) = declare(
+        &writer,
+        &what,
+        &format!("minifactory show {id}"),
+        |_| Ok(id),
+        &Declaration::Abandon,
+        Actor::Human,
+    )?;
+    let mission = read.board().mission();
+    Ok(moved(
+        &read,
+        &group,
+        format!("{id} abandoned: {}", mission.mission.title),
         json!({ "id": id.to_string(), "state": mission.state.as_str() }),
     ))
 }
@@ -345,7 +397,7 @@ fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Out
     let (read, group) = declare(
         &writer,
         &what,
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Hold {
             reason: reason.to_owned(),
@@ -382,7 +434,7 @@ fn release_of(store: &Store, id: MissionId) -> Result<Output> {
     let (read, group) = declare(
         &writer,
         &format!("cannot release {id}"),
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Release,
         Actor::Human,
@@ -412,7 +464,7 @@ pub fn ready_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
 fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
     let writer = writer(store)?;
     let what = format!("cannot validate {id}");
-    let fix = format!("minifactory board {id}");
+    let fix = format!("minifactory show {id}");
     let (read, group) = retried(&what, &fix, || {
         let read = board(writer.store(), id, &what)?;
         let group = read.board().decide(&Declaration::Validate)?;

@@ -10,7 +10,7 @@ use crate::run::Setup;
 
 const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 const REASON: &str = "the reviewer ended without moving the mission";
-const NEXT: &str = "minifactory board MIS-0001";
+const NEXT: &str = "minifactory show MIS-0001";
 const RELEASE: &str = "minifactory mission release MIS-0001";
 
 /// MIS-0001 with both milestones run by the coder: in review, on the fake agent.
@@ -41,7 +41,7 @@ fn hold(repo: &Repo) -> Run {
 /// `run` of `role` on MIS-0001, refused on one line that names the reason and the
 /// release, with the agent never started.
 fn assert_run_refused(setup: &Setup, role: &str) {
-    let run = setup.run(&["run", "MIS-0001", role, "--lane", "full"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", role, "--lane", "full"]);
     let line = run.assert_one_line_error();
     assert!(line.contains(REASON), "{role}: {line}");
     assert!(line.contains(RELEASE), "{role}: {line}");
@@ -64,7 +64,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
     assert_eq!(hold.reason, REASON);
     assert_eq!(hold.next, NEXT);
 
-    let inbox = run(dir, &["inbox"]);
+    let inbox = run(dir, &["status"]);
     assert_eq!(inbox.code, 0, "{}", inbox.stderr);
     let line = inbox
         .stdout
@@ -79,7 +79,15 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         assert_run_refused(&setup, role);
     }
     // Dry run too: the refusal does not depend on launching.
-    let dry = setup.run(&["run", "MIS-0001", "reviewer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "reviewer",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     let line = dry.assert_one_line_error();
     assert!(line.contains(RELEASE), "{line}");
 
@@ -88,10 +96,18 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
     let snapshot = current(&setup.repo);
     assert_eq!(snapshot.state, MissionState::Review);
     assert_eq!(snapshot.held, None);
-    let inbox = run(dir, &["inbox"]);
+    let inbox = run(dir, &["status"]);
     assert!(!inbox.stdout.contains("MIS-0001"), "{}", inbox.stdout);
 
-    let dry = setup.run(&["run", "MIS-0001", "reviewer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "reviewer",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     assert_eq!(dry.code, 0, "{}", dry.stderr);
     assert!(
         dry.stdout.contains("MINIFACTORY_ROLE=reviewer"),
@@ -151,7 +167,15 @@ fn a_fix_round_is_not_lost_by_a_hold() {
     step(dir, &["mission", "release", "MIS-0001"]);
     let after = current(&setup.repo);
     assert_eq!((after.state, after.round), (MissionState::Running, 1));
-    let dry = setup.run(&["run", "MIS-0001", "fixer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "fixer",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     assert_eq!(dry.code, 0, "{}", dry.stderr);
     step_as(dir, "fixer", &["fix", "start", "FIX-0001"]);
 }
@@ -237,8 +261,8 @@ fn a_reason_or_a_next_command_of_more_than_one_line_is_refused_with_nothing_reco
     for (reason, next) in [
         ("first line\nsecond line", NEXT),
         ("first line\r\nsecond line", NEXT),
-        (REASON, "minifactory board MIS-0001\nminifactory inbox"),
-        (REASON, "minifactory board\r\nMIS-0001"),
+        (REASON, "minifactory show MIS-0001\nminifactory status"),
+        (REASON, "minifactory show\r\nMIS-0001"),
         ("", NEXT),
         (REASON, ""),
     ] {
@@ -266,7 +290,7 @@ fn orchestrate_on_a_held_mission_stops_before_any_session() {
     let setup = in_review_setup();
     hold(&setup.repo);
     let before = refs(&setup.repo.path);
-    let run = setup.run(&["orchestrate", "MIS-0001"]);
+    let run = setup.run(&["run", "MIS-0001"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let line = run
         .stdout
@@ -302,7 +326,7 @@ fn hold_release_and_the_inbox_item_have_their_json() {
     assert_eq!(held["reason"], REASON);
     assert_eq!(held["next"], NEXT);
 
-    let inbox = run(dir, &["inbox", "--json"]).json();
+    let inbox = run(dir, &["status", "--json"]).json();
     let item = inbox["items"]
         .as_array()
         .unwrap()

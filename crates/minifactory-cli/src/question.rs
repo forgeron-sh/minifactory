@@ -76,7 +76,7 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
             return Err(Failure::new(
                 ASK,
                 "a human decides and does not ask: a question comes from an agent session (DEC-0017)",
-                Some("answer an agent's question with minifactory question answer <QST-ID> <TEXT>".to_owned()),
+                Some("answer an agent's question with minifactory answer <QST-ID> <TEXT>".to_owned()),
             )
             .into());
         }
@@ -129,13 +129,13 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
 
 /// The question an answer is for, once the gate and the text are checked.
 fn answerable(actor: Actor, input: &str, text: &str) -> Result<QuestionId, Failure> {
-    require_human(actor, "question answer")?;
+    require_human(actor, "answer")?;
     let id: QuestionId = shown::parse(input, EntityKind::Question)?;
     if text.trim().is_empty() {
         return Err(Failure::new(
             format!("cannot answer {id}"),
             "an answer cannot be blank",
-            Some(format!("minifactory question answer {id} <TEXT>")),
+            Some(format!("minifactory answer {id} <TEXT>")),
         ));
     }
     Ok(id)

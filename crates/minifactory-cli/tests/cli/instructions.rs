@@ -63,7 +63,7 @@ fn an_unknown_or_capitalized_word_prints_nothing() {
     let dir = outside();
     for word in ["robot", "Coder"] {
         let result = run(dir.path(), &["instructions", word]);
-        result.assert_one_line_error();
+        result.assert_usage_error();
         assert_eq!(result.stdout, "", "{word}");
     }
 }
@@ -72,7 +72,7 @@ fn an_unknown_or_capitalized_word_prints_nothing() {
 fn no_role_is_a_usage_error() {
     let dir = outside();
     let result = run(dir.path(), &["instructions"]);
-    result.assert_one_line_error();
+    result.assert_usage_error();
     assert_eq!(result.stdout, "");
 }
 

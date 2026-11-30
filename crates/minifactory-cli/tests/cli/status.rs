@@ -58,9 +58,9 @@ fn waiting() -> Repo {
 }
 
 #[test]
-fn inbox_lists_exactly_what_waits_on_a_human_oldest_first() {
+fn status_lists_exactly_what_waits_on_a_human_oldest_first() {
     let repo = waiting();
-    let run = repo.run(&["inbox", "--json"]);
+    let run = repo.run(&["status", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let value = run.json();
     let items = value["items"].as_array().unwrap();
@@ -82,10 +82,11 @@ fn inbox_lists_exactly_what_waits_on_a_human_oldest_first() {
     assert!(items.iter().all(|item| item["waits_for"].is_string()));
 
     // The text holds the same items, in the same order.
-    let run = repo.run(&["inbox"]);
+    let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 4, "{}", run.stdout);
+    // The items, then the line that counts what runs and what is queued.
+    assert_eq!(lines.len(), 5, "{}", run.stdout);
     for (line, item) in lines.iter().zip(items) {
         for field in ["id", "title", "state", "waits_for"] {
             let Value::String(text) = &item[field] else {
@@ -97,21 +98,21 @@ fn inbox_lists_exactly_what_waits_on_a_human_oldest_first() {
 }
 
 #[test]
-fn an_empty_inbox_says_so() {
+fn an_empty_status_says_so() {
     let repo = Repo::new();
-    let run = repo.run(&["inbox"]);
+    let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout.trim_end().lines().count(), 1, "{}", run.stdout);
-    let value = repo.run(&["inbox", "--json"]).json();
+    assert_eq!(run.stdout.trim_end().lines().count(), 2, "{}", run.stdout);
+    let value = repo.run(&["status", "--json"]).json();
     assert_eq!(value["items"], Value::Array(Vec::new()));
 }
 
 #[test]
-fn inbox_writes_nothing() {
+fn status_writes_nothing() {
     let repo = waiting();
     let before = state_of(&repo.path);
-    repo.run(&["inbox"]);
-    repo.run(&["inbox", "--json"]);
+    repo.run(&["status"]);
+    repo.run(&["status", "--json"]);
     assert_eq!(state_of(&repo.path), before);
 }
 
@@ -143,7 +144,7 @@ fn with_a_question() -> (Repo, SessionId) {
 }
 
 fn items(repo: &Repo) -> Vec<Value> {
-    let run = repo.run(&["inbox", "--json"]);
+    let run = repo.run(&["status", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     run.json()["items"].as_array().unwrap().clone()
 }
@@ -173,10 +174,11 @@ fn an_open_question_waits_between_older_and_newer_items() {
         .collect();
     assert!(since.windows(2).all(|pair| pair[0] < pair[1]), "{since:?}");
 
-    let run = repo.run(&["inbox"]);
+    let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    // The items, then the line of counts.
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 3, "{}", run.stdout);
+    assert_eq!(lines.len(), 4, "{}", run.stdout);
     assert!(lines[0].contains("DEC-0001"), "{}", lines[0]);
     for expected in [
         "QST-0001",
@@ -194,12 +196,12 @@ fn an_open_question_waits_between_older_and_newer_items() {
 #[test]
 fn an_answered_question_leaves_the_inbox() {
     let (repo, _) = with_a_question();
-    step(&repo.path, &["question", "answer", "QST-0001", "yes"]);
+    step(&repo.path, &["answer", "QST-0001", "yes"]);
     assert_eq!(item_ids(&items(&repo)), ["DEC-0001", "MIS-0002"]);
-    let run = repo.run(&["inbox"]);
+    let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
-    assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
+    assert_eq!(run.stdout.lines().count(), 3, "{}", run.stdout);
 }
 
 /// QST-0001 asked after QST-0002: the inbox follows the asking, not the numbers.
@@ -231,18 +233,72 @@ fn two_questions_in_their_asking_order() {
     assert_eq!(item_ids(&items), ["QST-0002", "QST-0001"]);
     assert_eq!(items[0]["since"], now - 100);
     assert_eq!(items[1]["since"], now - 10);
-    let run = repo.run(&["inbox"]);
+    let run = repo.run(&["status"]);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 2, "{}", run.stdout);
+    assert_eq!(lines.len(), 3, "{}", run.stdout);
     assert!(lines[0].contains("QST-0002") && lines[0].contains("Asked first"));
     assert!(lines[1].contains("QST-0001") && lines[1].contains("Asked last"));
 }
 
 #[test]
-fn inbox_with_questions_writes_nothing() {
+fn status_with_questions_writes_nothing() {
     let (repo, _) = with_a_question();
     let before = state_of(&repo.path);
-    repo.run(&["inbox"]);
-    repo.run(&["inbox", "--json"]);
+    repo.run(&["status"]);
+    repo.run(&["status", "--json"]);
     assert_eq!(state_of(&repo.path), before);
+}
+
+// MIS-0061 milestone 3: `status` ends with what runs and what is queued.
+
+#[test]
+fn status_ends_with_one_line_counting_running_and_queued_missions() {
+    let repo = Repo::new();
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout.lines().last(),
+        Some("0 running, 0 queued; minifactory view"),
+        "{}",
+        run.stdout
+    );
+    let store = repo.store();
+    let (first, _) = mission(&store, "Runs", 1);
+    declare(&store, first, vec![Declaration::Validate]);
+    let (second, _) = mission(&store, "Waits", 1);
+    declare(&store, second, vec![Declaration::Validate]);
+    let now = crate::sessions::now();
+    crate::sessions::session(
+        &store,
+        first,
+        minifactory_model::Role::Coder,
+        "laptop",
+        now - 60,
+        &[minifactory_model::SessionEvent::Heartbeat { at: at(now - 30) }],
+    );
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout.lines().last(),
+        Some("1 running, 2 queued; minifactory view"),
+        "{}",
+        run.stdout
+    );
+    let value = repo.run(&["status", "--json"]).json();
+    assert_eq!(value["running"], 1, "{value}");
+    assert_eq!(value["queued"], 2, "{value}");
+    assert_eq!(value["items"], Value::Array(Vec::new()), "{value}");
+}
+
+#[test]
+fn the_removed_names_are_refused() {
+    let repo = Repo::new();
+    for args in [
+        &["board", "MIS-0001"][..],
+        &["inbox"],
+        &["overview"],
+        &["question", "answer", "QST-0001", "yes"],
+    ] {
+        repo.run(args).assert_usage_error();
+    }
 }

@@ -1,4 +1,5 @@
-//! `minifactory run`: launch one agent session for a role on a mission, and wait for it.
+//! The single-session launcher behind `minifactory run` and `orchestrate`: one agent session for a
+//! role on a mission, waited for. Its command form is internal (`run <MIS-ID> --launch <ROLE>`).
 //! No vendor is decided: the program comes from `agent.toml` in the user's configuration
 //! directory (DEC-0013), which no repository holds and no session's working tree reaches.
 
@@ -378,7 +379,9 @@ fn render(
                 Some(lane) => lane.as_str().to_owned(),
                 None => {
                     return Err(ConfigIssue {
-                        fix: Some(format!("minifactory run {id} {role} --lane light|full")),
+                        fix: Some(format!(
+                            "minifactory run {id} --launch {role} --lane light|full"
+                        )),
                         ..ConfigIssue::key(
                             key,
                             "uses {lane}, and the mission has none and no --lane was given",
@@ -528,11 +531,17 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
     Err(match turn {
         Turn::Agent(fitting) => (
             format!("{refused} but the {fitting}'s"),
-            format!("minifactory run {id} {fitting}"),
+            match fitting {
+                // A draft is validated by the human before any agent has a turn.
+                Role::Author | Role::Human(_) => format!("minifactory mission ready {id}"),
+                Role::Coder | Role::Reviewer | Role::Fixer => {
+                    format!("minifactory run {id} --step")
+                }
+            },
         ),
         Turn::Milestones => (
             format!("{refused} but the coder's: its milestones are under way"),
-            format!("minifactory run {id} coder"),
+            format!("minifactory run {id} --step"),
         ),
         Turn::Human => (
             format!("{refused}: a human decides"),
@@ -544,7 +553,7 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
         ),
         Turn::Closed => (
             format!("{refused}: no role has work left on it"),
-            format!("minifactory board {id}"),
+            format!("minifactory show {id}"),
         ),
     })
 }
@@ -563,7 +572,7 @@ pub fn resolve_lane(
             format!(
                 "{id} has the lane {own}, and --lane {asked} was given: its lane is not changed"
             ),
-            format!("minifactory run {id} {role}"),
+            format!("minifactory run {id} --launch {role}"),
         )),
         (own, asked) => Ok(own.or(asked)),
     }
@@ -1037,6 +1046,9 @@ pub struct Request<'a> {
     pub lane: Option<Lane>,
     pub timeout: Option<NonZeroU64>,
     pub dry_run: bool,
+    /// Whether a launch outside the mission's worktree is said. A dry run from the main
+    /// tree is how a human sees the next phase, so `run --dry-run` says nothing of it.
+    pub warn_outside: bool,
 }
 
 pub fn run(request: &Request<'_>) -> Result<Output> {
@@ -1057,7 +1069,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let store = crate::init::open()?;
     let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
         Fault::Stop(failure) => failure,
-        Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
+        Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory show {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     resolve_lane(read.board().mission(), request.lane, role)
@@ -1071,10 +1083,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
                 question.id,
                 question.first_line()
             ),
-            Some(format!(
-                "minifactory question answer {} <TEXT>",
-                question.id
-            )),
+            Some(format!("minifactory answer {} <TEXT>", question.id)),
         )
         .into());
     }
@@ -1086,7 +1095,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let config = read_config(&path, &what, planted.as_deref())?;
     let plan = plan(&config, read.board().mission(), role, request.lane)
         .map_err(|issue| config_failure(&what, &path, &issue))?;
-    let outside_line = outside_worktree_line(&store, id, role);
+    let outside_line = outside_worktree_line(&store, id, role).filter(|_| request.warn_outside);
     let planted_line = planted.as_ref().map(|planted| {
         format!(
             "{} is not read: the configuration is read from {}; delete it, or move it there",
@@ -1277,7 +1286,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
                         "it timed out after {seconds} {unit}, so it was stopped with its children"
                     ),
                     Some(format!(
-                        "minifactory run {id} {role} with a longer --timeout"
+                        "minifactory run {id} --step with a longer --timeout"
                     )),
                 ))
                 .with_code(TIMED_OUT))

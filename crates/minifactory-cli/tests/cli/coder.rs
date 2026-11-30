@@ -134,7 +134,7 @@ fn the_last_done_requests_the_review_in_the_same_group() {
         log.as_array().unwrap().last().unwrap()["event"],
         "review_requested"
     );
-    let board = repo.run(&["board", "MIS-0001", "--json"]).json();
+    let board = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(board["mission"]["state"], "review");
     for milestone in board["milestones"].as_array().unwrap() {
         assert_eq!(milestone["state"], "done");
@@ -242,5 +242,5 @@ fn a_step_out_of_order_is_refused_naming_the_expected_step_and_writes_nothing() 
         "coder",
         &["milestone", "tests-written", "MIL-0001"],
     );
-    run.assert_one_line_error();
+    run.assert_usage_error();
 }

@@ -244,7 +244,9 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
         .git(&["rev-parse", "refs/minifactory/counters/sessions"]);
     for args in [
         &CODER[..],
-        &["run", "MIS-0001", "coder", "--lane", "full", "--json"][..],
+        &[
+            "run", "MIS-0001", "--launch", "coder", "--lane", "full", "--json",
+        ][..],
     ] {
         let run = setup.run(args);
         let line = run.assert_one_line_error();
@@ -794,7 +796,7 @@ fn shared_drive(setup: &Setup, name: &str, writer: &str) {
     );
 }
 
-const SECOND: [&str; 5] = ["run", "MIS-0002", "coder", "--lane", "full"];
+const SECOND: [&str; 6] = ["run", "MIS-0002", "--launch", "coder", "--lane", "full"];
 
 #[test]
 fn only_the_drives_the_role_may_write_are_saved() {

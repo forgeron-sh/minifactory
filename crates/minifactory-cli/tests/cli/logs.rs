@@ -124,7 +124,7 @@ fn a_session_with_no_log_says_so_and_names_board() {
             line.contains("SES-0001") && line.contains("no log"),
             "{line}"
         );
-        assert!(line.contains("minifactory board MIS-0001"), "{line}");
+        assert!(line.contains("minifactory show MIS-0001"), "{line}");
     }
 }
 
@@ -139,7 +139,7 @@ fn a_mission_with_no_session_says_so_and_names_board() {
         line.contains("MIS-0001") && line.contains("no session"),
         "{line}"
     );
-    assert!(line.contains("minifactory board MIS-0001"), "{line}");
+    assert!(line.contains("minifactory show MIS-0001"), "{line}");
 }
 
 #[test]

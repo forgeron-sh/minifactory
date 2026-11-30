@@ -105,7 +105,7 @@ mod tests {
     #[test]
     fn a_conflict_is_tried_again_until_an_attempt_succeeds() {
         let calls = Cell::new(0);
-        let result = retried("cannot write", "minifactory board MIS-0001", || {
+        let result = retried("cannot write", "minifactory show MIS-0001", || {
             calls.set(calls.get() + 1);
             if calls.get() < 3 {
                 Err(conflict())
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn a_conflict_on_each_of_three_attempts_fails_with_the_reference_and_its_head() {
         let calls = Cell::new(0);
-        let failure = retried::<()>("cannot write", "minifactory board MIS-0001", || {
+        let failure = retried::<()>("cannot write", "minifactory show MIS-0001", || {
             calls.set(calls.get() + 1);
             Err(conflict())
         })
@@ -133,14 +133,14 @@ mod tests {
         );
         assert!(line.contains("3 attempts"), "{line}");
         assert!(line.contains("head is now"), "{line}");
-        assert!(line.contains("minifactory board MIS-0001"), "{line}");
+        assert!(line.contains("minifactory show MIS-0001"), "{line}");
         assert_eq!(line.lines().count(), 1);
     }
 
     #[test]
     fn any_other_fault_is_not_tried_again() {
         let calls = Cell::new(0);
-        let failure = retried::<()>("cannot write", "minifactory board MIS-0001", || {
+        let failure = retried::<()>("cannot write", "minifactory show MIS-0001", || {
             calls.set(calls.get() + 1);
             Err(Refusal::NoRoundOpen.into())
         })
@@ -148,6 +148,6 @@ mod tests {
         assert_eq!(calls.get(), 1);
         let line = failure.to_string();
         assert!(line.contains("no round is open"), "{line}");
-        assert!(line.contains("fix: minifactory board MIS-0001"), "{line}");
+        assert!(line.contains("fix: minifactory show MIS-0001"), "{line}");
     }
 }

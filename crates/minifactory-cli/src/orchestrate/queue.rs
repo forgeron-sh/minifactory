@@ -1,4 +1,4 @@
-//! The queue of `minifactory orchestrate` with no mission given (DEC-0021, DEC-0025): which
+//! The queue of `minifactory orchestrate` (DEC-0021, DEC-0025, DEC-0040): which
 //! missions are carried and in what order, and what becomes of one that stops. Pure: the
 //! caller reads the store and acts on the answers.
 
@@ -45,6 +45,18 @@ pub fn build(candidates: &[Candidate], questions: &[Question]) -> Vec<MissionId>
         .collect()
 }
 
+/// The next mission to carry: the first of [`build`] that the run has not carried yet. The
+/// queue is read again after each mission, so one validated during the run is found.
+pub fn next(
+    candidates: &[Candidate],
+    questions: &[Question],
+    carried: &[MissionId],
+) -> Option<MissionId> {
+    build(candidates, questions)
+        .into_iter()
+        .find(|id| !carried.contains(id))
+}
+
 /// Whether the queue carries a mission in `state`.
 const fn carried(state: MissionState) -> bool {
     match state {
@@ -75,12 +87,12 @@ fn waiting<'a>(snapshot: &MissionSnapshot, questions: &'a [Question]) -> Option<
 pub enum Disposition {
     /// An interrupt: the run ends, and nothing is recorded.
     Interrupted,
-    /// An agent's question is open: the inbox shows it.
+    /// An agent's question is open: `status` shows it.
     Waiting {
         question: QuestionId,
         first_line: String,
     },
-    /// The mission is in `problem`: the inbox shows it.
+    /// The mission is in `problem`: `status` shows it.
     Problem,
     /// A human changed the mission during the run: it is as they left it.
     Left(MissionState),

@@ -662,7 +662,7 @@ fn refusal_text(refusal: &CleanRefusal) -> String {
 fn refusal_fix(refusal: &CleanRefusal) -> Option<String> {
     match refusal {
         CleanRefusal::Unfinished { mission, .. } => Some(format!(
-            "minifactory board {mission}; its drive is cleaned once it is done or abandoned"
+            "minifactory show {mission}; its drive is cleaned once it is done or abandoned"
         )),
         CleanRefusal::Permanent { .. }
         | CleanRefusal::NoMission { .. }

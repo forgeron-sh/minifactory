@@ -395,8 +395,8 @@ fn sync_shows_the_two_answers_of_a_question_answered_in_two_clones() {
     ask(&pair.a, "coder", coder, &["Keep the old flag?"]);
     ok(&pair.a, &["sync"]);
     ok(&pair.b, &["sync"]);
-    step(&pair.a, &["question", "answer", "QST-0001", "yes"]);
-    step(&pair.b, &["question", "answer", "QST-0001", "no\nnot now"]);
+    step(&pair.a, &["answer", "QST-0001", "yes"]);
+    step(&pair.b, &["answer", "QST-0001", "no\nnot now"]);
     ok(&pair.a, &["sync"]);
     let authority = Pair::refs(&pair.authority);
     let local = Pair::refs(&pair.b);
@@ -506,7 +506,7 @@ const GATES: [&[&str]; 10] = [
     &["mission", "hold", "MIS-0001", "why", "--next", "cmd"],
     &["mission", "release", "MIS-0001"],
     &["mission", "resolve", "MIS-0002", "abandoned"],
-    &["question", "answer", "QST-0001", "yes"],
+    &["answer", "QST-0001", "yes"],
     &[
         "drive",
         "create",

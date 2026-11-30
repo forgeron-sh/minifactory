@@ -9,9 +9,9 @@ use serde_json::Value;
 
 use crate::common::*;
 
-const INTERVAL: u64 = 300;
+pub(crate) const INTERVAL: u64 = 300;
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -19,7 +19,7 @@ fn now() -> u64 {
 }
 
 /// A session of `mission` created through the store, then `events` after it.
-fn session(
+pub(crate) fn session(
     store: &Store,
     mission: MissionId,
     role: Role,
@@ -138,9 +138,8 @@ fn list_shows_each_session_with_its_state() {
     }
     assert!(line_of(&text, "SES-0005").contains("running"));
 
-    let value = ok(&repo, &["list", "sessions", "--json"]).json();
-    assert_eq!(value["type"], "sessions");
-    let entities = value["entities"].as_array().unwrap();
+    let entities = ok(&repo, &["list", "sessions", "--json"]).json_lines();
+    let entities = &entities;
     assert_eq!(entities.len(), 5);
     for (id, state, role, host) in OF_FIRST {
         let entity = entity(entities, id);
@@ -153,21 +152,15 @@ fn list_shows_each_session_with_its_state() {
 }
 
 #[test]
-fn where_state_keeps_the_sessions_in_that_state() {
+fn state_keeps_the_sessions_in_that_state() {
     let (repo, _) = seeded();
-    let value = ok(
-        &repo,
-        &["list", "sessions", "--where", "state=running", "--json"],
-    )
-    .json();
-    let ids: Vec<&str> = value["entities"]
-        .as_array()
-        .unwrap()
+    let rows = ok(&repo, &["list", "sessions", "--state", "running", "--json"]).json_lines();
+    let ids: Vec<&str> = rows
         .iter()
         .map(|entity| entity["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, ["SES-0001", "SES-0005"]);
-    let text = ok(&repo, &["list", "sessions", "--where", "state=running"]).stdout;
+    let text = ok(&repo, &["list", "sessions", "--state", "running"]).stdout;
     assert!(
         text.contains("SES-0001") && text.contains("SES-0005"),
         "{text}"
@@ -176,17 +169,14 @@ fn where_state_keeps_the_sessions_in_that_state() {
         assert!(!text.contains(other), "{text}");
     }
     for (id, state, ..) in &OF_FIRST[1..] {
-        let filter = format!("state={state}");
-        let value = ok(&repo, &["list", "sessions", "--where", &filter, "--json"]).json();
-        let ids: Vec<&str> = value["entities"]
-            .as_array()
-            .unwrap()
+        let rows = ok(&repo, &["list", "sessions", "--state", state, "--json"]).json_lines();
+        let ids: Vec<&str> = rows
             .iter()
             .map(|entity| entity["id"].as_str().unwrap())
             .collect();
-        assert_eq!(ids, [*id], "{filter}");
+        assert_eq!(ids, [*id], "{state}");
     }
-    let refused = repo.run(&["list", "sessions", "--where", "state=done"]);
+    let refused = repo.run(&["list", "sessions", "--state", "done"]);
     let error = refused.assert_one_line_error();
     assert!(error.contains("running|stale|ended|lost"), "{error}");
 }
@@ -256,7 +246,7 @@ fn log_gives_the_events_of_a_session() {
 #[test]
 fn board_lists_the_sessions_of_its_mission() {
     let (repo, now) = seeded();
-    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     let lines: Vec<&str> = text.lines().collect();
     let section = lines
         .iter()
@@ -274,7 +264,7 @@ fn board_lists_the_sessions_of_its_mission() {
     assert!(!text.contains("SES-0005"), "{text}");
     assert!(!text.contains("other-host"), "{text}");
 
-    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     let sessions = value["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 4);
     for (id, state, role, host) in OF_FIRST {
@@ -291,7 +281,7 @@ fn board_lists_the_sessions_of_its_mission() {
         now - 10_000
     );
 
-    let other = ok(&repo, &["board", "MIS-0002", "--json"]).json();
+    let other = ok(&repo, &["show", "MIS-0002", "--json"]).json();
     let ids: Vec<&str> = other["sessions"]
         .as_array()
         .unwrap()
@@ -306,9 +296,9 @@ fn a_board_without_sessions_says_so() {
     let repo = Repo::new();
     let store = repo.store();
     mission(&store, "Quiet", 1);
-    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     assert!(text.lines().any(|line| line == "sessions: none"), "{text}");
-    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     assert_eq!(value["sessions"], Value::Array(Vec::new()));
 }
 
@@ -319,15 +309,50 @@ fn reading_sessions_writes_nothing() {
     for args in [
         &["list", "sessions"][..],
         &["list", "sessions", "--json"],
-        &["list", "sessions", "--where", "state=stale"],
+        &["list", "sessions", "--state", "stale"],
         &["show", "SES-0002"],
         &["show", "SES-0003", "--json"],
         &["log", "SES-0004"],
         &["log", "SES-0001", "--json"],
-        &["board", "MIS-0001"],
-        &["board", "MIS-0001", "--json"],
+        &["show", "MIS-0001"],
+        &["show", "MIS-0001", "--json"],
     ] {
         ok(&repo, args);
         assert_eq!(state_of(&repo.path), before, "{args:?}");
     }
+}
+
+#[test]
+fn mission_keeps_the_sessions_of_that_mission() {
+    let (repo, _) = seeded();
+    let rows = ok(
+        &repo,
+        &["list", "sessions", "--mission", "MIS-0002", "--json"],
+    )
+    .json_lines();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["SES-0005"]
+    );
+    let rows = ok(
+        &repo,
+        &[
+            "list",
+            "sessions",
+            "--mission",
+            "MIS-0001",
+            "--state",
+            "running",
+            "--json",
+        ],
+    )
+    .json_lines();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["SES-0001"]
+    );
 }

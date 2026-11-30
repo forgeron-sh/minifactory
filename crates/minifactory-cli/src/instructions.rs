@@ -172,7 +172,7 @@ mod tests {
     fn required(role: &str) -> Vec<&'static str> {
         let own: &[&str] = match role {
             "coder" => &[
-                "minifactory board",
+                "minifactory show",
                 "minifactory milestone start",
                 "minifactory milestone tests-written",
                 "minifactory milestone implementation-done",
@@ -185,7 +185,7 @@ mod tests {
                 "git worktree list",
             ],
             "fixer" => &[
-                "minifactory board",
+                "minifactory show",
                 "minifactory fix start",
                 "minifactory fix done",
                 "minifactory log",
@@ -194,7 +194,7 @@ mod tests {
                 "minifactory show <FIX-ID>",
             ],
             "reviewer" => &[
-                "minifactory board",
+                "minifactory show",
                 "minifactory log",
                 "minifactory checks",
                 "minifactory review valid",

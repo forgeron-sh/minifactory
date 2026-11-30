@@ -157,7 +157,7 @@ fn refused_for_qst1(setup: &Setup, args: &[&str]) {
     assert!(!line.contains("over two lines"), "{args:?}: {line}");
     assert!(!line.contains("QST-0002"), "{args:?}: {line}");
     assert!(
-        line.contains("minifactory question answer QST-0001"),
+        line.contains("minifactory answer QST-0001"),
         "{args:?}: {line}"
     );
     assert_eq!(
@@ -195,7 +195,11 @@ fn a_question_does_not_block_another_role_or_mission() {
     ask_and_exit(&setup, &["Which name?"]);
 
     let _ = std::fs::remove_file(&setup.mark);
-    let run = launch(&setup, &[], &["run", "MIS-0002", "coder", "--lane", "full"]);
+    let run = launch(
+        &setup,
+        &[],
+        &["run", "MIS-0002", "--launch", "coder", "--lane", "full"],
+    );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 
@@ -207,7 +211,7 @@ fn a_question_does_not_block_another_role_or_mission() {
     let run = launch(
         &setup,
         &[],
-        &["run", "MIS-0001", "reviewer", "--lane", "full"],
+        &["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
@@ -218,10 +222,7 @@ fn an_answered_question_unblocks_its_role() {
     let setup = asking();
     ask_and_exit(&setup, &["Which name?"]);
     refused_for_qst1(&setup, &CODER);
-    let answered = run(
-        &setup.repo.path,
-        &["question", "answer", "QST-0001", "This one"],
-    );
+    let answered = run(&setup.repo.path, &["answer", "QST-0001", "This one"]);
     assert_eq!(answered.code, 0, "{}", answered.stderr);
     let run = launch(&setup, &[], &CODER);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -248,10 +249,7 @@ fn a_coder_asking_during_its_milestones_is_refused_then_resumed_with_the_answer(
     assert_eq!(shown["state"], "running");
 
     refused_for_qst1(&setup, &CODER);
-    let answered = run(
-        &setup.repo.path,
-        &["question", "answer", "QST-0001", "This one"],
-    );
+    let answered = run(&setup.repo.path, &["answer", "QST-0001", "This one"]);
     assert_eq!(answered.code, 0, "{}", answered.stderr);
 
     let env_file = setup.repo.outside().join("env");
@@ -313,10 +311,7 @@ fn the_next_session_gets_the_answers_once() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(answers_seen(&first).is_empty());
     for question in ["QST-0002", "QST-0001"] {
-        let answered = crate::common::run(
-            &setup.repo.path,
-            &["question", "answer", question, "This one"],
-        );
+        let answered = crate::common::run(&setup.repo.path, &["answer", question, "This one"]);
         assert_eq!(answered.code, 0, "{}", answered.stderr);
     }
 
@@ -395,10 +390,7 @@ fn fixed_config(setup: &Setup) {
 fn a_failed_relaunch_keeps_the_answers_for_the_next_agent() {
     let setup = asking();
     ask_and_exit(&setup, &["Which name?"]);
-    let answered = run(
-        &setup.repo.path,
-        &["question", "answer", "QST-0001", "This one"],
-    );
+    let answered = run(&setup.repo.path, &["answer", "QST-0001", "This one"]);
     assert_eq!(answered.code, 0, "{}", answered.stderr);
     failed_relaunch(&setup);
     assert_eq!(end_of(&session(&setup, 2)), Some(Ending::Failed));

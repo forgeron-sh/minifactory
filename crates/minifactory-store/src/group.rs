@@ -185,7 +185,8 @@ fn advanced(group: &Group) -> Option<MissionId> {
             MissionEvent::Validated { .. }
             | MissionEvent::Started { .. }
             | MissionEvent::Held { .. }
-            | MissionEvent::Released { .. },
+            | MissionEvent::Released { .. }
+            | MissionEvent::Abandoned { .. },
         )
         | Change::Milestone(_)
         | Change::Fix(_)

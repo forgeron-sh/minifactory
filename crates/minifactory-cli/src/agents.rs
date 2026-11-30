@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{Decision, DecisionStatus};
+use minifactory_store::Store;
 use serde_json::json;
 
 use crate::failure::Failure;
@@ -62,6 +63,38 @@ fn is_current(path: &Path, text: &str) -> Result<bool, Failure> {
     }
 }
 
+/// Writes `AGENTS.md` in the main working tree from the accepted decisions, as `run` does,
+/// and says what to do with it. A failure is the caller's to report, never to fail on.
+pub fn write_main(store: &Store) -> Result<Option<String>, Failure> {
+    let what = format!("cannot write {FILE}");
+    let root = store
+        .main_root()
+        .map_err(|err| Failure::store(&what, &err))?;
+    let Listed {
+        snapshots: decisions,
+        ..
+    } = read::listed::<Decision>(store)?;
+    let text = digest(&decisions);
+    let path = root.join(FILE);
+    std::fs::write(&path, &text)
+        .map_err(|err| Failure::new(format!("cannot write {}", path.display()), err, None))?;
+    uncommitted_note(store, &text)
+}
+
+/// The line that says `AGENTS.md` is to be committed, when HEAD does not hold `text`: a
+/// mission worktree starts from the base, so it sees the file only once the base holds it.
+fn uncommitted_note(store: &Store, text: &str) -> Result<Option<String>, Failure> {
+    let same = store
+        .committed_text(FILE)
+        .map_err(|err| Failure::store(format!("cannot read {FILE} in HEAD"), &err))?
+        .is_some_and(|committed| committed == text);
+    Ok((!same).then(|| {
+        format!(
+            "{FILE} is not committed: mission worktrees start from the base and see it once it is; git add {FILE}, then git commit"
+        )
+    }))
+}
+
 pub fn run(check: bool) -> Result<Output> {
     let store = crate::init::open()?;
     let Some(root) = store.workdir() else {
@@ -105,18 +138,9 @@ pub fn run(check: bool) -> Result<Output> {
         std::fs::write(&path, &text)
             .map_err(|err| Failure::new(format!("cannot write {shown_path}"), err, None))?;
         lines.push(format!("wrote {shown_path}: {count} accepted decisions"));
-        // A mission worktree starts from the base, so it sees the file only once the
-        // base holds it as written.
-        let same = store
-            .committed_text(FILE)
-            .map_err(|err| Failure::store(format!("cannot read {FILE} in HEAD"), &err))?
-            .is_some_and(|committed| committed == text);
-        if !same {
-            lines.push(format!(
-                "{FILE} is not committed: mission worktrees start from the base and see it once it is; git add {FILE}, then git commit"
-            ));
-        }
-        committed = Some(same);
+        let note = uncommitted_note(&store, &text)?;
+        committed = Some(note.is_none());
+        lines.extend(note);
         None
     };
     lines.extend(
