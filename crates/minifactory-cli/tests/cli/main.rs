@@ -32,6 +32,8 @@ mod flow;
 #[cfg(unix)]
 mod held;
 #[cfg(test)]
+mod help;
+#[cfg(test)]
 mod init;
 #[cfg(test)]
 mod instructions;
