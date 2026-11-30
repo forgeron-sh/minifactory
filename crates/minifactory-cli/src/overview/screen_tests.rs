@@ -555,7 +555,7 @@ fn an_error_while_a_project_is_open_comes_back_to_the_overview_with_the_error_on
     );
     // The other projects are still shown.
     assert!(
-        line_with(&played.screen, "beta").contains("waiting 1"),
+        line_with(&played.screen, "beta").contains("◆ 1 waiting"),
         "{}",
         played.screen
     );
@@ -616,7 +616,7 @@ fn a_new_reading_on_the_clock_and_on_r_shows_what_changed_in_a_project() {
         ];
         let played = play_steps(&projects, steps);
         assert!(
-            line_with(&played.screen, "beta").contains("waiting 2"),
+            line_with(&played.screen, "beta").contains("◆ 2 waiting"),
             "{}",
             played.screen
         );
@@ -632,7 +632,7 @@ fn a_new_reading_on_the_clock_and_on_r_shows_what_changed_in_a_project() {
     ];
     let played = play_steps(&[project("beta", beta.path())], steps);
     assert!(
-        line_with(&played.screen, "beta").contains("waiting 1"),
+        line_with(&played.screen, "beta").contains("◆ 1 waiting"),
         "{}",
         played.screen
     );

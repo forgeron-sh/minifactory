@@ -28,6 +28,50 @@ impl Tone {
     }
 }
 
+/// The style of a tone in the full-screen views: none without colour, which leaves the
+/// glyph and the word to carry the state. Selection and bold are not colour and are set
+/// by the caller.
+pub fn style(colour: bool, tone: Tone) -> ratatui::style::Style {
+    use ratatui::style::{Color, Modifier, Style};
+    if !colour {
+        return Style::new();
+    }
+    match tone {
+        Tone::Success => Style::new().fg(Color::Green),
+        Tone::Warning => Style::new().fg(Color::Yellow),
+        Tone::Danger => Style::new().fg(Color::Red),
+        Tone::Dim => Style::new().add_modifier(Modifier::DIM),
+    }
+}
+
+/// The style of secondary text.
+pub fn dim(colour: bool) -> ratatui::style::Style {
+    style(colour, Tone::Dim)
+}
+
+/// The glyph of a state, in the style of its tone.
+pub fn mark_span(colour: bool, state: &str) -> ratatui::text::Span<'static> {
+    let (glyph, tone) = mark(state);
+    ratatui::text::Span::styled(
+        glyph,
+        tone.map_or_else(ratatui::style::Style::new, |tone| style(colour, tone)),
+    )
+}
+
+/// Key hints on a line: each key in normal text and its word secondary, two spaces apart.
+pub fn hints(colour: bool, hints: &[(String, String)]) -> Vec<ratatui::text::Span<'static>> {
+    use ratatui::text::Span;
+    let mut spans = Vec::new();
+    for (index, (key, what)) in hints.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::raw(key.clone()));
+        spans.push(Span::styled(format!(" {what}"), dim(colour)));
+    }
+    spans
+}
+
 /// `text` in `tone` when `colour` is on, else as it is.
 pub fn paint_with(colour: bool, tone: Tone, text: &str) -> String {
     if colour {

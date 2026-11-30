@@ -5,13 +5,13 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Wrap};
 
 use super::app::{App, Ask, Mode, Typing};
 use super::model::{Item, Panel, Section, items, split_log};
-use crate::ui::{self, Tone};
+use crate::ui;
 
 const DETAIL_KEYS: [(&str, &str); 4] = [
     ("↑↓", "scroll"),
@@ -28,30 +28,12 @@ const KEYS: [(&str, &str); 6] = [
     ("q", "quit"),
 ];
 
-/// The style of a tone: none without colour, which leaves the glyph and the word.
-fn tone_style(colour: bool, tone: Tone) -> Style {
-    if !colour {
-        return Style::new();
-    }
-    match tone {
-        Tone::Success => Style::new().fg(Color::Green),
-        Tone::Warning => Style::new().fg(Color::Yellow),
-        Tone::Danger => Style::new().fg(Color::Red),
-        Tone::Dim => Style::new().add_modifier(Modifier::DIM),
-    }
-}
-
 fn dim(colour: bool) -> Style {
-    tone_style(colour, Tone::Dim)
+    ui::dim(colour)
 }
 
-/// The glyph of a state, in the tone of its state.
 fn mark_span(colour: bool, state: &str) -> Span<'static> {
-    let (glyph, tone) = ui::mark(state);
-    Span::styled(
-        glyph,
-        tone.map_or_else(Style::new, |tone| tone_style(colour, tone)),
-    )
+    ui::mark_span(colour, state)
 }
 
 /// `text` on exactly `width` columns: cut with `…` when it is longer, else padded.
@@ -108,7 +90,7 @@ fn draw_top(frame: &mut Frame<'_>, app: &App, area: Rect, colour: bool) {
         width += text.chars().count();
         spans.push(Span::styled(
             text,
-            tone.map_or_else(Style::new, |tone| tone_style(colour, tone)),
+            tone.map_or_else(Style::new, |tone| ui::style(colour, tone)),
         ));
     }
     let [left, right] = Layout::horizontal([
@@ -147,28 +129,17 @@ fn footer_line(app: &App, colour: bool) -> Line<'static> {
         let s = if strays == 1 { "" } else { "s" };
         notes.push(format!("{strays} stray{s} (minifactory status)"));
     }
-    let mut spans: Vec<Span<'static>> = Vec::new();
     hints.extend(
         screen
             .iter()
             .map(|(key, what)| ((*key).to_owned(), (*what).to_owned())),
     );
-    let mut first = true;
+    let mut spans: Vec<Span<'static>> = Vec::new();
     for note in notes {
-        if !first {
-            spans.push(Span::raw("  "));
-        }
         spans.push(Span::styled(note, dim(colour)));
-        first = false;
+        spans.push(Span::raw("  "));
     }
-    for (key, what) in hints {
-        if !first {
-            spans.push(Span::raw("  "));
-        }
-        spans.push(Span::raw(key));
-        spans.push(Span::styled(format!(" {what}"), dim(colour)));
-        first = false;
-    }
+    spans.extend(ui::hints(colour, &hints));
     Line::from(spans)
 }
 
@@ -344,7 +315,7 @@ fn draw_panel(frame: &mut Frame<'_>, panel: &Panel, area: Rect, colour: bool) {
             format!(" {}", panel.state),
             ui::mark(panel.state)
                 .1
-                .map_or_else(Style::new, |tone| tone_style(colour, tone)),
+                .map_or_else(Style::new, |tone| ui::style(colour, tone)),
         ),
     ];
     for fact in &panel.facts {

@@ -11,7 +11,8 @@ use ratatui::Terminal;
 use ratatui::backend::Backend;
 use ratatui::layout::{Constraint, Layout};
 use ratatui::style::{Modifier, Style};
-use ratatui::widgets::{List, ListItem, ListState, Paragraph};
+use ratatui::text::{Line as TextLine, Span};
+use ratatui::widgets::Paragraph;
 
 use super::model::{Line, open, read_all};
 use super::projects::Project;
@@ -25,7 +26,13 @@ use crate::view::{Exit, Input, Next, REFRESH, World, event_loop, interrupts};
 
 const CONFIRM: &str =
     "Quit minifactory view --all? Ctrl-C again or y to quit, any other key to stay.";
-const KEYS: &str = "up/down move  Enter open  r read now  q quit  Ctrl-C quit (asks first)";
+const KEYS: [(&str, &str); 5] = [
+    ("↑↓", "move"),
+    ("⏎", "open"),
+    ("r", "read now"),
+    ("q", "quit"),
+    ("Ctrl-C", "quit (asks first)"),
+];
 
 /// What the loop does after a key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +120,7 @@ impl Screen {
     }
 
     /// Draws the screen, with colour for the states when `colour` is on.
-    pub(super) fn draw_with(&self, frame: &mut Frame<'_>, _colour: bool) {
+    pub(super) fn draw_with(&self, frame: &mut Frame<'_>, colour: bool) {
         let [header, body, status, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Fill(1),
@@ -123,27 +130,64 @@ impl Screen {
         .areas(frame.area());
         let count = self.lines.len();
         let s = if count == 1 { "" } else { "s" };
+        let right = format!("{count} project{s}  read {}", utc(self.read_at));
+        let [left, right_area] = Layout::horizontal([
+            Constraint::Fill(1),
+            Constraint::Length(u16::try_from(right.chars().count()).unwrap_or(u16::MAX)),
+        ])
+        .areas(header);
         frame.render_widget(
-            Paragraph::new(format!(
-                "minifactory view --all  {count} project{s}  read {}",
-                utc(self.read_at)
-            ))
-            .style(Style::new().add_modifier(Modifier::BOLD)),
-            header,
+            Paragraph::new("minifactory view --all")
+                .style(Style::new().add_modifier(Modifier::BOLD)),
+            left,
         );
-        let list = List::new(self.lines.iter().map(|line| ListItem::new(line.text())))
-            .highlight_symbol("> ")
-            .highlight_style(Style::new().add_modifier(Modifier::REVERSED));
-        let mut state = ListState::default().with_selected(Some(self.selected));
-        frame.render_stateful_widget(list, body, &mut state);
+        frame.render_widget(Paragraph::new(right), right_area);
+        let width = usize::from(body.width);
+        let rows: Vec<TextLine<'static>> = self
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| row_line(line, index == self.selected, width, colour))
+            .collect();
+        frame.render_widget(Paragraph::new(rows), body);
         let line = if self.confirming {
             CONFIRM
         } else {
             &self.status
         };
         frame.render_widget(Paragraph::new(line), status);
-        frame.render_widget(Paragraph::new(KEYS), footer);
+        let hints: Vec<(String, String)> = KEYS
+            .iter()
+            .map(|(key, what)| ((*key).to_owned(), (*what).to_owned()))
+            .collect();
+        frame.render_widget(
+            Paragraph::new(TextLine::from(crate::ui::hints(colour, &hints))),
+            footer,
+        );
     }
+}
+
+/// One project's line: its pieces in their tones; the selected one in plain reverse video,
+/// which needs no colour.
+fn row_line(line: &Line, selected: bool, width: usize, colour: bool) -> TextLine<'static> {
+    let mut spans = Vec::new();
+    for (index, (text, tone)) in line.cells().into_iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        let style = tone.map_or_else(Style::new, |tone| crate::ui::style(colour, tone));
+        spans.push(Span::styled(text, style));
+    }
+    if selected {
+        let used: usize = spans.iter().map(|span| span.content.chars().count()).sum();
+        let mut plain: Vec<Span<'static>> = spans
+            .into_iter()
+            .map(|span| Span::raw(span.content.into_owned()))
+            .collect();
+        plain.push(Span::raw(" ".repeat(width.saturating_sub(used))));
+        return TextLine::from(plain).style(Style::new().add_modifier(Modifier::REVERSED));
+    }
+    TextLine::from(spans)
 }
 
 /// What the opened project's screen reads and writes: its store, and no act.

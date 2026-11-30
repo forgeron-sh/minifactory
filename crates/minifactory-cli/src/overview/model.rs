@@ -28,23 +28,56 @@ pub struct Line {
 }
 
 impl Line {
-    /// The line as the screen and the printed form show it.
-    pub fn text(&self) -> String {
-        let path = self.path.display();
+    /// The pieces of the line on the screen, left to right: the name, the counts with
+    /// their glyphs, the path. A piece in a tone is painted when colour is on.
+    pub fn cells(&self) -> Vec<(String, Option<crate::ui::Tone>)> {
+        use crate::ui::Tone;
+        let path = (self.path.display().to_string(), Some(Tone::Dim));
+        let name = (self.name.clone(), None);
         match &self.state {
             Ok(counts) => {
-                let strays = if counts.strays > 0 {
-                    format!("  strays {}", counts.strays)
-                } else {
-                    String::new()
-                };
-                format!(
-                    "{}  running {}  waiting {}  queued {}{strays}  {path}",
-                    self.name, counts.running, counts.waiting, counts.queued
-                )
+                let mut cells = vec![
+                    name,
+                    (
+                        format!(
+                            "{} {} running",
+                            crate::ui::mark("running").0,
+                            counts.running
+                        ),
+                        Some(Tone::Warning),
+                    ),
+                    (
+                        format!("{} {} waiting", crate::ui::waits(), counts.waiting),
+                        None,
+                    ),
+                    (format!("{} queued", counts.queued), None),
+                ];
+                if counts.strays > 0 {
+                    cells.push((format!("! {} strays", counts.strays), Some(Tone::Warning)));
+                }
+                cells.push(path);
+                cells
             }
-            Err(error) => format!("{}  unreadable: {error}  {path}", self.name),
+            Err(error) => vec![
+                name,
+                (
+                    format!("{} unreadable: {error}", crate::ui::mark("failed").0),
+                    Some(Tone::Danger),
+                ),
+                path,
+            ],
         }
+    }
+
+    /// The line as the screen shows it, its pieces two spaces apart, for the tests to
+    /// compare as one string.
+    #[cfg(test)]
+    pub fn text(&self) -> String {
+        self.cells()
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>()
+            .join("  ")
     }
 
     /// The plain form: `project <name> running R waiting W queued Q strays S <path>`, the

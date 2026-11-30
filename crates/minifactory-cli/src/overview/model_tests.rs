@@ -228,7 +228,7 @@ fn a_stray_ref_is_counted_and_shown() {
     let lines = read_all(&[project("stray", f.path())], f.now);
     assert_eq!(counts(&lines[0]).strays, 1);
     assert!(
-        lines[0].text().contains("  strays 1  "),
+        lines[0].text().contains("  ! 1 strays  "),
         "{}",
         lines[0].text()
     );
