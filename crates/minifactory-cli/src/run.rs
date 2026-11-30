@@ -1449,12 +1449,12 @@ impl<'a> Recorder<'a> {
             Store::open(&dir)
                 .and_then(|own| {
                     // After a drive save, the drive's refs go too (DEC-0020). Otherwise
-                    // the session's ref alone: a ref diverged elsewhere must not stop a
-                    // heartbeat (NB-0084).
+                    // the session's ref alone, and its log's once it has one: a ref
+                    // diverged elsewhere must not stop a heartbeat (NB-0084).
                     if full {
                         own.push(&authority)
                     } else {
-                        own.push_one(&authority, session)
+                        own.push_session(&authority, session)
                     }
                 })
                 .map_err(|err| err.to_string())
@@ -1675,9 +1675,9 @@ impl<'a> Recorder<'a> {
         let at = self.at();
         self.write(SessionEvent::Ended { at, how }, "its end");
         self.keep_log();
-        // The push of a record sends the session's ref alone: the log goes with a full one.
+        // The push after the end sends the log ref with the session's.
         if self.log_kept {
-            self.push_save();
+            self.push();
         }
         self.finish(limit);
     }

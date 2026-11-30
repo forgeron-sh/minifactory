@@ -649,6 +649,36 @@ impl Store {
         )
     }
 
+    /// Pushes the ref of session `id` and, when it has one here, its log ref (DEC-0039),
+    /// in one atomic push, under the rules of [`Self::push_one`]: no other ref is sent,
+    /// so a ref diverged elsewhere stops neither.
+    pub fn push_session(&self, remote: &str, id: SessionId) -> Result<(), StoreError> {
+        let reference = layout::ref_of(id);
+        let log = layout::log_ref(id);
+        let (head, log_head) = {
+            let _held = self.lock()?;
+            let head = self
+                .head_of(&reference)
+                .map_err(|err| match err {
+                    StoreError::Git { .. } => StoreError::corrupt(&reference, err.to_string()),
+                    other => other,
+                })?
+                .ok_or_else(|| StoreError::Missing {
+                    reference: reference.clone(),
+                })?;
+            let log_head = self.head_of(&log).map_err(|err| match err {
+                StoreError::Git { .. } => StoreError::corrupt(&log, err.to_string()),
+                other => other,
+            })?;
+            (head, log_head)
+        };
+        let mut refspecs = vec![format!("{head}:{reference}")];
+        refspecs.extend(log_head.map(|head| format!("{head}:{log}")));
+        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+        args.extend(refspecs.iter().map(String::as_str));
+        self.run_git("push", &args)
+    }
+
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
     /// moves all of them or none, and refuses any that does not move forward, so a push
     /// over a stale head fails as a whole. Each ref is moved by compare-and-swap on the

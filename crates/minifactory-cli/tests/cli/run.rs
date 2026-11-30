@@ -2109,3 +2109,47 @@ fn the_push_at_the_end_of_the_session_sends_its_log() {
             .trim_end()
     );
 }
+
+/// The end of a session sends its own ref and its log ref, and nothing else: an unrelated
+/// ref that diverged from the authority's stops neither (supervisor's addition to the
+/// first review).
+#[test]
+fn the_end_push_sends_the_session_and_its_log_though_an_unrelated_ref_diverged() {
+    let setup = Setup::new();
+    let bare = with_authority(&setup);
+    // A decision both sides hold, then moved on the authority to a commit that is not
+    // an ancestor of ours: a push of every ref is refused as a whole.
+    decision(&setup.repo.store(), "Held by both");
+    let synced = run(&setup.repo.path, &["sync"]);
+    assert_eq!(synced.code, 0, "{}", synced.stderr);
+    let decision_ref = "refs/minifactory/decisions/DEC-0001";
+    let tree = git(&bare, &["hash-object", "-w", "-t", "tree", "/dev/null"]);
+    let other = git(&bare, &["commit-tree", &tree, "-m", "elsewhere"]);
+    git(&bare, &["update-ref", decision_ref, &other]);
+
+    let before = refs(&bare);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        git(&bare, &["rev-parse", LOG_REF]),
+        git(&setup.repo.path, &["rev-parse", LOG_REF])
+    );
+    let session_ref = "refs/minifactory/sessions/SES-0001";
+    assert_eq!(
+        git(&bare, &["rev-parse", session_ref]),
+        git(&setup.repo.path, &["rev-parse", session_ref])
+    );
+    // The diverged ref is left as it was, and no other ref moved.
+    assert_eq!(git(&bare, &["rev-parse", decision_ref]), other);
+    let mut moved: Vec<String> = refs(&bare)
+        .into_iter()
+        .filter(|line| !before.contains(line))
+        .filter_map(|line| {
+            line.split_whitespace()
+                .find(|word| word.starts_with("refs/"))
+                .map(str::to_owned)
+        })
+        .collect();
+    moved.sort();
+    assert_eq!(moved, [LOG_REF, session_ref], "{moved:?}");
+}
