@@ -9,7 +9,11 @@ const FIX: &str = "minifactory list decisions, or minifactory sync to fetch it";
 /// `show DEC-0099` in the form `form`, with the colour variables as the caller sets them.
 fn failing(dir: &Path, form: &str, extra: &[(&str, &str)], args: &[&str]) -> Run {
     let mut command = minifactory(dir);
-    command.env("MINIFACTORY_FORM", form).env_remove("NO_COLOR");
+    // The runner's own TERM (often `dumb` in CI) would turn colour off.
+    command
+        .env("MINIFACTORY_FORM", form)
+        .env_remove("NO_COLOR")
+        .env_remove("TERM");
     for (key, value) in extra {
         command.env(key, value);
     }
