@@ -212,7 +212,8 @@ fn check_fails_after_a_decision_is_accepted() {
     // A proposed decision is not in the digest: the file stays current.
     let id = decision(&repo.store(), "Accepted later");
     ok(&repo.path, &["agents", "--check"]);
-    step(&repo.path, &["decision", "accept", &id.to_string()]);
+    // Accepted behind the command's back: `decision accept` writes the file itself.
+    decide(&repo.store(), id, DecisionEvent::Accepted { decision: id });
     let before = state_of(&repo.path);
     let run = repo.run(&["agents", "--check"]);
     let line = run.assert_one_line_error();
@@ -443,6 +444,12 @@ fn accept_writes_agents_md_in_the_main_tree_and_says_to_commit_it() {
     assert_eq!(check.code, 0, "{}{}", check.stdout, check.stderr);
 }
 
+/// Makes the worktree of MIS-0001, which prints a line for it and one for its drive.
+fn step_worktree(repo: &Repo) {
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
 #[test]
 fn accept_run_from_a_mission_worktree_writes_the_main_tree() {
     let repo = Repo::new();
@@ -454,8 +461,8 @@ fn accept_run_from_a_mission_worktree_writes_the_main_tree() {
             "decision", "propose", "--title", "Rule", "--body", "Say it.",
         ],
     );
-    let worktree = step(&repo.path, &["worktree", "MIS-0001"]).stdout;
-    let worktree = PathBuf::from(worktree.trim());
+    step_worktree(&repo);
+    let worktree = repo.path.join(".minifactory/worktrees/MIS-0001");
     let run = step(&worktree, &["decision", "accept", "DEC-0001"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(repo.path.join("AGENTS.md").exists());
