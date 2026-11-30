@@ -84,16 +84,19 @@ fn status_lists_exactly_what_waits_on_a_human_oldest_first() {
     // The text holds the same items, in the same order.
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stdout.lines().collect();
-    // The items, then the line that counts what runs and what is queued.
-    assert_eq!(lines.len(), 5, "{}", run.stdout);
+    // Each item on a `waits` line then its `next` line; then what runs and is queued.
+    let lines = waits_lines(&run.stdout);
+    assert_eq!(lines.len(), 4, "{}", run.stdout);
+    assert_eq!(run.stdout.lines().count(), 4 * 2 + 2, "{}", run.stdout);
     for (line, item) in lines.iter().zip(items) {
-        for field in ["id", "title", "state", "waits_for"] {
+        for field in ["id", "title", "state"] {
             let Value::String(text) = &item[field] else {
                 panic!("{field} is text")
             };
             assert!(line.contains(text.as_str()), "{line} lacks {text}");
         }
+        let waits_for = item["waits_for"].as_str().unwrap().replace(' ', "-");
+        assert!(line.contains(&waits_for), "{line} lacks {waits_for}");
     }
 }
 
@@ -102,7 +105,11 @@ fn an_empty_status_says_so() {
     let repo = Repo::new();
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout.trim_end().lines().count(), 2, "{}", run.stdout);
+    assert_eq!(
+        run.stdout, "waits none\nrunning 0\nqueued 0\n",
+        "{}",
+        run.stdout
+    );
     let value = repo.run(&["status", "--json"]).json();
     assert_eq!(value["items"], Value::Array(Vec::new()));
 }
@@ -177,16 +184,10 @@ fn an_open_question_waits_between_older_and_newer_items() {
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     // The items, then the line of counts.
-    let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 4, "{}", run.stdout);
+    let lines = waits_lines(&run.stdout);
+    assert_eq!(lines.len(), 3, "{}", run.stdout);
     assert!(lines[0].contains("DEC-0001"), "{}", lines[0]);
-    for expected in [
-        "QST-0001",
-        "open",
-        "waits for an answer",
-        "MIS-0001",
-        "Keep the old flag?",
-    ] {
+    for expected in ["QST-0001", "open", "an-answer", "Keep the old flag?"] {
         assert!(lines[1].contains(expected), "{} lacks {expected}", lines[1]);
     }
     assert!(!run.stdout.contains("two tools"), "{}", run.stdout);
@@ -201,7 +202,7 @@ fn an_answered_question_leaves_the_inbox() {
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
-    assert_eq!(run.stdout.lines().count(), 3, "{}", run.stdout);
+    assert_eq!(waits_lines(&run.stdout).len(), 2, "{}", run.stdout);
 }
 
 /// QST-0001 asked after QST-0002: the inbox follows the asking, not the numbers.
@@ -234,8 +235,8 @@ fn two_questions_in_their_asking_order() {
     assert_eq!(items[0]["since"], now - 100);
     assert_eq!(items[1]["since"], now - 10);
     let run = repo.run(&["status"]);
-    let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 3, "{}", run.stdout);
+    let lines = waits_lines(&run.stdout);
+    assert_eq!(lines.len(), 2, "{}", run.stdout);
     assert!(lines[0].contains("QST-0002") && lines[0].contains("Asked first"));
     assert!(lines[1].contains("QST-0001") && lines[1].contains("Asked last"));
 }
@@ -256,12 +257,8 @@ fn status_ends_with_one_line_counting_running_and_queued_missions() {
     let repo = Repo::new();
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(
-        run.stdout.lines().last(),
-        Some("0 running, 0 queued; minifactory view"),
-        "{}",
-        run.stdout
-    );
+    let tail: Vec<&str> = run.stdout.lines().rev().take(2).collect();
+    assert_eq!(tail, ["queued 0", "running 0"], "{}", run.stdout);
     let store = repo.store();
     let (first, _) = mission(&store, "Runs", 1);
     declare(&store, first, vec![Declaration::Validate]);
@@ -278,12 +275,8 @@ fn status_ends_with_one_line_counting_running_and_queued_missions() {
     );
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(
-        run.stdout.lines().last(),
-        Some("1 running, 2 queued; minifactory view"),
-        "{}",
-        run.stdout
-    );
+    let tail: Vec<&str> = run.stdout.lines().rev().take(2).collect();
+    assert_eq!(tail, ["queued 2", "running 1"], "{}", run.stdout);
     let value = repo.run(&["status", "--json"]).json();
     assert_eq!(value["running"], 1, "{value}");
     assert_eq!(value["queued"], 2, "{value}");
@@ -301,4 +294,12 @@ fn the_removed_names_are_refused() {
     ] {
         repo.run(args).assert_usage_error();
     }
+}
+
+/// The `waits` lines of `status`, in order: one for each item.
+fn waits_lines(stdout: &str) -> Vec<&str> {
+    stdout
+        .lines()
+        .filter(|line| line.starts_with("waits ") && *line != "waits none")
+        .collect()
 }

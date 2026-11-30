@@ -42,7 +42,7 @@ fn hold(repo: &Repo) -> Run {
 /// release, with the agent never started.
 fn assert_run_refused(setup: &Setup, role: &str) {
     let run = setup.run(&["run", "MIS-0001", "--launch", role, "--lane", "full"]);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(line.contains(REASON), "{role}: {line}");
     assert!(line.contains(RELEASE), "{role}: {line}");
     assert!(!setup.ran(), "{role} was launched");
@@ -71,8 +71,13 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         .lines()
         .find(|line| line.contains("MIS-0001"))
         .unwrap_or_else(|| panic!("MIS-0001 not in the inbox: {}", inbox.stdout));
-    for word in ["held", "waits for release", REASON, NEXT] {
-        assert!(line.contains(word), "{word}: {line}");
+    assert_eq!(line, "waits MIS-0001 held release Ready", "{line}");
+    for word in [format!("reason {REASON}"), format!("next {NEXT}")] {
+        assert!(
+            inbox.stdout.lines().any(|l| l == word),
+            "{word}: {}",
+            inbox.stdout
+        );
     }
 
     for role in ROLES {
@@ -88,7 +93,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         "full",
         "--dry-run",
     ]);
-    let line = dry.assert_one_line_error();
+    let line = dry.assert_one_line_refusal();
     assert!(line.contains(RELEASE), "{line}");
 
     let released = step(dir, &["mission", "release", "MIS-0001"]);
@@ -233,7 +238,7 @@ fn hold_and_release_are_refused_to_every_agent_role_with_nothing_recorded() {
             role,
             &["mission", "hold", "MIS-0001", REASON, "--next", NEXT],
         );
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(line.contains("minifactory mission hold"), "{role}: {line}");
         assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
         assert_eq!(refs(&repo.path), held_before, "{role} held it");
@@ -242,7 +247,7 @@ fn hold_and_release_are_refused_to_every_agent_role_with_nothing_recorded() {
     let held_before = refs(&repo.path);
     for role in ROLES {
         let run = run_as(&repo.path, role, &["mission", "release", "MIS-0001"]);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(
             line.contains("minifactory mission release"),
             "{role}: {line}"
@@ -298,7 +303,13 @@ fn orchestrate_on_a_held_mission_stops_before_any_session() {
         .find(|line| line.contains("stopped"))
         .unwrap_or_else(|| panic!("no stop line: {}{}", run.stdout, run.stderr));
     assert!(line.contains(REASON), "{line}");
-    assert!(line.contains(RELEASE), "{line}");
+    assert!(
+        run.stdout
+            .lines()
+            .any(|l| l.starts_with("next ") && l.contains(RELEASE)),
+        "{}",
+        run.stdout
+    );
     let error = run.stderr.trim_end().lines().last().unwrap_or_default();
     assert!(error.contains(REASON), "{error}");
     assert!(error.contains(RELEASE), "{error}");

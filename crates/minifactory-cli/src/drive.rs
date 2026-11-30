@@ -159,36 +159,51 @@ pub fn create(
         Ok(drive)
     })?;
     let issues: Vec<String> = drive.issues().iter().map(ToString::to_string).collect();
-    let mut line = format!(
-        "{} created: {} ({}, {}, {}; writers {}; readers {})",
-        drive.id,
-        drive.name,
-        drive.scope,
-        drive.lifetime,
-        drive.layout,
-        if drive.writers.is_empty() {
-            "none".to_owned()
-        } else {
-            roles(&drive.writers).join(", ")
-        },
-        readers_text(&drive.readers)
-    );
-    if !issues.is_empty() {
-        line = format!("{line}; note: {}", issues.join("; "));
+    let writers = if drive.writers.is_empty() {
+        "none".to_owned()
+    } else {
+        roles(&drive.writers).join(",")
+    };
+    let readers = match &drive.readers {
+        Readers::Everyone => "everyone".to_owned(),
+        Readers::Only(only) if only.is_empty() => "nobody".to_owned(),
+        Readers::Only(only) => roles(only).join(","),
+    };
+    let mut plain = vec![format!(
+        "drive {} created {} {} {} {writers} {readers} {}",
+        drive.id, drive.scope, drive.lifetime, drive.layout, drive.name
+    )];
+    let mut human = vec![
+        crate::ui::ok(&format!("{} created  {}", drive.id, drive.name)),
+        crate::ui::note(&format!(
+            "{} · {} · {} · writers {} · readers {}",
+            drive.scope,
+            drive.lifetime,
+            drive.layout,
+            writers.replace(',', ", "),
+            readers.replace(',', ", ")
+        )),
+    ];
+    for issue in &issues {
+        plain.push(format!("note {issue}"));
+        human.push(crate::ui::note(&format!("note: {issue}")));
     }
-    Ok(crate::sync::unsent(Output::new(
-        vec![line],
-        json!({
-            "id": drive.id.to_string(),
-            "name": drive.name,
-            "scope": drive.scope.as_str(),
-            "lifetime": drive.lifetime.as_str(),
-            "layout": drive.layout.as_str(),
-            "writers": roles(&drive.writers),
-            "readers": readers_json(&drive.readers),
-            "issues": issues,
-        }),
-    )))
+    Ok(crate::sync::unsent(
+        Output::new(
+            plain,
+            json!({
+                "id": drive.id.to_string(),
+                "name": drive.name,
+                "scope": drive.scope.as_str(),
+                "lifetime": drive.lifetime.as_str(),
+                "layout": drive.layout.as_str(),
+                "writers": roles(&drive.writers),
+                "readers": readers_json(&drive.readers),
+                "issues": issues,
+            }),
+        )
+        .with_human(human),
+    ))
 }
 
 /// The one line a command on a cleaned drive fails with: when it was cleaned (DEC-0014).
@@ -236,7 +251,8 @@ pub fn read_failure(
             format!("cannot run {name} as {actor}"),
             err,
             Some(format!("a reader of {id} runs {typed}, or the human does")),
-        ),
+        )
+        .refused(),
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Drive),
         StoreError::DriveCleaned { at, .. } => cleaned(what, id, *at),
         StoreError::NoSuchSave { saves, .. } => Failure::new(
@@ -297,7 +313,8 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
             Some(format!(
                 "a writer of {id} runs minifactory drive save {id}, or the human does; minifactory show {id} lists its writers"
             )),
-        ),
+        )
+        .refused(),
         StoreError::DriveMoved { .. } => Failure::new(
             what,
             err,
@@ -418,14 +435,18 @@ pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let saved = save_folder(&writer, id, actor, message.unwrap_or("saved"))?;
+    let state = if saved.written { "saved" } else { "unchanged" };
     let line = format!(
-        "{id} {} at {}: {} file{}, {} bytes",
-        if saved.written { "saved" } else { "unchanged" },
+        "drive {id} {state} {} {} {}",
+        saved.head, saved.size.files, saved.size.bytes
+    );
+    let human = crate::ui::ok(&format!(
+        "{id} {state}  {}  {} file{} · {} bytes",
         saved.head,
         saved.size.files,
         if saved.size.files == 1 { "" } else { "s" },
         saved.size.bytes
-    );
+    ));
     Ok(Output::new(
         vec![line],
         json!({
@@ -435,7 +456,8 @@ pub fn save(input: &str, message: Option<&str>) -> Result<Output> {
             "files": saved.size.files,
             "bytes": saved.size.bytes,
         }),
-    ))
+    )
+    .with_human(vec![human]))
 }
 
 /// The files the folder holds that are not in the head it was restored at.
@@ -490,6 +512,7 @@ pub fn restore(input: &str) -> Result<Output> {
                 "a reader of {id} runs minifactory drive restore {id}, or the human does"
             )),
         )
+        .refused()
         .into());
     }
     // Before the folder is compared: what it holds can no longer be saved anyway.
@@ -521,7 +544,8 @@ pub fn restore(input: &str) -> Result<Output> {
             format!("cannot run minifactory drive restore as {actor}"),
             &err,
             None,
-        ),
+        )
+        .refused(),
         other => match over_cap_fix(id, &other) {
             Some(fix) => Failure::new(&what, &other, Some(fix)),
             None => Failure::store_or(
@@ -537,13 +561,20 @@ pub fn restore(input: &str) -> Result<Output> {
         .drive_size(id)
         .map_err(|err| Failure::store(&what, &err))?;
     let files = size.map_or(0, |size| size.files);
+    let head_text = head.map_or_else(|| "none".to_owned(), |head| head.to_string());
+    let access = if read_only { "read-only" } else { "writable" };
     let line = format!(
-        "{id} restored at {} in {}: {files} file{}{}",
-        shown_head(head),
-        folder.display(),
-        if files == 1 { "" } else { "s" },
-        if read_only { ", read-only" } else { "" }
+        "drive {id} restored {head_text} {files} {access} {}",
+        folder.display()
     );
+    let human = vec![
+        crate::ui::ok(&format!(
+            "{id} restored  {}  {files} file{} · {access}",
+            shown_head(head),
+            if files == 1 { "" } else { "s" }
+        )),
+        crate::ui::note(&folder.display().to_string()),
+    ];
     Ok(Output::new(
         vec![line],
         json!({
@@ -553,7 +584,8 @@ pub fn restore(input: &str) -> Result<Output> {
             "files": files,
             "read_only": read_only,
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 pub fn status(input: &str) -> Result<Output> {
@@ -577,11 +609,13 @@ pub fn status(input: &str) -> Result<Output> {
     if let Some(at) = drive.cleaned {
         let at = crate::time::utc(at);
         return Ok(Output::new(
-            vec![format!(
-                "{id} was cleaned on {at}: its content is gone for good (DEC-0014); its folder is not compared"
-            )],
+            vec![format!("drive {id} cleaned {at}")],
             json!({ "id": id.to_string(), "cleaned": at }),
-        ));
+        )
+        .with_human(vec![
+            format!("{id}  cleaned on {at}"),
+            crate::ui::note("its content is gone for good (DEC-0014); its folder is not compared"),
+        ]));
     }
     let what = format!("cannot compare the folder of {id}");
     let folder = folder(&store, id)?;
@@ -601,39 +635,43 @@ pub fn status(input: &str) -> Result<Output> {
         .drive_head(id)
         .map_err(|err| Failure::store(&what, &err))?;
     let moved = head != since;
-    let list = |label: &str, paths: &[String]| {
-        if paths.is_empty() {
-            None
-        } else {
-            Some(format!("{label} {}", paths.join(", ")))
-        }
-    };
-    let parts: Vec<String> = [
-        list("added", &changes.added),
-        list("modified", &changes.modified),
-        list("removed", &changes.removed),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let changed = if parts.is_empty() {
-        "no change".to_owned()
-    } else {
-        parts.join("; ")
-    };
-    let ref_line = if moved {
+    let since_text = since.map_or_else(|| "none".to_owned(), |head| head.to_string());
+    let changed =
+        !(changes.added.is_empty() && changes.modified.is_empty() && changes.removed.is_empty());
+    let mut plain = vec![
         format!(
-            "the ref moved to {}: minifactory drive restore {id} before saving",
+            "drive {id} {}",
+            if changed { "changed" } else { "unchanged" }
+        ),
+        format!("since {since_text}"),
+        format!("ref {}", if moved { "moved" } else { "unmoved" }),
+    ];
+    let mut human = vec![format!(
+        "{id}  {} since {}",
+        if changed { "changed" } else { "no change" },
+        shown_head(since)
+    )];
+    for (label, paths) in [
+        ("added", &changes.added),
+        ("modified", &changes.modified),
+        ("removed", &changes.removed),
+    ] {
+        for path in paths {
+            plain.push(format!("{label} {path}"));
+            human.push(format!("  {label:<9} {path}"));
+        }
+    }
+    if moved {
+        let restore = format!("minifactory drive restore {id}");
+        human.push(crate::ui::note(&format!(
+            "the ref moved to {}: restore before saving",
             shown_head(head)
-        )
-    } else {
-        "the ref has not moved".to_owned()
-    };
+        )));
+        human.push(crate::ui::next(&restore));
+        plain.push(format!("next {restore}"));
+    }
     Ok(Output::new(
-        vec![format!(
-            "{id}: {changed} since {}; {ref_line}",
-            shown_head(since)
-        )],
+        plain,
         json!({
             "id": id.to_string(),
             "since": since.map(|head| head.to_string()),
@@ -644,7 +682,8 @@ pub fn status(input: &str) -> Result<Output> {
             "modified": changes.modified,
             "removed": changes.removed,
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 /// Why a drive is not cleaned, on one line, a time in UTC.
@@ -734,30 +773,38 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
             Err(err) => return Err(failed(id, &cleaned, &err).into()),
         }
     }
-    let reached = match &authority {
-        Some(name) => format!("{name} reached"),
-        None => "no authority configured, so it was cleaned in this clone only".to_owned(),
-    };
-    let mut text: Vec<String> = cleaned
-        .iter()
-        .map(|(id, content, folder)| {
-            format!(
-                "{id} cleaned: {}; its folder {} is left as it is; {reached}",
-                content.map_or_else(
-                    || "it was never saved".to_owned(),
-                    |head| format!("content ref at {head} deleted")
-                ),
-                folder.display()
+    let reached = authority.clone().unwrap_or_else(|| "none".to_owned());
+    let mut text: Vec<String> = Vec::new();
+    let mut human: Vec<String> = Vec::new();
+    for (id, content, folder) in &cleaned {
+        let head = content.map_or_else(|| "never-saved".to_owned(), |head| head.to_string());
+        text.push(format!(
+            "cleaned {id} {head} {reached} {}",
+            folder.display()
+        ));
+        human.push(crate::ui::ok(&format!(
+            "{id} cleaned  {}",
+            content.map_or_else(
+                || "it was never saved".to_owned(),
+                |head| format!("content ref at {head} deleted")
             )
-        })
-        .collect();
-    text.extend(
-        skipped
-            .iter()
-            .map(|(id, reason)| format!("{id} skipped: {reason}")),
-    );
+        )));
+        human.push(crate::ui::note(&format!(
+            "its folder {} is left as it is; {}",
+            folder.display(),
+            match &authority {
+                Some(name) => format!("{name} reached"),
+                None => "no authority configured, so cleaned in this clone only".to_owned(),
+            }
+        )));
+    }
+    for (id, reason) in &skipped {
+        text.push(format!("skipped {id} {reason}"));
+        human.push(crate::ui::warn(&format!("{id} skipped  {reason}")));
+    }
     if text.is_empty() {
-        text.push("no drive to clean".to_owned());
+        text.push("cleaned none".to_owned());
+        human.push(crate::ui::note("no drive to clean"));
     }
     Ok(Output::new(
         text,
@@ -774,7 +821,8 @@ pub fn clean(input: Option<&str>) -> Result<Output> {
             "authority": authority,
             "reached": authority.is_some(),
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 /// A drive's caps as `show` and `drive caps` print them.
@@ -823,10 +871,16 @@ pub fn caps(input: &str, bytes: Option<u64>, files: Option<u64>) -> Result<Outpu
         Ok(after)
     })?;
     let caps = drive.caps();
-    Ok(crate::sync::unsent(Output::new(
-        vec![format!("{id} caps: {}", caps_text(caps))],
-        json!({ "id": id.to_string(), "caps": caps_json(caps) }),
-    )))
+    Ok(crate::sync::unsent(
+        Output::new(
+            vec![format!("drive {id} caps {} {}", caps.bytes, caps.files)],
+            json!({ "id": id.to_string(), "caps": caps_json(caps) }),
+        )
+        .with_human(vec![crate::ui::ok(&format!(
+            "{id} caps  {}",
+            caps_text(caps).replace(", ", " · ")
+        ))]),
+    ))
 }
 
 /// The options of `drive caps` that raise the caps `issues` exceed; empty when none.

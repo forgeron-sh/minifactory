@@ -47,6 +47,58 @@ impl Line {
         }
     }
 
+    /// The plain form: `project <name> running R waiting W queued Q strays S <path>`, the
+    /// path last; an unreadable project is `project <name> unreadable <path>` and an
+    /// `error` line.
+    pub fn plain(&self) -> Vec<String> {
+        let path = self.path.display();
+        match &self.state {
+            Ok(counts) => vec![format!(
+                "project {} running {} waiting {} queued {} strays {} {path}",
+                crate::ui::token(&self.name),
+                counts.running,
+                counts.waiting,
+                counts.queued,
+                counts.strays
+            )],
+            Err(error) => vec![
+                format!("project {} unreadable {path}", crate::ui::token(&self.name)),
+                format!("error {error}"),
+            ],
+        }
+    }
+
+    /// The human form, the name padded to `width`: the counts with their glyphs, the path
+    /// dimmed.
+    pub fn human(&self, width: usize) -> Vec<String> {
+        use crate::ui::{Tone, paint};
+        let path = paint(Tone::Dim, &self.path.display().to_string());
+        match &self.state {
+            Ok(counts) => {
+                let strays = if counts.strays > 0 {
+                    format!("  ! {} strays", counts.strays)
+                } else {
+                    String::new()
+                };
+                vec![format!(
+                    "{:<width$}  {}  {}  {} queued{strays}  {path}",
+                    self.name,
+                    paint(Tone::Warning, &format!("● {} running", counts.running)),
+                    format!("{} {} waiting", crate::ui::waits(), counts.waiting),
+                    counts.queued
+                )]
+            }
+            Err(error) => vec![
+                format!(
+                    "{:<width$}  {}  {path}",
+                    self.name,
+                    crate::ui::fail("unreadable")
+                ),
+                crate::ui::note(error),
+            ],
+        }
+    }
+
     pub fn json(&self) -> Value {
         let counts = self.state.as_ref().ok();
         json!({

@@ -101,7 +101,7 @@ fn abandon_is_a_human_gate_refused_to_every_agent_role() {
     for role in ["author", "coder", "reviewer", "fixer"] {
         let before = refs(&repo.path);
         let run = run_as(&repo.path, role, &["mission", "abandon", "MIS-0002"]);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(line.contains("human gate"), "{role}: {line}");
         assert_eq!(refs(&repo.path), before, "{role}");
     }

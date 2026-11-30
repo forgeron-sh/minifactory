@@ -222,7 +222,7 @@ fn an_agent_role_is_refused_with_nothing_made() {
             &["worktree", "MIS-0001", "--remove"][..],
         ] {
             let run = run_as(&repo.path, role, args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(line.contains("minifactory worktree"), "{role}: {line}");
             assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
         }
@@ -236,7 +236,7 @@ fn an_agent_role_may_not_remove_an_existing_worktree() {
     let repo = setup();
     step_text(&repo, &["worktree", "MIS-0001"]);
     let run = run_as(&repo.path, "coder", &["worktree", "MIS-0001", "--remove"]);
-    run.assert_one_line_error();
+    run.assert_one_line_refusal();
     assert!(wt_path(&repo).is_dir());
 }
 
@@ -544,7 +544,7 @@ fn a_drive_folder_with_no_marker_and_an_entry_is_kept_with_a_warning() {
     assert!(
         run.stdout
             .lines()
-            .any(|line| line == format!("DRV-0001 kept in {}", here.display())),
+            .any(|line| line == format!("drive DRV-0001 kept {}", here.display())),
         "{}",
         run.stdout
     );

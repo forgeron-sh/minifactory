@@ -31,10 +31,16 @@ use crate::view::{Exit, Keys, leave, scoped};
 
 /// The overview as printed: one line per project, or one JSON value.
 pub fn printed(lines: &[Line]) -> Output {
+    let width = lines
+        .iter()
+        .map(|line| line.name.chars().count())
+        .max()
+        .unwrap_or(0);
     Output::new(
-        lines.iter().map(Line::text).collect(),
+        lines.iter().flat_map(Line::plain).collect(),
         serde_json::json!({ "projects": lines.iter().map(Line::json).collect::<Vec<_>>() }),
     )
+    .with_human(lines.iter().flat_map(|line| line.human(width)).collect())
 }
 
 pub fn run(json: bool) -> Result<Output> {

@@ -6,14 +6,57 @@ use serde_json::Value;
 
 use crate::failure::Failure;
 
-/// Says `line` on stderr now, as `minifactory: <line>`, for a command that works for a
-/// long time and tells what it found as it finds it. Like `main`, it drops a write that
-/// fails: nowhere is left to say it.
+/// Says `line` on stderr now, as a warning of the reader's form, for a command that works
+/// for a long time and tells what it found as it finds it. Like `main`, it drops a write
+/// that fails: nowhere is left to say it.
 pub fn warn_now(line: &str) {
+    say(&warning_text(line));
+}
+
+/// One line on stderr. A write error has nowhere to be reported, so it is dropped.
+pub fn say(line: &str) {
     let mut stderr = std::io::stderr().lock();
-    writeln!(stderr, "minifactory: {line}")
+    writeln!(stderr, "{line}")
         .and_then(|()| stderr.flush())
         .ok();
+}
+
+/// `text` on stdout, flushed: the one place a result, help or an in-flight line is
+/// written. The caller decides what a failed write means (a closed pipe).
+pub fn print(text: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(text.as_ref())?;
+    stdout.flush()
+}
+
+/// One line of a long command's progress on stdout, as it happens. A closed pipe is an
+/// end like any other: the final value says the same, so the write is dropped.
+pub fn progress(line: &str) {
+    print(format!("{line}\n")).ok();
+}
+
+/// A warning as stderr shows it: `! text` in the human form, `warning: text` otherwise.
+pub fn warning_text(line: &str) -> String {
+    let reader = crate::form::reader();
+    match reader.form {
+        crate::form::Form::Human => crate::ui::paint_with(
+            reader.colour,
+            crate::ui::Tone::Warning,
+            &format!("! {line}"),
+        ),
+        crate::form::Form::Plain | crate::form::Form::Json => format!("warning: {line}"),
+    }
+}
+
+/// A failure as stderr shows it, in the form of the reader. In the JSON form stdout also
+/// carries it, as before (see `main`).
+pub fn failure_text(failure: &Failure) -> String {
+    let reader = crate::form::reader();
+    match reader.form {
+        crate::form::Form::Human => failure.human(reader.colour),
+        crate::form::Form::Plain => failure.plain(),
+        crate::form::Form::Json => failure.json_flat(),
+    }
 }
 
 pub struct Output {
@@ -30,6 +73,9 @@ pub struct Output {
     code: Option<u8>,
     /// With these, `--json` prints one value per line, one for each, instead of `json`.
     json_lines: Option<Vec<Value>>,
+    /// What the human form prints instead of `text`, which is the plain form. A command
+    /// that has none prints its plain lines to the human too.
+    human: Option<Vec<String>>,
 }
 
 impl Output {
@@ -41,6 +87,49 @@ impl Output {
             warnings: Vec::new(),
             code: None,
             json_lines: None,
+            human: None,
+        }
+    }
+
+    /// Adds a line to the plain form and one to the human form, which must already exist.
+    pub fn push_both(&mut self, plain: String, human: String) {
+        self.text.push(plain);
+        self.human.get_or_insert_with(Vec::new).push(human);
+    }
+
+    /// The lines of the human form (DEC-0041), styled by [`crate::ui`].
+    #[must_use]
+    pub fn with_human(self, lines: Vec<String>) -> Self {
+        Self {
+            human: Some(lines),
+            ..self
+        }
+    }
+
+    /// The lines of the human form, or the plain lines when there are none.
+    pub fn human_lines(&self) -> &[String] {
+        self.human.as_deref().unwrap_or(&self.text)
+    }
+
+    /// What stdout shows for a reader of this form.
+    pub fn render(&self, form: crate::form::Form) -> String {
+        match form {
+            crate::form::Form::Json => self.json_line(),
+            crate::form::Form::Human => match &self.human {
+                Some(lines) => lines.iter().map(|line| format!("{line}\n")).collect(),
+                None => self
+                    .text
+                    .iter()
+                    .flat_map(|line| {
+                        crate::ui::humanize(line)
+                            .split('\n')
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .map(|line| format!("{line}\n"))
+                    .collect(),
+            },
+            crate::form::Form::Plain => self.text(),
         }
     }
 
@@ -63,6 +152,11 @@ impl Output {
             json_lines: Some(lines),
             ..self
         }
+    }
+
+    /// Adds a warning when there is one.
+    pub fn warn_text(&mut self, line: Option<String>) {
+        self.warnings.extend(line);
     }
 
     /// Adds a line for stderr.

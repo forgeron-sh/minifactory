@@ -16,7 +16,7 @@ The goal is a first review with no blocking finding. A fix round costs more than
 
 ## Where your notes live
 
-The mission has a drive, restored in the worktree you work in. Its identifier is on the first line of `minifactory show <MIS-ID>`. Its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`. Your files are:
+The mission has a drive, restored in the worktree you work in. Its identifier is on the `drive` line of `minifactory show <MIS-ID>`. Its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`. Your files are:
 
 - `milestones/<MIL-ID>/contract.md`, the contract of the milestone;
 - `milestones/<MIL-ID>/notes.md`, your notes of the milestone;
@@ -28,7 +28,7 @@ The drive is saved by `minifactory milestone start`, `minifactory milestone done
 ## Phase 0: read
 
 1. Run `minifactory show <MIS-ID>`: the mission, its objective, scope, checklist, `touches` and the decisions it lists as decided. Run `minifactory show <DEC-ID>` for each decision listed, and read the project's `AGENTS.md` when it exists.
-2. In the same output, after its first line (the drive identifier), the milestones in order, with their identifiers. They are titles only: run `minifactory show <MIL-ID>` for each milestone and read its body, which is the specification your contract rows cover.
+2. In the same output, the `milestone` lines give the milestones in order, with their identifiers. They are titles only: run `minifactory show <MIL-ID>` for each milestone and read its body, which is the specification your contract rows cover.
 3. Run `minifactory notebook --for <MIS-ID>`: the open notes whose file matches the mission's touches. Read the ones the mission names. Nothing else is required reading.
 4. Find the code you will change or call with a search, read those ranges, and stop reading once you can name the exact change.
 5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below. Read the body of the milestone you resume with `minifactory show <MIL-ID>` too.

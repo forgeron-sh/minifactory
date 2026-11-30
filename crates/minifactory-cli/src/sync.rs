@@ -34,13 +34,19 @@ pub fn unsent(output: Output) -> Output {
         return output;
     };
     let mut lines: Vec<String> = output.text().lines().map(str::to_owned).collect();
-    lines.push(format!(
-        "not sent to {authority}: minifactory sync sends it"
-    ));
+    lines.push(format!("unsent {authority}"));
+    lines.push("next minifactory sync".to_owned());
+    let mut human: Vec<String> = output
+        .render(crate::form::Form::Human)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    human.push(crate::ui::note(&format!("not sent to {authority}")));
+    human.push(crate::ui::next("minifactory sync"));
     if let Value::Object(map) = &mut json {
         map.insert("sent".to_owned(), json!(false));
     }
-    let mut next = Output::new(lines, json);
+    let mut next = Output::new(lines, json).with_human(human);
     for warning in output.warnings() {
         next.warn(warning.clone());
     }
@@ -173,16 +179,15 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
             None => line,
         }
     }));
-    text.extend(fetched.refused.iter().map(|stray| {
-        format!(
-            "not fetched {}: {}",
-            stray.reference,
-            stray_reason(stray.reason)
-        )
-    }));
+    text.extend(
+        fetched
+            .refused
+            .iter()
+            .map(|stray| format!("refused {} {}", stray.reference, stray_reason(stray.reason))),
+    );
     text.extend(fetched.tampered.iter().map(|flag| {
         format!(
-            "tampered {}: {}; minifactory log {} shows its history",
+            "tampered {} {}; minifactory log {} shows its history",
             flag.reference,
             flag.reason,
             id_of(&flag.reference)
@@ -192,7 +197,7 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
     // so this is a state to wait on before it is a fault (NB-0024).
     text.extend(fetched.boards.iter().map(|flag| {
         format!(
-            "board of {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory show {}",
+            "board {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory show {}",
             id_of(&flag.reference),
             flag.reason,
             id_of(&flag.reference)
@@ -205,11 +210,11 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
         )
     }));
     text.extend(fetched.dropped.iter().map(|reference| {
-        format!("dropped {reference}: its drive was cleaned, so its content is deleted here too")
+        format!("dropped {reference} its drive was cleaned, so its content is deleted here too")
     }));
     text.extend(junk.iter().map(|stray| {
         format!(
-            "junk {}: {}; a push carries it to {authority}, remove it with git update-ref -d {}",
+            "junk {} {}; a push carries it to {authority}, remove it with git update-ref -d {}",
             stray.reference,
             stray_reason(stray.reason),
             stray.reference
@@ -217,14 +222,15 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
     }));
     let pushed = match &synced.pushed {
         Pushed::Sent => {
-            text.push(format!("pushed to {authority}"));
+            text.push(format!("pushed {authority}"));
             true
         }
         Pushed::Refused { .. } => {
-            text.push(format!("nothing pushed to {authority}"));
+            text.push(format!("unpushed {authority}"));
             false
         }
     };
+    let human = text.iter().map(|line| human_line(line)).collect();
     let output = Output::new(
         text,
         json!({
@@ -248,9 +254,29 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
             "pushed": pushed,
         }),
     );
+    let output = output.with_human(human);
     match &synced.pushed {
         Pushed::Sent => output,
         Pushed::Refused { reason } => output.failed(refused(authority, &fetched.diverged, reason)),
+    }
+}
+
+/// The human form of one line of the report: what moved is `✓`, what needs a look `!`,
+/// what was left as it was dim, a refused push `✗`.
+fn human_line(line: &str) -> String {
+    use crate::ui::{Tone, note, ok, paint};
+    match line.split_once(' ') {
+        Some(("fetched", reference)) => ok(&format!("fetched {reference}")),
+        Some(("pushed", authority)) => ok(&format!("pushed to {authority}")),
+        Some(("unpushed", authority)) => {
+            paint(Tone::Danger, &format!("✗ nothing pushed to {authority}"))
+        }
+        Some(("dropped", rest)) => note(&format!("dropped {rest}")),
+        Some((
+            keyword @ ("diverged" | "refused" | "tampered" | "board" | "content" | "junk"),
+            rest,
+        )) => paint(Tone::Warning, &format!("! {keyword} {rest}")),
+        Some(_) | None => line.to_owned(),
     }
 }
 

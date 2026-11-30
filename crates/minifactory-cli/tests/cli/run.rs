@@ -429,7 +429,7 @@ fn dry_run_shows_the_exact_role_word_and_refuses_a_malformed_marker() {
     // A marker that is set but is not an agent role is refused (DEC-0012).
     for marker in ["", "agent:reviewer", "Reviewer", "human"] {
         let run = setup.run_in(&setup.repo.path, Some(marker), &dry);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(
             line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
             "{marker:?}: {line}"
@@ -689,7 +689,7 @@ fn each_role_is_accepted_only_in_the_state_that_fits_it() {
                 );
                 continue;
             }
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(line.contains(id.as_str()), "{role} on {state}: {line}");
             assert!(
                 line.contains(&format!("is {state}")),
@@ -726,7 +726,7 @@ fn a_refused_role_is_refused_before_the_config_is_read() {
     let setup = Setup::new();
     std::fs::remove_file(setup.config_path()).unwrap();
     let run = setup.run(&["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"]);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(line.contains("is ready"), "{line}");
     assert!(line.contains("but the coder's"), "{line}");
     assert!(line.contains("minifactory run MIS-0001 --step"), "{line}");
@@ -800,7 +800,7 @@ fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
     for marker in ["", "agent:coder", "Coder", "human"] {
         std::fs::remove_file(&setup.mark).ok();
         let run = setup.run_in(&dir, Some(marker), &CODER);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(
             line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
             "{marker:?}: {line}"
@@ -878,7 +878,7 @@ fn the_role_marker_reaches_the_session_and_never_runs_later_commands() {
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     // Inside the session, the human gate is refused: the session is agent:coder.
-    assert!(run.stdout.contains("gate=[1]"), "{}", run.stdout);
+    assert!(run.stdout.contains("gate=[3]"), "{}", run.stdout);
     let shown = setup.repo.run(&["show", "MIS-0002", "--json"]).json();
     assert_eq!(shown["state"], "draft");
     // The same caller, after run, is still the human.
@@ -1001,7 +1001,7 @@ fn refused_to_an_agent(role: &str) {
                 args.push("--dry-run");
             }
             let run = setup.run_in(&setup.repo.path, Some(role), &args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(
                 line.starts_with("minifactory: cannot run minifactory run as "),
                 "{line}"
@@ -1011,7 +1011,7 @@ fn refused_to_an_agent(role: &str) {
             assert!(line.contains("fix:"), "{line}");
             args.push("--json");
             let run = setup.run_in(&setup.repo.path, Some(role), &args);
-            assert_eq!(run.code, 1);
+            assert_eq!(run.code, 3);
             assert!(run.json()["error"]["what"].is_string(), "{}", run.stdout);
         }
     }
@@ -1207,7 +1207,7 @@ fn an_absurd_timeout_does_not_hide_a_role_that_does_not_fit() {
             args.push("--dry-run");
         }
         let run = setup.run(&args);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(line.contains("not the reviewer's turn"), "{line}");
         assert!(!line.contains("--timeout"), "{line}");
     }
@@ -1485,7 +1485,7 @@ fn a_config_in_the_main_tree_or_the_worktree_is_refused_for_a_run_in_a_worktree(
         .lines()
         .next()
         .unwrap()
-        .split_once(" created at ")
+        .split_once(" created ")
         .unwrap();
     let worktree = PathBuf::from(path);
     assert!(worktree.is_dir(), "{}", added.stdout);
@@ -1604,7 +1604,7 @@ fn a_config_in_both_places_uses_the_users_and_warns_once() {
         let lines: Vec<&str> = run.stderr.lines().collect();
         assert_eq!(lines.len(), 1, "{args:?}: one warning expected: {lines:?}");
         let warning = lines[0];
-        assert!(warning.starts_with("minifactory: "), "{warning}");
+        assert!(warning.starts_with("warning: "), "{warning}");
         assert!(
             warning.contains(&setup.planted_path().display().to_string()),
             "the planted file is not named: {warning}"
@@ -1829,7 +1829,7 @@ fn a_mission_role_run_from_the_main_tree_warns_once_and_still_launches() {
         assert!(setup.ran(), "{role} on {id} did not launch");
         let lines: Vec<&str> = run.stderr.lines().collect();
         assert_eq!(lines.len(), 1, "{role} on {id}: {:?}", run.stderr);
-        assert_eq!(lines[0], format!("minifactory: {line}"), "{role} on {id}");
+        assert_eq!(lines[0], format!("warning: {line}"), "{role} on {id}");
         std::fs::remove_file(&setup.mark).unwrap();
     }
 }
@@ -1853,11 +1853,7 @@ fn a_dry_run_from_the_main_tree_keeps_the_warning_and_plans_as_before() {
             "{}",
             run.stdout
         );
-        assert_eq!(
-            run.stderr,
-            format!("minifactory: {line}\n"),
-            "{role} on {id}"
-        );
+        assert_eq!(run.stderr, format!("warning: {line}\n"), "{role} on {id}");
     }
 }
 

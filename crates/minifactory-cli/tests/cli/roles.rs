@@ -12,7 +12,7 @@ const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 fn refused_to(repo: &Repo, role: &str, args: &[&str], command: &str) {
     let before = refs(&repo.path);
     let run = run_as(&repo.path, role, args);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(
         line.contains(&format!("minifactory {command}")),
         "{role} {args:?}: {line}"
@@ -95,7 +95,7 @@ fn every_human_gate_is_refused_to_every_agent_role() {
             let mut json = args.to_vec();
             json.push("--json");
             let run = run_as(&repo.path, role, &json);
-            assert_eq!(run.code, 1);
+            assert_eq!(run.code, 3);
             assert!(run.json()["error"]["what"].is_string(), "{}", run.stdout);
         }
     }
@@ -222,7 +222,7 @@ fn a_marker_that_is_not_an_agent_role_passes_no_human_gate() {
     for marker in ["human", "", "orchestrator", "Coder", "agent:coder"] {
         let before = refs(&repo.path);
         let run = run_as(&repo.path, marker, &["decision", "accept", "DEC-0001"]);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_refusal();
         assert!(
             line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
             "{marker:?}: {line}"
@@ -444,11 +444,11 @@ fn log_ends_each_event_line_with_its_actor() {
         let events: Vec<&str> = run
             .stdout
             .lines()
-            .filter(|line| !line.starts_with("  "))
+            .filter(|line| line.starts_with("event "))
             .collect();
         assert!(!events.is_empty());
         for line in events {
-            let (_, actor) = line.rsplit_once("  ").unwrap();
+            let (_, actor) = line.rsplit_once(' ').unwrap();
             assert!(known.contains(&actor), "{line}");
         }
     }

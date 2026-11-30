@@ -76,9 +76,13 @@ fn create(dir: &Path, name: &str, writers: &[&str], readers: &[&str]) -> Run {
 
 /// Asserts a refusal on one line naming the command and the role, with nothing written.
 fn refused_to(dir: &Path, role: &str, args: &[&str], command: &str) -> String {
+    refused_with(dir, role, args, command, 3)
+}
+
+fn refused_with(dir: &Path, role: &str, args: &[&str], command: &str, code: i32) -> String {
     let before = refs(dir);
     let run = run_as(dir, role, args);
-    let line = run.assert_one_line_error().to_owned();
+    let line = run.assert_one_line_with_code(code).to_owned();
     assert!(
         line.contains(&format!("minifactory {command}")),
         "{role} {args:?}: {line}"
@@ -120,7 +124,11 @@ fn drive_create_is_a_human_gate_refused_to_every_agent_role() {
 fn drive_create_records_the_fields_given() {
     let repo = Repo::new();
     let run = create(&repo.path, "notebook", &["reviewer"], &[]);
-    assert!(run.stdout.starts_with("DRV-0001 created"), "{}", run.stdout);
+    assert!(
+        run.stdout.starts_with("drive DRV-0001 created "),
+        "{}",
+        run.stdout
+    );
     assert!(run.stdout.contains("notebook"), "{}", run.stdout);
 
     let run = step(
@@ -410,7 +418,7 @@ fn drive_status_names_what_changed_and_whether_the_ref_moved() {
     write_file(&here, "a.md", "a, changed\n");
     write_file(&here, "c.md", "c\n");
     std::fs::remove_file(here.join("b.md")).unwrap();
-    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    let run = repo.run(&["drive", "status", "DRV-0001"]);
     for name in ["a.md", "b.md", "c.md"] {
         assert!(run.stdout.contains(name), "{}", run.stdout);
     }
@@ -428,9 +436,16 @@ fn drive_status_names_what_changed_and_whether_the_ref_moved() {
     let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
     assert_eq!(json["moved"], true);
     assert_eq!(json["head"], moved["head"]);
-    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    let run = repo.run(&["drive", "status", "DRV-0001"]);
     assert!(
-        run.stdout.contains(moved["head"].as_str().unwrap()),
+        run.stdout.lines().any(|line| line == "ref moved"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == "next minifactory drive restore DRV-0001"),
         "{}",
         run.stdout
     );
@@ -459,7 +474,7 @@ fn list_drives_and_show_give_the_head_and_the_size() {
     assert_eq!(entities[0]["bytes"], 6);
     assert_eq!(entities[1]["head"], serde_json::Value::Null);
     assert_eq!(entities[1]["files"], 0);
-    let text = repo.run(&["list", "drives"]).stdout;
+    let text = repo.run(&["show", "DRV-0001"]).stdout;
     assert!(text.contains(&head[..12]), "{text}");
 
     let shown = repo.run(&["--json", "show", "DRV-0001"]).json();
@@ -605,7 +620,7 @@ fn mission_new_creates_the_mission_drive_with_the_mission() {
     let board = repo.run(&["--json", "show", "MIS-0001"]).json();
     assert_eq!(board["mission"]["drive"], "DRV-0001");
     let text = repo.run(&["show", "MIS-0001"]).stdout;
-    assert!(text.lines().next().unwrap().contains("DRV-0001"), "{text}");
+    assert!(text.lines().any(|line| line == "drive DRV-0001"), "{text}");
     let listed = repo.run(&["--json", "list", "missions"]);
     assert_eq!(listed.stderr, "", "every mission has a drive");
 }

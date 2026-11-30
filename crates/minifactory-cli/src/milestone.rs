@@ -48,12 +48,12 @@ fn declare(
         .milestone(id)
         .map_or("missing", |milestone| milestone.state.name());
     let mission = read.board().mission();
-    let hashed = hash.map_or_else(String::new, |hash| format!(" with hash {hash}"));
+    let hashed = hash.map_or_else(String::new, |hash| format!(" hash {hash}"));
     let mut output = moved(
         &read,
         &group,
         format!(
-            "{id} {step}{hashed}; {} {}",
+            "milestone {id} {step} {} {}{hashed}",
             mission.mission.id,
             mission.state.as_str()
         ),

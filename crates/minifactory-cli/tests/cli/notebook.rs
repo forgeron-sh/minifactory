@@ -59,15 +59,15 @@ const UNREADABLE: [(&str, &str); 5] = [
 ];
 
 const OPEN: [&str; 2] = [
-    "NB-0001  open  crates/a/src/lib.rs  Open in a.",
-    "NB-0004  open  crates/b/src/main.rs  Open in b.",
+    "note NB-0001 open crates/a/src/lib.rs Open in a.",
+    "note NB-0004 open crates/b/src/main.rs Open in b.",
 ];
 
 const EVERY: [&str; 4] = [
-    "NB-0001  open  crates/a/src/lib.rs  Open in a.",
-    "NB-0002  fixed  crates/b/src/lib.rs  Fixed in b.",
-    "NB-0003  obsolete  docs/x.md  Obsolete in docs.",
-    "NB-0004  open  crates/b/src/main.rs  Open in b.",
+    "note NB-0001 open crates/a/src/lib.rs Open in a.",
+    "note NB-0002 fixed crates/b/src/lib.rs Fixed in b.",
+    "note NB-0003 obsolete docs/x.md Obsolete in docs.",
+    "note NB-0004 open crates/b/src/main.rs Open in b.",
 ];
 
 /// The human creates the notebook, written by the reviewer and read by `readers` (all
@@ -164,7 +164,7 @@ fn listed(repo: &Repo, options: &[&str]) -> (Vec<String>, Value) {
         .iter()
         .map(|note| {
             format!(
-                "{}  {}  {}  {}",
+                "note {} {} {} {}",
                 note["id"].as_str().unwrap(),
                 note["status"].as_str().unwrap(),
                 note["file"].as_str().unwrap(),
@@ -186,7 +186,7 @@ fn listed(repo: &Repo, options: &[&str]) -> (Vec<String>, Value) {
         .collect();
     let text_notes: Vec<String> = lines
         .iter()
-        .filter(|line| line.starts_with("NB-"))
+        .filter(|line| line.starts_with("note NB-"))
         .cloned()
         .collect();
     let text_unreadable: Vec<String> = lines
@@ -204,7 +204,7 @@ fn notes(lines: &[String]) -> Vec<&str> {
     lines
         .iter()
         .map(String::as_str)
-        .filter(|line| line.starts_with("NB-"))
+        .filter(|line| line.starts_with("note NB-"))
         .collect()
 }
 
@@ -293,7 +293,7 @@ fn for_a_mission_keeps_the_notes_its_touches_match() {
     let (lines, json) = listed(&repo, &["--for", "MIS-0001"]);
     assert_eq!(
         notes(&lines),
-        ["NB-0004  open  crates/b/src/main.rs  Open in b."],
+        ["note NB-0004 open crates/b/src/main.rs Open in b."],
         "{lines:?}"
     );
     assert_unreadable(&lines, &json);
@@ -304,8 +304,8 @@ fn for_a_mission_keeps_the_notes_its_touches_match() {
     assert_eq!(
         notes(&lines),
         [
-            "NB-0002  fixed  crates/b/src/lib.rs  Fixed in b.",
-            "NB-0004  open  crates/b/src/main.rs  Open in b.",
+            "note NB-0002 fixed crates/b/src/lib.rs Fixed in b.",
+            "note NB-0004 open crates/b/src/main.rs Open in b.",
         ],
         "{lines:?}"
     );
@@ -399,9 +399,9 @@ fn a_reader_restricted_notebook_refuses_a_role_outside_its_readers() {
     let repo = with_notebook(&["reviewer"]);
     for role in ["coder", "author", "fixer"] {
         let run = notebook_as(&repo, Some(role), &["notebook"]);
-        assert_eq!(run.code, 1, "{role}: {}", run.stdout);
+        assert_eq!(run.code, 3, "{role}: {}", run.stdout);
         assert_eq!(run.stdout, "", "{role}");
-        let error = run.assert_one_line_error();
+        let error = run.assert_one_line_refusal();
         assert!(error.contains(role), "{error}");
         assert!(error.contains(NOTEBOOK), "{error}");
     }
@@ -444,9 +444,9 @@ fn a_note_with_a_byte_order_mark_or_a_blank_after_its_fence_is_listed_open() {
     assert_eq!(
         notes(&lines),
         [
-            "NB-0001  open  x  Note NB-0001.",
-            "NB-0002  open  x  Note NB-0002.",
-            "NB-0003  open  x  Note NB-0003."
+            "note NB-0001 open x Note NB-0001.",
+            "note NB-0002 open x Note NB-0002.",
+            "note NB-0003 open x Note NB-0003."
         ],
         "{lines:?}"
     );

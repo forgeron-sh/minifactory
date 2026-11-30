@@ -48,7 +48,7 @@ fn three_passing_checks_exit_0_with_a_line_each_in_order() {
     let lines = lines(&run);
     assert_eq!(lines.len(), 3, "{lines:?}");
     for (line, name) in lines.iter().zip(["one", "two", "three"]) {
-        assert!(line.starts_with(name), "{line}");
+        assert!(line.starts_with(&format!("check {name} ")), "{line}");
         assert!(line.contains("passed"), "{line}");
     }
     assert_eq!(log(&repo, "two"), "hi\n");
@@ -72,13 +72,10 @@ fn a_failing_check_stops_the_run_and_shows_its_log() {
     let run = repo.run(&["checks"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let lines = lines(&run);
+    assert!(lines[0].starts_with("check one passed "), "{lines:?}");
+    assert!(lines[1].starts_with("check two "), "{lines:?}");
     assert!(
-        lines[0].starts_with("one") && lines[0].contains("passed"),
-        "{lines:?}"
-    );
-    assert!(lines[1].starts_with("two"), "{lines:?}");
-    assert!(
-        lines[1].contains("failed") && lines[1].contains('3'),
+        lines[1].contains(" failed ") && lines[1].ends_with(" code 3"),
         "{lines:?}"
     );
     assert!(run.stdout.contains("boom-line"), "{}", run.stdout);
@@ -99,14 +96,18 @@ fn a_failing_check_shows_exactly_the_last_20_lines_of_its_log() {
     assert_eq!(run.code, 1);
     for kept in 6..=25 {
         assert!(
-            run.stdout.lines().any(|l| l == format!("line-{kept}")),
+            run.stdout
+                .lines()
+                .any(|l| l == format!("output line-{kept}")),
             "{kept}: {}",
             run.stdout
         );
     }
     for dropped in 1..=5 {
         assert!(
-            !run.stdout.lines().any(|l| l == format!("line-{dropped}")),
+            !run.stdout
+                .lines()
+                .any(|l| l == format!("output line-{dropped}")),
             "{dropped}"
         );
     }
@@ -146,7 +147,7 @@ fn a_check_past_its_timeout_is_stopped_with_its_children() {
     );
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     assert!(
-        run.stdout.lines().next().unwrap().contains("timed out"),
+        run.stdout.lines().next().unwrap().contains(" timed-out "),
         "{}",
         run.stdout
     );
@@ -244,10 +245,7 @@ fn a_program_that_does_not_exist_is_not_started() {
     let run = repo.run(&["checks"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let first = run.stdout.lines().next().unwrap();
-    assert!(
-        first.starts_with("ghost") && first.contains("not started"),
-        "{first}"
-    );
+    assert!(first.starts_with("check ghost not-started "), "{first}");
     assert!(
         first.contains("/no/such/program") || first.contains("No such file"),
         "{first}"

@@ -164,20 +164,18 @@ pub fn new(path: &Path) -> Result<Output> {
     let drive = mission
         .drive
         .map_or_else(|| "none".to_owned(), |drive| drive.to_string());
-    let mut line = format!(
-        "{} created as a draft with {} and drive {drive}: {}",
-        mission.id,
-        joined(&mission.milestones),
-        mission.title
-    );
-    if !created.reused.is_empty() {
-        line = format!(
-            "{line} ({} reused from a creation that stopped half way)",
+    let line = format!("mission {} draft {drive} {}", mission.id, mission.title);
+    let reused = (!created.reused.is_empty()).then(|| {
+        format!(
+            "{} reused from a creation that stopped half way",
             joined(&created.reused)
-        );
-    }
-    Ok(Output::new(
-        vec![line],
+        )
+    });
+    let mut output = Output::new(
+        vec![
+            line,
+            format!("next minifactory mission ready {}", mission.id),
+        ],
         json!({
             "id": mission.id.to_string(),
             "state": created.mission.state.as_str(),
@@ -186,7 +184,9 @@ pub fn new(path: &Path) -> Result<Output> {
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "drive": mission.drive.map(|drive| drive.to_string()),
         }),
-    ))
+    );
+    output.warn_text(reused);
+    Ok(output)
 }
 
 /// A mission's board read for a write, or the failure that names why it cannot be: a
@@ -289,7 +289,7 @@ fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Ou
     Ok(moved(
         &read,
         &group,
-        format!("{id} resolved as {resolution}: {}", mission.mission.title),
+        format!("mission {id} {} {}", mission.state, mission.mission.title),
         json!({ "id": id.to_string(), "state": mission.state.as_str() }),
     ))
 }
@@ -341,7 +341,7 @@ fn abandon_of(store: &Store, id: MissionId) -> Result<Output> {
     Ok(moved(
         &read,
         &group,
-        format!("{id} abandoned: {}", mission.mission.title),
+        format!("mission {id} abandoned {}", mission.mission.title),
         json!({ "id": id.to_string(), "state": mission.state.as_str() }),
     ))
 }
@@ -406,17 +406,19 @@ fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Out
         Actor::Human,
     )?;
     let mission = read.board().mission();
-    Ok(moved(
+    let mut output = moved(
         &read,
         &group,
-        format!("{id} held: {reason}; next: {next}"),
+        format!("mission {id} held {reason}"),
         json!({
             "id": id.to_string(),
             "state": mission.state.as_str(),
             "reason": reason,
             "next": next,
         }),
-    ))
+    );
+    output.push_line(format!("next {next}"));
+    Ok(output)
 }
 
 pub fn release(input: &str) -> Result<Output> {
@@ -443,10 +445,7 @@ fn release_of(store: &Store, id: MissionId) -> Result<Output> {
     Ok(moved(
         &read,
         &group,
-        format!(
-            "{id} released to {}: {}",
-            mission.state, mission.mission.title
-        ),
+        format!("mission {id} {} {}", mission.state, mission.mission.title),
         json!({ "id": id.to_string(), "state": mission.state.as_str() }),
     ))
 }
@@ -504,10 +503,12 @@ fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
         ))
     })?;
     let mission = read.board().mission();
-    Ok(moved(
+    let mut output = moved(
         &read,
         &group,
-        format!("{} ready: {}", id, mission.mission.title),
+        format!("mission {id} ready {}", mission.mission.title),
         json!({ "id": id.to_string(), "state": mission.state.as_str() }),
-    ))
+    );
+    output.push_line("next minifactory orchestrate".to_owned());
+    Ok(output)
 }

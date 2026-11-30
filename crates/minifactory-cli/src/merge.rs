@@ -7,7 +7,7 @@ use minifactory_store::{Prepared, PreparedMerge, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::{Actor, require_human};
-use crate::checks::{self, FILE as CHECKS_FILE, Outcome, Verdict, tail};
+use crate::checks::{self, FILE as CHECKS_FILE, Outcome, Verdict};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::session::{Watch, ignored_signals};
@@ -160,7 +160,7 @@ fn push_to_authority(store: &Store, merge: &PreparedMerge, id: MissionId) -> Pus
     let mission = format!("minifactory/{id}");
     let push = |pushes: &mut Pushes, branch: &str| match store.push_branch(&authority, branch) {
         Ok(()) => {
-            pushes.lines.push(format!("pushed {branch} to {authority}"));
+            pushes.lines.push(format!("pushed {branch} {authority}"));
             pushes.pushed.push(branch.to_owned());
         }
         Err(err) => pushes.warnings.push(format!(
@@ -171,10 +171,10 @@ fn push_to_authority(store: &Store, merge: &PreparedMerge, id: MissionId) -> Pus
     push(&mut pushes, &mission);
     match store.remote_default_branch(&authority) {
         Ok(Some(default)) if default == base => pushes.lines.push(format!(
-            "{base} not pushed: it is the default branch of {authority}; git push {authority} {base} publishes it"
+            "unpushed {base} {authority} it is the default branch; git push {authority} {base} publishes it"
         )),
         Ok(None) => pushes.lines.push(format!(
-            "{base} not pushed: the default branch of {authority} cannot be read; git push {authority} {base} publishes it"
+            "unpushed {base} {authority} its default branch cannot be read; git push {authority} {base} publishes it"
         )),
         Ok(Some(_)) => push(&mut pushes, base),
         Err(err) => pushes.warnings.push(format!(
@@ -275,11 +275,13 @@ pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
 
 fn already_merged(id: MissionId) -> Output {
     Output::new(
-        vec![format!(
-            "{id} is already merged: its branch is in the base, and nothing changed"
-        )],
+        vec![format!("already-merged {id}")],
         json!({ "mission": id.to_string(), "merged": false, "already_merged": true }),
     )
+    .with_human(vec![
+        crate::ui::ok(&format!("{id} already merged")),
+        crate::ui::note("its branch is in the base, and nothing changed"),
+    ])
 }
 
 /// The checks of the merged result, read from the temporary worktree and run there, up
@@ -366,21 +368,19 @@ fn entry(outcome: &Outcome) -> Value {
     entry
 }
 
-fn line(outcome: &Outcome) -> String {
-    format!(
-        "{} {} ({:.1}s)",
-        outcome.name,
-        how(&outcome.verdict),
-        seconds(outcome)
-    )
-}
-
 /// The report of a merge stopped by a check: what ran, the failing check's log, and the
 /// failure. The base is unchanged and the temporary worktree is kept.
 fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &Outcome) -> Output {
-    let mut text: Vec<String> = outcomes.iter().map(line).collect();
-    text.extend(tail(&failed.log));
-    text.push(format!("log: {}", failed.log.display()));
+    let mut text: Vec<String> = Vec::new();
+    let mut human: Vec<String> = Vec::new();
+    for outcome in outcomes {
+        let (plain, styled) = crate::checks::check_line(outcome);
+        text.push(plain);
+        human.push(styled);
+    }
+    let (plain, styled) = crate::checks::evidence(failed);
+    text.extend(plain);
+    human.extend(styled);
     let output = Output::new(
         text,
         json!({
@@ -389,7 +389,8 @@ fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &
             "base": merge.base,
             "checks": outcomes.iter().map(entry).collect::<Vec<_>>(),
         }),
-    );
+    )
+    .with_human(human);
     let output = match &failed.verdict {
         Verdict::Interrupted { code, .. } => output.with_code(*code),
         Verdict::Passed
@@ -417,13 +418,20 @@ fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &
 /// The report of a merge an interrupt ended before the base moved: what ran, and how to
 /// go on. The base is unchanged and the temporary worktree is kept.
 fn interrupted(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], code: u8) -> Output {
-    let mut text: Vec<String> = outcomes.iter().map(line).collect();
+    let mut text: Vec<String> = Vec::new();
+    let mut human: Vec<String> = Vec::new();
+    for outcome in outcomes {
+        let (plain, styled) = crate::checks::check_line(outcome);
+        text.push(plain);
+        human.push(styled);
+    }
     if let Some(last) = outcomes
         .last()
         .filter(|last| matches!(last.verdict, Verdict::Interrupted { .. }))
     {
-        text.extend(tail(&last.log));
-        text.push(format!("log: {}", last.log.display()));
+        let (plain, styled) = crate::checks::evidence(last);
+        text.extend(plain);
+        human.extend(styled);
     }
     let output = Output::new(
         text,
@@ -435,6 +443,7 @@ fn interrupted(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], code:
             "checks": outcomes.iter().map(entry).collect::<Vec<_>>(),
         }),
     )
+    .with_human(human)
     .with_code(code);
     output.failed(Failure::new(
         format!("cannot merge {id}"),
@@ -462,29 +471,49 @@ fn merged(
     // work or unsaved drive files. The base has moved, so a refusal is a warning.
     let removal = worktree::run(&id.to_string(), true);
     // The move had started when the interrupt was seen, so it finished.
-    let first = if then.is_some() {
-        format!(
-            "merged, then interrupted: {id} into {} at {}",
-            merge.base, merge.commit
-        )
-    } else {
-        format!("merged {id} into {} at {}", merge.base, merge.commit)
-    };
+    let first = format!("merged {id} into {} at {}", merge.base, merge.commit);
     let mut text = vec![first];
-    text.extend(pushes.lines.iter().cloned());
-    text.extend(outcomes.iter().map(line));
+    let mut human = vec![crate::ui::ok(&format!(
+        "merged {id} into {}  {}",
+        merge.base, merge.commit
+    ))];
+    if then.is_some() {
+        text.push("interrupted".to_owned());
+        human.push(crate::ui::warn("interrupted after the base moved"));
+    }
+    for push in &pushes.lines {
+        text.push(push.clone());
+        human.push(match push.split(' ').collect::<Vec<_>>().as_slice() {
+            ["pushed", branch, authority] => {
+                crate::ui::note(&format!("pushed {branch} to {authority}"))
+            }
+            ["unpushed", base, authority, reason @ ..] => crate::ui::note(&format!(
+                "{base} not pushed to {authority}: {}",
+                reason.join(" ")
+            )),
+            _ => crate::ui::note(push),
+        });
+    }
+    for outcome in outcomes {
+        let (plain, styled) = crate::checks::check_line(outcome);
+        text.push(plain);
+        human.push(styled);
+    }
     let mut warning = None;
     let removed = match removal {
         Ok(_) if had_worktree => {
-            text.push(format!("{id} worktree removed"));
+            text.push(format!("worktree {id} removed"));
+            human.push(crate::ui::note(&format!("{id} worktree removed")));
             true
         }
         Ok(_) => {
-            text.push(format!("{id} had no worktree"));
+            text.push(format!("worktree {id} none"));
+            human.push(crate::ui::note(&format!("{id} had no worktree")));
             false
         }
         Err(err) => {
-            text.push(format!("{id} worktree kept"));
+            text.push(format!("worktree {id} kept"));
+            human.push(crate::ui::note(&format!("{id} worktree kept")));
             warning = Some(format!("{id} worktree kept: {err}"));
             false
         }
@@ -501,7 +530,8 @@ fn merged(
             "worktree_removed": removed,
             "pushed": pushes.pushed,
         }),
-    );
+    )
+    .with_human(human);
     if let Some(warning) = warning {
         output.warn(warning);
     }

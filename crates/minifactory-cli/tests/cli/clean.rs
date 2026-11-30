@@ -107,9 +107,12 @@ fn one_drive_is_cleaned_and_its_folder_left() {
     let run = step(&repo.path, &["drive", "clean", "DRV-0001"]);
 
     let line = run.stdout.trim_end();
-    assert!(line.starts_with("DRV-0001 cleaned"), "{line}");
-    assert!(line.contains(&drive_folder.display().to_string()), "{line}");
-    assert!(line.contains("no authority"), "{line}");
+    assert!(line.starts_with("cleaned DRV-0001 "), "{line}");
+    assert!(
+        line.ends_with(&drive_folder.display().to_string()),
+        "{line}"
+    );
+    assert!(line.contains(" none "), "no authority: {line}");
     assert!(
         !refs(&repo.path)
             .iter()
@@ -168,7 +171,7 @@ fn with_an_authority_the_clean_reaches_it() {
     done(&pair.a, 1);
     step(&pair.a, &["sync"]);
     let run = step(&pair.a, &["drive", "clean", "DRV-0001"]);
-    assert!(run.stdout.contains("origin reached"), "{}", run.stdout);
+    assert!(run.stdout.contains(" origin "), "{}", run.stdout);
 }
 
 #[test]
@@ -183,14 +186,14 @@ fn all_eligible_drives_are_cleaned_and_the_others_listed() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let text = lines(&run);
     assert_eq!(text.len(), 4, "{text:?}");
-    assert!(text[0].starts_with("DRV-0001 cleaned"), "{text:?}");
-    assert!(text[1].starts_with("DRV-0002 cleaned"), "{text:?}");
-    assert!(text[2].starts_with("DRV-0003 skipped"), "{text:?}");
+    assert!(text[0].starts_with("cleaned DRV-0001 "), "{text:?}");
+    assert!(text[1].starts_with("cleaned DRV-0002 "), "{text:?}");
+    assert!(text[2].starts_with("skipped DRV-0003 "), "{text:?}");
     assert!(
         text[2].contains("MIS-0003") && text[2].contains("ready"),
         "{text:?}"
     );
-    assert!(text[3].starts_with("DRV-0004 skipped"), "{text:?}");
+    assert!(text[3].starts_with("skipped DRV-0004 "), "{text:?}");
     assert!(text[3].contains("permanent"), "{text:?}");
     let left: Vec<String> = refs(&repo.path)
         .into_iter()
@@ -253,7 +256,7 @@ fn drive_clean_is_a_human_gate_refused_to_every_agent_role() {
     for role in ROLES {
         for args in [&["drive", "clean", "DRV-0001"][..], &["drive", "clean"][..]] {
             let run = run_as(&repo.path, role, args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(line.contains("minifactory drive clean"), "{role}: {line}");
             assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
             assert!(line.contains("human gate"), "{role}: {line}");
@@ -281,16 +284,15 @@ fn restore_save_and_diff_refuse_a_cleaned_drive() {
     }
 }
 
-const CLEANED_TAIL: &str = ": its content is gone for good (DEC-0014); its folder is not compared";
-
 #[test]
 fn status_on_a_drive_not_cleaned_keeps_its_line_and_adds_a_null_cleaned() {
     let repo = Repo::new();
     done(&repo.path, 1);
-    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
-    let line = run.stdout.trim_end();
-    assert!(line.starts_with("DRV-0001: no change since "), "{line}");
-    assert!(line.ends_with("; the ref has not moved"), "{line}");
+    let run = repo.run(&["drive", "status", "DRV-0001"]);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(lines[0], "drive DRV-0001 unchanged", "{lines:?}");
+    assert!(lines[1].starts_with("since "), "{lines:?}");
+    assert_eq!(lines[2], "ref unmoved", "{lines:?}");
     let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
     assert_eq!(
         json.get("cleaned"),
@@ -314,8 +316,7 @@ fn status_on_a_cleaned_drive_says_so_with_or_without_its_folder() {
         let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
         let line = run.stdout.trim_end();
         let at = line
-            .strip_prefix("DRV-0001 was cleaned on ")
-            .and_then(|rest| rest.strip_suffix(CLEANED_TAIL))
+            .strip_prefix("drive DRV-0001 cleaned ")
             .unwrap_or_else(|| panic!("{line}"));
         assert!(!at.is_empty() && !at.contains('\n'), "{line}");
         assert_eq!(run.stdout.lines().count(), 1, "{}", run.stdout);
@@ -360,7 +361,7 @@ fn with_an_authority_and_several_drives_the_clean_fetches_once() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     for id in ["DRV-0001", "DRV-0002"] {
         assert!(
-            run.stdout.contains(&format!("{id} cleaned")),
+            run.stdout.contains(&format!("cleaned {id} ")),
             "{}",
             run.stdout
         );

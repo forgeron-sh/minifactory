@@ -457,7 +457,7 @@ fn sync_from_a_subdirectory_reads_a_relative_authority_url_against_the_main_root
 
 // MIS-0056 milestone 5: a human gate says that the authority has not seen what it wrote.
 
-const NOT_SENT: &str = "not sent to origin: minifactory sync sends it";
+const NOT_SENT: &str = "unsent origin";
 
 /// A clone with a decision to accept, one to reject and one to supersede, a draft mission,
 /// a mission in problem, an open question, and everything pushed. With `authority`, its
@@ -530,7 +530,7 @@ fn each_human_gate_with_an_authority_ends_by_saying_it_sent_nothing() {
     for gate in GATES {
         let run = ok(&dir, gate);
         assert_eq!(
-            run.stdout.lines().last(),
+            run.stdout.lines().rev().nth(1),
             Some(NOT_SENT),
             "{gate:?}: {}",
             run.stdout

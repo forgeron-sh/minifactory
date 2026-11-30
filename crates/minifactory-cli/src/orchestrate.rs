@@ -2,7 +2,6 @@
 //! carried from ready to merged, one session at a time (DEC-0021, DEC-0040). The rule that says what comes next is pure; the loop that applies it
 //! reaches the world only through [`Ports`].
 
-use std::io::Write;
 use std::num::NonZeroU64;
 use std::process::Command;
 
@@ -337,11 +336,7 @@ pub fn carry_missions(request: &Carry<'_>) -> Result<Output> {
     let mut outputs: Vec<(MissionId, Output)> = Vec::new();
     for id in &ids {
         if ids.len() > 1 && !request.json {
-            let mut stdout = std::io::stdout().lock();
-            // A closed pipe: the final value says the same.
-            writeln!(stdout, "carrying {id}")
-                .and_then(|()| stdout.flush())
-                .ok();
+            crate::output::progress(&format!("carrying {id}"));
         }
         let output = if request.step {
             step_one(*id, request, &watch)?
@@ -433,11 +428,19 @@ fn stopped_output(verb: Verb, id: MissionId, stop: &Stop, steps: &[String]) -> O
         "steps": steps,
         "stop": { "reason": stop.reason, "next": stop.next },
     });
-    Output::new(
-        vec![format!("stopped: {}; next: {}", stop.reason, stop.next)],
+    let mut output = Output::new(
+        vec![
+            format!("stopped {}", flat(&stop.reason)),
+            format!("next {}", flat(&stop.next)),
+        ],
         value,
-    )
-    .failed(Failure::new(
+    );
+    // The screen drawn while it worked ends with the failure on stderr: `✗`, its reason
+    // and the `→` line. Saying it again on stdout would repeat it.
+    if crate::live::enabled() {
+        output = output.with_human(Vec::new());
+    }
+    output.failed(Failure::new(
         format!("{} {id} stopped", verb.name()),
         &stop.reason,
         Some(stop.next.clone()),
@@ -478,7 +481,7 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
     Ok(match stop {
         // The merge had started when the signal was seen, so it finished.
         None if watch.raised() => Output::new(
-            vec!["merged, then interrupted".to_owned()],
+            vec![format!("merged {id} then-interrupted")],
             json!({ "mission": id.to_string(), "merged": true, "steps": live.steps, "stop": null }),
         )
         .failed(Failure::new(
@@ -522,7 +525,7 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
             output
         }
         StepEnd::Merged if watch.raised() => Output::new(
-            vec!["merged, then interrupted".to_owned()],
+            vec![format!("merged {id} then-interrupted")],
             value(true, None, None),
         )
         .failed(Failure::new(
@@ -534,12 +537,15 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
         StepEnd::Ran(Next::Step) => {
             let command = format!("minifactory run {id} --step");
             Output::new(
-                vec![format!("next: {command}")],
+                vec![format!("next {command}")],
                 value(false, Some(&command), None),
             )
         }
         StepEnd::Ran(Next::Human(stop)) => Output::new(
-            vec![format!("next: {} ({})", stop.next, stop.reason)],
+            vec![
+                format!("stopped {}", flat(&stop.reason)),
+                format!("next {}", flat(&stop.next)),
+            ],
             value(false, Some(&stop.next), Some(&stop)),
         ),
     })
@@ -679,8 +685,10 @@ fn carry(id: MissionId, request: &Request, watch: &Watch) -> Result<(Fate, Vec<S
 /// says so (DEC-0026): it was one write, and the signal stopped what came after.
 fn line_of(id: MissionId, fate: &Fate, then: bool) -> String {
     match fate {
-        Fate::Merged if then => format!("{id}  merged, then interrupted"),
-        Fate::Held { reason, .. } if then => format!("{id}  held, then interrupted ({reason})"),
+        Fate::Merged if then => format!("mission {id} merged then-interrupted"),
+        Fate::Held { reason, .. } if then => {
+            format!("mission {id} held then-interrupted {reason}")
+        }
         Fate::Merged
         | Fate::Held { .. }
         | Fate::Waiting { .. }
@@ -699,7 +707,7 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     drop(store);
     if next.is_none() {
         return Ok(Output::new(
-            vec!["nothing to orchestrate".to_owned()],
+            vec!["queue empty".to_owned()],
             json!({ "merged": true, "missions": [] }),
         ));
     }
@@ -715,11 +723,7 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         }
         carried.push(id);
         if !request.json {
-            let mut stdout = std::io::stdout().lock();
-            // A closed pipe: the final value says the same.
-            writeln!(stdout, "carrying {id}")
-                .and_then(|()| stdout.flush())
-                .ok();
+            crate::output::progress(&format!("carrying {id}"));
         }
         let (fate, steps) = carry(id, request, watch)?;
         interrupted = fate == Fate::Interrupted;
@@ -809,11 +813,16 @@ struct Live<'a> {
     text: String,
     timeout: Option<NonZeroU64>,
     json: bool,
+    /// When the mission was taken up, for the total on the screen's last line.
+    begun: std::time::Instant,
     steps: Vec<String>,
     /// Whether the mission was read once: what fails before is not a stop.
     read_once: bool,
     /// Signals noticed since the run started, in any step, not only during a session.
     watch: &'a Watch,
+    /// The screen drawn in place while the mission is carried, when the reader is a
+    /// person at a terminal (DEC-0041).
+    screen: Option<crate::live::Screen>,
 }
 
 impl<'a> Live<'a> {
@@ -830,9 +839,16 @@ impl<'a> Live<'a> {
             text: id.to_string(),
             timeout,
             json,
+            begun: std::time::Instant::now(),
             steps: Vec::new(),
             read_once: false,
             watch,
+            screen: (crate::live::enabled() && !json).then(|| {
+                crate::live::Screen::new(crate::live::Frame {
+                    id: id.to_string(),
+                    ..crate::live::Frame::default()
+                })
+            }),
         }
     }
 }
@@ -845,13 +861,25 @@ impl Live<'_> {
     /// One line per step, printed as it happens so a long session shows progress; with
     /// `--json` only the final value speaks.
     fn say(&mut self, line: String) {
-        if !self.json {
-            let mut stdout = std::io::stdout().lock();
-            // Nowhere left to say it: a closed pipe. The run goes on, and the final
-            // value says the same.
-            writeln!(stdout, "{line}")
-                .and_then(|()| stdout.flush())
-                .ok();
+        if let Some(screen) = &mut self.screen {
+            // The screen speaks for the phases; the merge ends it.
+            if let Some(merged) = line.strip_prefix("merged ") {
+                screen
+                    .frame_mut()
+                    .phases
+                    .retain(|phase| phase.label != "merge");
+                // `<id> into <base> at <commit>`: the commit as git abbreviates it.
+                let short = match merged.rsplit_once(" at ") {
+                    Some((head, commit)) => {
+                        format!("{head} at {}", commit.chars().take(7).collect::<String>())
+                    }
+                    None => merged.to_owned(),
+                };
+                let total = crate::live::elapsed(self.begun.elapsed().as_secs(), false);
+                screen.finish(&crate::ui::ok(&format!("merged {short}  {total}")));
+            }
+        } else if !self.json {
+            crate::output::progress(&line);
         }
         self.steps.push(line);
     }
@@ -899,19 +927,78 @@ pub(crate) fn questions_of(store: &Store) -> Vec<Question> {
     questions
 }
 
-/// How a session ended, in a few words.
-fn how(end: Option<SessionEnd>) -> String {
-    match end {
-        Some(SessionEnd::Ended { how, .. }) => match how {
-            Ending::Exited { code } => format!("exited {code}"),
-            Ending::TimedOut => "timed out".to_owned(),
-            Ending::Interrupted => "interrupted".to_owned(),
-            Ending::Waiting => "waiting for an answer".to_owned(),
-            Ending::Failed => "failed to run".to_owned(),
-        },
-        Some(SessionEnd::Lost { .. }) => "lost".to_owned(),
-        None => "has no end recorded".to_owned(),
+/// Redraws the screen with the session that runs now and the tail of its log, if the
+/// refresh time has passed.
+fn redraw(
+    screen: &mut crate::live::Screen,
+    id: MissionId,
+    role: Role,
+    known: Option<SessionId>,
+    common_dir: &std::path::Path,
+    started: std::time::Instant,
+) {
+    if !screen.due() {
+        return;
     }
+    let mut frame = screen.frame_mut().clone();
+    let Ok(store) = crate::init::open() else {
+        return;
+    };
+    let running = latest_session(&store, id, role, known);
+    let (label, tail) = match &running {
+        Some(session) => (
+            session.id.to_string(),
+            crate::logs::tail(
+                &crate::logs::path(common_dir, session.id),
+                crate::live::TAIL_LINES,
+            )
+            .unwrap_or_default(),
+        ),
+        None => (String::new(), Vec::new()),
+    };
+    frame.phases.push(crate::live::Phase {
+        label: role.to_string(),
+        state: crate::live::PhaseState::Running {
+            session: label,
+            seconds: started.elapsed().as_secs(),
+        },
+    });
+    frame.tail = tail;
+    screen.draw_frame(&crate::live::with_pending(frame));
+}
+
+/// The newest session of `role` on `id` started after `known`, which `run` made.
+fn latest_session(
+    store: &Store,
+    id: MissionId,
+    role: Role,
+    known: Option<SessionId>,
+) -> Option<Session> {
+    let mut latest = None;
+    for session in session_ids(store)
+        .ok()?
+        .into_iter()
+        .filter(|each| Some(*each) > known)
+    {
+        if let Ok(Some(entry)) = store.read::<Session>(session)
+            && entry.snapshot.mission == id
+            && entry.snapshot.role == role
+        {
+            latest = Some(entry.snapshot);
+        }
+    }
+    latest
+}
+
+/// How many seconds a session ran: until its end, or until now while it has none.
+fn seconds_of(session: &Session) -> u64 {
+    let until = match session.end {
+        Some(SessionEnd::Ended { at, .. } | SessionEnd::Lost { at }) => at,
+        None => crate::write::now(),
+    };
+    until
+        .as_unix_seconds()
+        .saturating_sub(session.started_at.as_unix_seconds())
 }
 
 impl Live<'_> {
@@ -968,6 +1055,18 @@ impl Ports for Live<'_> {
         let store = crate::init::open()?;
         let snapshot = shown::read::<MissionSnapshot>(&store, self.id)?;
         self.read_once = true;
+        if let Some(screen) = &mut self.screen {
+            let mission = &snapshot.mission;
+            let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
+            let frame = screen.frame_mut();
+            frame.title.clone_from(&mission.title);
+            frame.meta = format!(
+                "lane {} · difficulty {} · model {}",
+                word(mission.lane.map(|lane| lane.to_string())),
+                word(mission.difficulty.map(|difficulty| difficulty.to_string())),
+                word(mission.model.as_ref().map(ToString::to_string)),
+            );
+        }
         Ok(snapshot)
     }
 
@@ -1043,6 +1142,9 @@ impl Live<'_> {
             command.arg("--timeout").arg(seconds.to_string());
         }
         command.current_dir(&path);
+        if self.screen.is_some() {
+            command.env(crate::live::QUIET_VAR, "1");
+        }
         let ignored = ignored_signals().map_err(|why| {
             Failure::new(
                 &what,
@@ -1053,6 +1155,7 @@ impl Live<'_> {
                 ),
             )
         })?;
+        let common_dir = store.common_dir().to_path_buf();
         // The store is closed while the session runs: `run` writes to it.
         drop(store);
         // Checked again as late as possible: a signal sent before the fork never reaches
@@ -1068,19 +1171,27 @@ impl Live<'_> {
             raised: self.watch.pending(),
             all: true,
         };
-        let ended =
-            spawn_and_wait_with(command, None, ignored, relay, Some(self.watch), &mut || {})
-                .map_err(|err| {
-                    let why = match err {
-                        SessionError::NotStarted(_) => {
-                            format!("cannot launch minifactory run: {err}")
-                        }
-                        SessionError::NotWaited(_) => {
-                            format!("cannot wait for minifactory run: {err}")
-                        }
-                    };
-                    Failure::new(&what, why, None)
-                })?;
+        let watch = self.watch;
+        let mut screen = self.screen.take();
+        let started = std::time::Instant::now();
+        let mut tick = || {
+            if let Some(screen) = &mut screen {
+                redraw(screen, id, role, known, &common_dir, started);
+            }
+        };
+        let ended = spawn_and_wait_with(command, None, ignored, relay, Some(watch), &mut tick);
+        self.screen = screen;
+        let ended = ended.map_err(|err| {
+            let why = match err {
+                SessionError::NotStarted(_) => {
+                    format!("cannot launch minifactory run: {err}")
+                }
+                SessionError::NotWaited(_) => {
+                    format!("cannot wait for minifactory run: {err}")
+                }
+            };
+            Failure::new(&what, why, None)
+        })?;
         let interrupted = matches!(ended, Ended::Interrupted(_));
         let code = match ended {
             Ended::Exited(status) | Ended::Interrupted(status) => exit_code(status),
@@ -1112,7 +1223,33 @@ impl Live<'_> {
                 next: format!("minifactory run {id} --dry-run"),
             }));
         };
-        self.say(format!("{role} {} {}", session.id, how(session.end)));
+        if let Some(screen) = &mut self.screen {
+            let how = shown::session_words(&session);
+            let state = if how == "exited 0" {
+                crate::live::PhaseState::Done {
+                    session: session.id.to_string(),
+                    seconds: seconds_of(&session),
+                }
+            } else {
+                crate::live::PhaseState::Stopped {
+                    session: session.id.to_string(),
+                    seconds: seconds_of(&session),
+                    how,
+                }
+            };
+            screen.frame_mut().phases.push(crate::live::Phase {
+                label: role.to_string(),
+                state,
+            });
+            let frame = crate::live::with_pending(screen.frame_mut().clone());
+            screen.draw_frame(&frame);
+        }
+        self.say(format!(
+            "phase {role} {} {} {}s",
+            session.id,
+            shown::session_words(&session),
+            seconds_of(&session)
+        ));
         Ok(self.after(&store, role, &session, interrupted))
     }
 }

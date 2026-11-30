@@ -94,7 +94,7 @@ fn agents_writes_only_the_accepted_decisions() {
     // The second line is the file's not being committed yet.
     assert_eq!(lines.len(), 2, "{}", run.stdout);
     assert!(lines[0].contains("AGENTS.md"), "{}", lines[0]);
-    assert!(lines[0].contains(" 2 "), "{}", lines[0]);
+    assert!(lines[0].ends_with(" wrote 2"), "{}", lines[0]);
     assert_eq!(lines[1], UNCOMMITTED);
     let text = read(&repo);
     assert_eq!(text, expected());
@@ -161,7 +161,7 @@ fn no_accepted_decision_writes_the_empty_digest() {
     let repo = Repo::new();
     decision(&repo.store(), "Proposed one");
     let run = ok(&repo.path, &["agents"]);
-    assert!(run.stdout.contains(" 0 "), "{}", run.stdout);
+    assert!(run.stdout.contains(" wrote 0"), "{}", run.stdout);
     assert_eq!(
         read(&repo),
         format!("{HEADER}\n# Accepted decisions\nNo decision is accepted yet.\n")
@@ -267,7 +267,7 @@ fn a_stray_is_reported_and_the_accepted_still_written() {
     assert!(
         run.stdout
             .lines()
-            .any(|line| line.starts_with("stray refs/minifactory/decisions/junk: ")),
+            .any(|line| line.starts_with("stray refs/minifactory/decisions/junk ")),
         "{}",
         run.stdout
     );
@@ -280,7 +280,7 @@ fn a_stray_is_reported_and_the_accepted_still_written() {
     let run = ok(&repo.path, &["agents", "--check"]);
     assert!(
         run.stdout
-            .contains("stray refs/minifactory/decisions/junk: ")
+            .contains("stray refs/minifactory/decisions/junk ")
     );
 }
 
@@ -293,7 +293,7 @@ fn an_unreadable_decision_is_reported_and_the_accepted_still_written() {
     let run = ok(&repo.path, &["agents"]);
     assert!(
         run.stdout
-            .contains("stray refs/minifactory/decisions/DEC-0009: "),
+            .contains("stray refs/minifactory/decisions/DEC-0009 "),
         "{}",
         run.stdout
     );
@@ -323,7 +323,7 @@ fn no_actor_is_derived() {
         std::fs::remove_file(file(&repo)).ok();
         let run = run_as(&repo.path, marker, &["agents"]);
         if matches!(marker, "human" | "bogus") {
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(
                 line.contains(&format!("MINIFACTORY_ROLE={marker:?}")),
                 "{marker}: {line}"
@@ -363,7 +363,7 @@ fn a_title_with_a_line_break_is_refused_before_an_identifier_is_allocated() {
 // MIS-0056 milestone 5: `agents` says that a mission worktree sees the file once it is
 // committed on the base.
 
-const UNCOMMITTED: &str = "AGENTS.md is not committed: mission worktrees start from the base and see it once it is; git add AGENTS.md, then git commit";
+const UNCOMMITTED: &str = "note AGENTS.md is not committed: mission worktrees start from the base and see it once it is; git add AGENTS.md, then git commit";
 
 #[test]
 fn an_agents_file_that_is_not_committed_says_so_and_the_json_says_false() {
@@ -484,7 +484,7 @@ fn a_failure_to_write_agents_md_is_a_warning_and_the_decision_is_accepted() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("DEC-0001"), "{}", run.stdout);
     assert!(run.stderr.contains("AGENTS.md"), "{}", run.stderr);
-    assert!(run.stderr.starts_with("minifactory: "), "{}", run.stderr);
+    assert!(run.stderr.starts_with("warning: "), "{}", run.stderr);
     let shown = repo.run(&["show", "DEC-0001", "--json"]).json();
     assert_eq!(shown["state"], "accepted", "{shown}");
     // No line telling to commit a file that was not written.

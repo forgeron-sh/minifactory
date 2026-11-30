@@ -11,7 +11,17 @@ pub struct Failure {
     what: String,
     why: String,
     fix: Option<String>,
+    /// The exit code: 1 for a stop or a failure, 3 for a refusal (DEC-0041).
+    code: u8,
 }
+
+/// The exit code of a command that failed.
+pub const FAILED: u8 = 1;
+/// The exit code of a command that was refused: a human gate run by an agent, a role
+/// whose turn it is not, a role marker that is not one.
+pub const REFUSED: u8 = 3;
+/// A command line that parses but asks for something that makes no sense.
+pub const USAGE: u8 = 2;
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -36,7 +46,30 @@ impl Failure {
             what: one_line(&what.into()),
             why: one_line(&why.to_string()),
             fix: fix.map(|fix| one_line(&fix)),
+            code: FAILED,
         }
+    }
+
+    /// This failure as a refusal, which exits 3.
+    #[must_use]
+    pub fn refused(self) -> Self {
+        Self {
+            code: REFUSED,
+            ..self
+        }
+    }
+
+    /// This failure as wrong usage, which exits 2.
+    #[must_use]
+    pub fn usage_error(self) -> Self {
+        Self {
+            code: USAGE,
+            ..self
+        }
+    }
+
+    pub const fn code(&self) -> u8 {
+        self.code
     }
 
     /// A store error, with the command that fixes it when there is one.
@@ -125,6 +158,31 @@ impl Failure {
             Some(failure) => failure.clone(),
             None => Self::new("minifactory failed", format!("{err:#}"), None),
         }
+    }
+
+    /// The failure for stderr in the human form: `✗ what`, the reason indented two
+    /// spaces, then `  → fix`.
+    pub fn human(&self, colour: bool) -> String {
+        use crate::ui::{Tone, paint_with};
+        let mut text = paint_with(colour, Tone::Danger, &format!("✗ {}", self.what));
+        text.push_str(&format!("\n  {}", self.why));
+        if let Some(fix) = &self.fix {
+            text.push_str(&format!(
+                "\n  {}",
+                paint_with(colour, Tone::Dim, &format!("→ {fix}"))
+            ));
+        }
+        text
+    }
+
+    /// The failure for stderr in the plain form: one line.
+    pub fn plain(&self) -> String {
+        format!("minifactory: {self}")
+    }
+
+    /// The failure for stderr in the JSON form: one flat object.
+    pub fn json_flat(&self) -> String {
+        json!({ "error": self.what, "why": self.why, "fix": self.fix }).to_string()
     }
 
     /// The failure alone, as one JSON value.

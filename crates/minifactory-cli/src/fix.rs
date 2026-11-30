@@ -43,7 +43,7 @@ fn step(
     let mut output = moved(
         &read,
         &group,
-        format!("{id} {verb}; {} {}", mission.mission.id, mission.state),
+        format!("fix {id} {verb} {} {}", mission.mission.id, mission.state),
         json!({ "id": id.to_string(), "state": state }),
     );
     if boundary {

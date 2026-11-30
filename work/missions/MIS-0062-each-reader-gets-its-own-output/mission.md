@@ -1,7 +1,7 @@
 +++
 id = "MIS-0062"
 title = "Each reader gets its own output: the human form in the Forgeron look, the plain form for agents and pipes, JSON, errors with a next line, fixed exit codes"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

@@ -113,8 +113,10 @@ fn an_agent_that_asks_and_exits_ends_waiting() {
         );
         assert_eq!(end_of(&session(&setup, 1)), Some(Ending::Waiting), "{code}");
         let shown = show(&setup, "SES-0001");
-        assert!(shown.contains("  ended "), "{code}: {shown}");
-        assert!(shown.contains("  waiting for an answer"), "{code}: {shown}");
+        assert!(
+            shown.lines().any(|line| line == "end ended how waiting"),
+            "{code}: {shown}"
+        );
         let listed = run_list(&setup);
         assert!(listed.contains("SES-0001"), "{listed}");
     }
@@ -139,7 +141,12 @@ fn an_agent_that_asks_nothing_still_ends_exited() {
         Some(Ending::Exited { code: 0 })
     );
     let shown = show(&setup, "SES-0001");
-    assert!(shown.contains("  exited 0"), "{shown}");
+    assert!(
+        shown
+            .lines()
+            .any(|line| line == "end ended how exited code 0"),
+        "{shown}"
+    );
     assert!(!shown.contains("waiting"), "{shown}");
 }
 

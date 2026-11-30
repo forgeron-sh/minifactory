@@ -335,11 +335,16 @@ fn waiting_is_the_inbox_in_its_order_and_its_words() {
         .collect();
     assert_eq!(expected, ["QST-0001", "MIS-0003", "MIS-0005"]);
     assert_eq!(ids(&rows), expected);
-    // The words of the inbox: its text, line by line.
+    // The inbox of `status` says each item on a `waits` line, in the same order; the
+    // view keeps its own words until it takes the human form (next mission).
     let text = output.text();
-    let lines: Vec<&str> = text.lines().collect();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("waits "))
+        .collect();
+    assert_eq!(lines.len(), rows.len());
     for (row, line) in rows.iter().zip(lines) {
-        assert_eq!(row.text, line);
+        assert!(line.contains(&row.id), "{line}");
     }
 }
 
