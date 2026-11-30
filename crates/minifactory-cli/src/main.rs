@@ -9,6 +9,7 @@ mod decision;
 mod diff;
 mod drive;
 mod failure;
+mod form;
 mod fix;
 mod help;
 mod init;
