@@ -1215,6 +1215,9 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     });
     // Before the session's end is recorded: a reader that sees it ended sees its log whole.
     capture.finish();
+    // Whatever the ending, and before the end is recorded, so the push that carries the
+    // end carries the log (DEC-0039).
+    recorder.keep_log(&store);
     let ended = match ended {
         Ok(ended) => ended,
         Err(err) => {
@@ -1331,6 +1334,8 @@ struct Recorder<'a> {
     /// Why the first push failed, for the one push warning given at the end.
     push_failed: Option<String>,
     write_warned: bool,
+    /// Whether the session's log is now on its ref, which only a full push sends.
+    log_kept: bool,
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
     last_scan: Instant,
@@ -1419,6 +1424,7 @@ impl<'a> Recorder<'a> {
             warnings: Vec::new(),
             push_failed: None,
             write_warned: false,
+            log_kept: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
             save_warned: Vec::new(),
@@ -1671,7 +1677,37 @@ impl<'a> Recorder<'a> {
         }
         let at = self.at();
         self.write(SessionEvent::Ended { at, how }, "its end");
+        // The push of a record sends the session's ref alone: the log goes with a full one.
+        if self.log_kept {
+            self.push_save();
+        }
         self.finish(limit);
+    }
+
+    /// Keeps the session's log file in the store (DEC-0039). A session with no file or an
+    /// empty one gets no ref, and that is not an error. A failure is one warning, never
+    /// a change of `run`'s exit code.
+    fn keep_log(&mut self, store: &Store) {
+        let path = crate::logs::path(store.common_dir(), self.id);
+        let id = self.id;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) if bytes.is_empty() => return,
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+            Err(err) => {
+                warn_now(&one_line(&format!(
+                    "cannot read the log {} to keep it in the store: {err}; minifactory logs {id} will not find it in another clone",
+                    path.display()
+                )));
+                return;
+            }
+        };
+        match store.write_log(id, &bytes, self.role) {
+            Ok(_) => self.log_kept = true,
+            Err(err) => warn_now(&one_line(&format!(
+                "cannot keep the log of {id} in the store: {err}; minifactory logs {id} will not find it in another clone"
+            ))),
+        }
     }
 
     /// Waits for the last push until `limit`, then warns of what may not have reached
