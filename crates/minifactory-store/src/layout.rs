@@ -1,7 +1,7 @@
 //! Ref names of DEC-0009: one ref per entity under its global identifier, and one
 //! counter ref per type.
 
-use minifactory_model::{DriveId, EntityId, EntityKind, NumberedId};
+use minifactory_model::{DriveId, EntityId, EntityKind, NumberedId, SessionId};
 
 /// Every ref the store reads or writes is under this prefix.
 pub const ROOT: &str = "refs/minifactory/";
@@ -48,6 +48,31 @@ pub const CONTENT_FOLDER: &str = "drive-content";
 /// chain of commits whose tree is the drive's folder, one per save.
 pub fn content_ref(id: DriveId) -> String {
     format!("{ROOT}{CONTENT_FOLDER}/{id}")
+}
+
+/// The folder of the sessions' logs, under [`ROOT`]. It is no entity's folder: a log ref
+/// holds one file, not events (DEC-0039).
+pub const LOGS_FOLDER: &str = "logs";
+
+/// The ref of a session's log, such as `refs/minifactory/logs/SES-0001`.
+pub fn log_ref(id: SessionId) -> String {
+    format!("{ROOT}{LOGS_FOLDER}/{id}")
+}
+
+/// The name of the one file a log commit holds, such as `SES-0001.log`.
+pub fn log_file(id: SessionId) -> String {
+    format!("{id}.log")
+}
+
+/// The session whose log `reference` is, if the layout would produce it exactly. It is
+/// apart from [`named`]: a log is no entity, counter or drive content, and a caller that
+/// matches [`Named`] keeps treating a log as a ref it does not know.
+pub fn log_session(reference: &str) -> Option<SessionId> {
+    let id = reference
+        .strip_prefix(&format!("{ROOT}{LOGS_FOLDER}/"))?
+        .parse::<SessionId>()
+        .ok()?;
+    (log_ref(id) == reference).then_some(id)
 }
 
 /// What a ref the layout produces names.

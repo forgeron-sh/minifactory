@@ -1331,6 +1331,8 @@ struct Recorder<'a> {
     /// Why the first push failed, for the one push warning given at the end.
     push_failed: Option<String>,
     write_warned: bool,
+    /// Whether the session's log is now on its ref, which only a full push sends.
+    log_kept: bool,
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
     last_scan: Instant,
@@ -1419,6 +1421,7 @@ impl<'a> Recorder<'a> {
             warnings: Vec::new(),
             push_failed: None,
             write_warned: false,
+            log_kept: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
             save_warned: Vec::new(),
@@ -1446,12 +1449,12 @@ impl<'a> Recorder<'a> {
             Store::open(&dir)
                 .and_then(|own| {
                     // After a drive save, the drive's refs go too (DEC-0020). Otherwise
-                    // the session's ref alone: a ref diverged elsewhere must not stop a
-                    // heartbeat (NB-0084).
+                    // the session's ref alone, and its log's once it has one: a ref
+                    // diverged elsewhere must not stop a heartbeat (NB-0084).
                     if full {
                         own.push(&authority)
                     } else {
-                        own.push_one(&authority, session)
+                        own.push_session(&authority, session)
                     }
                 })
                 .map_err(|err| err.to_string())
@@ -1671,7 +1674,41 @@ impl<'a> Recorder<'a> {
         }
         let at = self.at();
         self.write(SessionEvent::Ended { at, how }, "its end");
+        self.keep_log();
+        // The push after the end sends the log ref with the session's.
+        if self.log_kept {
+            self.push();
+        }
         self.finish(limit);
+    }
+
+    /// Keeps the session's log file in the store (DEC-0039), once the agent's output is
+    /// all in it. It takes the store lock, so it comes after the end is recorded: the
+    /// end is never held up by another writer (DEC-0034). A session with no file or an
+    /// empty one gets no ref, and that is not an error. A failure is one warning, never
+    /// a change of `run`'s exit code.
+    fn keep_log(&mut self) {
+        let store = self.store;
+        let path = crate::logs::path(store.common_dir(), self.id);
+        let id = self.id;
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) if bytes.is_empty() => return,
+            Ok(bytes) => bytes,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+            Err(err) => {
+                warn_now(&one_line(&format!(
+                    "cannot read the log {} to keep it in the store: {err}; minifactory logs {id} will not find it in another clone",
+                    path.display()
+                )));
+                return;
+            }
+        };
+        match store.write_log(id, &bytes, self.role) {
+            Ok(_) => self.log_kept = true,
+            Err(err) => warn_now(&one_line(&format!(
+                "cannot keep the log of {id} in the store: {err}; minifactory logs {id} will not find it in another clone"
+            ))),
+        }
     }
 
     /// Waits for the last push until `limit`, then warns of what may not have reached
