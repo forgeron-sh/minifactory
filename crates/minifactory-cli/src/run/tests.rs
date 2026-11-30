@@ -698,16 +698,22 @@ fn every_state_is_covered() {
 fn a_role_is_accepted_only_on_its_turn() {
     for (state, round, expected) in turns() {
         let mission = snapshot(state, round);
+        // A coder resumes its own milestones.
+        let fitting = match expected {
+            Turn::Agent(fitting) => Some(fitting),
+            Turn::Milestones => Some(Role::Coder),
+            Turn::Human | Turn::Held | Turn::Closed => None,
+        };
         for role in AGENTS {
             let result = fits(&mission, role);
-            if expected == Turn::Agent(role) {
+            if fitting == Some(role) {
                 assert_eq!(result, Ok(()), "{role} on {state} round {round}");
             } else {
                 let (why, fix) = result.unwrap_err();
                 assert!(why.contains(state.as_str()), "{role} on {state}: {why}");
                 assert!(why.contains("MIS-0003"), "{role} on {state}: {why}");
                 assert!(!fix.is_empty(), "{role} on {state}");
-                if let Turn::Agent(fitting) = expected {
+                if let Some(fitting) = fitting {
                     assert!(
                         fix.contains(&format!("minifactory run MIS-0003 {fitting}")),
                         "{role} on {state}: {fix}"
@@ -715,6 +721,24 @@ fn a_role_is_accepted_only_on_its_turn() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn a_coder_resumes_a_running_mission_at_round_zero_and_no_one_else() {
+    let mission = snapshot(MissionState::Running, 0);
+    assert_eq!(fits(&mission, Role::Coder), Ok(()));
+    for role in [Role::Reviewer, Role::Fixer, Role::Author] {
+        let (_, fix) = fits(&mission, role).unwrap_err();
+        assert_eq!(fix, "minifactory run MIS-0003 coder", "{role}");
+    }
+}
+
+#[test]
+fn a_coder_is_refused_on_a_running_mission_past_round_zero() {
+    for round in 1..=MAX_FIX_ROUNDS {
+        let (_, fix) = fits(&snapshot(MissionState::Running, round), Role::Coder).unwrap_err();
+        assert_eq!(fix, "minifactory run MIS-0003 fixer", "round {round}");
     }
 }
 
