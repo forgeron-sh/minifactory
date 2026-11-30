@@ -27,4 +27,4 @@ The log of a session is now kept in the store when the session ends, travels wit
 
 ## Checks
 
-On the final commit: `cargo fmt --all` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace`: see the counts below.
+On the final commit: `cargo fmt --all` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace`: 378 (model) + 600 (cli, 1 ignored as before) + 283 + 285 (store) + 3 others, 0 failed. The lock tests (`while_another_process_holds_the_lock` three times, the store `lock::` tests once) pass. No test writes captured output to the runner's stdout or stderr: the new tests read the log through files and refs.
