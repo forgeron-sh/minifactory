@@ -53,10 +53,10 @@ const WRITING: [&[&str]; 32] = [
     &["drive", "restore", "DRV-0001"],
     &["drive", "clean"],
     &["drive", "caps", "DRV-0001", "--bytes", "10"],
-    &["run", "MIS-0001", "coder", "--lane", "full"],
+    &["run", "MIS-0001", "--launch", "coder", "--lane", "full"],
     &["worktree", "MIS-0001"],
     &["merge", "MIS-0001"],
-    &["orchestrate", "MIS-0001"],
+    &["run", "MIS-0001"],
 ];
 
 /// The values DEC-0012 refuses that look most like a marker.

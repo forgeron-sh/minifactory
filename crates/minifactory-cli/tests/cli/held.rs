@@ -41,7 +41,7 @@ fn hold(repo: &Repo) -> Run {
 /// `run` of `role` on MIS-0001, refused on one line that names the reason and the
 /// release, with the agent never started.
 fn assert_run_refused(setup: &Setup, role: &str) {
-    let run = setup.run(&["run", "MIS-0001", role, "--lane", "full"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", role, "--lane", "full"]);
     let line = run.assert_one_line_error();
     assert!(line.contains(REASON), "{role}: {line}");
     assert!(line.contains(RELEASE), "{role}: {line}");
@@ -79,7 +79,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         assert_run_refused(&setup, role);
     }
     // Dry run too: the refusal does not depend on launching.
-    let dry = setup.run(&["run", "MIS-0001", "reviewer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&["run", "MIS-0001", "--launch", "reviewer", "--lane", "full", "--dry-run"]);
     let line = dry.assert_one_line_error();
     assert!(line.contains(RELEASE), "{line}");
 
@@ -91,7 +91,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
     let inbox = run(dir, &["inbox"]);
     assert!(!inbox.stdout.contains("MIS-0001"), "{}", inbox.stdout);
 
-    let dry = setup.run(&["run", "MIS-0001", "reviewer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&["run", "MIS-0001", "--launch", "reviewer", "--lane", "full", "--dry-run"]);
     assert_eq!(dry.code, 0, "{}", dry.stderr);
     assert!(
         dry.stdout.contains("MINIFACTORY_ROLE=reviewer"),
@@ -151,7 +151,7 @@ fn a_fix_round_is_not_lost_by_a_hold() {
     step(dir, &["mission", "release", "MIS-0001"]);
     let after = current(&setup.repo);
     assert_eq!((after.state, after.round), (MissionState::Running, 1));
-    let dry = setup.run(&["run", "MIS-0001", "fixer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&["run", "MIS-0001", "--launch", "fixer", "--lane", "full", "--dry-run"]);
     assert_eq!(dry.code, 0, "{}", dry.stderr);
     step_as(dir, "fixer", &["fix", "start", "FIX-0001"]);
 }
@@ -266,7 +266,7 @@ fn orchestrate_on_a_held_mission_stops_before_any_session() {
     let setup = in_review_setup();
     hold(&setup.repo);
     let before = refs(&setup.repo.path);
-    let run = setup.run(&["orchestrate", "MIS-0001"]);
+    let run = setup.run(&["run", "MIS-0001"]);
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let line = run
         .stdout

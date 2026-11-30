@@ -14,7 +14,7 @@ const NEXT: &str = "minifactory board MIS-0001";
 
 impl Fx {
     /// The next mission, from a two-milestone plan, made ready when `ready`. Returns its number.
-    fn add_mission(&self, ready: bool) -> u32 {
+    pub(crate) fn add_mission(&self, ready: bool) -> u32 {
         let before = self.repo.store().list::<MissionId>().unwrap().ids.len();
         let number = u32::try_from(before).unwrap() + 1;
         let outside = self.repo.outside();
@@ -30,14 +30,14 @@ impl Fx {
         number
     }
 
-    fn validate(&self, number: u32) {
+    pub(crate) fn validate(&self, number: u32) {
         step(
             &self.repo.path,
             &["mission", "ready", &format!("MIS-{number:04}")],
         );
     }
 
-    fn mission_n(&self, number: u32) -> MissionSnapshot {
+    pub(crate) fn mission_n(&self, number: u32) -> MissionSnapshot {
         self.repo
             .store()
             .read::<MissionSnapshot>(MissionId::new(number))
@@ -60,7 +60,7 @@ impl Fx {
     }
 
     /// The missions a coder started in, in order, as the names of their worktrees.
-    fn coders(&self) -> Vec<String> {
+    pub(crate) fn coders(&self) -> Vec<String> {
         self.log()
             .into_iter()
             .filter(|(what, role, ..)| what == "start" && role == "coder")
