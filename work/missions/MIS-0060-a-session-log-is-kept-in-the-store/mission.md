@@ -1,7 +1,7 @@
 +++
 id = "MIS-0060"
 title = "When a session ends, its log is kept under refs/minifactory/logs/ and shared"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
