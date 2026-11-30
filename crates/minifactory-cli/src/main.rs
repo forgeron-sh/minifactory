@@ -87,7 +87,11 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     }
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
-        Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
+        Command::List {
+            kind,
+            state,
+            mission,
+        } => read::list(kind.entity(), state.as_deref(), mission.as_deref(), json),
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),

@@ -17,47 +17,61 @@ use crate::time::utc;
 
 // list
 
-/// What a `--where` filter keeps.
+/// What `list` keeps: the entities in one state, and those linked to one mission.
 #[derive(Clone, Copy)]
-enum Filter {
-    State(&'static str),
-    /// Questions only: those asked on one mission.
-    Mission(MissionId),
+struct Filters {
+    state: Option<&'static str>,
+    mission: Option<MissionId>,
 }
 
-/// The filter of `--where`, checked against the type's states.
-fn filter(kind: EntityKind, filter: Option<&str>) -> Result<Option<Filter>, Failure> {
-    let Some(filter) = filter else {
-        return Ok(None);
-    };
-    let by_mission = kind == EntityKind::Question;
-    let fix = || {
-        let states = minifactory_model::state_names(kind).join("|");
-        Some(if by_mission {
-            format!(
-                "minifactory list {} --where state=<{states}>, or --where mission=<MIS-ID>",
-                plural(kind)
-            )
-        } else {
-            format!("minifactory list {} --where state=<{states}>", plural(kind))
-        })
-    };
-    let what = format!("cannot filter {} by {filter:?}", plural(kind));
-    match filter.split_once('=') {
-        Some(("state", value)) => parse_state(kind, value)
-            .map(|state| Some(Filter::State(state)))
-            .map_err(|err| Failure::new(what, err, fix())),
-        Some(("mission", value)) if by_mission => value
-            .parse::<MissionId>()
-            .map(|mission| Some(Filter::Mission(mission)))
-            .map_err(|err| Failure::new(what, err, fix())),
-        Some(_) | None if by_mission => Err(Failure::new(
-            what,
-            "only state=<state> and mission=<MIS-ID> are supported",
-            fix(),
-        )),
-        Some(_) | None => Err(Failure::new(what, "only state=<state> is supported", fix())),
+/// Whether entities of `kind` are linked to a mission, and so can be listed by it.
+const fn links_to_mission(kind: EntityKind) -> bool {
+    match kind {
+        EntityKind::Milestone | EntityKind::Fix | EntityKind::Session | EntityKind::Question => {
+            true
+        }
+        EntityKind::Mission | EntityKind::Decision | EntityKind::Drive => false,
     }
+}
+
+/// The filters of `--state` and `--mission`, checked against the type.
+fn filters(
+    kind: EntityKind,
+    state: Option<&str>,
+    mission: Option<&str>,
+) -> Result<Filters, Failure> {
+    let states = minifactory_model::state_names(kind).join("|");
+    let list = plural(kind);
+    let state = match state {
+        None => None,
+        Some(value) => Some(parse_state(kind, value).map_err(|err| {
+            Failure::new(
+                format!("cannot filter {list} by state {value:?}"),
+                err,
+                Some(format!("minifactory list {list} --state <{states}>")),
+            )
+        })?),
+    };
+    let mission = match mission {
+        None => None,
+        Some(value) if links_to_mission(kind) => {
+            Some(value.parse::<MissionId>().map_err(|err| {
+                Failure::new(
+                    format!("cannot filter {list} by mission {value:?}"),
+                    err,
+                    Some(format!("minifactory list {list} --mission <MIS-ID>")),
+                )
+            })?)
+        }
+        Some(value) => {
+            return Err(Failure::new(
+                format!("cannot filter {list} by mission {value:?}"),
+                format!("{list} are not linked to a mission"),
+                Some(format!("minifactory list {list} --state <{states}>")),
+            ));
+        }
+    };
+    Ok(Filters { state, mission })
 }
 
 /// Every entity of one kind, read, and the refs that could not be.
@@ -99,11 +113,25 @@ pub(crate) fn listed<S: Shown>(store: &Store) -> Result<Listed<S>, Failure> {
     Ok(Listed { snapshots, strays })
 }
 
-/// The rows of one kind, and its strays.
-fn listed_rows<S: Shown>(store: &Store) -> Result<Listed<Row>, Failure> {
+/// The rows of one kind that `filters` keep, and its strays. `mission_of` is the
+/// mission an entity is linked to, none for a type that has no link.
+fn listed_rows<S: Shown>(
+    store: &Store,
+    filters: Filters,
+    mission_of: impl Fn(&S) -> Option<MissionId>,
+) -> Result<Listed<Row>, Failure> {
     let Listed { snapshots, strays } = listed::<S>(store)?;
     Ok(Listed {
-        snapshots: snapshots.iter().map(Row::of).collect(),
+        snapshots: snapshots
+            .iter()
+            .filter(|snapshot| {
+                filters
+                    .mission
+                    .is_none_or(|mission| mission_of(snapshot) == Some(mission))
+            })
+            .map(Row::of)
+            .filter(|row| filters.state.is_none_or(|state| row.state == Some(state)))
+            .collect(),
         strays,
     })
 }
@@ -125,29 +153,35 @@ fn without_drive(store: &Store) -> Result<Vec<MissionId>, Failure> {
     Ok(found)
 }
 
-pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
-    let filter = filter(kind, where_)?;
-    let state = match filter {
-        Some(Filter::State(state)) => Some(state),
-        Some(Filter::Mission(_)) | None => None,
-    };
+pub fn list(
+    kind: EntityKind,
+    state: Option<&str>,
+    mission: Option<&str>,
+    json: bool,
+) -> Result<Output> {
+    let filters = filters(kind, state, mission)?;
     let store = crate::init::open()?;
     let Listed {
         snapshots: rows,
         strays,
     } = match kind {
-        EntityKind::Mission => listed_rows::<MissionSnapshot>(&store)?,
-        EntityKind::Milestone => listed_rows::<MilestoneSnapshot>(&store)?,
-        EntityKind::Fix => listed_rows::<FixSnapshot>(&store)?,
-        EntityKind::Decision => listed_rows::<Decision>(&store)?,
-        EntityKind::Drive => listed_rows::<Drive>(&store)?,
-        EntityKind::Session => listed_rows::<Session>(&store)?,
-        EntityKind::Question => listed_rows::<Question>(&store)?,
+        EntityKind::Mission => listed_rows::<MissionSnapshot>(&store, filters, |_| None)?,
+        EntityKind::Milestone => listed_rows::<MilestoneSnapshot>(&store, filters, |snapshot| {
+            Some(snapshot.milestone.mission)
+        })?,
+        EntityKind::Fix => {
+            listed_rows::<FixSnapshot>(&store, filters, |snapshot| Some(snapshot.item.mission))?
+        }
+        EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
+        EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
+        EntityKind::Session => {
+            listed_rows::<Session>(&store, filters, |snapshot| Some(snapshot.mission))?
+        }
+        EntityKind::Question => {
+            listed_rows::<Question>(&store, filters, |snapshot| Some(snapshot.mission))?
+        }
     };
-    let mut rows: Vec<Row> = rows
-        .into_iter()
-        .filter(|row| state.is_none_or(|state| row.state == Some(state)))
-        .collect();
+    let mut rows: Vec<Row> = rows;
     let mut strays = strays;
     match kind {
         EntityKind::Drive => {
@@ -176,10 +210,6 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
             }
         }
         EntityKind::Question => {
-            let mission = match filter {
-                Some(Filter::Mission(mission)) => Some(mission),
-                Some(Filter::State(_)) | None => None,
-            };
             let mut kept = Vec::new();
             for mut row in rows {
                 let Ok(id) = row.id.parse::<QuestionId>() else {
@@ -188,10 +218,8 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
                 let Ok(Some(entry)) = store.read::<Question>(id) else {
                     continue;
                 };
-                if mission.is_none_or(|mission| entry.snapshot.mission == mission) {
-                    row.detail = Some(shown::question_detail(&entry.snapshot));
-                    kept.push(row);
-                }
+                row.detail = Some(shown::question_detail(&entry.snapshot));
+                kept.push(row);
             }
             rows = kept;
         }
@@ -201,11 +229,11 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
     if rows.is_empty() {
         text.push(format!("no {}", plural(kind)));
     }
-    text.extend(
-        strays
-            .iter()
-            .map(|(reference, reason)| format!("stray {reference}: {reason}")),
-    );
+    // What is said beside the entities: strays, and what a half-made or older entity lacks.
+    let mut notes: Vec<String> = strays
+        .iter()
+        .map(|(reference, reason)| format!("stray {reference}: {reason}"))
+        .collect();
     // Milestones are created before their mission, so a creation that stopped half way
     // leaves some whose mission does not exist yet.
     let orphans = match kind {
@@ -231,37 +259,30 @@ pub fn list(kind: EntityKind, where_: Option<&str>) -> Result<Output> {
         | EntityKind::Session
         | EntityKind::Question => Vec::new(),
     };
-    text.extend(
+    notes.extend(
         without_drive
             .iter()
             .map(|id| format!("no drive {id}: it was created before missions had their own")),
     );
-    text.extend(orphans.iter().map(|orphan| {
+    notes.extend(orphans.iter().map(|orphan| {
         format!(
             "orphan {}: its mission {} does not exist yet; minifactory mission new --from <plan> with the same plan finishes the creation",
             orphan.milestone.milestone.id,
             orphan.mission()
         )
     }));
-    Ok(Output::new(
-        text,
-        json!({
-            "type": plural(kind),
-            "entities": rows.iter().map(Row::json).collect::<Vec<_>>(),
-            "strays": strays
-                .iter()
-                .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
-                .collect::<Vec<_>>(),
-            "without_drive": without_drive.iter().map(ToString::to_string).collect::<Vec<_>>(),
-            "orphans": orphans
-                .iter()
-                .map(|orphan| json!({
-                    "id": orphan.milestone.milestone.id.to_string(),
-                    "mission": orphan.mission().to_string(),
-                }))
-                .collect::<Vec<_>>(),
-        }),
-    ))
+    let entities: Vec<Value> = rows.iter().map(Row::json).collect();
+    if json {
+        // The entities are the result, one object each; the notes are stderr's.
+        let mut output = Output::new(Vec::new(), json!({ "entities": entities.clone() }))
+            .with_json_lines(entities);
+        for note in notes {
+            output.warn(note);
+        }
+        return Ok(output);
+    }
+    text.extend(notes);
+    Ok(Output::new(text, json!({ "entities": entities })))
 }
 
 // show

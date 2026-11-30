@@ -30,14 +30,17 @@ pub enum Command {
         #[arg(long, value_name = "REMOTE", allow_hyphen_values = true)]
         authority: Option<String>,
     },
-    /// List the entities of one type.
+    /// List the entities of one type. With --json, one JSON object per line.
     List {
         #[arg(value_name = "TYPE")]
         kind: Kind,
-        /// Keep only the entities in one state: state=<state>; for questions, also
-        /// mission=<MIS-ID>.
-        #[arg(long = "where", value_name = "FILTER")]
-        filter: Option<String>,
+        /// Keep only the entities in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+        /// Keep only the entities linked to this mission: its milestones, fix items,
+        /// sessions and questions.
+        #[arg(long, value_name = "MIS-ID")]
+        mission: Option<String>,
     },
     /// Show one entity: its snapshot, its body and the entities it links to. For a mission,
     /// its milestones in order, its fix items by round, its sessions and its questions.
