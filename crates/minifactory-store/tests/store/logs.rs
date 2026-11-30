@@ -150,3 +150,61 @@ fn a_misnamed_log_ref_is_refused_by_a_fetch() {
     );
     assert_eq!(fetched.forwarded, [log_ref(ses(4))]);
 }
+
+/// `push_session` sends the session's ref and its log, and no other ref, so a ref that
+/// diverged on the authority stops neither.
+#[test]
+fn push_session_sends_the_session_and_its_log_only() {
+    use minifactory_model::{Session, Timestamp};
+    use minifactory_store::Record;
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let definition = Session::start(
+        id,
+        mis(1),
+        Role::Coder,
+        "host",
+        Timestamp::from_unix_seconds(10),
+        300,
+    )
+    .unwrap();
+    store
+        .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
+        .unwrap();
+    // Without a log yet, only the session goes.
+    store.push_session("origin", id).unwrap();
+    let names = |path: &std::path::Path| {
+        refs_of(path)
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&pair.authority),
+        ["refs/minifactory/sessions/SES-0001"]
+    );
+    store.write_log(id, b"x", Role::Coder).unwrap();
+    // An unrelated ref the authority holds elsewhere.
+    mission_in(&store);
+    git(
+        &pair.authority,
+        &[
+            "update-ref",
+            "refs/minifactory/missions/MIS-0001",
+            &git(
+                &pair.clone,
+                &["rev-parse", "refs/minifactory/sessions/SES-0001"],
+            ),
+        ],
+    );
+    store.push_session("origin", id).unwrap();
+    assert_eq!(
+        names(&pair.authority),
+        [
+            "refs/minifactory/logs/SES-0001",
+            "refs/minifactory/missions/MIS-0001",
+            "refs/minifactory/sessions/SES-0001"
+        ]
+    );
+}

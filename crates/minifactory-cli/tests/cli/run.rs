@@ -2127,6 +2127,7 @@ fn the_end_push_sends_the_session_and_its_log_though_an_unrelated_ref_diverged()
     let other = git(&bare, &["commit-tree", &tree, "-m", "elsewhere"]);
     git(&bare, &["update-ref", decision_ref, &other]);
 
+    let before = refs(&bare);
     let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
@@ -2138,17 +2139,17 @@ fn the_end_push_sends_the_session_and_its_log_though_an_unrelated_ref_diverged()
         git(&bare, &["rev-parse", session_ref]),
         git(&setup.repo.path, &["rev-parse", session_ref])
     );
-    // The diverged ref is left as it was, and nothing else was sent.
+    // The diverged ref is left as it was, and no other ref moved.
     assert_eq!(git(&bare, &["rev-parse", decision_ref]), other);
-    assert_eq!(
-        git(
-            &bare,
-            &[
-                "for-each-ref",
-                "--format=%(refname)",
-                "refs/minifactory/missions/"
-            ]
-        ),
-        ""
-    );
+    let mut moved: Vec<String> = refs(&bare)
+        .into_iter()
+        .filter(|line| !before.contains(line))
+        .filter_map(|line| {
+            line.split_whitespace()
+                .find(|word| word.starts_with("refs/"))
+                .map(str::to_owned)
+        })
+        .collect();
+    moved.sort();
+    assert_eq!(moved, [LOG_REF, session_ref], "{moved:?}");
 }
