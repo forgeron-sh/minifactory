@@ -270,3 +270,58 @@ fn a_ready_running_or_review_mission_is_kept_whatever_its_merged_flag_says() {
     ];
     assert_eq!(numbers(&build(&candidates, &[])), [2, 3, 1]);
 }
+
+// MIS-0061 milestone 2: the queue is read again after each mission.
+
+#[test]
+fn next_is_the_oldest_validation_among_those_not_carried() {
+    let candidates = [
+        candidate(1, MissionState::Ready, at(300)),
+        candidate(2, MissionState::Ready, at(100)),
+        candidate(3, MissionState::Ready, at(200)),
+    ];
+    assert_eq!(next(&candidates, &[], &[]), Some(id(2)));
+    assert_eq!(next(&candidates, &[], &[id(2)]), Some(id(3)));
+    assert_eq!(next(&candidates, &[], &[id(2), id(3)]), Some(id(1)));
+}
+
+#[test]
+fn next_is_none_when_every_mission_was_carried_or_none_is_queued() {
+    let candidates = [candidate(1, MissionState::Ready, at(100))];
+    assert_eq!(next(&candidates, &[], &[id(1)]), None);
+    assert_eq!(next(&[], &[], &[]), None);
+}
+
+#[test]
+fn a_mission_validated_after_the_first_read_is_found_by_the_next_one() {
+    let before = [candidate(1, MissionState::Ready, at(100))];
+    assert_eq!(next(&before, &[], &[]), Some(id(1)));
+    let after = [
+        merged(1, MissionState::Done, at(100)),
+        candidate(2, MissionState::Ready, at(500)),
+    ];
+    assert_eq!(next(&after, &[], &[id(1)]), Some(id(2)));
+}
+
+#[test]
+fn a_mission_stopped_on_is_not_carried_again_even_when_the_queue_still_holds_it() {
+    // A stop that could not be held leaves the mission ready: it is not retried.
+    let candidates = [
+        candidate(1, MissionState::Ready, at(100)),
+        candidate(2, MissionState::Ready, at(200)),
+    ];
+    assert_eq!(next(&candidates, &[], &[id(1)]), Some(id(2)));
+}
+
+#[test]
+fn next_leaves_out_what_build_leaves_out() {
+    let candidates = [
+        candidate(1, MissionState::Held, at(10)),
+        candidate(2, MissionState::Problem, at(20)),
+        merged(3, MissionState::Done, at(30)),
+        candidate(4, MissionState::Ready, at(40)),
+    ];
+    assert_eq!(next(&candidates, &[], &[]), Some(id(4)));
+    let waiting = [question(1, 4, Role::Coder)];
+    assert_eq!(next(&candidates, &waiting, &[]), None);
+}

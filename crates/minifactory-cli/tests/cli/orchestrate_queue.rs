@@ -414,6 +414,51 @@ fn orchestrate_takes_no_mission() {
     assert_eq!(fx.mission_n(2).state, MissionState::Ready);
 }
 
+// MIS-0061 milestone 2: the queue is read again after each mission.
+
+#[test]
+fn a_mission_validated_while_the_run_goes_is_carried_too() {
+    let fx = Fx::new();
+    fx.add_mission(false);
+    // The coder of MIS-0001 waits for the file `go`, so the run is on its first mission.
+    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&fx.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .envs(fx.envs())
+        .env("AGENT_CODER_1", "gate")
+        .arg("orchestrate")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while fx.coders().is_empty() {
+        assert!(Instant::now() < deadline, "the coder did not start");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    fx.validate(2);
+    std::fs::write(fx.state.join("go"), "").unwrap();
+    let output = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
+    assert_eq!(fx.coders(), ["MIS-0001", "MIS-0002"]);
+    assert_eq!(fx.mission_n(1).state, MissionState::Done);
+    assert_eq!(fx.mission_n(2).state, MissionState::Done);
+    assert!(stdout.contains("MIS-0002  merged"), "{stdout}");
+}
+
+#[test]
+fn a_mission_a_stop_left_ready_is_not_carried_again() {
+    // The coder damages the mission's ref: the hold cannot be written, the mission stays
+    // as it is, and the run must not take it again.
+    let fx = Fx::new();
+    let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &[]);
+    assert_failed(&run);
+    assert_eq!(fx.coders(), ["MIS-0001"]);
+}
+
 // MIS-0056 milestone 3: a done mission whose branch is merged is not carried again.
 
 /// `minifactory overview` for the one project of `fx`, as its line.

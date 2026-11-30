@@ -58,6 +58,11 @@ main() {
         arm coder
         # `AGENT_CODER_<n>` sets the coder of mission <n> alone.
         eval "mode=\${AGENT_CODER_$n:-\${AGENT_CODER:-all}}"
+        # `gate` waits for the file `go` in AGENT_STATE, then does everything.
+        if [ "$mode" = gate ]; then
+            while [ ! -e "$AGENT_STATE/go" ]; do sleep 0.05; done
+            mode=all
+        fi
         case "$mode" in
         none) ;;
         ask) mf question ask "Which name?" || exit 70 ;;

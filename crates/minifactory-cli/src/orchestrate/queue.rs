@@ -45,6 +45,17 @@ pub fn build(candidates: &[Candidate], questions: &[Question]) -> Vec<MissionId>
         .collect()
 }
 
+/// The next mission to carry: the first of [`build`] that the run has not carried yet. The
+/// queue is read again after each mission, so one validated during the run is found.
+pub fn next(
+    candidates: &[Candidate],
+    questions: &[Question],
+    carried: &[MissionId],
+) -> Option<MissionId> {
+    let _ = (candidates, questions, carried);
+    None
+}
+
 /// Whether the queue carries a mission in `state`.
 const fn carried(state: MissionState) -> bool {
     match state {
