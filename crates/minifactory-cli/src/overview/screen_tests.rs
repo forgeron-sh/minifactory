@@ -15,10 +15,11 @@ use minifactory_model::{
 use minifactory_store::Record;
 use ratatui::Terminal;
 use ratatui::backend::{CrosstermBackend, TestBackend};
+use ratatui::style::Color;
 
 use super::model::read_all;
 use super::projects::Project;
-use super::screen::overview_loop;
+use super::screen::{Screen, overview_loop};
 use crate::session::Raised;
 use crate::view::tests::{Fixture, seeded};
 use crate::view::{Exit, Input, Next, scoped};
@@ -271,10 +272,8 @@ fn the_screen_draws_the_header_one_line_per_project_with_an_unreadable_one_and_t
         line_with(&screen, "gone").contains("unreadable: "),
         "{screen}"
     );
-    assert!(line_with(&screen, "alpha").contains('>'), "first is marked");
-    assert!(!line_with(&screen, "beta").contains('>'));
     let footer = screen.lines().last().expect("footer");
-    for key in ["up/down move", "Enter open", "r read now", "q quit"] {
+    for key in ["↑↓ move", "⏎ open", "r read now", "q quit"] {
         assert!(footer.contains(key), "{key} in {footer}");
     }
 }
@@ -287,31 +286,98 @@ fn one_project_is_said_in_the_singular() {
     assert!(!played.screen.contains("1 projects"), "{}", played.screen);
 }
 
+/// The screen of `lines` after `keys`, drawn at 120×40 with or without colour.
+fn drawn(lines: Vec<super::model::Line>, keys: &[KeyCode], colour: bool) -> Terminal<TestBackend> {
+    let mut screen = Screen::new(lines, Timestamp::from_unix_seconds(0));
+    for code in keys {
+        screen.press(KeyEvent::new(*code, KeyModifiers::NONE));
+    }
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("terminal");
+    terminal
+        .draw(|frame| screen.draw_with(frame, colour))
+        .expect("draws");
+    terminal
+}
+
+/// The names of the project lines in reverse video: the selected one.
+fn reversed_names(terminal: &Terminal<TestBackend>, names: &[&str]) -> Vec<String> {
+    let text = screen_of(terminal);
+    let buffer = terminal.backend().buffer();
+    let mut found = Vec::new();
+    for (y, line) in text.lines().enumerate() {
+        let y = u16::try_from(y).expect("small");
+        let reversed = (0..buffer.area.width).any(|x| {
+            buffer[(x, y)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        });
+        if reversed {
+            found.extend(
+                names
+                    .iter()
+                    .filter(|name| line.starts_with(**name))
+                    .map(|name| (*name).to_owned()),
+            );
+        }
+    }
+    found
+}
+
 #[test]
-fn up_and_down_move_the_mark_and_wrap() {
+fn up_and_down_move_the_selected_line_in_reverse_video_and_wrap() {
     let three = Three::new();
-    let projects = three.projects();
-    let marked = |keys: Vec<Next>| {
-        let screen = play(&projects, keys).screen;
-        ["alpha", "gone", "beta"]
-            .into_iter()
-            .filter(|name| line_with(&screen, name).contains('>'))
-            .collect::<Vec<_>>()
+    let lines = read_all(&three.projects(), three.alpha.now);
+    let marked = |keys: &[KeyCode]| {
+        reversed_names(
+            &drawn(lines.clone(), keys, false),
+            &["alpha", "gone", "beta"],
+        )
     };
-    assert_eq!(marked(vec![key(KeyCode::Down)]), ["gone"]);
+    assert_eq!(marked(&[]), ["alpha"]);
+    assert_eq!(marked(&[KeyCode::Down]), ["gone"]);
+    assert_eq!(marked(&[KeyCode::Down, KeyCode::Down]), ["beta"]);
+    assert_eq!(marked(&[KeyCode::Up]), ["beta"]);
     assert_eq!(
-        marked(vec![key(KeyCode::Down), key(KeyCode::Down)]),
-        ["beta"]
-    );
-    assert_eq!(marked(vec![key(KeyCode::Up)]), ["beta"]);
-    assert_eq!(
-        marked(vec![
-            key(KeyCode::Down),
-            key(KeyCode::Down),
-            key(KeyCode::Down)
-        ]),
+        marked(&[KeyCode::Down, KeyCode::Down, KeyCode::Down]),
         ["alpha"]
     );
+}
+
+#[test]
+fn each_project_line_takes_its_marks_and_colours_from_the_states() {
+    let three = Three::new();
+    let lines = read_all(&three.projects(), three.alpha.now);
+    let at = |terminal: &Terminal<TestBackend>, row: &str, needle: &str| {
+        let text = screen_of(terminal);
+        let (y, line) = text
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.starts_with(row))
+            .unwrap_or_else(|| panic!("no row {row}\n{text}"));
+        let x = line
+            .find(needle)
+            .map(|byte| line[..byte].chars().count())
+            .unwrap_or_else(|| panic!("no {needle} on {line}"));
+        let cell = &terminal.backend().buffer()[(
+            u16::try_from(x).expect("small"),
+            u16::try_from(y).expect("small"),
+        )];
+        cell.style().fg.filter(|colour| *colour != Color::Reset)
+    };
+    let on = drawn(lines.clone(), &[KeyCode::Down, KeyCode::Down], true);
+    // The running count and the strays are warning, an unreadable project danger.
+    assert_eq!(at(&on, "alpha", "● 2 running"), Some(Color::Yellow));
+    assert_eq!(at(&on, "gone", "✗ unreadable"), Some(Color::Red));
+    // The waiting count has its diamond and no colour; the queue none.
+    assert_eq!(at(&on, "alpha", "◆ 5 waiting"), None);
+    assert_eq!(at(&on, "alpha", "2 queued"), None);
+    // Without colour the same layout has none, and the glyphs stay.
+    let off = drawn(lines, &[KeyCode::Down, KeyCode::Down], false);
+    assert_eq!(at(&off, "alpha", "● 2 running"), None);
+    assert_eq!(at(&off, "gone", "✗ unreadable"), None);
+    assert!(screen_of(&off).contains("✗ unreadable"));
+    assert_eq!(screen_of(&on), screen_of(&off));
 }
 
 #[test]
@@ -320,10 +386,9 @@ fn enter_opens_the_project_read_only_q_comes_back_and_q_quits() {
     let projects = three.projects();
     let opened = play(&projects, vec![key(KeyCode::Enter)]);
     let screen = &opened.screen;
-    assert!(screen.contains("minifactory view"), "{screen}");
-    assert!(!screen.contains("minifactory view --all"), "{screen}");
+    assert!(!screen.contains("view --all"), "{screen}");
     assert!(screen.contains(&repo_name(&three.alpha)), "{screen}");
-    for section in ["Running", "Waiting on you", "Queued", "Recently done"] {
+    for section in ["RUNNING · ", "NEEDS YOU · ", "QUEUED · ", "DONE · "] {
         assert!(screen.contains(section), "{section}:\n{screen}");
     }
     assert!(screen.contains("read-only"), "{screen}");
@@ -490,7 +555,7 @@ fn an_error_while_a_project_is_open_comes_back_to_the_overview_with_the_error_on
     );
     // The other projects are still shown.
     assert!(
-        line_with(&played.screen, "beta").contains("waiting 1"),
+        line_with(&played.screen, "beta").contains("◆ 1 waiting"),
         "{}",
         played.screen
     );
@@ -551,7 +616,7 @@ fn a_new_reading_on_the_clock_and_on_r_shows_what_changed_in_a_project() {
         ];
         let played = play_steps(&projects, steps);
         assert!(
-            line_with(&played.screen, "beta").contains("waiting 2"),
+            line_with(&played.screen, "beta").contains("◆ 2 waiting"),
             "{}",
             played.screen
         );
@@ -567,7 +632,7 @@ fn a_new_reading_on_the_clock_and_on_r_shows_what_changed_in_a_project() {
     ];
     let played = play_steps(&[project("beta", beta.path())], steps);
     assert!(
-        line_with(&played.screen, "beta").contains("waiting 1"),
+        line_with(&played.screen, "beta").contains("◆ 1 waiting"),
         "{}",
         played.screen
     );

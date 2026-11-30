@@ -11,6 +11,8 @@ mod act_tests;
 #[cfg(test)]
 mod draw_tests;
 #[cfg(test)]
+mod layout_tests;
+#[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
 mod signal_tests;
