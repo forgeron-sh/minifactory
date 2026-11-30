@@ -695,3 +695,49 @@ fn a_new_reading_gives_the_lines_the_log_gained() {
     let after = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
     assert!(after.contains("log line 3"), "{after}");
 }
+
+#[test]
+fn rows_carry_what_the_left_panel_draws_in_every_section() {
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let running = items(&snapshot, Section::Running, f.now);
+    let row = |label: &str, rows: &[super::model::Item]| {
+        rows.iter()
+            .find(|row| row.label == label)
+            .unwrap_or_else(|| panic!("no row {label}"))
+            .clone()
+    };
+    // A session is shown under its mission, with the age of the session.
+    let first = row("MIS-0001", &running);
+    assert_eq!(first.id, "SES-0001");
+    assert_eq!(first.title, "Running one");
+    assert_eq!(first.state, "running");
+    assert_eq!(first.right, "2m00s");
+    assert_eq!(first.mission.as_deref(), Some("MIS-0001"));
+    let stale = row("MIS-0002", &running);
+    assert_eq!((stale.state, stale.right.as_str()), ("stale", "2h00m"));
+    // What waits: its own id, its own state word, how long it has waited.
+    let waiting = items(&snapshot, Section::Waiting, f.now);
+    let question = row("QST-0001", &waiting);
+    assert_eq!(question.title, "Which parser?");
+    assert_eq!(question.state, "open");
+    assert_eq!(question.mission.as_deref(), Some("MIS-0001"));
+    assert_eq!(question.right, "5s");
+    let held = row("MIS-0003", &waiting);
+    assert_eq!((held.state, held.title.as_str()), ("held", "Held one"));
+    assert_eq!(held.mission.as_deref(), Some("MIS-0003"));
+    assert_eq!(row("MIS-0005", &waiting).state, "draft");
+    // Queued: the state and whose turn it is.
+    let queued = items(&snapshot, Section::Queued, f.now);
+    let review = row("MIS-0002", &queued);
+    assert_eq!(review.state, "review");
+    assert_eq!(review.title, "In review");
+    assert_eq!(review.right, "turn reviewer");
+    // Done: the state and a short hash of the last event.
+    let done = items(&snapshot, Section::Done, f.now);
+    let finished = row("MIS-0004", &done);
+    assert_eq!(finished.state, "done");
+    assert_eq!(finished.title, "Done one");
+    assert_eq!(finished.right.len(), 7, "{}", finished.right);
+    assert!(finished.right.chars().all(|c| c.is_ascii_hexdigit()));
+}

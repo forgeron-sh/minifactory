@@ -40,7 +40,7 @@ pub fn paint(tone: Tone, text: &str) -> String {
 
 /// The glyph and tone of a state word, whatever the entity: what runs or reviews is
 /// warning, what is done is success, what is wrong is danger, the rest has no colour.
-const fn mark(state: &str) -> (&'static str, Option<Tone>) {
+pub const fn mark(state: &str) -> (&'static str, Option<Tone>) {
     match state.as_bytes() {
         b"running" | b"stale" => ("●", Some(Tone::Warning)),
         b"review" => ("◎", Some(Tone::Warning)),
@@ -210,5 +210,78 @@ mod tests {
         ] {
             assert_eq!(state_with(false, word), format!("{glyph} {word}"));
         }
+    }
+
+    #[test]
+    fn every_state_of_every_enum_has_its_mark() {
+        use minifactory_model::{
+            DecisionStatus, FixState, MilestoneState, MissionState, QuestionState, SessionState,
+            Timestamp,
+        };
+        let done = Timestamp::from_unix_seconds(0);
+        let mut expected: Vec<(&str, &str)> = Vec::new();
+        for state in MissionState::ALL {
+            let glyph = match state {
+                MissionState::Draft => "◌",
+                MissionState::Ready => "○",
+                MissionState::Running => "●",
+                MissionState::Review => "◎",
+                MissionState::Done => "✓",
+                MissionState::Problem => "✗",
+                MissionState::Abandoned => "⊘",
+                MissionState::Held => "‖",
+            };
+            expected.push((state.as_str(), glyph));
+        }
+        for state in SessionState::ALL {
+            let glyph = match state {
+                SessionState::Running | SessionState::Stale => "●",
+                SessionState::Ended => "✓",
+                SessionState::Lost => "✗",
+            };
+            expected.push((state.as_str(), glyph));
+        }
+        for state in QuestionState::ALL {
+            let glyph = match state {
+                QuestionState::Open => "◆",
+                QuestionState::Answered => "✓",
+            };
+            expected.push((state.as_str(), glyph));
+        }
+        for status in [
+            DecisionStatus::Proposed,
+            DecisionStatus::Accepted,
+            DecisionStatus::Rejected,
+            DecisionStatus::Superseded,
+        ] {
+            let glyph = match status {
+                DecisionStatus::Proposed => "◆",
+                DecisionStatus::Accepted => "✓",
+                DecisionStatus::Rejected | DecisionStatus::Superseded => "⊘",
+            };
+            expected.push((status.as_str(), glyph));
+        }
+        // Milestones and fixes keep the idle mark while under way, as `board` shows them.
+        for state in [
+            MilestoneState::Planned,
+            MilestoneState::Started,
+            MilestoneState::TestsWritten,
+            MilestoneState::ImplementationDone,
+        ] {
+            expected.push((state.name(), "○"));
+        }
+        expected.push((MilestoneState::Done { at: done }.name(), "✓"));
+        for state in [FixState::Pending, FixState::Started] {
+            expected.push((state.name(), "○"));
+        }
+        for (state, glyph) in expected {
+            assert_eq!(mark(state).0, glyph, "{state}");
+        }
+        // Only a state that is running, stale or in review is warning; done states success.
+        assert_eq!(mark("stale").1, Some(Tone::Warning));
+        assert_eq!(mark("lost").1, Some(Tone::Danger));
+        assert_eq!(mark("ended").1, Some(Tone::Success));
+        // A word no state enum owns is idle.
+        assert_eq!(mark("-"), ("○", None));
     }
 }

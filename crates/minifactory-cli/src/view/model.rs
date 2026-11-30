@@ -68,6 +68,15 @@ pub struct Snapshot {
 pub struct Item {
     pub id: String,
     pub text: String,
+    /// The identifier the left panel shows: the mission for a session.
+    pub label: String,
+    pub title: String,
+    /// The state word the mark is taken from.
+    pub state: &'static str,
+    /// The right column: an age, the turn, or a short hash.
+    pub right: String,
+    /// The mission the right panel is about, when the item has one.
+    pub mission: Option<String>,
 }
 
 /// Reads the four sections from `store` at the clock `now`. Each one is read as the
@@ -258,6 +267,11 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .map(|session| Item {
                 id: session.id.to_string(),
                 text: running_text(session, now),
+                label: String::new(),
+                title: String::new(),
+                state: "",
+                right: String::new(),
+                mission: None,
             })
             .collect(),
         Section::Waiting => snapshot
@@ -266,6 +280,11 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .map(|waiting| Item {
                 id: waiting.row.id.clone(),
                 text: waiting.line(),
+                label: String::new(),
+                title: String::new(),
+                state: "",
+                right: String::new(),
+                mission: None,
             })
             .collect(),
         Section::Queued => snapshot
@@ -274,6 +293,11 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .map(|mission| Item {
                 id: mission.mission.id.to_string(),
                 text: mission_text(mission),
+                label: String::new(),
+                title: String::new(),
+                state: "",
+                right: String::new(),
+                mission: None,
             })
             .collect(),
         Section::Done => snapshot
@@ -282,6 +306,11 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .map(|finished| Item {
                 id: finished.snapshot.mission.id.to_string(),
                 text: format!("{}  {}", utc(finished.at), mission_text(&finished.snapshot)),
+                label: String::new(),
+                title: String::new(),
+                state: "",
+                right: String::new(),
+                mission: None,
             })
             .collect(),
     }
