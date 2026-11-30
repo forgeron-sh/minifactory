@@ -442,10 +442,7 @@ pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
 /// that sent nothing to the authority, `init` with the checks file untracked, `agents`
 /// with the file uncommitted. It is no part of what a write prints.
 fn is_note(line: &str) -> bool {
-    line.starts_with("next ")
-        || (line.starts_with("not sent to ") && line.ends_with(": minifactory sync sends it"))
-        || line.starts_with("merge reads .minifactory/checks.toml, which this exclusion hides")
-        || line.starts_with("AGENTS.md is not committed: ")
+    line.starts_with("next ") || line.starts_with("unsent ") || line.starts_with("note ")
 }
 
 /// Asserts a write succeeded and printed one line, or one JSON value with `--json`. The

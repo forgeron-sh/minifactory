@@ -13,7 +13,7 @@ fn init_records_origin_when_it_exists_and_says_where_it_writes() {
     );
     // The second line is the checks file, not tracked yet.
     assert_eq!(run.stdout.trim_end().lines().count(), 2, "{}", run.stdout);
-    assert!(run.stdout.contains("refs/minifactory/"), "{}", run.stdout);
+    assert!(run.stdout.starts_with("init origin "), "{}", run.stdout);
     assert!(run.stdout.contains("origin"), "{}", run.stdout);
     let git_dir = std::fs::canonicalize(pair.a.join(".git")).unwrap();
     assert!(
@@ -46,7 +46,7 @@ fn init_without_origin_records_no_authority_and_says_so() {
     let run = repo.run(&["init"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stdout.trim_end().lines().count(), 2, "{}", run.stdout);
-    assert!(run.stdout.contains("no authority"), "{}", run.stdout);
+    assert!(run.stdout.starts_with("init none "), "{}", run.stdout);
     let config = std::fs::read_to_string(repo.path.join(".git/config")).unwrap();
     assert!(!config.contains("minifactory"), "{config}");
 }
@@ -192,7 +192,7 @@ fn init_records_the_authority_locally_when_the_global_config_names_it() {
 
 // MIS-0056 milestone 5: `init` says that its exclusion hides the tracked checks file.
 
-const HIDES: &str = "merge reads .minifactory/checks.toml, which this exclusion hides: once it exists, git add -f .minifactory/checks.toml";
+const HIDES: &str = "note merge reads .minifactory/checks.toml, which this exclusion hides: once it exists, git add -f .minifactory/checks.toml";
 
 #[test]
 fn an_untracked_checks_file_is_named_with_the_command_that_tracks_it() {

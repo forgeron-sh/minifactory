@@ -139,14 +139,6 @@ impl Row {
         self.state.unwrap_or("-")
     }
 
-    pub fn line(&self) -> String {
-        let line = format!("{}  {:<20} {}", self.id, self.state_text(), self.title);
-        match &self.detail {
-            Some((text, _)) => format!("{line}  {text}"),
-            None => line,
-        }
-    }
-
     /// The plain form of a row: `<kind> <id> <state> <title>`, the title last.
     pub fn plain_line(&self) -> String {
         format!(

@@ -120,7 +120,8 @@ pub fn heading(title: &str, count: Option<&str>) -> String {
 /// The human form of a plain line that has no human form of its own: a write's one
 /// line becomes `✓ <id> …`, a `next` line the `→` line, any other line stays.
 pub fn humanize(line: &str) -> String {
-    const KINDS: [&str; 6] = [
+    const KINDS: [&str; 7] = [
+        "drive",
         "decision",
         "mission",
         "milestone",
@@ -131,6 +132,12 @@ pub fn humanize(line: &str) -> String {
     if let Some(command) = line.strip_prefix("next ") {
         return next(command);
     }
+    if let Some(text) = line.strip_prefix("note ") {
+        return note(text);
+    }
+    if let Some(authority) = line.strip_prefix("unsent ") {
+        return note(&format!("not sent to {authority}"));
+    }
     match line.split_once(' ') {
         Some((kind, rest)) if KINDS.contains(&kind) => ok(rest),
         Some(_) | None => line.to_owned(),
@@ -140,6 +147,21 @@ pub fn humanize(line: &str) -> String {
 /// `✓ text` in success.
 pub fn ok(text: &str) -> String {
     paint(Tone::Success, &format!("✓ {text}"))
+}
+
+/// An indented line of secondary text: a detail of the line above it.
+pub fn note(text: &str) -> String {
+    format!("  {}", paint(Tone::Dim, text))
+}
+
+/// `✗ text` in danger.
+pub fn fail(text: &str) -> String {
+    paint(Tone::Danger, &format!("✗ {text}"))
+}
+
+/// `! text` in warning.
+pub fn warn(text: &str) -> String {
+    paint(Tone::Warning, &format!("! {text}"))
 }
 
 /// `  → command`, the next step, secondary.

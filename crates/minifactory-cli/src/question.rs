@@ -117,7 +117,7 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
     })?;
     Ok(Output::new(
         vec![format!(
-            "{} asked on {} by {}: {}",
+            "question {} asked {} {} {}",
             question.id,
             question.mission,
             question.session,
@@ -129,7 +129,14 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
             "session": question.session.to_string(),
             "state": question.state().as_str(),
         }),
-    ))
+    )
+    .with_human(vec![
+        crate::ui::ok(&format!(
+            "{} asked  on {} by {}",
+            question.id, question.mission, question.session
+        )),
+        crate::ui::note(question.first_line()),
+    ]))
 }
 
 /// The question an answer is for, once the gate and the text are checked.
@@ -190,15 +197,24 @@ fn answered(store: &Store, id: QuestionId, text: &str) -> Result<Output> {
     })?;
     let at = question.answer.as_ref().map(|answer| answer.at);
     Ok(Output::new(
-        vec![format!(
-            "{id} {}  answered at {}",
-            question.state(),
-            at.map_or_else(String::new, utc)
-        )],
+        vec![
+            format!(
+                "question {id} {} {}",
+                question.state(),
+                at.map_or_else(String::new, utc)
+            )
+            .trim_end()
+            .to_owned(),
+        ],
         json!({
             "id": id.to_string(),
             "state": question.state().as_str(),
             "answered_at": at.map(|at| at.as_unix_seconds()),
         }),
-    ))
+    )
+    .with_human(vec![crate::ui::ok(&format!(
+        "{id} {}  {}",
+        question.state(),
+        at.map_or_else(String::new, utc)
+    ))]))
 }

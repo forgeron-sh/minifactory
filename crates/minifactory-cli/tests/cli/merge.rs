@@ -141,12 +141,8 @@ fn a_failing_check_leaves_the_base_and_keeps_the_worktree_and_its_log() {
     let run = repo.run(&["merge", "MIS-0001"]);
     run.assert_one_line_error();
     assert!(run.stderr.contains("boom"), "{}", run.stderr);
-    assert!(run.stdout.contains("fine passed"), "{}", run.stdout);
-    assert!(
-        run.stdout.contains("boom failed with code 3"),
-        "{}",
-        run.stdout
-    );
+    assert!(run.stdout.contains("check fine passed "), "{}", run.stdout);
+    assert!(run.stdout.contains("check boom failed "), "{}", run.stdout);
     assert!(
         run.stdout.contains("first line") && run.stdout.contains("second line"),
         "{}",
@@ -307,7 +303,11 @@ fn a_mission_worktree_holding_a_read_only_drive_is_removed_by_the_merge() {
     let run = repo.run(&["merge", "MIS-0001"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert!(!wt.exists(), "the mission's worktree is left");
-    assert!(run.stdout.contains("worktree removed"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("worktree MIS-0001 removed"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(run.stderr, "");
 }
 
@@ -318,7 +318,11 @@ fn an_already_merged_mission_exits_0_and_changes_nothing() {
     let before = state(&repo);
     let run = repo.run(&["merge", "MIS-0001"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("already merged"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("already-merged MIS-0001"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(run.stderr, "");
     assert_eq!(state(&repo), before);
     assert!(!temp_path(&repo).exists());
@@ -517,14 +521,13 @@ fn an_authority_whose_head_is_the_base_gets_the_mission_branch_and_not_the_base(
     assert_eq!(git(&bare, &["rev-parse", &base_ref(&repo)]), before);
     let base = base(&repo);
     assert!(
-        run.stdout
-            .contains("pushed minifactory/MIS-0001 to origin\n"),
+        run.stdout.contains("pushed minifactory/MIS-0001 origin\n"),
         "{}",
         run.stdout
     );
     assert!(
         run.stdout.contains(&format!(
-            "{base} not pushed: it is the default branch of origin; git push origin {base} publishes it\n"
+            "unpushed {base} origin it is the default branch; git push origin {base} publishes it\n"
         )),
         "{}",
         run.stdout
@@ -567,7 +570,7 @@ fn the_text_of_a_pushed_base_says_so() {
     let run = repo.run(&["merge", "MIS-0001"]);
     assert!(
         run.stdout
-            .contains(&format!("pushed {} to origin\n", base(&repo))),
+            .contains(&format!("pushed {} origin\n", base(&repo))),
         "{}",
         run.stdout
     );
@@ -602,7 +605,7 @@ fn the_text_names_a_default_branch_that_cannot_be_read() {
     let base = base(&repo);
     assert!(
         run.stdout.contains(&format!(
-            "{base} not pushed: the default branch of origin cannot be read; git push origin {base} publishes it\n"
+            "unpushed {base} origin its default branch cannot be read; git push origin {base} publishes it\n"
         )),
         "{}",
         run.stdout

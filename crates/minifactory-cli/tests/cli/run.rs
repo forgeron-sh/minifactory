@@ -1485,7 +1485,7 @@ fn a_config_in_the_main_tree_or_the_worktree_is_refused_for_a_run_in_a_worktree(
         .lines()
         .next()
         .unwrap()
-        .split_once(" created at ")
+        .split_once(" created ")
         .unwrap();
     let worktree = PathBuf::from(path);
     assert!(worktree.is_dir(), "{}", added.stdout);

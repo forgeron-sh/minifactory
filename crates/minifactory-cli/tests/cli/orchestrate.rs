@@ -957,11 +957,11 @@ fn the_push_lines_follow_the_merge_line_and_the_mission_branch_reaches_the_autho
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert_eq!(lines.len(), 5, "{}", run.stdout);
     assert!(lines[2].starts_with("merged MIS-0001 into"), "{}", lines[2]);
-    assert_eq!(lines[3], "pushed minifactory/MIS-0001 to origin");
+    assert_eq!(lines[3], "pushed minifactory/MIS-0001 origin");
     assert_eq!(
         lines[4],
         format!(
-            "{base} not pushed: it is the default branch of origin; git push origin {base} publishes it"
+            "unpushed {base} origin it is the default branch; git push origin {base} publishes it"
         )
     );
     assert_eq!(

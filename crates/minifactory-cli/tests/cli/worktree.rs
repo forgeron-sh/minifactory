@@ -544,7 +544,7 @@ fn a_drive_folder_with_no_marker_and_an_entry_is_kept_with_a_warning() {
     assert!(
         run.stdout
             .lines()
-            .any(|line| line == format!("DRV-0001 kept in {}", here.display())),
+            .any(|line| line == format!("drive DRV-0001 kept {}", here.display())),
         "{}",
         run.stdout
     );

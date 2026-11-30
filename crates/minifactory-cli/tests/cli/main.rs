@@ -33,6 +33,8 @@ mod exit_codes;
 mod flow;
 #[cfg(test)]
 mod forms;
+#[cfg(test)]
+mod forms_commands;
 // Through the fake agent of `run`.
 #[cfg(test)]
 #[cfg(unix)]

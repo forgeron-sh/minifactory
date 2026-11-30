@@ -75,9 +75,14 @@ fn file_lines(lines: &[String]) -> Vec<&str> {
         .iter()
         .map(String::as_str)
         .filter(|line| {
-            ["added ", "removed ", "modified ", "binary "]
-                .iter()
-                .any(|kind| line.starts_with(kind))
+            [
+                "file added ",
+                "file removed ",
+                "file modified ",
+                "file binary ",
+            ]
+            .iter()
+            .any(|kind| line.starts_with(kind))
         })
         .collect()
 }
@@ -104,14 +109,14 @@ fn with_no_option_the_save_before_the_last_is_compared_with_the_last() {
     assert_eq!(
         lines(&run),
         [
-            "DRV-0001: save 2 -> save 3",
-            "modified a.md",
+            "diff DRV-0001 2 3",
+            "file modified a.md",
             "@@ -1,2 +1,3 @@",
             " one",
             " two",
             "+three",
             "\\ No newline at end of file",
-            "added b/c.md",
+            "file added b/c.md",
             "@@ -0,0 +1,1 @@",
             "+c",
         ]
@@ -124,15 +129,15 @@ fn from_zero_and_to_one_compare_with_the_empty_content() {
     let printed = lines(&diff(&repo, &["diff", DRV, "--from", "0"]));
     assert_eq!(
         printed.first().map(String::as_str),
-        Some("DRV-0001: save 0 -> save 3")
+        Some("diff DRV-0001 0 3")
     );
     assert_eq!(
         file_lines(&printed),
         [
-            "added a.md",
-            "added b/c.md",
-            "added keep.md",
-            "added new.md"
+            "file added a.md",
+            "file added b/c.md",
+            "file added keep.md",
+            "file added new.md"
         ]
     );
 
@@ -140,14 +145,14 @@ fn from_zero_and_to_one_compare_with_the_empty_content() {
     assert_eq!(
         printed,
         [
-            "DRV-0001: save 0 -> save 1",
-            "added a.md",
+            "diff DRV-0001 0 1",
+            "file added a.md",
             "@@ -0,0 +1,1 @@",
             "+one",
-            "added gone.md",
+            "file added gone.md",
             "@@ -0,0 +1,1 @@",
             "+gone",
-            "added keep.md",
+            "file added keep.md",
             "@@ -0,0 +1,1 @@",
             "+keep",
         ]
@@ -161,20 +166,20 @@ fn from_a_later_save_to_an_earlier_one_shows_the_changes_reversed() {
     assert_eq!(
         printed,
         [
-            "DRV-0001: save 3 -> save 1",
-            "modified a.md",
+            "diff DRV-0001 3 1",
+            "file modified a.md",
             "@@ -1,3 +1,1 @@",
             " one",
             "-two",
             "-three",
             "\\ No newline at end of file",
-            "removed b/c.md",
+            "file removed b/c.md",
             "@@ -1,1 +0,0 @@",
             "-c",
-            "added gone.md",
+            "file added gone.md",
             "@@ -0,0 +1,1 @@",
             "+gone",
-            "removed new.md",
+            "file removed new.md",
             "@@ -1,1 +0,0 @@",
             "-new",
         ]
@@ -183,10 +188,10 @@ fn from_a_later_save_to_an_earlier_one_shows_the_changes_reversed() {
     assert_eq!(
         file_lines(&forward),
         [
-            "modified a.md",
-            "added b/c.md",
-            "removed gone.md",
-            "added new.md"
+            "file modified a.md",
+            "file added b/c.md",
+            "file removed gone.md",
+            "file added new.md"
         ]
     );
 }
@@ -198,10 +203,7 @@ fn two_equal_saves_print_no_change() {
         let printed = lines(&diff(&repo, &["diff", DRV, "--from", from, "--to", to]));
         assert_eq!(
             printed,
-            [
-                format!("DRV-0001: save {from} -> save {to}"),
-                format!("no change between save {from} and save {to}"),
-            ]
+            [format!("diff DRV-0001 {from} {to}"), "unchanged".to_owned(),]
         );
         let run = diff(&repo, &["--json", "diff", DRV, "--from", from, "--to", to]);
         assert_eq!(run.code, 0, "{}", run.stderr);
@@ -246,11 +248,11 @@ fn a_drive_never_saved_says_so_and_exits_zero() {
     create(&repo.path, &[]);
     assert_eq!(
         lines(&diff(&repo, &["diff", DRV])),
-        ["DRV-0001 was never saved"]
+        ["diff DRV-0001 never-saved"]
     );
     assert_eq!(
         lines(&diff(&repo, &["diff", DRV, "--from", "0", "--to", "0"])),
-        ["DRV-0001 was never saved"]
+        ["diff DRV-0001 never-saved"]
     );
     let run = diff(&repo, &["--json", "diff", DRV]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -287,7 +289,7 @@ fn an_agent_role_outside_the_readers_reads_nothing_and_the_human_and_a_reader_re
     let expected = lines(&diff(&repo, &["diff", DRV]));
     assert_eq!(
         expected.first().map(String::as_str),
-        Some("DRV-0001: save 2 -> save 3")
+        Some("diff DRV-0001 2 3")
     );
     for role in ["author", "coder", "fixer"] {
         for args in [
@@ -324,7 +326,7 @@ fn an_agent_role_outside_the_readers_is_refused_on_a_drive_never_saved() {
     assert!(line.contains("agent:coder"), "{line}");
     assert_eq!(
         lines(&diff_as(&repo, Some("reviewer"), &["diff", DRV])),
-        ["DRV-0001 was never saved"]
+        ["diff DRV-0001 never-saved"]
     );
 }
 
@@ -334,7 +336,7 @@ fn on_a_drive_everyone_reads_the_human_and_every_agent_role_read() {
     let expected = lines(&diff(&repo, &["diff", DRV]));
     assert_eq!(
         file_lines(&expected),
-        ["modified a.md", "added b/c.md"],
+        ["file modified a.md", "file added b/c.md"],
         "the human reads"
     );
     for role in AGENTS {
@@ -351,9 +353,9 @@ fn text_of(file: &Value) -> Vec<String> {
     let path = file["path"].as_str().unwrap();
     let change = file["change"].as_str().unwrap();
     let head = if file["binary"].as_bool().unwrap() {
-        format!("binary {path} differs")
+        format!("file binary {path}")
     } else {
-        format!("{change} {path}")
+        format!("file {change} {path}")
     };
     let mut lines = vec![head];
     for hunk in file["hunks"].as_array().unwrap() {
@@ -396,7 +398,7 @@ fn text_and_json_carry_the_same_data() {
         let (from, to) = (&json["from"]["save"], &json["to"]["save"]);
         assert_eq!(
             text.first().cloned(),
-            Some(format!("DRV-0001: save {from} -> save {to}")),
+            Some(format!("diff DRV-0001 {from} {to}")),
             "{args:?}"
         );
         // Every file, change and line of the JSON is in the text, in the same order.

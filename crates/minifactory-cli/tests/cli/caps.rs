@@ -71,19 +71,11 @@ fn drive_caps_changes_either_cap_or_both_and_prints_them() {
     let dir = &repo.path;
 
     let out = step(dir, &["drive", "caps", "DRV-0001", "--bytes", "20971520"]);
-    assert!(
-        out.stdout.contains("20971520 bytes, 1000 files"),
-        "{}",
-        out.stdout
-    );
+    assert!(out.stdout.contains("caps 20971520 1000"), "{}", out.stdout);
     assert_eq!(shown_caps(dir, "DRV-0001"), (20_971_520, 1_000));
 
     let out = step(dir, &["drive", "caps", "DRV-0001", "--files", "2000"]);
-    assert!(
-        out.stdout.contains("20971520 bytes, 2000 files"),
-        "{}",
-        out.stdout
-    );
+    assert!(out.stdout.contains("caps 20971520 2000"), "{}", out.stdout);
     assert_eq!(shown_caps(dir, "DRV-0001"), (20_971_520, 2_000));
 
     let json = run_ok_json(
@@ -213,7 +205,7 @@ fn raised_caps_let_a_refused_save_pass() {
         &["drive", "caps", "DRV-0001", "--bytes", "12", "--files", "2"],
     );
     let run = step(dir, &["drive", "save", "DRV-0001"]);
-    assert!(run.stdout.contains("2 files, 12 bytes"), "{}", run.stdout);
+    assert!(run.stdout.trim_end().ends_with(" 2 12"), "{}", run.stdout);
 }
 
 /// A free shared drive named `name` saved with 11 bytes, then its cap lowered to 10, as

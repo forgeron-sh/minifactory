@@ -154,7 +154,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
     };
     if let Some(store) = store {
         match crate::agents::write_main(store) {
-            Ok(Some(line)) => output.push_line(line),
+            Ok(Some(line)) => output.push_line(format!("note {line}")),
             // The base already holds the file as written: nothing to commit.
             Ok(None) => {}
             Err(failure) => output.warn(format!("{failure}; fix: minifactory agents")),

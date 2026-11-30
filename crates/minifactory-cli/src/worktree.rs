@@ -63,11 +63,12 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
     let inside = Store::discover(&added.path).map_err(|err| Failure::store(&what, &err))?;
     let role = drive::role_of(Actor::Human);
     let mut warnings = Vec::new();
-    let mut lines = vec![format!(
-        "{id} worktree {} at {}",
-        if added.created { "created" } else { "exists" },
-        added.path.display()
-    )];
+    let state = if added.created { "created" } else { "exists" };
+    let mut lines = vec![format!("worktree {id} {state} {}", added.path.display())];
+    let mut human = vec![
+        crate::ui::ok(&format!("{id} worktree {state}")),
+        crate::ui::note(&added.path.display().to_string()),
+    ];
     let mut restored = Vec::new();
     for &drive_id in drives {
         let drive = match usable(&inside, drive_id) {
@@ -83,7 +84,11 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
         // human's own.
         let marker = drive::marker(&inside, drive_id)?.exists();
         if folder.exists() && (marker || has_entry(&folder)?) {
-            lines.push(format!("{drive_id} kept in {}", folder.display()));
+            lines.push(format!("drive {drive_id} kept {}", folder.display()));
+            human.push(crate::ui::note(&format!(
+                "{drive_id} kept in {}",
+                folder.display()
+            )));
             if !marker {
                 warnings.push(format!(
                     "{drive_id} is kept as it is: its folder {} holds files and has no restore marker; minifactory drive restore {drive_id} in {} replaces it with the last save, after the files are saved or removed",
@@ -102,7 +107,11 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
         drive::restore_folder(&inside, &drive, role, |err| {
             restore_failure(&drive_what, drive_id, &err)
         })?;
-        lines.push(format!("{drive_id} restored in {}", folder.display()));
+        lines.push(format!("drive {drive_id} restored {}", folder.display()));
+        human.push(crate::ui::note(&format!(
+            "{drive_id} restored in {}",
+            folder.display()
+        )));
         restored.push(json!({
             "id": drive_id.to_string(),
             "folder": folder.display().to_string(),
@@ -117,7 +126,8 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
             "created": added.created,
             "drives": restored,
         }),
-    );
+    )
+    .with_human(human);
     for warning in warnings {
         output.warn(warning);
     }
@@ -183,11 +193,12 @@ fn removal(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> {
     let removal = store
         .remove_mission_worktree(id)
         .map_err(|err| Failure::store(&what, &err))?;
-    let line = if removal.removed {
-        format!("{id} worktree removed at {}", removal.path.display())
+    let (state, words) = if removal.removed {
+        ("removed", "worktree removed")
     } else {
-        format!("{id} has no worktree at {}", removal.path.display())
+        ("none", "has no worktree")
     };
+    let line = format!("worktree {id} {state} {}", removal.path.display());
     Ok(Output::new(
         vec![line],
         json!({
@@ -195,5 +206,9 @@ fn removal(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> {
             "path": removal.path.display().to_string(),
             "removed": removal.removed,
         }),
-    ))
+    )
+    .with_human(vec![
+        crate::ui::ok(&format!("{id} {words}")),
+        crate::ui::note(&removal.path.display().to_string()),
+    ]))
 }

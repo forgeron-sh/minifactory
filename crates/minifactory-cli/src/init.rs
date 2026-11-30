@@ -38,13 +38,16 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
         .exclude_local_dir()
         .map_err(|err| Failure::store("cannot exclude .minifactory/ from the code", &err))?;
     let dir = store.common_dir().display().to_string();
-    let where_ = format!("minifactory writes refs/minifactory/ in {dir}");
-    let line = match &chosen {
-        Some(name) => format!("{where_}, and syncs them with remote {name}"),
-        None => format!(
-            "{where_}; no authority: sync does nothing until minifactory init --authority <remote>"
-        ),
-    };
+    let authority_word = chosen.clone().unwrap_or_else(|| "none".to_owned());
+    let line = format!("init {authority_word} {dir}");
+    let mut human = vec![
+        crate::ui::ok(&format!("initialised  refs/minifactory/ in {dir}")),
+        crate::ui::note(&match &chosen {
+            Some(name) => format!("synced with remote {name}"),
+            None => "no authority: sync does nothing until minifactory init --authority <remote>"
+                .to_owned(),
+        }),
+    ];
     // `merge` reads the checks file from the merged result, and the exclusion above hides
     // the folder it lives in: git tracks it only when it is added by force.
     let checks = format!("{}/checks.toml", minifactory_store::layout::LOCAL_DIR);
@@ -57,9 +60,11 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
     };
     let mut lines = vec![line];
     if checks_tracked == Some(false) {
-        lines.push(format!(
+        let note = format!(
             "merge reads {checks}, which this exclusion hides: once it exists, git add -f {checks}"
-        ));
+        );
+        human.push(crate::ui::note(&note));
+        lines.push(format!("note {note}"));
     }
     Ok(Output::new(
         lines,
@@ -70,7 +75,8 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             "excluded": format!("/{}/", minifactory_store::layout::LOCAL_DIR),
             "checks_tracked": checks_tracked,
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 /// Why a name cannot be the authority, saying that a URL or a path is not a remote name.

@@ -124,7 +124,11 @@ fn drive_create_is_a_human_gate_refused_to_every_agent_role() {
 fn drive_create_records_the_fields_given() {
     let repo = Repo::new();
     let run = create(&repo.path, "notebook", &["reviewer"], &[]);
-    assert!(run.stdout.starts_with("DRV-0001 created"), "{}", run.stdout);
+    assert!(
+        run.stdout.starts_with("drive DRV-0001 created "),
+        "{}",
+        run.stdout
+    );
     assert!(run.stdout.contains("notebook"), "{}", run.stdout);
 
     let run = step(
@@ -414,7 +418,7 @@ fn drive_status_names_what_changed_and_whether_the_ref_moved() {
     write_file(&here, "a.md", "a, changed\n");
     write_file(&here, "c.md", "c\n");
     std::fs::remove_file(here.join("b.md")).unwrap();
-    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    let run = repo.run(&["drive", "status", "DRV-0001"]);
     for name in ["a.md", "b.md", "c.md"] {
         assert!(run.stdout.contains(name), "{}", run.stdout);
     }
@@ -432,9 +436,16 @@ fn drive_status_names_what_changed_and_whether_the_ref_moved() {
     let json = step(&repo.path, &["--json", "drive", "status", "DRV-0001"]).json();
     assert_eq!(json["moved"], true);
     assert_eq!(json["head"], moved["head"]);
-    let run = step(&repo.path, &["drive", "status", "DRV-0001"]);
+    let run = repo.run(&["drive", "status", "DRV-0001"]);
     assert!(
-        run.stdout.contains(moved["head"].as_str().unwrap()),
+        run.stdout.lines().any(|line| line == "ref moved"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == "next minifactory drive restore DRV-0001"),
         "{}",
         run.stdout
     );

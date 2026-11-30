@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::*;
+use crate::checks::tail;
 
 fn log_of(lines: usize) -> tempfile::NamedTempFile {
     let file = tempfile::NamedTempFile::new().unwrap();

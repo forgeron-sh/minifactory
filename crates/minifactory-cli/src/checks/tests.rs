@@ -199,7 +199,7 @@ fn a_check_whose_wait_fails_after_its_spawn_is_lost_and_the_next_does_not_run() 
     assert!(!root.path().join("ran").exists(), "the second check ran");
     let output = report(&outcomes, checks.len());
     let text = output.text();
-    assert!(text.contains("first lost: "), "{text}");
+    assert!(text.contains("check first lost "), "{text}");
     assert!(!text.contains("not started"), "{text}");
     let json: serde_json::Value = serde_json::from_str(&output.json_line()).unwrap();
     assert_eq!(json["checks"][0]["result"], "lost", "{json}");
@@ -235,7 +235,7 @@ fn an_interrupted_check_shows_its_own_exit_code_and_the_command_ends_with_the_ot
     assert_eq!(json["checks"][0]["code"], 0, "{json}");
     assert_eq!(output.code(), Some(130));
     assert!(
-        output.text().starts_with("a interrupted "),
+        output.text().starts_with("check a interrupted "),
         "{}",
         output.text()
     );

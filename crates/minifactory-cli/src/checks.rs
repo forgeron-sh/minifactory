@@ -397,24 +397,70 @@ pub fn run() -> anyhow::Result<Output> {
     Ok(report(&outcomes, checks.len()))
 }
 
+/// The plain and the human line of one check's outcome: `check <name> <result> <seconds>s`,
+/// then a detail when there is one (an exit code, a cause), which is free text and last.
+pub(crate) fn check_line(outcome: &Outcome) -> (String, String) {
+    let seconds = (outcome.duration.as_secs_f64() * 10.0).round() / 10.0;
+    let (word, detail) = match &outcome.verdict {
+        Verdict::Passed => ("passed", String::new()),
+        Verdict::Failed(code) => ("failed", format!("code {code}")),
+        Verdict::TimedOut => ("timed-out", String::new()),
+        Verdict::Interrupted { .. } => ("interrupted", String::new()),
+        Verdict::NotStarted(cause) => ("not-started", one_line(cause)),
+        Verdict::Lost(cause) => ("lost", one_line(cause)),
+    };
+    let plain = format!(
+        "check {} {word} {seconds:.1}s {detail}",
+        crate::ui::token(&outcome.name)
+    )
+    .trim_end()
+    .to_owned();
+    let tail = if detail.is_empty() {
+        String::new()
+    } else {
+        format!("  {detail}")
+    };
+    let human = if outcome.verdict.passed() {
+        crate::ui::ok(&format!("{}  {seconds:.1}s", outcome.name))
+    } else {
+        crate::ui::fail(&format!(
+            "{}  {}  {seconds:.1}s{tail}",
+            outcome.name,
+            word.replace('-', " ")
+        ))
+    };
+    (plain, human)
+}
+
+/// The log of a check that did not pass: its last lines, then where the whole is.
+pub(crate) fn evidence(outcome: &Outcome) -> (Vec<String>, Vec<String>) {
+    let mut plain: Vec<String> = tail(&outcome.log)
+        .into_iter()
+        .map(|line| format!("output {line}"))
+        .collect();
+    let mut human: Vec<String> = tail(&outcome.log)
+        .iter()
+        .map(|line| crate::ui::note(line))
+        .collect();
+    plain.push(format!("log {}", outcome.log.display()));
+    human.push(crate::ui::note(&format!("log {}", outcome.log.display())));
+    (plain, human)
+}
+
 fn report(outcomes: &[Outcome], total: usize) -> Output {
     let passed = outcomes.len() == total && outcomes.iter().all(|o| o.verdict.passed());
     let mut text = Vec::new();
+    let mut human = Vec::new();
     let mut entries = Vec::new();
     for outcome in outcomes {
         let seconds = (outcome.duration.as_secs_f64() * 10.0).round() / 10.0;
-        let how = match &outcome.verdict {
-            Verdict::Passed | Verdict::TimedOut | Verdict::Interrupted { .. } => {
-                outcome.verdict.name().to_owned()
-            }
-            Verdict::Failed(code) => format!("failed with code {code}"),
-            Verdict::NotStarted(cause) => format!("not started: {}", one_line(cause)),
-            Verdict::Lost(cause) => format!("lost: {}", one_line(cause)),
-        };
-        text.push(format!("{} {how} ({seconds:.1}s)", outcome.name));
+        let (plain_line, human_line) = check_line(outcome);
+        text.push(plain_line);
+        human.push(human_line);
         if !outcome.verdict.passed() {
-            text.extend(tail(&outcome.log));
-            text.push(format!("log: {}", outcome.log.display()));
+            let (plain_tail, human_tail) = evidence(outcome);
+            text.extend(plain_tail);
+            human.extend(human_tail);
         }
         let mut entry = json!({
             "name": outcome.name,
@@ -427,7 +473,8 @@ fn report(outcomes: &[Outcome], total: usize) -> Output {
         }
         entries.push(entry);
     }
-    let output = Output::new(text, json!({ "passed": passed, "checks": entries }));
+    let output =
+        Output::new(text, json!({ "passed": passed, "checks": entries })).with_human(human);
     match outcomes.last().map(|o| &o.verdict) {
         _ if passed => output,
         Some(Verdict::Interrupted { code, .. }) => output.with_code(*code),

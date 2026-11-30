@@ -89,21 +89,27 @@ fn it_prints_one_line_per_project_in_file_order_with_each_projects_own_counts() 
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 3, "{}", run.stdout);
+    // The unreadable project has an `error` line after its own.
+    assert_eq!(lines.len(), 4, "{}", run.stdout);
     assert_eq!(
         lines[0],
-        format!("alpha  running 0  waiting 0  queued 2  {}", alpha.display())
+        format!(
+            "project alpha running 0 waiting 0 queued 2 strays 0 {}",
+            alpha.display()
+        )
     );
     assert_eq!(
         lines[1],
-        format!("beta  running 0  waiting 1  queued 0  {}", beta.display())
+        format!(
+            "project beta running 0 waiting 1 queued 0 strays 0 {}",
+            beta.display()
+        )
     );
-    assert!(lines[2].starts_with("gone  unreadable: "), "{}", lines[2]);
-    assert!(
-        lines[2].ends_with(&gone.display().to_string()),
-        "{}",
-        lines[2]
+    assert_eq!(
+        lines[2],
+        format!("project gone unreadable {}", gone.display())
     );
+    assert!(lines[3].starts_with("error "), "{}", lines[3]);
 }
 
 #[test]
@@ -146,12 +152,16 @@ fn a_path_outside_any_repository_is_one_unreadable_line_and_the_others_are_shown
     let run = world.run(world.root.path(), &["view", "--all"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 2, "{}", run.stdout);
-    assert!(lines[0].starts_with("plain  unreadable: "), "{}", lines[0]);
+    assert_eq!(lines.len(), 3, "{}", run.stdout);
+    assert_eq!(
+        lines[0],
+        format!("project plain unreadable {}", plain.display())
+    );
+    assert!(lines[1].starts_with("error "), "{}", lines[1]);
     assert!(
-        lines[1].starts_with("alpha  running 0  waiting 0  queued 1"),
+        lines[2].starts_with("project alpha running 0 waiting 0 queued 1 "),
         "{}",
-        lines[1]
+        lines[2]
     );
 }
 
@@ -166,7 +176,7 @@ fn it_runs_from_a_directory_outside_any_repository_and_opens_no_store_from_it() 
     assert_eq!(
         run.stdout,
         format!(
-            "alpha  running 0  waiting 0  queued 2  {}\n",
+            "project alpha running 0 waiting 0 queued 2 strays 0 {}\n",
             alpha.display()
         )
     );
