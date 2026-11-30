@@ -2,6 +2,10 @@
 //! state, always beside its glyph and its word. The terminal's 16 ANSI colours, so the
 //! user's theme applies.
 
+use minifactory_model::{
+    DecisionStatus, FixState, MilestoneState, MissionState, QuestionState, SessionState, Timestamp,
+};
+
 use crate::form::reader;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,20 +42,125 @@ pub fn paint(tone: Tone, text: &str) -> String {
     paint_with(reader().colour, tone, text)
 }
 
-/// The glyph and tone of a state word, whatever the entity: what runs or reviews is
-/// warning, what is done is success, what is wrong is danger, the rest has no colour.
-pub const fn mark(state: &str) -> (&'static str, Option<Tone>) {
-    match state.as_bytes() {
-        b"running" | b"stale" => ("●", Some(Tone::Warning)),
-        b"review" => ("◎", Some(Tone::Warning)),
-        b"done" | b"accepted" | b"answered" | b"ended" | b"passed" => ("✓", Some(Tone::Success)),
-        b"problem" | b"lost" | b"failed" => ("✗", Some(Tone::Danger)),
-        b"draft" => ("◌", None),
-        b"held" => ("‖", None),
-        b"abandoned" | b"rejected" | b"superseded" => ("⊘", None),
-        b"proposed" | b"open" => ("◆", None),
-        _ => ("○", None),
+/// A glyph and the tone it is painted in, if any.
+pub type Mark = (&'static str, Option<Tone>);
+
+const IDLE: Mark = ("○", None);
+
+const fn of_mission(state: MissionState) -> Mark {
+    match state {
+        MissionState::Running => ("●", Some(Tone::Warning)),
+        MissionState::Review => ("◎", Some(Tone::Warning)),
+        MissionState::Done => ("✓", Some(Tone::Success)),
+        MissionState::Problem => ("✗", Some(Tone::Danger)),
+        MissionState::Draft => ("◌", None),
+        MissionState::Held => ("‖", None),
+        MissionState::Abandoned => ("⊘", None),
+        MissionState::Ready => IDLE,
     }
+}
+
+const fn of_session(state: SessionState) -> Mark {
+    match state {
+        SessionState::Running | SessionState::Stale => ("●", Some(Tone::Warning)),
+        SessionState::Ended => ("✓", Some(Tone::Success)),
+        SessionState::Lost => ("✗", Some(Tone::Danger)),
+    }
+}
+
+const fn of_question(state: QuestionState) -> Mark {
+    match state {
+        QuestionState::Open => ("◆", None),
+        QuestionState::Answered => ("✓", Some(Tone::Success)),
+    }
+}
+
+const fn of_decision(status: DecisionStatus) -> Mark {
+    match status {
+        DecisionStatus::Proposed => ("◆", None),
+        DecisionStatus::Accepted => ("✓", Some(Tone::Success)),
+        DecisionStatus::Rejected | DecisionStatus::Superseded => ("⊘", None),
+    }
+}
+
+/// A milestone under way keeps the idle mark, as `board` has always shown it.
+const fn of_milestone(state: &MilestoneState) -> Mark {
+    match state {
+        MilestoneState::Done { .. } => ("✓", Some(Tone::Success)),
+        MilestoneState::Planned
+        | MilestoneState::Started
+        | MilestoneState::TestsWritten
+        | MilestoneState::ImplementationDone => IDLE,
+    }
+}
+
+const fn of_fix(state: &FixState) -> Mark {
+    match state {
+        FixState::Done { .. } => ("✓", Some(Tone::Success)),
+        FixState::Pending | FixState::Started => IDLE,
+    }
+}
+
+/// The glyph and tone of a state word, whatever the entity: what runs or reviews is
+/// warning, what is done is success, what is wrong is danger, the rest has no colour. The
+/// word is looked up in the state enums, each matched without a wildcard, so a new state
+/// is a compile error here.
+pub fn mark(state: &str) -> Mark {
+    let at = Timestamp::from_unix_seconds(0);
+    let milestones = [
+        MilestoneState::Planned,
+        MilestoneState::Started,
+        MilestoneState::TestsWritten,
+        MilestoneState::ImplementationDone,
+        MilestoneState::Done { at },
+    ];
+    let fixes = [FixState::Pending, FixState::Started, FixState::Done { at }];
+    let decisions = [
+        DecisionStatus::Proposed,
+        DecisionStatus::Accepted,
+        DecisionStatus::Rejected,
+        DecisionStatus::Superseded,
+    ];
+    MissionState::ALL
+        .into_iter()
+        .find(|candidate| candidate.as_str() == state)
+        .map(of_mission)
+        .or_else(|| {
+            SessionState::ALL
+                .into_iter()
+                .find(|candidate| candidate.as_str() == state)
+                .map(of_session)
+        })
+        .or_else(|| {
+            QuestionState::ALL
+                .into_iter()
+                .find(|candidate| candidate.as_str() == state)
+                .map(of_question)
+        })
+        .or_else(|| {
+            decisions
+                .into_iter()
+                .find(|candidate| candidate.as_str() == state)
+                .map(of_decision)
+        })
+        .or_else(|| {
+            milestones
+                .iter()
+                .find(|candidate| candidate.name() == state)
+                .map(of_milestone)
+        })
+        .or_else(|| {
+            fixes
+                .iter()
+                .find(|candidate| candidate.name() == state)
+                .map(of_fix)
+        })
+        .unwrap_or_else(|| match state {
+            // The results of a check are words of no state enum.
+            "passed" => ("✓", Some(Tone::Success)),
+            "failed" => ("✗", Some(Tone::Danger)),
+            _ => IDLE,
+        })
 }
 
 /// The plain form's word for the kind of an entity, from its identifier.
