@@ -273,9 +273,14 @@ fn a_creation_that_stopped_half_way_is_listed_and_a_retry_finishes_it() {
         "{}",
         listed.stdout
     );
-    let value = repo.run(&["list", "milestones", "--json"]).json();
-    assert_eq!(value["orphans"][0]["id"], "MIL-0001", "{value}");
-    assert_eq!(value["orphans"][0]["mission"], "MIS-0001", "{value}");
+    // With --json the orphans are not entities: they are said on stderr.
+    let run = repo.run(&["list", "milestones", "--json"]);
+    assert!(
+        run.stderr
+            .contains("orphan MIL-0001: its mission MIS-0001 does not exist yet"),
+        "{}",
+        run.stderr
+    );
 
     let plan = plan_file(&repo.outside(), "plan", &plan_text("Retried", &[]));
     let value = step(&repo.path, &["mission", "new", "--from", &plan, "--json"]).json();
@@ -285,15 +290,11 @@ fn a_creation_that_stopped_half_way_is_listed_and_a_retry_finishes_it() {
         serde_json::json!(["MIL-0001", "MIL-0003"]),
         "MIL-0001 is reused, not created twice"
     );
-    let listed = repo.run(&["list", "milestones", "--json"]).json();
-    let ids: Vec<&str> = listed["entities"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|row| row["id"].as_str().unwrap())
-        .collect();
+    let listed = repo.run(&["list", "milestones", "--json"]);
+    let rows = listed.json_lines();
+    let ids: Vec<&str> = rows.iter().map(|row| row["id"].as_str().unwrap()).collect();
     assert_eq!(ids, ["MIL-0001", "MIL-0003"]);
-    assert_eq!(listed["orphans"], serde_json::json!([]));
+    assert_eq!(listed.stderr, "");
     let board = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(board["mission"]["state"], "draft");
     assert_eq!(board["milestones"][1]["title"], "Second");
@@ -304,8 +305,8 @@ fn a_creation_that_stopped_half_way_is_listed_and_a_retry_finishes_it() {
     let plan = plan_file(&repo.outside(), "other", &other);
     let value = step(&repo.path, &["mission", "new", "--from", &plan, "--json"]).json();
     assert_eq!(value["id"], "MIS-0003");
-    let listed = repo.run(&["list", "milestones", "--json"]).json();
-    assert_eq!(listed["orphans"][0]["id"], "MIL-0004", "{listed}");
+    let listed = repo.run(&["list", "milestones", "--json"]);
+    assert!(listed.stderr.contains("orphan MIL-0004"), "{}", listed.stderr);
 }
 
 fn new_mission(repo: &Repo, decided: &[&str]) -> String {

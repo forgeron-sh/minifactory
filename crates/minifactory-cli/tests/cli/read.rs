@@ -56,7 +56,13 @@ fn same_data(repo: &Repo, args: &[&str], rows: impl Fn(&Value) -> Vec<Value>, fi
     let text = ok(repo, args).stdout;
     let mut with_json = args.to_vec();
     with_json.push("--json");
-    let value = ok(repo, &with_json).json();
+    let run = ok(repo, &with_json);
+    // A list prints one object per line; everything else prints one value.
+    let value = if args.first() == Some(&"list") {
+        Value::Array(run.json_lines())
+    } else {
+        run.json()
+    };
     let rows = rows(&value);
     for row in &rows {
         let wanted: Vec<String> = fields
@@ -76,7 +82,7 @@ fn same_data(repo: &Repo, args: &[&str], rows: impl Fn(&Value) -> Vec<Value>, fi
 }
 
 fn entities(value: &Value) -> Vec<Value> {
-    value["entities"].as_array().unwrap().clone()
+    value.as_array().unwrap().clone()
 }
 
 fn column(rows: &[Value], field: &str) -> Vec<String> {
@@ -107,12 +113,9 @@ fn list_prints_every_type_as_text_and_as_json() {
         ),
         ("drives", vec!["DRV-0001"], vec!["-"]),
     ] {
-        let value = ok(&repo, &["list", kind, "--json"]).json();
-        assert_eq!(value["type"], kind);
-        let rows = entities(&value);
+        let rows = ok(&repo, &["list", kind, "--json"]).json_lines();
         assert_eq!(column(&rows, "id"), ids, "{kind}");
         assert_eq!(column(&rows, "state"), states, "{kind}");
-        assert_eq!(value["strays"], Value::Array(Vec::new()), "{kind}");
         same_data(&repo, &["list", kind], entities, &["id", "title", "state"]);
     }
 }
@@ -120,55 +123,86 @@ fn list_prints_every_type_as_text_and_as_json() {
 #[test]
 fn list_filters_by_state() {
     let repo = seeded();
-    let value = ok(
-        &repo,
-        &["list", "missions", "--where", "state=draft", "--json"],
-    )
-    .json();
-    assert_eq!(column(&entities(&value), "id"), ["MIS-0001"]);
-    let text = ok(&repo, &["list", "missions", "--where", "state=draft"]).stdout;
+    let rows = ok(&repo, &["list", "missions", "--state", "draft", "--json"]).json_lines();
+    assert_eq!(column(&rows, "id"), ["MIS-0001"]);
+    let text = ok(&repo, &["list", "missions", "--state", "draft"]).stdout;
     assert!(
         text.contains("MIS-0001") && !text.contains("MIS-0002"),
         "{text}"
     );
-    let value = ok(
-        &repo,
-        &["list", "milestones", "--where", "state=done", "--json"],
-    )
-    .json();
-    assert_eq!(column(&entities(&value), "id"), ["MIL-0003"]);
-    let value = ok(
-        &repo,
-        &["list", "decisions", "--where", "state=accepted", "--json"],
-    )
-    .json();
-    assert_eq!(column(&entities(&value), "id"), ["DEC-0002"]);
-    let value = ok(
-        &repo,
-        &["list", "fixes", "--where", "state=pending", "--json"],
-    )
-    .json();
-    assert!(entities(&value).is_empty());
+    let rows = ok(&repo, &["list", "milestones", "--state", "done", "--json"]).json_lines();
+    assert_eq!(column(&rows, "id"), ["MIL-0003"]);
+    let rows = ok(&repo, &["list", "decisions", "--state", "accepted", "--json"]).json_lines();
+    assert_eq!(column(&rows, "id"), ["DEC-0002"]);
+    let run = ok(&repo, &["list", "fixes", "--state", "pending", "--json"]);
+    assert!(run.json_lines().is_empty());
+    assert_eq!(run.stdout, "");
 
     for (args, named) in [
-        (
-            &["list", "missions", "--where", "state=pending"][..],
-            "pending",
-        ),
-        (&["list", "missions", "--where", "title=CLI"], "title"),
-        (&["list", "missions", "--where", "state"], "state"),
-        (&["list", "drives", "--where", "state=draft"], "draft"),
-        (&["list", "widgets"], "widgets"),
+        (&["list", "missions", "--state", "pending"][..], "pending"),
+        (&["list", "drives", "--state", "draft"], "draft"),
     ] {
         let run = repo.run(args);
-        // An unknown type is refused by the parser, any other filter by the command.
-        let line = if args == &["list", "widgets"][..] {
-            run.assert_usage_error()
-        } else {
-            run.assert_one_line_error()
-        };
+        let line = run.assert_one_line_error();
         assert!(line.contains(named), "{args:?}: {line}");
     }
+    // An unknown type, a filter that is gone and a missing value are the parser's.
+    for args in [
+        &["list", "widgets"][..],
+        &["list", "missions", "--where", "state=draft"],
+        &["list", "missions", "--state"],
+    ] {
+        repo.run(args).assert_usage_error();
+    }
+}
+
+#[test]
+fn list_filters_by_mission_the_types_that_link_to_one() {
+    let repo = seeded();
+    let rows = ok(&repo, &["list", "milestones", "--mission", "MIS-0002", "--json"]).json_lines();
+    assert_eq!(column(&rows, "id"), ["MIL-0003"]);
+    let rows = ok(&repo, &["list", "milestones", "--mission", "MIS-0001", "--json"]).json_lines();
+    assert_eq!(column(&rows, "id"), ["MIL-0001", "MIL-0002"]);
+    let rows = ok(&repo, &["list", "fixes", "--mission", "MIS-0002", "--json"]).json_lines();
+    assert_eq!(column(&rows, "id"), ["FIX-0001"]);
+    let rows = ok(&repo, &["list", "fixes", "--mission", "MIS-0001", "--json"]).json_lines();
+    assert!(rows.is_empty());
+    // With a state too: both must hold.
+    let rows = ok(
+        &repo,
+        &["list", "milestones", "--mission", "MIS-0001", "--state", "done", "--json"],
+    )
+    .json_lines();
+    assert!(rows.is_empty());
+    let text = ok(&repo, &["list", "milestones", "--mission", "MIS-0002"]).stdout;
+    assert!(text.contains("MIL-0003") && !text.contains("MIL-0001"), "{text}");
+    // A type with no link to a mission is refused, with the fix.
+    for kind in ["missions", "decisions", "drives"] {
+        let run = repo.run(&["list", kind, "--mission", "MIS-0001"]);
+        let line = run.assert_one_line_error();
+        assert!(line.contains(kind), "{line}");
+        assert!(line.contains("fix: "), "{line}");
+    }
+    // A mission that is not an identifier.
+    let run = repo.run(&["list", "milestones", "--mission", "MIS-1"]);
+    run.assert_one_line_error();
+}
+
+#[test]
+fn list_with_json_prints_one_object_per_line() {
+    let repo = seeded();
+    let run = ok(&repo, &["list", "missions", "--json"]);
+    assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
+    for line in run.stdout.lines() {
+        let value: Value = serde_json::from_str(line).unwrap();
+        assert!(value.is_object(), "{line}");
+        assert!(value["id"].as_str().unwrap().starts_with("MIS-"), "{line}");
+    }
+    // One entity: one line. None: nothing on stdout.
+    let one = ok(&repo, &["list", "fixes", "--json"]);
+    assert_eq!(one.stdout.lines().count(), 1, "{}", one.stdout);
+    let none = ok(&repo, &["list", "fixes", "--state", "pending", "--json"]);
+    assert_eq!(none.stdout, "");
 }
 
 #[test]
@@ -176,11 +210,17 @@ fn list_reports_a_stray_ref_and_still_lists_the_others() {
     let repo = seeded();
     let target = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
     repo.git(&["update-ref", "refs/minifactory/missions/junk", &target]);
-    let value = ok(&repo, &["list", "missions", "--json"]).json();
-    assert_eq!(column(&entities(&value), "id"), ["MIS-0001", "MIS-0002"]);
-    let strays = value["strays"].as_array().unwrap();
-    assert_eq!(strays.len(), 1);
-    assert_eq!(strays[0]["reference"], "refs/minifactory/missions/junk");
+    // With --json the strays are not entities: they are said on stderr, one line each.
+    let run = repo.run(&["list", "missions", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(column(&run.json_lines(), "id"), ["MIS-0001", "MIS-0002"]);
+    assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
+    assert!(
+        run.stderr
+            .contains("stray refs/minifactory/missions/junk"),
+        "{}",
+        run.stderr
+    );
     let text = ok(&repo, &["list", "missions"]).stdout;
     assert!(text.contains("refs/minifactory/missions/junk"), "{text}");
 }
@@ -396,7 +436,7 @@ fn no_read_command_writes_anything() {
         &["list", "fixes"],
         &["list", "decisions"],
         &["list", "drives"],
-        &["list", "missions", "--where", "state=draft"],
+        &["list", "missions", "--state", "draft"],
         &["show", "MIS-0001"],
         &["show", "MIL-0003"],
         &["show", "FIX-0001"],

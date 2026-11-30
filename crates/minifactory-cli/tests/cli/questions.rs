@@ -447,8 +447,8 @@ fn list_filters_by_state_and_mission() {
         (Some("mission=MIS-0003"), &[][..]),
     ] {
         let mut args = vec!["list", "questions"];
-        if let Some(filter) = filter {
-            args.extend(["--where", filter]);
+        if let Some((flag, value)) = filter.and_then(|filter| filter.split_once('=')) {
+            args.extend([if flag == "state" { "--state" } else { "--mission" }, value]);
         }
         let text = ok(&repo, &args).stdout;
         let lines: Vec<&str> = text.lines().filter(|line| line.contains("QST-")).collect();
@@ -457,20 +457,37 @@ fn list_filters_by_state_and_mission() {
             assert!(line.starts_with(id), "{filter:?}: {line}");
         }
         args.push("--json");
-        let value = ok(&repo, &args).json();
-        assert_eq!(ids(&value["entities"]), expected, "{filter:?}");
-        for entity in value["entities"].as_array().unwrap() {
+        let rows = ok(&repo, &args).json_lines();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            expected,
+            "{filter:?}"
+        );
+        for entity in &rows {
             let id = entity["id"].as_str().unwrap();
             let state = if id == "QST-0001" { "answered" } else { "open" };
             assert_eq!(entity["state"], state, "{id}");
             assert!(text.contains(&format!("{id}  {state}")), "{text}");
         }
     }
-    for bad in ["state=closed", "mission=MIS-1", "role=coder", "mission"] {
+    for bad in [
+        &["--state", "closed"][..],
+        &["--mission", "MIS-1"],
+    ] {
         let before = state_of(&repo.path);
-        let run = repo.run(&["list", "questions", "--where", bad]);
+        let mut args = vec!["list", "questions"];
+        args.extend(bad);
+        let run = repo.run(&args);
         run.assert_one_line_error();
         assert_eq!(state_of(&repo.path), before);
+    }
+    // The old filter and a filter by role are the parser's refusals.
+    for bad in [&["--where", "state=open"][..], &["--role", "coder"]] {
+        let mut args = vec!["list", "questions"];
+        args.extend(bad);
+        repo.run(&args).assert_usage_error();
     }
 }
 
@@ -613,8 +630,8 @@ fn reading_questions_writes_nothing() {
     let before = state_of(&repo.path);
     for args in [
         &["list", "questions"][..],
-        &["list", "questions", "--where", "state=open"],
-        &["list", "questions", "--where", "mission=MIS-0001", "--json"],
+        &["list", "questions", "--state", "open"],
+        &["list", "questions", "--mission", "MIS-0001", "--json"],
         &["show", "QST-0001"],
         &["show", "QST-0003", "--json"],
         &["log", "QST-0001"],

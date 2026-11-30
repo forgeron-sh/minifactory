@@ -452,8 +452,7 @@ fn list_drives_and_show_give_the_head_and_the_size() {
         .unwrap()
         .to_owned();
 
-    let json = repo.run(&["--json", "list", "drives"]).json();
-    let entities = json["entities"].as_array().unwrap();
+    let entities = repo.run(&["--json", "list", "drives"]).json_lines();
     assert_eq!(entities.len(), 2);
     assert_eq!(entities[0]["head"], head.as_str());
     assert_eq!(entities[0]["files"], 1);
@@ -484,23 +483,21 @@ fn list_drives_and_show_give_the_head_and_the_size() {
     ]);
     let run = repo.run(&["--json", "list", "drives"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let json = run.json();
-    assert_eq!(json["entities"].as_array().unwrap().len(), 2);
-    let strays: Vec<&str> = json["strays"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|stray| stray["reference"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        strays,
-        [
-            "refs/minifactory/drive-content/DRV-0002",
-            "refs/minifactory/drive-content/DRV-0009"
-        ]
+    let entities = run.json_lines();
+    assert_eq!(entities.len(), 2);
+    // With --json the strays are not entities: they are said on stderr, one line each.
+    let strays: Vec<&str> = run.stderr.lines().collect();
+    assert_eq!(strays.len(), 2, "{}", run.stderr);
+    assert!(
+        strays[0].contains("stray refs/minifactory/drive-content/DRV-0002"),
+        "{strays:?}"
     );
-    assert_eq!(json["entities"][1]["head"], serde_json::Value::Null);
-    assert!(json["entities"][1]["unreadable"].is_string());
+    assert!(
+        strays[1].contains("stray refs/minifactory/drive-content/DRV-0009"),
+        "{strays:?}"
+    );
+    assert_eq!(entities[1]["head"], serde_json::Value::Null);
+    assert!(entities[1]["unreadable"].is_string());
     let run = repo.run(&["show", "DRV-0002"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
 }
@@ -609,8 +606,8 @@ fn mission_new_creates_the_mission_drive_with_the_mission() {
     assert_eq!(board["mission"]["drive"], "DRV-0001");
     let text = repo.run(&["show", "MIS-0001"]).stdout;
     assert!(text.lines().next().unwrap().contains("DRV-0001"), "{text}");
-    let listed = repo.run(&["--json", "list", "missions"]).json();
-    assert_eq!(listed["without_drive"], serde_json::json!([]));
+    let listed = repo.run(&["--json", "list", "missions"]);
+    assert_eq!(listed.stderr, "", "every mission has a drive");
 }
 
 #[test]
@@ -649,8 +646,8 @@ fn a_mission_new_that_fails_leaves_neither_the_mission_nor_its_drive() {
     let drive = value["drive"].as_str().unwrap().to_owned();
     let shown = repo.run(&["--json", "show", &drive]).json();
     assert_eq!(shown["title"], "MIS-0001");
-    let drives = repo.run(&["--json", "list", "drives"]).json();
-    assert_eq!(drives["entities"].as_array().unwrap().len(), 1, "{drives}");
+    let drives = repo.run(&["--json", "list", "drives"]).json_lines();
+    assert_eq!(drives.len(), 1, "{drives:?}");
 }
 
 #[test]
@@ -666,8 +663,12 @@ fn a_mission_created_without_a_drive_is_reported_by_list_never_an_error() {
         "{}",
         run.stdout
     );
-    let listed = repo.run(&["--json", "list", "missions"]).json();
-    assert_eq!(listed["without_drive"], serde_json::json!([id.to_string()]));
+    let listed = repo.run(&["--json", "list", "missions"]);
+    assert!(
+        listed.stderr.contains(&format!("no drive {id}")),
+        "{}",
+        listed.stderr
+    );
     let board = repo.run(&["--json", "show", &id.to_string()]);
     assert_eq!(board.code, 0, "{}", board.stderr);
     assert_eq!(board.json()["mission"]["drive"], serde_json::Value::Null);

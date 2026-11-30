@@ -75,6 +75,18 @@ impl Run {
             .unwrap_or_else(|err| panic!("not one JSON value ({err}): {}", self.stdout))
     }
 
+    /// The JSON values of `list --json`: one object on each line of stdout, none for an
+    /// empty list.
+    pub fn json_lines(&self) -> Vec<Value> {
+        self.stdout
+            .lines()
+            .map(|line| {
+                serde_json::from_str(line)
+                    .unwrap_or_else(|err| panic!("not one JSON value per line ({err}): {line}"))
+            })
+            .collect()
+    }
+
     /// Asserts the command line was refused as a usage error: exit code 2 and one line on
     /// stderr, without a panic (DEC-0041).
     pub fn assert_usage_error(&self) -> &str {

@@ -246,9 +246,9 @@ fn proposing_and_planning_are_open_to_every_role() {
         step_as(&repo.path, role, &["mission", "new", "--from", &plan]);
     }
     let missions = repo
-        .run(&["list", "missions", "--where", "state=draft", "--json"])
-        .json();
-    assert_eq!(missions["entities"].as_array().unwrap().len(), 4);
+        .run(&["list", "missions", "--state", "draft", "--json"])
+        .json_lines();
+    assert_eq!(missions.len(), 4);
 }
 
 // MIS-0055 (DEC-0032): every commit the store writes names its actor, and `log` prints it.
