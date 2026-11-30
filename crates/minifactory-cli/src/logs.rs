@@ -275,7 +275,12 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
     };
     let mut file = match File::open(&path) {
         Ok(file) => file,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return match from_store(&store, session.id, lines, follow) {
+                Some(output) => output,
+                None => Err(none().into()),
+            };
+        }
         Err(err) => {
             return Err(
                 Failure::new(format!("cannot read the log {}", path.display()), err, None).into(),
@@ -295,8 +300,58 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
         follow_from(&store, session.id, &mut file, length)?;
         return Ok(Output::new(Vec::new(), json!({})));
     }
-    let data = json!({ "session": session.id.to_string(), "path": path.display().to_string(), "lines": last });
+    let data = json!({ "session": session.id.to_string(), "source": "file", "path": path.display().to_string(), "lines": last });
     Ok(Output::new(last, data))
+}
+
+/// The last `count` lines of `bytes`, as [`tail`] reads them from a file.
+fn tail_of(bytes: &[u8], count: usize) -> Vec<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    let first = lines.len().saturating_sub(count);
+    lines
+        .get(first..)
+        .unwrap_or_default()
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect()
+}
+
+/// The log kept in the store (DEC-0039), when the file is not on this machine; `None`
+/// when the store has none either. With `follow`, the last lines are printed and that is
+/// all: nothing more is appended here.
+fn from_store(
+    store: &Store,
+    session: SessionId,
+    lines: usize,
+    follow: bool,
+) -> Option<Result<Output>> {
+    let bytes = match store.read_log(session) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return None,
+        Err(err) => {
+            return Some(Err(Failure::store(
+                format!("cannot read the log of {session} in the store"),
+                &err,
+            )
+            .into()));
+        }
+    };
+    let last = tail_of(&bytes, lines);
+    if follow {
+        let text: String = last.iter().map(|line| format!("{line}\n")).collect();
+        return Some(
+            crate::output::print(&text)
+                .map(|()| Output::new(Vec::new(), json!({})))
+                .map_err(anyhow::Error::from),
+        );
+    }
+    let data =
+        json!({ "session": session.to_string(), "source": "store", "path": null, "lines": last });
+    Some(Ok(Output::new(last, data)))
 }
 
 /// Prints what `file` holds after `offset` until the session has an end recorded, then

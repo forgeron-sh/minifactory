@@ -116,7 +116,10 @@ fn the_text_of_a_readable_line_has_the_counts_then_the_path() {
             strays: 0,
         }),
     };
-    assert_eq!(line.text(), "app  running 2  waiting 3  queued 1  /src/app");
+    assert_eq!(
+        line.text(),
+        "app  ● 2 running  ◆ 3 waiting  1 queued  /src/app"
+    );
     let stray = Line {
         state: Ok(Counts {
             strays: 4,
@@ -126,7 +129,7 @@ fn the_text_of_a_readable_line_has_the_counts_then_the_path() {
     };
     assert_eq!(
         stray.text(),
-        "app  running 2  waiting 3  queued 1  strays 4  /src/app"
+        "app  ● 2 running  ◆ 3 waiting  1 queued  ! 4 strays  /src/app"
     );
 }
 
@@ -139,7 +142,7 @@ fn the_text_of_an_unreadable_line_has_the_error_on_one_line_then_the_path() {
     };
     assert_eq!(
         line.text(),
-        "gone  unreadable: the path does not exist  /src/gone"
+        "gone  ✗ unreadable: the path does not exist  /src/gone"
     );
 }
 
@@ -197,7 +200,7 @@ fn a_missing_path_a_path_outside_a_repository_and_a_corrupt_store_are_unreadable
         assert!(!error.is_empty() && !error.contains('\n'), "{error:?}");
         let text = line.text();
         assert!(
-            text.starts_with(&format!("{}  unreadable: ", line.name)),
+            text.starts_with(&format!("{}  ✗ unreadable: ", line.name)),
             "{text}"
         );
         assert!(text.ends_with(&line.path.display().to_string()), "{text}");
@@ -225,7 +228,7 @@ fn a_stray_ref_is_counted_and_shown() {
     let lines = read_all(&[project("stray", f.path())], f.now);
     assert_eq!(counts(&lines[0]).strays, 1);
     assert!(
-        lines[0].text().contains("  strays 1  "),
+        lines[0].text().contains("  ! 1 strays  "),
         "{}",
         lines[0].text()
     );

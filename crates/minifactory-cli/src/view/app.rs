@@ -6,7 +6,7 @@ use minifactory_model::Timestamp;
 use minifactory_model::Resolution;
 
 use super::act::{Act, release_command};
-use super::model::{Section, Selection, Snapshot, detail, items};
+use super::model::{Panel, Section, Selection, Snapshot, detail, items, panel};
 
 /// What a key asks for (DEC-0027). Nothing else is bound in this first version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,18 +140,31 @@ pub struct App {
     pub read_only: bool,
     /// The line of the last act's result, until the next key.
     pub result: Option<String>,
+    /// What the right panel shows about the selected item.
+    pub panel: Option<Panel>,
 }
 
 impl App {
     pub fn new(snapshot: Snapshot) -> Self {
-        Self {
+        let mut app = Self {
             snapshot,
             selection: Selection::first(),
             detail: None,
             mode: Mode::Browse,
             read_only: false,
             result: None,
-        }
+            panel: None,
+        };
+        app.sync_panel();
+        app
+    }
+
+    /// Reads what the right panel shows about the selected item, again.
+    fn sync_panel(&mut self) {
+        let now = self.now();
+        self.panel = items(&self.snapshot, self.selection.section, now)
+            .get(self.selection.row)
+            .and_then(|item| panel(&self.snapshot, item, now));
     }
 
     /// The same app with no act key bound.
@@ -345,6 +358,7 @@ impl App {
             Action::Enter => self.open(),
             Action::Esc | Action::Quit | Action::Refresh => {}
         }
+        self.sync_panel();
         Flow::Continue
     }
 
@@ -371,6 +385,7 @@ impl App {
     pub fn refresh(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
         self.selection = self.selection.settle(&self.snapshot);
+        self.sync_panel();
         if let Some(open) = &mut self.detail {
             open.text = detail(&self.snapshot, &open.id);
         }

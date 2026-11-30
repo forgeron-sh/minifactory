@@ -330,13 +330,15 @@ impl Store {
                 continue;
             };
             let reference = format!("{}{suffix}", layout::ROOT);
-            let Some(named) = layout::named(&reference) else {
+            // A log is no entity, counter or content, so `named` does not know it.
+            let named = layout::named(&reference);
+            if named.is_none() && layout::log_session(&reference).is_none() {
                 fetched.refused.push(Stray {
                     reference,
                     reason: StrayReason::Misnamed,
                 });
                 continue;
-            };
+            }
             let Some(theirs) = found.target().try_id().map(|id| Head(id.to_owned())) else {
                 fetched.refused.push(Stray {
                     reference,
@@ -350,15 +352,19 @@ impl Store {
             // snapshot is stored and reported as tampered, as any other bad commit of an
             // entity's ref is.
             let reason = match named {
-                Named::Entity(id) => match self.holds(&reference, id, theirs)? {
+                Some(Named::Entity(id)) => match self.holds(&reference, id, theirs)? {
                     Holds::Other => Some(StrayReason::OtherEntity),
                     Holds::NotACommit => Some(StrayReason::Unreadable),
                     Holds::Own | Holds::NoSnapshot => None,
                 },
                 // A content commit holds any folder, so only what is no commit is kept
                 // out; a tree that breaks its drive's rules is stored and reported.
-                Named::Content(_) => (!self.is_commit(theirs)?).then_some(StrayReason::Unreadable),
-                Named::Counter(_) => None,
+                // A log is the other ref that is no entity: only what is no commit is
+                // kept out, and a commit that is no log is read as none when asked for.
+                Some(Named::Content(_)) | None => {
+                    (!self.is_commit(theirs)?).then_some(StrayReason::Unreadable)
+                }
+                Some(Named::Counter(_)) => None,
             };
             if let Some(reason) = reason {
                 fetched.refused.push(Stray { reference, reason });
@@ -641,6 +647,36 @@ impl Store {
                 &format!("{head}:{reference}"),
             ],
         )
+    }
+
+    /// Pushes the ref of session `id` and, when it has one here, its log ref (DEC-0039),
+    /// in one atomic push, under the rules of [`Self::push_one`]: no other ref is sent,
+    /// so a ref diverged elsewhere stops neither.
+    pub fn push_session(&self, remote: &str, id: SessionId) -> Result<(), StoreError> {
+        let reference = layout::ref_of(id);
+        let log = layout::log_ref(id);
+        let (head, log_head) = {
+            let _held = self.lock()?;
+            let head = self
+                .head_of(&reference)
+                .map_err(|err| match err {
+                    StoreError::Git { .. } => StoreError::corrupt(&reference, err.to_string()),
+                    other => other,
+                })?
+                .ok_or_else(|| StoreError::Missing {
+                    reference: reference.clone(),
+                })?;
+            let log_head = self.head_of(&log).map_err(|err| match err {
+                StoreError::Git { .. } => StoreError::corrupt(&log, err.to_string()),
+                other => other,
+            })?;
+            (head, log_head)
+        };
+        let mut refspecs = vec![format!("{head}:{reference}")];
+        refspecs.extend(log_head.map(|head| format!("{head}:{log}")));
+        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+        args.extend(refspecs.iter().map(String::as_str));
+        self.run_git("push", &args)
     }
 
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote

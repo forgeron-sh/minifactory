@@ -249,3 +249,139 @@ fn logs_is_a_read_command_an_agent_may_run() {
     let run = run_as(&repo.path, "coder", &["logs", "SES-0001"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
 }
+
+/// Keeps `text` as the log of `SES-0001` in the store, as `run` does when a session ends.
+fn keep(repo: &Repo, text: &str) {
+    repo.store()
+        .write_log("SES-0001".parse().unwrap(), text.as_bytes(), Role::Coder)
+        .unwrap();
+}
+
+/// MIS-0001 with one ended session whose log is only in the store.
+fn stored_only() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = self::mission(&store, "Logs", 1);
+    session(&store, mission, 1_000, true);
+    keep(&repo, &numbered(12));
+    repo
+}
+
+#[test]
+fn the_log_is_read_from_the_store_when_the_file_is_not_on_this_machine() {
+    let repo = stored_only();
+    for id in ["SES-0001", "MIS-0001"] {
+        let run = repo.run(&["logs", id]);
+        assert_eq!(run.code, 0, "{id}: {}", run.stderr);
+        let expected: String = (3..=12).map(|n| format!("line {n}\n")).collect();
+        assert_eq!(run.stdout, expected);
+        assert_eq!(run.stderr, "");
+    }
+    let run = repo.run(&["logs", "SES-0001", "-n", "2"]);
+    assert_eq!(run.stdout, "line 11\nline 12\n");
+    let run = repo.run(&["logs", "SES-0001", "-n", "50"]);
+    assert_eq!(run.stdout, numbered(12));
+}
+
+#[test]
+fn the_local_file_wins_over_the_store() {
+    let repo = stored_only();
+    write_log(&repo, "SES-0001", "local\n");
+    let run = repo.run(&["logs", "SES-0001"]);
+    assert_eq!(run.stdout, "local\n");
+}
+
+#[test]
+fn follow_on_a_session_with_only_the_ref_prints_its_last_lines_and_exits() {
+    // Not ended: with the file, `-f` would wait. Nothing more is appended here.
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = self::mission(&store, "Logs", 1);
+    session(&store, mission, 1_000, false);
+    keep(&repo, &numbered(12));
+    let started = Instant::now();
+    let run = repo.run(&["logs", "SES-0001", "-f", "-n", "3"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "line 10\nline 11\nline 12\n");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn json_says_where_the_log_came_from() {
+    let repo = stored_only();
+    let json = repo.run(&["--json", "logs", "SES-0001", "-n", "2"]).json();
+    assert_eq!(json["source"], "store");
+    assert_eq!(json["session"], "SES-0001");
+    assert_eq!(json["lines"], serde_json::json!(["line 11", "line 12"]));
+    assert_eq!(json["path"], serde_json::Value::Null);
+    write_log(&repo, "SES-0001", "local\n");
+    let json = repo.run(&["--json", "logs", "SES-0001"]).json();
+    assert_eq!(json["source"], "file");
+    assert!(json["path"].as_str().unwrap().ends_with("SES-0001.log"));
+}
+
+#[test]
+fn a_session_with_neither_file_nor_ref_has_no_log_as_before() {
+    let repo = stored_only();
+    // Another session of the mission, with nothing kept.
+    let store = repo.store();
+    session(&store, MissionId::new(1), 2_000, true);
+    let run = repo.run(&["logs", "SES-0002"]);
+    assert_eq!(run.code, 1);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains("SES-0002") && line.contains("no log"),
+        "{line}"
+    );
+}
+
+/// A session run in one clone, its log read in another after `sync` (DEC-0039).
+#[test]
+fn a_clone_that_synced_reads_the_log_of_a_session_run_in_another_clone() {
+    use crate::run::{CODER, Setup};
+    let setup = Setup::new();
+    let bare = setup.repo.outside().join("authority.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    setup
+        .repo
+        .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let written = std::fs::read_to_string(
+        setup
+            .repo
+            .path
+            .join(".git/minifactory/sessions/SES-0001.log"),
+    )
+    .unwrap();
+
+    let other = setup.repo.outside().join("other");
+    git(
+        &setup.repo.outside(),
+        &[
+            "clone",
+            "-q",
+            bare.to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    let init = run_in(&other, &["init", "--authority", "origin"]);
+    assert_eq!(init.code, 0, "{}", init.stderr);
+    let before = run_in(&other, &["logs", "SES-0001"]);
+    assert_eq!(before.code, 1, "no log before the sync");
+    let synced = run_in(&other, &["sync"]);
+    assert_eq!(synced.code, 0, "{}", synced.stderr);
+    let logs = run_in(&other, &["logs", "SES-0001", "-n", "100"]);
+    assert_eq!(logs.code, 0, "{}", logs.stderr);
+    for line in written.lines() {
+        assert!(logs.stdout.lines().any(|each| each == line), "{line}");
+    }
+    let json = run_in(&other, &["--json", "logs", "SES-0001"]).json();
+    assert_eq!(json["source"], "store");
+}
+
+fn run_in(dir: &Path, args: &[&str]) -> Run {
+    crate::common::run(dir, args)
+}

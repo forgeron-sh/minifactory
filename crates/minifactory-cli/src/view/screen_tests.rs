@@ -50,12 +50,28 @@ fn app_of(f: &Fixture) -> App {
     App::new(read(&f.store, f.now).expect("reads"))
 }
 
-/// The line of `screen` that holds `needle`.
-fn line_with<'a>(screen: &'a str, needle: &str) -> &'a str {
-    screen
-        .lines()
-        .find(|line| line.contains(needle))
-        .unwrap_or_else(|| panic!("no line with {needle:?} in\n{screen}"))
+/// The row of the left panel in reverse video: the selected one.
+pub(super) fn selected_line(app: &App) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
+    terminal.draw(|frame| draw(frame, app)).expect("draws");
+    let buffer = terminal.backend().buffer();
+    let found: Vec<String> = (1..buffer.area.height)
+        .filter(|y| {
+            buffer[(3, *y)]
+                .style()
+                .add_modifier
+                .contains(ratatui::style::Modifier::REVERSED)
+        })
+        .map(|y| {
+            (0..80)
+                .map(|x| buffer[(x, y)].symbol())
+                .collect::<String>()
+                .trim_end()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(found.len(), 1, "one selected row: {found:?}");
+    found.into_iter().next().unwrap_or_default()
 }
 
 #[test]
@@ -68,12 +84,12 @@ fn the_whole_screen_shows_the_header_the_four_sections_and_the_footer() {
         "header names the repository:\n{screen}"
     );
     for text in [
-        "Running",
-        "Waiting on you",
-        "Queued",
-        "Recently done",
-        "SES-0001",
-        "SES-0002",
+        "RUNNING · 2",
+        "NEEDS YOU · 3",
+        "QUEUED · 2",
+        "DONE · 1",
+        "MIS-0001",
+        "MIS-0002",
         "QST-0001",
         "MIS-0003",
         "MIS-0005",
@@ -86,34 +102,30 @@ fn the_whole_screen_shows_the_header_the_four_sections_and_the_footer() {
     }
     // The sections are drawn in order.
     let at = |title: &str| screen.find(title).expect(title);
-    assert!(at("Running") < at("Waiting on you"));
-    assert!(at("Waiting on you") < at("Queued"));
-    assert!(at("Queued") < at("Recently done"));
-    // The first row is selected.
-    assert!(line_with(&screen, "SES-0001").contains('>'), "{screen}");
-    assert!(!line_with(&screen, "SES-0002").contains('>'), "{screen}");
+    assert!(at("NEEDS YOU") < at("RUNNING"));
+    assert!(at("RUNNING") < at("QUEUED"));
+    assert!(at("QUEUED") < at("DONE"));
+    // The first row of the first section is selected.
+    assert!(selected_line(&app_of(&f)).contains("QST-0001"), "{screen}");
 }
 
 #[test]
 fn down_then_tab_move_the_mark() {
     let f = seeded();
     let mut app = app_of(&f);
+    assert!(selected_line(&app).contains("QST-0001"));
     assert_eq!(app.handle(Action::Down), Flow::Continue);
-    let screen = drawn(&app);
-    assert!(line_with(&screen, "SES-0002").contains('>'), "{screen}");
-    assert!(!line_with(&screen, "SES-0001").contains('>'), "{screen}");
+    assert!(selected_line(&app).contains("MIS-0003"));
     assert_eq!(app.handle(Action::Tab), Flow::Continue);
-    assert_eq!(app.selection.section, Section::Waiting);
-    let screen = drawn(&app);
-    assert!(line_with(&screen, "QST-0001").contains('>'), "{screen}");
-    assert!(!line_with(&screen, "SES-0002").contains('>'), "{screen}");
+    assert_eq!(app.selection.section, Section::Running);
+    // A running row is the session, shown under its mission.
+    assert!(selected_line(&app).contains("MIS-0001"));
 }
 
 #[test]
 fn enter_opens_the_detail_of_a_question_with_show_and_esc_goes_back() {
     let f = seeded();
     let mut app = app_of(&f);
-    app.handle(Action::Tab);
     let show = f.here(|| {
         app.handle(Action::Enter);
         crate::read::show("QST-0001").expect("show").text()
@@ -124,11 +136,11 @@ fn enter_opens_the_detail_of_a_question_with_show_and_esc_goes_back() {
     }
     // The acts stay with their commands, which the detail names.
     assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
-    assert!(!screen.contains("Recently done"), "{screen}");
+    assert!(!screen.contains("DONE · "), "{screen}");
     app.handle(Action::Esc);
     let screen = drawn(&app);
-    assert!(screen.contains("Recently done"), "{screen}");
-    assert!(line_with(&screen, "QST-0001").contains('>'), "{screen}");
+    assert!(screen.contains("DONE · 1"), "{screen}");
+    assert!(selected_line(&app).contains("QST-0001"), "{screen}");
 }
 
 #[test]

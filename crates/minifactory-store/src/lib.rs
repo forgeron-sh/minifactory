@@ -14,6 +14,7 @@ mod group;
 mod hash;
 pub mod layout;
 mod lock;
+mod log;
 mod merge;
 mod read;
 mod stored;

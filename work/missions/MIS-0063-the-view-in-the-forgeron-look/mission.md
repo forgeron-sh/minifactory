@@ -1,7 +1,7 @@
 +++
 id = "MIS-0063"
 title = "The full-screen view and view --all in the Forgeron look of DEC-0041"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

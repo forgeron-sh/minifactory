@@ -2,6 +2,10 @@
 //! state, always beside its glyph and its word. The terminal's 16 ANSI colours, so the
 //! user's theme applies.
 
+use minifactory_model::{
+    DecisionStatus, FixState, MilestoneState, MissionState, QuestionState, SessionState, Timestamp,
+};
+
 use crate::form::reader;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,6 +28,50 @@ impl Tone {
     }
 }
 
+/// The style of a tone in the full-screen views: none without colour, which leaves the
+/// glyph and the word to carry the state. Selection and bold are not colour and are set
+/// by the caller.
+pub fn style(colour: bool, tone: Tone) -> ratatui::style::Style {
+    use ratatui::style::{Color, Modifier, Style};
+    if !colour {
+        return Style::new();
+    }
+    match tone {
+        Tone::Success => Style::new().fg(Color::Green),
+        Tone::Warning => Style::new().fg(Color::Yellow),
+        Tone::Danger => Style::new().fg(Color::Red),
+        Tone::Dim => Style::new().add_modifier(Modifier::DIM),
+    }
+}
+
+/// The style of secondary text.
+pub fn dim(colour: bool) -> ratatui::style::Style {
+    style(colour, Tone::Dim)
+}
+
+/// The glyph of a state, in the style of its tone.
+pub fn mark_span(colour: bool, state: &str) -> ratatui::text::Span<'static> {
+    let (glyph, tone) = mark(state);
+    ratatui::text::Span::styled(
+        glyph,
+        tone.map_or_else(ratatui::style::Style::new, |tone| style(colour, tone)),
+    )
+}
+
+/// Key hints on a line: each key in normal text and its word secondary, two spaces apart.
+pub fn hints(colour: bool, hints: &[(String, String)]) -> Vec<ratatui::text::Span<'static>> {
+    use ratatui::text::Span;
+    let mut spans = Vec::new();
+    for (index, (key, what)) in hints.iter().enumerate() {
+        if index > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::raw(key.clone()));
+        spans.push(Span::styled(format!(" {what}"), dim(colour)));
+    }
+    spans
+}
+
 /// `text` in `tone` when `colour` is on, else as it is.
 pub fn paint_with(colour: bool, tone: Tone, text: &str) -> String {
     if colour {
@@ -38,20 +86,125 @@ pub fn paint(tone: Tone, text: &str) -> String {
     paint_with(reader().colour, tone, text)
 }
 
-/// The glyph and tone of a state word, whatever the entity: what runs or reviews is
-/// warning, what is done is success, what is wrong is danger, the rest has no colour.
-const fn mark(state: &str) -> (&'static str, Option<Tone>) {
-    match state.as_bytes() {
-        b"running" | b"stale" => ("●", Some(Tone::Warning)),
-        b"review" => ("◎", Some(Tone::Warning)),
-        b"done" | b"accepted" | b"answered" | b"ended" | b"passed" => ("✓", Some(Tone::Success)),
-        b"problem" | b"lost" | b"failed" => ("✗", Some(Tone::Danger)),
-        b"draft" => ("◌", None),
-        b"held" => ("‖", None),
-        b"abandoned" | b"rejected" | b"superseded" => ("⊘", None),
-        b"proposed" | b"open" => ("◆", None),
-        _ => ("○", None),
+/// A glyph and the tone it is painted in, if any.
+pub type Mark = (&'static str, Option<Tone>);
+
+const IDLE: Mark = ("○", None);
+
+const fn of_mission(state: MissionState) -> Mark {
+    match state {
+        MissionState::Running => ("●", Some(Tone::Warning)),
+        MissionState::Review => ("◎", Some(Tone::Warning)),
+        MissionState::Done => ("✓", Some(Tone::Success)),
+        MissionState::Problem => ("✗", Some(Tone::Danger)),
+        MissionState::Draft => ("◌", None),
+        MissionState::Held => ("‖", None),
+        MissionState::Abandoned => ("⊘", None),
+        MissionState::Ready => IDLE,
     }
+}
+
+const fn of_session(state: SessionState) -> Mark {
+    match state {
+        SessionState::Running | SessionState::Stale => ("●", Some(Tone::Warning)),
+        SessionState::Ended => ("✓", Some(Tone::Success)),
+        SessionState::Lost => ("✗", Some(Tone::Danger)),
+    }
+}
+
+const fn of_question(state: QuestionState) -> Mark {
+    match state {
+        QuestionState::Open => ("◆", None),
+        QuestionState::Answered => ("✓", Some(Tone::Success)),
+    }
+}
+
+const fn of_decision(status: DecisionStatus) -> Mark {
+    match status {
+        DecisionStatus::Proposed => ("◆", None),
+        DecisionStatus::Accepted => ("✓", Some(Tone::Success)),
+        DecisionStatus::Rejected | DecisionStatus::Superseded => ("⊘", None),
+    }
+}
+
+/// A milestone under way keeps the idle mark, as `board` has always shown it.
+const fn of_milestone(state: &MilestoneState) -> Mark {
+    match state {
+        MilestoneState::Done { .. } => ("✓", Some(Tone::Success)),
+        MilestoneState::Planned
+        | MilestoneState::Started
+        | MilestoneState::TestsWritten
+        | MilestoneState::ImplementationDone => IDLE,
+    }
+}
+
+const fn of_fix(state: &FixState) -> Mark {
+    match state {
+        FixState::Done { .. } => ("✓", Some(Tone::Success)),
+        FixState::Pending | FixState::Started => IDLE,
+    }
+}
+
+/// The glyph and tone of a state word, whatever the entity: what runs or reviews is
+/// warning, what is done is success, what is wrong is danger, the rest has no colour. The
+/// word is looked up in the state enums, each matched without a wildcard, so a new state
+/// is a compile error here.
+pub fn mark(state: &str) -> Mark {
+    let at = Timestamp::from_unix_seconds(0);
+    let milestones = [
+        MilestoneState::Planned,
+        MilestoneState::Started,
+        MilestoneState::TestsWritten,
+        MilestoneState::ImplementationDone,
+        MilestoneState::Done { at },
+    ];
+    let fixes = [FixState::Pending, FixState::Started, FixState::Done { at }];
+    let decisions = [
+        DecisionStatus::Proposed,
+        DecisionStatus::Accepted,
+        DecisionStatus::Rejected,
+        DecisionStatus::Superseded,
+    ];
+    MissionState::ALL
+        .into_iter()
+        .find(|candidate| candidate.as_str() == state)
+        .map(of_mission)
+        .or_else(|| {
+            SessionState::ALL
+                .into_iter()
+                .find(|candidate| candidate.as_str() == state)
+                .map(of_session)
+        })
+        .or_else(|| {
+            QuestionState::ALL
+                .into_iter()
+                .find(|candidate| candidate.as_str() == state)
+                .map(of_question)
+        })
+        .or_else(|| {
+            decisions
+                .into_iter()
+                .find(|candidate| candidate.as_str() == state)
+                .map(of_decision)
+        })
+        .or_else(|| {
+            milestones
+                .iter()
+                .find(|candidate| candidate.name() == state)
+                .map(of_milestone)
+        })
+        .or_else(|| {
+            fixes
+                .iter()
+                .find(|candidate| candidate.name() == state)
+                .map(of_fix)
+        })
+        .unwrap_or(match state {
+            // The results of a check are words of no state enum.
+            "passed" => ("✓", Some(Tone::Success)),
+            "failed" => ("✗", Some(Tone::Danger)),
+            _ => IDLE,
+        })
 }
 
 /// The plain form's word for the kind of an entity, from its identifier.
@@ -210,5 +363,78 @@ mod tests {
         ] {
             assert_eq!(state_with(false, word), format!("{glyph} {word}"));
         }
+    }
+
+    #[test]
+    fn every_state_of_every_enum_has_its_mark() {
+        use minifactory_model::{
+            DecisionStatus, FixState, MilestoneState, MissionState, QuestionState, SessionState,
+            Timestamp,
+        };
+        let done = Timestamp::from_unix_seconds(0);
+        let mut expected: Vec<(&str, &str)> = Vec::new();
+        for state in MissionState::ALL {
+            let glyph = match state {
+                MissionState::Draft => "◌",
+                MissionState::Ready => "○",
+                MissionState::Running => "●",
+                MissionState::Review => "◎",
+                MissionState::Done => "✓",
+                MissionState::Problem => "✗",
+                MissionState::Abandoned => "⊘",
+                MissionState::Held => "‖",
+            };
+            expected.push((state.as_str(), glyph));
+        }
+        for state in SessionState::ALL {
+            let glyph = match state {
+                SessionState::Running | SessionState::Stale => "●",
+                SessionState::Ended => "✓",
+                SessionState::Lost => "✗",
+            };
+            expected.push((state.as_str(), glyph));
+        }
+        for state in QuestionState::ALL {
+            let glyph = match state {
+                QuestionState::Open => "◆",
+                QuestionState::Answered => "✓",
+            };
+            expected.push((state.as_str(), glyph));
+        }
+        for status in [
+            DecisionStatus::Proposed,
+            DecisionStatus::Accepted,
+            DecisionStatus::Rejected,
+            DecisionStatus::Superseded,
+        ] {
+            let glyph = match status {
+                DecisionStatus::Proposed => "◆",
+                DecisionStatus::Accepted => "✓",
+                DecisionStatus::Rejected | DecisionStatus::Superseded => "⊘",
+            };
+            expected.push((status.as_str(), glyph));
+        }
+        // Milestones and fixes keep the idle mark while under way, as `board` shows them.
+        for state in [
+            MilestoneState::Planned,
+            MilestoneState::Started,
+            MilestoneState::TestsWritten,
+            MilestoneState::ImplementationDone,
+        ] {
+            expected.push((state.name(), "○"));
+        }
+        expected.push((MilestoneState::Done { at: done }.name(), "✓"));
+        for state in [FixState::Pending, FixState::Started] {
+            expected.push((state.name(), "○"));
+        }
+        for (state, glyph) in expected {
+            assert_eq!(mark(state).0, glyph, "{state}");
+        }
+        // Only a state that is running, stale or in review is warning; done states success.
+        assert_eq!(mark("stale").1, Some(Tone::Warning));
+        assert_eq!(mark("lost").1, Some(Tone::Danger));
+        assert_eq!(mark("ended").1, Some(Tone::Success));
+        // A word no state enum owns is idle.
+        assert_eq!(mark("-"), ("○", None));
     }
 }
