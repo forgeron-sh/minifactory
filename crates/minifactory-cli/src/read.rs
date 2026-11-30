@@ -300,10 +300,6 @@ struct Link {
 }
 
 impl Link {
-    fn line(&self) -> String {
-        format!("  {:<10} {}", self.relation, self.row.line())
-    }
-
     fn json(&self) -> Value {
         json!({
             "relation": self.relation,

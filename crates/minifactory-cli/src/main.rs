@@ -14,6 +14,7 @@ mod form;
 mod help;
 mod init;
 mod instructions;
+mod live;
 mod logs;
 mod merge;
 mod milestone;

@@ -61,18 +61,6 @@ impl Failure {
         self.code
     }
 
-    pub fn what(&self) -> &str {
-        &self.what
-    }
-
-    pub fn why(&self) -> &str {
-        &self.why
-    }
-
-    pub fn fix(&self) -> Option<&str> {
-        self.fix.as_deref()
-    }
-
     /// A store error, with the command that fixes it when there is one.
     pub fn store(what: impl Into<String>, err: &StoreError) -> Self {
         let fix = match err {

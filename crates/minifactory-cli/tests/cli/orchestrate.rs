@@ -360,7 +360,9 @@ fn line_with<'a>(run: &'a Run, words: &[&str]) -> &'a str {
 fn assert_stop(run: &Run, reason: &str, next: &str) {
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let line = line_with(run, &["stopped", reason]);
-    assert!(line.contains(next), "{line}");
+    assert!(line.starts_with("stopped "), "{line}");
+    let after = line_with(run, &["next", next]);
+    assert!(after.starts_with("next "), "{after}");
     // The last line: `run` may have said why its own session failed just before.
     let error = run.stderr.trim_end().lines().last().unwrap_or_default();
     assert!(error.starts_with("minifactory: run"), "{error}");
@@ -396,8 +398,17 @@ fn a_ready_mission_is_carried_to_its_merge() {
     );
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert_eq!(lines.len(), 3, "{}", run.stdout);
-    assert!(lines[0].starts_with("coder SES-0001"), "{}", lines[0]);
-    assert!(lines[1].starts_with("reviewer SES-0002"), "{}", lines[1]);
+    assert!(
+        lines[0].starts_with("phase coder SES-0001 exited 0 "),
+        "{}",
+        lines[0]
+    );
+    assert!(
+        lines[1].starts_with("phase reviewer SES-0002 exited 0 "),
+        "{}",
+        lines[1]
+    );
+    assert!(lines[0].ends_with('s'), "{}", lines[0]);
     assert!(lines[2].starts_with("merged MIS-0001 into"), "{}", lines[2]);
     assert!(lines[2].contains(&fx.base_tip()), "{}", lines[2]);
 }
@@ -895,7 +906,7 @@ fn the_timeout_reaches_run() {
         "the coder ended without moving the mission",
         "minifactory show MIS-0001",
     );
-    line_with(&run, &["coder", "timed out"]);
+    line_with(&run, &["phase coder", "timed-out"]);
     assert_eq!(fx.sessions().len(), 1);
     assert_eq!(fx.launched(), ["coder"]);
 }

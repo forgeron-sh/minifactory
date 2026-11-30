@@ -81,7 +81,7 @@ fn position(run: &Run, words: &[&str]) -> usize {
 fn summary<'a>(run: &'a Run, mission: &str) -> &'a str {
     run.stdout
         .lines()
-        .find(|line| line.starts_with(&format!("{mission}  ")))
+        .find(|line| line.starts_with(&format!("mission {mission} ")))
         .unwrap_or_else(|| panic!("no summary of {mission} in {}{}", run.stdout, run.stderr))
 }
 
@@ -111,11 +111,11 @@ fn two_ready_missions_are_merged_in_validation_order() {
         "{}",
         run.stdout
     );
-    assert_eq!(summary(&run, "MIS-0002"), "MIS-0002  merged");
-    assert_eq!(summary(&run, "MIS-0001"), "MIS-0001  merged");
+    assert_eq!(summary(&run, "MIS-0002"), "mission MIS-0002 merged");
+    assert_eq!(summary(&run, "MIS-0001"), "mission MIS-0001 merged");
     // The summary closes the run.
     assert!(
-        position(&run, &["MIS-0002  merged"]) > position(&run, &["merged MIS-0001 into"]),
+        position(&run, &["mission MIS-0002 merged"]) > position(&run, &["merged MIS-0001 into"]),
         "{}",
         run.stdout
     );
@@ -141,7 +141,7 @@ fn a_mission_whose_ref_the_coder_damaged_is_not_held_and_the_queue_goes_on() {
     let run = fx.queue(&[("AGENT_CODER_1", "corrupt")], &[]);
     assert_failed(&run);
     assert!(
-        summary(&run, "MIS-0001").contains("not held"),
+        summary(&run, "MIS-0001").contains("not-held"),
         "{}",
         run.stdout
     );
@@ -194,10 +194,10 @@ fn a_mission_whose_coder_does_not_move_it_is_held_and_the_next_is_merged() {
     assert_eq!(fx.coders(), ["MIS-0001", "MIS-0002"]);
     let line = summary(&run, "MIS-0001");
     assert!(
-        line.contains("held (the coder ended without moving"),
+        line.contains("held the coder ended without moving"),
         "{line}"
     );
-    assert_eq!(summary(&run, "MIS-0002"), "MIS-0002  merged");
+    assert_eq!(summary(&run, "MIS-0002"), "mission MIS-0002 merged");
     let inbox = fx.repo.run(&["status"]);
     assert!(
         inbox
@@ -237,7 +237,7 @@ fn a_mission_whose_agent_asks_is_left_waiting_not_held_and_the_next_is_merged() 
     assert_eq!(waiting.held, None);
     assert_eq!(fx.mission_n(2).state, MissionState::Done);
     let line = summary(&run, "MIS-0001");
-    assert!(line.contains("waiting (QST-0001: Which name?)"), "{line}");
+    assert!(line.contains("waiting QST-0001 Which name?"), "{line}");
     assert!(!run.stdout.contains("held"), "{}", run.stdout);
     // The inbox shows the question, and no hold.
     let inbox = fx.repo.run(&["status"]);
@@ -256,7 +256,7 @@ fn a_mission_in_problem_is_left_alone_and_the_next_is_merged() {
     assert_eq!(fx.mission_n(1).held, None);
     // The reviewer's verdicts are used up by the first mission: the second is valid.
     assert_eq!(fx.mission_n(2).state, MissionState::Done);
-    assert_eq!(summary(&run, "MIS-0001"), "MIS-0001  problem");
+    assert_eq!(summary(&run, "MIS-0001"), "mission MIS-0001 problem");
 }
 
 #[test]
@@ -316,10 +316,7 @@ fn an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started() {
         "{}",
         run.stdout
     );
-    assert_eq!(
-        summary(&run, "MIS-0002"),
-        "MIS-0002  not reached (interrupted)"
-    );
+    assert_eq!(summary(&run, "MIS-0002"), "mission MIS-0002 not-reached");
     assert!(!fx.repo.run(&["status"]).stdout.contains("held"));
 }
 
@@ -365,17 +362,17 @@ fn a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupte
             // The two lines go together: the signal seen in the same step as the hold
             // leaves the second mission not reached; a hold read plain means the second
             // mission's turn came and was stopped. The crossed pairs were never seen.
-            if line.contains("held, then interrupted") {
-                assert_eq!(second_line, "MIS-0002  not reached (interrupted)", "{what}");
+            if line.contains("held then-interrupted") {
+                assert_eq!(second_line, "mission MIS-0002 not-reached", "{what}");
             } else {
-                assert!(line.starts_with("MIS-0001  held ("), "{what}: {line}");
-                assert_eq!(second_line, "MIS-0002  interrupted", "{what}");
+                assert!(line.starts_with("mission MIS-0001 held "), "{what}: {line}");
+                assert_eq!(second_line, "mission MIS-0002 interrupted", "{what}");
             }
         } else {
             assert_eq!(first.state, MissionState::Ready, "{what}");
             assert!(line.contains("interrupted"), "{what}: {line}");
             assert!(!line.contains("held"), "{what}: {line}");
-            assert_eq!(second_line, "MIS-0002  not reached (interrupted)", "{what}");
+            assert_eq!(second_line, "mission MIS-0002 not-reached", "{what}");
         }
     }
 }
@@ -413,7 +410,7 @@ fn an_empty_queue_prints_nothing_to_orchestrate_and_exits_0() {
     let fx = Fx::with(&passing(), false);
     let run = fx.queue(&[], &[]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert_eq!(run.stdout, "nothing to orchestrate\n");
+    assert_eq!(run.stdout, "queue empty\n");
     assert_eq!(run.stderr, "");
     assert!(fx.launched().is_empty());
 }
@@ -461,7 +458,7 @@ fn a_mission_validated_while_the_run_goes_is_carried_too() {
     assert_eq!(fx.coders(), ["MIS-0001", "MIS-0002"]);
     assert_eq!(fx.mission_n(1).state, MissionState::Done);
     assert_eq!(fx.mission_n(2).state, MissionState::Done);
-    assert!(stdout.contains("MIS-0002  merged"), "{stdout}");
+    assert!(stdout.contains("mission MIS-0002 merged"), "{stdout}");
 }
 
 #[test]
@@ -506,7 +503,7 @@ fn two_merged_missions_are_not_carried_again_and_overview_counts_none_queued() {
     let coders = fx.coders();
     let again = fx.queue(&[], &[]);
     assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
-    assert_eq!(again.stdout, "nothing to orchestrate\n");
+    assert_eq!(again.stdout, "queue empty\n");
     assert!(!again.stdout.contains("carrying"), "{}", again.stdout);
     assert_eq!(fx.coders(), coders, "nothing was launched again");
     assert!(

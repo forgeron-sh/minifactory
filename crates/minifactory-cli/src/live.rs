@@ -1,0 +1,253 @@
+//! What `run` and `orchestrate` show while they work, in the human form (DEC-0041): the
+//! mission, one line per phase, and under the running one the last lines of its session
+//! log, redrawn in place. Only on a terminal; every other reader gets one plain line per
+//! phase as it ends (see `orchestrate`).
+
+use std::io::{IsTerminal, Write};
+use std::time::{Duration, Instant};
+
+use crate::form::{Form, reader};
+use crate::ui::{Tone, paint_with};
+
+/// The session log lines shown under the running phase.
+pub const TAIL_LINES: usize = 3;
+/// How often the screen is redrawn.
+pub const REFRESH: Duration = Duration::from_millis(500);
+/// Set on a session `run` launches while the caller draws the screen, so the agent's
+/// output goes to its log only: the screen shows its last lines.
+pub const QUIET_VAR: &str = "MINIFACTORY_QUIET_AGENT";
+
+/// Whether the screen is drawn: the human form, with stderr on a terminal.
+pub fn enabled() -> bool {
+    reader().form == Form::Human && std::io::stderr().is_terminal()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PhaseState {
+    Done { session: String, seconds: u64 },
+    Running { session: String, seconds: u64 },
+    Pending,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Phase {
+    pub label: String,
+    pub state: PhaseState,
+}
+
+/// Everything one drawing needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub id: String,
+    pub title: String,
+    /// Lane, difficulty and model, as one dimmed line.
+    pub meta: String,
+    pub phases: Vec<Phase>,
+    pub tail: Vec<String>,
+}
+
+/// `4m12s` for a finished phase, `0:48` for one that runs.
+pub fn elapsed(seconds: u64, running: bool) -> String {
+    if running {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    } else if seconds >= 60 {
+        format!("{}m{:02}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    }
+}
+
+/// The lines of one drawing. The running phase has the tail under it, dimmed.
+pub fn render(frame: &Frame, colour: bool) -> Vec<String> {
+    let dim = |text: &str| paint_with(colour, Tone::Dim, text);
+    let mut lines = vec![format!("{}  {}", frame.id, frame.title)];
+    if !frame.meta.is_empty() {
+        lines.push(dim(&frame.meta));
+    }
+    lines.push(String::new());
+    let width = frame
+        .phases
+        .iter()
+        .map(|phase| phase.label.chars().count())
+        .max()
+        .unwrap_or(0);
+    for phase in &frame.phases {
+        let label = format!("{:<width$}", phase.label);
+        match &phase.state {
+            PhaseState::Done { session, seconds } => lines.push(format!(
+                "  {}  {session}  {}",
+                paint_with(colour, Tone::Success, &format!("✓ {label}")),
+                elapsed(*seconds, false)
+            )),
+            PhaseState::Running { session, seconds } => {
+                lines.push(format!(
+                    "  {}  {session}  {} {}",
+                    paint_with(colour, Tone::Warning, &format!("● {label}")),
+                    elapsed(*seconds, true),
+                    paint_with(colour, Tone::Warning, "running")
+                ));
+                lines.extend(frame.tail.iter().map(|line| format!("      {}", dim(line))));
+            }
+            PhaseState::Pending => lines.push(format!("  ○ {}", phase.label)),
+        }
+    }
+    lines
+}
+
+/// Draws frames in place on stderr: each drawing first erases the previous one.
+pub struct Screen {
+    frame: Frame,
+    drawn: usize,
+    last: Option<Instant>,
+}
+
+impl Screen {
+    pub fn new(frame: Frame) -> Self {
+        Self {
+            frame,
+            drawn: 0,
+            last: None,
+        }
+    }
+
+    pub fn frame_mut(&mut self) -> &mut Frame {
+        &mut self.frame
+    }
+
+    /// Whether the refresh time has passed since the last drawing.
+    pub fn due(&self) -> bool {
+        self.last.is_none_or(|last| last.elapsed() >= REFRESH)
+    }
+
+    /// Redraws the screen's own frame when the refresh time has passed, or `force`.
+    pub fn draw(&mut self, force: bool) {
+        if force || self.due() {
+            let frame = self.frame.clone();
+            self.draw_frame(&frame);
+        }
+    }
+
+    /// Draws `frame` in place of the last drawing.
+    pub fn draw_frame(&mut self, frame: &Frame) {
+        self.last = Some(Instant::now());
+        let lines = render(frame, reader().colour);
+        let mut text = String::new();
+        if self.drawn > 0 {
+            text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
+        }
+        for line in &lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+        self.drawn = lines.len();
+        let mut stderr = std::io::stderr().lock();
+        // Nowhere left to say it: a closed terminal. The run goes on.
+        stderr
+            .write_all(text.as_bytes())
+            .and_then(|()| stderr.flush())
+            .ok();
+    }
+
+    /// Leaves the last drawing on the screen and prints `line` under it.
+    pub fn finish(&mut self, line: &str) {
+        self.draw(true);
+        let mut stderr = std::io::stderr().lock();
+        writeln!(stderr, "{line}")
+            .and_then(|()| stderr.flush())
+            .ok();
+        self.drawn = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame() -> Frame {
+        Frame {
+            id: "MIS-0002".to_owned(),
+            title: "Counting".to_owned(),
+            meta: "lane full · difficulty high · model sonnet".to_owned(),
+            phases: vec![
+                Phase {
+                    label: "coder".to_owned(),
+                    state: PhaseState::Done {
+                        session: "SES-0005".to_owned(),
+                        seconds: 252,
+                    },
+                },
+                Phase {
+                    label: "reviewer".to_owned(),
+                    state: PhaseState::Running {
+                        session: "SES-0006".to_owned(),
+                        seconds: 48,
+                    },
+                },
+                Phase {
+                    label: "checks".to_owned(),
+                    state: PhaseState::Pending,
+                },
+                Phase {
+                    label: "merge".to_owned(),
+                    state: PhaseState::Pending,
+                },
+            ],
+            tail: vec!["one".to_owned(), "two".to_owned(), "three".to_owned()],
+        }
+    }
+
+    #[test]
+    fn the_frame_has_the_mission_one_line_per_phase_and_the_tail_under_the_running_one() {
+        assert_eq!(
+            render(&frame(), false),
+            [
+                "MIS-0002  Counting",
+                "lane full · difficulty high · model sonnet",
+                "",
+                "  ✓ coder     SES-0005  4m12s",
+                "  ● reviewer  SES-0006  0:48 running",
+                "      one",
+                "      two",
+                "      three",
+                "  ○ checks",
+                "  ○ merge",
+            ]
+        );
+    }
+
+    #[test]
+    fn colour_is_for_the_states_and_the_dimmed_text_only() {
+        let lines = render(&frame(), true);
+        assert!(
+            lines[3].contains("\u{1b}[32m✓ coder   \u{1b}[0m"),
+            "{}",
+            lines[3]
+        );
+        assert!(
+            lines[4].contains("\u{1b}[33m● reviewer\u{1b}[0m"),
+            "{}",
+            lines[4]
+        );
+        assert!(lines[5].contains("\u{1b}[2mone\u{1b}[0m"), "{}", lines[5]);
+        assert!(!lines[8].contains('\u{1b}'), "{}", lines[8]);
+    }
+
+    #[test]
+    fn a_phase_that_ran_under_a_minute_is_in_seconds() {
+        assert_eq!(elapsed(59, false), "59s");
+        assert_eq!(elapsed(60, false), "1m00s");
+        assert_eq!(elapsed(5, true), "0:05");
+        assert_eq!(elapsed(3725, true), "62:05");
+    }
+
+    #[test]
+    fn the_tail_is_shown_only_under_a_running_phase() {
+        let mut done = frame();
+        done.phases.remove(1);
+        let lines = render(&done, false);
+        assert!(
+            !lines.iter().any(|line| line.contains("three")),
+            "{lines:?}"
+        );
+    }
+}

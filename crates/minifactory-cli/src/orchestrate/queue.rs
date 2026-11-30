@@ -176,18 +176,18 @@ impl Fate {
     pub fn line(&self, mission: MissionId) -> String {
         let what = match self {
             Self::Merged => "merged".to_owned(),
-            Self::Held { reason, .. } => format!("held ({reason})"),
+            Self::Held { reason, .. } => format!("held {reason}"),
             Self::Waiting {
                 question,
                 first_line,
-            } => format!("waiting ({question}: {first_line})"),
+            } => format!("waiting {question} {first_line}"),
             Self::Problem => "problem".to_owned(),
             Self::Left(state) => format!("left {state}"),
-            Self::NotHeld { reason, why } => format!("stopped ({reason}); not held: {why}"),
+            Self::NotHeld { reason, why } => format!("not-held {why}: {reason}"),
             Self::Interrupted => "interrupted".to_owned(),
-            Self::NotReached => "not reached (interrupted)".to_owned(),
+            Self::NotReached => "not-reached".to_owned(),
         };
-        format!("{mission}  {what}")
+        format!("mission {mission} {what}")
     }
 }
 

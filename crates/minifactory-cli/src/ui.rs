@@ -11,7 +11,6 @@ pub enum Tone {
     Danger,
     /// Secondary text.
     Dim,
-    Bold,
 }
 
 impl Tone {
@@ -21,7 +20,6 @@ impl Tone {
             Tone::Warning => "33",
             Tone::Danger => "31",
             Tone::Dim => "2",
-            Tone::Bold => "1",
         }
     }
 }
@@ -103,10 +101,6 @@ pub fn state_with(colour: bool, state: &str) -> String {
         Some(tone) => paint_with(colour, tone, &text),
         None => text,
     }
-}
-
-pub fn state(state: &str) -> String {
-    state_with(reader().colour, state)
 }
 
 /// `◆`, what waits on the human.

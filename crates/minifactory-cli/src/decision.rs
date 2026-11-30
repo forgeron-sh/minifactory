@@ -13,7 +13,7 @@ use crate::shown;
 use crate::write::{Fault, retried, writer};
 
 /// The output of a decision written by a command.
-fn written(decision: &Decision, verb: &str) -> Output {
+fn written(decision: &Decision) -> Output {
     Output::new(
         vec![format!(
             "decision {} {} {}",
@@ -59,7 +59,7 @@ pub fn propose(title: &str, body: &str) -> Result<Output> {
         writer.append::<Decision>(id, None, &Record::Created(decision.clone()), actor)?;
         Ok(decision)
     })?;
-    let mut output = written(&decision, "proposed");
+    let mut output = written(&decision);
     output.push_line(format!("next minifactory decision accept {}", decision.id));
     Ok(output)
 }
@@ -132,7 +132,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
             })
         },
     )?;
-    let mut output = written(&decision, "accepted");
+    let mut output = written(&decision);
     // After the decision is recorded: a file that cannot be written is a warning, since
     // the acceptance stands and `minifactory agents` writes the file again.
     let opened;
@@ -185,7 +185,7 @@ fn rejected(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
             })
         },
     )?;
-    Ok(written(&decision, "rejected"))
+    Ok(written(&decision))
 }
 
 pub fn supersede(input: &str, by: &str) -> Result<Output> {
@@ -205,7 +205,7 @@ pub fn supersede(input: &str, by: &str) -> Result<Output> {
         DecisionEvent::Superseded { by, .. } => by.to_string(),
         DecisionEvent::Accepted { .. } | DecisionEvent::Rejected { .. } => String::new(),
     };
-    let mut output = written(&decision, &format!("superseded by {by}"));
+    let mut output = written(&decision);
     output.insert("by", json!(by));
     Ok(crate::sync::unsent(output))
 }

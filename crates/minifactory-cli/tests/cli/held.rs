@@ -303,7 +303,13 @@ fn orchestrate_on_a_held_mission_stops_before_any_session() {
         .find(|line| line.contains("stopped"))
         .unwrap_or_else(|| panic!("no stop line: {}{}", run.stdout, run.stderr));
     assert!(line.contains(REASON), "{line}");
-    assert!(line.contains(RELEASE), "{line}");
+    assert!(
+        run.stdout
+            .lines()
+            .any(|l| l.starts_with("next ") && l.contains(RELEASE)),
+        "{}",
+        run.stdout
+    );
     let error = run.stderr.trim_end().lines().last().unwrap_or_default();
     assert!(error.contains(REASON), "{error}");
     assert!(error.contains(RELEASE), "{error}");
