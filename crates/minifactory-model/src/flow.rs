@@ -218,6 +218,8 @@ pub enum MissionEvent {
     },
     /// A human returned a held mission to the state it was held in.
     Released { mission: MissionId },
+    /// A human gave up a mission that is not closed.
+    Abandoned { mission: MissionId },
 }
 
 /// What a mission event does, for refusals.
@@ -230,6 +232,7 @@ pub enum MissionStep {
     Resolved,
     Held,
     Released,
+    Abandoned,
 }
 
 impl MissionStep {
@@ -242,6 +245,7 @@ impl MissionStep {
             MissionStep::Resolved => "resolution",
             MissionStep::Held => "hold",
             MissionStep::Released => "release",
+            MissionStep::Abandoned => "abandonment",
         }
     }
 }
@@ -261,7 +265,8 @@ impl MissionEvent {
             | MissionEvent::Verdict { mission, .. }
             | MissionEvent::Resolved { mission, .. }
             | MissionEvent::Held { mission, .. }
-            | MissionEvent::Released { mission } => *mission,
+            | MissionEvent::Released { mission }
+            | MissionEvent::Abandoned { mission } => *mission,
         }
     }
 
@@ -274,6 +279,7 @@ impl MissionEvent {
             MissionEvent::Resolved { .. } => MissionStep::Resolved,
             MissionEvent::Held { .. } => MissionStep::Held,
             MissionEvent::Released { .. } => MissionStep::Released,
+            MissionEvent::Abandoned { .. } => MissionStep::Abandoned,
         }
     }
 }
@@ -449,6 +455,17 @@ impl Snapshot for MissionSnapshot {
             | (
                 MissionState::Draft | MissionState::Problem | MissionState::Abandoned,
                 MissionEvent::Held { .. },
+            )
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Done
+                | MissionState::Problem
+                | MissionState::Held
+                | MissionState::Abandoned,
+                MissionEvent::Abandoned { .. },
             ) => return Err(refused()),
         };
         Ok(Self {
@@ -570,6 +587,8 @@ pub enum Declaration {
     Hold { reason: String, next: String },
     /// A human returns a held mission to the state it was held in.
     Release,
+    /// A human gives up a mission that is not closed.
+    Abandon,
 }
 
 /// Why snapshots read from storage do not make a board.
@@ -930,6 +949,7 @@ impl Board {
                 next: next.clone(),
             })],
             Declaration::Release => vec![Change::Mission(MissionEvent::Released { mission })],
+            Declaration::Abandon => vec![Change::Mission(MissionEvent::Abandoned { mission })],
         };
         let mut after = self.apply_changes(&changes)?;
         if after.awaits_review() {
@@ -1047,7 +1067,8 @@ impl Board {
             | MissionEvent::Verdict { .. }
             | MissionEvent::Resolved { .. }
             | MissionEvent::Held { .. }
-            | MissionEvent::Released { .. } => {}
+            | MissionEvent::Released { .. }
+            | MissionEvent::Abandoned { .. } => {}
         }
         self.mission = next;
         Ok(())

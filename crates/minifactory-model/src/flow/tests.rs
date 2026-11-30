@@ -2571,3 +2571,125 @@ fn an_unreadable_listed_item_is_not_missing_and_an_empty_list_checks_nothing() {
     old.round_fixes.clear();
     assert!(rebuild(old, milestones, fixes).is_ok());
 }
+
+// MIS-0061 milestone 4: a human abandons a mission that is not closed.
+
+fn abandon() -> Declaration {
+    Declaration::Abandon
+}
+
+/// A board in each state an abandonment is accepted from.
+fn abandonable() -> Vec<(&'static str, Board)> {
+    let held = planned().declare(&hold()).unwrap().1;
+    vec![
+        ("draft", draft()),
+        ("ready", planned()),
+        ("running round 0", run([started("MIL-0001")])),
+        (
+            "running round 1",
+            run(with(after_milestones(), [not_valid(1, &["FIX-0001"])])),
+        ),
+        ("review", run(after_milestones())),
+        ("held", held),
+        ("problem", in_problem()),
+    ]
+}
+
+/// A board in each state an abandonment is refused from.
+fn not_abandonable() -> Vec<(&'static str, Board)> {
+    let abandoned = planned().declare(&abandon()).unwrap().1;
+    vec![
+        (
+            "done",
+            run(after_milestones())
+                .declare(&Declaration::Valid)
+                .unwrap()
+                .1,
+        ),
+        ("abandoned", abandoned),
+    ]
+}
+
+#[test]
+fn an_abandonment_is_accepted_from_draft_ready_running_review_held_and_problem() {
+    for (name, board) in abandonable() {
+        let round = board.mission().round;
+        let (group, abandoned) = board.declare(&abandon()).unwrap();
+        assert_eq!(state(&abandoned), MissionState::Abandoned, "{name}");
+        assert_eq!(abandoned.mission().round, round, "{name}");
+        assert_eq!(abandoned.mission().held, None, "{name}");
+        // The group applies as read back from the refs, and the board reads back from its
+        // snapshots, whatever its milestones had reached.
+        assert_eq!(board.apply(&group).unwrap(), abandoned, "{name}");
+        let rebuilt = rebuild(
+            abandoned.mission().clone(),
+            abandoned.milestones().to_vec(),
+            abandoned.fixes().to_vec(),
+        );
+        assert_eq!(rebuilt, Ok(abandoned), "{name}");
+    }
+}
+
+#[test]
+fn an_abandonment_is_refused_from_done_and_abandoned_and_changes_nothing() {
+    for (name, board) in not_abandonable() {
+        let before = board.clone();
+        assert!(board.declare(&abandon()).is_err(), "{name}");
+        assert!(board.decide(&abandon()).is_err(), "{name}");
+        assert_eq!(board, before, "{name}");
+        let event = MissionEvent::Abandoned { mission: mission() };
+        assert_eq!(
+            board.mission().apply(&event),
+            Err(Refusal::MissionOutOfOrder {
+                mission: mission(),
+                got: MissionStep::Abandoned,
+                state: board.mission().state,
+            }),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn an_abandoned_mission_takes_no_other_step() {
+    let abandoned = planned().declare(&abandon()).unwrap().1;
+    for declaration in [
+        Declaration::Validate,
+        Declaration::Valid,
+        hold(),
+        Declaration::Release,
+        resolve(Resolution::Done),
+        resolve(Resolution::Abandoned),
+    ] {
+        assert!(abandoned.declare(&declaration).is_err(), "{declaration:?}");
+    }
+}
+
+#[test]
+fn a_resolution_keeps_its_rules_beside_the_abandonment() {
+    // Still only from problem.
+    for (name, board) in abandonable() {
+        if name == "problem" {
+            continue;
+        }
+        for resolution in [Resolution::Done, Resolution::Abandoned] {
+            assert!(
+                board.declare(&resolve(resolution)).is_err(),
+                "{name}: {resolution}"
+            );
+        }
+    }
+    let abandoned = in_problem()
+        .declare(&resolve(Resolution::Abandoned))
+        .unwrap()
+        .1;
+    assert_eq!(state(&abandoned), MissionState::Abandoned);
+}
+
+#[test]
+fn the_abandonment_has_a_name_and_round_trips() {
+    assert_eq!(MissionStep::Abandoned.to_string(), "abandonment");
+    let event = MissionEvent::Abandoned { mission: mission() };
+    let text = serde_json::to_string(&event).unwrap();
+    assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+}

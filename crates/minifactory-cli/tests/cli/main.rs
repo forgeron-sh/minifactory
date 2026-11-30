@@ -2,6 +2,8 @@
 //! compiled `minifactory` in a repository of its own.
 
 #[cfg(test)]
+mod abandon;
+#[cfg(test)]
 mod agents;
 #[cfg(test)]
 mod boundary;

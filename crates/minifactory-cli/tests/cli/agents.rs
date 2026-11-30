@@ -415,3 +415,85 @@ fn check_says_nothing_of_the_commit() {
     let json = ok(&repo.path, &["agents", "--check", "--json"]).json();
     assert!(json.get("committed").is_none(), "{json}");
 }
+
+// MIS-0061 milestone 4: `decision accept` writes AGENTS.md as `agents` does.
+
+#[test]
+fn accept_writes_agents_md_in_the_main_tree_and_says_to_commit_it() {
+    let repo = Repo::new();
+    step(
+        &repo.path,
+        &[
+            "decision", "propose", "--title", "Rule", "--body", "Say it.",
+        ],
+    );
+    let run = step(&repo.path, &["decision", "accept", "DEC-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let text = std::fs::read_to_string(repo.path.join("AGENTS.md")).unwrap();
+    assert!(text.contains("## DEC-0001: Rule"), "{text}");
+    let line = run
+        .stdout
+        .lines()
+        .find(|line| line.contains("AGENTS.md"))
+        .unwrap_or_else(|| panic!("no line about AGENTS.md: {}", run.stdout));
+    assert!(line.contains("commit"), "{line}");
+    assert_eq!(run.stderr, "");
+    // What `agents` writes now is what `accept` wrote.
+    let check = repo.run(&["agents", "--check"]);
+    assert_eq!(check.code, 0, "{}{}", check.stdout, check.stderr);
+}
+
+#[test]
+fn accept_run_from_a_mission_worktree_writes_the_main_tree() {
+    let repo = Repo::new();
+    crate::drive::code_commit(&repo);
+    ready_mission(&repo.path);
+    step(
+        &repo.path,
+        &[
+            "decision", "propose", "--title", "Rule", "--body", "Say it.",
+        ],
+    );
+    let worktree = step(&repo.path, &["worktree", "MIS-0001"]).stdout;
+    let worktree = PathBuf::from(worktree.trim());
+    let run = step(&worktree, &["decision", "accept", "DEC-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(repo.path.join("AGENTS.md").exists());
+    assert!(!worktree.join("AGENTS.md").exists());
+}
+
+#[test]
+fn a_failure_to_write_agents_md_is_a_warning_and_the_decision_is_accepted() {
+    let repo = Repo::new();
+    step(
+        &repo.path,
+        &[
+            "decision", "propose", "--title", "Rule", "--body", "Say it.",
+        ],
+    );
+    // A directory where the file goes: the write fails.
+    std::fs::create_dir(repo.path.join("AGENTS.md")).unwrap();
+    let run = step(&repo.path, &["decision", "accept", "DEC-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("DEC-0001"), "{}", run.stdout);
+    assert!(run.stderr.contains("AGENTS.md"), "{}", run.stderr);
+    assert!(run.stderr.starts_with("minifactory: "), "{}", run.stderr);
+    let shown = repo.run(&["show", "DEC-0001", "--json"]).json();
+    assert_eq!(shown["state"], "accepted", "{shown}");
+    // No line telling to commit a file that was not written.
+    assert!(!run.stdout.contains("commit"), "{}", run.stdout);
+}
+
+#[test]
+fn reject_and_propose_write_no_agents_md() {
+    let repo = Repo::new();
+    step(
+        &repo.path,
+        &[
+            "decision", "propose", "--title", "Rule", "--body", "Say it.",
+        ],
+    );
+    assert!(!repo.path.join("AGENTS.md").exists());
+    step(&repo.path, &["decision", "reject", "DEC-0001"]);
+    assert!(!repo.path.join("AGENTS.md").exists());
+}
