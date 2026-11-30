@@ -106,9 +106,21 @@ impl Run {
     }
 
     /// Asserts the run failed with exit code 1 and one line on stderr, without a panic.
+    #[track_caller]
     pub fn assert_one_line_error(&self) -> &str {
+        self.assert_one_line_with_code(1)
+    }
+
+    /// Asserts the run was refused: exit code 3 and one line on stderr (DEC-0041).
+    #[track_caller]
+    pub fn assert_one_line_refusal(&self) -> &str {
+        self.assert_one_line_with_code(3)
+    }
+
+    #[track_caller]
+    fn assert_one_line_with_code(&self, code: i32) -> &str {
         assert_eq!(
-            self.code, 1,
+            self.code, code,
             "stdout: {}\nstderr: {}",
             self.stdout, self.stderr
         );

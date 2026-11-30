@@ -6,14 +6,36 @@ use serde_json::Value;
 
 use crate::failure::Failure;
 
-/// Says `line` on stderr now, as `minifactory: <line>`, for a command that works for a
-/// long time and tells what it found as it finds it. Like `main`, it drops a write that
-/// fails: nowhere is left to say it.
+/// Says `line` on stderr now, as a warning of the reader's form, for a command that works
+/// for a long time and tells what it found as it finds it. Like `main`, it drops a write
+/// that fails: nowhere is left to say it.
 pub fn warn_now(line: &str) {
     let mut stderr = std::io::stderr().lock();
-    writeln!(stderr, "minifactory: {line}")
+    writeln!(stderr, "{}", warning_text(line))
         .and_then(|()| stderr.flush())
         .ok();
+}
+
+/// A warning as stderr shows it: `! text` in the human form, `warning: text` otherwise.
+pub fn warning_text(line: &str) -> String {
+    let reader = crate::form::reader();
+    match reader.form {
+        crate::form::Form::Human => {
+            crate::ui::paint_with(reader.colour, crate::ui::Tone::Warning, &format!("! {line}"))
+        }
+        crate::form::Form::Plain | crate::form::Form::Json => format!("warning: {line}"),
+    }
+}
+
+/// A failure as stderr shows it, in the form of the reader. In the JSON form stdout also
+/// carries it, as before (see `main`).
+pub fn failure_text(failure: &Failure) -> String {
+    let reader = crate::form::reader();
+    match reader.form {
+        crate::form::Form::Human => failure.human(reader.colour),
+        crate::form::Form::Plain => failure.plain(),
+        crate::form::Form::Json => failure.json_flat(),
+    }
 }
 
 pub struct Output {

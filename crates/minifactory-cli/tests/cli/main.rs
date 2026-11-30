@@ -26,6 +26,8 @@ mod diff;
 #[cfg(test)]
 mod drive;
 #[cfg(test)]
+mod errors;
+#[cfg(test)]
 mod exit_codes;
 #[cfg(test)]
 mod flow;

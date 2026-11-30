@@ -33,6 +33,7 @@ mod shown;
 mod status;
 mod sync;
 mod time;
+mod ui;
 mod view;
 mod worktree;
 mod write;
@@ -60,6 +61,9 @@ fn main() -> ExitCode {
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args: Vec<OsString> = args.into_iter().collect();
+    // Before parsing, so a usage error already speaks to its reader.
+    form::init(args.iter().any(|arg| arg == "--json"));
     let mut command = help::command();
     let cli = match command
         .try_get_matches_from_mut(args)
@@ -68,7 +72,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Ok(cli) => cli,
         Err(err) => return usage(&err.format(&mut command)),
     };
-    let json = cli.json;
+    let json = cli.json || form::reader().form == form::Form::Json;
     // Only `run` has a count of missions to check; any other command passes as it is.
     if let Command::Run {
         ids, step: true, ..
@@ -238,13 +242,15 @@ fn print(output: &Output, json: bool) -> ExitCode {
         .write_all(text.as_bytes())
         .and_then(|()| stdout.flush());
     for warning in output.warnings() {
-        say(&format!("minifactory: {warning}"));
+        say(&output::warning_text(warning));
     }
     match (written, output.failure()) {
         (Ok(()), None) => output.code().map_or(ExitCode::SUCCESS, ExitCode::from),
         (Ok(()), Some(failure)) => {
-            say(&format!("minifactory: {failure}"));
-            output.code().map_or(ExitCode::FAILURE, ExitCode::from)
+            say(&output::failure_text(failure));
+            output
+                .code()
+                .map_or(ExitCode::from(failure.code()), ExitCode::from)
         }
         // Nowhere left to say it: a closed pipe or a full disk.
         (Err(_), _) => ExitCode::FAILURE,
@@ -253,7 +259,7 @@ fn print(output: &Output, json: bool) -> ExitCode {
 
 /// One line on stderr, and with `--json` the same failure as one value on stdout.
 fn fail(failure: &Failure, json: bool) -> ExitCode {
-    say(&format!("minifactory: {failure}"));
+    say(&output::failure_text(failure));
     if json {
         let mut stdout = std::io::stdout().lock();
         let written = writeln!(stdout, "{}", failure.json()).and_then(|()| stdout.flush());
@@ -261,7 +267,7 @@ fn fail(failure: &Failure, json: bool) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    ExitCode::FAILURE
+    ExitCode::from(failure.code())
 }
 
 /// One line on stderr. A write error has nowhere to be reported, so it is dropped.
