@@ -580,7 +580,7 @@ fn missions_in_every_state(repo: &Repo) -> Vec<(String, &'static str, Option<&'s
     let mut started = vec![Declaration::Validate];
     started.extend(steps(milestones[0]).into_iter().take(1));
     declare(&store, running, started);
-    found.push((running, "running", None));
+    found.push((running, "running", Some("coder")));
 
     let (review, milestones) = mission(&store, "Review", 1);
     to_review(&store, review, &milestones);
@@ -680,6 +680,45 @@ fn a_refused_role_is_refused_before_the_config_is_read() {
     let line = run.assert_one_line_error();
     assert!(line.contains("is ready"), "{line}");
     assert!(line.contains("minifactory run MIS-0001 coder"), "{line}");
+}
+
+// MIS-0058 milestone 1: a coder resumes a mission whose milestones are under way.
+
+/// An agent that starts the milestone `AGENT_START` through `AGENT_BIN`, when it is set,
+/// and touches `AGENT_MARK`.
+const STARTING: &str = r#"
+if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
+if [ -n "$AGENT_START" ]; then "$AGENT_BIN" milestone start "$AGENT_START" >/dev/null || exit 90; fi
+exit 0
+"#;
+
+#[test]
+fn a_coder_whose_milestone_is_started_is_launched_again() {
+    let setup = Setup::new();
+    let agent = setup.repo.outside().join("starting.sh");
+    std::fs::write(&agent, STARTING).unwrap();
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\n",
+        agent.to_str().unwrap()
+    ));
+    let bin = assert_cmd::cargo::cargo_bin("minifactory");
+    let first = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_BIN", bin.to_str().unwrap()),
+            ("AGENT_START", "MIL-0001"),
+        ],
+        &CODER,
+    );
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    let shown = setup.repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert_eq!(shown["state"], "running");
+
+    std::fs::remove_file(&setup.mark).unwrap();
+    let again = setup.run_with(&setup.repo.path, None, &[], &CODER);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(setup.ran(), "the coder was not launched again");
 }
 
 // Milestone 3: spawn and wait.

@@ -232,6 +232,34 @@ fn an_answered_question_unblocks_its_role() {
     );
 }
 
+// MIS-0058 milestone 2: the answer to a coder's question resumes it mid-milestones.
+
+#[test]
+fn a_coder_asking_during_its_milestones_is_refused_then_resumed_with_the_answer() {
+    let setup = asking();
+    // The first session starts a milestone, as a real coder does before it asks.
+    step_as(
+        &setup.repo.path,
+        "coder",
+        &["milestone", "start", "MIL-0001"],
+    );
+    ask_and_exit(&setup, &["Which name?"]);
+    let shown = setup.repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert_eq!(shown["state"], "running");
+
+    refused_for_qst1(&setup, &CODER);
+    let answered = run(
+        &setup.repo.path,
+        &["question", "answer", "QST-0001", "This one"],
+    );
+    assert_eq!(answered.code, 0, "{}", answered.stderr);
+
+    let env_file = setup.repo.outside().join("env");
+    launch_seeing(&setup, &env_file, None);
+    assert!(setup.ran());
+    assert_eq!(answers_seen(&env_file), ["QST-0001"]);
+}
+
 // Milestone 3: the next session gets the answers.
 
 const ANSWERS_VAR: &str = "MINIFACTORY_ANSWERS";

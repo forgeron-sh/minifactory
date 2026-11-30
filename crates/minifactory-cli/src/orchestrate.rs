@@ -106,7 +106,12 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
                 format!("minifactory mission ready {id}"),
             ),
         },
-        Turn::Milestones => stop("the coder ended with milestones under way", board),
+        // Milestones under way at the start of a run are resumed; after a session of this
+        // run they are something the human looks at before more sessions are spent.
+        Turn::Milestones => match last {
+            None => Step::Launch(Role::Coder),
+            Some(_) => stop("the coder ended with milestones under way", board),
+        },
         Turn::Human => stop(
             "a human decides",
             format!("minifactory mission resolve {id} done|abandoned"),

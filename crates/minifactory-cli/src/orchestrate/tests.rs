@@ -135,10 +135,11 @@ fn a_draft_stops_for_its_validation() {
 }
 
 #[test]
-fn running_at_round_zero_stops_for_the_board() {
-    let stop = stopped(next_step(&snapshot(MissionState::Running, 0), None));
-    assert_eq!(stop.reason, "the coder ended with milestones under way");
-    assert_next(&stop, "minifactory board");
+fn running_at_round_zero_launches_the_coder_when_the_run_has_launched_nothing() {
+    assert_eq!(
+        next_step(&snapshot(MissionState::Running, 0), None),
+        Step::Launch(Role::Coder)
+    );
 }
 
 #[test]

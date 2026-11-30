@@ -17,7 +17,8 @@ const CHECKS: &str = ".minifactory/checks.toml";
 
 /// The fake agent. It logs its start and end with its role, its directory and the time,
 /// then acts by role. `AGENT_CODER` is `all` (every milestone, then a commit), `none`,
-/// `ask`, `hang` (waits for an interrupt, touching `AGENT_TRAP`), `sleep`, `signal`
+/// `ask`, `half` (the first milestone's tests written, then it ends), `rest` (resumes
+/// that first milestone and finishes the mission), `hang` (waits for an interrupt, touching `AGENT_TRAP`), `sleep`, `signal`
 /// (ends by an interrupt of its own) or `corrupt` (points the mission's ref at a commit
 /// of an empty tree, then exits 0). The reviewer
 /// takes the first line of the file `AGENT_VERDICTS`, `valid` when it is empty. The
@@ -60,6 +61,23 @@ main() {
         case "$mode" in
         none) ;;
         ask) mf question ask "Which name?" || exit 70 ;;
+        half)
+            mkdir -p tests
+            printf 'test\n' > tests/a.rs
+            mf milestone start "$first" || exit 80
+            mf milestone tests-written "$first" --files tests || exit 81
+            ;;
+        rest)
+            printf '%s\n' "$first" >> work.txt
+            mf milestone implementation-done "$first" --files . || exit 82
+            mf milestone done "$first" || exit 83
+            mf milestone start "$second" || exit 80
+            mf milestone tests-written "$second" --files tests || exit 81
+            printf '%s\n' "$second" >> work.txt
+            mf milestone implementation-done "$second" --files . || exit 82
+            mf milestone done "$second" || exit 83
+            git add tests work.txt && git commit -q -m work || exit 84
+            ;;
         sleep) sleep 300 ;;
         signal) kill -INT $$ ;;
         corrupt)
@@ -456,6 +474,23 @@ fn a_coder_that_does_nothing_stops_the_run() {
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
     assert_eq!(fx.mission().state, MissionState::Ready);
+}
+
+#[test]
+fn a_coder_that_ended_mid_way_is_resumed_by_the_next_run_only() {
+    let fx = Fx::new();
+    let run = fx.orchestrate(&[("AGENT_CODER", "half")], &[]);
+    assert_stop(
+        &run,
+        "the coder ended with milestones under way",
+        "minifactory board MIS-0001",
+    );
+    assert_eq!(fx.launched(), ["coder"]);
+    assert_eq!(fx.mission().state, MissionState::Running);
+
+    let run = fx.orchestrate(&[("AGENT_CODER", "rest")], &[]);
+    assert_merged(&fx, &run);
+    assert_eq!(fx.launched(), ["coder", "coder", "reviewer"]);
 }
 
 #[test]
