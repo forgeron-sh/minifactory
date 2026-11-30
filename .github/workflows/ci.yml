@@ -38,10 +38,20 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
-      # A hung test ends the step with its log kept, instead of running for hours.
-      - name: Test
-        timeout-minutes: 15
-        run: cargo test --workspace
+      # One step per test binary, each stopped by `timeout` before the step's own limit,
+      # so a hung test is named in a log the runner still uploads.
+      - name: Test the model
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-model
+      - name: Test the store
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-store
+      - name: Test the binary's units
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-cli --bins
+      - name: Test the command line
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-cli --test cli
 
       # The Windows branch of the session code is compiled by nobody else.
       - name: Check the Windows target
