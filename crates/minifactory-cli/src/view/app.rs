@@ -419,8 +419,8 @@ impl App {
         }
         match self.target() {
             Some((id, Kind::Queued)) => vec![
-                format!("minifactory orchestrate {id}"),
-                format!("minifactory run {id} <role>"),
+                format!("minifactory run {id}"),
+                format!("minifactory run {id} --step"),
                 format!("minifactory merge {id}"),
             ],
             // What waits on the human has no long-running command to name.

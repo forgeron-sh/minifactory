@@ -81,6 +81,16 @@ impl Output {
         self.failure.as_ref()
     }
 
+    /// The text lines, without their newline.
+    pub fn lines(&self) -> &[String] {
+        &self.text
+    }
+
+    /// The JSON value, without the failure.
+    pub const fn value(&self) -> &Value {
+        &self.json
+    }
+
     /// The text lines, each ended by a newline.
     pub fn text(&self) -> String {
         self.text.iter().map(|line| format!("{line}\n")).collect()

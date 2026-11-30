@@ -132,31 +132,48 @@ pub enum Command {
         #[arg(value_name = "ROLE")]
         role: Role,
     },
-    /// Launch an agent session for a role on a mission, from minifactory/agent.toml in the
-    /// user's configuration directory ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on
-    /// Windows), and wait for it: its exit status is run's. A human gate.
+    /// Carry each mission, in the order given, from where it is to merged: make its
+    /// worktree, launch the role whose turn it is from there (the coder resumes milestones
+    /// under way), read the mission after each session, and merge it when it is done, with
+    /// the agent from minifactory/agent.toml in the user's configuration directory
+    /// ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on Windows). It stops, saying why and
+    /// what to run next, where only a human can go on: exit 0 when every mission merged, 1
+    /// for any stop, and a stop on one mission ends the run. With --step it takes only the next
+    /// phase of one mission and names the one after it. A human gate.
     ///
     /// To stop a run started in the background, send it TERM: a shell starts a background
     /// command with INT ignored, and run leaves an ignored signal ignored.
     Run {
-        #[arg(value_name = "MIS-ID")]
-        id: String,
-        /// author, coder, reviewer or fixer: the session's role marker.
-        #[arg(value_name = "ROLE")]
-        role: Role,
-        /// light or full: the lane of a mission that has none, for a prompt that uses
-        /// {lane}. Refused when the mission has a different one.
-        #[arg(long, value_parser = |word: &str| word.parse::<Lane>())]
-        lane: Option<Lane>,
-        /// Stop the session and its children after this many seconds. The session then
+        #[arg(value_name = "MIS-ID", required_unless_present = "launch", num_args = 1..)]
+        ids: Vec<String>,
+        /// Take only the next phase (one session of the role whose turn it is, or the
+        /// merge of a done mission), then stop and print `next:` with the phase after it.
+        #[arg(long)]
+        step: bool,
+        /// Stop a session and its children after this many seconds. The session then
         /// runs in a process group of its own, so it cannot read the terminal. On Linux a
         /// descendant that leaves the group is stopped too; on macOS and Windows such a
         /// descendant can outlive the timeout.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<NonZeroU64>,
-        /// Print the command, its arguments and the environment change; launch nothing.
+        /// Print the next phase's command, its arguments and the environment change;
+        /// launch nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Internal: the session of one role that `run` and `orchestrate` start from a
+        /// mission's worktree.
+        #[arg(
+            long,
+            hide = true,
+            value_name = "ROLE",
+            conflicts_with = "step",
+            requires = "ids"
+        )]
+        launch: Option<Role>,
+        /// Internal, with --launch: the lane of a mission that has none, for a prompt that
+        /// uses {lane}. Refused when the mission has a different one.
+        #[arg(long, hide = true, requires = "launch", value_parser = |word: &str| word.parse::<Lane>())]
+        lane: Option<Lane>,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -175,18 +192,13 @@ pub enum Command {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },
-    /// Carry one mission from ready to merged, one session at a time: make its worktree,
-    /// launch the session whose turn it is through run (coder, reviewer, fixer), read the
-    /// mission after each, and merge it when it is done. Stops, saying why and what to run
-    /// next, where only a human can go on: exit 0 for a merged mission, 1 for any stop.
-    /// With no mission, carry the queue built once at the start (the missions validated,
-    /// oldest validation first) in turn: a mission that waits on a question or is in problem
-    /// is left as it is, any other stop holds the mission, and an interrupt ends the run.
-    /// Exit 0 when every mission merged. A human gate.
+    /// Carry every validated mission in turn, oldest validation first, as `run` carries
+    /// one, and look for newly validated missions after each, until none is left that it has
+    /// not stopped on. A mission that waits on a question or is in problem is left as it is,
+    /// any other stop holds the mission, and an interrupt ends the run. One session at a
+    /// time. Exit 0 when every mission merged. A human gate.
     Orchestrate {
-        #[arg(value_name = "MIS-ID")]
-        id: Option<String>,
-        /// Passed to each run: stop a session and its children after this many seconds.
+        /// Passed to each session: stop it and its children after this many seconds.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<NonZeroU64>,
     },

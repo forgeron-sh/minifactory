@@ -39,8 +39,8 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
-use clap::Parser;
 use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser};
 
 use crate::actor::Actor;
 use crate::cli::{
@@ -49,6 +49,9 @@ use crate::cli::{
 };
 use crate::failure::Failure;
 use crate::output::Output;
+
+/// The exit code of a command line that cannot be parsed (DEC-0041).
+const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
     run(std::env::args_os())
@@ -60,6 +63,17 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Err(err) => return usage(&err),
     };
     let json = cli.json;
+    if let Command::Run {
+        ids, step: true, ..
+    } = &cli.command
+        && ids.len() != 1
+    {
+        let err = Cli::command().error(
+            ErrorKind::WrongNumberOfValues,
+            "--step takes exactly one MIS-ID",
+        );
+        return usage(&err);
+    }
     match execute(cli.command, json) {
         Ok(output) => print(&output, json),
         Err(err) => fail(&Failure::from_error(&err), json),
@@ -89,25 +103,42 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {
-            id,
-            role,
-            lane,
+            ids,
+            step,
             timeout,
             dry_run,
-        } => run::run(&run::Request {
-            mission: &id,
-            role,
+            launch,
             lane,
-            timeout,
-            dry_run,
-        }),
+        } => match launch {
+            Some(role) => match ids.as_slice() {
+                [id] => run::run(&run::Request {
+                    mission: id,
+                    role,
+                    lane,
+                    timeout,
+                    dry_run,
+                    warn_outside: true,
+                }),
+                _ => Err(Failure::new(
+                    "cannot launch a session",
+                    "it takes exactly one mission",
+                    Some("minifactory run <MIS-ID> --step".to_owned()),
+                )
+                .into()),
+            },
+            None => orchestrate::carry_missions(&orchestrate::Carry {
+                ids: &ids,
+                step,
+                dry_run,
+                timeout,
+                json,
+            }),
+        },
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Merge { id } => merge::run(&id),
-        Command::Orchestrate { id, timeout } => orchestrate::run(&orchestrate::Request {
-            mission: id.as_deref(),
-            timeout,
-            json,
-        }),
+        Command::Orchestrate { timeout } => {
+            orchestrate::run(&orchestrate::Request { timeout, json })
+        }
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),
@@ -175,7 +206,10 @@ fn usage(err: &clap::Error) -> ExitCode {
             }
         }
         // clap's enum is not exhaustive: every other kind is a usage error.
-        _ => fail(&Failure::usage(err), false),
+        _ => {
+            fail(&Failure::usage(err), false);
+            ExitCode::from(USAGE)
+        }
     }
 }
 

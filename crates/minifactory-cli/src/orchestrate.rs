@@ -1,5 +1,5 @@
-//! `minifactory orchestrate`: one mission, or the queue, carried from ready to merged, one session at a
-//! time (DEC-0021). The rule that says what comes next is pure; the loop that applies it
+//! `minifactory run` (missions, or one phase) and `minifactory orchestrate` (the queue): missions
+//! carried from ready to merged, one session at a time (DEC-0021, DEC-0040). The rule that says what comes next is pure; the loop that applies it
 //! reaches the world only through [`Ports`].
 
 use std::io::Write;
@@ -37,7 +37,7 @@ const INTERRUPTED: &str = "interrupted";
 fn interrupt_stop(id: MissionId) -> Stop {
     Stop {
         reason: INTERRUPTED.to_owned(),
-        next: format!("minifactory orchestrate {id}"),
+        next: format!("minifactory run {id}"),
     }
 }
 
@@ -203,39 +203,263 @@ pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
     }
 }
 
-/// What `minifactory orchestrate` was asked.
-/// `mission` is none to carry the queue.
-pub struct Request<'a> {
-    pub mission: Option<&'a str>,
+/// What comes after a phase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    /// `run --step` again: a session or the merge.
+    Step,
+    /// Only a human goes on, with this command.
+    Human(Stop),
+}
+
+/// How a `--step` ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StepEnd {
+    /// A session ran and the mission may go on.
+    Ran(Next),
+    Merged,
+    Stopped(Stop),
+}
+
+/// Whether, on `turn`, nothing is left for an agent: only a human can go on.
+const fn human_turn(turn: Turn) -> bool {
+    match turn {
+        Turn::Human | Turn::Held | Turn::Closed => true,
+        Turn::Agent(role) => match role {
+            Role::Author | Role::Human(_) => true,
+            Role::Coder | Role::Reviewer | Role::Fixer => false,
+        },
+        Turn::Milestones => false,
+    }
+}
+
+/// Takes the next phase on the mission: one session, or the merge of a done mission, and
+/// says what comes after. A session that left the mission as it was is a stop, as in
+/// [`drive`]; milestones still under way are the coder's to resume with the next step.
+pub fn drive_step(id: MissionId, ports: &mut impl Ports) -> Result<StepEnd> {
+    let snapshot = ports.read()?;
+    let role = match next_step(&snapshot, None) {
+        Step::Stop(stop) => return Ok(StepEnd::Stopped(stop)),
+        Step::Merge => {
+            if ports.interrupted() {
+                return Ok(StepEnd::Stopped(interrupt_stop(id)));
+            }
+            return Ok(match ports.merge()? {
+                Ok(()) => StepEnd::Merged,
+                Err(stop) => StepEnd::Stopped(stop),
+            });
+        }
+        Step::Launch(role) => role,
+    };
+    if ports.interrupted() {
+        return Ok(StepEnd::Stopped(interrupt_stop(id)));
+    }
+    match ports.launch(role)? {
+        After::Continue => {}
+        After::Stop(stop) => return Ok(StepEnd::Stopped(stop)),
+    }
+    let after = ports.read()?;
+    let launched = Launched {
+        role,
+        before: Seen::of(&snapshot),
+    };
+    if turn(&after) == Turn::Milestones {
+        return Ok(StepEnd::Ran(Next::Step));
+    }
+    Ok(match next_step(&after, Some(launched)) {
+        Step::Launch(_) | Step::Merge => StepEnd::Ran(Next::Step),
+        Step::Stop(stop) if human_turn(turn(&after)) => StepEnd::Ran(Next::Human(stop)),
+        Step::Stop(stop) => StepEnd::Stopped(stop),
+    })
+}
+
+/// What `minifactory run` was asked, with missions given.
+pub struct Carry<'a> {
+    pub ids: &'a [String],
+    pub step: bool,
+    pub dry_run: bool,
     pub timeout: Option<NonZeroU64>,
     pub json: bool,
 }
 
-pub fn run(request: &Request<'_>) -> Result<Output> {
-    require_human(Actor::from_env()?, "orchestrate")?;
-    let id: Option<MissionId> = request
-        .mission
+/// What `minifactory orchestrate` was asked.
+pub struct Request {
+    pub timeout: Option<NonZeroU64>,
+    pub json: bool,
+}
+
+/// The command that names the verb in every failure: `run` for missions, `orchestrate`
+/// for the queue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verb {
+    Run,
+    Orchestrate,
+}
+
+impl Verb {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Run => "run",
+            Self::Orchestrate => "orchestrate",
+        }
+    }
+}
+
+/// `minifactory run <MIS-ID>...`: each mission carried in the order given, or with `--step`
+/// one phase of one mission. A stop on one mission ends the run.
+pub fn carry_missions(request: &Carry<'_>) -> Result<Output> {
+    require_human(Actor::from_env()?, "run")?;
+    let ids: Vec<MissionId> = request
+        .ids
+        .iter()
         .map(|mission| shown::parse(mission, EntityKind::Mission))
-        .transpose()?;
+        .collect::<Result<_, _>>()?;
+    if request.dry_run {
+        let mut outputs = Vec::new();
+        for id in &ids {
+            let output = dry_run_of(*id, request)?;
+            let stopped = output.failure().is_some();
+            outputs.push((*id, output));
+            if stopped {
+                break;
+            }
+        }
+        return Ok(combine(outputs, false));
+    }
     // Before the first read, so no signal of the whole run goes unseen.
     let watch = Watch::start().map_err(|why| {
         Failure::new(
-            id.map_or_else(
-                || "cannot orchestrate".to_owned(),
-                |id| format!("cannot orchestrate {id}"),
-            ),
+            "cannot run",
+            why,
+            Some("run minifactory run where /proc is mounted".to_owned()),
+        )
+    })?;
+    let mut outputs: Vec<(MissionId, Output)> = Vec::new();
+    for id in &ids {
+        if ids.len() > 1 && !request.json {
+            let mut stdout = std::io::stdout().lock();
+            // A closed pipe: the final value says the same.
+            writeln!(stdout, "carrying {id}")
+                .and_then(|()| stdout.flush())
+                .ok();
+        }
+        let output = if request.step {
+            step_one(*id, request, &watch)?
+        } else {
+            run_one(*id, request, &watch)?
+        };
+        let stopped = output.failure().is_some();
+        outputs.push((*id, output));
+        if stopped {
+            break;
+        }
+    }
+    Ok(combine(outputs, true))
+}
+
+/// The output of a run over several missions: one mission's own, or the lines of each and
+/// one value that lists them. The failure of the mission that stopped the run is the run's.
+fn combine(mut outputs: Vec<(MissionId, Output)>, carried: bool) -> Output {
+    if outputs.len() == 1
+        && let Some((_, only)) = outputs.pop()
+    {
+        return only;
+    }
+    let mut text = Vec::new();
+    let mut missions = Vec::new();
+    let mut failure = None;
+    let mut warnings = Vec::new();
+    for (id, output) in &outputs {
+        if !carried {
+            text.push(format!("{id}:"));
+        }
+        text.extend(output.lines().iter().cloned());
+        missions.push(output.value().clone());
+        warnings.extend(output.warnings().iter().cloned());
+        if failure.is_none() {
+            failure = output.failure().cloned();
+        }
+    }
+    let merged = failure.is_none()
+        && outputs
+            .iter()
+            .all(|(_, o)| o.value()["merged"] == json!(true));
+    let value = if carried {
+        json!({ "merged": merged, "missions": missions })
+    } else {
+        json!({ "missions": missions })
+    };
+    let mut output = Output::new(text, value);
+    for warning in warnings {
+        output.warn(warning);
+    }
+    match failure {
+        Some(failure) => output.failed(failure),
+        None => output,
+    }
+}
+
+/// The next phase of `id`, as a dry run says it: the launch command of the role whose turn
+/// it is, the merge command, or the stop.
+fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
+    let store = crate::init::open()?;
+    let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
+    drop(store);
+    match next_step(&snapshot, None) {
+        Step::Launch(role) => crate::run::run(&crate::run::Request {
+            mission: &id.to_string(),
+            role,
+            lane: None,
+            timeout: request.timeout,
+            dry_run: true,
+            warn_outside: false,
+        }),
+        Step::Merge => {
+            let command = format!("minifactory merge {id}");
+            Ok(Output::new(
+                vec![command.clone()],
+                json!({ "mission": id.to_string(), "phase": "merge", "command": command }),
+            ))
+        }
+        Step::Stop(stop) => Ok(stopped_output(Verb::Run, id, &stop, &[])),
+    }
+}
+
+/// The output of a mission that stopped: the stop line, and the failure that gives the exit.
+fn stopped_output(verb: Verb, id: MissionId, stop: &Stop, steps: &[String]) -> Output {
+    let value = json!({
+        "mission": id.to_string(),
+        "merged": false,
+        "steps": steps,
+        "stop": { "reason": stop.reason, "next": stop.next },
+    });
+    Output::new(
+        vec![format!("stopped: {}; next: {}", stop.reason, stop.next)],
+        value,
+    )
+    .failed(Failure::new(
+        format!("{} {id} stopped", verb.name()),
+        &stop.reason,
+        Some(stop.next.clone()),
+    ))
+}
+
+/// `minifactory orchestrate`: the queue.
+pub fn run(request: &Request) -> Result<Output> {
+    require_human(Actor::from_env()?, "orchestrate")?;
+    // Before the first read, so no signal of the whole run goes unseen.
+    let watch = Watch::start().map_err(|why| {
+        Failure::new(
+            "cannot orchestrate",
             why,
             Some("run minifactory orchestrate where /proc is mounted".to_owned()),
         )
     })?;
-    match id {
-        Some(id) => run_one(id, request, &watch),
-        None => run_queue(request, &watch),
-    }
+    run_queue(request, &watch)
 }
 
-fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output> {
-    let mut live = Live::new(id, request, watch);
+fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> {
+    let mut live = Live::new(id, Verb::Run, request.timeout, request.json, watch);
     let outcome = match drive(id, &mut live) {
         Ok(outcome) => outcome,
         // A failure of the first read of the mission is the command's own error.
@@ -251,30 +475,73 @@ fn run_one(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<Output
         Outcome::Merged => None,
         Outcome::Stopped(stop) => Some(stop),
     };
-    let value = json!({
-        "mission": id.to_string(),
-        "merged": stop.is_none(),
-        "steps": live.steps,
-        "stop": stop.map(|stop| json!({ "reason": stop.reason, "next": stop.next })),
-    });
     Ok(match stop {
         // The merge had started when the signal was seen, so it finished.
-        None if watch.raised() => Output::new(vec!["merged, then interrupted".to_owned()], value)
-            .failed(Failure::new(
-                format!("orchestrate {id} interrupted"),
-                "merged, then interrupted",
-                None,
-            )),
-        None => Output::new(Vec::new(), value),
-        Some(stop) => Output::new(
-            vec![format!("stopped: {}; next: {}", stop.reason, stop.next)],
-            value,
+        None if watch.raised() => Output::new(
+            vec!["merged, then interrupted".to_owned()],
+            json!({ "mission": id.to_string(), "merged": true, "steps": live.steps, "stop": null }),
         )
         .failed(Failure::new(
-            format!("orchestrate {id} stopped"),
-            &stop.reason,
-            Some(stop.next.clone()),
+            format!("run {id} interrupted"),
+            "merged, then interrupted",
+            None,
         )),
+        None => Output::new(
+            Vec::new(),
+            json!({ "mission": id.to_string(), "merged": true, "steps": live.steps, "stop": null }),
+        ),
+        Some(stop) => stopped_output(Verb::Run, id, stop, &live.steps),
+    })
+}
+
+/// What `run <MIS-ID> --step` did: one phase, and what comes after it.
+fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> {
+    let mut live = Live::new(id, Verb::Run, request.timeout, request.json, watch);
+    let end = match drive_step(id, &mut live) {
+        Ok(end) => end,
+        Err(err) if !live.read_once => return Err(err),
+        Err(_) if watch.raised() => StepEnd::Stopped(interrupt_stop(id)),
+        Err(err) => StepEnd::Stopped(stop_of(
+            &Failure::from_error(&err),
+            &format!("minifactory board {id}"),
+        )),
+    };
+    let value = |merged: bool, next: Option<&str>, stop: Option<&Stop>| {
+        json!({
+            "mission": id.to_string(),
+            "merged": merged,
+            "steps": live.steps,
+            "next": next,
+            "stop": stop.map(|stop| json!({ "reason": stop.reason, "next": stop.next })),
+        })
+    };
+    Ok(match end {
+        StepEnd::Stopped(stop) => {
+            let mut output = stopped_output(Verb::Run, id, &stop, &live.steps);
+            output.insert("next", json!(null));
+            output
+        }
+        StepEnd::Merged if watch.raised() => Output::new(
+            vec!["merged, then interrupted".to_owned()],
+            value(true, None, None),
+        )
+        .failed(Failure::new(
+            format!("run {id} interrupted"),
+            "merged, then interrupted",
+            None,
+        )),
+        StepEnd::Merged => Output::new(Vec::new(), value(true, None, None)),
+        StepEnd::Ran(Next::Step) => {
+            let command = format!("minifactory run {id} --step");
+            Output::new(
+                vec![format!("next: {command}")],
+                value(false, Some(&command), None),
+            )
+        }
+        StepEnd::Ran(Next::Human(stop)) => Output::new(
+            vec![format!("next: {} ({})", stop.next, stop.reason)],
+            value(false, Some(&stop.next), Some(&stop)),
+        ),
     })
 }
 
@@ -323,8 +590,8 @@ fn flat(text: &str) -> String {
 
 /// Carries `id` with the loop of [`run_one`] and says what it became. A mission stopped
 /// for any reason but an interrupt, a question or `problem` is held (DEC-0025).
-fn carry(id: MissionId, request: &Request<'_>, watch: &Watch) -> Result<(Fate, Vec<String>)> {
-    let mut live = Live::new(id, request, watch);
+fn carry(id: MissionId, request: &Request, watch: &Watch) -> Result<(Fate, Vec<String>)> {
+    let mut live = Live::new(id, Verb::Orchestrate, request.timeout, request.json, watch);
     let outcome = match drive(id, &mut live) {
         Ok(outcome) => outcome,
         // A failure of one mission does not end the queue; a signal is its cause when seen.
@@ -410,7 +677,7 @@ fn line_of(id: MissionId, fate: &Fate, then: bool) -> String {
     }
 }
 
-fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
+fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     let store = crate::init::open()?;
     let queue = queue_of(&store, &questions_of(&store))?;
     drop(store);
@@ -510,6 +777,7 @@ fn run_queue(request: &Request<'_>, watch: &Watch) -> Result<Output> {
 /// The world: the store, the worktree, `minifactory run` as a child process and the merge.
 struct Live<'a> {
     id: MissionId,
+    verb: Verb,
     text: String,
     timeout: Option<NonZeroU64>,
     json: bool,
@@ -521,12 +789,19 @@ struct Live<'a> {
 }
 
 impl<'a> Live<'a> {
-    fn new(id: MissionId, request: &Request<'_>, watch: &'a Watch) -> Self {
+    fn new(
+        id: MissionId,
+        verb: Verb,
+        timeout: Option<NonZeroU64>,
+        json: bool,
+        watch: &'a Watch,
+    ) -> Self {
         Self {
             id,
+            verb,
             text: id.to_string(),
-            timeout: request.timeout,
-            json: request.json,
+            timeout,
+            json,
             steps: Vec::new(),
             read_once: false,
             watch,
@@ -536,7 +811,7 @@ impl<'a> Live<'a> {
 
 impl Live<'_> {
     fn what(&self) -> String {
-        format!("cannot orchestrate {}", self.id)
+        format!("cannot {} {}", self.verb.name(), self.id)
     }
 
     /// One line per step, printed as it happens so a long session shows progress; with
@@ -632,7 +907,7 @@ impl Live<'_> {
         {
             return After::Stop(Stop {
                 reason: format!("{INTERRUPTED}: the {role} ended by a signal (exit code {code})"),
-                next: format!("minifactory orchestrate {id}"),
+                next: format!("minifactory run {id}"),
             });
         }
         if ending != Some(Ending::Waiting) {
@@ -731,7 +1006,11 @@ impl Live<'_> {
             Failure::new(&what, format!("cannot find its own binary: {err}"), None)
         })?;
         let mut command = Command::new(exe);
-        command.arg("run").arg(&self.text).arg(role.as_str());
+        command
+            .arg("run")
+            .arg(&self.text)
+            .arg("--launch")
+            .arg(role.as_str());
         if let Some(seconds) = self.timeout {
             command.arg("--timeout").arg(seconds.to_string());
         }
@@ -741,7 +1020,7 @@ impl Live<'_> {
                 &what,
                 why,
                 Some(
-                    "run minifactory orchestrate where /proc is mounted: it reads which signals its caller ignores"
+                    "run minifactory where /proc is mounted: it reads which signals its caller ignores"
                         .to_owned(),
                 ),
             )
@@ -802,7 +1081,7 @@ impl Live<'_> {
                 reason: format!(
                     "minifactory run launched no {role} session (exit code {code}); its failure is printed above"
                 ),
-                next: format!("minifactory run {id} {role} --dry-run"),
+                next: format!("minifactory run {id} --dry-run"),
             }));
         };
         self.say(format!("{role} {} {}", session.id, how(session.end)));
