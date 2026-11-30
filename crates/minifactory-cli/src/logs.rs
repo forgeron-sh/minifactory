@@ -290,11 +290,8 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
         Failure::new(format!("cannot read the log {}", path.display()), err, None)
     })?;
     if follow {
-        let mut stdout = io::stdout().lock();
-        for line in &last {
-            writeln!(stdout, "{line}")?;
-        }
-        stdout.flush()?;
+        let text: String = last.iter().map(|line| format!("{line}\n")).collect();
+        crate::output::print(&text)?;
         follow_from(&store, session.id, &mut file, length)?;
         return Ok(Output::new(Vec::new(), json!({})));
     }
@@ -311,9 +308,7 @@ fn follow_from(store: &Store, id: SessionId, file: &mut File, mut offset: u64) -
         let mut added = Vec::new();
         file.read_to_end(&mut added)?;
         if !added.is_empty() {
-            let mut stdout = io::stdout().lock();
-            stdout.write_all(&added)?;
-            stdout.flush()?;
+            crate::output::print(&added)?;
             offset += u64::try_from(added.len()).unwrap_or(0);
         }
         if ended {

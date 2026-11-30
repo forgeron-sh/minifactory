@@ -10,10 +10,29 @@ use crate::failure::Failure;
 /// for a long time and tells what it found as it finds it. Like `main`, it drops a write
 /// that fails: nowhere is left to say it.
 pub fn warn_now(line: &str) {
+    say(&warning_text(line));
+}
+
+/// One line on stderr. A write error has nowhere to be reported, so it is dropped.
+pub fn say(line: &str) {
     let mut stderr = std::io::stderr().lock();
-    writeln!(stderr, "{}", warning_text(line))
+    writeln!(stderr, "{line}")
         .and_then(|()| stderr.flush())
         .ok();
+}
+
+/// `text` on stdout, flushed: the one place a result, help or an in-flight line is
+/// written. The caller decides what a failed write means (a closed pipe).
+pub fn print(text: impl AsRef<[u8]>) -> std::io::Result<()> {
+    let mut stdout = std::io::stdout().lock();
+    stdout.write_all(text.as_ref())?;
+    stdout.flush()
+}
+
+/// One line of a long command's progress on stdout, as it happens. A closed pipe is an
+/// end like any other: the final value says the same, so the write is dropped.
+pub fn progress(line: &str) {
+    print(format!("{line}\n")).ok();
 }
 
 /// A warning as stderr shows it: `! text` in the human form, `warning: text` otherwise.

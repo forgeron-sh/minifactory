@@ -40,7 +40,6 @@ mod worktree;
 mod write;
 
 use std::ffi::OsString;
-use std::io::Write;
 use std::process::ExitCode;
 
 use clap::FromArgMatches;
@@ -215,8 +214,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
 fn usage(err: &clap::Error) -> ExitCode {
     match err.kind() {
         ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-            let mut stdout = std::io::stdout().lock();
-            let written = write!(stdout, "{err}").and_then(|()| stdout.flush());
+            let written = output::print(err.to_string());
             // A closed pipe is an end like any other write error here: code 1, no panic.
             if written.is_ok() {
                 ExitCode::SUCCESS
@@ -239,17 +237,14 @@ fn print(output: &Output, json: bool) -> ExitCode {
         form::reader().form
     };
     let text = output.render(form);
-    let mut stdout = std::io::stdout().lock();
-    let written = stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush());
+    let written = output::print(&text);
     for warning in output.warnings() {
-        say(&output::warning_text(warning));
+        output::say(&output::warning_text(warning));
     }
     match (written, output.failure()) {
         (Ok(()), None) => output.code().map_or(ExitCode::SUCCESS, ExitCode::from),
         (Ok(()), Some(failure)) => {
-            say(&output::failure_text(failure));
+            output::say(&output::failure_text(failure));
             output
                 .code()
                 .map_or(ExitCode::from(failure.code()), ExitCode::from)
@@ -261,20 +256,9 @@ fn print(output: &Output, json: bool) -> ExitCode {
 
 /// One line on stderr, and with `--json` the same failure as one value on stdout.
 fn fail(failure: &Failure, json: bool) -> ExitCode {
-    say(&output::failure_text(failure));
-    if json {
-        let mut stdout = std::io::stdout().lock();
-        let written = writeln!(stdout, "{}", failure.json()).and_then(|()| stdout.flush());
-        if written.is_err() {
-            return ExitCode::FAILURE;
-        }
+    output::say(&output::failure_text(failure));
+    if json && output::print(format!("{}\n", failure.json())).is_err() {
+        return ExitCode::FAILURE;
     }
     ExitCode::from(failure.code())
-}
-
-/// One line on stderr. A write error has nowhere to be reported, so it is dropped.
-fn say(line: &str) {
-    let mut stderr = std::io::stderr().lock();
-    // Nowhere left to say it: a closed pipe or a full disk.
-    writeln!(stderr, "{line}").ok();
 }

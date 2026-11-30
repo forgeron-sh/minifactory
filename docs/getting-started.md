@@ -222,9 +222,24 @@ next minifactory log MIS-0002
 | `logs` | the session's lines, as they are |
 | `notebook` | `note <id> <status> <file> <text>`, then `unreadable <path> <reason>` |
 | a human gate or a write | one line, `<kind> <id> <state> <title>` (`milestone <id> <step> <mission> <state>`, `review <mission> valid <state>`, `fix <id> <verb> <mission> <state>`), and `next <command>` where a command follows |
+| `drive create`, `save`, `restore`, `caps` | one line: `drive <id> created <scope> <lifetime> <layout> <writers> <readers> <name>`, `drive <id> saved\|unchanged <head> <files> <bytes>`, `drive <id> restored <head\|none> <files> read-only\|writable <folder>`, `drive <id> caps <bytes> <files>`; `note <text>` for a created drive's issues |
+| `drive status` | `drive <id> changed\|unchanged\|cleaned <time>`, `since <head>`, `ref moved\|unmoved`, `added\|modified\|removed <path>`, `next minifactory drive restore <id>` when the ref moved |
+| `drive clean` | `cleaned <id> <head\|never-saved> <authority\|none> <folder>`, `skipped <id> <reason>`, `cleaned none` |
+| a gate or a write, with an authority | after its line, `unsent <authority>` and `next minifactory sync`: it sent nothing |
+| `sync` | `fetched <ref>`, `diverged <ref> <text>`, `refused <ref> <reason>`, `tampered <ref> <reason>`, `board <id> <reason>`, `content <ref> <reason>`, `dropped <ref> <text>`, `junk <ref> <reason>`, then `pushed <authority>` or `unpushed <authority>` |
+| `merge` | `merged <id> into <branch> at <commit>` (then `interrupted` if the interrupt came after the move), `pushed <branch> <authority>`, `unpushed <branch> <authority> <reason>`, `check <name> <result> <seconds>s [<detail>]`, `worktree <id> removed\|kept\|none`; `already-merged <id>`; a failed check adds `output <log line>` per line and `log <path>` |
+| `checks` | `check <name> passed\|failed\|timed-out\|interrupted\|not-started\|lost <seconds>s [<detail>]` (`code <n>` for a failed one), and for one that did not pass `output <log line>` per line and `log <path>` |
+| `worktree` | `worktree <id> created\|exists\|removed\|none <path>`, `drive <id> restored\|kept <folder>` |
+| `agents` | `agents <path> wrote\|current <count>`, `stray <ref> <reason>`, `note <text>` when the file is not committed |
+| `init` | `init <authority\|none> <git-dir>`, `note <text>` |
+| `diff` | `diff <id> <from> <to>` or `diff <id> never-saved`, `unchanged` when equal, then for each file `file added\|removed\|modified\|binary <path>` and its hunks as unified-diff lines (`@@ …`, ` `, `+`, `-`), which are the diff's own format and have no keyword |
+| `search` | the matching rows as `list` prints them, each followed by `hit <id> <field> <line> <text>`; `matches 0 <query>` when nothing matches; `stray <ref> <reason>` |
+| `instructions` | the role's document, as it is, in every form |
+| `view --all` without a terminal | `project <name> running <n> waiting <n> queued <n> strays <n> <path>`, or `project <name> unreadable <path>` and `error <text>` |
+| `question ask`, `answer` | `question <id> asked <mission> <session> <first line>`, `question <id> answered <time>` |
 | `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `stopped <reason>` and `next <command>`, `queue empty` |
 
-The other commands (`drive`, `sync`, `merge`, `worktree`, `checks`, `agents`, `init`, `diff`, `search`, `instructions`, `view --all`) still print their text lines in both forms: use `--json` when a script needs them.
+A free-text field is last on its line, and a name that may hold a space (a check's) is written with dashes where it is not last. The `view` screen itself is not part of this contract.
 
 ## 6. When it stops
 

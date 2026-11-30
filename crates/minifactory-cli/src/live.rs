@@ -24,8 +24,20 @@ pub fn enabled() -> bool {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PhaseState {
-    Done { session: String, seconds: u64 },
-    Running { session: String, seconds: u64 },
+    Done {
+        session: String,
+        seconds: u64,
+    },
+    Running {
+        session: String,
+        seconds: u64,
+    },
+    /// A session that did not exit 0: `how` is its ending in words (`interrupted`).
+    Stopped {
+        session: String,
+        seconds: u64,
+        how: String,
+    },
     Pending,
 }
 
@@ -44,6 +56,18 @@ pub struct Frame {
     pub meta: String,
     pub phases: Vec<Phase>,
     pub tail: Vec<String>,
+}
+
+/// `frame` with the phases still to come, `checks` and `merge`, after those it has: they
+/// stay on the screen as `○` until the merge ends it.
+pub fn with_pending(mut frame: Frame) -> Frame {
+    for pending in ["checks", "merge"] {
+        frame.phases.push(Phase {
+            label: pending.to_owned(),
+            state: PhaseState::Pending,
+        });
+    }
+    frame
 }
 
 /// `4m12s` for a finished phase, `0:48` for one that runs.
@@ -88,6 +112,16 @@ pub fn render(frame: &Frame, colour: bool) -> Vec<String> {
                 ));
                 lines.extend(frame.tail.iter().map(|line| format!("      {}", dim(line))));
             }
+            PhaseState::Stopped {
+                session,
+                seconds,
+                how,
+            } => lines.push(format!(
+                "  {}  {session}  {} {}",
+                paint_with(colour, Tone::Danger, &format!("✗ {label}")),
+                elapsed(*seconds, false),
+                paint_with(colour, Tone::Danger, how)
+            )),
             PhaseState::Pending => lines.push(format!("  ○ {}", phase.label)),
         }
     }
@@ -162,6 +196,46 @@ impl Screen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_session_that_did_not_exit_0_is_drawn_with_the_cross_and_its_ending() {
+        let frame = Frame {
+            phases: vec![Phase {
+                label: "coder".to_owned(),
+                state: PhaseState::Stopped {
+                    session: "SES-0001".to_owned(),
+                    seconds: 3,
+                    how: "interrupted".to_owned(),
+                },
+            }],
+            ..Frame::default()
+        };
+        let lines = render(&frame, false);
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some("  ✗ coder  SES-0001  3s interrupted")
+        );
+    }
+
+    #[test]
+    fn the_phases_to_come_stay_after_the_phases_that_ran() {
+        let done = Frame {
+            phases: vec![Phase {
+                label: "coder".to_owned(),
+                state: PhaseState::Done {
+                    session: "SES-0001".to_owned(),
+                    seconds: 6,
+                },
+            }],
+            ..Frame::default()
+        };
+        let labels: Vec<String> = with_pending(done)
+            .phases
+            .into_iter()
+            .map(|phase| phase.label)
+            .collect();
+        assert_eq!(labels, ["coder", "checks", "merge"]);
+    }
 
     fn frame() -> Frame {
         Frame {
