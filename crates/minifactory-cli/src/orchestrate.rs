@@ -545,8 +545,8 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
     })
 }
 
-/// The missions to carry, read once: the queue is fixed for the run (DEC-0021).
-pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<MissionId>> {
+/// The missions of the store as the queue sees them.
+fn candidates_of(store: &Store) -> Result<Vec<Candidate>> {
     let what = "cannot orchestrate: cannot read the missions";
     let listing = store
         .list::<MissionId>()
@@ -580,7 +580,22 @@ pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<Miss
             merged,
         });
     }
-    Ok(queue::build(&candidates, questions))
+    Ok(candidates)
+}
+
+/// The missions to carry, in order, as the store holds them now.
+pub(crate) fn queue_of(store: &Store, questions: &[Question]) -> Result<Vec<MissionId>> {
+    Ok(queue::build(&candidates_of(store)?, questions))
+}
+
+/// The next mission to carry that this run has not carried yet, read afresh: a mission
+/// validated while the run goes is found here (DEC-0040).
+fn next_of(store: &Store, carried: &[MissionId]) -> Result<Option<MissionId>> {
+    Ok(queue::next(
+        &candidates_of(store)?,
+        &questions_of(store),
+        carried,
+    ))
 }
 
 /// A line of one line: runs of whitespace, newlines included, become one space.
@@ -679,9 +694,10 @@ fn line_of(id: MissionId, fate: &Fate, then: bool) -> String {
 
 fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     let store = crate::init::open()?;
-    let queue = queue_of(&store, &questions_of(&store))?;
+    let mut carried: Vec<MissionId> = Vec::new();
+    let mut next = next_of(&store, &carried)?;
     drop(store);
-    if queue.is_empty() {
+    if next.is_none() {
         return Ok(Output::new(
             vec!["nothing to orchestrate".to_owned()],
             json!({ "merged": true, "missions": [] }),
@@ -691,14 +707,13 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     // For each fate, whether a signal was seen by the time it was complete.
     let mut then: Vec<bool> = Vec::new();
     let mut interrupted = false;
-    for id in queue {
+    while let Some(id) = next {
         // An interrupt between two missions, or during one, starts nothing more.
         interrupted = interrupted || watch.raised();
         if interrupted {
-            fates.push((id, Fate::NotReached, Vec::new()));
-            then.push(false);
-            continue;
+            break;
         }
+        carried.push(id);
         if !request.json {
             let mut stdout = std::io::stdout().lock();
             // A closed pipe: the final value says the same.
@@ -710,6 +725,19 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         interrupted = fate == Fate::Interrupted;
         then.push(watch.raised());
         fates.push((id, fate, steps));
+        // Read again: a mission validated while this one ran is carried too.
+        let store = crate::init::open()?;
+        next = next_of(&store, &carried)?;
+    }
+    if interrupted && next.is_some() {
+        // After an interrupt, the missions still queued were not reached.
+        let store = crate::init::open()?;
+        let questions = questions_of(&store);
+        let rest = queue_of(&store, &questions)?;
+        for id in rest.into_iter().filter(|each| !carried.contains(each)) {
+            fates.push((id, Fate::NotReached, Vec::new()));
+            then.push(false);
+        }
     }
     interrupted = interrupted || watch.raised();
     let merged = fates.iter().all(|(_, fate, _)| fate.merged());

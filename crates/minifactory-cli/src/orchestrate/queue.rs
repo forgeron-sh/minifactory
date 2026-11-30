@@ -1,4 +1,4 @@
-//! The queue of `minifactory orchestrate` with no mission given (DEC-0021, DEC-0025): which
+//! The queue of `minifactory orchestrate` (DEC-0021, DEC-0025, DEC-0040): which
 //! missions are carried and in what order, and what becomes of one that stops. Pure: the
 //! caller reads the store and acts on the answers.
 
@@ -52,8 +52,9 @@ pub fn next(
     questions: &[Question],
     carried: &[MissionId],
 ) -> Option<MissionId> {
-    let _ = (candidates, questions, carried);
-    None
+    build(candidates, questions)
+        .into_iter()
+        .find(|id| !carried.contains(id))
 }
 
 /// Whether the queue carries a mission in `state`.
