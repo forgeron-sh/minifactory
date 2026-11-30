@@ -89,6 +89,7 @@ command = [
   "claude",
   "--model", "{model}",
   "--permission-mode", "acceptEdits",
+  "--setting-sources", "project,local",
   "--allowedTools=Bash(minifactory *),Bash(git *),Bash(cargo *),Edit,Write",
   "-p",
 ]
@@ -105,6 +106,14 @@ fixer = "opus"
 - `-p` (print mode) takes the prompt as its argument, which `run` puts last.
 - `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. The example allows `minifactory` and `git`, the file tools `Edit` and `Write`, and `Bash(cargo *)` for a Rust project's build and tests: replace the last with your project's own build and test commands. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
 - The `Bash(git *)` pattern syntax is the one `claude --help` shows; that `-p` accepts these exact patterns is an assumption. `Edit` is in the same help example; that `Write` is a tool name `--allowedTools` accepts is an assumption, and so is that this exact list is enough for your project: check it on your machine.
+
+The agent's CLI loads your own settings and hooks, and they apply to the agents too: a hook of yours that rewrites shell commands rewrites theirs. For Claude Code, `"--setting-sources", "project,local"` in `command` leaves your user settings out and keeps the project's. The hook problem and the effect of this flag were checked on a real machine on 2026-11-30.
+
+`run` keeps what the agent writes, on stdout and stderr in the order it comes, in `<git common dir>/minifactory/sessions/<SES-ID>.log` (for a normal clone, `.git/minifactory/sessions/`), and still prints it. The log stays on this machine: it is outside the working tree, never committed and never pushed, because an agent may print anything, a secret included. Minifactory does not read its format and never removes it. Claude Code in print mode (`-p`) writes only its last answer, so the log fills at the end. For a live log, add `"--output-format", "stream-json", "--verbose"` to `command`: the agent then writes one JSON object per line as it works. The trade-off: `orchestrate` and `run` print those JSON lines instead of the final text. To read them, for example (not run while writing this guide, and the field names are those of Claude Code 2.1.332's output, unchecked):
+
+```
+minifactory logs MIS-0001 -f -n 50 | jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text'
+```
 
 The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
 
@@ -155,8 +164,9 @@ Other gates: `mission hold`, `mission release`, `question answer`, `decision rej
 | `minifactory inbox` | what waits on you, oldest first: proposed decisions, drafts, questions, missions in problem or held |
 | `minifactory board MIS-0001` | a mission, its milestones, its fix items by round, its sessions and questions |
 | `minifactory log [ID]` | the events of one entity, or of all, oldest first, with the actor of each: `human`, `agent:coder`, … |
+| `minifactory logs SES-0001` | the last lines of a session's log, 10 by default (`-n 50`); a mission stands for its latest session. `-f` keeps printing what is appended until the session ends, and `--json` prints `session`, `path` and `lines` (not with `-f`). A session started before logs existed, or on another machine, has none. |
 | `minifactory list sessions` | each session: role, host, start, last heartbeat, how it ended |
-| `minifactory view` | a full-screen view of what runs, waits, is queued and is done; arrows and Tab move, Enter opens, `r` rereads, `q` quits. On the selected item, `v` validates a draft or accepts a decision, `x` rejects or abandons, `a` answers a question, `h` holds, `u` releases, `d` resolves done; each act shows its command and waits for `y`. `--read-only` binds none. It needs a terminal; it was not run while writing this guide. |
+| `minifactory view` | a full-screen view of what runs, waits, is queued and is done; the detail of a running session ends with the last lines of its log; arrows and Tab move, Enter opens, `r` rereads, `q` quits. On the selected item, `v` validates a draft or accepts a decision, `x` rejects or abandons, `a` answers a question, `h` holds, `u` releases, `d` resolves done; each act shows its command and waits for `y`. `--read-only` binds none. It needs a terminal; it was not run while writing this guide. |
 | `minifactory overview` | one line per project listed in `projects.toml`, next to `agent.toml`: `[[projects]]` with `path = "/abs/path"` and an optional `name`. Without a terminal it prints the lines once. |
 | `minifactory notebook` | the open notes of the drive named `notebook`; `--for MIS-0001` only those a mission's touches match, `--all` the closed ones too. Without that drive it prints the command that creates it: `minifactory drive create --name notebook --scope shared --lifetime permanent --layout free --writer reviewer`. |
 
