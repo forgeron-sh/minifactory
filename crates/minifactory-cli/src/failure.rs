@@ -20,6 +20,8 @@ pub const FAILED: u8 = 1;
 /// The exit code of a command that was refused: a human gate run by an agent, a role
 /// whose turn it is not, a role marker that is not one.
 pub const REFUSED: u8 = 3;
+/// A command line that parses but asks for something that makes no sense.
+pub const USAGE: u8 = 2;
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -53,6 +55,15 @@ impl Failure {
     pub fn refused(self) -> Self {
         Self {
             code: REFUSED,
+            ..self
+        }
+    }
+
+    /// This failure as wrong usage, which exits 2.
+    #[must_use]
+    pub fn usage_error(self) -> Self {
+        Self {
+            code: USAGE,
             ..self
         }
     }

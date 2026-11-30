@@ -142,6 +142,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                     "it takes exactly one mission",
                     Some("minifactory run <MIS-ID> --step".to_owned()),
                 )
+                .usage_error()
                 .into()),
             },
             None => orchestrate::carry_missions(&orchestrate::Carry {

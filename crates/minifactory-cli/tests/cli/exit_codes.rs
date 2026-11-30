@@ -68,3 +68,23 @@ fn a_role_whose_turn_it_is_not_is_refused_with_3() {
     let run = repo.run(&["run", "MIS-0001", "--launch", "reviewer"]);
     assert_eq!(run.code, 3, "{}", run.stderr);
 }
+
+#[test]
+fn launching_a_session_for_none_or_several_missions_is_a_usage_error_exit_2() {
+    let repo = Repo::new();
+    for args in [
+        &["run", "MIS-0001", "MIS-0002", "--launch", "coder"][..],
+        &["run", "--launch", "coder"],
+    ] {
+        let before = refs(&repo.path);
+        let run = repo.run(args);
+        run.assert_one_line_with_code(2);
+        assert_eq!(run.stdout, "", "{args:?}");
+        assert_eq!(refs(&repo.path), before, "{args:?} wrote something");
+    }
+    let run = repo.run(&["run", "MIS-0001", "MIS-0002", "--launch", "coder"]);
+    assert!(run.stderr.contains("exactly one mission"), "{}", run.stderr);
+    // The same in the human form.
+    let human = run_form(&repo.path, "human", &["run", "A", "B", "--launch", "coder"]);
+    assert_eq!(human.code, 2, "{}", human.stderr);
+}
