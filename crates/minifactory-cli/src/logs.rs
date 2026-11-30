@@ -172,5 +172,18 @@ impl Capture {
     }
 }
 
+/// `minifactory logs`.
+pub fn run(
+    _id: &str,
+    _lines: usize,
+    _follow: bool,
+    _json: bool,
+) -> anyhow::Result<crate::output::Output> {
+    Ok(crate::output::Output::new(
+        Vec::new(),
+        serde_json::json!({}),
+    ))
+}
+
 #[cfg(test)]
 mod tests;

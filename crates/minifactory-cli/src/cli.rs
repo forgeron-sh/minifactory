@@ -80,6 +80,18 @@ pub enum Command {
         #[arg(value_name = "ID")]
         id: Option<String>,
     },
+    /// The last lines of a session's log, or of the latest session of a mission: what the
+    /// agent wrote on stdout and stderr, kept on this machine.
+    Logs {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// How many lines to print.
+        #[arg(short = 'n', long = "lines", value_name = "N", default_value_t = 10)]
+        lines: usize,
+        /// Keep printing what is appended, until the session has ended.
+        #[arg(short = 'f', long)]
+        follow: bool,
+    },
     /// A mission, its milestones in order and its fix items by round.
     Board {
         #[arg(value_name = "MIS-ID")]
@@ -221,6 +233,7 @@ impl Command {
             | Command::Diff { .. }
             | Command::Notebook { .. }
             | Command::Log { .. }
+            | Command::Logs { .. }
             | Command::Board { .. }
             | Command::Inbox
             | Command::Instructions { .. }
