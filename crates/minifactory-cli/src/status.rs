@@ -47,6 +47,22 @@ impl Waiting {
     }
 }
 
+impl Waiting {
+    /// The command that settles the wait, for the `→` line and the `next` line.
+    pub(crate) fn command(&self) -> String {
+        let id = &self.row.id;
+        match crate::ui::kind_word(id) {
+            "decision" => format!("minifactory decision accept {id}"),
+            "question" => format!("minifactory answer {id} <text>"),
+            _ => match self.row.state_text() {
+                "draft" => format!("minifactory mission ready {id}"),
+                "held" => format!("minifactory mission release {id}"),
+                _ => format!("minifactory mission resolve {id} done|abandoned"),
+            },
+        }
+    }
+}
+
 /// What waits on a human, oldest first, and the entities that could not be read.
 pub(crate) struct Gathered {
     pub(crate) found: Vec<Waiting>,
@@ -186,9 +202,10 @@ pub fn run() -> Result<Output> {
         .len();
     let questions = crate::orchestrate::questions_of(&store);
     let queued = crate::orchestrate::queue_of(&store, &questions)?.len();
-    output.push_line(format!(
-        "{running} running, {queued} queued; minifactory view"
-    ));
+    output.push_both(
+        format!("running {running}\nqueued {queued}"),
+        format!("\n{running} running · {queued} queued"),
+    );
     output.insert("running", json!(running));
     output.insert("queued", json!(queued));
     Ok(output)
@@ -197,11 +214,52 @@ pub fn run() -> Result<Output> {
 /// What waits on a human, oldest first: the part of `status` the view mirrors.
 pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
     let Gathered { found, strays } = gather(store)?;
-    let mut text: Vec<String> = found.iter().map(Waiting::line).collect();
+    let mut text: Vec<String> = Vec::new();
+    for waiting in &found {
+        text.push(format!(
+            "waits {} {} {} {}",
+            waiting.row.id,
+            waiting.row.state_text(),
+            crate::ui::token(waiting.waits_for),
+            waiting.row.title
+        ));
+        text.push(format!("next {}", waiting.command()));
+    }
     if found.is_empty() {
-        text.push("nothing waits on you".to_owned());
+        text.push("waits none".to_owned());
     }
     text.extend(strays.iter().map(|stray| format!("stray {stray}")));
+    let mut human = Vec::new();
+    if found.is_empty() {
+        human.push(crate::ui::ok("nothing waits on you"));
+    } else {
+        let count = found.len();
+        human.push(format!(
+            "{} {count} {}",
+            crate::ui::waits(),
+            if count == 1 { "needs you" } else { "need you" }
+        ));
+        human.push(String::new());
+        let width = found
+            .iter()
+            .map(|waiting| crate::ui::state_width(waiting.row.state_text()))
+            .max()
+            .unwrap_or(0);
+        for waiting in &found {
+            human.push(format!(
+                "  {}  {}  {}",
+                waiting.row.id,
+                crate::ui::state_cell(waiting.row.state_text(), width),
+                waiting.row.title
+            ));
+            let pad = " ".repeat(waiting.row.id.chars().count() + 4);
+            human.push(format!(
+                "{pad}{}",
+                crate::ui::paint(crate::ui::Tone::Dim, &format!("→ {}", waiting.command()))
+            ));
+        }
+    }
+    human.extend(strays.iter().map(|stray| format!("stray {stray}")));
     Ok(Output::new(
         text,
         json!({
@@ -231,5 +289,6 @@ pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
                 .collect::<Vec<_>>(),
             "strays": strays,
         }),
-    ))
+    )
+    .with_human(human))
 }

@@ -15,7 +15,12 @@ use crate::write::{Fault, retried, writer};
 /// The output of a decision written by a command.
 fn written(decision: &Decision, verb: &str) -> Output {
     Output::new(
-        vec![format!("{} {verb}: {}", decision.id, decision.title)],
+        vec![format!(
+            "decision {} {} {}",
+            decision.id,
+            decision.status.as_str(),
+            decision.title
+        )],
         json!({
             "id": decision.id.to_string(),
             "state": decision.status.as_str(),
@@ -54,7 +59,9 @@ pub fn propose(title: &str, body: &str) -> Result<Output> {
         writer.append::<Decision>(id, None, &Record::Created(decision.clone()), actor)?;
         Ok(decision)
     })?;
-    Ok(written(&decision, "proposed"))
+    let mut output = written(&decision, "proposed");
+    output.push_line(format!("next minifactory decision accept {}", decision.id));
+    Ok(output)
 }
 
 /// A decision read for a command, or the failure that names why it cannot be.

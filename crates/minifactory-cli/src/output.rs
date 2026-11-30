@@ -54,6 +54,9 @@ pub struct Output {
     code: Option<u8>,
     /// With these, `--json` prints one value per line, one for each, instead of `json`.
     json_lines: Option<Vec<Value>>,
+    /// What the human form prints instead of `text`, which is the plain form. A command
+    /// that has none prints its plain lines to the human too.
+    human: Option<Vec<String>>,
 }
 
 impl Output {
@@ -65,6 +68,49 @@ impl Output {
             warnings: Vec::new(),
             code: None,
             json_lines: None,
+            human: None,
+        }
+    }
+
+    /// Adds a line to the plain form and one to the human form, which must already exist.
+    pub fn push_both(&mut self, plain: String, human: String) {
+        self.text.push(plain);
+        self.human.get_or_insert_with(Vec::new).push(human);
+    }
+
+    /// The lines of the human form (DEC-0041), styled by [`crate::ui`].
+    #[must_use]
+    pub fn with_human(self, lines: Vec<String>) -> Self {
+        Self {
+            human: Some(lines),
+            ..self
+        }
+    }
+
+    /// The lines of the human form, or the plain lines when there are none.
+    pub fn human_lines(&self) -> &[String] {
+        self.human.as_deref().unwrap_or(&self.text)
+    }
+
+    /// What stdout shows for a reader of this form.
+    pub fn render(&self, form: crate::form::Form) -> String {
+        match form {
+            crate::form::Form::Json => self.json_line(),
+            crate::form::Form::Human => match &self.human {
+                Some(lines) => lines.iter().map(|line| format!("{line}\n")).collect(),
+                None => self
+                    .text
+                    .iter()
+                    .flat_map(|line| {
+                        crate::ui::humanize(line)
+                            .split('\n')
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>()
+                    })
+                    .map(|line| format!("{line}\n"))
+                    .collect(),
+            },
+            crate::form::Form::Plain => self.text(),
         }
     }
 
@@ -87,6 +133,11 @@ impl Output {
             json_lines: Some(lines),
             ..self
         }
+    }
+
+    /// Adds a warning when there is one.
+    pub fn warn_text(&mut self, line: Option<String>) {
+        self.warnings.extend(line);
     }
 
     /// Adds a line for stderr.

@@ -225,9 +225,14 @@ pub fn list(
         }
         EntityKind::Mission | EntityKind::Milestone | EntityKind::Fix | EntityKind::Decision => {}
     }
-    let mut text: Vec<String> = rows.iter().map(Row::line).collect();
+    let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
+    let mut human = shown::human_lines(&rows);
     if rows.is_empty() {
-        text.push(format!("no {}", plural(kind)));
+        text.push(format!("none {}", plural(kind)));
+        human.push(crate::ui::paint(
+            crate::ui::Tone::Dim,
+            &format!("no {}", plural(kind)),
+        ));
     }
     // What is said beside the entities: strays, and what a half-made or older entity lacks.
     let mut notes: Vec<String> = strays
@@ -281,8 +286,9 @@ pub fn list(
         }
         return Ok(output);
     }
+    human.extend(notes.iter().cloned());
     text.extend(notes);
-    Ok(Output::new(text, json!({ "entities": entities })))
+    Ok(Output::new(text, json!({ "entities": entities })).with_human(human))
 }
 
 // show
@@ -368,24 +374,14 @@ fn shown<S: Shown>(
     let links = links(store, &snapshot)?;
     let kind = <S::Id as NumberedId>::KIND;
     let row = Row::of(&snapshot);
-    let mut text = vec![
-        format!("{}  {}  {}", row.id, kind, row.state_text()),
-        format!("title: {}", row.title),
-    ];
-    // The detail's line comes with its own label.
     let detail = detail(store, &snapshot);
-    if let Some((line, _)) = &detail {
-        text.push(line.clone());
-    }
-    if let Some(body) = snapshot.body().filter(|body| !body.is_empty()) {
-        text.push(String::new());
-        text.extend(body.lines().map(str::to_owned));
-    }
-    if !links.is_empty() {
-        text.push(String::new());
-        text.push("links:".to_owned());
-        text.extend(links.iter().map(Link::line));
-    }
+    let (text, human) = entity_forms(
+        kind.as_str(),
+        &row,
+        snapshot.body(),
+        detail.as_ref(),
+        &links,
+    );
     let snapshot_json = serde_json::to_value(&snapshot)
         .map_err(|err| Failure::new(format!("cannot print {id}"), err, None))?;
     let mut output = Output::new(
@@ -405,7 +401,83 @@ fn shown<S: Shown>(
             output.insert(&key, value);
         }
     }
-    Ok(output)
+    Ok(output.with_human(human))
+}
+
+/// One field of an entity as plain lines: `<key> <value>`, one line for each item of a
+/// list and for each line of a text, nothing for an empty list.
+fn fact_lines(key: &str, value: &Value) -> Vec<String> {
+    match value {
+        Value::Null => vec![format!("{key} none")],
+        Value::String(text) => text.lines().map(|line| format!("{key} {line}")).collect(),
+        Value::Array(items) if items.is_empty() => vec![format!("{key} none")],
+        Value::Array(items) => items
+            .iter()
+            .flat_map(|item| fact_lines(key, item))
+            .collect(),
+        other => vec![format!("{key} {other}")],
+    }
+}
+
+/// The plain and the human lines of a shown entity, from the same data.
+fn entity_forms(
+    kind: &str,
+    row: &Row,
+    body: Option<&str>,
+    detail: Option<&(String, serde_json::Map<String, Value>)>,
+    links: &[Link],
+) -> (Vec<String>, Vec<String>) {
+    use crate::ui::{Tone, heading, paint, state_cell};
+    let mut plain = vec![
+        format!("{kind} {} {}", row.id, row.state_text()),
+        format!("title {}", row.title),
+    ];
+    let mut human = vec![
+        format!(
+            "{}  {}  {}",
+            row.id,
+            state_cell(row.state_text(), 0),
+            row.title
+        ),
+        paint(Tone::Dim, kind),
+    ];
+    if let Some((line, fields)) = detail {
+        for (key, value) in fields {
+            plain.extend(fact_lines(key, value));
+        }
+        human.extend(line.lines().map(|line| paint(Tone::Dim, line)));
+    }
+    if let Some(body) = body.filter(|body| !body.is_empty()) {
+        plain.extend(
+            body.lines()
+                .map(|line| format!("body {line}").trim_end().to_owned()),
+        );
+        human.push(String::new());
+        human.extend(body.lines().map(str::to_owned));
+    }
+    if !links.is_empty() {
+        plain.extend(links.iter().map(|link| {
+            format!(
+                "link {} {} {} {}",
+                link.relation.replace(' ', "-"),
+                link.row.id,
+                link.row.state_text(),
+                link.row.title
+            )
+        }));
+        human.push(String::new());
+        human.push(heading("links", Some(&links.len().to_string())));
+        human.extend(links.iter().map(|link| {
+            format!(
+                "  {:<10} {}  {}  {}",
+                link.relation,
+                link.row.id,
+                state_cell(link.row.state_text(), 0),
+                link.row.title
+            )
+        }));
+    }
+    (plain, human)
 }
 
 /// A mission's touches, as `show` prints them: always, so a mission without any says so.
@@ -564,14 +636,27 @@ impl Event {
         )
     }
 
+    /// The plain form: `event <id> <name> <time> <head> <actor>`.
     fn line(&self) -> String {
         format!(
-            "{}  {}  {:<20} {}  {}",
-            utc(self.logged.at),
+            "event {} {} {} {} {}",
             self.id,
             self.name(),
+            utc(self.logged.at),
             self.logged.head,
             self.actor()
+        )
+    }
+
+    /// The human form: the time dimmed, the identifier in its column, the actor dimmed.
+    fn human_line(&self) -> String {
+        use crate::ui::{Tone, paint};
+        format!(
+            "{}  {}  {:<20} {}",
+            paint(Tone::Dim, &utc(self.logged.at)),
+            self.id,
+            self.name(),
+            paint(Tone::Dim, &self.actor())
         )
     }
 
@@ -587,8 +672,12 @@ impl Event {
         let mut lines = Vec::new();
         for (number, finding) in findings.into_iter().flatten().enumerate() {
             let text = |key| finding.get(key).and_then(Value::as_str).unwrap_or_default();
-            lines.push(format!("  finding {}: {}", number + 1, text("title")));
-            lines.extend(text("body").lines().map(|line| format!("    {line}")));
+            lines.push(format!("finding {} {}", number + 1, text("title")));
+            lines.extend(
+                text("body")
+                    .lines()
+                    .map(|line| format!("finding-body {} {line}", number + 1)),
+            );
         }
         lines
     }
@@ -685,20 +774,29 @@ pub fn log(input: Option<&str>) -> Result<Output> {
         .iter()
         .flat_map(|event| std::iter::once(event.line()).chain(event.finding_lines()))
         .collect();
+    let mut human: Vec<String> = events
+        .iter()
+        .flat_map(|event| {
+            std::iter::once(event.human_line()).chain(event.finding_lines().into_iter().map(
+                |line| match line.strip_prefix("finding-body ") {
+                    Some(rest) => format!("      {}", rest.split_once(' ').map_or("", |(_, t)| t)),
+                    None => format!("  {line}"),
+                },
+            ))
+        })
+        .collect();
     if events.is_empty() {
-        text.push("no events".to_owned());
+        text.push("none events".to_owned());
+        human.push(crate::ui::paint(crate::ui::Tone::Dim, "no events"));
     }
-    Ok(Output::new(
-        text,
-        Value::Array(events.iter().map(Event::json).collect()),
-    ))
+    Ok(Output::new(text, Value::Array(events.iter().map(Event::json).collect())).with_human(human))
 }
 
 // board
 
 /// The sessions of a mission, in identifier order, each with its state now. One that
 /// cannot be read is left to `list sessions`, which reports it.
-fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> {
+fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<SessionRow>, Failure> {
     let listing = store
         .list::<SessionId>()
         .map_err(|err| Failure::store("cannot list sessions", &err))?;
@@ -709,22 +807,22 @@ fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> {
         {
             let mut row = Row::of(&entry.snapshot);
             row.detail = Some(shown::session_detail(&entry.snapshot));
-            rows.push(row);
+            rows.push(SessionRow {
+                role: entry.snapshot.role.to_string(),
+                words: shown::session_words(&entry.snapshot),
+                row,
+            });
         }
     }
     Ok(rows)
 }
 
-/// A session on its mission's board: what runs there, by whom and where.
-fn session_line(row: &Row) -> String {
-    let role = row
-        .detail
-        .as_ref()
-        .and_then(|(_, fields)| fields.get("role"))
-        .and_then(Value::as_str)
-        .unwrap_or("-");
-    let detail = row.detail.as_ref().map_or("", |(text, _)| text.as_str());
-    format!("  {}  {:<8} {:<9} {detail}", row.id, row.state_text(), role)
+/// A session on its mission's board.
+struct SessionRow {
+    row: Row,
+    role: String,
+    /// How it stands: `running`, or how it ended (`exited 0`, `timed-out`).
+    words: String,
 }
 
 /// The questions asked on a mission, in identifier order. One that cannot be read is
@@ -748,15 +846,129 @@ fn questions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> 
 /// mission before (its fields, its body and its links), which the board does not hold.
 /// An agent reads the objective and the checklist of its mission there.
 fn board_then_entity(board: Output, entity: &Output) -> Output {
+    // After the board's own lines: the entity's, without its two header lines (the
+    // kind and state, the title), which the board holds.
+    // The board's last lines (`next`, the `→` line) stay last.
     let mut text = board.lines().to_vec();
-    text.extend(entity.lines().iter().skip(1).cloned());
+    let next = text.pop();
+    text.extend(entity.lines().iter().skip(2).cloned());
+    text.extend(next);
+    let mut human = board.human_lines().to_vec();
+    let arrow = human.pop();
+    let blank = human.pop();
+    human.extend(entity.human_lines().iter().skip(2).cloned());
+    human.extend(blank);
+    human.extend(arrow);
     let mut value = board.value().clone();
     if let (Value::Object(map), Value::Object(more)) = (&mut value, entity.value()) {
         for (key, field) in more {
             map.entry(key.clone()).or_insert_with(|| field.clone());
         }
     }
-    Output::new(text, value)
+    Output::new(text, value).with_human(human)
+}
+
+/// The plain and the human form of a mission's board (DEC-0041).
+fn board_forms(
+    head: &Row,
+    round: u8,
+    drive: Option<&str>,
+    milestones: &[(u32, Row)],
+    rounds: &[(u8, Vec<Row>)],
+    sessions: &[SessionRow],
+    questions: &[Row],
+) -> (Vec<String>, Vec<String>) {
+    use crate::ui::{Tone, heading, paint, state_cell};
+    let mut plain = vec![
+        format!("mission {} {}", head.id, head.state_text()),
+        format!("title {}", head.title),
+        format!("round {round}"),
+        format!("drive {}", drive.unwrap_or("none")),
+    ];
+    plain.extend(milestones.iter().map(|(_, row)| row.plain_line()));
+    for (round, rows) in rounds {
+        plain.extend(rows.iter().map(|row| {
+            format!(
+                "fix {} {} round-{round} {}",
+                row.id,
+                row.state_text(),
+                row.title
+            )
+        }));
+    }
+    plain.extend(
+        sessions
+            .iter()
+            .map(|s| format!("session {} {} {}", s.row.id, s.role, s.words)),
+    );
+    plain.extend(questions.iter().map(Row::plain_line));
+    plain.push(format!("next minifactory log {}", head.id));
+
+    let mut human = vec![
+        format!(
+            "{}  {}  {}",
+            head.id,
+            state_cell(head.state_text(), 0),
+            head.title
+        ),
+        paint(
+            Tone::Dim,
+            &format!("round {round} · drive {}", drive.unwrap_or("none")),
+        ),
+    ];
+    if !milestones.is_empty() {
+        let done = milestones
+            .iter()
+            .filter(|(_, row)| row.state_text() == "done")
+            .count();
+        human.push(String::new());
+        human.push(heading(
+            "milestones",
+            Some(&format!("{done}/{}", milestones.len())),
+        ));
+        let rows: Vec<Row> = milestones.iter().map(|(_, row)| row.clone()).collect();
+        for ((position, _), line) in milestones.iter().zip(shown::human_lines(&rows)) {
+            human.push(format!("  {position}  {line}"));
+        }
+    }
+    for (round, rows) in rounds {
+        human.push(String::new());
+        human.push(heading(&format!("fixes round {round}"), None));
+        human.extend(
+            shown::human_lines(rows)
+                .into_iter()
+                .map(|line| format!("  {line}")),
+        );
+    }
+    if !sessions.is_empty() {
+        human.push(String::new());
+        human.push(heading("sessions", Some(&sessions.len().to_string())));
+        for session in sessions {
+            human.push(format!(
+                "  {}  {}  {:<8} {}",
+                session.row.id,
+                state_cell(session.row.state_text(), 9),
+                session.role,
+                paint(Tone::Dim, &session.words)
+            ));
+        }
+    }
+    if !questions.is_empty() {
+        human.push(String::new());
+        human.push(heading("questions", Some(&questions.len().to_string())));
+        human.extend(
+            shown::human_lines(questions)
+                .into_iter()
+                .map(|line| format!("  {line}")),
+        );
+    }
+    human.push(String::new());
+    human.push(
+        crate::ui::next(&format!("minifactory log {}", head.id))
+            .trim_start()
+            .to_owned(),
+    );
+    (plain, human)
 }
 
 /// The board of a mission, over `store`: what `show` prints first for a mission.
@@ -807,24 +1019,8 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
     let mission = board.mission();
     let head = Row::of(mission);
     let drive = mission.mission.drive.map(|drive| drive.to_string());
-    let mut text = vec![format!(
-        "{}  {}  round {}  drive {}  {}",
-        head.id,
-        head.state_text(),
-        mission.round,
-        drive.as_deref().unwrap_or("none"),
-        head.title
-    )];
-    let milestones: Vec<(u32, Row)> = board
-        .milestones()
-        .iter()
-        .map(|m| (m.milestone.position.get(), Row::of(m)))
-        .collect();
-    text.extend(
-        milestones
-            .iter()
-            .map(|(position, row)| format!("  {position}  {}", row.line())),
-    );
+    let sessions = sessions_of(store, id)?;
+    let questions = questions_of(store, id)?;
     let mut rounds: Vec<(u8, Vec<Row>)> = Vec::new();
     for fix in board.fixes() {
         let row = Row::of(fix);
@@ -837,28 +1033,20 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
         }
     }
     rounds.sort_by_key(|(round, _)| *round);
-    for (round, rows) in &rounds {
-        text.push(format!("round {round}"));
-        text.extend(rows.iter().map(|row| format!("  {}", row.line())));
-    }
-    let sessions = sessions_of(store, id)?;
-    if sessions.is_empty() {
-        text.push("sessions: none".to_owned());
-    } else {
-        text.push("sessions".to_owned());
-        text.extend(sessions.iter().map(session_line));
-    }
-    let questions = questions_of(store, id)?;
-    if questions.is_empty() {
-        text.push("questions: none".to_owned());
-    } else {
-        text.push("questions".to_owned());
-        text.extend(
-            questions
-                .iter()
-                .map(|row| format!("  {}  {:<9} {}", row.id, row.state_text(), row.title)),
-        );
-    }
+    let milestones: Vec<(u32, Row)> = board
+        .milestones()
+        .iter()
+        .map(|m| (m.milestone.position.get(), Row::of(m)))
+        .collect();
+    let (text, human) = board_forms(
+        &head,
+        mission.round,
+        drive.as_deref(),
+        &milestones,
+        &rounds,
+        &sessions,
+        &questions,
+    );
     let mut mission_json = head.json();
     if let Value::Object(map) = &mut mission_json {
         map.insert("round".to_owned(), json!(mission.round));
@@ -885,10 +1073,11 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
                     "fixes": rows.iter().map(Row::json).collect::<Vec<_>>(),
                 }))
                 .collect::<Vec<_>>(),
-            "sessions": sessions.iter().map(Row::json).collect::<Vec<_>>(),
+            "sessions": sessions.iter().map(|s| s.row.json()).collect::<Vec<_>>(),
             "questions": questions.iter().map(Row::json).collect::<Vec<_>>(),
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 #[cfg(test)]
@@ -951,10 +1140,10 @@ mod tests {
     }
 
     #[test]
-    fn the_actor_follows_the_head_after_two_spaces() {
+    fn the_actor_follows_the_head() {
         let line = event(Some(Role::Reviewer)).line();
         assert!(
-            line.ends_with(&format!("{}  agent:reviewer", "a".repeat(40))),
+            line.ends_with(&format!("{} agent:reviewer", "a".repeat(40))),
             "{line}"
         );
     }

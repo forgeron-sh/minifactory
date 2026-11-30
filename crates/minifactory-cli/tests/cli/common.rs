@@ -442,7 +442,8 @@ pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
 /// that sent nothing to the authority, `init` with the checks file untracked, `agents`
 /// with the file uncommitted. It is no part of what a write prints.
 fn is_note(line: &str) -> bool {
-    (line.starts_with("not sent to ") && line.ends_with(": minifactory sync sends it"))
+    line.starts_with("next ")
+        || (line.starts_with("not sent to ") && line.ends_with(": minifactory sync sends it"))
         || line.starts_with("merge reads .minifactory/checks.toml, which this exclusion hides")
         || line.starts_with("AGENTS.md is not committed: ")
 }
@@ -626,4 +627,29 @@ pub fn assert_actor_after(dir: &Path, id: &str, skip: usize, actor: &str) {
         found[skip..].iter().all(|found| found == actor),
         "{id}: {found:?}, expected {actor} after the first {skip}"
     );
+}
+
+/// The binary as `form` (`human`, `plain` or `json`, through the test hook), without colour.
+pub fn run_form(dir: &Path, form: &str, args: &[&str]) -> Run {
+    run_form_env(dir, form, &[("NO_COLOR", "1")], args)
+}
+
+/// [`run_form`] with colour allowed: `NO_COLOR` is not set.
+pub fn run_form_colour(dir: &Path, form: &str, args: &[&str]) -> Run {
+    run_form_env(dir, form, &[], args)
+}
+
+fn run_form_env(dir: &Path, form: &str, env: &[(&str, &str)], args: &[&str]) -> Run {
+    let mut command = minifactory(dir);
+    command.env("MINIFACTORY_FORM", form).env_remove("NO_COLOR");
+    command.env_remove("TERM");
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    let output = command.args(args).output().unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
 }

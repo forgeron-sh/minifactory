@@ -31,6 +31,8 @@ mod errors;
 mod exit_codes;
 #[cfg(test)]
 mod flow;
+#[cfg(test)]
+mod forms;
 // Through the fake agent of `run`.
 #[cfg(test)]
 #[cfg(unix)]

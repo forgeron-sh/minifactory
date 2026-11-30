@@ -232,11 +232,12 @@ fn usage(err: &clap::Error) -> ExitCode {
 }
 
 fn print(output: &Output, json: bool) -> ExitCode {
-    let text = if json {
-        output.json_line()
+    let form = if json {
+        form::Form::Json
     } else {
-        output.text()
+        form::reader().form
     };
+    let text = output.render(form);
     let mut stdout = std::io::stdout().lock();
     let written = stdout
         .write_all(text.as_bytes())

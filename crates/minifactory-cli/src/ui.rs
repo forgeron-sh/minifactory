@@ -56,6 +56,45 @@ const fn mark(state: &str) -> (&'static str, Option<Tone>) {
     }
 }
 
+/// The plain form's word for the kind of an entity, from its identifier.
+pub fn kind_word(id: &str) -> &'static str {
+    match id.split('-').next() {
+        Some("DEC") => "decision",
+        Some("MIS") => "mission",
+        Some("MIL") => "milestone",
+        Some("FIX") => "fix",
+        Some("DRV") => "drive",
+        Some("SES") => "session",
+        Some("QST") => "question",
+        Some("NB") => "note",
+        _ => "entity",
+    }
+}
+
+/// Text on one token, for a plain field that is not the last of its line.
+pub fn token(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// The width a state takes with its glyph.
+pub fn state_width(state: &str) -> usize {
+    format!("{} {state}", mark(state).0).chars().count()
+}
+
+/// A state as the human form writes it, padded to `width` columns after the colour.
+pub fn state_cell_with(colour: bool, state: &str, width: usize) -> String {
+    let used = state_width(state);
+    format!(
+        "{}{}",
+        state_with(colour, state),
+        " ".repeat(width.saturating_sub(used))
+    )
+}
+
+pub fn state_cell(state: &str, width: usize) -> String {
+    state_cell_with(reader().colour, state, width)
+}
+
 /// A state as the human form writes it: `● running`, glyph, word, colour on both.
 pub fn state_with(colour: bool, state: &str) -> String {
     let (glyph, tone) = mark(state);
@@ -82,6 +121,26 @@ pub fn heading(title: &str, count: Option<&str>) -> String {
         None => title.to_uppercase(),
     };
     paint(Tone::Dim, &text)
+}
+
+/// The human form of a plain line that has no human form of its own: a write's one
+/// line becomes `✓ <id> …`, a `next` line the `→` line, any other line stays.
+pub fn humanize(line: &str) -> String {
+    const KINDS: [&str; 6] = [
+        "decision",
+        "mission",
+        "milestone",
+        "fix",
+        "review",
+        "question",
+    ];
+    if let Some(command) = line.strip_prefix("next ") {
+        return next(command);
+    }
+    match line.split_once(' ') {
+        Some((kind, rest)) if KINDS.contains(&kind) => ok(rest),
+        Some(_) | None => line.to_owned(),
+    }
 }
 
 /// `✓ text` in success.
