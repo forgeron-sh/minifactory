@@ -266,7 +266,8 @@ impl Command {
                 | MissionCommand::Ready { .. }
                 | MissionCommand::Resolve { .. }
                 | MissionCommand::Hold { .. }
-                | MissionCommand::Release { .. } => true,
+                | MissionCommand::Release { .. }
+                | MissionCommand::Abandon { .. } => true,
             },
             Command::Milestone(command) => match command {
                 MilestoneCommand::Start { .. }
@@ -511,6 +512,12 @@ pub enum MissionCommand {
     },
     /// Return a held mission to the state it was held in. A human gate.
     Release {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
+    /// Give up a mission that is open (draft, ready, running, review, held or in problem)
+    /// while no session of it is live. A human gate.
+    Abandon {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },

@@ -125,7 +125,35 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
             })
         },
     )?;
-    Ok(written(&decision, "accepted"))
+    let mut output = written(&decision, "accepted");
+    // After the decision is recorded: a file that cannot be written is a warning, since
+    // the acceptance stands and `minifactory agents` writes the file again.
+    let opened;
+    let store = match store {
+        Some(store) => Some(store),
+        None => match crate::init::open() {
+            Ok(store) => {
+                opened = store;
+                Some(&opened)
+            }
+            Err(err) => {
+                output.warn(format!(
+                    "{}: run minifactory agents",
+                    Failure::from_error(&err)
+                ));
+                None
+            }
+        },
+    };
+    if let Some(store) = store {
+        match crate::agents::write_main(store) {
+            Ok(Some(line)) => output.push_line(line),
+            // The base already holds the file as written: nothing to commit.
+            Ok(None) => {}
+            Err(failure) => output.warn(format!("{failure}; fix: minifactory agents")),
+        }
+    }
+    Ok(output)
 }
 
 pub fn reject(input: &str) -> Result<Output> {

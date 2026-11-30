@@ -380,6 +380,16 @@ impl Snapshot for MissionSnapshot {
                 };
                 (MissionState::Held, self.round, Some(hold))
             }
+            // A human gives up any mission that is not closed; what it had reached stays.
+            (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Held
+                | MissionState::Problem,
+                MissionEvent::Abandoned { .. },
+            ) => (MissionState::Abandoned, self.round, None),
             // A hold always records where it came from; a snapshot without one cannot be
             // released, since nothing says where to.
             (MissionState::Held, MissionEvent::Released { .. }) => match &self.held {
@@ -456,17 +466,9 @@ impl Snapshot for MissionSnapshot {
                 MissionState::Draft | MissionState::Problem | MissionState::Abandoned,
                 MissionEvent::Held { .. },
             )
-            | (
-                MissionState::Draft
-                | MissionState::Ready
-                | MissionState::Running
-                | MissionState::Review
-                | MissionState::Done
-                | MissionState::Problem
-                | MissionState::Held
-                | MissionState::Abandoned,
-                MissionEvent::Abandoned { .. },
-            ) => return Err(refused()),
+            | (MissionState::Done | MissionState::Abandoned, MissionEvent::Abandoned { .. }) => {
+                return Err(refused());
+            }
         };
         Ok(Self {
             mission: self.mission.clone(),
@@ -788,14 +790,15 @@ impl Board {
                     None
                 }
             }
+            // An abandoned mission stopped wherever it was: nothing says what is done.
+            MissionState::Abandoned => None,
             // The review is requested once every milestone, and every item of the round,
             // is done; a verdict changes neither.
-            MissionState::Review
-            | MissionState::Done
-            | MissionState::Problem
-            | MissionState::Abandoned => unfinished_milestone()
-                .or_else(|| if round > 0 { unfinished_item() } else { None })
-                .map(unfinished),
+            MissionState::Review | MissionState::Done | MissionState::Problem => {
+                unfinished_milestone()
+                    .or_else(|| if round > 0 { unfinished_item() } else { None })
+                    .map(unfinished)
+            }
         }
     }
 

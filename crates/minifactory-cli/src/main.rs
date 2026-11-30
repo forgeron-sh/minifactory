@@ -156,6 +156,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             }
             MissionCommand::Hold { id, reason, next } => mission::hold(&id, &reason, &next),
             MissionCommand::Release { id } => mission::release(&id),
+            MissionCommand::Abandon { id } => mission::abandon(&id),
         },
         Command::Milestone(command) => match command {
             MilestoneCommand::Start { id } => milestone::start(&id),
