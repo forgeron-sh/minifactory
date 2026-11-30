@@ -39,7 +39,8 @@ pub enum Command {
         #[arg(long = "where", value_name = "FILTER")]
         filter: Option<String>,
     },
-    /// Show one entity: its snapshot, its body and the entities it links to.
+    /// Show one entity: its snapshot, its body and the entities it links to. For a mission,
+    /// its milestones in order, its fix items by round, its sessions and its questions.
     Show {
         #[arg(value_name = "ID")]
         id: String,
@@ -92,11 +93,6 @@ pub enum Command {
         #[arg(short = 'f', long)]
         follow: bool,
     },
-    /// A mission, its milestones in order and its fix items by round.
-    Board {
-        #[arg(value_name = "MIS-ID")]
-        id: String,
-    },
     /// Write AGENTS.md at the root of the working tree from the accepted decisions.
     Agents {
         /// Write nothing; exit 1 when AGENTS.md is missing or differs from what would be
@@ -104,22 +100,31 @@ pub enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// What waits on a human, oldest first.
-    Inbox,
+    /// What waits on a human, oldest first, then one line counting what runs and what is
+    /// queued, with the command that opens the view.
+    Status,
     /// A full-screen view of what runs, what waits on you, what is queued and what was
     /// done, where one key acts on the selected item once you confirm it. It needs a
-    /// terminal.
+    /// terminal. With --all, one read-only line per project of projects.toml, in the user's
+    /// configuration directory ($XDG_CONFIG_HOME/minifactory, else
+    /// $HOME/.config/minifactory; %APPDATA%\minifactory on Windows): what runs, what waits
+    /// on you, what is queued, from any directory. Enter opens a project's view, which only
+    /// reads. Without a terminal, or with --json, it prints the lines once.
     View {
         /// Bind no act key: the view only reads.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "all")]
         read_only: bool,
+        /// The view of every project of projects.toml.
+        #[arg(long)]
+        all: bool,
     },
-    /// One read-only line per project of projects.toml, in the user's configuration
-    /// directory ($XDG_CONFIG_HOME/minifactory, else $HOME/.config/minifactory;
-    /// %APPDATA%\minifactory on Windows): what runs, what waits on you, what is queued, from
-    /// any directory. Enter opens a project's view, which only reads. Without a terminal, or
-    /// with --json, it prints the lines once.
-    Overview,
+    /// Answer an open question of an agent session. A human gate.
+    Answer {
+        #[arg(value_name = "QST-ID")]
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+    },
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
     Checks,
@@ -220,7 +225,7 @@ pub enum Command {
     /// Drives: real folders under .minifactory/drives/, saved in git refs.
     #[command(subcommand)]
     Drive(DriveCommand),
-    /// An agent session's question to the human, and the human's answer (DEC-0017).
+    /// An agent session's question to the human (DEC-0017); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
 }
@@ -237,7 +242,8 @@ impl Command {
             | Command::Run { .. }
             | Command::Worktree { .. }
             | Command::Merge { .. }
-            | Command::Orchestrate { .. } => true,
+            | Command::Orchestrate { .. }
+            | Command::Answer { .. } => true,
             Command::Agents { check } => !check,
             Command::List { .. }
             | Command::Show { .. }
@@ -246,11 +252,9 @@ impl Command {
             | Command::Notebook { .. }
             | Command::Log { .. }
             | Command::Logs { .. }
-            | Command::Board { .. }
-            | Command::Inbox
+            | Command::Status
             | Command::Instructions { .. }
-            | Command::View { .. }
-            | Command::Overview => false,
+            | Command::View { .. } => false,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
                 | DecisionCommand::Accept { .. }
@@ -285,7 +289,7 @@ impl Command {
                 DriveCommand::Status { .. } => false,
             },
             Command::Question(command) => match command {
-                QuestionCommand::Ask { .. } | QuestionCommand::Answer { .. } => true,
+                QuestionCommand::Ask { .. } => true,
             },
         }
     }
@@ -302,13 +306,6 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
-    },
-    /// Answer an open question. A human gate.
-    Answer {
-        #[arg(value_name = "QST-ID")]
-        id: String,
-        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
-        text: String,
     },
 }
 

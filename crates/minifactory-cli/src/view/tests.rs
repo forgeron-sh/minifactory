@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::model::{Section, Selection, Snapshot, detail, items, read};
 
-/// `inbox`, `board` and `show` open the repository of the current directory: tests that
+/// `status`, `board` and `show` open the repository of the current directory: tests that
 /// use them take turns, each in its own repository.
 static CWD: Mutex<()> = Mutex::new(());
 
@@ -241,7 +241,7 @@ pub fn seeded() -> Fixture {
             Declaration::Validate,
             Declaration::Hold {
                 reason: "reviewer stopped".to_owned(),
-                next: "minifactory board MIS-0003".to_owned(),
+                next: "minifactory show MIS-0003".to_owned(),
             },
         ],
     );
@@ -325,7 +325,7 @@ fn waiting_is_the_inbox_in_its_order_and_its_words() {
     let f = seeded();
     let snapshot = read_seeded(&f);
     let rows = items(&snapshot, Section::Waiting, f.now);
-    let output = f.here(|| crate::inbox::run().expect("inbox"));
+    let output = crate::status::waiting_output(&f.store).expect("inbox");
     let json: Value = serde_json::from_str(&output.json_line()).expect("json");
     let expected: Vec<&str> = json["items"]
         .as_array()
@@ -441,7 +441,9 @@ fn tab_skips_empty_sections_and_settle_keeps_the_selection_inside() {
 #[test]
 fn the_detail_of_a_mission_is_the_text_of_board_and_of_a_question_the_text_of_show() {
     let f = seeded();
-    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let board = crate::read::board_in(&f.store, "MIS-0001")
+        .expect("board")
+        .text();
     assert!(board.contains("MIS-0001"), "{board}");
     assert_eq!(f.here(|| detail(&read_seeded(&f), "MIS-0001")), board);
     let show = f.here(|| crate::read::show("QST-0001").expect("show").text());
@@ -473,7 +475,9 @@ fn elsewhere() -> Fixture {
 fn the_detail_is_read_from_the_repository_of_the_snapshot_not_the_process_directory() {
     let f = seeded();
     let snapshot = read_seeded(&f);
-    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let board = crate::read::board_in(&f.store, "MIS-0001")
+        .expect("board")
+        .text();
     let show = f.here(|| crate::read::show("QST-0001").expect("show").text());
     let other = elsewhere();
     let (mission, question) =
@@ -489,7 +493,9 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     let f = seeded();
     let (board, show) = f.here(|| {
         (
-            crate::read::board("MIS-0002").expect("board").text(),
+            crate::read::board_in(&f.store, "MIS-0002")
+                .expect("board")
+                .text(),
             crate::read::show("SES-0001").expect("show").text(),
         )
     });
@@ -518,7 +524,9 @@ fn board_in_and_show_in_print_what_board_and_show_print() {
     let f = seeded();
     let (board, show) = f.here(|| {
         (
-            crate::read::board("MIS-0001").expect("board").text(),
+            crate::read::board_in(&f.store, "MIS-0001")
+                .expect("board")
+                .text(),
             crate::read::show("QST-0001").expect("show").text(),
         )
     });
@@ -607,7 +615,9 @@ fn numbered(lines: usize) -> String {
 #[test]
 fn the_detail_of_a_mission_with_a_running_session_ends_with_the_last_ten_lines_of_its_log() {
     let f = logged(15);
-    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let board = crate::read::board_in(&f.store, "MIS-0001")
+        .expect("board")
+        .text();
     let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
     assert!(text.starts_with(&board), "{text}");
     let below = text.strip_prefix(&board).expect("the board comes first");
@@ -636,7 +646,9 @@ fn the_detail_of_a_running_session_ends_with_its_log_after_what_show_prints() {
 #[test]
 fn no_log_leaves_the_detail_as_it_is_with_no_error() {
     let f = logged(0);
-    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let board = crate::read::board_in(&f.store, "MIS-0001")
+        .expect("board")
+        .text();
     let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
     assert_eq!(text, board);
 }
@@ -656,7 +668,9 @@ fn a_session_that_is_not_running_shows_no_log() {
         }],
     );
     write_log(&f, &numbered(3));
-    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let board = crate::read::board_in(&f.store, "MIS-0001")
+        .expect("board")
+        .text();
     let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
     assert_eq!(text, board);
 }

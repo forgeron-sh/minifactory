@@ -10,7 +10,6 @@ mod diff;
 mod drive;
 mod failure;
 mod fix;
-mod inbox;
 mod init;
 mod instructions;
 mod logs;
@@ -29,6 +28,7 @@ mod run;
 mod search;
 mod session;
 mod shown;
+mod status;
 mod sync;
 mod time;
 mod view;
@@ -94,12 +94,15 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
-        Command::Board { id } => read::board(&id),
         Command::Agents { check } => agents::run(check),
-        Command::Inbox => inbox::run(),
+        Command::Status => status::run(),
         Command::Instructions { role } => instructions::run(role),
-        Command::View { read_only } => view::run(read_only),
-        Command::Overview => overview::run(json),
+        Command::View { all: true, .. } => overview::run(json),
+        Command::View {
+            read_only,
+            all: false,
+        } => view::run(read_only),
+        Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {
@@ -187,7 +190,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask { text, options } => question::ask(&text, options),
-            QuestionCommand::Answer { id, text } => question::answer(&id, &text),
         },
     }
 }

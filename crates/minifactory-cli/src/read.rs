@@ -429,12 +429,14 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     match id {
         EntityId::Mission(id) => {
-            shown::<MissionSnapshot>(store, id, links_of_mission, |_, snapshot| {
+            let entity = shown::<MissionSnapshot>(store, id, links_of_mission, |_, snapshot| {
                 let (touches_line, mut fields) = touches(snapshot);
                 let (fields_line, more) = mission_fields(snapshot);
                 fields.extend(more);
                 Some((format!("{touches_line}\n{fields_line}"), fields))
-            })
+            })?;
+            let board = board_in(store, &id.to_string())?;
+            Ok(board_then_entity(board, &entity))
         }
         EntityId::Milestone(id) => shown::<MilestoneSnapshot>(
             store,
@@ -721,10 +723,19 @@ fn questions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> 
     Ok(rows)
 }
 
-/// `board`, over the store of the current directory.
-pub fn board(input: &str) -> Result<Output> {
-    let store = crate::init::open()?;
-    board_in(&store, input)
+/// What `show` prints for a mission: its board, as it is, then what `show` printed of the
+/// mission before (its fields, its body and its links), which the board does not hold.
+/// An agent reads the objective and the checklist of its mission there.
+fn board_then_entity(board: Output, entity: &Output) -> Output {
+    let mut text = board.lines().to_vec();
+    text.extend(entity.lines().iter().skip(1).cloned());
+    let mut value = board.value().clone();
+    if let (Value::Object(map), Value::Object(more)) = (&mut value, entity.value()) {
+        for (key, field) in more {
+            map.entry(key.clone()).or_insert_with(|| field.clone());
+        }
+    }
+    Output::new(text, value)
 }
 
 /// `board`, over `store`.

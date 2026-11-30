@@ -644,7 +644,7 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
             from: MissionState::Review,
             round,
             reason: "the reviewer ended without moving the mission".to_owned(),
-            next: "minifactory board MIS-0003".to_owned(),
+            next: "minifactory show MIS-0003".to_owned(),
         }),
         round_fixes: Vec::new(),
     }

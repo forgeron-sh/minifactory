@@ -88,7 +88,7 @@ fn a_done_mission_merges() {
 fn an_abandoned_mission_stops() {
     let stop = stopped(next_step(&snapshot(MissionState::Abandoned, 0), None));
     assert_eq!(stop.reason, "abandoned");
-    assert_next(&stop, "minifactory board");
+    assert_next(&stop, "minifactory show");
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn an_unmoved_mission_stops_for_each_agent_role() {
             format!("the {role} ended without moving the mission"),
             "{role} {state:?} {round}"
         );
-        assert_next(&stop, "minifactory board");
+        assert_next(&stop, "minifactory show");
     }
 }
 
@@ -303,7 +303,7 @@ fn the_loop_launches_at_most_eight_sessions() {
     match outcome {
         Outcome::Stopped(stop) => {
             assert_eq!(stop.reason, "more than 8 sessions");
-            assert_next(&stop, "minifactory board");
+            assert_next(&stop, "minifactory show");
         }
         Outcome::Merged => panic!("merged"),
     }

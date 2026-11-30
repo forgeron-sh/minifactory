@@ -553,7 +553,7 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
         ),
         Turn::Closed => (
             format!("{refused}: no role has work left on it"),
-            format!("minifactory board {id}"),
+            format!("minifactory show {id}"),
         ),
     })
 }
@@ -1069,7 +1069,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     let store = crate::init::open()?;
     let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
         Fault::Stop(failure) => failure,
-        Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory board {id}")),
+        Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory show {id}")),
     })?;
     fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     resolve_lane(read.board().mission(), request.lane, role)
@@ -1083,10 +1083,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
                 question.id,
                 question.first_line()
             ),
-            Some(format!(
-                "minifactory question answer {} <TEXT>",
-                question.id
-            )),
+            Some(format!("minifactory answer {} <TEXT>", question.id)),
         )
         .into());
     }

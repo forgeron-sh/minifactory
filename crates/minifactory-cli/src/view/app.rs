@@ -388,10 +388,7 @@ impl App {
         debug_assert_eq!(id, open.id);
         let id = &id;
         match kind {
-            Kind::Question => vec![(
-                'a',
-                format!("minifactory question answer {id} \"<answer>\""),
-            )],
+            Kind::Question => vec![('a', format!("minifactory answer {id} \"<answer>\""))],
             Kind::Draft => vec![('v', format!("minifactory mission ready {id}"))],
             Kind::Proposed => vec![
                 ('v', format!("minifactory decision accept {id}")),

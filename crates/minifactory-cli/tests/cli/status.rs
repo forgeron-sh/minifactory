@@ -176,8 +176,9 @@ fn an_open_question_waits_between_older_and_newer_items() {
 
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    // The items, then the line of counts.
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 3, "{}", run.stdout);
+    assert_eq!(lines.len(), 4, "{}", run.stdout);
     assert!(lines[0].contains("DEC-0001"), "{}", lines[0]);
     for expected in [
         "QST-0001",
@@ -200,7 +201,7 @@ fn an_answered_question_leaves_the_inbox() {
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
-    assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
+    assert_eq!(run.stdout.lines().count(), 3, "{}", run.stdout);
 }
 
 /// QST-0001 asked after QST-0002: the inbox follows the asking, not the numbers.
@@ -234,7 +235,7 @@ fn two_questions_in_their_asking_order() {
     assert_eq!(items[1]["since"], now - 10);
     let run = repo.run(&["status"]);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert_eq!(lines.len(), 2, "{}", run.stdout);
+    assert_eq!(lines.len(), 3, "{}", run.stdout);
     assert!(lines[0].contains("QST-0002") && lines[0].contains("Asked first"));
     assert!(lines[1].contains("QST-0001") && lines[1].contains("Asked last"));
 }

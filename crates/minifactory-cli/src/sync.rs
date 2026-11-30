@@ -192,7 +192,7 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
     // so this is a state to wait on before it is a fault (NB-0024).
     text.extend(fetched.boards.iter().map(|flag| {
         format!(
-            "board of {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory board {}",
+            "board of {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory show {}",
             id_of(&flag.reference),
             flag.reason,
             id_of(&flag.reference)

@@ -83,7 +83,7 @@ pub enum Step {
 /// state and the round as they were stops the run: relaunching blind could loop.
 pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
     let id = snapshot.mission.id;
-    let board = format!("minifactory board {id}");
+    let board = format!("minifactory show {id}");
     let stop = |reason: &str, next: String| {
         Step::Stop(Stop {
             reason: reason.to_owned(),
@@ -186,7 +186,7 @@ pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
                 if launched >= MAX_SESSIONS {
                     return Ok(Outcome::Stopped(Stop {
                         reason: format!("more than {MAX_SESSIONS} sessions"),
-                        next: format!("minifactory board {id}"),
+                        next: format!("minifactory show {id}"),
                     }));
                 }
                 launched = launched.saturating_add(1);
@@ -468,7 +468,7 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
         Err(_) if watch.raised() => Outcome::Stopped(interrupt_stop(id)),
         Err(err) => Outcome::Stopped(stop_of(
             &Failure::from_error(&err),
-            &format!("minifactory board {id}"),
+            &format!("minifactory show {id}"),
         )),
     };
     let stop = match &outcome {
@@ -503,7 +503,7 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
         Err(_) if watch.raised() => StepEnd::Stopped(interrupt_stop(id)),
         Err(err) => StepEnd::Stopped(stop_of(
             &Failure::from_error(&err),
-            &format!("minifactory board {id}"),
+            &format!("minifactory show {id}"),
         )),
     };
     let value = |merged: bool, next: Option<&str>, stop: Option<&Stop>| {
@@ -613,7 +613,7 @@ fn carry(id: MissionId, request: &Request, watch: &Watch) -> Result<(Fate, Vec<S
         Err(_) if watch.raised() => Outcome::Stopped(interrupt_stop(id)),
         Err(err) => Outcome::Stopped(stop_of(
             &Failure::from_error(&err),
-            &format!("minifactory board {id}"),
+            &format!("minifactory show {id}"),
         )),
     };
     let stop = match outcome {
@@ -657,7 +657,7 @@ fn carry(id: MissionId, request: &Request, watch: &Watch) -> Result<(Fate, Vec<S
                 reason => reason,
             };
             let next = match flat(&stop.next) {
-                blank if blank.is_empty() => format!("minifactory board {id}"),
+                blank if blank.is_empty() => format!("minifactory show {id}"),
                 next => next,
             };
             let held = mission::hold(&id.to_string(), &reason, &next)
@@ -789,7 +789,7 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     let fix = if interrupted {
         "minifactory orchestrate"
     } else {
-        "minifactory inbox"
+        "minifactory status"
     };
     Ok(output.failed(Failure::new(
         format!(
@@ -949,11 +949,11 @@ impl Live<'_> {
                     question.id,
                     question.first_line()
                 ),
-                next: format!("minifactory question answer {} <TEXT>", question.id),
+                next: format!("minifactory answer {} <TEXT>", question.id),
             }),
             None => After::Stop(Stop {
                 reason: format!("the {role} waits for an answer"),
-                next: "minifactory inbox".to_owned(),
+                next: "minifactory status".to_owned(),
             }),
         }
     }

@@ -207,7 +207,7 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
                     Failure::new(
                         format!("cannot show the log of {mission}"),
                         format!("{mission} has no session"),
-                        Some(format!("minifactory board {mission}")),
+                        Some(format!("minifactory show {mission}")),
                     )
                 })
         }
@@ -250,7 +250,7 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
                 session_id = session.id
             ),
             format!("{} has no log on this machine", session.id),
-            Some(format!("minifactory board {}", session.mission)),
+            Some(format!("minifactory show {}", session.mission)),
         )
     };
     let mut file = match File::open(&path) {

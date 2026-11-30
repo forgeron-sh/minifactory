@@ -280,7 +280,7 @@ fn resolve_of(store: &Store, id: MissionId, resolution: Resolution) -> Result<Ou
     let (read, group) = declare(
         &writer,
         &format!("cannot resolve {id} as {resolution}"),
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Resolve { resolution },
         Actor::Human,
@@ -345,7 +345,7 @@ fn hold_of(store: &Store, id: MissionId, reason: &str, next: &str) -> Result<Out
     let (read, group) = declare(
         &writer,
         &what,
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Hold {
             reason: reason.to_owned(),
@@ -382,7 +382,7 @@ fn release_of(store: &Store, id: MissionId) -> Result<Output> {
     let (read, group) = declare(
         &writer,
         &format!("cannot release {id}"),
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Release,
         Actor::Human,
@@ -412,7 +412,7 @@ pub fn ready_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
 fn ready_of(store: &Store, id: MissionId) -> Result<Output> {
     let writer = writer(store)?;
     let what = format!("cannot validate {id}");
-    let fix = format!("minifactory board {id}");
+    let fix = format!("minifactory show {id}");
     let (read, group) = retried(&what, &fix, || {
         let read = board(writer.store(), id, &what)?;
         let group = read.board().decide(&Declaration::Validate)?;

@@ -81,6 +81,11 @@ impl Output {
         self.failure.as_ref()
     }
 
+    /// Adds a line at the end of the text.
+    pub fn push_line(&mut self, line: String) {
+        self.text.push(line);
+    }
+
     /// The text lines, without their newline.
     pub fn lines(&self) -> &[String] {
         &self.text

@@ -45,7 +45,7 @@ impl Act {
     pub fn command(&self) -> String {
         match self {
             Self::Answer { id, text } => {
-                format!("minifactory question answer {id} {}", quoted(text))
+                format!("minifactory answer {id} {}", quoted(text))
             }
             Self::Ready { id } => format!("minifactory mission ready {id}"),
             Self::Accept { id } => format!("minifactory decision accept {id}"),

@@ -62,7 +62,7 @@ fn the_input_line_shows_what_is_typed_and_the_proposed_answers() {
 fn the_confirmation_line_shows_the_exact_command_with_its_text() {
     let f = acting();
     let expected = [
-        ("answer", "minifactory question answer QST-0001 \"ship it\""),
+        ("answer", "minifactory answer QST-0001 \"ship it\""),
         ("ready", "minifactory mission ready MIS-0005"),
         ("accept", "minifactory decision accept DEC-0001"),
         ("reject", "minifactory decision reject DEC-0001"),
@@ -199,7 +199,7 @@ fn the_footer_counts_the_strays_of_the_inbox_and_says_nothing_without() {
     let f = acting();
     assert!(!footer_of(&play(&f, Vec::new())).contains("stray"));
     plant_strays(&f);
-    let count = crate::inbox::gather(&f.store)
+    let count = crate::status::gather(&f.store)
         .expect("gathers")
         .strays
         .len();
@@ -208,7 +208,7 @@ fn the_footer_counts_the_strays_of_the_inbox_and_says_nothing_without() {
     assert_eq!(snapshot.strays.len(), count);
     let footer = footer_of(&play(&f, Vec::new()));
     assert!(footer.contains("2 strays"), "{footer}");
-    assert!(footer.contains("minifactory inbox"), "{footer}");
+    assert!(footer.contains("minifactory status"), "{footer}");
 }
 
 #[test]
@@ -279,17 +279,14 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     }
     let screen = detail_screen(&f, Section::Waiting, "QST-0001", false);
     assert!(
-        screen.contains("a  minifactory question answer QST-0001 \"<answer>\""),
+        screen.contains("a  minifactory answer QST-0001 \"<answer>\""),
         "{screen}"
     );
     assert!(!screen.contains("the view only reads"), "{screen}");
     // Read-only, the detail goes on naming the commands to type.
     let screen = detail_screen(&f, Section::Waiting, "QST-0001", true);
     assert!(screen.contains("the view only reads"), "{screen}");
-    assert!(
-        screen.contains("minifactory question answer QST-0001"),
-        "{screen}"
-    );
+    assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
     let screen = detail_screen(&f, Section::Queued, "MIS-0002", true);
     assert!(screen.contains("minifactory merge MIS-0002"), "{screen}");
 }
