@@ -50,13 +50,21 @@ fn ok(repo: &Repo, args: &[&str]) -> Run {
     run
 }
 
+/// A `list --json` that succeeded. The notes beside the entities (a mission that has no
+/// drive, a stray ref) are on stderr, so stderr is not required to be empty.
+fn listed(repo: &Repo, args: &[&str]) -> Run {
+    let run = repo.run(args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run
+}
+
 /// The JSON of a command, and its text: every string in `fields` of every row of the
 /// JSON must appear on one line of the text.
 fn same_data(repo: &Repo, args: &[&str], rows: impl Fn(&Value) -> Vec<Value>, fields: &[&str]) {
     let text = ok(repo, args).stdout;
     let mut with_json = args.to_vec();
     with_json.push("--json");
-    let run = ok(repo, &with_json);
+    let run = listed(repo, &with_json);
     // A list prints one object per line; everything else prints one value.
     let value = if args.first() == Some(&"list") {
         Value::Array(run.json_lines())
@@ -113,7 +121,7 @@ fn list_prints_every_type_as_text_and_as_json() {
         ),
         ("drives", vec!["DRV-0001"], vec!["-"]),
     ] {
-        let rows = ok(&repo, &["list", kind, "--json"]).json_lines();
+        let rows = listed(&repo, &["list", kind, "--json"]).json_lines();
         assert_eq!(column(&rows, "id"), ids, "{kind}");
         assert_eq!(column(&rows, "state"), states, "{kind}");
         same_data(&repo, &["list", kind], entities, &["id", "title", "state"]);
@@ -123,7 +131,7 @@ fn list_prints_every_type_as_text_and_as_json() {
 #[test]
 fn list_filters_by_state() {
     let repo = seeded();
-    let rows = ok(&repo, &["list", "missions", "--state", "draft", "--json"]).json_lines();
+    let rows = listed(&repo, &["list", "missions", "--state", "draft", "--json"]).json_lines();
     assert_eq!(column(&rows, "id"), ["MIS-0001"]);
     let text = ok(&repo, &["list", "missions", "--state", "draft"]).stdout;
     assert!(
@@ -132,7 +140,11 @@ fn list_filters_by_state() {
     );
     let rows = ok(&repo, &["list", "milestones", "--state", "done", "--json"]).json_lines();
     assert_eq!(column(&rows, "id"), ["MIL-0003"]);
-    let rows = ok(&repo, &["list", "decisions", "--state", "accepted", "--json"]).json_lines();
+    let rows = ok(
+        &repo,
+        &["list", "decisions", "--state", "accepted", "--json"],
+    )
+    .json_lines();
     assert_eq!(column(&rows, "id"), ["DEC-0002"]);
     let run = ok(&repo, &["list", "fixes", "--state", "pending", "--json"]);
     assert!(run.json_lines().is_empty());
@@ -159,9 +171,17 @@ fn list_filters_by_state() {
 #[test]
 fn list_filters_by_mission_the_types_that_link_to_one() {
     let repo = seeded();
-    let rows = ok(&repo, &["list", "milestones", "--mission", "MIS-0002", "--json"]).json_lines();
+    let rows = ok(
+        &repo,
+        &["list", "milestones", "--mission", "MIS-0002", "--json"],
+    )
+    .json_lines();
     assert_eq!(column(&rows, "id"), ["MIL-0003"]);
-    let rows = ok(&repo, &["list", "milestones", "--mission", "MIS-0001", "--json"]).json_lines();
+    let rows = ok(
+        &repo,
+        &["list", "milestones", "--mission", "MIS-0001", "--json"],
+    )
+    .json_lines();
     assert_eq!(column(&rows, "id"), ["MIL-0001", "MIL-0002"]);
     let rows = ok(&repo, &["list", "fixes", "--mission", "MIS-0002", "--json"]).json_lines();
     assert_eq!(column(&rows, "id"), ["FIX-0001"]);
@@ -170,12 +190,23 @@ fn list_filters_by_mission_the_types_that_link_to_one() {
     // With a state too: both must hold.
     let rows = ok(
         &repo,
-        &["list", "milestones", "--mission", "MIS-0001", "--state", "done", "--json"],
+        &[
+            "list",
+            "milestones",
+            "--mission",
+            "MIS-0001",
+            "--state",
+            "done",
+            "--json",
+        ],
     )
     .json_lines();
     assert!(rows.is_empty());
     let text = ok(&repo, &["list", "milestones", "--mission", "MIS-0002"]).stdout;
-    assert!(text.contains("MIL-0003") && !text.contains("MIL-0001"), "{text}");
+    assert!(
+        text.contains("MIL-0003") && !text.contains("MIL-0001"),
+        "{text}"
+    );
     // A type with no link to a mission is refused, with the fix.
     for kind in ["missions", "decisions", "drives"] {
         let run = repo.run(&["list", kind, "--mission", "MIS-0001"]);
@@ -191,7 +222,7 @@ fn list_filters_by_mission_the_types_that_link_to_one() {
 #[test]
 fn list_with_json_prints_one_object_per_line() {
     let repo = seeded();
-    let run = ok(&repo, &["list", "missions", "--json"]);
+    let run = listed(&repo, &["list", "missions", "--json"]);
     assert_eq!(run.stdout.lines().count(), 2, "{}", run.stdout);
     for line in run.stdout.lines() {
         let value: Value = serde_json::from_str(line).unwrap();
@@ -214,14 +245,18 @@ fn list_reports_a_stray_ref_and_still_lists_the_others() {
     let run = repo.run(&["list", "missions", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(column(&run.json_lines(), "id"), ["MIS-0001", "MIS-0002"]);
-    assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
+    let strays: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter(|line| line.contains("stray "))
+        .collect();
+    assert_eq!(strays.len(), 1, "{}", run.stderr);
     assert!(
-        run.stderr
-            .contains("stray refs/minifactory/missions/junk"),
+        strays[0].contains("stray refs/minifactory/missions/junk"),
         "{}",
         run.stderr
     );
-    let text = ok(&repo, &["list", "missions"]).stdout;
+    let text = repo.run(&["list", "missions"]).stdout;
     assert!(text.contains("refs/minifactory/missions/junk"), "{text}");
 }
 
