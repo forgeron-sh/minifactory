@@ -134,7 +134,7 @@ fn the_last_done_requests_the_review_in_the_same_group() {
         log.as_array().unwrap().last().unwrap()["event"],
         "review_requested"
     );
-    let board = repo.run(&["board", "MIS-0001", "--json"]).json();
+    let board = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(board["mission"]["state"], "review");
     for milestone in board["milestones"].as_array().unwrap() {
         assert_eq!(milestone["state"], "done");

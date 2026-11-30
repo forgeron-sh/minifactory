@@ -206,8 +206,8 @@ fn a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged() {
     );
     // The commands' own writes went through: both boards read the same.
     assert_eq!(
-        run(&good.path, &["--json", "board", "MIS-0001"]).stdout,
-        run(&bad.path, &["--json", "board", "MIS-0001"]).stdout
+        run(&good.path, &["--json", "show", "MIS-0001"]).stdout,
+        run(&bad.path, &["--json", "show", "MIS-0001"]).stdout
     );
     assert_eq!(content_commits(&bad.path), 0);
     assert!(content_commits(&good.path) > 0);

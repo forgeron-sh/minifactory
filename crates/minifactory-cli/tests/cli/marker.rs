@@ -36,7 +36,7 @@ const WRITING: [&[&str]; 32] = [
     &["fix", "start", "FIX-0001"],
     &["fix", "done", "FIX-0001"],
     &["question", "ask", "why"],
-    &["question", "answer", "QST-0001", "yes"],
+    &["answer", "QST-0001", "yes"],
     &[
         "drive",
         "create",
@@ -223,9 +223,9 @@ fn a_read_command_ignores_a_malformed_marker() {
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],
-        &["board", "MIS-0001"],
-        &["inbox"],
-        &["overview"],
+        &["show", "MIS-0001"],
+        &["status"],
+        &["view", "--all"],
         &["agents", "--check"],
     ];
     for args in reads {

@@ -288,7 +288,7 @@ fn answer_records_the_answer() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?", "--option", "yes"]);
     let before = now();
-    let run = step(&repo.path, &["question", "answer", "QST-0001", "yes"]);
+    let run = step(&repo.path, &["answer", "QST-0001", "yes"]);
     assert!(run.stdout.contains("QST-0001"), "{}", run.stdout);
     assert!(run.stdout.contains("answered"), "{}", run.stdout);
     let question = read(&repo, "QST-0001");
@@ -299,10 +299,7 @@ fn answer_records_the_answer() {
     assert!(at >= before && at <= now(), "{at}");
 
     ask(&repo.path, "coder", coder, &["Another?"]);
-    let run = step(
-        &repo.path,
-        &["question", "answer", "QST-0002", "no\nnot now", "--json"],
-    );
+    let run = step(&repo.path, &["answer", "QST-0002", "no\nnot now", "--json"]);
     let value = run.json();
     assert_eq!(value["id"], "QST-0002");
     assert_eq!(value["state"], "answered");
@@ -318,7 +315,7 @@ fn answer_refuses_each_agent_role() {
             &repo.path,
             Some(marker),
             Some(&coder.to_string()),
-            &["question", "answer", "QST-0001", "yes"],
+            &["answer", "QST-0001", "yes"],
         );
         assert!(line.contains("human gate"), "{line}");
         assert!(line.contains(&format!("agent:{marker}")), "{line}");
@@ -330,7 +327,7 @@ fn answer_refuses_each_agent_role() {
 fn answer_refuses_an_answered_question_naming_when() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
-    let run = step(&repo.path, &["question", "answer", "QST-0001", "yes"]);
+    let run = step(&repo.path, &["answer", "QST-0001", "yes"]);
     let when = run
         .stdout
         .split_whitespace()
@@ -338,12 +335,7 @@ fn answer_refuses_an_answered_question_naming_when() {
         .unwrap_or_else(|| panic!("no time in {}", run.stdout))
         .to_owned();
     for again in ["no", "yes"] {
-        let line = refused(
-            &repo.path,
-            None,
-            None,
-            &["question", "answer", "QST-0001", again],
-        );
+        let line = refused(&repo.path, None, None, &["answer", "QST-0001", again]);
         assert!(line.contains("already answered"), "{line}");
         assert!(line.contains(&when), "{line} lacks {when}");
     }
@@ -354,28 +346,13 @@ fn answer_refuses_an_answered_question_naming_when() {
 fn answer_refuses_an_unknown_question_and_a_blank_answer() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
-    let line = refused(
-        &repo.path,
-        None,
-        None,
-        &["question", "answer", "QST-0009", "yes"],
-    );
+    let line = refused(&repo.path, None, None, &["answer", "QST-0009", "yes"]);
     assert!(line.contains("QST-0009"), "{line}");
     assert!(line.contains("does not exist"), "{line}");
-    let line = refused(
-        &repo.path,
-        None,
-        None,
-        &["question", "answer", "QST-1", "yes"],
-    );
+    let line = refused(&repo.path, None, None, &["answer", "QST-1", "yes"]);
     assert!(line.contains("QST-1"), "{line}");
     for blank in ["", "  ", "\n"] {
-        let line = refused(
-            &repo.path,
-            None,
-            None,
-            &["question", "answer", "QST-0001", blank],
-        );
+        let line = refused(&repo.path, None, None, &["answer", "QST-0001", blank]);
         assert!(line.contains("blank"), "{blank:?}: {line}");
     }
     assert_eq!(read(&repo, "QST-0001").answer, None);
@@ -392,7 +369,7 @@ fn ask_and_answer_push_nothing() {
     let authority = Pair::refs(&pair.authority);
 
     ask(&pair.a, "coder", coder, &["Keep it?"]);
-    step(&pair.a, &["question", "answer", "QST-0001", "yes"]);
+    step(&pair.a, &["answer", "QST-0001", "yes"]);
     assert_eq!(Pair::refs(&pair.authority), authority);
     assert!(
         Pair::refs(&pair.a)
@@ -432,7 +409,7 @@ fn asked_and_answered() -> (Repo, String) {
     );
     ask(&repo.path, "reviewer", reviewer, &["Other mission?"]);
     ask(&repo.path, "coder", coder, &["Still open?"]);
-    let run = step(&repo.path, &["question", "answer", "QST-0001", "yes"]);
+    let run = step(&repo.path, &["answer", "QST-0001", "yes"]);
     let when = run
         .stdout
         .split_whitespace()
@@ -594,7 +571,7 @@ fn log_gives_the_question_and_its_answer() {
 #[test]
 fn board_lists_the_mission_questions() {
     let (repo, _) = asked_and_answered();
-    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     let lines: Vec<&str> = text.lines().collect();
     let start = lines
         .iter()
@@ -610,7 +587,7 @@ fn board_lists_the_mission_questions() {
     assert!(section[0].contains("Keep the old flag?"), "{}", section[0]);
     assert!(section[1].contains("QST-0003") && section[1].contains("open"));
     assert!(!text.contains("QST-0002"), "{text}");
-    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     assert_eq!(ids(&value["questions"]), ["QST-0001", "QST-0003"]);
     let states: Vec<&str> = value["questions"]
         .as_array()
@@ -620,13 +597,13 @@ fn board_lists_the_mission_questions() {
         .collect();
     assert_eq!(states, ["answered", "open"]);
 
-    let value = ok(&repo, &["board", "MIS-0002", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0002", "--json"]).json();
     assert_eq!(ids(&value["questions"]), ["QST-0002"]);
     assert_eq!(value["questions"][0]["state"], "open");
 
-    let text = ok(&repo, &["board", "MIS-0003"]).stdout;
+    let text = ok(&repo, &["show", "MIS-0003"]).stdout;
     assert!(text.lines().any(|line| line == "questions: none"), "{text}");
-    let value = ok(&repo, &["board", "MIS-0003", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0003", "--json"]).json();
     assert_eq!(value["questions"], serde_json::json!([]));
 }
 
@@ -643,10 +620,10 @@ fn reading_questions_writes_nothing() {
         &["log", "QST-0001"],
         &["log", "QST-0001", "--json"],
         &["log"],
-        &["board", "MIS-0001"],
-        &["board", "MIS-0001", "--json"],
-        &["inbox"],
-        &["inbox", "--json"],
+        &["show", "MIS-0001"],
+        &["show", "MIS-0001", "--json"],
+        &["status"],
+        &["status", "--json"],
     ] {
         ok(&repo, args);
         assert_eq!(state_of(&repo.path), before, "{args:?}");
@@ -660,12 +637,7 @@ fn a_question_names_the_agent_that_asked_it_and_the_human_that_answered() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["which one?"]);
     assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder"]);
-    let run = with(
-        &repo.path,
-        None,
-        None,
-        &["question", "answer", "QST-0001", "this one"],
-    );
-    assert_one_line(&run, &["question", "answer"]);
+    let run = with(&repo.path, None, None, &["answer", "QST-0001", "this one"]);
+    assert_one_line(&run, &["answer"]);
     assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder", "human"]);
 }

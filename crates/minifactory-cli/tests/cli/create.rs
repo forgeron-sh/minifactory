@@ -42,7 +42,7 @@ fn decision_propose_allocates_an_identifier_and_creates_it_proposed() {
     assert_eq!(shown["state"], "proposed");
     assert_eq!(shown["title"], "First");
     assert_eq!(shown["body"], BODY);
-    let inbox = repo.run(&["inbox", "--json"]).json();
+    let inbox = repo.run(&["status", "--json"]).json();
     assert_eq!(inbox["items"].as_array().unwrap().len(), 2, "{inbox}");
 }
 
@@ -132,7 +132,7 @@ fn mission_new_creates_the_milestones_then_the_mission_as_a_draft() {
         serde_json::json!(["MIL-0001", "MIL-0002"])
     );
 
-    let board = repo.run(&["board", "MIS-0001", "--json"]).json();
+    let board = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(board["mission"]["state"], "draft");
     assert_eq!(board["mission"]["title"], "Two milestones");
     let milestones = board["milestones"].as_array().unwrap();
@@ -294,7 +294,7 @@ fn a_creation_that_stopped_half_way_is_listed_and_a_retry_finishes_it() {
         .collect();
     assert_eq!(ids, ["MIL-0001", "MIL-0003"]);
     assert_eq!(listed["orphans"], serde_json::json!([]));
-    let board = repo.run(&["board", "MIS-0001", "--json"]).json();
+    let board = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(board["mission"]["state"], "draft");
     assert_eq!(board["milestones"][1]["title"], "Second");
 
@@ -326,7 +326,7 @@ fn mission_ready_validates_a_draft_whose_decisions_are_accepted() {
     assert_eq!(value["id"], id);
     assert_eq!(value["state"], "ready");
     assert_eq!(repo.run(&["show", &id, "--json"]).json()["state"], "ready");
-    let inbox = repo.run(&["inbox", "--json"]).json();
+    let inbox = repo.run(&["status", "--json"]).json();
     assert_eq!(inbox["items"], serde_json::json!([]), "{inbox}");
 
     // A second validation is refused by the model, naming the state.

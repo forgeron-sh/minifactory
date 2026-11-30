@@ -10,7 +10,7 @@ use minifactory_model::{Declaration, MilestoneId, MissionId, MissionSnapshot, Mi
 use crate::common::*;
 use crate::orchestrate::{Fx, passing};
 
-const NEXT: &str = "minifactory board MIS-0001";
+const NEXT: &str = "minifactory show MIS-0001";
 
 impl Fx {
     /// The next mission, from a two-milestone plan, made ready when `ready`. Returns its number.
@@ -198,7 +198,7 @@ fn a_mission_whose_coder_does_not_move_it_is_held_and_the_next_is_merged() {
         "{line}"
     );
     assert_eq!(summary(&run, "MIS-0002"), "MIS-0002  merged");
-    let inbox = fx.repo.run(&["inbox"]);
+    let inbox = fx.repo.run(&["status"]);
     let listed = inbox
         .stdout
         .lines()
@@ -225,7 +225,7 @@ fn a_mission_whose_agent_asks_is_left_waiting_not_held_and_the_next_is_merged() 
     assert!(line.contains("waiting (QST-0001: Which name?)"), "{line}");
     assert!(!run.stdout.contains("held"), "{}", run.stdout);
     // The inbox shows the question, and no hold.
-    let inbox = fx.repo.run(&["inbox"]);
+    let inbox = fx.repo.run(&["status"]);
     assert!(inbox.stdout.contains("QST-0001"), "{}", inbox.stdout);
     assert!(!inbox.stdout.contains("held"), "{}", inbox.stdout);
 }
@@ -305,7 +305,7 @@ fn an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started() {
         summary(&run, "MIS-0002"),
         "MIS-0002  not reached (interrupted)"
     );
-    assert!(!fx.repo.run(&["inbox"]).stdout.contains("held"));
+    assert!(!fx.repo.run(&["status"]).stdout.contains("held"));
 }
 
 #[test]
@@ -473,7 +473,7 @@ fn overview_line(fx: &Fx) -> String {
     )
     .unwrap();
     let mut command = minifactory(&fx.repo.outside());
-    command.envs(fx.envs()).arg("overview");
+    command.envs(fx.envs()).args(["view", "--all"]);
     let output = command.output().unwrap();
     assert!(output.status.success(), "{:?}", output);
     String::from_utf8(output.stdout).unwrap()

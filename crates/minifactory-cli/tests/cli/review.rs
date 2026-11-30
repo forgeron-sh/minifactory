@@ -69,7 +69,7 @@ fn the_reviewer_refuses_with_findings_and_the_fixer_handles_them() {
 
     let value = reviewer(&repo, &["review", "valid", "MIS-0001", "--json"]).json();
     assert_eq!(value["mission_state"], "done");
-    let board = repo.run(&["board", "MIS-0001", "--json"]).json();
+    let board = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(board["mission"]["state"], "done");
     assert_eq!(board["rounds"][0]["fixes"].as_array().unwrap().len(), 2);
 }
@@ -124,7 +124,7 @@ fn a_refusal_after_the_third_round_leaves_the_mission_in_problem() {
         counters,
         "no fix item is allocated once no round opens"
     );
-    let inbox = repo.run(&["inbox", "--json"]).json();
+    let inbox = repo.run(&["status", "--json"]).json();
     assert_eq!(inbox["items"][0]["id"], "MIS-0001", "{inbox}");
     assert_eq!(inbox["items"][0]["state"], "problem");
 
@@ -138,7 +138,7 @@ fn a_refusal_after_the_third_round_leaves_the_mission_in_problem() {
         repo.run(&["show", "MIS-0001", "--json"]).json()["state"],
         "abandoned"
     );
-    assert_eq!(repo.run(&["inbox", "--json"]).json()["items"], json!([]));
+    assert_eq!(repo.run(&["status", "--json"]).json()["items"], json!([]));
     let log = repo.run(&["log", "MIS-0001", "--json"]).json();
     assert_eq!(log.as_array().unwrap().last().unwrap()["event"], "resolved");
 }
@@ -373,7 +373,7 @@ fn a_deleted_fix_item_stops_the_fixer_and_the_board_naming_it() {
     let before = refs(&repo.path);
     let args: [(&str, &[&str]); 2] = [
         ("fixer", &["fix", "start", "FIX-0001"]),
-        ("fixer", &["board", "MIS-0001"]),
+        ("fixer", &["show", "MIS-0001"]),
     ];
     for (role, args) in args {
         let run = run_as(&repo.path, role, args);

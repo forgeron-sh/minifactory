@@ -9,9 +9,9 @@ use serde_json::Value;
 
 use crate::common::*;
 
-const INTERVAL: u64 = 300;
+pub(crate) const INTERVAL: u64 = 300;
 
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -19,7 +19,7 @@ fn now() -> u64 {
 }
 
 /// A session of `mission` created through the store, then `events` after it.
-fn session(
+pub(crate) fn session(
     store: &Store,
     mission: MissionId,
     role: Role,
@@ -256,7 +256,7 @@ fn log_gives_the_events_of_a_session() {
 #[test]
 fn board_lists_the_sessions_of_its_mission() {
     let (repo, now) = seeded();
-    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     let lines: Vec<&str> = text.lines().collect();
     let section = lines
         .iter()
@@ -274,7 +274,7 @@ fn board_lists_the_sessions_of_its_mission() {
     assert!(!text.contains("SES-0005"), "{text}");
     assert!(!text.contains("other-host"), "{text}");
 
-    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     let sessions = value["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 4);
     for (id, state, role, host) in OF_FIRST {
@@ -291,7 +291,7 @@ fn board_lists_the_sessions_of_its_mission() {
         now - 10_000
     );
 
-    let other = ok(&repo, &["board", "MIS-0002", "--json"]).json();
+    let other = ok(&repo, &["show", "MIS-0002", "--json"]).json();
     let ids: Vec<&str> = other["sessions"]
         .as_array()
         .unwrap()
@@ -306,9 +306,9 @@ fn a_board_without_sessions_says_so() {
     let repo = Repo::new();
     let store = repo.store();
     mission(&store, "Quiet", 1);
-    let text = ok(&repo, &["board", "MIS-0001"]).stdout;
+    let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     assert!(text.lines().any(|line| line == "sessions: none"), "{text}");
-    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     assert_eq!(value["sessions"], Value::Array(Vec::new()));
 }
 
@@ -324,8 +324,8 @@ fn reading_sessions_writes_nothing() {
         &["show", "SES-0003", "--json"],
         &["log", "SES-0004"],
         &["log", "SES-0001", "--json"],
-        &["board", "MIS-0001"],
-        &["board", "MIS-0001", "--json"],
+        &["show", "MIS-0001"],
+        &["show", "MIS-0001", "--json"],
     ] {
         ok(&repo, args);
         assert_eq!(state_of(&repo.path), before, "{args:?}");

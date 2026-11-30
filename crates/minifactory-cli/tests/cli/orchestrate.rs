@@ -492,7 +492,7 @@ fn a_coder_that_does_nothing_stops_the_run() {
     assert_stop(
         &run,
         "the coder ended without moving the mission",
-        "minifactory board MIS-0001",
+        "minifactory show MIS-0001",
     );
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
@@ -506,7 +506,7 @@ fn a_coder_that_ended_mid_way_is_resumed_by_the_next_run_only() {
     assert_stop(
         &run,
         "the coder ended with milestones under way",
-        "minifactory board MIS-0001",
+        "minifactory show MIS-0001",
     );
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.mission().state, MissionState::Running);
@@ -520,7 +520,7 @@ fn a_coder_that_ended_mid_way_is_resumed_by_the_next_run_only() {
 fn a_coder_that_asks_stops_the_run_naming_the_question() {
     let fx = Fx::new();
     let run = fx.run_mission(&[("AGENT_CODER", "ask")], &[]);
-    assert_stop(&run, "QST-0001", "minifactory question answer QST-0001");
+    assert_stop(&run, "QST-0001", "minifactory answer QST-0001");
     assert!(run.stdout.contains("Which name?"), "{}", run.stdout);
     assert_eq!(fx.launched(), ["coder"]);
     assert_eq!(fx.sessions().len(), 1);
@@ -779,7 +779,7 @@ fn a_draft_is_a_stop_before_any_session() {
 fn a_mission_ref_damaged_by_the_coder_is_a_stop_that_keeps_the_coder_step() {
     let fx = Fx::new();
     let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &[]);
-    assert_stop(&run, "MIS-0001", "minifactory board MIS-0001");
+    assert_stop(&run, "MIS-0001", "minifactory show MIS-0001");
     // The coder step was said before the failure, and is not lost.
     let _ = line_with(&run, &["coder"]);
     assert_eq!(fx.launched(), ["coder"]);
@@ -792,7 +792,7 @@ fn a_mission_ref_damaged_by_the_coder_gives_a_stop_and_the_coder_step_in_json() 
     assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
     let json = run.json();
     assert_eq!(json["merged"], false, "{json}");
-    assert_eq!(json["stop"]["next"], "minifactory board MIS-0001", "{json}");
+    assert_eq!(json["stop"]["next"], "minifactory show MIS-0001", "{json}");
     assert!(
         json["stop"]["reason"]
             .as_str()
@@ -816,7 +816,7 @@ fn a_plain_file_at_the_worktree_path_is_a_stop_that_names_the_worktree_and_launc
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "not a worktree").unwrap();
     let run = fx.run_mission(&[], &[]);
-    assert_stop(&run, "worktree", "minifactory board MIS-0001");
+    assert_stop(&run, "worktree", "minifactory show MIS-0001");
     assert!(fx.log().is_empty(), "a session was launched");
     assert!(fx.sessions().is_empty());
 }
@@ -893,7 +893,7 @@ fn the_timeout_reaches_run() {
     assert_stop(
         &run,
         "the coder ended without moving the mission",
-        "minifactory board MIS-0001",
+        "minifactory show MIS-0001",
     );
     line_with(&run, &["coder", "timed out"]);
     assert_eq!(fx.sessions().len(), 1);
@@ -911,7 +911,7 @@ fn a_stop_with_json_says_why_in_one_value() {
         json["stop"]["reason"],
         "the coder ended without moving the mission"
     );
-    assert_eq!(json["stop"]["next"], "minifactory board MIS-0001");
+    assert_eq!(json["stop"]["next"], "minifactory show MIS-0001");
     assert_eq!(json["steps"].as_array().unwrap().len(), 1, "{json}");
     assert!(json["error"]["why"].is_string(), "{json}");
 }

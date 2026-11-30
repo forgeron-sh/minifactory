@@ -30,8 +30,6 @@ mod flow;
 #[cfg(unix)]
 mod held;
 #[cfg(test)]
-mod inbox;
-#[cfg(test)]
 mod init;
 #[cfg(test)]
 mod instructions;
@@ -39,6 +37,8 @@ mod instructions;
 mod logs;
 #[cfg(test)]
 mod marker;
+#[cfg(test)]
+mod status;
 // Its checks are shell scripts.
 #[cfg(test)]
 #[cfg(unix)]

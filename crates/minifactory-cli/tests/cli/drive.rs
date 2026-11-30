@@ -605,9 +605,9 @@ fn mission_new_creates_the_mission_drive_with_the_mission() {
     let mission = repo.run(&["--json", "show", "MIS-0001"]).json();
     assert_eq!(mission["snapshot"]["mission"]["drive"], "DRV-0001");
 
-    let board = repo.run(&["--json", "board", "MIS-0001"]).json();
+    let board = repo.run(&["--json", "show", "MIS-0001"]).json();
     assert_eq!(board["mission"]["drive"], "DRV-0001");
-    let text = repo.run(&["board", "MIS-0001"]).stdout;
+    let text = repo.run(&["show", "MIS-0001"]).stdout;
     assert!(text.lines().next().unwrap().contains("DRV-0001"), "{text}");
     let listed = repo.run(&["--json", "list", "missions"]).json();
     assert_eq!(listed["without_drive"], serde_json::json!([]));
@@ -668,7 +668,7 @@ fn a_mission_created_without_a_drive_is_reported_by_list_never_an_error() {
     );
     let listed = repo.run(&["--json", "list", "missions"]).json();
     assert_eq!(listed["without_drive"], serde_json::json!([id.to_string()]));
-    let board = repo.run(&["--json", "board", &id.to_string()]);
+    let board = repo.run(&["--json", "show", &id.to_string()]);
     assert_eq!(board.code, 0, "{}", board.stderr);
     assert_eq!(board.json()["mission"]["drive"], serde_json::Value::Null);
 }

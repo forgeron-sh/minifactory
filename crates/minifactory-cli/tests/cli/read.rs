@@ -326,7 +326,7 @@ fn log_without_an_identifier_prints_every_event_oldest_first() {
 #[test]
 fn board_prints_the_mission_its_milestones_and_its_fix_items_by_round() {
     let repo = seeded();
-    let value = ok(&repo, &["board", "MIS-0002", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0002", "--json"]).json();
     assert_eq!(value["mission"]["id"], "MIS-0002");
     assert_eq!(value["mission"]["state"], "review");
     assert_eq!(value["mission"]["round"], 1);
@@ -341,7 +341,7 @@ fn board_prints_the_mission_its_milestones_and_its_fix_items_by_round() {
     assert_eq!(column(fixes, "state"), ["done"]);
     same_data(
         &repo,
-        &["board", "MIS-0002"],
+        &["show", "MIS-0002"],
         |value| {
             let mut rows = vec![value["mission"].clone()];
             rows.extend(value["milestones"].as_array().unwrap().iter().cloned());
@@ -353,7 +353,7 @@ fn board_prints_the_mission_its_milestones_and_its_fix_items_by_round() {
         &["id", "title", "state"],
     );
 
-    let value = ok(&repo, &["board", "MIS-0001", "--json"]).json();
+    let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     assert_eq!(
         column(value["milestones"].as_array().unwrap(), "id"),
         ["MIL-0001", "MIL-0002"]
@@ -372,9 +372,8 @@ fn an_unknown_or_malformed_identifier_is_refused_on_one_line() {
         (&["show", ""], "identifier"),
         (&["log", "MIL-0099"], "MIL-0099"),
         (&["log", "nope"], "nope"),
-        (&["board", "MIL-0001"], "MIL-0001"),
-        (&["board", "MIS-0099"], "MIS-0099"),
-        (&["board", "junk"], "junk"),
+        (&["show", "MIS-0099"], "MIS-0099"),
+        (&["show", "junk"], "junk"),
     ] {
         let run = repo.run(args);
         let line = run.assert_one_line_error();
@@ -406,8 +405,8 @@ fn no_read_command_writes_anything() {
         &["show", "MIS-0099"],
         &["log"],
         &["log", "MIS-0002"],
-        &["board", "MIS-0002"],
-        &["board", "MIS-0099"],
+        &["show", "MIS-0002"],
+        &["show", "MIS-0099"],
     ] {
         repo.run(args);
         let mut with_json = args.to_vec();
@@ -415,4 +414,22 @@ fn no_read_command_writes_anything() {
         repo.run(&with_json);
     }
     assert_eq!(state_of(&repo.path), before);
+}
+
+// MIS-0061 milestone 3: `show` of a mission prints what `board` printed.
+
+#[test]
+fn show_of_a_mission_prints_its_board_first() {
+    let repo = seeded();
+    let value = ok(&repo, &["show", "MIS-0002", "--json"]).json();
+    for key in ["mission", "milestones", "rounds", "sessions", "questions"] {
+        assert!(value.get(key).is_some(), "{key} missing in {value}");
+    }
+    assert_eq!(value["mission"]["id"], "MIS-0002", "{value}");
+    assert_eq!(value["mission"]["state"], "review", "{value}");
+    let text = ok(&repo, &["show", "MIS-0002"]).stdout;
+    let first = text.lines().next().unwrap();
+    assert!(first.starts_with("MIS-0002  review  round "), "{first}");
+    assert!(text.contains("sessions: none"), "{text}");
+    assert!(text.contains("questions: none"), "{text}");
 }

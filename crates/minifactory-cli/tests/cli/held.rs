@@ -10,7 +10,7 @@ use crate::run::Setup;
 
 const ROLES: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 const REASON: &str = "the reviewer ended without moving the mission";
-const NEXT: &str = "minifactory board MIS-0001";
+const NEXT: &str = "minifactory show MIS-0001";
 const RELEASE: &str = "minifactory mission release MIS-0001";
 
 /// MIS-0001 with both milestones run by the coder: in review, on the fake agent.
@@ -64,7 +64,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
     assert_eq!(hold.reason, REASON);
     assert_eq!(hold.next, NEXT);
 
-    let inbox = run(dir, &["inbox"]);
+    let inbox = run(dir, &["status"]);
     assert_eq!(inbox.code, 0, "{}", inbox.stderr);
     let line = inbox
         .stdout
@@ -96,7 +96,7 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
     let snapshot = current(&setup.repo);
     assert_eq!(snapshot.state, MissionState::Review);
     assert_eq!(snapshot.held, None);
-    let inbox = run(dir, &["inbox"]);
+    let inbox = run(dir, &["status"]);
     assert!(!inbox.stdout.contains("MIS-0001"), "{}", inbox.stdout);
 
     let dry = setup.run(&[
@@ -261,8 +261,8 @@ fn a_reason_or_a_next_command_of_more_than_one_line_is_refused_with_nothing_reco
     for (reason, next) in [
         ("first line\nsecond line", NEXT),
         ("first line\r\nsecond line", NEXT),
-        (REASON, "minifactory board MIS-0001\nminifactory inbox"),
-        (REASON, "minifactory board\r\nMIS-0001"),
+        (REASON, "minifactory show MIS-0001\nminifactory status"),
+        (REASON, "minifactory show\r\nMIS-0001"),
         ("", NEXT),
         (REASON, ""),
     ] {
@@ -326,7 +326,7 @@ fn hold_release_and_the_inbox_item_have_their_json() {
     assert_eq!(held["reason"], REASON);
     assert_eq!(held["next"], NEXT);
 
-    let inbox = run(dir, &["inbox", "--json"]).json();
+    let inbox = run(dir, &["status", "--json"]).json();
     let item = inbox["items"]
         .as_array()
         .unwrap()

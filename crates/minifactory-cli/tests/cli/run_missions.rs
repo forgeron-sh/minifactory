@@ -137,7 +137,7 @@ fn step_stops_when_the_session_does_not_move_the_mission() {
         "{}",
         run.stdout
     );
-    assert!(run.stdout.contains("minifactory board MIS-0001"));
+    assert!(run.stdout.contains("minifactory show MIS-0001"));
     assert_eq!(fx.launched(), ["coder"]);
 }
 

@@ -56,7 +56,7 @@ fn every_human_gate_is_refused_to_every_agent_role() {
             "MIS-0004",
             "paused",
             "--next",
-            "minifactory board",
+            "minifactory show",
         ],
     );
 
@@ -83,7 +83,7 @@ fn every_human_gate_is_refused_to_every_agent_role() {
                 "MIS-0003",
                 "paused",
                 "--next",
-                "minifactory board",
+                "minifactory show",
             ],
             "mission hold",
         ),
@@ -327,7 +327,7 @@ fn the_decision_and_mission_gates_name_the_human() {
             "MIS-0001",
             "paused",
             "--next",
-            "minifactory board",
+            "minifactory show",
         ],
     );
     step(&repo.path, &["mission", "release", "MIS-0001"]);
