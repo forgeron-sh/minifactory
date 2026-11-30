@@ -1,4 +1,4 @@
-//! MIS-0043 milestone 2: `minifactory overview` without a terminal prints one line per
+//! MIS-0043 milestone 2: `minifactory view --all` without a terminal prints one line per
 //! project of `projects.toml`, and writes nothing.
 
 use std::path::{Path, PathBuf};

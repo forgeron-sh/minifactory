@@ -154,11 +154,7 @@ fn list_shows_each_session_with_its_state() {
 #[test]
 fn state_keeps_the_sessions_in_that_state() {
     let (repo, _) = seeded();
-    let rows = ok(
-        &repo,
-        &["list", "sessions", "--state", "running", "--json"],
-    )
-    .json_lines();
+    let rows = ok(&repo, &["list", "sessions", "--state", "running", "--json"]).json_lines();
     let ids: Vec<&str> = rows
         .iter()
         .map(|entity| entity["id"].as_str().unwrap())
@@ -329,18 +325,34 @@ fn reading_sessions_writes_nothing() {
 #[test]
 fn mission_keeps_the_sessions_of_that_mission() {
     let (repo, _) = seeded();
-    let rows = ok(&repo, &["list", "sessions", "--mission", "MIS-0002", "--json"]).json_lines();
+    let rows = ok(
+        &repo,
+        &["list", "sessions", "--mission", "MIS-0002", "--json"],
+    )
+    .json_lines();
     assert_eq!(
-        rows.iter().map(|row| row["id"].as_str().unwrap()).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
         ["SES-0005"]
     );
     let rows = ok(
         &repo,
-        &["list", "sessions", "--mission", "MIS-0001", "--state", "running", "--json"],
+        &[
+            "list",
+            "sessions",
+            "--mission",
+            "MIS-0001",
+            "--state",
+            "running",
+            "--json",
+        ],
     )
     .json_lines();
     assert_eq!(
-        rows.iter().map(|row| row["id"].as_str().unwrap()).collect::<Vec<_>>(),
+        rows.iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
         ["SES-0001"]
     );
 }

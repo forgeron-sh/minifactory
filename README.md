@@ -8,7 +8,7 @@ This repository restarts the project. The previous attempt lives in `forgeron-sh
 
 ## Status
 
-The `minifactory` CLI runs the whole cycle on a local machine: decisions, missions, agent sessions launched through `run` or `orchestrate`, review, fix rounds and a checked merge. [`docs/getting-started.md`](docs/getting-started.md) takes a project from `init` to a merged mission. The direction is in [`docs/direction.fr.md`](docs/direction.fr.md) and the decisions in [`work/decisions/`](work/decisions/).
+The `minifactory` CLI runs the whole cycle on a local machine: decisions, missions, agent sessions launched through `run` (missions, or one phase with `--step`) or `orchestrate` (the queue), review, fix rounds and a checked merge. [`docs/getting-started.md`](docs/getting-started.md) takes a project from `init` to a merged mission. The direction is in [`docs/direction.fr.md`](docs/direction.fr.md) and the decisions in [`work/decisions/`](work/decisions/).
 
 ## Layout
 

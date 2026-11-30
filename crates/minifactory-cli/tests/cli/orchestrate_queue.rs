@@ -461,7 +461,7 @@ fn a_mission_a_stop_left_ready_is_not_carried_again() {
 
 // MIS-0056 milestone 3: a done mission whose branch is merged is not carried again.
 
-/// `minifactory overview` for the one project of `fx`, as its line.
+/// `minifactory view --all` for the one project of `fx`, as its line.
 fn overview_line(fx: &Fx) -> String {
     let projects = fx.xdg.join("minifactory/projects.toml");
     std::fs::write(

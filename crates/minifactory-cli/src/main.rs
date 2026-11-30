@@ -68,6 +68,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Err(err) => return usage(&err.format(&mut command)),
     };
     let json = cli.json;
+    // Only `run` has a count of missions to check; any other command passes as it is.
     if let Command::Run {
         ids, step: true, ..
     } = &cli.command

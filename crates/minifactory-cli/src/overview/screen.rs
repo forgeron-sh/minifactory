@@ -24,7 +24,7 @@ use crate::view::model::{Snapshot, read};
 use crate::view::{Exit, Input, Next, REFRESH, World, event_loop, interrupts};
 
 const CONFIRM: &str =
-    "Quit minifactory overview? Ctrl-C again or y to quit, any other key to stay.";
+    "Quit minifactory view --all? Ctrl-C again or y to quit, any other key to stay.";
 const KEYS: &str = "up/down move  Enter open  r read now  q quit  Ctrl-C quit (asks first)";
 
 /// What the loop does after a key.
@@ -120,7 +120,7 @@ impl Screen {
         let s = if count == 1 { "" } else { "s" };
         frame.render_widget(
             Paragraph::new(format!(
-                "minifactory overview  {count} project{s}  read {}",
+                "minifactory view --all  {count} project{s}  read {}",
                 utc(self.read_at)
             ))
             .style(Style::new().add_modifier(Modifier::BOLD)),

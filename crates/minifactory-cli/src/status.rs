@@ -106,7 +106,7 @@ fn waiting<S: Shown>(
         let entry = match store.read::<S>(id) {
             Ok(Some(entry)) => entry,
             Ok(None) => continue,
-            // Shown here, so a broken entity does not hide the rest of the inbox.
+            // Shown here, so a broken entity does not hide the rest of the status.
             Err(err) if err.is_about_content() => {
                 strays.push(format!("{id}: {err}"));
                 continue;

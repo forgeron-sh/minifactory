@@ -448,7 +448,14 @@ fn list_filters_by_state_and_mission() {
     ] {
         let mut args = vec!["list", "questions"];
         if let Some((flag, value)) = filter.and_then(|filter| filter.split_once('=')) {
-            args.extend([if flag == "state" { "--state" } else { "--mission" }, value]);
+            args.extend([
+                if flag == "state" {
+                    "--state"
+                } else {
+                    "--mission"
+                },
+                value,
+            ]);
         }
         let text = ok(&repo, &args).stdout;
         let lines: Vec<&str> = text.lines().filter(|line| line.contains("QST-")).collect();
@@ -472,10 +479,7 @@ fn list_filters_by_state_and_mission() {
             assert!(text.contains(&format!("{id}  {state}")), "{text}");
         }
     }
-    for bad in [
-        &["--state", "closed"][..],
-        &["--mission", "MIS-1"],
-    ] {
+    for bad in [&["--state", "closed"][..], &["--mission", "MIS-1"]] {
         let before = state_of(&repo.path);
         let mut args = vec!["list", "questions"];
         args.extend(bad);

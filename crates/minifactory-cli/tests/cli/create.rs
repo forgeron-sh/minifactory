@@ -306,7 +306,11 @@ fn a_creation_that_stopped_half_way_is_listed_and_a_retry_finishes_it() {
     let value = step(&repo.path, &["mission", "new", "--from", &plan, "--json"]).json();
     assert_eq!(value["id"], "MIS-0003");
     let listed = repo.run(&["list", "milestones", "--json"]);
-    assert!(listed.stderr.contains("orphan MIL-0004"), "{}", listed.stderr);
+    assert!(
+        listed.stderr.contains("orphan MIL-0004"),
+        "{}",
+        listed.stderr
+    );
 }
 
 fn new_mission(repo: &Repo, decided: &[&str]) -> String {

@@ -87,12 +87,12 @@ fn waiting<'a>(snapshot: &MissionSnapshot, questions: &'a [Question]) -> Option<
 pub enum Disposition {
     /// An interrupt: the run ends, and nothing is recorded.
     Interrupted,
-    /// An agent's question is open: the inbox shows it.
+    /// An agent's question is open: `status` shows it.
     Waiting {
         question: QuestionId,
         first_line: String,
     },
-    /// The mission is in `problem`: the inbox shows it.
+    /// The mission is in `problem`: `status` shows it.
     Problem,
     /// A human changed the mission during the run: it is as they left it.
     Left(MissionState),
