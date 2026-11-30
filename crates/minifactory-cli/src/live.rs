@@ -82,7 +82,7 @@ pub fn elapsed(seconds: u64, running: bool) -> String {
 }
 
 /// The lines of one drawing. The running phase has the tail under it, dimmed.
-pub fn render(frame: &Frame, colour: bool) -> Vec<String> {
+pub fn render(frame: &Frame, colour: bool, _columns: usize) -> Vec<String> {
     let dim = |text: &str| paint_with(colour, Tone::Dim, text);
     let mut lines = vec![format!("{}  {}", frame.id, frame.title)];
     if !frame.meta.is_empty() {
@@ -164,7 +164,7 @@ impl Screen {
     /// Draws `frame` in place of the last drawing.
     pub fn draw_frame(&mut self, frame: &Frame) {
         self.last = Some(Instant::now());
-        let lines = render(frame, reader().colour);
+        let lines = render(frame, reader().colour, 80);
         let mut text = String::new();
         if self.drawn > 0 {
             text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
@@ -197,6 +197,83 @@ impl Screen {
 mod tests {
     use super::*;
 
+    fn wide_frame(tail: &[&str]) -> Frame {
+        Frame {
+            id: "MIS-0001".to_owned(),
+            title: "T".repeat(200),
+            meta: "m".repeat(200),
+            phases: vec![Phase {
+                label: "coder".to_owned(),
+                state: PhaseState::Running {
+                    session: "SES-0001".to_owned(),
+                    seconds: 3,
+                },
+            }],
+            tail: tail.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+
+    /// The text of a drawn line without the screen's own colour codes.
+    fn visible(line: &str) -> String {
+        let mut out = String::new();
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                for end in chars.by_ref() {
+                    if end == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn no_drawn_line_is_wider_than_the_terminal() {
+        let long = "x".repeat(300);
+        let lines = render(&wide_frame(&[&long, "short"]), true, 80);
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        for line in &lines {
+            assert!(visible(line).chars().count() <= 80, "{line:?}");
+        }
+        assert!(visible(&lines[0]).starts_with("MIS-0001  TTT"));
+    }
+
+    #[test]
+    fn a_tail_line_loses_its_control_characters_and_keeps_its_words() {
+        let nasty =
+            "\u{1b}[32mgreen\u{1b}[0m and a\rcarriage\tx\u{7}bell\u{1b}]0;title\u{7}!\u{7f}";
+        let lines = render(&wide_frame(&[nasty]), false, 80);
+        let tail = lines.last().unwrap();
+        assert!(!tail.chars().any(char::is_control), "{tail:?}");
+        for word in ["green", "and a", "carriage", "bell", "!"] {
+            assert!(tail.contains(word), "{word} in {tail:?}");
+        }
+        assert!(
+            !tail.contains("title"),
+            "the window-title sequence is dropped: {tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_title_with_control_characters_is_one_clean_line() {
+        let mut frame = wide_frame(&[]);
+        frame.title = "a\rb\u{1b}[31mc".to_owned();
+        let lines = render(&frame, false, 80);
+        assert_eq!(lines[0], "MIS-0001  abc");
+    }
+
+    #[test]
+    fn a_narrow_terminal_still_gets_one_row_for_each_line() {
+        let lines = render(&wide_frame(&["y".repeat(50).as_str()]), false, 20);
+        for line in &lines {
+            assert!(line.chars().count() <= 20, "{line:?}");
+        }
+    }
+
     #[test]
     fn a_session_that_did_not_exit_0_is_drawn_with_the_cross_and_its_ending() {
         let frame = Frame {
@@ -210,7 +287,7 @@ mod tests {
             }],
             ..Frame::default()
         };
-        let lines = render(&frame, false);
+        let lines = render(&frame, false, 80);
         assert_eq!(
             lines.last().map(String::as_str),
             Some("  ✗ coder  SES-0001  3s interrupted")
@@ -273,7 +350,7 @@ mod tests {
     #[test]
     fn the_frame_has_the_mission_one_line_per_phase_and_the_tail_under_the_running_one() {
         assert_eq!(
-            render(&frame(), false),
+            render(&frame(), false, 80),
             [
                 "MIS-0002  Counting",
                 "lane full · difficulty high · model sonnet",
@@ -291,7 +368,7 @@ mod tests {
 
     #[test]
     fn colour_is_for_the_states_and_the_dimmed_text_only() {
-        let lines = render(&frame(), true);
+        let lines = render(&frame(), true, 80);
         assert!(
             lines[3].contains("\u{1b}[32m✓ coder   \u{1b}[0m"),
             "{}",
@@ -318,7 +395,7 @@ mod tests {
     fn the_tail_is_shown_only_under_a_running_phase() {
         let mut done = frame();
         done.phases.remove(1);
-        let lines = render(&done, false);
+        let lines = render(&done, false, 80);
         assert!(
             !lines.iter().any(|line| line.contains("three")),
             "{lines:?}"
