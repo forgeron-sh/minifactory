@@ -1924,6 +1924,34 @@ fn session_log(setup: &Setup) -> String {
         .unwrap_or_else(|err| format!("no log at {}: {err}", path.display()))
 }
 
+const LOG_REF: &str = "refs/minifactory/logs/SES-0001";
+
+/// The log of `SES-0001` in the store, `None` when it has no ref.
+fn kept_log(setup: &Setup) -> Option<Vec<u8>> {
+    setup
+        .repo
+        .store()
+        .read_log("SES-0001".parse().unwrap())
+        .unwrap()
+}
+
+/// The store holds, on the log ref, the same bytes as the local file (DEC-0039).
+fn assert_log_kept(setup: &Setup) {
+    let file = std::fs::read(
+        setup
+            .repo
+            .path
+            .join(".git/minifactory/sessions/SES-0001.log"),
+    )
+    .unwrap();
+    assert!(!file.is_empty());
+    assert_eq!(kept_log(setup), Some(file));
+    assert_eq!(
+        git(&setup.repo.path, &["rev-list", "--count", LOG_REF]),
+        "1"
+    );
+}
+
 #[test]
 fn the_session_log_holds_what_the_agent_wrote_and_run_still_prints_it() {
     let setup = Setup::new();
@@ -1942,6 +1970,7 @@ fn the_session_log_holds_what_the_agent_wrote_and_run_still_prints_it() {
     for line in ["role=[coder]", "from the caller", "on stderr"] {
         assert!(log.lines().any(|each| each == line), "{line}: {log}");
     }
+    assert_log_kept(&setup);
 }
 
 #[test]
@@ -1959,6 +1988,7 @@ fn the_session_log_is_whole_when_the_agent_exits_non_zero() {
     for line in ["role=[coder]", "on stderr"] {
         assert!(log.lines().any(|each| each == line), "{line}: {log}");
     }
+    assert_log_kept(&setup);
 }
 
 #[test]
@@ -1977,4 +2007,105 @@ fn the_session_log_keeps_what_was_written_before_a_timeout() {
     let log = session_log(&setup);
     assert!(log.contains("role=[coder]\n"), "{log}");
     assert!(log.contains("arg=["), "{log}");
+    assert_log_kept(&setup);
+}
+
+/// An agent that is this command line, run as `sh -c`, instead of the test agent.
+fn agent_command(setup: &Setup, script: &str) {
+    setup.config(&format!(
+        "command = [\"/bin/sh\", \"-c\", {script:?}]\nprompt = {PROMPT:?}\n"
+    ));
+}
+
+#[test]
+fn a_session_that_wrote_nothing_keeps_no_log_ref_and_says_nothing() {
+    let setup = Setup::new();
+    agent_command(&setup, "exit 0");
+    let run = setup.run_with(&setup.repo.path, None, &[], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert_eq!(kept_log(&setup), None);
+    assert_eq!(
+        git(
+            &setup.repo.path,
+            &["for-each-ref", "refs/minifactory/logs/"]
+        ),
+        ""
+    );
+}
+
+#[test]
+fn a_session_whose_log_file_is_gone_keeps_no_log_ref_and_says_nothing() {
+    let setup = Setup::new();
+    let file = setup
+        .repo
+        .path
+        .join(".git/minifactory/sessions/SES-0001.log");
+    agent_command(
+        &setup,
+        &format!("echo output; sleep 0.3; rm -f {}", file.display()),
+    );
+    let run = setup.run_with(&setup.repo.path, None, &[], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert!(!file.exists());
+    assert_eq!(kept_log(&setup), None);
+}
+
+#[test]
+fn a_log_that_cannot_be_stored_is_one_warning_and_changes_no_exit_code() {
+    for (exit, expected) in [("0", 0), ("3", 3)] {
+        let setup = Setup::new();
+        // A log already on the ref: a log is never rewritten, so the write is refused.
+        let tree = git(
+            &setup.repo.path,
+            &["hash-object", "-w", "-t", "tree", "/dev/null"],
+        );
+        let commit = git(&setup.repo.path, &["commit-tree", &tree, "-m", "planted"]);
+        git(&setup.repo.path, &["update-ref", LOG_REF, &commit]);
+        let run = setup.run_with(
+            &setup.repo.path,
+            None,
+            &[("AGENT_STDIO", "1"), ("AGENT_EXIT", exit)],
+            &CODER,
+        );
+        assert_eq!(run.code, expected, "{}", run.stderr);
+        let warnings: Vec<&str> = run
+            .stderr
+            .lines()
+            .filter(|line| line.contains("log"))
+            .filter(|line| line.contains("minifactory logs SES-0001"))
+            .collect();
+        assert_eq!(warnings.len(), 1, "{}", run.stderr);
+        assert!(warnings[0].contains("SES-0001"), "{}", warnings[0]);
+        assert_eq!(git(&setup.repo.path, &["rev-parse", LOG_REF]), commit);
+    }
+}
+
+/// A bare authority the clone sends to.
+fn with_authority(setup: &Setup) -> PathBuf {
+    let bare = setup.repo.outside().join("authority.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "-q", "--bare"]);
+    setup
+        .repo
+        .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
+    bare
+}
+
+#[test]
+fn the_push_at_the_end_of_the_session_sends_its_log() {
+    let setup = Setup::new();
+    let bare = with_authority(&setup);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let local = git(&setup.repo.path, &["rev-parse", LOG_REF]);
+    assert_eq!(git(&bare, &["rev-parse", LOG_REF]), local);
+    assert_eq!(
+        git(&bare, &["show", &format!("{LOG_REF}:SES-0001.log")]).trim_end(),
+        String::from_utf8(kept_log(&setup).unwrap())
+            .unwrap()
+            .trim_end()
+    );
 }
