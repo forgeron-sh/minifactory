@@ -47,5 +47,5 @@ Complete: 5 of 5 milestones; fmt, clippy (`--workspace --all-targets -D warnings
 
 ## Notebook candidates
 
-- `run` and `orchestrate` each call the spawn separately; `orchestrate` (`orchestrate.rs:760`) still lets the agent inherit stdout and writes no log. DEC-0038 names `run`; a session started by `orchestrate` has no log. Not changed (outside `touches`).
+- `orchestrate` launches `minifactory run`, so its sessions get a log too; `orchestrate` itself prints the agent's output as `run` forwards it.
 - A `DRIVES` constant for `.minifactory/drives` would remove the literal in `worktree.rs`.
