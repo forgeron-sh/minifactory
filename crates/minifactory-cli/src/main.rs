@@ -10,6 +10,7 @@ mod diff;
 mod drive;
 mod failure;
 mod fix;
+mod help;
 mod init;
 mod instructions;
 mod logs;
@@ -39,8 +40,8 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
+use clap::FromArgMatches;
 use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser};
 
 use crate::actor::Actor;
 use crate::cli::{
@@ -58,9 +59,13 @@ fn main() -> ExitCode {
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let cli = match Cli::try_parse_from(args) {
+    let mut command = help::command();
+    let cli = match command
+        .try_get_matches_from_mut(args)
+        .and_then(|matches| Cli::from_arg_matches(&matches))
+    {
         Ok(cli) => cli,
-        Err(err) => return usage(&err),
+        Err(err) => return usage(&err.format(&mut command)),
     };
     let json = cli.json;
     if let Command::Run {
@@ -68,7 +73,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     } = &cli.command
         && ids.len() != 1
     {
-        let err = Cli::command().error(
+        let err = help::command().error(
             ErrorKind::WrongNumberOfValues,
             "--step takes exactly one MIS-ID",
         );

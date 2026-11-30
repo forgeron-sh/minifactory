@@ -301,7 +301,7 @@ impl Command {
 
 #[derive(Debug, Subcommand)]
 pub enum QuestionCommand {
-    /// Ask the human from an agent session: the question waits in the inbox. Its
+    /// Ask the human from an agent session: the question waits for an answer, listed by `status`. Its
     /// mission and session come from MINIFACTORY_SESSION.
     Ask {
         /// One or more lines.
@@ -316,6 +316,7 @@ pub enum QuestionCommand {
 #[derive(Debug, Subcommand)]
 pub enum DriveCommand {
     /// Create a drive. A human gate.
+    #[command(hide = true)]
     Create {
         #[arg(long, allow_hyphen_values = true)]
         name: String,
@@ -354,6 +355,7 @@ pub enum DriveCommand {
     },
     /// Set the drive's size caps, in bytes and in files; either or both. A human gate
     /// (DEC-0018).
+    #[command(hide = true)]
     Caps {
         #[arg(value_name = "DRV-ID")]
         id: String,
@@ -364,6 +366,7 @@ pub enum DriveCommand {
     },
     /// Delete the content of a drive whose mission is done or abandoned, or of every
     /// such drive when no identifier is given. A human gate (DEC-0014).
+    #[command(hide = true)]
     Clean {
         #[arg(value_name = "DRV-ID")]
         id: Option<String>,
