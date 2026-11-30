@@ -39,13 +39,13 @@
 - **Diverged ref at the authority** (above): exit 0, one warning, log not sent, session end sent.
 - **Second clone**: the covering test fails before `sync` (exit 1) and passes after, so it can fail.
 - **`-f` on a store-only log**: covered by the `-f` test; prints the last lines and exits 0.
-- **Log ref with a non-log commit** from a fetch: `read_log` returns a corrupt-ref error (`holds no SES-….log`), as the store tests expect; `logs` reports it as a failure, not a panic.
+- **Log ref with a non-log commit** from a fetch: read of `read_log` only, not run: it returns a corrupt-ref error (`holds no SES-….log`) and `logs` turns it into a failure, so no panic is expected.
 - Old code: the new store tests and the CLI tests need `Store::write_log` and `read_log`, which do not exist at `cf222b4`, so they fail to compile there. I could not run them against the old binary separately; the test that matters for the order, `run_records_heartbeats_and_its_end_while_another_process_holds_the_lock`, failed with the log first (coder's account in `report.md`) and passes at head.
 - The lock tests (`while_another_process_holds_the_lock`, store `lock::`) were part of the full run; they passed.
 
 ## Process
 
-- Tests before code in every milestone: `9146b34` before `9fcc144`, `4ca167b` before `9fcc144`, `803ec45` before `c08e53a`. Each tests commit adds only.
+- Tests before code: milestones 2 to 4 yes (`803ec45` holds tests only, before `c08e53a`). Milestone 1 only in part: its two "tests" commits (`9146b34`, `4ca167b`) also hold the store code they test (`layout.rs`, `lib.rs`, `log.rs`); only the fetch change in `transport.rs` (`9fcc144`) comes after its tests. Process finding, not one of the four blocking tests. I did not build each tests commit alone.
 - Every changed file is inside `touches` (plus `report.md`). No dependency added. No existing assertion weakened: the test diffs only add lines.
 - No `unwrap`, `panic` or `let _ =` in the added source. The match in `fetch` replaces the `Named` wildcard-free match by an `Option<Named>` match with `None` joined to `Content`: all variants still answer; the comment says why.
 
