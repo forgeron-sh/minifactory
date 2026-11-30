@@ -232,7 +232,7 @@ fn there_is_no_command_that_adds_a_milestone_to_a_mission() {
         vec!["mission", "edit", "MIS-0001"],
     ] {
         let run = repo.run(&args);
-        let line = run.assert_one_line_error();
+        let line = run.assert_usage_error();
         assert!(line.contains("invalid command line"), "{args:?}: {line}");
     }
     let help = repo.run(&["milestone", "--help"]);

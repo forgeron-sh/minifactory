@@ -244,7 +244,9 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
         .git(&["rev-parse", "refs/minifactory/counters/sessions"]);
     for args in [
         &CODER[..],
-        &["run", "MIS-0001", "--launch", "coder", "--lane", "full", "--json"][..],
+        &[
+            "run", "MIS-0001", "--launch", "coder", "--lane", "full", "--json",
+        ][..],
     ] {
         let run = setup.run(args);
         let line = run.assert_one_line_error();

@@ -384,7 +384,7 @@ fn a_stop_after_a_session_launches_nothing_more() {
     );
     let stop = Stop {
         reason: "interrupted".to_owned(),
-        next: format!("minifactory orchestrate {ID}"),
+        next: format!("minifactory run {ID}"),
     };
     script.after = After::Stop(stop.clone());
     let outcome = drive(id(), &mut script).unwrap();
@@ -412,7 +412,7 @@ fn assert_interrupted(outcome: &Outcome) {
     match outcome {
         Outcome::Stopped(stop) => {
             assert_eq!(stop.reason, "interrupted");
-            assert_next(stop, "minifactory orchestrate");
+            assert_next(stop, "minifactory run");
         }
         Outcome::Merged => panic!("merged"),
     }

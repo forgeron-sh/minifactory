@@ -270,8 +270,8 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     let f = seeded();
     let screen = detail_screen(&f, Section::Queued, "MIS-0002", false);
     for command in [
-        "minifactory orchestrate MIS-0002",
-        "minifactory run MIS-0002 <role>",
+        "minifactory run MIS-0002",
+        "minifactory run MIS-0002 --step",
         "minifactory merge MIS-0002",
         "h  minifactory mission hold MIS-0002 \"<reason>\" --next \"minifactory mission release MIS-0002\"",
     ] {

@@ -184,7 +184,7 @@ fn drive_create_records_the_fields_given() {
         }
         args.extend([option, value]);
         let run = repo.run(&args);
-        let line = run.assert_one_line_error();
+        let line = run.assert_usage_error();
         assert!(line.contains(value), "{option}: {line}");
     }
     assert_eq!(refs(&repo.path), before);

@@ -353,7 +353,7 @@ fn a_lane_flag_equal_to_the_missions_is_accepted_and_a_different_one_refused() {
     }
     let (why, fix) = resolve_lane(&mission, Some(Lane::Light), Role::Reviewer).unwrap_err();
     assert!(why.contains("light") && why.contains("full"), "{why}");
-    assert_eq!(fix, "minifactory run MIS-0004 reviewer");
+    assert_eq!(fix, "minifactory run MIS-0004 --launch reviewer");
 }
 
 #[test]
@@ -396,7 +396,7 @@ fn a_mission_without_a_lane_takes_the_flag_or_refuses_naming_the_fix() {
     assert!(found.why.contains("{lane}"), "{found:?}");
     assert_eq!(
         found.fix.as_deref(),
-        Some("minifactory run MIS-0002 coder --lane light|full")
+        Some("minifactory run MIS-0002 --launch coder --lane light|full")
     );
 }
 
@@ -713,11 +713,10 @@ fn a_role_is_accepted_only_on_its_turn() {
                 assert!(why.contains(state.as_str()), "{role} on {state}: {why}");
                 assert!(why.contains("MIS-0003"), "{role} on {state}: {why}");
                 assert!(!fix.is_empty(), "{role} on {state}");
-                if let Some(fitting) = fitting {
-                    assert!(
-                        fix.contains(&format!("minifactory run MIS-0003 {fitting}")),
-                        "{role} on {state}: {fix}"
-                    );
+                match fitting {
+                    Some(Role::Author) => assert_eq!(fix, "minifactory mission ready MIS-0003"),
+                    Some(_) => assert_eq!(fix, "minifactory run MIS-0003 --step"),
+                    None => {}
                 }
             }
         }
@@ -730,7 +729,7 @@ fn a_coder_resumes_a_running_mission_at_round_zero_and_no_one_else() {
     assert_eq!(fits(&mission, Role::Coder), Ok(()));
     for role in [Role::Reviewer, Role::Fixer, Role::Author] {
         let (_, fix) = fits(&mission, role).unwrap_err();
-        assert_eq!(fix, "minifactory run MIS-0003 coder", "{role}");
+        assert_eq!(fix, "minifactory run MIS-0003 --step", "{role}");
     }
 }
 
@@ -738,7 +737,7 @@ fn a_coder_resumes_a_running_mission_at_round_zero_and_no_one_else() {
 fn a_coder_is_refused_on_a_running_mission_past_round_zero() {
     for round in 1..=MAX_FIX_ROUNDS {
         let (_, fix) = fits(&snapshot(MissionState::Running, round), Role::Coder).unwrap_err();
-        assert_eq!(fix, "minifactory run MIS-0003 fixer", "round {round}");
+        assert_eq!(fix, "minifactory run MIS-0003 --step", "round {round}");
     }
 }
 

@@ -404,13 +404,14 @@ fn an_empty_queue_prints_nothing_to_orchestrate_and_exits_0() {
 }
 
 #[test]
-fn a_mission_named_still_runs_as_before() {
+fn orchestrate_takes_no_mission() {
     let fx = Fx::new();
     fx.add_mission(true);
     let run = fx.queue(&[], &["MIS-0002"]);
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert_eq!(fx.coders(), ["MIS-0002"]);
+    run.assert_usage_error();
+    assert!(fx.coders().is_empty());
     assert_eq!(fx.mission_n(1).state, MissionState::Ready);
+    assert_eq!(fx.mission_n(2).state, MissionState::Ready);
 }
 
 // MIS-0056 milestone 3: a done mission whose branch is merged is not carried again.

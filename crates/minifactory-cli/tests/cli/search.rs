@@ -303,7 +303,7 @@ fn type_keeps_one_kind_only() {
 fn an_unknown_type_is_a_usage_error() {
     let repo = seeded();
     let run = repo.run(&["search", QUERY, "--type", "widgets"]);
-    let line = run.assert_one_line_error();
+    let line = run.assert_usage_error();
     assert!(line.contains("widgets"), "{line}");
 }
 

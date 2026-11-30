@@ -54,9 +54,6 @@ mod orchestrate;
 #[cfg(unix)]
 mod orchestrate_queue;
 #[cfg(test)]
-#[cfg(unix)]
-mod run_missions;
-#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod pipe;
@@ -70,6 +67,9 @@ mod read;
 mod review;
 #[cfg(test)]
 mod roles;
+#[cfg(test)]
+#[cfg(unix)]
+mod run_missions;
 // The fake agent is a shell script.
 #[cfg(test)]
 #[cfg(unix)]

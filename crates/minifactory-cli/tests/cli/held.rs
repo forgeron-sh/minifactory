@@ -79,7 +79,15 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         assert_run_refused(&setup, role);
     }
     // Dry run too: the refusal does not depend on launching.
-    let dry = setup.run(&["run", "MIS-0001", "--launch", "reviewer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "reviewer",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     let line = dry.assert_one_line_error();
     assert!(line.contains(RELEASE), "{line}");
 
@@ -91,7 +99,15 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
     let inbox = run(dir, &["inbox"]);
     assert!(!inbox.stdout.contains("MIS-0001"), "{}", inbox.stdout);
 
-    let dry = setup.run(&["run", "MIS-0001", "--launch", "reviewer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "reviewer",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     assert_eq!(dry.code, 0, "{}", dry.stderr);
     assert!(
         dry.stdout.contains("MINIFACTORY_ROLE=reviewer"),
@@ -151,7 +167,15 @@ fn a_fix_round_is_not_lost_by_a_hold() {
     step(dir, &["mission", "release", "MIS-0001"]);
     let after = current(&setup.repo);
     assert_eq!((after.state, after.round), (MissionState::Running, 1));
-    let dry = setup.run(&["run", "MIS-0001", "--launch", "fixer", "--lane", "full", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "fixer",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     assert_eq!(dry.code, 0, "{}", dry.stderr);
     step_as(dir, "fixer", &["fix", "start", "FIX-0001"]);
 }

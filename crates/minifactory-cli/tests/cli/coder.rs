@@ -242,5 +242,5 @@ fn a_step_out_of_order_is_refused_naming_the_expected_step_and_writes_nothing() 
         "coder",
         &["milestone", "tests-written", "MIL-0001"],
     );
-    run.assert_one_line_error();
+    run.assert_usage_error();
 }

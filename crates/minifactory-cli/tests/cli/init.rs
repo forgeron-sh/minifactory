@@ -153,10 +153,10 @@ fn the_repository_is_found_from_a_subdirectory() {
 }
 
 #[test]
-fn a_usage_error_is_one_line_and_exit_code_1() {
+fn a_usage_error_is_one_line_and_exit_code_2() {
     let repo = Repo::new();
     for args in [&["frobnicate"][..], &["list"], &["init", "--authority"]] {
-        repo.run(args).assert_one_line_error();
+        repo.run(args).assert_usage_error();
     }
     let help = repo.run(&["--help"]);
     assert_eq!(help.code, 0);

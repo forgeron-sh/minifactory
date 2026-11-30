@@ -41,7 +41,11 @@ fn step_goes_coder_then_reviewer_then_merge() {
     // The merge: no session, the base moves, and nothing comes after.
     let run = fx.run_mission(&[], &["--step"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
-    assert!(run.stdout.contains("merged MIS-0001 into"), "{}", run.stdout);
+    assert!(
+        run.stdout.contains("merged MIS-0001 into"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(next_lines(&run), Vec::<&str>::new(), "{}", run.stdout);
     assert_eq!(fx.launched(), ["coder", "reviewer"]);
     assert_ne!(fx.base_tip(), before, "the base did not advance");
@@ -133,7 +137,7 @@ fn step_stops_when_the_session_does_not_move_the_mission() {
         "{}",
         run.stdout
     );
-    assert!(run.stdout.contains("minifactory show MIS-0001"));
+    assert!(run.stdout.contains("minifactory board MIS-0001"));
     assert_eq!(fx.launched(), ["coder"]);
 }
 

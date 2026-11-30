@@ -161,7 +161,12 @@ fn list_filters_by_state() {
         (&["list", "widgets"], "widgets"),
     ] {
         let run = repo.run(args);
-        let line = run.assert_one_line_error();
+        // An unknown type is refused by the parser, any other filter by the command.
+        let line = if args == &["list", "widgets"][..] {
+            run.assert_usage_error()
+        } else {
+            run.assert_one_line_error()
+        };
         assert!(line.contains(named), "{args:?}: {line}");
     }
 }

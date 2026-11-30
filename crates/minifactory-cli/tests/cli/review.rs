@@ -157,7 +157,7 @@ fn a_mission_in_problem_can_also_be_resolved_as_done_and_only_one_in_problem() {
         assert_eq!(refs(&repo.path), before);
     }
     repo.run(&["mission", "resolve", "MIS-0001", "maybe"])
-        .assert_one_line_error();
+        .assert_usage_error();
     for round in 1..=3 {
         let finding = format!("round {round}");
         let value = reviewer(
