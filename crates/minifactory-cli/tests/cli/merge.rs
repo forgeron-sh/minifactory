@@ -296,6 +296,22 @@ fn an_unsaved_drive_file_keeps_the_mission_worktree_with_one_warning() {
 }
 
 #[test]
+fn a_mission_worktree_holding_a_read_only_drive_is_removed_by_the_merge() {
+    // Run as root, the read-only drive stops nothing: the test then proves nothing.
+    let repo = setup(&passing());
+    let wt = wt_path(&repo);
+    write_file(&folder(&wt, "DRV-0001"), "findings/a.md", "saved\n");
+    step_as(&wt, "coder", &["drive", "save", "DRV-0001"]);
+    let restored = step_as(&wt, "reviewer", &["--json", "drive", "restore", "DRV-0001"]);
+    assert_eq!(restored.json()["read_only"], true);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(!wt.exists(), "the mission's worktree is left");
+    assert!(run.stdout.contains("worktree removed"), "{}", run.stdout);
+    assert_eq!(run.stderr, "");
+}
+
+#[test]
 fn an_already_merged_mission_exits_0_and_changes_nothing() {
     let repo = setup(&passing());
     repo.git(&["merge", "-q", "--no-edit", BRANCH]);
