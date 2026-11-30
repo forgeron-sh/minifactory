@@ -146,7 +146,7 @@ mod pty {
                 let text = self.text();
                 if text
                     .split_once(ENTER_SCREEN)
-                    .is_some_and(|(_, screen)| screen.contains("Queued"))
+                    .is_some_and(|(_, screen)| screen.contains("QUEUED"))
                 {
                     return;
                 }
