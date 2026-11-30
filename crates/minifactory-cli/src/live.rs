@@ -81,10 +81,104 @@ pub fn elapsed(seconds: u64, running: bool) -> String {
     }
 }
 
-/// The lines of one drawing. The running phase has the tail under it, dimmed.
-pub fn render(frame: &Frame, colour: bool, _columns: usize) -> Vec<String> {
-    let dim = |text: &str| paint_with(colour, Tone::Dim, text);
-    let mut lines = vec![format!("{}  {}", frame.id, frame.title)];
+/// `text` as one run of visible characters: escape sequences are dropped whole (the
+/// ones a tool prints for colour, a cursor move or a window title), a tab becomes a
+/// space and every other control character goes. What a session's log holds is the
+/// agent's own bytes: left as they are they move the cursor and break the redraw.
+pub fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                // CSI: parameters, then a final byte 0x40 to 0x7e.
+                Some('[') => {
+                    for end in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&end) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: up to a BEL or the two-character ST.
+                Some(']') => {
+                    while let Some(end) = chars.next() {
+                        if end == '\u{7}' {
+                            break;
+                        }
+                        if end == '\u{1b}' {
+                            chars.next_if_eq(&'\\');
+                            break;
+                        }
+                    }
+                }
+                // Any other escape is the character after it, dropped with it.
+                Some(_) | None => {}
+            },
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `line` cut to `columns` visible characters, ending in `…` when it was cut. The
+/// colour codes of this module's own painting are kept whole and do not count, and a
+/// reset follows a cut so no colour leaks into the next row.
+pub fn clip(line: &str, columns: usize) -> String {
+    let visible = |text: &str| {
+        let mut count = 0;
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                for end in chars.by_ref() {
+                    if end == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                count += 1;
+            }
+        }
+        count
+    };
+    if visible(line) <= columns {
+        return line.to_owned();
+    }
+    let keep = columns.saturating_sub(1);
+    let mut out = String::new();
+    let mut count = 0;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            out.push(c);
+            for end in chars.by_ref() {
+                out.push(end);
+                if end == 'm' {
+                    break;
+                }
+            }
+        } else if count < keep {
+            out.push(c);
+            count += 1;
+        } else {
+            break;
+        }
+    }
+    if columns > 0 {
+        out.push('…');
+    }
+    if line.contains('\u{1b}') {
+        out.push_str("\u{1b}[0m");
+    }
+    out
+}
+
+/// The lines of one drawing, each one terminal row of `columns` at most. The running
+/// phase has the tail under it, dimmed.
+pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
+    let dim = |text: &str| paint_with(colour, Tone::Dim, &plain(text));
+    let mut lines = vec![format!("{}  {}", plain(&frame.id), plain(&frame.title))];
     if !frame.meta.is_empty() {
         lines.push(dim(&frame.meta));
     }
@@ -96,7 +190,7 @@ pub fn render(frame: &Frame, colour: bool, _columns: usize) -> Vec<String> {
         .max()
         .unwrap_or(0);
     for phase in &frame.phases {
-        let label = format!("{:<width$}", phase.label);
+        let label = format!("{:<width$}", plain(&phase.label));
         match &phase.state {
             PhaseState::Done { session, seconds } => lines.push(format!(
                 "  {}  {session}  {}",
@@ -122,10 +216,16 @@ pub fn render(frame: &Frame, colour: bool, _columns: usize) -> Vec<String> {
                 elapsed(*seconds, false),
                 paint_with(colour, Tone::Danger, how)
             )),
-            PhaseState::Pending => lines.push(format!("  ○ {}", phase.label)),
+            PhaseState::Pending => lines.push(format!("  ○ {}", plain(&phase.label))),
         }
     }
-    lines
+    lines.iter().map(|line| clip(line, columns)).collect()
+}
+
+/// The width of the terminal on stderr, where the screen is drawn; 80 when it cannot be
+/// read.
+fn columns() -> usize {
+    crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns))
 }
 
 /// Draws frames in place on stderr: each drawing first erases the previous one.
@@ -164,7 +264,7 @@ impl Screen {
     /// Draws `frame` in place of the last drawing.
     pub fn draw_frame(&mut self, frame: &Frame) {
         self.last = Some(Instant::now());
-        let lines = render(frame, reader().colour, 80);
+        let lines = render(frame, reader().colour, columns().saturating_sub(1).max(1));
         let mut text = String::new();
         if self.drawn > 0 {
             text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
