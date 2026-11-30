@@ -1215,9 +1215,6 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     });
     // Before the session's end is recorded: a reader that sees it ended sees its log whole.
     capture.finish();
-    // Whatever the ending, and before the end is recorded, so the push that carries the
-    // end carries the log (DEC-0039).
-    recorder.keep_log(&store);
     let ended = match ended {
         Ok(ended) => ended,
         Err(err) => {
@@ -1677,6 +1674,7 @@ impl<'a> Recorder<'a> {
         }
         let at = self.at();
         self.write(SessionEvent::Ended { at, how }, "its end");
+        self.keep_log();
         // The push of a record sends the session's ref alone: the log goes with a full one.
         if self.log_kept {
             self.push_save();
@@ -1684,10 +1682,13 @@ impl<'a> Recorder<'a> {
         self.finish(limit);
     }
 
-    /// Keeps the session's log file in the store (DEC-0039). A session with no file or an
+    /// Keeps the session's log file in the store (DEC-0039), once the agent's output is
+    /// all in it. It takes the store lock, so it comes after the end is recorded: the
+    /// end is never held up by another writer (DEC-0034). A session with no file or an
     /// empty one gets no ref, and that is not an error. A failure is one warning, never
     /// a change of `run`'s exit code.
-    fn keep_log(&mut self, store: &Store) {
+    fn keep_log(&mut self) {
+        let store = self.store;
         let path = crate::logs::path(store.common_dir(), self.id);
         let id = self.id;
         let bytes = match std::fs::read(&path) {
