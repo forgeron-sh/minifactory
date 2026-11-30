@@ -1,7 +1,7 @@
 +++
 id = "MIS-0058"
 title = "A coder resumes a mission whose milestones are under way"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
