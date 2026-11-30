@@ -13,7 +13,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 ## Read
 
-1. `minifactory show <MIS-ID>`: the mission (objective, scope, checklist, `touches`, `lane`), its milestones, its fix items by round, and on the first line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, where each verdict lists the identifiers of the fix items it created (the findings themselves are in `minifactory show <FIX-ID>`, one item each).
+1. `minifactory show <MIS-ID>`: the mission (objective, scope, checklist, `touches`, `lane`), its milestones, its fix items by round, and on the `drive` line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, where each verdict lists the identifiers of the fix items it created (the findings themselves are in `minifactory show <FIX-ID>`, one item each).
 2. The mission drive holds the coder's work. Run `minifactory drive restore <DRV-ID>`, then read in `.minifactory/drives/<DRV-ID>/`: the coder's notes and contracts in `milestones/<MIL-ID>/`, the coder's report (`report.md`, in the folder of the last milestone), and, after a fix round, the fixer's `fixes/<N>/report.md`. The coder's and fixer's `findings/` are proposals for the notebook: see "The notebook".
 3. `minifactory notebook --for <MIS-ID>`: the open notes whose file matches the mission's touches. A note whose disposition is `accepted` is an accepted risk: do not block on it or on a variant of it.
 4. If the branch is still moving, stop and say so. A report that starts with `Blocked:` has the same outcome as a blocking finding that needs a human (see "Verdicts").
