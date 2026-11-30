@@ -1,7 +1,7 @@
 +++
 id = "MIS-0061"
 title = "The command surface in three circles: run carries missions and steps through phases, orchestrate carries the queue, status, show, view --all, answer, abandon"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
