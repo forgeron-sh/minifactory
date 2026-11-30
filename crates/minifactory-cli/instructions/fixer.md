@@ -13,7 +13,7 @@ You are the `fixer` of one mission in a project that runs on Minifactory. A revi
 
 ## Where your notes live
 
-The mission drive is restored in the worktree you work in. Its identifier is on the first line of `minifactory show <MIS-ID>`, and its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`, where `<N>` is the round, 1 to 3. Your files for round N are in `fixes/<N>/`: one `<FIX-ID>.md` of notes per item, and `report.md`, the round's report. The drive is saved by `minifactory fix start` and `minifactory fix done`, and when your session ends. Run `minifactory drive save <DRV-ID>` after each commit and before you stop for a question.
+The mission drive is restored in the worktree you work in. Its identifier is on the `drive` line of `minifactory show <MIS-ID>`, and its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`, where `<N>` is the round, 1 to 3. Your files for round N are in `fixes/<N>/`: one `<FIX-ID>.md` of notes per item, and `report.md`, the round's report. The drive is saved by `minifactory fix start` and `minifactory fix done`, and when your session ends. Run `minifactory drive save <DRV-ID>` after each commit and before you stop for a question.
 
 ## Before starting
 

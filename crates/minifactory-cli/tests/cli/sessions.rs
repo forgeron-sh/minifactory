@@ -130,11 +130,10 @@ fn entity<'a>(entities: &'a [Value], id: &str) -> &'a Value {
 fn list_shows_each_session_with_its_state() {
     let (repo, _) = seeded();
     let text = ok(&repo, &["list", "sessions"]).stdout;
-    for (id, state, role, host) in OF_FIRST {
+    for (id, state, role, _host) in OF_FIRST {
         let line = line_of(&text, id);
         assert!(line.contains(state), "{line}");
         assert!(line.contains(role), "{line}");
-        assert!(line.contains(host), "{line}");
     }
     assert!(line_of(&text, "SES-0005").contains("running"));
 
@@ -187,7 +186,7 @@ fn show_gives_each_session_its_state() {
     for (id, state, role, host) in OF_FIRST {
         let text = ok(&repo, &["show", id]).stdout;
         let first = text.lines().next().unwrap();
-        assert_eq!(first, format!("{id}  session  {state}"));
+        assert_eq!(first, format!("session {id} {state}"));
         assert!(text.contains(role), "{text}");
         assert!(text.contains(host), "{text}");
         assert!(text.contains("MIS-0001"), "{text}");
@@ -248,18 +247,15 @@ fn board_lists_the_sessions_of_its_mission() {
     let (repo, now) = seeded();
     let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     let lines: Vec<&str> = text.lines().collect();
-    let section = lines
-        .iter()
-        .position(|line| *line == "sessions")
-        .unwrap_or_else(|| panic!("no sessions section in\n{text}"));
-    for (id, state, role, host) in OF_FIRST {
-        let line = lines[section..]
+    for (id, state, role, _host) in OF_FIRST {
+        let line = lines
             .iter()
-            .find(|line| line.contains(id))
+            .find(|line| line.starts_with(&format!("session {id} ")))
             .unwrap_or_else(|| panic!("{id} not in the sessions of\n{text}"));
-        assert!(line.contains(state), "{line}");
         assert!(line.contains(role), "{line}");
-        assert!(line.contains(host), "{line}");
+        // The plain board says how a session ended, or that it runs or is stale.
+        let words = if state == "ended" { "exited 3" } else { state };
+        assert!(line.ends_with(words), "{line}");
     }
     assert!(!text.contains("SES-0005"), "{text}");
     assert!(!text.contains("other-host"), "{text}");
@@ -297,7 +293,10 @@ fn a_board_without_sessions_says_so() {
     let store = repo.store();
     mission(&store, "Quiet", 1);
     let text = ok(&repo, &["show", "MIS-0001"]).stdout;
-    assert!(text.lines().any(|line| line == "sessions: none"), "{text}");
+    assert!(
+        !text.lines().any(|line| line.starts_with("session ")),
+        "{text}"
+    );
     let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     assert_eq!(value["sessions"], Value::Array(Vec::new()));
 }

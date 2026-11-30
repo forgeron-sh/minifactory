@@ -29,7 +29,7 @@ pub fn valid(input: &str) -> Result<Output> {
     Ok(moved(
         &read,
         &group,
-        format!("{id} valid: {state}"),
+        format!("review {id} valid {state}"),
         json!({ "id": id.to_string(), "verdict": "valid" }),
     ))
 }
@@ -109,14 +109,14 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
     let ids: Vec<String> = ids.iter().map(ToString::to_string).collect();
     let line = if ids.is_empty() {
         format!(
-            "{id} not valid after round {}: {}, a human decides with minifactory mission resolve {id} done|abandoned",
+            "review {id} not-valid round {} {}",
             mission.round, mission.state
         )
     } else {
         format!(
-            "{id} not valid: round {} opened with {}",
+            "review {id} not-valid round {} fixes {}",
             mission.round,
-            ids.join(", ")
+            ids.join(" ")
         )
     };
     let mut output = moved(

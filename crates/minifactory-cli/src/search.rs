@@ -31,12 +31,15 @@ struct Found {
 }
 
 impl Found {
-    fn lines(&self) -> impl Iterator<Item = String> + '_ {
-        std::iter::once(self.row.line()).chain(
-            self.hits
-                .iter()
-                .map(|(field, hit)| format!("  {field}:{}: {}", hit.line, hit.text)),
-        )
+    /// The row as `list` prints it, then one `hit` line for each line that holds the query.
+    fn plain_lines(&self) -> Vec<String> {
+        let mut lines = vec![self.row.plain_line()];
+        lines.extend(
+            self.hits.iter().map(|(field, hit)| {
+                format!("hit {} {field} {} {}", self.row.id, hit.line, hit.text)
+            }),
+        );
+        lines
     }
 
     fn json(&self) -> Value {
@@ -126,15 +129,29 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             }
         }
     }
-    let mut text: Vec<String> = found.iter().flat_map(Found::lines).collect();
-    if found.is_empty() {
-        text.push(format!("no match for \"{query}\""));
+    let mut text: Vec<String> = Vec::new();
+    for hit in &found {
+        text.extend(hit.plain_lines());
     }
-    text.extend(
-        strays
-            .iter()
-            .map(|(reference, reason)| format!("stray {reference}: {reason}")),
-    );
+    let rows: Vec<Row> = found.iter().map(|hit| hit.row.clone()).collect();
+    let mut styled = crate::shown::human_lines(&rows).into_iter();
+    let mut human: Vec<String> = Vec::new();
+    for hit in &found {
+        human.extend(styled.next());
+        human.extend(
+            hit.hits
+                .iter()
+                .map(|(field, at)| crate::ui::note(&format!("{field}:{}  {}", at.line, at.text))),
+        );
+    }
+    if found.is_empty() {
+        text.push(format!("matches 0 {query}"));
+        human.push(crate::ui::note(&format!("no match for \"{query}\"")));
+    }
+    for (reference, reason) in &strays {
+        text.push(format!("stray {reference} {reason}"));
+        human.push(crate::ui::warn(&format!("stray {reference}  {reason}")));
+    }
     Ok(Output::new(
         text,
         json!({
@@ -146,7 +163,8 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
                 .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
                 .collect::<Vec<_>>(),
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 /// One line of a field that holds the query.

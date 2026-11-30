@@ -76,11 +76,20 @@ pub fn ask(dir: &Path, role: &str, session: SessionId, args: &[&str]) -> Run {
     run
 }
 
-/// A refused command: exit 1, one line on stderr, and nothing written.
+/// A command that failed: exit 1, one line on stderr, and nothing written.
 fn refused(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> String {
     let before = state_of(dir);
     let run = with(dir, role, session, args);
     let line = run.assert_one_line_error().to_owned();
+    assert_eq!(state_of(dir), before, "{args:?} wrote something");
+    line
+}
+
+/// A command refused for who runs it: exit 3, one line on stderr, nothing written.
+fn refused_for_who(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> String {
+    let before = state_of(dir);
+    let run = with(dir, role, session, args);
+    let line = run.assert_one_line_refusal().to_owned();
     assert_eq!(state_of(dir), before, "{args:?} wrote something");
     line
 }
@@ -177,7 +186,7 @@ fn ask_with_options_records_them() {
 #[test]
 fn ask_refuses_the_human() {
     let (repo, coder) = seeded();
-    let line = refused(
+    let line = refused_for_who(
         &repo.path,
         None,
         Some(&coder.to_string()),
@@ -234,7 +243,7 @@ fn ask_refuses_a_session_that_is_not_live_or_not_its_role() {
     assert!(line.contains(&lost.to_string()), "{line}");
     assert!(line.contains("was lost"), "{line}");
     for marker in ["author", "reviewer", "fixer"] {
-        let line = refused(&repo.path, Some(marker), Some(&coder.to_string()), &args);
+        let line = refused_for_who(&repo.path, Some(marker), Some(&coder.to_string()), &args);
         assert!(line.contains(&coder.to_string()), "{line}");
         assert!(line.contains("coder"), "{line}");
         assert!(line.contains(marker), "{line}");
@@ -311,7 +320,7 @@ fn answer_refuses_each_agent_role() {
     let (repo, coder) = seeded();
     ask(&repo.path, "coder", coder, &["Keep it?"]);
     for (marker, _) in AGENTS {
-        let line = refused(
+        let line = refused_for_who(
             &repo.path,
             Some(marker),
             Some(&coder.to_string()),
@@ -461,7 +470,10 @@ fn list_filters_by_state_and_mission() {
         let lines: Vec<&str> = text.lines().filter(|line| line.contains("QST-")).collect();
         assert_eq!(lines.len(), expected.len(), "{filter:?}: {text}");
         for (line, id) in lines.iter().zip(expected) {
-            assert!(line.starts_with(id), "{filter:?}: {line}");
+            assert!(
+                line.starts_with(&format!("question {id}")),
+                "{filter:?}: {line}"
+            );
         }
         args.push("--json");
         let rows = ok(&repo, &args).json_lines();
@@ -476,7 +488,7 @@ fn list_filters_by_state_and_mission() {
             let id = entity["id"].as_str().unwrap();
             let state = if id == "QST-0001" { "answered" } else { "open" };
             assert_eq!(entity["state"], state, "{id}");
-            assert!(text.contains(&format!("{id}  {state}")), "{text}");
+            assert!(text.contains(&format!("question {id} {state}")), "{text}");
         }
     }
     for bad in [&["--state", "closed"][..], &["--mission", "MIS-1"]] {
@@ -497,21 +509,28 @@ fn list_filters_by_state_and_mission() {
 
 #[test]
 fn show_an_open_and_an_answered_question() {
-    let (repo, when) = asked_and_answered();
+    let (repo, _when) = asked_and_answered();
     let text = ok(&repo, &["show", "QST-0001"]).stdout;
     for expected in [
-        "QST-0001  question  answered",
-        "Keep the old flag?",
-        "It is read by two tools.",
-        "  1. yes",
-        "  2. no",
-        "session: SES-0001",
-        "MIS-0001",
-        "answer: yes",
-        &when,
+        "question QST-0001 answered",
+        "text Keep the old flag?",
+        "text It is read by two tools.",
+        "options yes",
+        "options no",
+        "session SES-0001",
+        "mission MIS-0001",
+        "answer text yes",
     ] {
-        assert!(text.contains(expected), "lacks {expected:?}:\n{text}");
+        assert!(
+            text.lines().any(|line| line == expected),
+            "lacks {expected:?}:\n{text}"
+        );
     }
+    let at = read(&repo, "QST-0001").answer.unwrap().at.as_unix_seconds();
+    assert!(
+        text.lines().any(|line| line == format!("answer at {at}")),
+        "{text}"
+    );
     let value = ok(&repo, &["show", "QST-0001", "--json"]).json();
     assert_eq!(value["id"], "QST-0001");
     assert_eq!(value["kind"], "question");
@@ -545,13 +564,16 @@ fn show_an_open_and_an_answered_question() {
 
     let text = ok(&repo, &["show", "QST-0003"]).stdout;
     for expected in [
-        "QST-0003  question  open",
-        "Still open?",
-        "options: none",
-        "answer: none",
-        "session: SES-0001",
+        "question QST-0003 open",
+        "text Still open?",
+        "options none",
+        "answer none",
+        "session SES-0001",
     ] {
-        assert!(text.contains(expected), "lacks {expected:?}:\n{text}");
+        assert!(
+            text.lines().any(|line| line == expected),
+            "lacks {expected:?}:\n{text}"
+        );
     }
     let value = ok(&repo, &["show", "QST-0003", "--json"]).json();
     assert_eq!(value["state"], "open");
@@ -594,14 +616,10 @@ fn board_lists_the_mission_questions() {
     let (repo, _) = asked_and_answered();
     let text = ok(&repo, &["show", "MIS-0001"]).stdout;
     let lines: Vec<&str> = text.lines().collect();
-    let start = lines
-        .iter()
-        .position(|line| *line == "questions")
-        .unwrap_or_else(|| panic!("no questions section:\n{text}"));
-    let section: Vec<&str> = lines[start + 1..]
+    let section: Vec<&str> = lines
         .iter()
         .copied()
-        .take_while(|line| line.starts_with("  "))
+        .filter(|line| line.starts_with("question "))
         .collect();
     assert_eq!(section.len(), 2, "{text}");
     assert!(section[0].contains("QST-0001") && section[0].contains("answered"));
@@ -623,7 +641,10 @@ fn board_lists_the_mission_questions() {
     assert_eq!(value["questions"][0]["state"], "open");
 
     let text = ok(&repo, &["show", "MIS-0003"]).stdout;
-    assert!(text.lines().any(|line| line == "questions: none"), "{text}");
+    assert!(
+        !text.lines().any(|line| line.starts_with("question ")),
+        "{text}"
+    );
     let value = ok(&repo, &["show", "MIS-0003", "--json"]).json();
     assert_eq!(value["questions"], serde_json::json!([]));
 }

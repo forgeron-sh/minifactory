@@ -10,9 +10,11 @@ mod diff;
 mod drive;
 mod failure;
 mod fix;
+mod form;
 mod help;
 mod init;
 mod instructions;
+mod live;
 mod logs;
 mod merge;
 mod milestone;
@@ -32,12 +34,12 @@ mod shown;
 mod status;
 mod sync;
 mod time;
+mod ui;
 mod view;
 mod worktree;
 mod write;
 
 use std::ffi::OsString;
-use std::io::Write;
 use std::process::ExitCode;
 
 use clap::FromArgMatches;
@@ -59,6 +61,9 @@ fn main() -> ExitCode {
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
+    let args: Vec<OsString> = args.into_iter().collect();
+    // Before parsing, so a usage error already speaks to its reader.
+    form::init(args.iter().any(|arg| arg == "--json"));
     let mut command = help::command();
     let cli = match command
         .try_get_matches_from_mut(args)
@@ -67,7 +72,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         Ok(cli) => cli,
         Err(err) => return usage(&err.format(&mut command)),
     };
-    let json = cli.json;
+    let json = cli.json || form::reader().form == form::Form::Json;
     // Only `run` has a count of missions to check; any other command passes as it is.
     if let Command::Run {
         ids, step: true, ..
@@ -137,6 +142,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                     "it takes exactly one mission",
                     Some("minifactory run <MIS-ID> --step".to_owned()),
                 )
+                .usage_error()
                 .into()),
             },
             None => orchestrate::carry_missions(&orchestrate::Carry {
@@ -209,8 +215,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
 fn usage(err: &clap::Error) -> ExitCode {
     match err.kind() {
         ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-            let mut stdout = std::io::stdout().lock();
-            let written = write!(stdout, "{err}").and_then(|()| stdout.flush());
+            let written = output::print(err.to_string());
             // A closed pipe is an end like any other write error here: code 1, no panic.
             if written.is_ok() {
                 ExitCode::SUCCESS
@@ -227,23 +232,23 @@ fn usage(err: &clap::Error) -> ExitCode {
 }
 
 fn print(output: &Output, json: bool) -> ExitCode {
-    let text = if json {
-        output.json_line()
+    let form = if json {
+        form::Form::Json
     } else {
-        output.text()
+        form::reader().form
     };
-    let mut stdout = std::io::stdout().lock();
-    let written = stdout
-        .write_all(text.as_bytes())
-        .and_then(|()| stdout.flush());
+    let text = output.render(form);
+    let written = output::print(&text);
     for warning in output.warnings() {
-        say(&format!("minifactory: {warning}"));
+        output::say(&output::warning_text(warning));
     }
     match (written, output.failure()) {
         (Ok(()), None) => output.code().map_or(ExitCode::SUCCESS, ExitCode::from),
         (Ok(()), Some(failure)) => {
-            say(&format!("minifactory: {failure}"));
-            output.code().map_or(ExitCode::FAILURE, ExitCode::from)
+            output::say(&output::failure_text(failure));
+            output
+                .code()
+                .map_or(ExitCode::from(failure.code()), ExitCode::from)
         }
         // Nowhere left to say it: a closed pipe or a full disk.
         (Err(_), _) => ExitCode::FAILURE,
@@ -252,20 +257,9 @@ fn print(output: &Output, json: bool) -> ExitCode {
 
 /// One line on stderr, and with `--json` the same failure as one value on stdout.
 fn fail(failure: &Failure, json: bool) -> ExitCode {
-    say(&format!("minifactory: {failure}"));
-    if json {
-        let mut stdout = std::io::stdout().lock();
-        let written = writeln!(stdout, "{}", failure.json()).and_then(|()| stdout.flush());
-        if written.is_err() {
-            return ExitCode::FAILURE;
-        }
+    output::say(&output::failure_text(failure));
+    if json && output::print(format!("{}\n", failure.json())).is_err() {
+        return ExitCode::FAILURE;
     }
-    ExitCode::FAILURE
-}
-
-/// One line on stderr. A write error has nowhere to be reported, so it is dropped.
-fn say(line: &str) {
-    let mut stderr = std::io::stderr().lock();
-    // Nowhere left to say it: a closed pipe or a full disk.
-    writeln!(stderr, "{line}").ok();
+    ExitCode::from(failure.code())
 }

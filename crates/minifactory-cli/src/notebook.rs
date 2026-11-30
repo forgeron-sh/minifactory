@@ -59,12 +59,24 @@ struct Note {
 }
 
 impl Note {
+    /// The plain form: `note <id> <status> <file> <text>`, the free text last.
     fn line(&self) -> String {
         format!(
-            "{}  {}  {}  {}",
+            "note {} {} {} {}",
             self.id,
             self.status.as_str(),
             self.file,
+            self.text
+        )
+    }
+
+    /// The human form: the identifier in its column, the file dimmed.
+    fn human_line(&self) -> String {
+        format!(
+            "{}  {:<10} {}  {}",
+            self.id,
+            self.status.as_str(),
+            crate::ui::paint(crate::ui::Tone::Dim, &self.file),
             self.text
         )
     }
@@ -275,8 +287,11 @@ pub fn run(mission: Option<&str>, all: bool) -> Result<Output> {
     if saves == 0 {
         text.push(format!("{id} was never saved: no note"));
     }
+    let mut human = text.clone();
     text.extend(kept.iter().map(|note| note.line()));
+    human.extend(kept.iter().map(|note| note.human_line()));
     text.extend(unreadable.iter().map(Unreadable::line));
+    human.extend(unreadable.iter().map(Unreadable::line));
     Ok(Output::new(
         text,
         json!({
@@ -288,7 +303,8 @@ pub fn run(mission: Option<&str>, all: bool) -> Result<Output> {
             "notes": kept.iter().map(|note| note.json()).collect::<Vec<_>>(),
             "unreadable": unreadable.iter().map(Unreadable::json).collect::<Vec<_>>(),
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 #[cfg(test)]

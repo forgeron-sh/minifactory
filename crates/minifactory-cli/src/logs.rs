@@ -93,7 +93,12 @@ type Shared = Arc<Mutex<Option<File>>>;
 /// written is one warning on stderr, and the output is still forwarded. The pipes' write
 /// ends belong to `command`: drop it once the child is spawned, or the copy never ends.
 pub fn capture(command: &mut Command, log: &Path) -> Capture {
-    capture_to(command, log, Forward::Own)
+    let forward = if std::env::var_os(crate::live::QUIET_VAR).is_some() {
+        Forward::Nowhere
+    } else {
+        Forward::Own
+    };
+    capture_to(command, log, forward)
 }
 
 /// Where a copier writes besides the log.
@@ -101,9 +106,9 @@ pub fn capture(command: &mut Command, log: &Path) -> Capture {
 enum Forward {
     /// This process's own stdout and stderr, as `run` does.
     Own,
-    /// Nowhere: a test must not write what it captures to the test runner's output,
-    /// where a megabyte line on one CI runner broke the job and its log.
-    #[cfg(test)]
+    /// Nowhere: the log only. A test must not write what it captures to the test runner's
+    /// output, where a megabyte line on one CI runner broke the job and its log; and a
+    /// run whose caller draws the screen shows the last lines of the log instead.
     Nowhere,
 }
 
@@ -158,7 +163,6 @@ fn copy(mut reader: PipeReader, error: bool, forward: Forward, shared: &Shared, 
     let mut own: Box<dyn Write> = match (forward, error) {
         (Forward::Own, true) => Box::new(io::stderr()),
         (Forward::Own, false) => Box::new(io::stdout()),
-        #[cfg(test)]
         (Forward::Nowhere, _) => Box::new(io::sink()),
     };
     loop {
@@ -286,11 +290,8 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
         Failure::new(format!("cannot read the log {}", path.display()), err, None)
     })?;
     if follow {
-        let mut stdout = io::stdout().lock();
-        for line in &last {
-            writeln!(stdout, "{line}")?;
-        }
-        stdout.flush()?;
+        let text: String = last.iter().map(|line| format!("{line}\n")).collect();
+        crate::output::print(&text)?;
         follow_from(&store, session.id, &mut file, length)?;
         return Ok(Output::new(Vec::new(), json!({})));
     }
@@ -307,9 +308,7 @@ fn follow_from(store: &Store, id: SessionId, file: &mut File, mut offset: u64) -
         let mut added = Vec::new();
         file.read_to_end(&mut added)?;
         if !added.is_empty() {
-            let mut stdout = io::stdout().lock();
-            stdout.write_all(&added)?;
-            stdout.flush()?;
+            crate::output::print(&added)?;
             offset += u64::try_from(added.len()).unwrap_or(0);
         }
         if ended {

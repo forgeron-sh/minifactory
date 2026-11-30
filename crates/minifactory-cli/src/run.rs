@@ -1071,7 +1071,8 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         Fault::Stop(failure) => failure,
         Fault::Store(err) => Failure::store_or(&what, &err, format!("minifactory show {id}")),
     })?;
-    fits(read.board().mission(), role).map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
+    fits(read.board().mission(), role)
+        .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)).refused())?;
     resolve_lane(read.board().mission(), request.lane, role)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let (asked, unreadable) = questions(&store).map_err(|err| Failure::store(&what, &err))?;

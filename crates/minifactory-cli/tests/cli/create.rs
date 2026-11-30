@@ -431,7 +431,7 @@ fn a_plan_with_touches_shows_them_and_one_without_shows_none() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert!(
-        lines.contains(&"touches: crates/a/src/lib.rs, docs/**"),
+        lines.contains(&"touches crates/a/src/lib.rs") && lines.contains(&"touches docs/**"),
         "{}",
         run.stdout
     );
@@ -446,7 +446,7 @@ fn a_plan_with_touches_shows_them_and_one_without_shows_none() {
     let run = repo.run(&["show", "MIS-0002"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
-    assert!(lines.contains(&"touches: none"), "{}", run.stdout);
+    assert!(lines.contains(&"touches none"), "{}", run.stdout);
 }
 
 /// MIS-0042: the plan holds the lane, the difficulty and the model, and `show` prints them.
@@ -456,17 +456,13 @@ fn a_mission_created_with_the_three_fields_shows_them() {
     let plan = plan_file(&repo.outside(), "plan", &plan_text("Fields", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
     let shown = repo.run(&["show", "MIS-0001"]);
-    assert!(
-        shown
-            .stdout
-            .lines()
-            .any(|line| line == "lane: full, difficulty: medium, model: sonnet"),
-        "{}",
-        shown.stdout
-    );
-    let touches = shown.stdout.lines().position(|l| l.starts_with("touches:"));
-    let fields = shown.stdout.lines().position(|l| l.starts_with("lane:"));
-    assert_eq!(fields, touches.map(|n| n + 1), "{}", shown.stdout);
+    for line in ["lane full", "difficulty medium", "model sonnet"] {
+        assert!(
+            shown.stdout.lines().any(|l| l == line),
+            "{line}: {}",
+            shown.stdout
+        );
+    }
     let json = repo.run(&["show", "MIS-0001", "--json"]).json();
     assert_eq!(json["lane"], "full");
     assert_eq!(json["difficulty"], "medium");

@@ -7,13 +7,13 @@ use minifactory_model::MissionState;
 use crate::common::*;
 use crate::orchestrate::{Fx, passing};
 
-const NEXT_STEP: &str = "next: minifactory run MIS-0001 --step";
+const NEXT_STEP: &str = "next minifactory run MIS-0001 --step";
 
-/// The lines of `run` that start with `next:`.
+/// The lines of `run` that start with `next`.
 fn next_lines(run: &Run) -> Vec<&str> {
     run.stdout
         .lines()
-        .filter(|line| line.starts_with("next:"))
+        .filter(|line| line.starts_with("next "))
         .collect()
 }
 
@@ -97,7 +97,7 @@ fn step_names_the_humans_command_when_the_next_phase_is_theirs() {
     assert_eq!(fx.mission().state, MissionState::Problem);
     assert!(
         last.stdout
-            .contains("next: minifactory mission resolve MIS-0001 done|abandoned"),
+            .contains("next minifactory mission resolve MIS-0001 done|abandoned"),
         "{}",
         last.stdout
     );
@@ -108,7 +108,7 @@ fn step_names_the_humans_command_when_the_next_phase_is_theirs() {
     assert!(
         again
             .stdout
-            .contains("next: minifactory mission resolve MIS-0001 done|abandoned"),
+            .contains("next minifactory mission resolve MIS-0001 done|abandoned"),
         "{}",
         again.stdout
     );

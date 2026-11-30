@@ -26,7 +26,15 @@ mod diff;
 #[cfg(test)]
 mod drive;
 #[cfg(test)]
+mod errors;
+#[cfg(test)]
+mod exit_codes;
+#[cfg(test)]
 mod flow;
+#[cfg(test)]
+mod forms;
+#[cfg(test)]
+mod forms_commands;
 // Through the fake agent of `run`.
 #[cfg(test)]
 #[cfg(unix)]

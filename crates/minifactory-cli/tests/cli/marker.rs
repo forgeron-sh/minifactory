@@ -98,7 +98,7 @@ fn repository() -> Repo {
 fn refused(repo: &Repo, value: &str, args: &[&str]) {
     let before = state_of(&repo.path);
     let run = run_as(&repo.path, value, args);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(
         line.contains(&format!("MINIFACTORY_ROLE={value:?}")),
         "{value:?} {args:?}: {line}"
@@ -127,7 +127,7 @@ fn sync_refused(value: &str) {
     assert!(!authority.is_empty(), "the authority holds no ref");
     let repo_state = state_of(&pair.a);
     let run = run_as(&pair.a, value, &["sync"]);
-    let line = run.assert_one_line_error();
+    let line = run.assert_one_line_refusal();
     assert!(
         line.contains(&format!("MINIFACTORY_ROLE={value:?}")),
         "{value:?}: {line}"
@@ -175,7 +175,7 @@ fn decision_propose_with_json_prints_the_failure_of_decision_accept() {
         "Coder",
         &["decision", "accept", "DEC-0001", "--json"],
     );
-    assert_eq!(propose.code, 1, "{}", propose.stderr);
+    assert_eq!(propose.code, 3, "{}", propose.stderr);
     assert!(!propose.stdout.is_empty());
     assert_eq!(propose.stdout, accept.stdout);
 }

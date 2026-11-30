@@ -41,7 +41,8 @@ impl Actor {
                 "a role marker that is set must be exactly one of author, coder, reviewer, \
                  fixer (DEC-0012)",
                 Some(format!("unset {ROLE_VAR}, or set it to one of them")),
-            )),
+            )
+            .refused()),
         }
     }
 }
@@ -78,7 +79,8 @@ pub fn require_human(actor: Actor, command: &str) -> Result<(), Failure> {
             Some(format!(
                 "the human runs minifactory {command}, or has an agent without {ROLE_VAR} run it"
             )),
-        )),
+        )
+        .refused()),
     }
 }
 
@@ -92,7 +94,8 @@ pub fn require_role(actor: Actor, owner: Role, command: &str) -> Result<(), Fail
             Some(format!(
                 "the {owner}'s session runs minifactory {command}, or the human does"
             )),
-        )),
+        )
+        .refused()),
         Actor::Human | Actor::Agent(_) => Ok(()),
     }
 }

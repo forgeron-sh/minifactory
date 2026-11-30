@@ -418,7 +418,7 @@ fn board_prints_the_mission_its_milestones_and_its_fix_items_by_round() {
         &repo,
         &["show", "MIS-0002"],
         |value| {
-            let mut rows = vec![value["mission"].clone()];
+            let mut rows = Vec::new();
             rows.extend(value["milestones"].as_array().unwrap().iter().cloned());
             for round in value["rounds"].as_array().unwrap() {
                 rows.extend(round["fixes"].as_array().unwrap().iter().cloned());
@@ -427,6 +427,12 @@ fn board_prints_the_mission_its_milestones_and_its_fix_items_by_round() {
         },
         &["id", "title", "state"],
     );
+    let plain = ok(&repo, &["show", "MIS-0002"]).stdout;
+    assert!(
+        plain.lines().any(|line| line == "mission MIS-0002 review"),
+        "{plain}"
+    );
+    assert!(plain.lines().any(|line| line == "title Store"), "{plain}");
 
     let value = ok(&repo, &["show", "MIS-0001", "--json"]).json();
     assert_eq!(
@@ -504,7 +510,18 @@ fn show_of_a_mission_prints_its_board_first() {
     assert_eq!(value["mission"]["state"], "review", "{value}");
     let text = ok(&repo, &["show", "MIS-0002"]).stdout;
     let first = text.lines().next().unwrap();
-    assert!(first.starts_with("MIS-0002  review  round "), "{first}");
-    assert!(text.contains("sessions: none"), "{text}");
-    assert!(text.contains("questions: none"), "{text}");
+    assert_eq!(first, "mission MIS-0002 review");
+    assert!(
+        text.lines().any(|line| line.starts_with("round ")),
+        "{text}"
+    );
+    assert!(
+        !text.lines().any(|line| line.starts_with("session ")),
+        "{text}"
+    );
+    assert!(
+        !text.lines().any(|line| line.starts_with("question ")),
+        "{text}"
+    );
+    assert_eq!(text.lines().last(), Some("next minifactory log MIS-0002"));
 }

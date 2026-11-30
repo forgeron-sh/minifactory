@@ -35,10 +35,12 @@ fn shown_caps(dir: &Path, id: &str) -> (u64, u64) {
         json["caps"]["files"].as_u64().unwrap(),
     );
     let text = run(dir, &["show", id]).stdout;
-    assert!(
-        text.contains(&format!("caps: {} bytes, {} files", caps.0, caps.1)),
-        "{text}"
-    );
+    for line in [
+        format!("caps bytes {}", caps.0),
+        format!("caps files {}", caps.1),
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}: {text}");
+    }
     caps
 }
 
@@ -69,19 +71,11 @@ fn drive_caps_changes_either_cap_or_both_and_prints_them() {
     let dir = &repo.path;
 
     let out = step(dir, &["drive", "caps", "DRV-0001", "--bytes", "20971520"]);
-    assert!(
-        out.stdout.contains("20971520 bytes, 1000 files"),
-        "{}",
-        out.stdout
-    );
+    assert!(out.stdout.contains("caps 20971520 1000"), "{}", out.stdout);
     assert_eq!(shown_caps(dir, "DRV-0001"), (20_971_520, 1_000));
 
     let out = step(dir, &["drive", "caps", "DRV-0001", "--files", "2000"]);
-    assert!(
-        out.stdout.contains("20971520 bytes, 2000 files"),
-        "{}",
-        out.stdout
-    );
+    assert!(out.stdout.contains("caps 20971520 2000"), "{}", out.stdout);
     assert_eq!(shown_caps(dir, "DRV-0001"), (20_971_520, 2_000));
 
     let json = run_ok_json(
@@ -147,7 +141,7 @@ fn drive_caps_is_a_human_gate_refused_to_every_agent_role() {
             ][..],
         ] {
             let run = run_as(&repo.path, role, args);
-            let line = run.assert_one_line_error();
+            let line = run.assert_one_line_refusal();
             assert!(line.contains("minifactory drive caps"), "{role}: {line}");
             assert!(line.contains(&format!("agent:{role}")), "{role}: {line}");
             assert!(line.contains("human gate"), "{role}: {line}");
@@ -211,7 +205,7 @@ fn raised_caps_let_a_refused_save_pass() {
         &["drive", "caps", "DRV-0001", "--bytes", "12", "--files", "2"],
     );
     let run = step(dir, &["drive", "save", "DRV-0001"]);
-    assert!(run.stdout.contains("2 files, 12 bytes"), "{}", run.stdout);
+    assert!(run.stdout.trim_end().ends_with(" 2 12"), "{}", run.stdout);
 }
 
 /// A free shared drive named `name` saved with 11 bytes, then its cap lowered to 10, as

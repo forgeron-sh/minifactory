@@ -1,0 +1,214 @@
+//! The Forgeron look of the human form (DEC-0041): monochrome, with colour only for a
+//! state, always beside its glyph and its word. The terminal's 16 ANSI colours, so the
+//! user's theme applies.
+
+use crate::form::reader;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Success,
+    Warning,
+    Danger,
+    /// Secondary text.
+    Dim,
+}
+
+impl Tone {
+    const fn code(self) -> &'static str {
+        match self {
+            Tone::Success => "32",
+            Tone::Warning => "33",
+            Tone::Danger => "31",
+            Tone::Dim => "2",
+        }
+    }
+}
+
+/// `text` in `tone` when `colour` is on, else as it is.
+pub fn paint_with(colour: bool, tone: Tone, text: &str) -> String {
+    if colour {
+        format!("\u{1b}[{}m{text}\u{1b}[0m", tone.code())
+    } else {
+        text.to_owned()
+    }
+}
+
+/// `text` in `tone`, if this process's reader takes colour.
+pub fn paint(tone: Tone, text: &str) -> String {
+    paint_with(reader().colour, tone, text)
+}
+
+/// The glyph and tone of a state word, whatever the entity: what runs or reviews is
+/// warning, what is done is success, what is wrong is danger, the rest has no colour.
+const fn mark(state: &str) -> (&'static str, Option<Tone>) {
+    match state.as_bytes() {
+        b"running" | b"stale" => ("●", Some(Tone::Warning)),
+        b"review" => ("◎", Some(Tone::Warning)),
+        b"done" | b"accepted" | b"answered" | b"ended" | b"passed" => ("✓", Some(Tone::Success)),
+        b"problem" | b"lost" | b"failed" => ("✗", Some(Tone::Danger)),
+        b"draft" => ("◌", None),
+        b"held" => ("‖", None),
+        b"abandoned" | b"rejected" | b"superseded" => ("⊘", None),
+        b"proposed" | b"open" => ("◆", None),
+        _ => ("○", None),
+    }
+}
+
+/// The plain form's word for the kind of an entity, from its identifier.
+pub fn kind_word(id: &str) -> &'static str {
+    match id.split('-').next() {
+        Some("DEC") => "decision",
+        Some("MIS") => "mission",
+        Some("MIL") => "milestone",
+        Some("FIX") => "fix",
+        Some("DRV") => "drive",
+        Some("SES") => "session",
+        Some("QST") => "question",
+        Some("NB") => "note",
+        _ => "entity",
+    }
+}
+
+/// Text on one token, for a plain field that is not the last of its line.
+pub fn token(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join("-")
+}
+
+/// The width a state takes with its glyph.
+pub fn state_width(state: &str) -> usize {
+    format!("{} {state}", mark(state).0).chars().count()
+}
+
+/// A state as the human form writes it, padded to `width` columns after the colour.
+pub fn state_cell_with(colour: bool, state: &str, width: usize) -> String {
+    let used = state_width(state);
+    format!(
+        "{}{}",
+        state_with(colour, state),
+        " ".repeat(width.saturating_sub(used))
+    )
+}
+
+pub fn state_cell(state: &str, width: usize) -> String {
+    state_cell_with(reader().colour, state, width)
+}
+
+/// A state as the human form writes it: `● running`, glyph, word, colour on both.
+pub fn state_with(colour: bool, state: &str) -> String {
+    let (glyph, tone) = mark(state);
+    let text = format!("{glyph} {state}");
+    match tone {
+        Some(tone) => paint_with(colour, tone, &text),
+        None => text,
+    }
+}
+
+/// `◆`, what waits on the human.
+pub fn waits() -> &'static str {
+    "◆"
+}
+
+/// A section heading: capitals, secondary, with an optional count.
+pub fn heading(title: &str, count: Option<&str>) -> String {
+    let text = match count {
+        Some(count) => format!("{} {count}", title.to_uppercase()),
+        None => title.to_uppercase(),
+    };
+    paint(Tone::Dim, &text)
+}
+
+/// The human form of a plain line that has no human form of its own: a write's one
+/// line becomes `✓ <id> …`, a `next` line the `→` line, any other line stays.
+pub fn humanize(line: &str) -> String {
+    const KINDS: [&str; 7] = [
+        "drive",
+        "decision",
+        "mission",
+        "milestone",
+        "fix",
+        "review",
+        "question",
+    ];
+    if let Some(command) = line.strip_prefix("next ") {
+        return next(command);
+    }
+    if let Some(text) = line.strip_prefix("note ") {
+        return note(text);
+    }
+    if let Some(authority) = line.strip_prefix("unsent ") {
+        return note(&format!("not sent to {authority}"));
+    }
+    match line.split_once(' ') {
+        Some((kind, rest)) if KINDS.contains(&kind) => ok(rest),
+        Some(_) | None => line.to_owned(),
+    }
+}
+
+/// `✓ text` in success.
+pub fn ok(text: &str) -> String {
+    paint(Tone::Success, &format!("✓ {text}"))
+}
+
+/// An indented line of secondary text: a detail of the line above it.
+pub fn note(text: &str) -> String {
+    format!("  {}", paint(Tone::Dim, text))
+}
+
+/// `✗ text` in danger.
+pub fn fail(text: &str) -> String {
+    paint(Tone::Danger, &format!("✗ {text}"))
+}
+
+/// `! text` in warning.
+pub fn warn(text: &str) -> String {
+    paint(Tone::Warning, &format!("! {text}"))
+}
+
+/// `  → command`, the next step, secondary.
+pub fn next(command: &str) -> String {
+    format!("  {}", paint(Tone::Dim, &format!("→ {command}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colour_off_leaves_the_text_alone() {
+        assert_eq!(paint_with(false, Tone::Danger, "x"), "x");
+        assert_eq!(state_with(false, "running"), "● running");
+    }
+
+    #[test]
+    fn colour_on_uses_the_16_colour_codes_and_resets() {
+        assert_eq!(paint_with(true, Tone::Danger, "x"), "\u{1b}[31mx\u{1b}[0m");
+        assert_eq!(state_with(true, "done"), "\u{1b}[32m✓ done\u{1b}[0m");
+        assert!(!paint_with(true, Tone::Warning, "x").contains("38;"));
+    }
+
+    #[test]
+    fn only_running_review_done_and_problem_are_coloured() {
+        for state in ["ready", "draft", "held", "abandoned"] {
+            assert!(!state_with(true, state).contains('\u{1b}'), "{state}");
+        }
+        for state in ["running", "review", "done", "problem"] {
+            assert!(state_with(true, state).contains('\u{1b}'), "{state}");
+        }
+    }
+
+    #[test]
+    fn each_state_has_its_glyph_and_its_word() {
+        for (word, glyph) in [
+            ("running", "●"),
+            ("review", "◎"),
+            ("done", "✓"),
+            ("problem", "✗"),
+            ("ready", "○"),
+            ("draft", "◌"),
+            ("held", "‖"),
+            ("abandoned", "⊘"),
+        ] {
+            assert_eq!(state_with(false, word), format!("{glyph} {word}"));
+        }
+    }
+}

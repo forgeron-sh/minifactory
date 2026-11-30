@@ -1,0 +1,504 @@
+//! What `run` and `orchestrate` show while they work, in the human form (DEC-0041): the
+//! mission, one line per phase, and under the running one the last lines of its session
+//! log, redrawn in place. Only on a terminal; every other reader gets one plain line per
+//! phase as it ends (see `orchestrate`).
+
+use std::io::{IsTerminal, Write};
+use std::time::{Duration, Instant};
+
+use crate::form::{Form, reader};
+use crate::ui::{Tone, paint_with};
+
+/// The session log lines shown under the running phase.
+pub const TAIL_LINES: usize = 3;
+/// How often the screen is redrawn.
+pub const REFRESH: Duration = Duration::from_millis(500);
+/// Set on a session `run` launches while the caller draws the screen, so the agent's
+/// output goes to its log only: the screen shows its last lines.
+pub const QUIET_VAR: &str = "MINIFACTORY_QUIET_AGENT";
+
+/// Whether the screen is drawn: the human form, with stderr on a terminal.
+pub fn enabled() -> bool {
+    reader().form == Form::Human && std::io::stderr().is_terminal()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PhaseState {
+    Done {
+        session: String,
+        seconds: u64,
+    },
+    Running {
+        session: String,
+        seconds: u64,
+    },
+    /// A session that did not exit 0: `how` is its ending in words (`interrupted`).
+    Stopped {
+        session: String,
+        seconds: u64,
+        how: String,
+    },
+    Pending,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Phase {
+    pub label: String,
+    pub state: PhaseState,
+}
+
+/// Everything one drawing needs.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Frame {
+    pub id: String,
+    pub title: String,
+    /// Lane, difficulty and model, as one dimmed line.
+    pub meta: String,
+    pub phases: Vec<Phase>,
+    pub tail: Vec<String>,
+}
+
+/// `frame` with the phases still to come, `checks` and `merge`, after those it has: they
+/// stay on the screen as `○` until the merge ends it.
+pub fn with_pending(mut frame: Frame) -> Frame {
+    for pending in ["checks", "merge"] {
+        frame.phases.push(Phase {
+            label: pending.to_owned(),
+            state: PhaseState::Pending,
+        });
+    }
+    frame
+}
+
+/// `4m12s` for a finished phase, `0:48` for one that runs.
+pub fn elapsed(seconds: u64, running: bool) -> String {
+    if running {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    } else if seconds >= 60 {
+        format!("{}m{:02}s", seconds / 60, seconds % 60)
+    } else {
+        format!("{seconds}s")
+    }
+}
+
+/// `text` as one run of visible characters: escape sequences are dropped whole (the
+/// ones a tool prints for colour, a cursor move or a window title), a tab becomes a
+/// space and every other control character goes. What a session's log holds is the
+/// agent's own bytes: left as they are they move the cursor and break the redraw.
+pub fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => match chars.next() {
+                // CSI: parameters, then a final byte 0x40 to 0x7e.
+                Some('[') => {
+                    for end in chars.by_ref() {
+                        if ('\u{40}'..='\u{7e}').contains(&end) {
+                            break;
+                        }
+                    }
+                }
+                // OSC: up to a BEL or the two-character ST.
+                Some(']') => {
+                    while let Some(end) = chars.next() {
+                        if end == '\u{7}' {
+                            break;
+                        }
+                        if end == '\u{1b}' {
+                            chars.next_if_eq(&'\\');
+                            break;
+                        }
+                    }
+                }
+                // Any other escape is the character after it, dropped with it.
+                Some(_) | None => {}
+            },
+            '\t' => out.push(' '),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// `line` cut to `columns` visible characters, ending in `…` when it was cut. The
+/// colour codes of this module's own painting are kept whole and do not count, and a
+/// reset follows a cut so no colour leaks into the next row.
+pub fn clip(line: &str, columns: usize) -> String {
+    let visible = |text: &str| {
+        let mut count = 0;
+        let mut chars = text.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                for end in chars.by_ref() {
+                    if end == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                count += 1;
+            }
+        }
+        count
+    };
+    if visible(line) <= columns {
+        return line.to_owned();
+    }
+    let keep = columns.saturating_sub(1);
+    let mut out = String::new();
+    let mut count = 0;
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            out.push(c);
+            for end in chars.by_ref() {
+                out.push(end);
+                if end == 'm' {
+                    break;
+                }
+            }
+        } else if count < keep {
+            out.push(c);
+            count += 1;
+        } else {
+            break;
+        }
+    }
+    if columns > 0 {
+        out.push('…');
+    }
+    if line.contains('\u{1b}') {
+        out.push_str("\u{1b}[0m");
+    }
+    out
+}
+
+/// The lines of one drawing, each one terminal row of `columns` at most. The running
+/// phase has the tail under it, dimmed.
+pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
+    let dim = |text: &str| paint_with(colour, Tone::Dim, &plain(text));
+    let mut lines = vec![format!("{}  {}", plain(&frame.id), plain(&frame.title))];
+    if !frame.meta.is_empty() {
+        lines.push(dim(&frame.meta));
+    }
+    lines.push(String::new());
+    let width = frame
+        .phases
+        .iter()
+        .map(|phase| phase.label.chars().count())
+        .max()
+        .unwrap_or(0);
+    for phase in &frame.phases {
+        let label = format!("{:<width$}", plain(&phase.label));
+        match &phase.state {
+            PhaseState::Done { session, seconds } => lines.push(format!(
+                "  {}  {session}  {}",
+                paint_with(colour, Tone::Success, &format!("✓ {label}")),
+                elapsed(*seconds, false)
+            )),
+            PhaseState::Running { session, seconds } => {
+                lines.push(format!(
+                    "  {}  {session}  {} {}",
+                    paint_with(colour, Tone::Warning, &format!("● {label}")),
+                    elapsed(*seconds, true),
+                    paint_with(colour, Tone::Warning, "running")
+                ));
+                lines.extend(frame.tail.iter().map(|line| format!("      {}", dim(line))));
+            }
+            PhaseState::Stopped {
+                session,
+                seconds,
+                how,
+            } => lines.push(format!(
+                "  {}  {session}  {} {}",
+                paint_with(colour, Tone::Danger, &format!("✗ {label}")),
+                elapsed(*seconds, false),
+                paint_with(colour, Tone::Danger, how)
+            )),
+            PhaseState::Pending => lines.push(format!("  ○ {}", plain(&phase.label))),
+        }
+    }
+    lines.iter().map(|line| clip(line, columns)).collect()
+}
+
+/// The width of the terminal on stderr, where the screen is drawn; 80 when it cannot be
+/// read.
+fn columns() -> usize {
+    crossterm::terminal::size().map_or(80, |(columns, _)| usize::from(columns))
+}
+
+/// Draws frames in place on stderr: each drawing first erases the previous one.
+pub struct Screen {
+    frame: Frame,
+    drawn: usize,
+    last: Option<Instant>,
+}
+
+impl Screen {
+    pub fn new(frame: Frame) -> Self {
+        Self {
+            frame,
+            drawn: 0,
+            last: None,
+        }
+    }
+
+    pub fn frame_mut(&mut self) -> &mut Frame {
+        &mut self.frame
+    }
+
+    /// Whether the refresh time has passed since the last drawing.
+    pub fn due(&self) -> bool {
+        self.last.is_none_or(|last| last.elapsed() >= REFRESH)
+    }
+
+    /// Redraws the screen's own frame when the refresh time has passed, or `force`.
+    pub fn draw(&mut self, force: bool) {
+        if force || self.due() {
+            let frame = self.frame.clone();
+            self.draw_frame(&frame);
+        }
+    }
+
+    /// Draws `frame` in place of the last drawing.
+    pub fn draw_frame(&mut self, frame: &Frame) {
+        self.last = Some(Instant::now());
+        let lines = render(frame, reader().colour, columns().saturating_sub(1).max(1));
+        let mut text = String::new();
+        if self.drawn > 0 {
+            text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
+        }
+        for line in &lines {
+            text.push_str(line);
+            text.push('\n');
+        }
+        self.drawn = lines.len();
+        let mut stderr = std::io::stderr().lock();
+        // Nowhere left to say it: a closed terminal. The run goes on.
+        stderr
+            .write_all(text.as_bytes())
+            .and_then(|()| stderr.flush())
+            .ok();
+    }
+
+    /// Leaves the last drawing on the screen and prints `line` under it.
+    pub fn finish(&mut self, line: &str) {
+        self.draw(true);
+        let mut stderr = std::io::stderr().lock();
+        writeln!(stderr, "{line}")
+            .and_then(|()| stderr.flush())
+            .ok();
+        self.drawn = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wide_frame(tail: &[&str]) -> Frame {
+        Frame {
+            id: "MIS-0001".to_owned(),
+            title: "T".repeat(200),
+            meta: "m".repeat(200),
+            phases: vec![Phase {
+                label: "coder".to_owned(),
+                state: PhaseState::Running {
+                    session: "SES-0001".to_owned(),
+                    seconds: 3,
+                },
+            }],
+            tail: tail.iter().map(|line| (*line).to_owned()).collect(),
+        }
+    }
+
+    /// The text of a drawn line without the screen's own colour codes.
+    fn visible(line: &str) -> String {
+        let mut out = String::new();
+        let mut chars = line.chars();
+        while let Some(c) = chars.next() {
+            if c == '\u{1b}' {
+                for end in chars.by_ref() {
+                    if end == 'm' {
+                        break;
+                    }
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn no_drawn_line_is_wider_than_the_terminal() {
+        let long = "x".repeat(300);
+        let lines = render(&wide_frame(&[&long, "short"]), true, 80);
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        for line in &lines {
+            assert!(visible(line).chars().count() <= 80, "{line:?}");
+        }
+        assert!(visible(&lines[0]).starts_with("MIS-0001  TTT"));
+    }
+
+    #[test]
+    fn a_tail_line_loses_its_control_characters_and_keeps_its_words() {
+        let nasty =
+            "\u{1b}[32mgreen\u{1b}[0m and a\rcarriage\tx\u{7}bell\u{1b}]0;title\u{7}!\u{7f}";
+        let lines = render(&wide_frame(&[nasty]), false, 80);
+        let tail = lines.last().unwrap();
+        assert!(!tail.chars().any(char::is_control), "{tail:?}");
+        for word in ["green", "and a", "carriage", "bell", "!"] {
+            assert!(tail.contains(word), "{word} in {tail:?}");
+        }
+        assert!(
+            !tail.contains("title"),
+            "the window-title sequence is dropped: {tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_title_with_control_characters_is_one_clean_line() {
+        let mut frame = wide_frame(&[]);
+        frame.title = "a\rb\u{1b}[31mc".to_owned();
+        let lines = render(&frame, false, 80);
+        assert_eq!(lines[0], "MIS-0001  abc");
+    }
+
+    #[test]
+    fn a_narrow_terminal_still_gets_one_row_for_each_line() {
+        let lines = render(&wide_frame(&["y".repeat(50).as_str()]), false, 20);
+        for line in &lines {
+            assert!(line.chars().count() <= 20, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_did_not_exit_0_is_drawn_with_the_cross_and_its_ending() {
+        let frame = Frame {
+            phases: vec![Phase {
+                label: "coder".to_owned(),
+                state: PhaseState::Stopped {
+                    session: "SES-0001".to_owned(),
+                    seconds: 3,
+                    how: "interrupted".to_owned(),
+                },
+            }],
+            ..Frame::default()
+        };
+        let lines = render(&frame, false, 80);
+        assert_eq!(
+            lines.last().map(String::as_str),
+            Some("  ✗ coder  SES-0001  3s interrupted")
+        );
+    }
+
+    #[test]
+    fn the_phases_to_come_stay_after_the_phases_that_ran() {
+        let done = Frame {
+            phases: vec![Phase {
+                label: "coder".to_owned(),
+                state: PhaseState::Done {
+                    session: "SES-0001".to_owned(),
+                    seconds: 6,
+                },
+            }],
+            ..Frame::default()
+        };
+        let labels: Vec<String> = with_pending(done)
+            .phases
+            .into_iter()
+            .map(|phase| phase.label)
+            .collect();
+        assert_eq!(labels, ["coder", "checks", "merge"]);
+    }
+
+    fn frame() -> Frame {
+        Frame {
+            id: "MIS-0002".to_owned(),
+            title: "Counting".to_owned(),
+            meta: "lane full · difficulty high · model sonnet".to_owned(),
+            phases: vec![
+                Phase {
+                    label: "coder".to_owned(),
+                    state: PhaseState::Done {
+                        session: "SES-0005".to_owned(),
+                        seconds: 252,
+                    },
+                },
+                Phase {
+                    label: "reviewer".to_owned(),
+                    state: PhaseState::Running {
+                        session: "SES-0006".to_owned(),
+                        seconds: 48,
+                    },
+                },
+                Phase {
+                    label: "checks".to_owned(),
+                    state: PhaseState::Pending,
+                },
+                Phase {
+                    label: "merge".to_owned(),
+                    state: PhaseState::Pending,
+                },
+            ],
+            tail: vec!["one".to_owned(), "two".to_owned(), "three".to_owned()],
+        }
+    }
+
+    #[test]
+    fn the_frame_has_the_mission_one_line_per_phase_and_the_tail_under_the_running_one() {
+        assert_eq!(
+            render(&frame(), false, 80),
+            [
+                "MIS-0002  Counting",
+                "lane full · difficulty high · model sonnet",
+                "",
+                "  ✓ coder     SES-0005  4m12s",
+                "  ● reviewer  SES-0006  0:48 running",
+                "      one",
+                "      two",
+                "      three",
+                "  ○ checks",
+                "  ○ merge",
+            ]
+        );
+    }
+
+    #[test]
+    fn colour_is_for_the_states_and_the_dimmed_text_only() {
+        let lines = render(&frame(), true, 80);
+        assert!(
+            lines[3].contains("\u{1b}[32m✓ coder   \u{1b}[0m"),
+            "{}",
+            lines[3]
+        );
+        assert!(
+            lines[4].contains("\u{1b}[33m● reviewer\u{1b}[0m"),
+            "{}",
+            lines[4]
+        );
+        assert!(lines[5].contains("\u{1b}[2mone\u{1b}[0m"), "{}", lines[5]);
+        assert!(!lines[8].contains('\u{1b}'), "{}", lines[8]);
+    }
+
+    #[test]
+    fn a_phase_that_ran_under_a_minute_is_in_seconds() {
+        assert_eq!(elapsed(59, false), "59s");
+        assert_eq!(elapsed(60, false), "1m00s");
+        assert_eq!(elapsed(5, true), "0:05");
+        assert_eq!(elapsed(3725, true), "62:05");
+    }
+
+    #[test]
+    fn the_tail_is_shown_only_under_a_running_phase() {
+        let mut done = frame();
+        done.phases.remove(1);
+        let lines = render(&done, false, 80);
+        assert!(
+            !lines.iter().any(|line| line.contains("three")),
+            "{lines:?}"
+        );
+    }
+}

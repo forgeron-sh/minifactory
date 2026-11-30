@@ -162,21 +162,33 @@ pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output
     let from = from.unwrap_or_else(|| to.saturating_sub(1));
     if history.is_empty() && from == 0 && to == 0 {
         return Ok(Output::new(
-            vec![format!("{id} was never saved")],
+            vec![format!("diff {id} never-saved")],
             json!({
                 "drive": id.to_string(),
                 "from": save_json(0, history),
                 "to": save_json(0, history),
                 "files": [],
             }),
-        ));
+        )
+        .with_human(vec![crate::ui::note(&format!("{id} was never saved"))]));
     }
     let files = compare(&read(from)?, &read(to)?);
-    let mut text = vec![format!("{id}: save {from} -> save {to}")];
+    let mut text = vec![format!("diff {id} {from} {to}")];
+    let mut human = vec![crate::ui::heading(
+        &format!("{id}  save {from} → save {to}"),
+        None,
+    )];
     if files.is_empty() {
-        text.push(format!("no change between save {from} and save {to}"));
+        text.push("unchanged".to_owned());
+        human.push(crate::ui::note(&format!(
+            "no change between save {from} and save {to}"
+        )));
     }
-    text.extend(files.iter().flat_map(self::text));
+    for file in &files {
+        let (plain, styled) = self::text(file);
+        text.extend(plain);
+        human.extend(styled);
+    }
     Ok(Output::new(
         text,
         json!({
@@ -185,7 +197,8 @@ pub fn run(input: &str, from: Option<usize>, to: Option<usize>) -> Result<Output
             "to": save_json(to, history),
             "files": files.iter().map(file_json).collect::<Vec<_>>(),
         }),
-    ))
+    )
+    .with_human(human))
 }
 
 /// The files that differ between `old` and `new`, in path order; an unchanged file is
@@ -266,26 +279,38 @@ fn hunks(old: &str, new: &str) -> Vec<Hunk> {
 }
 
 /// The lines the text output prints for `file`: its own line, then its hunks.
-pub fn text(file: &FileDiff) -> Vec<String> {
-    let head = if file.binary {
-        format!("binary {} differs", file.path)
+/// The plain lines of one file's change, and the human ones. The hunks are unified diff
+/// lines in both, which is the format a reader of a diff already knows.
+pub fn text(file: &FileDiff) -> (Vec<String>, Vec<String>) {
+    let kind = if file.binary {
+        "binary"
     } else {
-        format!("{} {}", file.change.as_str(), file.path)
+        file.change.as_str()
     };
-    let mut lines = vec![head];
+    let mut plain = vec![format!("file {kind} {}", file.path)];
+    let mut human = vec![if file.binary {
+        format!("  binary {} differs", file.path)
+    } else {
+        format!("  {kind} {}", file.path)
+    }];
     for hunk in &file.hunks {
-        lines.push(format!(
+        let header = format!(
             "@@ -{},{} +{},{} @@",
             hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
-        ));
+        );
+        plain.push(header.clone());
+        human.push(crate::ui::note(&header));
         for line in &hunk.lines {
-            lines.push(format!("{}{}", line.kind.mark(), line.text));
+            let text = format!("{}{}", line.kind.mark(), line.text);
+            plain.push(text.clone());
+            human.push(format!("    {text}"));
             if line.no_newline {
-                lines.push(NO_NEWLINE.to_owned());
+                plain.push(NO_NEWLINE.to_owned());
+                human.push(format!("    {NO_NEWLINE}"));
             }
         }
     }
-    lines
+    (plain, human)
 }
 
 #[cfg(test)]
@@ -324,7 +349,7 @@ mod tests {
     }
 
     fn all_text(diffs: &[FileDiff]) -> Vec<String> {
-        diffs.iter().flat_map(text).collect()
+        diffs.iter().flat_map(|file| text(file).0).collect()
     }
 
     fn headers(diffs: &[FileDiff]) -> Vec<(usize, usize, usize, usize)> {
@@ -370,14 +395,14 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "removed a.txt",
+                "file removed a.txt",
                 "@@ -1,1 +0,0 @@",
                 "-gone",
-                "modified c/d.txt",
+                "file modified c/d.txt",
                 "@@ -1,1 +1,1 @@",
                 "-old",
                 "+new",
-                "added e.txt",
+                "file added e.txt",
                 "@@ -0,0 +1,1 @@",
                 "+fresh",
             ]
@@ -412,7 +437,10 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(kinds, [LineKind::Added; 10]);
         let printed = all_text(&diffs);
-        assert_eq!(printed.first().map(String::as_str), Some("added f.txt"));
+        assert_eq!(
+            printed.first().map(String::as_str),
+            Some("file added f.txt")
+        );
         assert_eq!(printed.get(2).map(String::as_str), Some("+line 1"));
         assert_eq!(printed.last().map(String::as_str), Some("+line 10"));
         assert_eq!(printed.len(), 12);
@@ -423,7 +451,10 @@ mod tests {
         let diffs = compare(&files(&[("f.txt", numbered(10).as_bytes())]), &[]);
         assert_eq!(headers(&diffs), [(1, 10, 0, 0)]);
         let printed = all_text(&diffs);
-        assert_eq!(printed.first().map(String::as_str), Some("removed f.txt"));
+        assert_eq!(
+            printed.first().map(String::as_str),
+            Some("file removed f.txt")
+        );
         assert_eq!(printed.get(1).map(String::as_str), Some("@@ -1,10 +0,0 @@"));
         assert!(printed.iter().skip(2).all(|line| line.starts_with('-')));
         assert_eq!(printed.len(), 12);
@@ -435,7 +466,7 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "modified f.txt",
+                "file modified f.txt",
                 "@@ -1,4 +1,4 @@",
                 "-line 1",
                 "+changed 1",
@@ -452,7 +483,7 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "modified f.txt",
+                "file modified f.txt",
                 "@@ -7,4 +7,4 @@",
                 " line 7",
                 " line 8",
@@ -469,7 +500,7 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "modified f.txt",
+                "file modified f.txt",
                 "@@ -7,7 +7,7 @@",
                 " line 7",
                 " line 8",
@@ -524,7 +555,7 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "modified f.txt",
+                "file modified f.txt",
                 "@@ -1,2 +1,2 @@",
                 " a",
                 "-b",
@@ -548,7 +579,7 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "modified f.txt",
+                "file modified f.txt",
                 "@@ -1,2 +1,2 @@",
                 " a",
                 "-b",
@@ -560,7 +591,7 @@ mod tests {
         assert_eq!(
             all_text(&diffs),
             [
-                "modified f.txt",
+                "file modified f.txt",
                 "@@ -1,2 +1,2 @@",
                 " a",
                 "-b",
@@ -593,10 +624,7 @@ mod tests {
                 ("y.txt", Change::Modified, true, 0),
             ]
         );
-        assert_eq!(
-            all_text(&diffs),
-            ["binary x.bin differs", "binary y.txt differs"]
-        );
+        assert_eq!(all_text(&diffs), ["file binary x.bin", "file binary y.txt"]);
     }
 
     #[test]
@@ -610,7 +638,7 @@ mod tests {
                 .map(|file| (file.change, file.binary, file.hunks.len()))
                 .collect();
             assert_eq!(listed, [(change, true, 0)]);
-            assert_eq!(all_text(&diffs), ["binary a.bin differs"]);
+            assert_eq!(all_text(&diffs), ["file binary a.bin"]);
         }
     }
 }

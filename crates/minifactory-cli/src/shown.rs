@@ -139,10 +139,28 @@ impl Row {
         self.state.unwrap_or("-")
     }
 
-    pub fn line(&self) -> String {
-        let line = format!("{}  {:<20} {}", self.id, self.state_text(), self.title);
+    /// The plain form of a row: `<kind> <id> <state> <title>`, the title last.
+    pub fn plain_line(&self) -> String {
+        format!(
+            "{} {} {} {}",
+            crate::ui::kind_word(&self.id),
+            self.id,
+            self.state_text(),
+            self.title
+        )
+    }
+
+    /// The human form of a row: the identifier in its own column, the state with its
+    /// glyph, the title, then what a type shows beyond its state, dimmed.
+    pub fn human_line(&self, id_width: usize, state_width: usize) -> String {
+        let line = format!(
+            "{:<id_width$}  {}  {}",
+            self.id,
+            crate::ui::state_cell(self.state_text(), state_width),
+            self.title
+        );
         match &self.detail {
-            Some((text, _)) => format!("{line}  {text}"),
+            Some((text, _)) => format!("{line}  {}", crate::ui::paint(crate::ui::Tone::Dim, text)),
             None => line,
         }
     }
@@ -154,6 +172,23 @@ impl Row {
         }
         value
     }
+}
+
+/// The human form of rows: aligned columns.
+pub fn human_lines(rows: &[Row]) -> Vec<String> {
+    let id_width = rows
+        .iter()
+        .map(|row| row.id.chars().count())
+        .max()
+        .unwrap_or(0);
+    let state_width = rows
+        .iter()
+        .map(|row| crate::ui::state_width(row.state_text()))
+        .max()
+        .unwrap_or(0);
+    rows.iter()
+        .map(|row| row.human_line(id_width, state_width))
+        .collect()
 }
 
 /// A drive's head and size, for its row and its `show`: never saved, saved, or a
@@ -229,6 +264,23 @@ pub fn session_detail(session: &Session) -> (String, serde_json::Map<String, Val
         None => {}
     }
     (text, fields)
+}
+
+/// How a session stands, in words for the plain form: `running`, `stale`, or how it ended.
+pub fn session_words(session: &Session) -> String {
+    match session.end {
+        Some(SessionEnd::Ended { how, .. }) => match how {
+            Ending::Exited { code } => format!("exited {code}"),
+            Ending::TimedOut => "timed-out".to_owned(),
+            Ending::Interrupted => "interrupted".to_owned(),
+            Ending::Waiting => "waiting".to_owned(),
+            Ending::Failed => "failed".to_owned(),
+        },
+        Some(SessionEnd::Lost { .. }) => "lost".to_owned(),
+        None => Session::state(session, crate::write::now())
+            .as_str()
+            .to_owned(),
+    }
 }
 
 /// A question's mission, session, role, options and answer, for its row and its `show`:

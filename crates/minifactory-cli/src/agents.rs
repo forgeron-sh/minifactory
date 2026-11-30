@@ -118,14 +118,16 @@ pub fn run(check: bool) -> Result<Output> {
         .count();
     let shown_path = path.display().to_string();
     let mut lines = Vec::new();
+    let mut human = Vec::new();
     let mut failure = None;
     let mut committed = None;
     let current = if check {
         let current = is_current(&path, &text)?;
         if current {
-            lines.push(format!(
-                "{shown_path} is current: {count} accepted decisions"
-            ));
+            lines.push(format!("agents {shown_path} current {count}"));
+            human.push(crate::ui::ok(&format!(
+                "{shown_path} is current  {count} accepted decisions"
+            )));
         } else {
             failure = Some(Failure::new(
                 format!("{shown_path} is not current"),
@@ -137,17 +139,22 @@ pub fn run(check: bool) -> Result<Output> {
     } else {
         std::fs::write(&path, &text)
             .map_err(|err| Failure::new(format!("cannot write {shown_path}"), err, None))?;
-        lines.push(format!("wrote {shown_path}: {count} accepted decisions"));
+        lines.push(format!("agents {shown_path} wrote {count}"));
+        human.push(crate::ui::ok(&format!(
+            "{shown_path} written  {count} accepted decisions"
+        )));
         let note = uncommitted_note(&store, &text)?;
         committed = Some(note.is_none());
-        lines.extend(note);
+        if let Some(note) = note {
+            lines.push(format!("note {note}"));
+            human.push(crate::ui::note(&note));
+        }
         None
     };
-    lines.extend(
-        strays
-            .iter()
-            .map(|(reference, reason)| format!("stray {reference}: {reason}")),
-    );
+    for (reference, reason) in &strays {
+        lines.push(format!("stray {reference} {reason}"));
+        human.push(crate::ui::warn(&format!("stray {reference}  {reason}")));
+    }
     let mut output = Output::new(
         lines,
         json!({
@@ -159,7 +166,8 @@ pub fn run(check: bool) -> Result<Output> {
                 .map(|(reference, reason)| json!({ "reference": reference, "reason": reason }))
                 .collect::<Vec<_>>(),
         }),
-    );
+    )
+    .with_human(human);
     if let Some(current) = current {
         output.insert("current", json!(current));
     }

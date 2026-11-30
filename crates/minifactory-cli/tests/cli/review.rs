@@ -449,17 +449,17 @@ fn the_verdict_after_the_last_round_keeps_the_findings_for_log() {
     let lines: Vec<&str> = text.lines().collect();
     let first = lines
         .iter()
-        .position(|line| *line == "  finding 1: The parser panics")
+        .position(|line| *line == "finding 1 The parser panics")
         .unwrap_or_else(|| panic!("{text}"));
     assert_eq!(
         lines[first..],
         [
-            "  finding 1: The parser panics",
-            "    The parser panics",
-            "    ",
-            "    On an empty input.",
-            "  finding 2: A test is missing",
-            "    A test is missing",
+            "finding 1 The parser panics",
+            "finding-body 1 The parser panics",
+            "finding-body 1",
+            "finding-body 1 On an empty input.",
+            "finding 2 A test is missing",
+            "finding-body 2 A test is missing",
         ]
     );
     let log = repo.run(&["log", "MIS-0001", "--json"]).json();

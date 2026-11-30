@@ -236,20 +236,28 @@ fn text_of(value: &Value) -> Vec<String> {
     let mut lines = Vec::new();
     for found in matches(value) {
         let state = found["state"].as_str().unwrap_or("-");
-        let row = format!(
-            "{}  {:<20} {}",
-            found["id"].as_str().unwrap(),
-            state,
+        let id = found["id"].as_str().unwrap();
+        let kind = match &id[..3] {
+            "MIS" => "mission",
+            "MIL" => "milestone",
+            "FIX" => "fix",
+            "DEC" => "decision",
+            "DRV" => "drive",
+            "SES" => "session",
+            "QST" => "question",
+            other => panic!("{other}"),
+        };
+        lines.push(format!(
+            "{kind} {id} {state} {}",
             found["title"].as_str().unwrap()
-        );
-        lines.push(row);
+        ));
         for (field, line, text) in hits(&found) {
-            lines.push(format!("  {field}:{line}: {text}"));
+            lines.push(format!("hit {id} {field} {line} {text}"));
         }
     }
     for stray in value["strays"].as_array().unwrap() {
         lines.push(format!(
-            "stray {}: {}",
+            "stray {} {}",
             stray["reference"].as_str().unwrap(),
             stray["reason"].as_str().unwrap()
         ));
@@ -293,9 +301,12 @@ fn type_keeps_one_kind_only() {
         assert_eq!(value["type"], kind);
         assert_eq!(ids(&value), [id], "{kind}");
         let text = ok(&repo, &["search", QUERY, "--type", kind]).stdout;
-        let printed: Vec<&str> = text.lines().filter(|line| !line.starts_with(' ')).collect();
+        let printed: Vec<&str> = text
+            .lines()
+            .filter(|line| !line.starts_with("hit "))
+            .collect();
         assert_eq!(printed.len(), 1, "{kind}:\n{text}");
-        assert!(printed[0].starts_with(id), "{kind}:\n{text}");
+        assert_eq!(printed[0].split(' ').nth(1), Some(id), "{kind}:\n{text}");
     }
 }
 
@@ -311,13 +322,13 @@ fn an_unknown_type_is_a_usage_error() {
 fn no_match_prints_so_and_exits_0() {
     let repo = seeded();
     let text = ok(&repo, &["search", "haystack"]).stdout;
-    assert_eq!(text, "no match for \"haystack\"\n");
+    assert_eq!(text, "matches 0 haystack\n");
     let value = ok(&repo, &["search", "haystack", "--json"]).json();
     assert_eq!(value["matches"], Value::Array(Vec::new()));
     assert_eq!(value["query"], "haystack");
     // A text found in another kind only is no match in this one.
     let text = ok(&repo, &["search", "needle-store", "--type", "missions"]).stdout;
-    assert_eq!(text, "no match for \"needle-store\"\n");
+    assert_eq!(text, "matches 0 needle-store\n");
     let value = ok(
         &repo,
         &["search", "needle-store", "--type", "missions", "--json"],
@@ -360,10 +371,10 @@ fn a_stray_ref_is_reported_and_the_others_still_searched() {
     let text = ok(&repo, &["search", QUERY]).stdout;
     assert!(
         text.lines()
-            .any(|line| line.starts_with("stray refs/minifactory/missions/junk: ")),
+            .any(|line| line.starts_with("stray refs/minifactory/missions/junk ")),
         "{text}"
     );
-    assert!(text.starts_with("MIS-0001"), "{text}");
+    assert!(text.starts_with("mission MIS-0001 "), "{text}");
     let value = ok(&repo, &["search", QUERY, "--json"]).json();
     assert_eq!(ids(&value).len(), expected().len());
     assert_eq!(
@@ -405,7 +416,7 @@ fn an_unreadable_mission_is_reported_and_the_others_still_searched() {
     assert_eq!(strays[0]["reference"], "refs/minifactory/missions/MIS-0003");
     let text = ok(&repo, &["search", QUERY, "--type", "missions"]).stdout;
     assert!(
-        text.contains("stray refs/minifactory/missions/MIS-0003: "),
+        text.contains("stray refs/minifactory/missions/MIS-0003 "),
         "{text}"
     );
 }
@@ -455,7 +466,7 @@ fn a_search_without_type_finds_an_open_question_in_text_and_json() {
     assert_eq!(ids(&value), ["QST-0001"]);
     assert_eq!(matches(&value)[0]["kind"], "question");
     let text = ok(&repo, &["search", "striped"]).stdout;
-    assert!(text.starts_with("QST-0001"), "{text}");
+    assert!(text.starts_with("question QST-0001 "), "{text}");
 }
 
 #[test]
@@ -466,8 +477,8 @@ fn a_search_without_type_prints_decisions_then_questions_then_drives() {
     let text = ok(&repo, &["search", "zebra"]).stdout;
     let firsts: Vec<&str> = text
         .lines()
-        .filter_map(|line| line.split_whitespace().next())
-        .filter(|word| word.contains('-') && word.len() == 8)
+        .filter(|line| !line.starts_with("hit "))
+        .filter_map(|line| line.split_whitespace().nth(1))
         .collect();
     assert_eq!(firsts, ["DEC-0001", "QST-0001", "DRV-0001"], "{text}");
 }
