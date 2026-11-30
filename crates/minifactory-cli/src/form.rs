@@ -31,13 +31,30 @@ pub struct Env<'a> {
 /// The form of a run: JSON with `--json`; else what the test hook names; else human on a
 /// terminal with no role marker, and plain otherwise.
 pub fn choose(env: &Env<'_>) -> Form {
-    Form::Plain
+    if env.json {
+        return Form::Json;
+    }
+    match env.hook {
+        Some("human") => return Form::Human,
+        Some("plain") => return Form::Plain,
+        Some("json") => return Form::Json,
+        // An unknown value is no hook: the reader is detected as usual.
+        Some(_) | None => {}
+    }
+    if env.stdout_is_terminal && !env.role_set {
+        Form::Human
+    } else {
+        Form::Plain
+    }
 }
 
 /// Whether the human form may use colour: never for another form, with `NO_COLOR` set to
 /// anything non-empty, or on a `dumb` terminal.
 pub fn colour(form: Form, env: &Env<'_>) -> bool {
-    false
+    match form {
+        Form::Human => env.no_color.is_none_or(str::is_empty) && env.term != Some("dumb"),
+        Form::Plain | Form::Json => false,
+    }
 }
 
 /// The reader of this process.

@@ -1,0 +1,70 @@
+//! MIS-0062 milestone 2: the exit codes of DEC-0041, one case for each. The 124 of a
+//! session that timed out is `run.rs`'s `a_session_that_times_out_exits_124`-style cases
+//! (the asserts on `run.code, 124`), not repeated here.
+
+use crate::common::*;
+
+#[test]
+fn done_exits_0() {
+    let repo = Repo::new();
+    assert_eq!(repo.run(&["list", "decisions"]).code, 0);
+}
+
+#[test]
+fn a_failure_exits_1() {
+    let repo = Repo::new();
+    let run = repo.run(&["show", "DEC-0099"]);
+    assert_eq!(run.code, 1, "{}", run.stderr);
+}
+
+#[test]
+fn wrong_usage_exits_2() {
+    let repo = Repo::new();
+    assert_eq!(repo.run(&["--no-such-option"]).code, 2);
+    assert_eq!(repo.run(&["no-such-command"]).code, 2);
+}
+
+#[test]
+fn a_human_gate_run_by_an_agent_is_refused_with_3() {
+    let repo = Repo::new();
+    step(
+        &repo.path,
+        &["decision", "propose", "--title", "T", "--body", BODY],
+    );
+    for role in ["author", "coder", "reviewer", "fixer"] {
+        let run = run_as(&repo.path, role, &["decision", "accept", "DEC-0001"]);
+        assert_eq!(run.code, 3, "{role}: {}", run.stderr);
+    }
+}
+
+#[test]
+fn a_step_of_another_role_is_refused_with_3() {
+    let repo = Repo::new();
+    let run = run_as(&repo.path, "reviewer", &["milestone", "start", "MIL-0001"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    let run = run_as(&repo.path, "coder", &["review", "valid", "MIS-0001"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    let run = run_as(&repo.path, "coder", &["fix", "start", "FIX-0001"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+}
+
+#[test]
+fn a_malformed_role_marker_is_refused_with_3() {
+    let repo = Repo::new();
+    let run = run_as(
+        &repo.path,
+        "orchestrator",
+        &["decision", "propose", "--title", "T", "--body", BODY],
+    );
+    assert_eq!(run.code, 3, "{}", run.stderr);
+}
+
+#[test]
+fn a_role_whose_turn_it_is_not_is_refused_with_3() {
+    let repo = Repo::new();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Draft", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    // A draft is the author's turn, then the human's `ready`: the reviewer has none.
+    let run = repo.run(&["run", "MIS-0001", "--launch", "reviewer"]);
+    assert_eq!(run.code, 3, "{}", run.stderr);
+}
