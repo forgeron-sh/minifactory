@@ -1,7 +1,7 @@
 +++
 id = "MIS-0059"
 title = "A session leaves a log the human can follow, and merge removes a worktree that holds a read-only drive"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
