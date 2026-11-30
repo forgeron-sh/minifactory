@@ -2,8 +2,8 @@
 //! their items, and the text to draw. No terminal here, so it is tested without one.
 
 use minifactory_model::{
-    MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionState,
-    Timestamp,
+    Ending, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionEnd,
+    SessionState, Timestamp,
 };
 use minifactory_store::Store;
 
@@ -25,14 +25,14 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Self; 4] = [Self::Running, Self::Waiting, Self::Queued, Self::Done];
+    pub const ALL: [Self; 4] = [Self::Waiting, Self::Running, Self::Queued, Self::Done];
 
     pub const fn title(self) -> &'static str {
         match self {
-            Self::Running => "Running",
-            Self::Waiting => "Waiting on you",
-            Self::Queued => "Queued",
-            Self::Done => "Recently done",
+            Self::Running => "RUNNING",
+            Self::Waiting => "NEEDS YOU",
+            Self::Queued => "QUEUED",
+            Self::Done => "DONE",
         }
     }
 }
@@ -265,12 +265,12 @@ fn turn_text(snapshot: &MissionSnapshot) -> String {
     }
 }
 
-/// Whose turn it is, for the right column.
+/// Whose turn it is, for the right column: the role, `you` or `closed`.
 fn turn_short(snapshot: &MissionSnapshot) -> String {
     match turn(snapshot) {
-        Turn::Agent(role) => format!("turn {role}"),
-        Turn::Milestones => "turn coder".to_owned(),
-        Turn::Human | Turn::Held => "turn you".to_owned(),
+        Turn::Agent(role) => role.to_string(),
+        Turn::Milestones => "coder".to_owned(),
+        Turn::Human | Turn::Held => "you".to_owned(),
         Turn::Closed => "closed".to_owned(),
     }
 }
@@ -379,7 +379,7 @@ pub struct Selection {
 impl Selection {
     pub const fn first() -> Self {
         Self {
-            section: Section::Running,
+            section: Section::Waiting,
             row: 0,
         }
     }
@@ -498,4 +498,156 @@ pub fn detail(snapshot: &Snapshot, id: &str) -> String {
         }
         Err(err) => format!("{}\n", Failure::from_error(&err)),
     }
+}
+
+/// How many lines of a running session's log the right panel reads at most; the drawing
+/// keeps as many as it has rows for.
+const LIVE_READ: usize = 100;
+
+/// One milestone of the right panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelMilestone {
+    pub id: String,
+    pub title: String,
+    pub state: &'static str,
+}
+
+/// One session of the right panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelSession {
+    pub id: String,
+    pub role: String,
+    pub state: &'static str,
+    /// `running`, `stale`, `lost`, or how it ended.
+    pub how: String,
+    pub span: String,
+}
+
+/// The newest lines of the log of the running session of the mission.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Live {
+    pub session: String,
+    pub role: String,
+    pub lines: Vec<String>,
+}
+
+/// What the right panel shows about the selected item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Panel {
+    pub id: String,
+    pub title: String,
+    pub state: &'static str,
+    /// What follows the state on its line: the round, the lane, the difficulty, the model.
+    pub facts: Vec<String>,
+    /// The command that settles what waits.
+    pub command: Option<String>,
+    pub milestones: Vec<PanelMilestone>,
+    pub sessions: Vec<PanelSession>,
+    pub live: Option<Live>,
+}
+
+/// How a session ended, in a few words.
+fn how_text(session: &Session, state: SessionState) -> String {
+    match session.end {
+        None => state.as_str().to_owned(),
+        Some(SessionEnd::Lost { .. }) => "lost".to_owned(),
+        Some(SessionEnd::Ended { how, .. }) => match how {
+            Ending::Exited { code } => format!("exit {code}"),
+            Ending::TimedOut => "timed out".to_owned(),
+            Ending::Interrupted => "interrupted".to_owned(),
+            Ending::Waiting => "waiting".to_owned(),
+            Ending::Failed => "failed".to_owned(),
+        },
+    }
+}
+
+/// A log line on one row: control characters become spaces.
+fn flat_line(line: &str) -> String {
+    line.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// What the right panel shows for `item`: its mission, read from the repository the
+/// snapshot was read from; the item itself when it has none. Nothing when the repository
+/// cannot be read, as the detail does.
+pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> {
+    let command = snapshot
+        .waiting
+        .iter()
+        .find(|waiting| waiting.row.id == item.id)
+        .map(Waiting::command);
+    let Some(mission) = item.mission.as_deref() else {
+        return Some(Panel {
+            id: item.label.clone(),
+            title: item.title.clone(),
+            state: item.state,
+            facts: Vec::new(),
+            command,
+            milestones: Vec::new(),
+            sessions: Vec::new(),
+            live: None,
+        });
+    };
+    let store = Store::discover(&snapshot.repository).ok()?;
+    let id: MissionId = mission.parse().ok()?;
+    let read = store.read_board(id).ok()?;
+    let board = read.board();
+    let head = board.mission();
+    let mut facts = vec![format!("round {}", head.round)];
+    facts.extend(head.mission.lane.map(|lane| lane.to_string()));
+    facts.extend(
+        head.mission
+            .difficulty
+            .map(|difficulty| difficulty.to_string()),
+    );
+    facts.extend(head.mission.model.as_ref().map(ToString::to_string));
+    let at = now.as_unix_seconds();
+    let sessions = crate::run::sessions(&store).unwrap_or_default();
+    let rows = sessions
+        .iter()
+        .filter(|session| session.mission == id)
+        .map(|session| {
+            let state = session.state(now);
+            let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
+            PanelSession {
+                id: session.id.to_string(),
+                role: session.role.to_string(),
+                state: state.as_str(),
+                how: how_text(session, state),
+                span: span(ended.saturating_sub(session.started_at.as_unix_seconds())),
+            }
+        })
+        .collect();
+    let live = snapshot
+        .running
+        .iter()
+        .filter(|session| session.mission == id)
+        .max_by_key(|session| (session.started_at, session.id))
+        .map(|session| Live {
+            session: session.id.to_string(),
+            role: session.role.to_string(),
+            lines: crate::logs::last_lines(&store, session.id, LIVE_READ)
+                .iter()
+                .map(|line| flat_line(line))
+                .collect(),
+        });
+    Some(Panel {
+        id: mission.to_owned(),
+        title: head.mission.title.clone(),
+        state: head.state.as_str(),
+        facts,
+        command,
+        milestones: board
+            .milestones()
+            .iter()
+            .map(|milestone| PanelMilestone {
+                id: milestone.milestone.id.to_string(),
+                title: milestone.milestone.title.clone(),
+                state: milestone.state.name(),
+            })
+            .collect(),
+        sessions: rows,
+        live,
+    })
 }

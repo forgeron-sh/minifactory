@@ -390,13 +390,16 @@ fn recently_done_has_the_done_mission_and_at_most_ten_newest_first() {
 fn the_selection_moves_within_a_section_and_wraps() {
     let f = seeded();
     let snapshot = read_seeded(&f);
+    // The first section is the one that waits on the human, with three rows.
     let first = Selection::first();
     let down = first.down(&snapshot);
-    assert_eq!((down.section, down.row), (Section::Running, 1));
-    let wrapped = down.down(&snapshot);
-    assert_eq!((wrapped.section, wrapped.row), (Section::Running, 0));
+    assert_eq!((down.section, down.row), (Section::Waiting, 1));
+    let last = down.down(&snapshot);
+    assert_eq!((last.section, last.row), (Section::Waiting, 2));
+    let wrapped = last.down(&snapshot);
+    assert_eq!((wrapped.section, wrapped.row), (Section::Waiting, 0));
     let up = first.up(&snapshot);
-    assert_eq!((up.section, up.row), (Section::Running, 1));
+    assert_eq!((up.section, up.row), (Section::Waiting, 2));
 }
 
 #[test]
@@ -412,11 +415,11 @@ fn tab_moves_to_the_next_section_and_wraps_past_the_last() {
     assert_eq!(
         seen,
         [
-            Section::Waiting,
+            Section::Running,
             Section::Queued,
             Section::Done,
-            Section::Running,
-            Section::Waiting
+            Section::Waiting,
+            Section::Running
         ]
     );
     assert_eq!(selection.row, 0);
@@ -507,7 +510,7 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
             crate::read::board_in(&f.store, "MIS-0002")
                 .expect("board")
                 .text(),
-            crate::read::show("SES-0001").expect("show").text(),
+            crate::read::show("QST-0001").expect("show").text(),
         )
     });
     let other = elsewhere();
@@ -516,7 +519,7 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
         app.handle(Action::Enter);
     });
     let open = app.detail.as_ref().expect("a detail is open");
-    assert_eq!((open.id.as_str(), open.text.as_str()), ("SES-0001", &*show));
+    assert_eq!((open.id.as_str(), open.text.as_str()), ("QST-0001", &*show));
     // The first queued row is a mission: its detail is `board`.
     app.handle(Action::Esc);
     app.handle(Action::Tab);
@@ -732,7 +735,7 @@ fn rows_carry_what_the_left_panel_draws_in_every_section() {
     let review = row("MIS-0002", &queued);
     assert_eq!(review.state, "review");
     assert_eq!(review.title, "In review");
-    assert_eq!(review.right, "turn reviewer");
+    assert_eq!(review.right, "reviewer");
     // Done: the state and a short hash of the last event.
     let done = items(&snapshot, Section::Done, f.now);
     let finished = row("MIS-0004", &done);

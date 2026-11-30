@@ -160,7 +160,7 @@ fn the_top_line_has_the_project_and_branch_on_the_left_and_the_counts_on_the_rig
         assert!(top.starts_with(&repo), "{width}x{height}: {top}");
         assert!(top.contains(&app.snapshot.base), "{top}");
         assert!(
-            top.ends_with("● 2 running  ◆ 3 need you  ○ 1 queued  ✓ 1 done"),
+            top.ends_with("● 2 running  ◆ 3 need you  ○ 2 queued  ✓ 1 done"),
             "{width}x{height}: {top}"
         );
     }
@@ -172,24 +172,32 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
     let app = App::new(read(&f.store, f.now).expect("reads"));
     for (width, height) in SIZES {
         let lines = left_half(&lines_of(&render(&app, width, height, false)), width);
-        let at: Vec<usize> = ["NEEDS YOU · 3", "RUNNING · 2", "QUEUED · 1", "DONE · 1"]
+        let at: Vec<usize> = ["NEEDS YOU · 3", "RUNNING · 2", "QUEUED · 2", "DONE · 1"]
             .iter()
             .map(|heading| line_index(&lines, heading))
             .collect();
         assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{at:?}");
         // Each row: its mark, its identifier, its title and its right column.
         let row = |id: &str| lines[line_index(&lines, id)].clone();
+        // MIS-0002 and MIS-0004 are in two sections: the queued row has its turn.
+        let queued = |text: &str| lines[line_index(&lines, text)].clone();
         let cases = [
             ("QST-0001", "◆", "Which parser?"),
             ("MIS-0003", "◆", "Held one"),
             ("MIS-0005", "◆", "Draft one"),
-            ("MIS-0002", "◎", "In review"),
+            ("reviewer", "◎", "In review"),
             ("MIS-0004", "✓", "Done one"),
         ];
         for (id, mark, title) in cases {
             let line = row(id);
             assert!(line.contains(mark), "{width}x{height} {id}: {line}");
-            assert!(line.contains(title), "{width}x{height} {id}: {line}");
+            // A narrow screen cuts a long title; a wide one shows it whole.
+            let shown: String = if width >= 120 {
+                title.to_owned()
+            } else {
+                title.chars().take(8).collect()
+            };
+            assert!(line.contains(&shown), "{width}x{height} {id}: {line}");
         }
         // The running rows are under their mission, with the age of the session.
         let running = lines.get(at[1] + 1).expect("a row").clone();
@@ -197,7 +205,7 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
             running.contains("●") && running.contains("MIS-0001") && running.contains("2m00s"),
             "{running}"
         );
-        assert!(row("MIS-0002").contains("turn reviewer"));
+        assert!(queued("In review").contains("MIS-0002"));
     }
 }
 
@@ -403,16 +411,20 @@ fn colour_is_on_the_states_only_and_only_when_the_flag_is_on() {
         let x = (0..buffer.area.width)
             .find(|x| buffer[(*x, y)].symbol() == glyph)
             .unwrap_or_else(|| panic!("no {glyph} on {row_needle}"));
-        buffer[(x, y)].style().fg
+        // A cell that was never styled reads back as `Reset`: no colour.
+        buffer[(x, y)]
+            .style()
+            .fg
+            .filter(|colour| *colour != Color::Reset)
     };
     let on = render(&app, 120, 40, true);
-    assert_eq!(colour_of(&on, "MIS-0002", "◎"), Some(Color::Yellow));
-    assert_eq!(colour_of(&on, "MIS-0004", "✓"), Some(Color::Green));
-    assert_eq!(colour_of(&on, "MIS-0001", "●"), Some(Color::Yellow));
+    assert_eq!(colour_of(&on, "reviewer", "◎"), Some(Color::Yellow));
+    assert_eq!(colour_of(&on, "Done one", "✓"), Some(Color::Green));
+    assert_eq!(colour_of(&on, "2m00s", "●"), Some(Color::Yellow));
     // `◆` and the text carry no colour.
     assert_eq!(colour_of(&on, "MIS-0003", "◆"), None);
     let off = render(&app, 120, 40, false);
-    for (needle, glyph) in [("MIS-0002", "◎"), ("MIS-0004", "✓"), ("MIS-0001", "●")] {
+    for (needle, glyph) in [("reviewer", "◎"), ("Done one", "✓"), ("2m00s", "●")] {
         assert_eq!(colour_of(&off, needle, glyph), None, "{needle}");
     }
     // Without colour no cell has a foreground or a dim modifier.
@@ -420,7 +432,10 @@ fn colour_is_on_the_states_only_and_only_when_the_flag_is_on() {
     for y in 0..buffer.area.height {
         for x in 0..buffer.area.width {
             let style = buffer[(x, y)].style();
-            assert_eq!(style.fg, None, "{x},{y}");
+            assert!(
+                style.fg.is_none_or(|colour| colour == Color::Reset),
+                "{x},{y}"
+            );
             assert!(!style.add_modifier.contains(Modifier::DIM), "{x},{y}");
         }
     }

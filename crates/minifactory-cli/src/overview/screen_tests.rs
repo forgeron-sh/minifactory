@@ -320,10 +320,9 @@ fn enter_opens_the_project_read_only_q_comes_back_and_q_quits() {
     let projects = three.projects();
     let opened = play(&projects, vec![key(KeyCode::Enter)]);
     let screen = &opened.screen;
-    assert!(screen.contains("minifactory view"), "{screen}");
-    assert!(!screen.contains("minifactory view --all"), "{screen}");
+    assert!(!screen.contains("view --all"), "{screen}");
     assert!(screen.contains(&repo_name(&three.alpha)), "{screen}");
-    for section in ["Running", "Waiting on you", "Queued", "Recently done"] {
+    for section in ["RUNNING · ", "NEEDS YOU · ", "QUEUED · ", "DONE · "] {
         assert!(screen.contains(section), "{section}:\n{screen}");
     }
     assert!(screen.contains("read-only"), "{screen}");

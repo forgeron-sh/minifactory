@@ -531,9 +531,12 @@ pub(super) fn waiting_count(screen: &str) -> String {
     screen
         .lines()
         .find_map(|line| {
-            let at = line.find("Waiting on you (")?;
-            let end = line[at..].find(')')?;
-            Some(line[at..=at + end].to_owned())
+            let at = line.find("NEEDS YOU · ")?;
+            let count: String = line[at + "NEEDS YOU · ".len()..]
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect();
+            Some(format!("NEEDS YOU · {count}"))
         })
         .unwrap_or_default()
 }
@@ -541,7 +544,7 @@ pub(super) fn waiting_count(screen: &str) -> String {
 #[test]
 fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     let f = seeded();
-    assert_eq!(waiting_count(&play(&f, Vec::new())), "Waiting on you (3)");
+    assert_eq!(waiting_count(&play(&f, Vec::new())), "NEEDS YOU · 3");
     let mut steps: VecDeque<Step<'_>> = cat(vec![
         goto(&f, Section::Waiting, "QST-0001"),
         typed("a"),
@@ -571,7 +574,7 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
         "the command's own error:\n{screen}"
     );
     // The store was read again at once: the question no longer waits.
-    assert_eq!(waiting_count(&screen), "Waiting on you (2)");
+    assert_eq!(waiting_count(&screen), "NEEDS YOU · 2");
     let question = f
         .store
         .read::<Question>(QuestionId::new(1))

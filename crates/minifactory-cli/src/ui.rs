@@ -155,7 +155,7 @@ pub fn mark(state: &str) -> Mark {
                 .find(|candidate| candidate.name() == state)
                 .map(of_fix)
         })
-        .unwrap_or_else(|| match state {
+        .unwrap_or(match state {
             // The results of a check are words of no state enum.
             "passed" => ("✓", Some(Tone::Success)),
             "failed" => ("✗", Some(Tone::Danger)),
