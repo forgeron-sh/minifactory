@@ -93,3 +93,60 @@ fn a_stale_store_lock_stops_a_log_write_and_names_its_file() {
     assert!(matches!(err, StoreError::Locked { .. }), "{err}");
     assert_eq!(repo.ref_target(&log_ref(ses(1))), None);
 }
+
+/// A log is sent by `push` and kept by `fetch` in another clone, which reports it as
+/// neither misnamed nor refused, and reads it back (DEC-0039).
+#[test]
+fn a_log_travels_with_a_push_and_a_fetch() {
+    let pair = Pair::new();
+    let writer = Store::open(&pair.clone).unwrap();
+    writer.write_log(ses(4), b"line\n", Role::Coder).unwrap();
+    writer.push("origin").unwrap();
+    assert_eq!(
+        refs_of(&pair.authority)
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        [log_ref(ses(4)).as_str()]
+    );
+
+    let other = pair.second_clone();
+    let reader = Store::open(&other).unwrap();
+    assert_eq!(reader.read_log(ses(4)).unwrap(), None);
+    let fetched = reader.fetch("origin").unwrap();
+    assert!(fetched.refused.is_empty(), "{:?}", fetched.refused);
+    assert!(fetched.diverged.is_empty());
+    assert_eq!(fetched.forwarded, [log_ref(ses(4))]);
+    assert_eq!(
+        reader.read_log(ses(4)).unwrap().as_deref(),
+        Some(&b"line\n"[..])
+    );
+    // A second sync moves nothing.
+    assert!(reader.fetch("origin").unwrap().forwarded.is_empty());
+}
+
+/// Anything else under `refs/minifactory/logs/` is a misnamed ref, kept out.
+#[test]
+fn a_misnamed_log_ref_is_refused_by_a_fetch() {
+    let pair = Pair::new();
+    let writer = Store::open(&pair.clone).unwrap();
+    let head = writer.write_log(ses(4), b"x", Role::Coder).unwrap();
+    writer.push("origin").unwrap();
+    for bad in ["refs/minifactory/logs/SES-4", "refs/minifactory/logs/other"] {
+        git(&pair.authority, &["update-ref", bad, &head.to_string()]);
+    }
+    let other = pair.second_clone();
+    let reader = Store::open(&other).unwrap();
+    let fetched = reader.fetch("origin").unwrap();
+    let mut refused: Vec<_> = fetched
+        .refused
+        .iter()
+        .map(|s| s.reference.as_str())
+        .collect();
+    refused.sort_unstable();
+    assert_eq!(
+        refused,
+        ["refs/minifactory/logs/SES-4", "refs/minifactory/logs/other"]
+    );
+    assert_eq!(fetched.forwarded, [log_ref(ses(4))]);
+}
