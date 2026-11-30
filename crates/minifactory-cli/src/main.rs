@@ -13,6 +13,7 @@ mod fix;
 mod inbox;
 mod init;
 mod instructions;
+mod logs;
 mod merge;
 mod milestone;
 mod mission;
