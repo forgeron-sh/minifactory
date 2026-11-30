@@ -93,6 +93,21 @@ type Shared = Arc<Mutex<Option<File>>>;
 /// written is one warning on stderr, and the output is still forwarded. The pipes' write
 /// ends belong to `command`: drop it once the child is spawned, or the copy never ends.
 pub fn capture(command: &mut Command, log: &Path) -> Capture {
+    capture_to(command, log, Forward::Own)
+}
+
+/// Where a copier writes besides the log.
+#[derive(Clone, Copy)]
+enum Forward {
+    /// This process's own stdout and stderr, as `run` does.
+    Own,
+    /// Nowhere: a test must not write what it captures to the test runner's output,
+    /// where a megabyte line on one CI runner broke the job and its log.
+    #[cfg(test)]
+    Nowhere,
+}
+
+fn capture_to(command: &mut Command, log: &Path, forward: Forward) -> Capture {
     let file = match open(log) {
         Ok(file) => Some(file),
         Err(err) => {
@@ -117,7 +132,7 @@ pub fn capture(command: &mut Command, log: &Path) -> Capture {
         };
         let (shared, log) = (Arc::clone(&shared), log.to_path_buf());
         threads.push(std::thread::spawn(move || {
-            copy(reader, error, &shared, &log)
+            copy(reader, error, forward, &shared, &log)
         }));
     }
     Capture { threads }
@@ -138,12 +153,13 @@ fn open(log: &Path) -> io::Result<File> {
 
 /// Reads `reader` until it closes, writing each chunk to the log and to stdout or stderr.
 /// Draining never stops for a failed write: the agent must not block on a full pipe.
-fn copy(mut reader: PipeReader, error: bool, shared: &Shared, log: &Path) {
+fn copy(mut reader: PipeReader, error: bool, forward: Forward, shared: &Shared, log: &Path) {
     let mut buffer = vec![0; 8192];
-    let mut own: Box<dyn Write> = if error {
-        Box::new(io::stderr())
-    } else {
-        Box::new(io::stdout())
+    let mut own: Box<dyn Write> = match (forward, error) {
+        (Forward::Own, true) => Box::new(io::stderr()),
+        (Forward::Own, false) => Box::new(io::stdout()),
+        #[cfg(test)]
+        (Forward::Nowhere, _) => Box::new(io::sink()),
     };
     loop {
         let read = match reader.read(&mut buffer) {
