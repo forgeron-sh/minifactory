@@ -164,7 +164,7 @@ pub fn new(path: &Path) -> Result<Output> {
     let drive = mission
         .drive
         .map_or_else(|| "none".to_owned(), |drive| drive.to_string());
-    let line = format!("mission {} draft {}", mission.id, mission.title);
+    let line = format!("mission {} draft {drive} {}", mission.id, mission.title);
     let reused = (!created.reused.is_empty()).then(|| {
         format!(
             "{} reused from a creation that stopped half way",

@@ -109,7 +109,7 @@ fn the_result_line_stays_until_the_next_key() {
     let f = acting();
     let screen = play(&f, keys_of(&f));
     assert!(
-        status_of(&screen).contains("MIS-0005 ready: Draft one"),
+        status_of(&screen).contains("mission MIS-0005 ready Draft one"),
         "{screen}"
     );
     // The next key, whichever, clears it.

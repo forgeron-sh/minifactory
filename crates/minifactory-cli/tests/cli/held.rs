@@ -71,8 +71,13 @@ fn a_held_review_mission_is_in_the_inbox_refused_by_run_and_released_to_review()
         .lines()
         .find(|line| line.contains("MIS-0001"))
         .unwrap_or_else(|| panic!("MIS-0001 not in the inbox: {}", inbox.stdout));
-    for word in ["held", "waits for release", REASON, NEXT] {
-        assert!(line.contains(word), "{word}: {line}");
+    assert_eq!(line, "waits MIS-0001 held release Ready", "{line}");
+    for word in [format!("reason {REASON}"), format!("next {NEXT}")] {
+        assert!(
+            inbox.stdout.lines().any(|l| l == word),
+            "{word}: {}",
+            inbox.stdout
+        );
     }
 
     for role in ROLES {

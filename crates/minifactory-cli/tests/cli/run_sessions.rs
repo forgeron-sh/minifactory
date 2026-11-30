@@ -208,7 +208,10 @@ fn a_launch_that_fails_ends_the_session_failed() {
     let shown = crate::common::run(&setup.repo.path, &["show", "SES-0001"]);
     assert_eq!(shown.code, 0, "{}", shown.stderr);
     assert!(
-        shown.stdout.contains("failed to launch or wait"),
+        shown
+            .stdout
+            .lines()
+            .any(|line| line == "end ended how failed"),
         "{}",
         shown.stdout
     );

@@ -56,7 +56,10 @@ impl Waiting {
             "question" => format!("minifactory answer {id} <text>"),
             _ => match self.row.state_text() {
                 "draft" => format!("minifactory mission ready {id}"),
-                "held" => format!("minifactory mission release {id}"),
+                "held" => self.held.as_ref().map_or_else(
+                    || format!("minifactory mission release {id}"),
+                    |hold| hold.next.clone(),
+                ),
                 _ => format!("minifactory mission resolve {id} done|abandoned"),
             },
         }
@@ -223,6 +226,9 @@ pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
             crate::ui::token(waiting.waits_for),
             waiting.row.title
         ));
+        if let Some(hold) = &waiting.held {
+            text.push(format!("reason {}", hold.reason));
+        }
         text.push(format!("next {}", waiting.command()));
     }
     if found.is_empty() {
@@ -253,6 +259,12 @@ pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
                 waiting.row.title
             ));
             let pad = " ".repeat(waiting.row.id.chars().count() + 4);
+            if let Some(hold) = &waiting.held {
+                human.push(format!(
+                    "{pad}{}",
+                    crate::ui::paint(crate::ui::Tone::Dim, &hold.reason)
+                ));
+            }
             human.push(format!(
                 "{pad}{}",
                 crate::ui::paint(crate::ui::Tone::Dim, &format!("→ {}", waiting.command()))

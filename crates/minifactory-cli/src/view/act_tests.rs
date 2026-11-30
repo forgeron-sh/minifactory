@@ -278,15 +278,12 @@ fn validating_accepting_rejecting_releasing_resolving_and_holding_record_their_c
 #[test]
 fn the_result_line_is_the_first_line_of_the_commands_output() {
     let expected = [
-        ("ready", "MIS-0005 ready: Draft one"),
-        ("accept", "DEC-0001 accepted: Use X"),
-        ("reject", "DEC-0001 rejected: Use X"),
-        ("done", "MIS-0006 resolved as done: In problem"),
-        ("abandoned", "MIS-0006 resolved as abandoned: In problem"),
-        (
-            "hold",
-            "MIS-0007 held: no budget; next: minifactory mission release MIS-0007",
-        ),
+        ("ready", "mission MIS-0005 ready Draft one"),
+        ("accept", "decision DEC-0001 accepted Use X"),
+        ("reject", "decision DEC-0001 rejected Use X"),
+        ("done", "mission MIS-0006 done In problem"),
+        ("abandoned", "mission MIS-0006 abandoned In problem"),
+        ("hold", "mission MIS-0007 held no budget"),
     ];
     for (name, line) in expected {
         // The rows wait in the order of their commits: the keys are made for this store.

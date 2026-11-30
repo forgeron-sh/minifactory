@@ -463,7 +463,7 @@ fn list_drives_and_show_give_the_head_and_the_size() {
     assert_eq!(entities[0]["bytes"], 6);
     assert_eq!(entities[1]["head"], serde_json::Value::Null);
     assert_eq!(entities[1]["files"], 0);
-    let text = repo.run(&["list", "drives"]).stdout;
+    let text = repo.run(&["show", "DRV-0001"]).stdout;
     assert!(text.contains(&head[..12]), "{text}");
 
     let shown = repo.run(&["--json", "show", "DRV-0001"]).json();
@@ -609,7 +609,7 @@ fn mission_new_creates_the_mission_drive_with_the_mission() {
     let board = repo.run(&["--json", "show", "MIS-0001"]).json();
     assert_eq!(board["mission"]["drive"], "DRV-0001");
     let text = repo.run(&["show", "MIS-0001"]).stdout;
-    assert!(text.lines().next().unwrap().contains("DRV-0001"), "{text}");
+    assert!(text.lines().any(|line| line == "drive DRV-0001"), "{text}");
     let listed = repo.run(&["--json", "list", "missions"]);
     assert_eq!(listed.stderr, "", "every mission has a drive");
 }

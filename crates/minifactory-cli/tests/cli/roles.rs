@@ -444,11 +444,11 @@ fn log_ends_each_event_line_with_its_actor() {
         let events: Vec<&str> = run
             .stdout
             .lines()
-            .filter(|line| !line.starts_with("  "))
+            .filter(|line| line.starts_with("event "))
             .collect();
         assert!(!events.is_empty());
         for line in events {
-            let (_, actor) = line.rsplit_once("  ").unwrap();
+            let (_, actor) = line.rsplit_once(' ').unwrap();
             assert!(known.contains(&actor), "{line}");
         }
     }

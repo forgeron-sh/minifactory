@@ -199,16 +199,31 @@ fn a_mission_whose_coder_does_not_move_it_is_held_and_the_next_is_merged() {
     );
     assert_eq!(summary(&run, "MIS-0002"), "MIS-0002  merged");
     let inbox = fx.repo.run(&["status"]);
-    let listed = inbox
+    assert!(
+        inbox
+            .stdout
+            .lines()
+            .any(|line| line.starts_with("waits MIS-0001 held ")),
+        "MIS-0001 is not in the inbox: {}",
+        inbox.stdout
+    );
+    let reason = inbox
         .stdout
         .lines()
-        .find(|line| line.contains("MIS-0001") && line.contains("held"))
-        .unwrap_or_else(|| panic!("MIS-0001 is not in the inbox: {}", inbox.stdout));
+        .find(|line| line.starts_with("reason "))
+        .unwrap_or_else(|| panic!("no reason in the inbox: {}", inbox.stdout));
     assert!(
-        listed.contains("the coder ended without moving"),
-        "{listed}"
+        reason.contains("the coder ended without moving"),
+        "{reason}"
     );
-    assert!(listed.contains(NEXT), "{listed}");
+    assert!(
+        inbox
+            .stdout
+            .lines()
+            .any(|line| line == format!("next {NEXT}")),
+        "{}",
+        inbox.stdout
+    );
 }
 
 #[test]

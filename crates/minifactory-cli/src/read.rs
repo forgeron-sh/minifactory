@@ -410,6 +410,10 @@ fn fact_lines(key: &str, value: &Value) -> Vec<String> {
     match value {
         Value::Null => vec![format!("{key} none")],
         Value::String(text) => text.lines().map(|line| format!("{key} {line}")).collect(),
+        Value::Object(fields) => fields
+            .iter()
+            .flat_map(|(name, field)| fact_lines(&format!("{key} {name}"), field))
+            .collect(),
         Value::Array(items) if items.is_empty() => vec![format!("{key} none")],
         Value::Array(items) => items
             .iter()
@@ -673,11 +677,11 @@ impl Event {
         for (number, finding) in findings.into_iter().flatten().enumerate() {
             let text = |key| finding.get(key).and_then(Value::as_str).unwrap_or_default();
             lines.push(format!("finding {} {}", number + 1, text("title")));
-            lines.extend(
-                text("body")
-                    .lines()
-                    .map(|line| format!("finding-body {} {line}", number + 1)),
-            );
+            lines.extend(text("body").lines().map(|line| {
+                format!("finding-body {} {line}", number + 1)
+                    .trim_end()
+                    .to_owned()
+            }));
         }
         lines
     }

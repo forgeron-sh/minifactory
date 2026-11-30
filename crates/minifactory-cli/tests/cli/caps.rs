@@ -35,10 +35,12 @@ fn shown_caps(dir: &Path, id: &str) -> (u64, u64) {
         json["caps"]["files"].as_u64().unwrap(),
     );
     let text = run(dir, &["show", id]).stdout;
-    assert!(
-        text.contains(&format!("caps: {} bytes, {} files", caps.0, caps.1)),
-        "{text}"
-    );
+    for line in [
+        format!("caps bytes {}", caps.0),
+        format!("caps files {}", caps.1),
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}: {text}");
+    }
     caps
 }
 
