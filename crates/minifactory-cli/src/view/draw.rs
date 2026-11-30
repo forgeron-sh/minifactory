@@ -13,6 +13,11 @@ const DETAIL_KEYS: &str = "up/down scroll  Esc back  r read now  q quit";
 const KEYS: &str = "up/down move  Tab section  Enter detail  Esc back  r read now  q quit";
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
+    draw_with(frame, app, crate::form::reader().colour);
+}
+
+/// Draws the screen, with colour for the states when `colour` is on.
+pub fn draw_with(frame: &mut Frame<'_>, app: &App, _colour: bool) {
     let [header, body, status, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Fill(1),
