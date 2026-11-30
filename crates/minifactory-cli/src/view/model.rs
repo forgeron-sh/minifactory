@@ -389,7 +389,7 @@ fn log_block(snapshot: &Snapshot, store: &Store, id: &str) -> String {
     block
 }
 
-/// A detail cut into what `board` or `show` print and the block of log lines that ends
+/// A detail cut into what `show` prints and the block of log lines that ends
 /// it: its title line and its lines.
 pub fn split_log(text: &str) -> (&str, Option<(&str, Vec<&str>)>) {
     let Some(at) = text.rfind(&format!("\n{LOG_TITLE}")) else {
@@ -401,7 +401,7 @@ pub fn split_log(text: &str) -> (&str, Option<(&str, Vec<&str>)>) {
     (main, Some((title, lines.collect())))
 }
 
-/// What Enter opens: the text of `board` for a mission, of `show` for anything else, read
+/// What Enter opens: the text of the board part of `show` for a mission (`board_in`), of `show` for anything else, read
 /// from the repository `snapshot` was read from, never from the process directory. Both
 /// are the commands' own output, so the detail is what they print. A failure is shown as
 /// the line the command would print.

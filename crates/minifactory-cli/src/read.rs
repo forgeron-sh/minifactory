@@ -1,4 +1,4 @@
-//! The read commands: `list`, `show`, `log` and `board`. None of them writes.
+//! The read commands: `list`, `show` and `log`. None of them writes.
 
 use anyhow::Result;
 use minifactory_model::{
@@ -759,7 +759,7 @@ fn board_then_entity(board: Output, entity: &Output) -> Output {
     Output::new(text, value)
 }
 
-/// `board`, over `store`.
+/// The board of a mission, over `store`: what `show` prints first for a mission.
 pub fn board_in(store: &Store, input: &str) -> Result<Output> {
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let read = store.read_board(id).map_err(|err| match err {

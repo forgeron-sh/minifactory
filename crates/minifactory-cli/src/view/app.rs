@@ -121,7 +121,7 @@ pub enum Mode {
     Confirm(Act),
 }
 
-/// An open detail: the text of `board` or `show` for one item.
+/// An open detail: the text of `show` for one item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub id: String,
