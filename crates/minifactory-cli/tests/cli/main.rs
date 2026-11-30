@@ -36,6 +36,8 @@ mod init;
 #[cfg(test)]
 mod instructions;
 #[cfg(test)]
+mod logs;
+#[cfg(test)]
 mod marker;
 // Its checks are shell scripts.
 #[cfg(test)]

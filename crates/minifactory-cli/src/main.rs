@@ -13,6 +13,7 @@ mod fix;
 mod inbox;
 mod init;
 mod instructions;
+mod logs;
 mod merge;
 mod milestone;
 mod mission;
@@ -78,6 +79,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Diff { id, from, to } => diff::run(&id, from, to),
         Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
         Command::Log { id } => read::log(id.as_deref()),
+        Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Board { id } => read::board(&id),
         Command::Agents { check } => agents::run(check),
         Command::Inbox => inbox::run(),

@@ -1826,3 +1826,66 @@ fn the_author_run_from_the_main_tree_is_not_warned() {
     assert!(setup.ran());
     assert_eq!(run.stderr, "");
 }
+
+/// The log of session `SES-0001` (DEC-0038), where `run` keeps what the agent wrote.
+fn session_log(setup: &Setup) -> String {
+    let path = setup
+        .repo
+        .path
+        .join(".git/minifactory/sessions/SES-0001.log");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|err| format!("no log at {}: {err}", path.display()))
+}
+
+#[test]
+fn the_session_log_holds_what_the_agent_wrote_and_run_still_prints_it() {
+    let setup = Setup::new();
+    let output = minifactory(&setup.repo.path)
+        .envs(setup.config_env())
+        .env("AGENT_STDIO", "1")
+        .args(CODER)
+        .write_stdin("from the caller\n")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("role=[coder]\n"), "{stdout}");
+    assert!(stdout.contains("from the caller\n"), "{stdout}");
+    let log = session_log(&setup);
+    for line in ["role=[coder]", "from the caller", "on stderr"] {
+        assert!(log.lines().any(|each| each == line), "{line}: {log}");
+    }
+}
+
+#[test]
+fn the_session_log_is_whole_when_the_agent_exits_non_zero() {
+    let setup = Setup::new();
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_STDIO", "1"), ("AGENT_EXIT", "3")],
+        &CODER,
+    );
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    let log = session_log(&setup);
+    assert!(log.contains("role=[coder]\n"), "{log}");
+    assert!(log.ends_with("on stderr\n"), "{log}");
+}
+
+#[test]
+fn the_session_log_keeps_what_was_written_before_a_timeout() {
+    let setup = Setup::new();
+    let hang = setup.repo.outside().join("hang");
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_HANG", hang.to_str().unwrap())],
+        &args,
+    );
+    assert_eq!(run.code, 124, "{}", run.stderr);
+    let log = session_log(&setup);
+    assert!(log.contains("role=[coder]\n"), "{log}");
+    assert!(log.contains("arg=["), "{log}");
+}

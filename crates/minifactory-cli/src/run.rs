@@ -1194,9 +1194,17 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         raised: watch.pending(),
         all: false,
     };
+    // The agent's output goes through a copy to the session's log (DEC-0038). The command
+    // is moved into the wait and dropped there, which closes this side of the pipes.
+    let capture = crate::logs::capture(
+        &mut command,
+        &crate::logs::path(store.common_dir(), recorder.id),
+    );
     let ended = spawn_and_wait_with(command, deadline, ignored, relay, Some(&watch), &mut || {
         recorder.tick()
     });
+    // Before the session's end is recorded: a reader that sees it ended sees its log whole.
+    capture.finish();
     let ended = match ended {
         Ok(ended) => ended,
         Err(err) => {

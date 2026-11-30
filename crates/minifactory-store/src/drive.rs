@@ -264,7 +264,7 @@ impl Dir {
 
 /// Makes every directory under `path`, and `path` itself, writable by its owner again,
 /// so a read-only restore can be replaced.
-fn make_writable(path: &Path) -> Result<(), StoreError> {
+pub(crate) fn make_writable(path: &Path) -> Result<(), StoreError> {
     let metadata = std::fs::symlink_metadata(path).map_err(|err| folder_error(path, err))?;
     if !metadata.is_dir() {
         return Ok(());
