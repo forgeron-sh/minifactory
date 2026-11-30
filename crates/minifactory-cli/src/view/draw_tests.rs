@@ -293,3 +293,41 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     let screen = detail_screen(&f, Section::Queued, "MIS-0002", true);
     assert!(screen.contains("minifactory merge MIS-0002"), "{screen}");
 }
+
+/// The detail of the running session SES-0001 on a terminal of `height` lines, its log
+/// holding twenty lines.
+fn logged_detail(height: u16) -> String {
+    let f = super::tests::logged_for_screen(20);
+    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    for event in goto(&f, Section::Running, "SES-0001") {
+        app.press(event);
+    }
+    f.here(|| app.press(key(ENTER)));
+    let mut terminal = Terminal::new(TestBackend::new(200, height)).expect("terminal");
+    terminal.draw(|frame| draw(frame, &app)).expect("draws");
+    screen_of(&terminal)
+}
+
+#[test]
+fn the_detail_screen_shows_the_last_ten_lines_of_the_log_when_there_is_room() {
+    let screen = logged_detail(60);
+    let shown: Vec<&str> = screen.lines().filter(|l| l.contains("log line")).collect();
+    assert_eq!(shown.len(), 10, "{screen}");
+    assert!(
+        shown[0].contains("log line 11") && shown[9].contains("log line 20"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn on_a_short_screen_the_detail_shows_as_many_of_the_newest_lines_as_fit() {
+    let tall = logged_detail(60);
+    let short = logged_detail(18);
+    let shown: Vec<&str> = short.lines().filter(|l| l.contains("log line")).collect();
+    assert!(!shown.is_empty() && shown.len() < 10, "{short}");
+    assert!(
+        shown.last().expect("a line").contains("log line 20"),
+        "{short}"
+    );
+    assert!(tall.lines().count() > short.lines().count());
+}

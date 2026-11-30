@@ -570,3 +570,103 @@ fn ctrl_c_ends_the_loop_as_an_interrupt_and_q_as_a_quit() {
         Exit::Quit
     );
 }
+
+/// MIS-0001 with a running session SES-0001, started 30 seconds ago, and a log of that
+/// session holding `lines` numbered lines (none when `lines` is 0).
+fn logged(lines: usize) -> Fixture {
+    let f = Fixture::empty();
+    let (mission, _) = f.mission("Logged", 1);
+    f.session(
+        mission,
+        Role::Coder,
+        "laptop",
+        f.now.as_unix_seconds() - 30,
+        &[],
+    );
+    if lines > 0 {
+        write_log(&f, &numbered(lines));
+    }
+    f
+}
+
+/// [`logged`], for the tests of the drawing.
+pub fn logged_for_screen(lines: usize) -> Fixture {
+    logged(lines)
+}
+
+fn write_log(f: &Fixture, text: &str) {
+    let path = crate::logs::path(f.store.common_dir(), SessionId::new(1));
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
+    std::fs::write(path, text).expect("log");
+}
+
+fn numbered(lines: usize) -> String {
+    (1..=lines).map(|n| format!("log line {n}\n")).collect()
+}
+
+#[test]
+fn the_detail_of_a_mission_with_a_running_session_ends_with_the_last_ten_lines_of_its_log() {
+    let f = logged(15);
+    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
+    assert!(text.starts_with(&board), "{text}");
+    let below = text.strip_prefix(&board).expect("the board comes first");
+    assert!(below.contains("SES-0001"), "{below}");
+    let shown: Vec<&str> = below.lines().filter(|l| l.contains("log line")).collect();
+    assert_eq!(shown.len(), 10, "{below}");
+    assert!(
+        shown[0].contains("log line 6") && shown[9].contains("log line 15"),
+        "{below}"
+    );
+    assert!(!below.contains("log line 5\n"), "{below}");
+}
+
+#[test]
+fn the_detail_of_a_running_session_ends_with_its_log_after_what_show_prints() {
+    let f = logged(3);
+    let show = f.here(|| crate::read::show("SES-0001").expect("show").text());
+    let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "SES-0001"));
+    assert!(text.starts_with(&show), "{text}");
+    let below = text.strip_prefix(&show).expect("show comes first");
+    for n in 1..=3 {
+        assert!(below.contains(&format!("log line {n}")), "{below}");
+    }
+}
+
+#[test]
+fn no_log_leaves_the_detail_as_it_is_with_no_error() {
+    let f = logged(0);
+    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
+    assert_eq!(text, board);
+}
+
+#[test]
+fn a_session_that_is_not_running_shows_no_log() {
+    let f = Fixture::empty();
+    let (mission, _) = f.mission("Over", 1);
+    f.session(
+        mission,
+        Role::Coder,
+        "laptop",
+        f.now.as_unix_seconds() - 60,
+        &[SessionEvent::Ended {
+            at: at(f.now.as_unix_seconds() - 30),
+            how: Ending::Exited { code: 0 },
+        }],
+    );
+    write_log(&f, &numbered(3));
+    let board = f.here(|| crate::read::board("MIS-0001").expect("board").text());
+    let text = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
+    assert_eq!(text, board);
+}
+
+#[test]
+fn a_new_reading_gives_the_lines_the_log_gained() {
+    let f = logged(2);
+    let before = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
+    assert!(!before.contains("log line 3"), "{before}");
+    write_log(&f, &numbered(3));
+    let after = f.here(|| detail(&read(&f.store, f.now).expect("reads"), "MIS-0001"));
+    assert!(after.contains("log line 3"), "{after}");
+}
