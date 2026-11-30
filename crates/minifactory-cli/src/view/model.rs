@@ -63,6 +63,9 @@ pub struct Snapshot {
     /// The missions of the queue of `orchestrate`, in its order.
     pub queued: Vec<MissionSnapshot>,
     pub done: Vec<Finished>,
+    /// The missions in state `running` that no session runs and no open question waits
+    /// on: their agent ended mid-way, and what they wait for is a `run` (NB-0185).
+    pub orphans: Vec<MissionSnapshot>,
     /// Every mission, by identifier, for the titles of the rows of sessions.
     pub missions: std::collections::BTreeMap<String, MissionSnapshot>,
 }
@@ -89,7 +92,7 @@ pub struct Item {
 pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let sessions = crate::run::sessions(store)
         .map_err(|err| Failure::store("cannot read the sessions", &err))?;
-    let running = sessions
+    let running: Vec<Session> = sessions
         .into_iter()
         .filter(|session| match session.state(now) {
             SessionState::Running | SessionState::Stale => true,
@@ -112,6 +115,13 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         }
     }
     let (missions, done) = missions_and_finished(store)?;
+    let orphans = orphans_of(&missions, &running, &waiting);
+    // What waits for a `run` is not queued: the queue is what `orchestrate` carries next.
+    queued.retain(|queued| {
+        !orphans
+            .iter()
+            .any(|orphan| orphan.mission.id == queued.mission.id)
+    });
     Ok(Snapshot {
         repository: store
             .workdir()
@@ -126,8 +136,44 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         strays,
         queued,
         done,
+        orphans,
         missions,
     })
+}
+
+/// The missions `running` with no live session, in identifier order. A session that is
+/// stale still counts as a session: it is listed under RUNNING with its silence. A mission
+/// with an open question is waiting on that question, which is listed.
+fn orphans_of(
+    missions: &std::collections::BTreeMap<String, MissionSnapshot>,
+    running: &[Session],
+    waiting: &[Waiting],
+) -> Vec<MissionSnapshot> {
+    missions
+        .iter()
+        .filter(|(id, mission)| {
+            // Any other state has its own place: only `running` says an agent is at work.
+            matches!(mission.state, MissionState::Running)
+                && !running
+                    .iter()
+                    .any(|session| session.mission.to_string() == **id)
+                && !waiting
+                    .iter()
+                    .any(|item| item.mission.is_some_and(|asked| asked.to_string() == **id))
+        })
+        .map(|(_, mission)| mission.clone())
+        .collect()
+}
+
+/// What an orphan says in place of a title: the role whose session ended.
+fn orphan_note(mission: &MissionSnapshot) -> String {
+    let role = match turn(mission) {
+        Turn::Agent(role) => role.to_string(),
+        Turn::Milestones => "coder".to_owned(),
+        // A running mission has an agent's turn; any other answer is the general word.
+        Turn::Human | Turn::Held | Turn::Closed => "agent".to_owned(),
+    };
+    format!("{role} ended mid-way")
 }
 
 /// The answers proposed for the open questions in `waiting`.
@@ -330,6 +376,22 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
                             .then(|| waiting.row.id.clone())
                     }),
             })
+            .chain(snapshot.orphans.iter().map(|mission| Item {
+                id: mission.mission.id.to_string(),
+                text: format!(
+                    "{}  {:<9} {}  {}  minifactory run {}",
+                    mission.mission.id,
+                    mission.state,
+                    orphan_note(mission),
+                    mission.mission.title,
+                    mission.mission.id
+                ),
+                label: mission.mission.id.to_string(),
+                title: orphan_note(mission),
+                state: mission.state.as_str(),
+                right: String::new(),
+                mission: Some(mission.mission.id.to_string()),
+            }))
             .collect(),
         Section::Queued => snapshot
             .queued
@@ -363,7 +425,7 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
 fn length(snapshot: &Snapshot, section: Section) -> usize {
     match section {
         Section::Running => snapshot.running.len(),
-        Section::Waiting => snapshot.waiting.len(),
+        Section::Waiting => snapshot.waiting.len() + snapshot.orphans.len(),
         Section::Queued => snapshot.queued.len(),
         Section::Done => snapshot.done.len(),
     }
@@ -539,6 +601,8 @@ pub struct Panel {
     pub state: &'static str,
     /// What follows the state on its line: the round, the lane, the difficulty, the model.
     pub facts: Vec<String>,
+    /// What is wrong, for a mission whose agent ended mid-way.
+    pub note: Option<String>,
     /// The command that settles what waits.
     pub command: Option<String>,
     pub milestones: Vec<PanelMilestone>,
@@ -577,12 +641,20 @@ pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> 
         .iter()
         .find(|waiting| waiting.row.id == item.id)
         .map(Waiting::command);
+    let orphan = snapshot
+        .orphans
+        .iter()
+        .find(|orphan| orphan.mission.id.to_string() == item.id);
+    let command =
+        command.or_else(|| orphan.map(|mission| format!("minifactory run {}", mission.mission.id)));
+    let note = orphan.map(orphan_note);
     let Some(mission) = item.mission.as_deref() else {
         return Some(Panel {
             id: item.label.clone(),
             title: item.title.clone(),
             state: item.state,
             facts: Vec::new(),
+            note,
             command,
             milestones: Vec::new(),
             sessions: Vec::new(),
@@ -637,6 +709,7 @@ pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> 
         title: head.mission.title.clone(),
         state: head.state.as_str(),
         facts,
+        note,
         command,
         milestones: board
             .milestones()

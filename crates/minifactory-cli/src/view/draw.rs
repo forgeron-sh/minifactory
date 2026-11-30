@@ -322,6 +322,9 @@ fn draw_panel(frame: &mut Frame<'_>, panel: &Panel, area: Rect, colour: bool) {
         state.push(Span::raw(format!(" · {fact}")));
     }
     lines.push(Line::from(state));
+    if let Some(note) = &panel.note {
+        lines.push(Line::from(note.clone()));
+    }
     if let Some(command) = &panel.command {
         lines.push(Line::from(Span::styled(
             format!("→ {command}"),
