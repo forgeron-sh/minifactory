@@ -9,9 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use minifactory_model::SessionId;
+use anyhow::Result;
+use minifactory_model::{EntityId, Session, SessionId};
+use minifactory_store::Store;
+use serde_json::json;
 
-use crate::output::warn_now;
+use crate::failure::Failure;
+use crate::output::{Output, warn_now};
+use crate::shown;
 
 /// The folder of the logs, under the directory every worktree of the repository shares.
 pub fn path(common_dir: &Path, session: SessionId) -> PathBuf {
@@ -29,6 +34,12 @@ const CHUNK: u64 = 64 * 1024;
 pub fn tail(path: &Path, count: usize) -> io::Result<Vec<String>> {
     let mut file = File::open(path)?;
     let length = file.metadata()?.len();
+    tail_within(&mut file, length, count)
+}
+
+/// [`tail`] of the first `length` bytes of `file`, so a caller that goes on from there
+/// misses nothing and repeats nothing.
+fn tail_within(file: &mut File, length: u64, count: usize) -> io::Result<Vec<String>> {
     let mut bytes: Vec<u8> = Vec::new();
     let mut from = length;
     // One newline more than the lines wanted, so the first line kept is whole.
@@ -57,6 +68,12 @@ pub fn tail(path: &Path, count: usize) -> io::Result<Vec<String>> {
         .iter()
         .map(|line| (*line).to_owned())
         .collect())
+}
+
+/// The last `count` lines of the log of `session`; nothing when it has none or it cannot
+/// be read, for a view that shows what there is.
+pub fn last_lines(store: &Store, session: SessionId, count: usize) -> Vec<String> {
+    tail(&path(store.common_dir(), session), count).unwrap_or_default()
 }
 
 /// The copy of an agent's output to its log, running until the agent's pipes close.
@@ -172,17 +189,118 @@ impl Capture {
     }
 }
 
-/// `minifactory logs`.
-pub fn run(
-    _id: &str,
-    _lines: usize,
-    _follow: bool,
-    _json: bool,
-) -> anyhow::Result<crate::output::Output> {
-    Ok(crate::output::Output::new(
-        Vec::new(),
-        serde_json::json!({}),
-    ))
+/// How often `-f` looks for what was appended.
+const POLL: Duration = Duration::from_millis(500);
+
+/// The session `id` names: itself, or the latest by start of a mission.
+fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
+    match shown::parse_any(id)? {
+        EntityId::Session(session) => shown::read::<Session>(store, session),
+        EntityId::Mission(mission) => {
+            let sessions = crate::run::sessions(store)
+                .map_err(|err| Failure::store("cannot read the sessions", &err))?;
+            sessions
+                .into_iter()
+                .filter(|session| session.mission == mission)
+                .max_by_key(|session| (session.started_at, session.id))
+                .ok_or_else(|| {
+                    Failure::new(
+                        format!("cannot show the log of {mission}"),
+                        format!("{mission} has no session"),
+                        Some(format!("minifactory board {mission}")),
+                    )
+                })
+        }
+        EntityId::Milestone(_)
+        | EntityId::Fix(_)
+        | EntityId::Decision(_)
+        | EntityId::Drive(_)
+        | EntityId::Question(_) => {
+            let kind = shown::parse_any(id)?.kind();
+            Err(Failure::new(
+                format!("cannot show the log of {id}"),
+                format!("it is a {kind}, and only a session or a mission has a log"),
+                Some(
+                    "give a session or a mission, such as SES-0001 or MIS-0001; minifactory list sessions"
+                        .to_owned(),
+                ),
+            ))
+        }
+    }
+}
+
+/// `minifactory logs`: the last `lines` lines of the log of a session or a mission's
+/// latest session; with `follow`, then what is appended until the session has ended.
+pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
+    if follow && json {
+        return Err(Failure::new(
+            "cannot follow a log with --json",
+            "a followed log never ends as one value",
+            Some("use --json without -f, or -f without --json".to_owned()),
+        )
+        .into());
+    }
+    let store = crate::init::open()?;
+    let session = resolve(&store, id)?;
+    let path = path(store.common_dir(), session.id);
+    let none = || {
+        Failure::new(
+            format!(
+                "cannot show the log of {session_id}",
+                session_id = session.id
+            ),
+            format!("{} has no log on this machine", session.id),
+            Some(format!("minifactory board {}", session.mission)),
+        )
+    };
+    let mut file = match File::open(&path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(err) => {
+            return Err(
+                Failure::new(format!("cannot read the log {}", path.display()), err, None).into(),
+            );
+        }
+    };
+    let length = file
+        .metadata()
+        .map_err(|err| Failure::new(format!("cannot read the log {}", path.display()), err, None))?
+        .len();
+    let last = tail_within(&mut file, length, lines).map_err(|err| {
+        Failure::new(format!("cannot read the log {}", path.display()), err, None)
+    })?;
+    if follow {
+        let mut stdout = io::stdout().lock();
+        for line in &last {
+            writeln!(stdout, "{line}")?;
+        }
+        stdout.flush()?;
+        follow_from(&store, session.id, &mut file, length)?;
+        return Ok(Output::new(Vec::new(), json!({})));
+    }
+    let data = json!({ "session": session.id.to_string(), "path": path.display().to_string(), "lines": last });
+    Ok(Output::new(last, data))
+}
+
+/// Prints what `file` holds after `offset` until the session has an end recorded, then
+/// what remains. The end is read before the file, so nothing written before it is missed.
+fn follow_from(store: &Store, id: SessionId, file: &mut File, mut offset: u64) -> Result<()> {
+    loop {
+        let ended = shown::read::<Session>(store, id)?.end.is_some();
+        file.seek(SeekFrom::Start(offset))?;
+        let mut added = Vec::new();
+        file.read_to_end(&mut added)?;
+        if !added.is_empty() {
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(&added)?;
+            stdout.flush()?;
+            offset += u64::try_from(added.len()).unwrap_or(0);
+        }
+        if ended {
+            return Ok(());
+        }
+        std::thread::sleep(POLL);
+    }
 }
 
 #[cfg(test)]
