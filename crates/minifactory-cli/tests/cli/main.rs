@@ -2,6 +2,8 @@
 //! compiled `minifactory` in a repository of its own.
 
 #[cfg(test)]
+mod abandon;
+#[cfg(test)]
 mod agents;
 #[cfg(test)]
 mod boundary;
@@ -30,13 +32,17 @@ mod flow;
 #[cfg(unix)]
 mod held;
 #[cfg(test)]
-mod inbox;
+mod help;
 #[cfg(test)]
 mod init;
 #[cfg(test)]
 mod instructions;
 #[cfg(test)]
+mod logs;
+#[cfg(test)]
 mod marker;
+#[cfg(test)]
+mod status;
 // Its checks are shell scripts.
 #[cfg(test)]
 #[cfg(unix)]
@@ -65,6 +71,9 @@ mod read;
 mod review;
 #[cfg(test)]
 mod roles;
+#[cfg(test)]
+#[cfg(unix)]
+mod run_missions;
 // The fake agent is a shell script.
 #[cfg(test)]
 #[cfg(unix)]

@@ -30,16 +30,20 @@ pub enum Command {
         #[arg(long, value_name = "REMOTE", allow_hyphen_values = true)]
         authority: Option<String>,
     },
-    /// List the entities of one type.
+    /// List the entities of one type. With --json, one JSON object per line.
     List {
         #[arg(value_name = "TYPE")]
         kind: Kind,
-        /// Keep only the entities in one state: state=<state>; for questions, also
-        /// mission=<MIS-ID>.
-        #[arg(long = "where", value_name = "FILTER")]
-        filter: Option<String>,
+        /// Keep only the entities in this state.
+        #[arg(long, value_name = "STATE")]
+        state: Option<String>,
+        /// Keep only the entities linked to this mission: its milestones, fix items,
+        /// sessions and questions.
+        #[arg(long, value_name = "MIS-ID")]
+        mission: Option<String>,
     },
-    /// Show one entity: its snapshot, its body and the entities it links to.
+    /// Show one entity: its snapshot, its body and the entities it links to. For a mission,
+    /// its milestones in order, its fix items by round, its sessions and its questions.
     Show {
         #[arg(value_name = "ID")]
         id: String,
@@ -80,10 +84,17 @@ pub enum Command {
         #[arg(value_name = "ID")]
         id: Option<String>,
     },
-    /// A mission, its milestones in order and its fix items by round.
-    Board {
-        #[arg(value_name = "MIS-ID")]
+    /// The last lines of a session's log, or of the latest session of a mission: what the
+    /// agent wrote on stdout and stderr, kept on this machine.
+    Logs {
+        #[arg(value_name = "ID")]
         id: String,
+        /// How many lines to print.
+        #[arg(short = 'n', long = "lines", value_name = "N", default_value_t = 10)]
+        lines: usize,
+        /// Keep printing what is appended, until the session has ended.
+        #[arg(short = 'f', long)]
+        follow: bool,
     },
     /// Write AGENTS.md at the root of the working tree from the accepted decisions.
     Agents {
@@ -92,22 +103,31 @@ pub enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// What waits on a human, oldest first.
-    Inbox,
+    /// What waits on a human, oldest first, then one line counting what runs and what is
+    /// queued, with the command that opens the view.
+    Status,
     /// A full-screen view of what runs, what waits on you, what is queued and what was
     /// done, where one key acts on the selected item once you confirm it. It needs a
-    /// terminal.
+    /// terminal. With --all, one read-only line per project of projects.toml, in the user's
+    /// configuration directory ($XDG_CONFIG_HOME/minifactory, else
+    /// $HOME/.config/minifactory; %APPDATA%\minifactory on Windows): what runs, what waits
+    /// on you, what is queued, from any directory. Enter opens a project's view, which only
+    /// reads. Without a terminal, or with --json, it prints the lines once.
     View {
         /// Bind no act key: the view only reads.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "all")]
         read_only: bool,
+        /// The view of every project of projects.toml.
+        #[arg(long)]
+        all: bool,
     },
-    /// One read-only line per project of projects.toml, in the user's configuration
-    /// directory ($XDG_CONFIG_HOME/minifactory, else $HOME/.config/minifactory;
-    /// %APPDATA%\minifactory on Windows): what runs, what waits on you, what is queued, from
-    /// any directory. Enter opens a project's view, which only reads. Without a terminal, or
-    /// with --json, it prints the lines once.
-    Overview,
+    /// Answer an open question of an agent session. A human gate.
+    Answer {
+        #[arg(value_name = "QST-ID")]
+        id: String,
+        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
+        text: String,
+    },
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
     Checks,
@@ -120,31 +140,48 @@ pub enum Command {
         #[arg(value_name = "ROLE")]
         role: Role,
     },
-    /// Launch an agent session for a role on a mission, from minifactory/agent.toml in the
-    /// user's configuration directory ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on
-    /// Windows), and wait for it: its exit status is run's. A human gate.
+    /// Carry each mission, in the order given, from where it is to merged: make its
+    /// worktree, launch the role whose turn it is from there (the coder resumes milestones
+    /// under way), read the mission after each session, and merge it when it is done, with
+    /// the agent from minifactory/agent.toml in the user's configuration directory
+    /// ($XDG_CONFIG_HOME, else $HOME/.config; %APPDATA% on Windows). It stops, saying why and
+    /// what to run next, where only a human can go on: exit 0 when every mission merged, 1
+    /// for any stop, and a stop on one mission ends the run. With --step it takes only the next
+    /// phase of one mission and names the one after it. A human gate.
     ///
     /// To stop a run started in the background, send it TERM: a shell starts a background
     /// command with INT ignored, and run leaves an ignored signal ignored.
     Run {
-        #[arg(value_name = "MIS-ID")]
-        id: String,
-        /// author, coder, reviewer or fixer: the session's role marker.
-        #[arg(value_name = "ROLE")]
-        role: Role,
-        /// light or full: the lane of a mission that has none, for a prompt that uses
-        /// {lane}. Refused when the mission has a different one.
-        #[arg(long, value_parser = |word: &str| word.parse::<Lane>())]
-        lane: Option<Lane>,
-        /// Stop the session and its children after this many seconds. The session then
+        #[arg(value_name = "MIS-ID", required_unless_present = "launch", num_args = 1..)]
+        ids: Vec<String>,
+        /// Take only the next phase (one session of the role whose turn it is, or the
+        /// merge of a done mission), then stop and print `next:` with the phase after it.
+        #[arg(long)]
+        step: bool,
+        /// Stop a session and its children after this many seconds. The session then
         /// runs in a process group of its own, so it cannot read the terminal. On Linux a
         /// descendant that leaves the group is stopped too; on macOS and Windows such a
         /// descendant can outlive the timeout.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<NonZeroU64>,
-        /// Print the command, its arguments and the environment change; launch nothing.
+        /// Print the next phase's command, its arguments and the environment change;
+        /// launch nothing.
         #[arg(long)]
         dry_run: bool,
+        /// Internal: the session of one role that `run` and `orchestrate` start from a
+        /// mission's worktree.
+        #[arg(
+            long,
+            hide = true,
+            value_name = "ROLE",
+            conflicts_with = "step",
+            requires = "ids"
+        )]
+        launch: Option<Role>,
+        /// Internal, with --launch: the lane of a mission that has none, for a prompt that
+        /// uses {lane}. Refused when the mission has a different one.
+        #[arg(long, hide = true, requires = "launch", value_parser = |word: &str| word.parse::<Lane>())]
+        lane: Option<Lane>,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -163,18 +200,13 @@ pub enum Command {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },
-    /// Carry one mission from ready to merged, one session at a time: make its worktree,
-    /// launch the session whose turn it is through run (coder, reviewer, fixer), read the
-    /// mission after each, and merge it when it is done. Stops, saying why and what to run
-    /// next, where only a human can go on: exit 0 for a merged mission, 1 for any stop.
-    /// With no mission, carry the queue built once at the start (the missions validated,
-    /// oldest validation first) in turn: a mission that waits on a question or is in problem
-    /// is left as it is, any other stop holds the mission, and an interrupt ends the run.
-    /// Exit 0 when every mission merged. A human gate.
+    /// Carry every validated mission in turn, oldest validation first, as `run` carries
+    /// one, and look for newly validated missions after each, until none is left that it has
+    /// not stopped on. A mission that waits on a question or is in problem is left as it is,
+    /// any other stop holds the mission, and an interrupt ends the run. One session at a
+    /// time. Exit 0 when every mission merged. A human gate.
     Orchestrate {
-        #[arg(value_name = "MIS-ID")]
-        id: Option<String>,
-        /// Passed to each run: stop a session and its children after this many seconds.
+        /// Passed to each session: stop it and its children after this many seconds.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<NonZeroU64>,
     },
@@ -196,7 +228,7 @@ pub enum Command {
     /// Drives: real folders under .minifactory/drives/, saved in git refs.
     #[command(subcommand)]
     Drive(DriveCommand),
-    /// An agent session's question to the human, and the human's answer (DEC-0017).
+    /// An agent session's question to the human (DEC-0017); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
 }
@@ -213,7 +245,8 @@ impl Command {
             | Command::Run { .. }
             | Command::Worktree { .. }
             | Command::Merge { .. }
-            | Command::Orchestrate { .. } => true,
+            | Command::Orchestrate { .. }
+            | Command::Answer { .. } => true,
             Command::Agents { check } => !check,
             Command::List { .. }
             | Command::Show { .. }
@@ -221,11 +254,10 @@ impl Command {
             | Command::Diff { .. }
             | Command::Notebook { .. }
             | Command::Log { .. }
-            | Command::Board { .. }
-            | Command::Inbox
+            | Command::Logs { .. }
+            | Command::Status
             | Command::Instructions { .. }
-            | Command::View { .. }
-            | Command::Overview => false,
+            | Command::View { .. } => false,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
                 | DecisionCommand::Accept { .. }
@@ -237,7 +269,8 @@ impl Command {
                 | MissionCommand::Ready { .. }
                 | MissionCommand::Resolve { .. }
                 | MissionCommand::Hold { .. }
-                | MissionCommand::Release { .. } => true,
+                | MissionCommand::Release { .. }
+                | MissionCommand::Abandon { .. } => true,
             },
             Command::Milestone(command) => match command {
                 MilestoneCommand::Start { .. }
@@ -260,7 +293,7 @@ impl Command {
                 DriveCommand::Status { .. } => false,
             },
             Command::Question(command) => match command {
-                QuestionCommand::Ask { .. } | QuestionCommand::Answer { .. } => true,
+                QuestionCommand::Ask { .. } => true,
             },
         }
     }
@@ -268,7 +301,7 @@ impl Command {
 
 #[derive(Debug, Subcommand)]
 pub enum QuestionCommand {
-    /// Ask the human from an agent session: the question waits in the inbox. Its
+    /// Ask the human from an agent session: the question waits for an answer, listed by `status`. Its
     /// mission and session come from MINIFACTORY_SESSION.
     Ask {
         /// One or more lines.
@@ -278,18 +311,12 @@ pub enum QuestionCommand {
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
     },
-    /// Answer an open question. A human gate.
-    Answer {
-        #[arg(value_name = "QST-ID")]
-        id: String,
-        #[arg(value_name = "TEXT", allow_hyphen_values = true)]
-        text: String,
-    },
 }
 
 #[derive(Debug, Subcommand)]
 pub enum DriveCommand {
     /// Create a drive. A human gate.
+    #[command(hide = true)]
     Create {
         #[arg(long, allow_hyphen_values = true)]
         name: String,
@@ -328,6 +355,7 @@ pub enum DriveCommand {
     },
     /// Set the drive's size caps, in bytes and in files; either or both. A human gate
     /// (DEC-0018).
+    #[command(hide = true)]
     Caps {
         #[arg(value_name = "DRV-ID")]
         id: String,
@@ -338,6 +366,7 @@ pub enum DriveCommand {
     },
     /// Delete the content of a drive whose mission is done or abandoned, or of every
     /// such drive when no identifier is given. A human gate (DEC-0014).
+    #[command(hide = true)]
     Clean {
         #[arg(value_name = "DRV-ID")]
         id: Option<String>,
@@ -489,6 +518,12 @@ pub enum MissionCommand {
     },
     /// Return a held mission to the state it was held in. A human gate.
     Release {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+    },
+    /// Give up a mission that is open (draft, ready, running, review, held or in problem)
+    /// while no session of it is live. A human gate.
+    Abandon {
         #[arg(value_name = "MIS-ID")]
         id: String,
     },

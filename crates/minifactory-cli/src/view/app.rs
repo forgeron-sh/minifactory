@@ -121,7 +121,7 @@ pub enum Mode {
     Confirm(Act),
 }
 
-/// An open detail: the text of `board` or `show` for one item.
+/// An open detail: the text of `show` for one item.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub id: String,
@@ -388,10 +388,7 @@ impl App {
         debug_assert_eq!(id, open.id);
         let id = &id;
         match kind {
-            Kind::Question => vec![(
-                'a',
-                format!("minifactory question answer {id} \"<answer>\""),
-            )],
+            Kind::Question => vec![('a', format!("minifactory answer {id} \"<answer>\""))],
             Kind::Draft => vec![('v', format!("minifactory mission ready {id}"))],
             Kind::Proposed => vec![
                 ('v', format!("minifactory decision accept {id}")),
@@ -419,8 +416,8 @@ impl App {
         }
         match self.target() {
             Some((id, Kind::Queued)) => vec![
-                format!("minifactory orchestrate {id}"),
-                format!("minifactory run {id} <role>"),
+                format!("minifactory run {id}"),
+                format!("minifactory run {id} --step"),
                 format!("minifactory merge {id}"),
             ],
             // What waits on the human has no long-running command to name.

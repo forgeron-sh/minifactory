@@ -20,7 +20,7 @@ pub fn valid(input: &str) -> Result<Output> {
     let (read, group) = declare(
         &writer,
         &format!("cannot record {id} valid"),
-        &format!("minifactory board {id}"),
+        &format!("minifactory show {id}"),
         |_| Ok(id),
         &Declaration::Valid,
         actor,
@@ -51,7 +51,7 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
     let actor = owned_by(Role::Reviewer, "review not-valid")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let what = format!("cannot record {id} not valid");
-    let fix = format!("minifactory board {id}");
+    let fix = format!("minifactory show {id}");
     if findings.iter().any(|finding| finding.trim().is_empty()) {
         return Err(Failure::new(
             &what,

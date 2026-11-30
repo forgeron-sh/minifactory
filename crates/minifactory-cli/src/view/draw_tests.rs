@@ -62,7 +62,7 @@ fn the_input_line_shows_what_is_typed_and_the_proposed_answers() {
 fn the_confirmation_line_shows_the_exact_command_with_its_text() {
     let f = acting();
     let expected = [
-        ("answer", "minifactory question answer QST-0001 \"ship it\""),
+        ("answer", "minifactory answer QST-0001 \"ship it\""),
         ("ready", "minifactory mission ready MIS-0005"),
         ("accept", "minifactory decision accept DEC-0001"),
         ("reject", "minifactory decision reject DEC-0001"),
@@ -199,7 +199,7 @@ fn the_footer_counts_the_strays_of_the_inbox_and_says_nothing_without() {
     let f = acting();
     assert!(!footer_of(&play(&f, Vec::new())).contains("stray"));
     plant_strays(&f);
-    let count = crate::inbox::gather(&f.store)
+    let count = crate::status::gather(&f.store)
         .expect("gathers")
         .strays
         .len();
@@ -208,7 +208,7 @@ fn the_footer_counts_the_strays_of_the_inbox_and_says_nothing_without() {
     assert_eq!(snapshot.strays.len(), count);
     let footer = footer_of(&play(&f, Vec::new()));
     assert!(footer.contains("2 strays"), "{footer}");
-    assert!(footer.contains("minifactory inbox"), "{footer}");
+    assert!(footer.contains("minifactory status"), "{footer}");
 }
 
 #[test]
@@ -270,8 +270,8 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     let f = seeded();
     let screen = detail_screen(&f, Section::Queued, "MIS-0002", false);
     for command in [
-        "minifactory orchestrate MIS-0002",
-        "minifactory run MIS-0002 <role>",
+        "minifactory run MIS-0002",
+        "minifactory run MIS-0002 --step",
         "minifactory merge MIS-0002",
         "h  minifactory mission hold MIS-0002 \"<reason>\" --next \"minifactory mission release MIS-0002\"",
     ] {
@@ -279,17 +279,52 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     }
     let screen = detail_screen(&f, Section::Waiting, "QST-0001", false);
     assert!(
-        screen.contains("a  minifactory question answer QST-0001 \"<answer>\""),
+        screen.contains("a  minifactory answer QST-0001 \"<answer>\""),
         "{screen}"
     );
     assert!(!screen.contains("the view only reads"), "{screen}");
     // Read-only, the detail goes on naming the commands to type.
     let screen = detail_screen(&f, Section::Waiting, "QST-0001", true);
     assert!(screen.contains("the view only reads"), "{screen}");
-    assert!(
-        screen.contains("minifactory question answer QST-0001"),
-        "{screen}"
-    );
+    assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
     let screen = detail_screen(&f, Section::Queued, "MIS-0002", true);
     assert!(screen.contains("minifactory merge MIS-0002"), "{screen}");
+}
+
+/// The detail of the running session SES-0001 on a terminal of `height` lines, its log
+/// holding twenty lines.
+fn logged_detail(height: u16) -> String {
+    let f = super::tests::logged_for_screen(20);
+    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    for event in goto(&f, Section::Running, "SES-0001") {
+        app.press(event);
+    }
+    f.here(|| app.press(key(ENTER)));
+    let mut terminal = Terminal::new(TestBackend::new(200, height)).expect("terminal");
+    terminal.draw(|frame| draw(frame, &app)).expect("draws");
+    screen_of(&terminal)
+}
+
+#[test]
+fn the_detail_screen_shows_the_last_ten_lines_of_the_log_when_there_is_room() {
+    let screen = logged_detail(60);
+    let shown: Vec<&str> = screen.lines().filter(|l| l.contains("log line")).collect();
+    assert_eq!(shown.len(), 10, "{screen}");
+    assert!(
+        shown[0].contains("log line 11") && shown[9].contains("log line 20"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn on_a_short_screen_the_detail_shows_as_many_of_the_newest_lines_as_fit() {
+    let tall = logged_detail(60);
+    let short = logged_detail(18);
+    let shown: Vec<&str> = short.lines().filter(|l| l.contains("log line")).collect();
+    assert!(!shown.is_empty() && shown.len() < 10, "{short}");
+    assert!(
+        shown.last().expect("a line").contains("log line 20"),
+        "{short}"
+    );
+    assert!(tall.lines().count() > short.lines().count());
 }

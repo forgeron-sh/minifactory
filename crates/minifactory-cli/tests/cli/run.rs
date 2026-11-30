@@ -347,7 +347,15 @@ impl Watching {
 #[test]
 fn dry_run_prints_the_command_the_arguments_and_the_one_environment_change() {
     let setup = Setup::new();
-    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"]);
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "coder",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let lines: Vec<&str> = run.stdout.lines().collect();
     assert_eq!(
@@ -373,6 +381,7 @@ fn dry_run_with_json_prints_the_plan_as_one_value() {
     let run = setup.run(&[
         "run",
         "MIS-0001",
+        "--launch",
         "coder",
         "--lane",
         "light",
@@ -398,7 +407,15 @@ fn dry_run_with_json_prints_the_plan_as_one_value() {
 #[test]
 fn dry_run_shows_the_exact_role_word_and_refuses_a_malformed_marker() {
     let setup = Setup::new();
-    let dry = ["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"];
+    let dry = [
+        "run",
+        "MIS-0001",
+        "--launch",
+        "coder",
+        "--lane",
+        "full",
+        "--dry-run",
+    ];
     // With no marker the caller is the human.
     let run = setup.run_in(&setup.repo.path, None, &dry);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -442,8 +459,16 @@ fn a_missing_config_names_the_file_and_launches_nothing() {
     let setup = Setup::new();
     std::fs::remove_file(setup.config_path()).unwrap();
     for args in [
-        &["run", "MIS-0001", "coder", "--lane", "full"][..],
-        &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"][..],
+        &["run", "MIS-0001", "--launch", "coder", "--lane", "full"][..],
+        &[
+            "run",
+            "MIS-0001",
+            "--launch",
+            "coder",
+            "--lane",
+            "full",
+            "--dry-run",
+        ][..],
     ] {
         let run = setup.run(args);
         config_refused(&setup, &run, &["does not exist"]);
@@ -484,7 +509,7 @@ fn a_malformed_config_names_the_file_and_the_key_and_launches_nothing() {
     for (text, names) in cases {
         setup.config(&text);
         for dry in [false, true] {
-            let mut args = vec!["run", "MIS-0001", "coder", "--lane", "full"];
+            let mut args = vec!["run", "MIS-0001", "--launch", "coder", "--lane", "full"];
             if dry {
                 args.push("--dry-run");
             }
@@ -501,7 +526,7 @@ fn a_config_that_is_not_toml_names_the_file_and_the_line() {
         "command = [\"/bin/sh\", {:?}]\nprompt = \n",
         setup.agent()
     ));
-    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--lane", "full"]);
     config_refused(&setup, &run, &["line 2"]);
 }
 
@@ -509,14 +534,14 @@ fn a_config_that_is_not_toml_names_the_file_and_the_line() {
 fn a_prompt_naming_the_lane_needs_the_lane() {
     let setup = Setup::new();
     // The mission's lane fills it, so no flag is needed.
-    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--dry-run"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.contains("lane full."), "{}", run.stdout);
     setup.config(&format!(
         "command = [\"/bin/sh\", {:?}]\nprompt = \"{{role}} of {{mission}}\"\n",
         setup.agent()
     ));
-    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--dry-run"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(
         run.stdout.contains("\"coder of MIS-0001\""),
@@ -528,11 +553,11 @@ fn a_prompt_naming_the_lane_needs_the_lane() {
 #[test]
 fn run_on_a_mission_that_does_not_exist_launches_nothing() {
     let setup = Setup::bare();
-    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--lane", "full"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("MIS-0001"), "{line}");
     assert!(!setup.ran());
-    let run = setup.run(&["run", "MIL-0001", "coder", "--lane", "full"]);
+    let run = setup.run(&["run", "MIL-0001", "--launch", "coder", "--lane", "full"]);
     run.assert_one_line_error();
     assert!(!setup.ran());
 }
@@ -540,21 +565,37 @@ fn run_on_a_mission_that_does_not_exist_launches_nothing() {
 #[test]
 fn run_takes_only_an_agent_role() {
     let setup = Setup::new();
-    let run = setup.run(&["run", "MIS-0001", "human", "--lane", "full", "--dry-run"]);
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "human",
+        "--lane",
+        "full",
+        "--dry-run",
+    ]);
     let line = run.assert_one_line_error();
     assert!(line.contains("author, coder, reviewer, fixer"), "{line}");
     // `human via mcp` is no role since MIS-0044 (NB-0030): the parser refuses it first.
     let run = setup.run(&[
         "run",
         "MIS-0001",
+        "--launch",
         "human via mcp",
         "--lane",
         "full",
         "--dry-run",
     ]);
-    run.assert_one_line_error();
-    let run = setup.run(&["run", "MIS-0001", "orchestrator", "--lane", "full"]);
-    run.assert_one_line_error();
+    run.assert_usage_error();
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "orchestrator",
+        "--lane",
+        "full",
+    ]);
+    run.assert_usage_error();
     assert!(!setup.ran());
 }
 
@@ -580,7 +621,7 @@ fn missions_in_every_state(repo: &Repo) -> Vec<(String, &'static str, Option<&'s
     let mut started = vec![Declaration::Validate];
     started.extend(steps(milestones[0]).into_iter().take(1));
     declare(&store, running, started);
-    found.push((running, "running", None));
+    found.push((running, "running", Some("coder")));
 
     let (review, milestones) = mission(&store, "Review", 1);
     to_review(&store, review, &milestones);
@@ -638,7 +679,7 @@ fn each_role_is_accepted_only_in_the_state_that_fits_it() {
         let shown = setup.repo.run(&["show", id, "--json"]).json();
         assert_eq!(shown["state"], *state, "{id}");
         for role in ROLES {
-            let run = setup.run(&["run", id, role, "--lane", "full", "--dry-run"]);
+            let run = setup.run(&["run", id, "--launch", role, "--lane", "full", "--dry-run"]);
             if *fit == Some(role) {
                 assert_eq!(run.code, 0, "{role} on {id} ({state}): {}", run.stderr);
                 assert!(
@@ -655,10 +696,18 @@ fn each_role_is_accepted_only_in_the_state_that_fits_it() {
                 "the state is not named: {line}"
             );
             match fit {
-                Some(fitting) => assert!(
-                    line.contains(&format!("minifactory run {id} {fitting}")),
-                    "the fitting role is not named: {line}"
-                ),
+                Some(fitting) => {
+                    assert!(
+                        line.contains(&format!("but the {fitting}'s")),
+                        "the fitting role is not named: {line}"
+                    );
+                    let command = if *fitting == "author" {
+                        format!("minifactory mission ready {id}")
+                    } else {
+                        format!("minifactory run {id} --step")
+                    };
+                    assert!(line.contains(&command), "the fix is not {command}: {line}");
+                }
                 None => assert!(line.contains("fix:"), "{line}"),
             }
         }
@@ -666,7 +715,7 @@ fn each_role_is_accepted_only_in_the_state_that_fits_it() {
     // The refusals launch nothing either.
     for (id, _, fit) in &missions {
         for role in ROLES.iter().filter(|role| Some(**role) != *fit) {
-            setup.run(&["run", id, role, "--lane", "full"]);
+            setup.run(&["run", id, "--launch", role, "--lane", "full"]);
         }
     }
     assert!(!setup.ran(), "a refused role launched the agent");
@@ -676,15 +725,55 @@ fn each_role_is_accepted_only_in_the_state_that_fits_it() {
 fn a_refused_role_is_refused_before_the_config_is_read() {
     let setup = Setup::new();
     std::fs::remove_file(setup.config_path()).unwrap();
-    let run = setup.run(&["run", "MIS-0001", "reviewer", "--lane", "full"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("is ready"), "{line}");
-    assert!(line.contains("minifactory run MIS-0001 coder"), "{line}");
+    assert!(line.contains("but the coder's"), "{line}");
+    assert!(line.contains("minifactory run MIS-0001 --step"), "{line}");
+}
+
+// MIS-0058 milestone 1: a coder resumes a mission whose milestones are under way.
+
+/// An agent that starts the milestone `AGENT_START` through `AGENT_BIN`, when it is set,
+/// and touches `AGENT_MARK`.
+const STARTING: &str = r#"
+if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
+if [ -n "$AGENT_START" ]; then "$AGENT_BIN" milestone start "$AGENT_START" >/dev/null || exit 90; fi
+exit 0
+"#;
+
+#[test]
+fn a_coder_whose_milestone_is_started_is_launched_again() {
+    let setup = Setup::new();
+    let agent = setup.repo.outside().join("starting.sh");
+    std::fs::write(&agent, STARTING).unwrap();
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = {PROMPT:?}\n",
+        agent.to_str().unwrap()
+    ));
+    let bin = assert_cmd::cargo::cargo_bin("minifactory");
+    let first = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_BIN", bin.to_str().unwrap()),
+            ("AGENT_START", "MIL-0001"),
+        ],
+        &CODER,
+    );
+    assert_eq!(first.code, 0, "{}", first.stderr);
+    let shown = setup.repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert_eq!(shown["state"], "running");
+
+    std::fs::remove_file(&setup.mark).unwrap();
+    let again = setup.run_with(&setup.repo.path, None, &[], &CODER);
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert!(setup.ran(), "the coder was not launched again");
 }
 
 // Milestone 3: spawn and wait.
 
-pub(crate) const CODER: [&str; 5] = ["run", "MIS-0001", "coder", "--lane", "full"];
+pub(crate) const CODER: [&str; 6] = ["run", "MIS-0001", "--launch", "coder", "--lane", "full"];
 
 #[test]
 fn the_session_runs_in_the_current_directory_with_the_exact_role_marker() {
@@ -907,7 +996,7 @@ fn refused_to_an_agent(role: &str) {
     let setup = Setup::new();
     for target in ROLES {
         for dry in [false, true] {
-            let mut args = vec!["run", "MIS-0001", target, "--lane", "full"];
+            let mut args = vec!["run", "MIS-0001", "--launch", target, "--lane", "full"];
             if dry {
                 args.push("--dry-run");
             }
@@ -1112,7 +1201,7 @@ const ABSURD: &str = "18446744073709551615";
 fn an_absurd_timeout_does_not_hide_a_role_that_does_not_fit() {
     let setup = Setup::new();
     for dry in [false, true] {
-        let mut args = vec!["run", "MIS-0001", "reviewer", "--lane", "full"];
+        let mut args = vec!["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"];
         args.extend(["--timeout", ABSURD]);
         if dry {
             args.push("--dry-run");
@@ -1200,7 +1289,15 @@ fn the_deadline_starts_after_the_config_is_read() {
 /// Both, so each test checks a launch and a dry run alike.
 const LAUNCHES: [&[&str]; 2] = [
     &CODER,
-    &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+    &[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "coder",
+        "--lane",
+        "full",
+        "--dry-run",
+    ],
 ];
 
 /// Asserts `run` launched the setup's fake agent, or with `--dry-run` showed it.
@@ -1618,7 +1715,14 @@ fn dry_run_fills_the_lane_the_difficulty_and_the_model_from_the_mission() {
         "command = [\"/bin/sh\", {:?}, \"--model\", \"{{model}}\", \"--lane={{lane}}\"]\nprompt = \"{{role}} {{lane}} {{difficulty}} {{model}}\"\n",
         setup.agent()
     ));
-    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run", "--json"]);
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "coder",
+        "--dry-run",
+        "--json",
+    ]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.json()["arguments"],
@@ -1636,7 +1740,14 @@ fn dry_run_fills_the_lane_the_difficulty_and_the_model_from_the_mission() {
 fn a_model_placeholder_as_the_program_is_printed_unfilled() {
     let setup = Setup::new();
     setup.config("command = [\"{model}\", \"{model}\"]\nprompt = \"p\"\n");
-    let run = setup.run(&["run", "MIS-0001", "coder", "--dry-run", "--json"]);
+    let run = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "coder",
+        "--dry-run",
+        "--json",
+    ]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let value = run.json();
     assert_eq!(value["command"], "{model}");
@@ -1647,15 +1758,26 @@ fn a_model_placeholder_as_the_program_is_printed_unfilled() {
 #[test]
 fn a_lane_flag_that_differs_from_the_missions_is_refused_and_launches_nothing() {
     let setup = Setup::new();
-    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "light"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--lane", "light"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("light") && line.contains("full"), "{line}");
-    assert!(line.contains("minifactory run MIS-0001 coder"), "{line}");
+    assert!(
+        line.contains("minifactory run MIS-0001 --launch coder"),
+        "{line}"
+    );
     assert!(!setup.ran(), "the agent ran: {line}");
-    let dry = setup.run(&["run", "MIS-0001", "coder", "--lane", "light", "--dry-run"]);
+    let dry = setup.run(&[
+        "run",
+        "MIS-0001",
+        "--launch",
+        "coder",
+        "--lane",
+        "light",
+        "--dry-run",
+    ]);
     dry.assert_one_line_error();
 
-    let run = setup.run(&["run", "MIS-0001", "coder", "--lane", "full"]);
+    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--lane", "full"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 }
@@ -1701,7 +1823,7 @@ fn a_mission_role_run_from_the_main_tree_warns_once_and_still_launches() {
             &setup.repo.path,
             None,
             &[],
-            &["run", &id, role, "--lane", "full"],
+            &["run", &id, "--launch", role, "--lane", "full"],
         );
         assert_eq!(run.code, 0, "{role} on {id}: {}", run.stderr);
         assert!(setup.ran(), "{role} on {id} did not launch");
@@ -1722,7 +1844,7 @@ fn a_dry_run_from_the_main_tree_keeps_the_warning_and_plans_as_before() {
             &setup.repo.path,
             None,
             &[],
-            &["run", &id, role, "--lane", "full", "--dry-run"],
+            &["run", &id, "--launch", role, "--lane", "full", "--dry-run"],
         );
         assert_eq!(run.code, 0, "{role} on {id}: {}", run.stderr);
         assert!(!setup.ran(), "a dry run launched the agent");
@@ -1762,7 +1884,15 @@ fn the_coder_run_from_its_worktree_or_a_subdirectory_of_it_is_not_warned() {
             &dir,
             None,
             &[],
-            &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+            &[
+                "run",
+                "MIS-0001",
+                "--launch",
+                "coder",
+                "--lane",
+                "full",
+                "--dry-run",
+            ],
         );
         assert_eq!(dry.stderr, "", "dry run from {}", dir.display());
     }
@@ -1781,9 +1911,74 @@ fn the_author_run_from_the_main_tree_is_not_warned() {
         &setup.repo.path,
         None,
         &[],
-        &["run", &drafts[0], "author", "--lane", "full"],
+        &["run", &drafts[0], "--launch", "author", "--lane", "full"],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
     assert_eq!(run.stderr, "");
+}
+
+/// The log of session `SES-0001` (DEC-0038), where `run` keeps what the agent wrote.
+fn session_log(setup: &Setup) -> String {
+    let path = setup
+        .repo
+        .path
+        .join(".git/minifactory/sessions/SES-0001.log");
+    std::fs::read_to_string(&path)
+        .unwrap_or_else(|err| format!("no log at {}: {err}", path.display()))
+}
+
+#[test]
+fn the_session_log_holds_what_the_agent_wrote_and_run_still_prints_it() {
+    let setup = Setup::new();
+    let output = minifactory(&setup.repo.path)
+        .envs(setup.config_env())
+        .env("AGENT_STDIO", "1")
+        .args(CODER)
+        .write_stdin("from the caller\n")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("role=[coder]\n"), "{stdout}");
+    assert!(stdout.contains("from the caller\n"), "{stdout}");
+    let log = session_log(&setup);
+    for line in ["role=[coder]", "from the caller", "on stderr"] {
+        assert!(log.lines().any(|each| each == line), "{line}: {log}");
+    }
+}
+
+#[test]
+fn the_session_log_is_whole_when_the_agent_exits_non_zero() {
+    let setup = Setup::new();
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_STDIO", "1"), ("AGENT_EXIT", "3")],
+        &CODER,
+    );
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    let log = session_log(&setup);
+    // Two copiers write stdout and stderr, so no order between the streams is promised.
+    for line in ["role=[coder]", "on stderr"] {
+        assert!(log.lines().any(|each| each == line), "{line}: {log}");
+    }
+}
+
+#[test]
+fn the_session_log_keeps_what_was_written_before_a_timeout() {
+    let setup = Setup::new();
+    let hang = setup.repo.outside().join("hang");
+    let mut args = CODER.to_vec();
+    args.extend(["--timeout", "1"]);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_HANG", hang.to_str().unwrap())],
+        &args,
+    );
+    assert_eq!(run.code, 124, "{}", run.stderr);
+    let log = session_log(&setup);
+    assert!(log.contains("role=[coder]\n"), "{log}");
+    assert!(log.contains("arg=["), "{log}");
 }

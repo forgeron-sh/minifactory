@@ -240,7 +240,7 @@ pub fn run(read_only: bool) -> Result<Output> {
         return Err(Failure::new(
             "view needs a terminal",
             "stdout is not one",
-            Some("use minifactory inbox or minifactory list missions".to_owned()),
+            Some("use minifactory status or minifactory list missions".to_owned()),
         )
         .into());
     }

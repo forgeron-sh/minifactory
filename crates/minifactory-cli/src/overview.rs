@@ -1,4 +1,4 @@
-//! `minifactory overview`: one read-only line per project of `projects.toml` (DEC-0030).
+//! `minifactory view --all`: one read-only line per project of `projects.toml` (DEC-0030).
 
 mod model;
 mod projects;

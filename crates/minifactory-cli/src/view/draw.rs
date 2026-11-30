@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap};
 
 use super::app::{App, Ask, Mode, Typing};
-use super::model::{Section, items};
+use super::model::{Section, items, split_log};
 use crate::time::utc;
 
 const DETAIL_KEYS: &str = "up/down scroll  Esc back  r read now  q quit";
@@ -54,7 +54,7 @@ fn footer_text(app: &App) -> String {
     let strays = app.snapshot.strays.len();
     if strays > 0 {
         let s = if strays == 1 { "" } else { "s" };
-        parts.push(format!("{strays} stray{s} (minifactory inbox)"));
+        parts.push(format!("{strays} stray{s} (minifactory status)"));
     }
     parts.push(
         if app.detail.is_some() {
@@ -127,7 +127,8 @@ fn draw_detail(frame: &mut Frame<'_>, app: &App, body: Rect) {
     let Some(open) = &app.detail else {
         return;
     };
-    let mut text = open.text.clone();
+    let (shown, log) = split_log(&open.text);
+    let mut text = shown.to_owned();
     let commands = app.commands();
     if !commands.is_empty() {
         if app.read_only {
@@ -147,6 +148,18 @@ fn draw_detail(frame: &mut Frame<'_>, app: &App, body: Rect) {
         text.push_str("\nFrom your terminal, outside the view:\n");
         for command in outside {
             text.push_str(&format!("  {command}\n"));
+        }
+    }
+    // The log goes last, as many of its newest lines as the screen has room for.
+    if let Some((title, lines)) = log {
+        let used = text.lines().count();
+        let room = usize::from(body.height).saturating_sub(used + 3);
+        let first = lines.len().saturating_sub(room);
+        if let Some(kept) = lines.get(first..).filter(|kept| !kept.is_empty()) {
+            text.push_str(&format!("\n{title}\n"));
+            for line in kept {
+                text.push_str(&format!("{line}\n"));
+            }
         }
     }
     frame.render_widget(

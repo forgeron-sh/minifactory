@@ -28,6 +28,8 @@ pub struct Output {
     /// The exit code when it is not 0 on success and 1 on failure, as `run` passing on
     /// its session's.
     code: Option<u8>,
+    /// With these, `--json` prints one value per line, one for each, instead of `json`.
+    json_lines: Option<Vec<Value>>,
 }
 
 impl Output {
@@ -38,6 +40,7 @@ impl Output {
             failure: None,
             warnings: Vec::new(),
             code: None,
+            json_lines: None,
         }
     }
 
@@ -51,6 +54,15 @@ impl Output {
 
     pub const fn code(&self) -> Option<u8> {
         self.code
+    }
+
+    /// With `--json`, print these values, one on each line, and nothing else.
+    #[must_use]
+    pub fn with_json_lines(self, lines: Vec<Value>) -> Self {
+        Self {
+            json_lines: Some(lines),
+            ..self
+        }
     }
 
     /// Adds a line for stderr.
@@ -81,6 +93,21 @@ impl Output {
         self.failure.as_ref()
     }
 
+    /// Adds a line at the end of the text.
+    pub fn push_line(&mut self, line: String) {
+        self.text.push(line);
+    }
+
+    /// The text lines, without their newline.
+    pub fn lines(&self) -> &[String] {
+        &self.text
+    }
+
+    /// The JSON value, without the failure.
+    pub const fn value(&self) -> &Value {
+        &self.json
+    }
+
     /// The text lines, each ended by a newline.
     pub fn text(&self) -> String {
         self.text.iter().map(|line| format!("{line}\n")).collect()
@@ -88,6 +115,9 @@ impl Output {
 
     /// One JSON value on one line, holding the failure under `error` when there is one.
     pub fn json_line(&self) -> String {
+        if let Some(lines) = &self.json_lines {
+            return lines.iter().map(|value| format!("{value}\n")).collect();
+        }
         let mut json = self.json.clone();
         if let (Some(failure), Value::Object(map)) = (&self.failure, &mut json) {
             map.insert("error".to_owned(), failure.json_value());

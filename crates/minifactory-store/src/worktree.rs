@@ -182,6 +182,12 @@ impl Store {
             files.truncate(NAMED);
             return Err(StoreError::WorktreeDirty { path, files, more });
         }
+        // A drive restored read-only leaves folders their owner cannot write, and git
+        // cannot delete a file from one. Only what is under the drives' folder is touched.
+        let drives = path.join(crate::layout::LOCAL_DIR).join("drives");
+        if std::fs::symlink_metadata(&drives).is_ok() {
+            crate::drive::make_writable(&drives)?;
+        }
         let target = path.to_string_lossy().into_owned();
         self.run_git("worktree", &["remove", "--end-of-options", &target])?;
         Ok(Removal {

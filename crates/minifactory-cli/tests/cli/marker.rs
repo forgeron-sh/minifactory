@@ -36,7 +36,7 @@ const WRITING: [&[&str]; 32] = [
     &["fix", "start", "FIX-0001"],
     &["fix", "done", "FIX-0001"],
     &["question", "ask", "why"],
-    &["question", "answer", "QST-0001", "yes"],
+    &["answer", "QST-0001", "yes"],
     &[
         "drive",
         "create",
@@ -53,10 +53,10 @@ const WRITING: [&[&str]; 32] = [
     &["drive", "restore", "DRV-0001"],
     &["drive", "clean"],
     &["drive", "caps", "DRV-0001", "--bytes", "10"],
-    &["run", "MIS-0001", "coder", "--lane", "full"],
+    &["run", "MIS-0001", "--launch", "coder", "--lane", "full"],
     &["worktree", "MIS-0001"],
     &["merge", "MIS-0001"],
-    &["orchestrate", "MIS-0001"],
+    &["run", "MIS-0001"],
 ];
 
 /// The values DEC-0012 refuses that look most like a marker.
@@ -223,9 +223,9 @@ fn a_read_command_ignores_a_malformed_marker() {
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],
-        &["board", "MIS-0001"],
-        &["inbox"],
-        &["overview"],
+        &["show", "MIS-0001"],
+        &["status"],
+        &["view", "--all"],
         &["agents", "--check"],
     ];
     for args in reads {

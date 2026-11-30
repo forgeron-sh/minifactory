@@ -1,10 +1,10 @@
-//! `minifactory inbox`: what waits on a human, oldest first.
+//! `minifactory status`: what waits on a human, oldest first.
 
 use anyhow::Result;
 use minifactory_model::flow::Hold;
 use minifactory_model::{
     Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
-    Timestamp,
+    SessionState, Timestamp,
 };
 use minifactory_store::Store;
 use serde_json::json;
@@ -28,7 +28,7 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
-    /// The item as `inbox` prints it, and as the view shows it.
+    /// The item as `status` prints it, and as the view shows it.
     pub(crate) fn line(&self) -> String {
         let mission = self
             .mission
@@ -106,7 +106,7 @@ fn waiting<S: Shown>(
         let entry = match store.read::<S>(id) {
             Ok(Some(entry)) => entry,
             Ok(None) => continue,
-            // Shown here, so a broken entity does not hide the rest of the inbox.
+            // Shown here, so a broken entity does not hide the rest of the status.
             Err(err) if err.is_about_content() => {
                 strays.push(format!("{id}: {err}"));
                 continue;
@@ -133,7 +133,7 @@ fn waiting<S: Shown>(
     Ok(())
 }
 
-/// Reads the store for what waits on a human: the one gathering of `inbox` and of the view.
+/// Reads the store for what waits on a human: the one gathering of `status` and of the view.
 pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     let mut found = Vec::new();
     let mut strays = Vec::new();
@@ -169,9 +169,34 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     Ok(Gathered { found, strays })
 }
 
+/// `minifactory status`: what waits on a human, then what runs and what is queued.
 pub fn run() -> Result<Output> {
     let store = crate::init::open()?;
-    let Gathered { found, strays } = gather(&store)?;
+    let mut output = waiting_output(&store)?;
+    let now = crate::write::now();
+    let running = crate::run::sessions(&store)
+        .map_err(|err| Failure::store("cannot read the sessions", &err))?
+        .into_iter()
+        .filter(|session| match session.state(now) {
+            SessionState::Running | SessionState::Stale => true,
+            SessionState::Ended | SessionState::Lost => false,
+        })
+        .map(|session| session.mission)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let questions = crate::orchestrate::questions_of(&store);
+    let queued = crate::orchestrate::queue_of(&store, &questions)?.len();
+    output.push_line(format!(
+        "{running} running, {queued} queued; minifactory view"
+    ));
+    output.insert("running", json!(running));
+    output.insert("queued", json!(queued));
+    Ok(output)
+}
+
+/// What waits on a human, oldest first: the part of `status` the view mirrors.
+pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
+    let Gathered { found, strays } = gather(store)?;
     let mut text: Vec<String> = found.iter().map(Waiting::line).collect();
     if found.is_empty() {
         text.push("nothing waits on you".to_owned());

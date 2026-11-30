@@ -250,6 +250,37 @@ fn a_clean_remove_deletes_the_worktree_and_keeps_the_branch() {
 }
 
 #[test]
+fn a_remove_deletes_a_worktree_that_holds_a_read_only_drive_and_keeps_the_branch() {
+    // Tests that run as root pass whatever the permissions: the read-only drive stops
+    // `git worktree remove` only for an owner who cannot write.
+    let repo = repo_with_commit();
+    let store = repo.store();
+    let added = store.add_mission_worktree(mis()).unwrap();
+    commit_in(&added.path, "work.txt");
+    let id = crate::drives::free_drive(&store);
+    let folder = crate::drives::Folder::new();
+    crate::drives::fill(&folder.path, &[("notes/a.md", b"a\n"), ("b.md", b"b\n")]);
+    store
+        .save_drive(id, &folder.path, crate::drives::HUMAN, None, "saved")
+        .unwrap();
+    let restored = added.path.join(".minifactory/drives/DRV-0001");
+    store
+        .restore_drive(id, &restored, crate::drives::HUMAN, true)
+        .unwrap();
+    assert!(
+        std::fs::metadata(restored.join("notes/a.md"))
+            .unwrap()
+            .permissions()
+            .readonly()
+    );
+    let branch = repo.ref_target(BRANCH);
+    let removal = store.remove_mission_worktree(mis()).unwrap();
+    assert!(removal.removed);
+    assert!(!added.path.exists());
+    assert_eq!(repo.ref_target(BRANCH), branch);
+}
+
+#[test]
 fn a_remove_with_no_worktree_succeeds_and_says_so() {
     let repo = repo_with_commit();
     let before = main_state(&repo);

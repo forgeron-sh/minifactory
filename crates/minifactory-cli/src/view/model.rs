@@ -8,8 +8,8 @@ use minifactory_model::{
 use minifactory_store::Store;
 
 use crate::failure::Failure;
-use crate::inbox::Waiting;
 use crate::run::{Turn, turn};
+use crate::status::Waiting;
 use crate::time::utc;
 
 /// How many finished missions the last section lists (DEC-0027).
@@ -56,7 +56,7 @@ pub struct Snapshot {
     pub waiting: Vec<Waiting>,
     /// What the agent proposed for each open question waiting, by question identifier.
     pub proposals: std::collections::BTreeMap<String, Vec<String>>,
-    /// The entities `inbox` could not read, as it prints them after its items.
+    /// The entities `status` could not read, as it prints them after its items.
     pub strays: Vec<String>,
     /// The missions of the queue of `orchestrate`, in its order.
     pub queued: Vec<MissionSnapshot>,
@@ -71,7 +71,7 @@ pub struct Item {
 }
 
 /// Reads the four sections from `store` at the clock `now`. Each one is read as the
-/// command it mirrors reads it, so the view never disagrees with `inbox`, with the queue
+/// command it mirrors reads it, so the view never disagrees with `status`, with the queue
 /// of `orchestrate` or with `list sessions`.
 pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let sessions = crate::run::sessions(store)
@@ -83,7 +83,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             SessionState::Ended | SessionState::Lost => false,
         })
         .collect();
-    let gathered = crate::inbox::gather(store)?;
+    let gathered = crate::status::gather(store)?;
     let (waiting, strays) = (gathered.found, gathered.strays);
     let proposals = proposals_of(store, &waiting)?;
     let questions = crate::orchestrate::questions_of(store);
@@ -361,7 +361,47 @@ impl Selection {
     }
 }
 
-/// What Enter opens: the text of `board` for a mission, of `show` for anything else, read
+/// How many lines of a running session's log a detail holds at most (DEC-0038).
+pub const LOG_LINES: usize = 10;
+
+/// What starts the block of a detail that holds the log of a running session.
+const LOG_TITLE: &str = "Last lines of the log of ";
+
+/// The block that ends the detail of `id` when a session of it runs and has a log: the
+/// session a mission stands for is its latest running one. Nothing when there is no log.
+fn log_block(snapshot: &Snapshot, store: &Store, id: &str) -> String {
+    let session = snapshot
+        .running
+        .iter()
+        .filter(|session| session.id.to_string() == id || session.mission.to_string() == id)
+        .max_by_key(|session| (session.started_at, session.id));
+    let Some(session) = session else {
+        return String::new();
+    };
+    let lines = crate::logs::last_lines(store, session.id, LOG_LINES);
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut block = format!("\n{LOG_TITLE}{}:\n", session.id);
+    for line in lines {
+        block.push_str(&format!("  {line}\n"));
+    }
+    block
+}
+
+/// A detail cut into what `show` prints and the block of log lines that ends
+/// it: its title line and its lines.
+pub fn split_log(text: &str) -> (&str, Option<(&str, Vec<&str>)>) {
+    let Some(at) = text.rfind(&format!("\n{LOG_TITLE}")) else {
+        return (text, None);
+    };
+    let (main, block) = text.split_at(at);
+    let mut lines = block.trim_start_matches('\n').lines();
+    let title = lines.next().unwrap_or_default();
+    (main, Some((title, lines.collect())))
+}
+
+/// What Enter opens: the text of the board part of `show` for a mission (`board_in`), of `show` for anything else, read
 /// from the repository `snapshot` was read from, never from the process directory. Both
 /// are the commands' own output, so the detail is what they print. A failure is shown as
 /// the line the command would print.
@@ -376,7 +416,13 @@ pub fn detail(snapshot: &Snapshot, id: &str) -> String {
             }
         });
     match output {
-        Ok(output) => output.text(),
+        // Read again with every new reading, as the rest of the detail is.
+        Ok(output) => {
+            let block = Store::discover(&snapshot.repository)
+                .map(|store| log_block(snapshot, &store, id))
+                .unwrap_or_default();
+            format!("{}{block}", output.text())
+        }
         Err(err) => format!("{}\n", Failure::from_error(&err)),
     }
 }

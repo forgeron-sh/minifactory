@@ -1,0 +1,323 @@
+//! The log of a session (DEC-0038): what the agent wrote on stdout and stderr, kept on
+//! this machine, and `minifactory logs`, which prints it.
+
+use std::fs::{File, OpenOptions};
+use std::io::{self, PipeReader, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use minifactory_model::{EntityId, Session, SessionId};
+use minifactory_store::Store;
+use serde_json::json;
+
+use crate::failure::Failure;
+use crate::output::{Output, warn_now};
+use crate::shown;
+
+/// The folder of the logs, under the directory every worktree of the repository shares.
+pub fn path(common_dir: &Path, session: SessionId) -> PathBuf {
+    common_dir
+        .join("minifactory")
+        .join("sessions")
+        .join(format!("{session}.log"))
+}
+
+/// How much of the end of a file is read at a time.
+const CHUNK: u64 = 64 * 1024;
+
+/// The last `count` lines of the file at `path`, read from its end. A last line with no
+/// newline counts as a line.
+pub fn tail(path: &Path, count: usize) -> io::Result<Vec<String>> {
+    let mut file = File::open(path)?;
+    let length = file.metadata()?.len();
+    tail_within(&mut file, length, count)
+}
+
+/// [`tail`] of the first `length` bytes of `file`, so a caller that goes on from there
+/// misses nothing and repeats nothing.
+fn tail_within(file: &mut File, length: u64, count: usize) -> io::Result<Vec<String>> {
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut from = length;
+    // One newline more than the lines wanted, so the first line kept is whole.
+    while from > 0 && bytes.iter().filter(|byte| **byte == b'\n').count() <= count {
+        let step = from.min(CHUNK);
+        from -= step;
+        file.seek(SeekFrom::Start(from))?;
+        let mut chunk = vec![0; usize::try_from(step).unwrap_or(usize::MAX)];
+        file.read_exact(&mut chunk)?;
+        chunk.extend_from_slice(&bytes);
+        bytes = chunk;
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    if lines.last() == Some(&"") {
+        lines.pop();
+    }
+    // Unless the whole file was read, the first piece is the end of a line cut by a chunk.
+    if from > 0 && !lines.is_empty() {
+        lines.remove(0);
+    }
+    let first = lines.len().saturating_sub(count);
+    Ok(lines
+        .get(first..)
+        .unwrap_or_default()
+        .iter()
+        .map(|line| (*line).to_owned())
+        .collect())
+}
+
+/// The last `count` lines of the log of `session`; nothing when it has none or it cannot
+/// be read, for a view that shows what there is.
+pub fn last_lines(store: &Store, session: SessionId, count: usize) -> Vec<String> {
+    tail(&path(store.common_dir(), session), count).unwrap_or_default()
+}
+
+/// The copy of an agent's output to its log, running until the agent's pipes close.
+pub struct Capture {
+    threads: Vec<JoinHandle<()>>,
+}
+
+/// How long [`Capture::finish`] waits for a pipe that stays open after the agent ended:
+/// a descendant the agent left holds it.
+const DRAIN: Duration = Duration::from_secs(2);
+
+/// The log, shared by the two copiers; `None` once it cannot be written.
+type Shared = Arc<Mutex<Option<File>>>;
+
+/// Pipes the output of `command` through copiers that write each chunk, as it is read,
+/// to `log` and to this process's own stdout and stderr. A log that cannot be made or
+/// written is one warning on stderr, and the output is still forwarded. The pipes' write
+/// ends belong to `command`: drop it once the child is spawned, or the copy never ends.
+pub fn capture(command: &mut Command, log: &Path) -> Capture {
+    capture_to(command, log, Forward::Own)
+}
+
+/// Where a copier writes besides the log.
+#[derive(Clone, Copy)]
+enum Forward {
+    /// This process's own stdout and stderr, as `run` does.
+    Own,
+    /// Nowhere: a test must not write what it captures to the test runner's output,
+    /// where a megabyte line on one CI runner broke the job and its log.
+    #[cfg(test)]
+    Nowhere,
+}
+
+fn capture_to(command: &mut Command, log: &Path, forward: Forward) -> Capture {
+    let file = match open(log) {
+        Ok(file) => Some(file),
+        Err(err) => {
+            warn_now(&format!(
+                "cannot write the session log {}: {err}",
+                log.display()
+            ));
+            None
+        }
+    };
+    let shared: Shared = Arc::new(Mutex::new(file));
+    let mut threads = Vec::new();
+    for (stream, error) in [(Stream::Stdout, false), (Stream::Stderr, true)] {
+        let Ok((reader, writer)) = io::pipe() else {
+            // Without a pipe the stream stays inherited, as before.
+            warn_now("cannot pipe the agent's output, so it is not copied to the session log");
+            continue;
+        };
+        match stream {
+            Stream::Stdout => command.stdout(writer),
+            Stream::Stderr => command.stderr(writer),
+        };
+        let (shared, log) = (Arc::clone(&shared), log.to_path_buf());
+        threads.push(std::thread::spawn(move || {
+            copy(reader, error, forward, &shared, &log)
+        }));
+    }
+    Capture { threads }
+}
+
+#[derive(Clone, Copy)]
+enum Stream {
+    Stdout,
+    Stderr,
+}
+
+fn open(log: &Path) -> io::Result<File> {
+    if let Some(folder) = log.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    OpenOptions::new().create(true).append(true).open(log)
+}
+
+/// Reads `reader` until it closes, writing each chunk to the log and to stdout or stderr.
+/// Draining never stops for a failed write: the agent must not block on a full pipe.
+fn copy(mut reader: PipeReader, error: bool, forward: Forward, shared: &Shared, log: &Path) {
+    let mut buffer = vec![0; 8192];
+    let mut own: Box<dyn Write> = match (forward, error) {
+        (Forward::Own, true) => Box::new(io::stderr()),
+        (Forward::Own, false) => Box::new(io::stdout()),
+        #[cfg(test)]
+        (Forward::Nowhere, _) => Box::new(io::sink()),
+    };
+    loop {
+        let read = match reader.read(&mut buffer) {
+            Ok(0) | Err(_) => return,
+            Ok(read) => read,
+        };
+        let Some(chunk) = buffer.get(..read) else {
+            return;
+        };
+        {
+            let mut slot = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(file) = slot.as_mut()
+                && let Err(err) = file.write_all(chunk)
+            {
+                *slot = None;
+                warn_now(&format!(
+                    "cannot write the session log {}: {err}",
+                    log.display()
+                ));
+            }
+        }
+        // A closed stdout or stderr is no reason to stop: the log still gets the rest.
+        if own.write_all(chunk).and_then(|()| own.flush()).is_err() {
+            own = Box::new(io::sink());
+        }
+    }
+}
+
+impl Capture {
+    /// Waits for the copy to end: every byte the agent wrote is in the log after it. A
+    /// pipe a descendant of the agent still holds is waited for [`DRAIN`] and then left.
+    pub fn finish(self) {
+        let limit = Instant::now() + DRAIN;
+        for thread in self.threads {
+            while !thread.is_finished() && Instant::now() < limit {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if thread.is_finished() {
+                // A copier does not panic; a panic would have lost nothing more.
+                thread.join().ok();
+            }
+        }
+    }
+}
+
+/// How often `-f` looks for what was appended.
+const POLL: Duration = Duration::from_millis(500);
+
+/// The session `id` names: itself, or the latest by start of a mission.
+fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
+    match shown::parse_any(id)? {
+        EntityId::Session(session) => shown::read::<Session>(store, session),
+        EntityId::Mission(mission) => {
+            let sessions = crate::run::sessions(store)
+                .map_err(|err| Failure::store("cannot read the sessions", &err))?;
+            sessions
+                .into_iter()
+                .filter(|session| session.mission == mission)
+                .max_by_key(|session| (session.started_at, session.id))
+                .ok_or_else(|| {
+                    Failure::new(
+                        format!("cannot show the log of {mission}"),
+                        format!("{mission} has no session"),
+                        Some(format!("minifactory show {mission}")),
+                    )
+                })
+        }
+        EntityId::Milestone(_)
+        | EntityId::Fix(_)
+        | EntityId::Decision(_)
+        | EntityId::Drive(_)
+        | EntityId::Question(_) => {
+            let kind = shown::parse_any(id)?.kind();
+            Err(Failure::new(
+                format!("cannot show the log of {id}"),
+                format!("it is a {kind}, and only a session or a mission has a log"),
+                Some(
+                    "give a session or a mission, such as SES-0001 or MIS-0001; minifactory list sessions"
+                        .to_owned(),
+                ),
+            ))
+        }
+    }
+}
+
+/// `minifactory logs`: the last `lines` lines of the log of a session or a mission's
+/// latest session; with `follow`, then what is appended until the session has ended.
+pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
+    if follow && json {
+        return Err(Failure::new(
+            "cannot follow a log with --json",
+            "a followed log never ends as one value",
+            Some("use --json without -f, or -f without --json".to_owned()),
+        )
+        .into());
+    }
+    let store = crate::init::open()?;
+    let session = resolve(&store, id)?;
+    let path = path(store.common_dir(), session.id);
+    let none = || {
+        Failure::new(
+            format!(
+                "cannot show the log of {session_id}",
+                session_id = session.id
+            ),
+            format!("{} has no log on this machine", session.id),
+            Some(format!("minifactory show {}", session.mission)),
+        )
+    };
+    let mut file = match File::open(&path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Err(none().into()),
+        Err(err) => {
+            return Err(
+                Failure::new(format!("cannot read the log {}", path.display()), err, None).into(),
+            );
+        }
+    };
+    let length = file
+        .metadata()
+        .map_err(|err| Failure::new(format!("cannot read the log {}", path.display()), err, None))?
+        .len();
+    let last = tail_within(&mut file, length, lines).map_err(|err| {
+        Failure::new(format!("cannot read the log {}", path.display()), err, None)
+    })?;
+    if follow {
+        let mut stdout = io::stdout().lock();
+        for line in &last {
+            writeln!(stdout, "{line}")?;
+        }
+        stdout.flush()?;
+        follow_from(&store, session.id, &mut file, length)?;
+        return Ok(Output::new(Vec::new(), json!({})));
+    }
+    let data = json!({ "session": session.id.to_string(), "path": path.display().to_string(), "lines": last });
+    Ok(Output::new(last, data))
+}
+
+/// Prints what `file` holds after `offset` until the session has an end recorded, then
+/// what remains. The end is read before the file, so nothing written before it is missed.
+fn follow_from(store: &Store, id: SessionId, file: &mut File, mut offset: u64) -> Result<()> {
+    loop {
+        let ended = shown::read::<Session>(store, id)?.end.is_some();
+        file.seek(SeekFrom::Start(offset))?;
+        let mut added = Vec::new();
+        file.read_to_end(&mut added)?;
+        if !added.is_empty() {
+            let mut stdout = io::stdout().lock();
+            stdout.write_all(&added)?;
+            stdout.flush()?;
+            offset += u64::try_from(added.len()).unwrap_or(0);
+        }
+        if ended {
+            return Ok(());
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+#[cfg(test)]
+mod tests;

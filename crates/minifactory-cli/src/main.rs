@@ -10,9 +10,10 @@ mod diff;
 mod drive;
 mod failure;
 mod fix;
-mod inbox;
+mod help;
 mod init;
 mod instructions;
+mod logs;
 mod merge;
 mod milestone;
 mod mission;
@@ -28,6 +29,7 @@ mod run;
 mod search;
 mod session;
 mod shown;
+mod status;
 mod sync;
 mod time;
 mod view;
@@ -38,7 +40,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::FromArgMatches;
 use clap::error::ErrorKind;
 
 use crate::actor::Actor;
@@ -49,16 +51,35 @@ use crate::cli::{
 use crate::failure::Failure;
 use crate::output::Output;
 
+/// The exit code of a command line that cannot be parsed (DEC-0041).
+const USAGE: u8 = 2;
+
 fn main() -> ExitCode {
     run(std::env::args_os())
 }
 
 fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let cli = match Cli::try_parse_from(args) {
+    let mut command = help::command();
+    let cli = match command
+        .try_get_matches_from_mut(args)
+        .and_then(|matches| Cli::from_arg_matches(&matches))
+    {
         Ok(cli) => cli,
-        Err(err) => return usage(&err),
+        Err(err) => return usage(&err.format(&mut command)),
     };
     let json = cli.json;
+    // Only `run` has a count of missions to check; any other command passes as it is.
+    if let Command::Run {
+        ids, step: true, ..
+    } = &cli.command
+        && ids.len() != 1
+    {
+        let err = help::command().error(
+            ErrorKind::WrongNumberOfValues,
+            "--step takes exactly one MIS-ID",
+        );
+        return usage(&err);
+    }
     match execute(cli.command, json) {
         Ok(output) => print(&output, json),
         Err(err) => fail(&Failure::from_error(&err), json),
@@ -72,40 +93,65 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     }
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
-        Command::List { kind, filter } => read::list(kind.entity(), filter.as_deref()),
+        Command::List {
+            kind,
+            state,
+            mission,
+        } => read::list(kind.entity(), state.as_deref(), mission.as_deref(), json),
         Command::Show { id } => read::show(&id),
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
         Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
         Command::Log { id } => read::log(id.as_deref()),
-        Command::Board { id } => read::board(&id),
+        Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Agents { check } => agents::run(check),
-        Command::Inbox => inbox::run(),
+        Command::Status => status::run(),
         Command::Instructions { role } => instructions::run(role),
-        Command::View { read_only } => view::run(read_only),
-        Command::Overview => overview::run(json),
+        Command::View { all: true, .. } => overview::run(json),
+        Command::View {
+            read_only,
+            all: false,
+        } => view::run(read_only),
+        Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {
-            id,
-            role,
-            lane,
+            ids,
+            step,
             timeout,
             dry_run,
-        } => run::run(&run::Request {
-            mission: &id,
-            role,
+            launch,
             lane,
-            timeout,
-            dry_run,
-        }),
+        } => match launch {
+            Some(role) => match ids.as_slice() {
+                [id] => run::run(&run::Request {
+                    mission: id,
+                    role,
+                    lane,
+                    timeout,
+                    dry_run,
+                    warn_outside: true,
+                }),
+                _ => Err(Failure::new(
+                    "cannot launch a session",
+                    "it takes exactly one mission",
+                    Some("minifactory run <MIS-ID> --step".to_owned()),
+                )
+                .into()),
+            },
+            None => orchestrate::carry_missions(&orchestrate::Carry {
+                ids: &ids,
+                step,
+                dry_run,
+                timeout,
+                json,
+            }),
+        },
         Command::Worktree { id, remove } => worktree::run(&id, remove),
         Command::Merge { id } => merge::run(&id),
-        Command::Orchestrate { id, timeout } => orchestrate::run(&orchestrate::Request {
-            mission: id.as_deref(),
-            timeout,
-            json,
-        }),
+        Command::Orchestrate { timeout } => {
+            orchestrate::run(&orchestrate::Request { timeout, json })
+        }
         Command::Decision(command) => match command {
             DecisionCommand::Propose { title, body } => decision::propose(&title, &body),
             DecisionCommand::Accept { id } => decision::accept(&id),
@@ -120,6 +166,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             }
             MissionCommand::Hold { id, reason, next } => mission::hold(&id, &reason, &next),
             MissionCommand::Release { id } => mission::release(&id),
+            MissionCommand::Abandon { id } => mission::abandon(&id),
         },
         Command::Milestone(command) => match command {
             MilestoneCommand::Start { id } => milestone::start(&id),
@@ -154,7 +201,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask { text, options } => question::ask(&text, options),
-            QuestionCommand::Answer { id, text } => question::answer(&id, &text),
         },
     }
 }
@@ -173,7 +219,10 @@ fn usage(err: &clap::Error) -> ExitCode {
             }
         }
         // clap's enum is not exhaustive: every other kind is a usage error.
-        _ => fail(&Failure::usage(err), false),
+        _ => {
+            fail(&Failure::usage(err), false);
+            ExitCode::from(USAGE)
+        }
     }
 }
 

@@ -1,0 +1,251 @@
+//! MIS-0059 milestone 3: `minifactory logs` prints the last lines of a session's log, or
+//! of the latest session of a mission (DEC-0038), and follows it while the session runs.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use minifactory_model::{Ending, MissionId, Role, Session, SessionEvent, SessionId};
+use minifactory_store::{Record, Store};
+
+use crate::common::*;
+
+const INTERVAL: u64 = 300;
+
+/// A session of `mission` started at `started` seconds, running or ended.
+fn session(store: &Store, mission: MissionId, started: u64, ended: bool) -> SessionId {
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let definition =
+        Session::start(id, mission, Role::Coder, "laptop", at(started), INTERVAL).unwrap();
+    let head = store
+        .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
+        .unwrap();
+    if ended {
+        end(store, id, started + 10, head);
+    }
+    id
+}
+
+fn end(store: &Store, id: SessionId, when: u64, head: minifactory_store::Head) {
+    store
+        .append::<Session>(
+            id,
+            Some(head),
+            &Record::Event(SessionEvent::Ended {
+                at: at(when),
+                how: Ending::Exited { code: 0 },
+            }),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+}
+
+fn log_path(repo: &Repo, id: &str) -> PathBuf {
+    repo.path
+        .join(".git/minifactory/sessions")
+        .join(format!("{id}.log"))
+}
+
+fn write_log(repo: &Repo, id: &str, text: &str) {
+    let path = log_path(repo, id);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn numbered(count: usize) -> String {
+    (1..=count).map(|n| format!("line {n}\n")).collect()
+}
+
+/// MIS-0001 with one ended session whose log holds twelve lines.
+fn one_session() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = self::mission(&store, "Logs", 1);
+    session(&store, mission, 1_000, true);
+    write_log(&repo, "SES-0001", &numbered(12));
+    repo
+}
+
+#[test]
+fn the_last_ten_lines_of_a_session_are_printed_by_default() {
+    let repo = one_session();
+    let run = repo.run(&["logs", "SES-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let expected: String = (3..=12).map(|n| format!("line {n}\n")).collect();
+    assert_eq!(run.stdout, expected);
+    assert_eq!(run.stderr, "");
+}
+
+#[test]
+fn n_sets_how_many_lines_and_more_than_there_are_prints_all() {
+    let repo = one_session();
+    let run = repo.run(&["logs", "SES-0001", "-n", "2"]);
+    assert_eq!(run.stdout, "line 11\nline 12\n");
+    let run = repo.run(&["logs", "SES-0001", "-n", "50"]);
+    assert_eq!(run.stdout, numbered(12));
+}
+
+#[test]
+fn a_last_line_without_a_newline_is_printed() {
+    let repo = one_session();
+    write_log(&repo, "SES-0001", "a\nb\nc");
+    let run = repo.run(&["logs", "SES-0001", "-n", "2"]);
+    assert_eq!(run.stdout, "b\nc\n");
+}
+
+#[test]
+fn a_mission_stands_for_its_latest_session_by_start() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (first, _) = mission(&store, "Logs", 1);
+    let (other, _) = mission(&store, "Elsewhere", 1);
+    // SES-0001 starts after SES-0002: the latest is by start, not by number.
+    session(&store, first, 2_000, true);
+    session(&store, first, 1_000, true);
+    session(&store, other, 3_000, true);
+    write_log(&repo, "SES-0001", "late\n");
+    write_log(&repo, "SES-0002", "early\n");
+    write_log(&repo, "SES-0003", "elsewhere\n");
+    let run = repo.run(&["logs", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "late\n");
+}
+
+#[test]
+fn a_session_with_no_log_says_so_and_names_board() {
+    let repo = one_session();
+    std::fs::remove_file(log_path(&repo, "SES-0001")).unwrap();
+    for id in ["SES-0001", "MIS-0001"] {
+        let run = repo.run(&["logs", id]);
+        assert_eq!(run.code, 1, "{id}");
+        assert_eq!(run.stdout, "");
+        let line = run.assert_one_line_error();
+        assert!(
+            line.contains("SES-0001") && line.contains("no log"),
+            "{line}"
+        );
+        assert!(line.contains("minifactory show MIS-0001"), "{line}");
+    }
+}
+
+#[test]
+fn a_mission_with_no_session_says_so_and_names_board() {
+    let repo = Repo::new();
+    mission(&repo.store(), "Logs", 1);
+    let run = repo.run(&["logs", "MIS-0001"]);
+    assert_eq!(run.code, 1);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains("MIS-0001") && line.contains("no session"),
+        "{line}"
+    );
+    assert!(line.contains("minifactory show MIS-0001"), "{line}");
+}
+
+#[test]
+fn another_kind_of_identifier_is_refused_with_a_fix() {
+    let repo = one_session();
+    for id in ["DRV-0001", "DEC-0001", "QST-0001"] {
+        let run = repo.run(&["logs", id]);
+        assert_eq!(run.code, 1, "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id), "{line}");
+        assert!(line.contains("SES-") && line.contains("MIS-"), "{line}");
+    }
+}
+
+#[test]
+fn follow_on_an_ended_session_prints_the_last_lines_and_returns_at_once() {
+    let repo = one_session();
+    let started = Instant::now();
+    let run = repo.run(&["logs", "SES-0001", "-f", "-n", "3"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "line 10\nline 11\nline 12\n");
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn follow_prints_what_is_appended_then_what_remains_when_the_session_ends() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = mission(&store, "Logs", 1);
+    let id = session(&store, mission, 1_000, false);
+    write_log(&repo, "SES-0001", "first\n");
+    let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .args(["logs", "SES-0001", "-f"])
+        .current_dir(&repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(1_200));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "it returned while the session runs"
+    );
+    append(&repo, "second\nthird");
+    std::thread::sleep(Duration::from_millis(1_200));
+    append(&repo, "\nlast\n");
+    let head = store.head(id).unwrap().unwrap();
+    end(&store, id, 1_100, head);
+    let output = wait(child);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "first\nsecond\nthird\nlast\n"
+    );
+}
+
+fn append(repo: &Repo, text: &str) {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(log_path(repo, "SES-0001"))
+        .unwrap();
+    file.write_all(text.as_bytes()).unwrap();
+}
+
+fn wait(child: std::process::Child) -> std::process::Output {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(child.wait_with_output()).ok());
+    receiver
+        .recv_timeout(Duration::from_secs(20))
+        .expect("logs -f did not return after the session ended")
+        .unwrap()
+}
+
+#[test]
+fn json_gives_the_session_the_path_and_the_lines() {
+    let repo = one_session();
+    let run = repo.run(&["--json", "logs", "MIS-0001", "-n", "2"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let json = run.json();
+    assert_eq!(json["session"], "SES-0001");
+    assert_eq!(json["lines"], serde_json::json!(["line 11", "line 12"]));
+    let path = json["path"].as_str().unwrap();
+    assert!(
+        Path::new(path).ends_with(".git/minifactory/sessions/SES-0001.log"),
+        "{path}"
+    );
+}
+
+#[test]
+fn json_with_follow_is_refused() {
+    let repo = one_session();
+    let run = repo.run(&["--json", "logs", "SES-0001", "-f"]);
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("--follow") || run.stderr.contains("-f"),
+        "{}",
+        run.stderr
+    );
+    assert!(run.stdout.contains("error"), "{}", run.stdout);
+}
+
+#[test]
+fn logs_is_a_read_command_an_agent_may_run() {
+    let repo = one_session();
+    let run = run_as(&repo.path, "coder", &["logs", "SES-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}

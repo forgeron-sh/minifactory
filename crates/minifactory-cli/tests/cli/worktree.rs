@@ -251,7 +251,15 @@ fn run_dry_run_started_in_the_worktree_plans_the_launch_of_the_repositorys_missi
         &path,
         None,
         &[],
-        &["run", "MIS-0001", "coder", "--lane", "full", "--dry-run"],
+        &[
+            "run",
+            "MIS-0001",
+            "--launch",
+            "coder",
+            "--lane",
+            "full",
+            "--dry-run",
+        ],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(

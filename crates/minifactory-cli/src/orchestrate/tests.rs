@@ -88,7 +88,7 @@ fn a_done_mission_merges() {
 fn an_abandoned_mission_stops() {
     let stop = stopped(next_step(&snapshot(MissionState::Abandoned, 0), None));
     assert_eq!(stop.reason, "abandoned");
-    assert_next(&stop, "minifactory board");
+    assert_next(&stop, "minifactory show");
 }
 
 #[test]
@@ -135,10 +135,11 @@ fn a_draft_stops_for_its_validation() {
 }
 
 #[test]
-fn running_at_round_zero_stops_for_the_board() {
-    let stop = stopped(next_step(&snapshot(MissionState::Running, 0), None));
-    assert_eq!(stop.reason, "the coder ended with milestones under way");
-    assert_next(&stop, "minifactory board");
+fn running_at_round_zero_launches_the_coder_when_the_run_has_launched_nothing() {
+    assert_eq!(
+        next_step(&snapshot(MissionState::Running, 0), None),
+        Step::Launch(Role::Coder)
+    );
 }
 
 #[test]
@@ -169,7 +170,7 @@ fn an_unmoved_mission_stops_for_each_agent_role() {
             format!("the {role} ended without moving the mission"),
             "{role} {state:?} {round}"
         );
-        assert_next(&stop, "minifactory board");
+        assert_next(&stop, "minifactory show");
     }
 }
 
@@ -302,7 +303,7 @@ fn the_loop_launches_at_most_eight_sessions() {
     match outcome {
         Outcome::Stopped(stop) => {
             assert_eq!(stop.reason, "more than 8 sessions");
-            assert_next(&stop, "minifactory board");
+            assert_next(&stop, "minifactory show");
         }
         Outcome::Merged => panic!("merged"),
     }
@@ -383,7 +384,7 @@ fn a_stop_after_a_session_launches_nothing_more() {
     );
     let stop = Stop {
         reason: "interrupted".to_owned(),
-        next: format!("minifactory orchestrate {ID}"),
+        next: format!("minifactory run {ID}"),
     };
     script.after = After::Stop(stop.clone());
     let outcome = drive(id(), &mut script).unwrap();
@@ -411,7 +412,7 @@ fn assert_interrupted(outcome: &Outcome) {
     match outcome {
         Outcome::Stopped(stop) => {
             assert_eq!(stop.reason, "interrupted");
-            assert_next(stop, "minifactory orchestrate");
+            assert_next(stop, "minifactory run");
         }
         Outcome::Merged => panic!("merged"),
     }

@@ -49,7 +49,7 @@ fn corrupt(f: &Fixture) {
     lose(f, "MIS-0001");
 }
 
-/// A ref that holds no entity: `inbox` reports it as a stray.
+/// A ref that holds no entity: `status` reports it as a stray.
 fn stray(f: &Fixture) {
     let dir = f.path();
     let tree = git(dir, &["mktree"]);
