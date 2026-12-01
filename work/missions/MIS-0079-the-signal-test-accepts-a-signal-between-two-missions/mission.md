@@ -1,7 +1,7 @@
 +++
 id = "MIS-0079"
 title = "Tests: the signal test of orchestrate accepts a signal that lands between two missions"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
