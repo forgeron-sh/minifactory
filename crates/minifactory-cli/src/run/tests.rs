@@ -1833,7 +1833,7 @@ fn a_merge_round_after_the_last_round_resumes_the_session_before_the_last_fixer(
     // The round-3 fixer starts fresh by design; its session holds no earlier work.
     let sessions = vec![
         coder_session(1, "box", 100, Some(uuid(9))),
-        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(9)), Some(uuid(9))),
         lineage_session(3, Role::Fixer, 300, Some(uuid(7)), None),
     ];
     assert_eq!(
