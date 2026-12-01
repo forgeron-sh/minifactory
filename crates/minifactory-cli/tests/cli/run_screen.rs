@@ -11,6 +11,7 @@ use std::thread;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
+use crate::common::HUMAN_ACTOR;
 use crate::orchestrate::Fx;
 
 /// What `minifactory run MIS-0001 <args>` drew on a terminal of 100 columns, and its code.
@@ -131,4 +132,47 @@ fn a_run_from_the_start_has_no_history_and_every_phase_once() {
         .filter(|word| *word != "merged")
         .collect();
     assert_eq!(marks, ["coder", "reviewer", "checks", "merge"], "{last}");
+}
+
+/// A coder session left with no end and a heartbeat 10 000 seconds old: what a killed agent
+/// or a lost host leaves.
+fn leave_a_stale_coder(fx: &Fx) {
+    use minifactory_model::{MissionId, Role, Session, SessionId, Timestamp};
+    use minifactory_store::Record;
+
+    let store = fx.repo.store();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let old = Timestamp::from_unix_seconds(now - 10_000);
+    let stale = Session::start(id, MissionId::new(1), Role::Coder, "dead-box", old, 300).unwrap();
+    store
+        .append::<Session>(id, None, &Record::Created(stale), HUMAN_ACTOR)
+        .unwrap();
+}
+
+#[test]
+fn a_stale_session_opens_the_screen_as_lost_and_is_drawn_once() {
+    let fx = Fx::new();
+    leave_a_stale_coder(&fx);
+    let (text, code) = on_a_terminal(&fx, &[]);
+    assert_eq!(code, 0, "{}", visible(&text));
+    let first = visible(text.split("\u{1b}[J").next().unwrap());
+    let lost = first
+        .lines()
+        .find(|line| line.contains("SES-0001"))
+        .unwrap_or_else(|| panic!("no SES-0001 line in the first frame: {first}"));
+    assert!(lost.contains('✗') && lost.contains("lost"), "{lost}");
+    // The launch records it lost during the call: the last frame still has it once, then
+    // the new coder.
+    let last = visible(text.rsplit("\u{1b}[J").next().unwrap());
+    let sessions: Vec<&str> = last
+        .lines()
+        .filter(|line| line.contains("SES-"))
+        .filter_map(|line| line.split_whitespace().nth(2))
+        .collect();
+    assert_eq!(sessions, ["SES-0001", "SES-0002", "SES-0003"], "{last}");
+    assert!(last.contains("lost"), "{last}");
 }

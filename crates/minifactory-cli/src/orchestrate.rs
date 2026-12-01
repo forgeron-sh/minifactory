@@ -957,7 +957,7 @@ fn history_of(store: &Store, snapshot: &MissionSnapshot) -> Vec<crate::live::Pha
         .collect();
     // Only a done mission can have been merged; a store that cannot say has not merged.
     let merged = snapshot.state == MissionState::Done && store.branch_merged(id).unwrap_or(false);
-    crate::live::history(&sessions, merged)
+    crate::live::history(&sessions, merged, crate::write::now())
 }
 
 /// How the checks and the merge ended, from what the merge reported and the seconds the

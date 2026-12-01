@@ -83,7 +83,12 @@ pub struct Frame {
 /// The phases a mission already went through, from its recorded sessions of any state:
 /// oldest first, one for each session that ended, and `merge` when the mission was merged
 /// before this call. A session with no end is not past: it is the running line.
-pub fn history(sessions: &[minifactory_model::Session], merged: bool) -> Vec<Phase> {
+pub fn history(
+    sessions: &[minifactory_model::Session],
+    merged: bool,
+    now: minifactory_model::Timestamp,
+) -> Vec<Phase> {
+    let _ = now;
     let mut past: Vec<&minifactory_model::Session> = sessions
         .iter()
         .filter(|session| session.end.is_some())
@@ -536,6 +541,9 @@ mod tests {
 
         use super::super::*;
 
+        /// Long after every session of these tests started: a heartbeat before it is stale.
+        const NOW: Timestamp = Timestamp::from_unix_seconds(100_000);
+
         fn session(n: u32, role: Role, start: u64, end: Option<SessionEnd>) -> Session {
             Session {
                 id: SessionId::new(n),
@@ -579,12 +587,12 @@ mod tests {
 
         #[test]
         fn no_session_is_no_phase() {
-            assert!(history(&[], false).is_empty());
+            assert!(history(&[], false, NOW).is_empty());
         }
 
         #[test]
         fn a_coder_that_is_done_is_one_line_with_its_duration() {
-            let phases = history(&[done(4, Role::Coder, 100, 158)], false);
+            let phases = history(&[done(4, Role::Coder, 100, 158)], false, NOW);
             assert_eq!(lines(phases), ["✓ coder  SES-0004  58s"]);
         }
 
@@ -599,6 +607,7 @@ mod tests {
                     done(2, Role::Reviewer, 100, 130),
                 ],
                 false,
+                NOW,
             );
             assert_eq!(
                 lines(phases),
@@ -621,6 +630,7 @@ mod tests {
                     done(4, Role::Reviewer, 50, 60),
                 ],
                 false,
+                NOW,
             );
             assert_eq!(
                 phases.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(),
@@ -633,9 +643,10 @@ mod tests {
             let phases = history(
                 &[
                     done(1, Role::Coder, 0, 10),
-                    session(2, Role::Reviewer, 20, None),
+                    silent(2, Role::Reviewer, 20, NOW.as_unix_seconds() - 1),
                 ],
                 false,
+                NOW,
             );
             assert_eq!(lines(phases), ["✓ coder  SES-0001  10s"]);
         }
@@ -645,6 +656,7 @@ mod tests {
             let phases = history(
                 &[session(15, Role::Coder, 0, ended(21, Ending::Waiting))],
                 false,
+                NOW,
             );
             assert_eq!(lines(phases), ["✗ coder  SES-0015  21s waiting"]);
         }
@@ -657,7 +669,7 @@ mod tests {
                 (Ending::Interrupted, "interrupted"),
                 (Ending::Failed, "failed"),
             ] {
-                let phases = history(&[session(1, Role::Coder, 0, ended(5, how))], false);
+                let phases = history(&[session(1, Role::Coder, 0, ended(5, how))], false, NOW);
                 assert_eq!(lines(phases), [format!("✗ coder  SES-0001  5s {words}")]);
             }
             let lost = session(
@@ -669,21 +681,62 @@ mod tests {
                 }),
             );
             assert_eq!(
-                lines(history(&[lost], false)),
+                lines(history(&[lost], false, NOW)),
                 ["✗ coder  SES-0001  7s lost"]
             );
         }
 
+        /// No end and a heartbeat at `beat`: what a killed agent leaves.
+        fn silent(n: u32, role: Role, start: u64, beat: u64) -> Session {
+            let mut session = session(n, role, start, None);
+            session.last_heartbeat = Timestamp::from_unix_seconds(beat);
+            session
+        }
+
+        #[test]
+        fn a_stale_coder_is_crossed_as_lost_in_its_place_in_the_order() {
+            let phases = history(
+                &[
+                    done(2, Role::Reviewer, 500, 530),
+                    silent(1, Role::Coder, 100, 160),
+                ],
+                false,
+                NOW,
+            );
+            assert_eq!(
+                lines(phases),
+                [
+                    "✗ coder     SES-0001  1m0s lost",
+                    "✓ reviewer  SES-0002  30s"
+                ]
+            );
+        }
+
+        #[test]
+        fn a_stale_reviewer_and_a_stale_fixer_are_crossed_as_lost_too() {
+            for role in [Role::Reviewer, Role::Fixer] {
+                let phases = history(&[silent(3, role, 100, 145)], false, NOW);
+                assert_eq!(lines(phases), [format!("✗ {role}  SES-0003  45s lost")]);
+            }
+        }
+
+        #[test]
+        fn a_running_session_with_a_fresh_heartbeat_is_not_a_past_phase() {
+            let beat = NOW.as_unix_seconds() - 1;
+            let phases = history(&[silent(1, Role::Coder, 99_000, beat)], false, NOW);
+            assert!(phases.is_empty(), "{phases:?}");
+        }
+
         #[test]
         fn a_merge_done_before_the_call_is_the_last_line() {
-            let phases = history(&[done(1, Role::Coder, 0, 10)], true);
+            let phases = history(&[done(1, Role::Coder, 0, 10)], true, NOW);
             assert_eq!(lines(phases), ["✓ coder  SES-0001  10s", "✓ merge"]);
         }
 
         #[test]
         fn a_frame_after_the_history_has_this_calls_phases_then_the_pending_ones() {
             let mut frame = Frame {
-                phases: history(&[done(1, Role::Coder, 0, 10)], false),
+                phases: history(&[done(1, Role::Coder, 0, 10)], false, NOW),
                 ..Frame::default()
             };
             frame.phases.push(Phase {
@@ -707,7 +760,7 @@ mod tests {
         #[test]
         fn a_history_that_ends_in_a_coder_leaves_the_reviewer_pending() {
             let frame = Frame {
-                phases: history(&[done(1, Role::Coder, 0, 10)], false),
+                phases: history(&[done(1, Role::Coder, 0, 10)], false, NOW),
                 ..Frame::default()
             };
             assert_eq!(
@@ -724,7 +777,7 @@ mod tests {
         #[test]
         fn a_merge_ending_now_replaces_the_one_from_before_instead_of_repeating_it() {
             let frame = Frame {
-                phases: history(&[done(1, Role::Coder, 0, 10)], true),
+                phases: history(&[done(1, Role::Coder, 0, 10)], true, NOW),
                 ..Frame::default()
             };
             assert_eq!(
@@ -736,7 +789,7 @@ mod tests {
         #[test]
         fn a_merged_history_gets_no_pending_phase() {
             let frame = Frame {
-                phases: history(&[done(1, Role::Coder, 0, 10)], true),
+                phases: history(&[done(1, Role::Coder, 0, 10)], true, NOW),
                 ..Frame::default()
             };
             assert_eq!(
