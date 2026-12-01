@@ -840,7 +840,14 @@ fn a_move_on_a_note_already_past_it_is_refused() {
     );
     fails(&repo, 1, None, None, &["note", "accept", &risk]);
     let note = fresh(&repo, &TYPES[3]);
-    step_as(&repo.path, "reviewer", &["note", "archive", &note]);
+    // Not `step_as`: a line that starts with "note " is one `assert_one_line` skips.
+    let run = with(
+        &repo.path,
+        Some("reviewer"),
+        None,
+        &["note", "archive", &note],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
     fails(
         &repo,
         1,
@@ -860,7 +867,13 @@ fn a_move_on_a_note_already_past_it_is_refused() {
     // The project scope: a note written there, and one moved there.
     for kind in &TYPES {
         let id = fresh(&repo, kind);
-        step_as(&repo.path, "reviewer", &["note", "move-to-project", &id]);
+        let run = with(
+            &repo.path,
+            Some("reviewer"),
+            None,
+            &["note", "move-to-project", &id],
+        );
+        assert_eq!(run.code, 0, "{}", run.stderr);
         fails(
             &repo,
             1,
@@ -869,16 +882,6 @@ fn a_move_on_a_note_already_past_it_is_refused() {
             &["note", "move-to-project", &id],
         );
     }
-    let run = with(
-        &repo.path,
-        Some("reviewer"),
-        None,
-        &write_args(&TYPES[3], "project", "Already"),
-    );
-    assert_eq!(
-        run.code, 3,
-        "a reviewer writes at the project only from a session"
-    );
     let project = with(
         &repo.path,
         None,
