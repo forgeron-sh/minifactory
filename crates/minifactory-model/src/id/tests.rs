@@ -337,3 +337,15 @@ fn a_debt_identifier_is_written_as_its_text() {
     );
     assert!(serde_json::from_str::<DebtId>("\"DEC-0001\"").is_err());
 }
+
+#[test]
+fn an_entity_identifier_is_written_as_its_text() {
+    for text in ["MIS-0001", "DRV-0002", "QST-0003", "DBT-0004"] {
+        let id: EntityId = text.parse().unwrap();
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(json, format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<EntityId>(&json).unwrap(), id);
+    }
+    assert!(serde_json::from_str::<EntityId>("\"ABC-0001\"").is_err());
+    assert!(serde_json::from_str::<EntityId>("\"MIS-0000\"").is_err());
+}

@@ -257,8 +257,10 @@ numbered_id!(
     EntityKind::Debt
 );
 
-/// Any global identifier, read by its prefix.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// Any global identifier, read by its prefix. Written as its text, so a link to any
+/// entity is one string in a snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub enum EntityId {
     Mission(MissionId),
     Milestone(MilestoneId),
@@ -268,6 +270,20 @@ pub enum EntityId {
     Session(SessionId),
     Question(QuestionId),
     Debt(DebtId),
+}
+
+impl TryFrom<String> for EntityId {
+    type Error = IdError;
+
+    fn try_from(text: String) -> Result<Self, IdError> {
+        text.parse()
+    }
+}
+
+impl From<EntityId> for String {
+    fn from(id: EntityId) -> Self {
+        id.to_string()
+    }
 }
 
 impl EntityId {
