@@ -166,6 +166,21 @@ fn everything() -> Everything {
         ],
     );
     expected.push((held, Section::Waiting));
+    // A held mission with two open questions: three rows, one mission.
+    let (twice, _) = f.mission("Held and asked twice", 1);
+    f.declare(
+        twice,
+        vec![
+            Declaration::Validate,
+            Declaration::Hold {
+                reason: "reviewer stopped".to_owned(),
+                next: "minifactory show MIS-0010".to_owned(),
+            },
+        ],
+    );
+    f.ask(twice, asking, "First?");
+    f.ask(twice, asking, "Second?");
+    expected.push((twice, Section::Waiting));
     let (working, milestones) = f.mission("Coder at work", 1);
     started(&f, working, milestones[0]);
     f.session(working, Role::Coder, "laptop", now - 60, &live);
@@ -213,7 +228,7 @@ fn the_store_places_each_mission_in_the_section_the_rule_gives_it() {
         .iter()
         .filter_map(|row| row.mission.as_deref())
         .collect();
-    assert_eq!(sessions, ["MIS-0004", "MIS-0005"]);
+    assert_eq!(sessions, ["MIS-0005", "MIS-0006"]);
 }
 
 fn rendered(app: &App) -> String {
@@ -227,12 +242,11 @@ fn rendered(app: &App) -> String {
 #[test]
 fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place() {
     let Everything { f, expected } = everything();
-    let (running, waiting) = (
+    // Every count is the number of the missions the fixture puts in the section; nothing in
+    // the store is a proposed decision, so no item waits that belongs to no mission.
+    let (running, waiting, queued, done) = (
         counts_of(&expected, Section::Running),
-        // The question and the held mission and the orphan: three rows for three waits.
-        3,
-    );
-    let (queued, done) = (
+        counts_of(&expected, Section::Waiting),
         counts_of(&expected, Section::Queued),
         counts_of(&expected, Section::Done),
     );
@@ -303,4 +317,38 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
         );
     }
     assert_eq!(count(&snapshot, Section::Running), running);
+}
+
+#[test]
+fn a_mission_counts_once_under_needs_you_however_many_questions_or_reasons_it_has() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let live = [SessionEvent::Heartbeat {
+        at: Timestamp::from_unix_seconds(now - 5),
+    }];
+    let (twice, _) = f.mission("Two questions", 1);
+    f.declare(twice, vec![Declaration::Validate]);
+    let session = f.session(twice, Role::Coder, "laptop", now - 60, &live);
+    f.ask(twice, session, "First?");
+    f.ask(twice, session, "Second?");
+    let snapshot = read(&f.store, f.now).expect("reads");
+    assert_eq!(items(&snapshot, Section::Waiting, f.now).len(), 2);
+    assert_eq!(count(&snapshot, Section::Waiting), 1);
+
+    let (held, _) = f.mission("Held and asked", 1);
+    f.declare(
+        held,
+        vec![
+            Declaration::Validate,
+            Declaration::Hold {
+                reason: "stopped".to_owned(),
+                next: "minifactory show MIS-0002".to_owned(),
+            },
+        ],
+    );
+    f.ask(held, session, "Held, still asking?");
+    let snapshot = read(&f.store, f.now).expect("reads");
+    // Two questions, one held row and one question on the held mission: four rows, two missions.
+    assert_eq!(items(&snapshot, Section::Waiting, f.now).len(), 4);
+    assert_eq!(count(&snapshot, Section::Waiting), 2);
 }
