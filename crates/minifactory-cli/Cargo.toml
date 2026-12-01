@@ -36,7 +36,7 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm"]
 crossterm = "0.29"
 
 # The random bytes of an agent session id. Already in the dependency tree through
-# tempfile, so no new crate. MIT or Apache-2.0.
+# gix-utils, so no new crate. MIT or Apache-2.0.
 getrandom = "0.4"
 
 [target.'cfg(unix)'.dependencies]

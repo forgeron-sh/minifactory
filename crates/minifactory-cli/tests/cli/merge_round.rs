@@ -22,7 +22,10 @@ fn state_file(fx: &Fx, name: &str, text: &str) {
 /// merge, and both missions changed `work.txt`; `shared.txt` is changed on both sides too.
 /// The next merge of MIS-0001 conflicts.
 fn conflicting(checks: &str) -> Fx {
-    let fx = Fx::with(checks, true);
+    conflicting_in(Fx::with(checks, true))
+}
+
+fn conflicting_in(fx: Fx) -> Fx {
     fx.add_mission(true);
     state_file(&fx, "base", &base(&fx));
     state_file(&fx, "merge_fixes", "FIX-0001\nFIX-0002\nFIX-0003\n");
@@ -412,4 +415,67 @@ fn show_gives_the_merge_round_in_json() {
     );
     // The round of fix list holds none of it.
     assert_eq!(value["rounds"], serde_json::json!([]), "{value}");
+}
+
+/// Configures `resume`, and a wrapper that records each launch's arguments by role before
+/// it runs the fake agent. Returns the file the launches are recorded in.
+fn recording(fx: &Fx) -> std::path::PathBuf {
+    let outside = fx.repo.outside();
+    let agent = outside.join("agent.sh");
+    let wrapper = outside.join("wrapper.sh");
+    let record = outside.join("arguments");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf '%s %s\\n' \"$MINIFACTORY_ROLE\" \"$*\" >> {:?}\nexec /bin/sh {:?} \"$@\"\n",
+            record.to_str().unwrap(),
+            agent.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let wrapper = wrapper.to_str().unwrap().to_owned();
+    write_file(
+        &fx.xdg,
+        "minifactory/agent.toml",
+        &format!(
+            "command = [\"/bin/sh\", {wrapper:?}, \"--session-id\", \"{{agent_session}}\"]\nresume = [\"/bin/sh\", {wrapper:?}, \"--resume\", \"{{agent_session}}\"]\nprompt = \"You are the {{role}} of {{mission}}.\"\n"
+        ),
+    );
+    record
+}
+
+#[test]
+fn the_coder_of_a_merge_round_resumes_the_latest_coder_session() {
+    let fx = Fx::with(&passing(), true);
+    let record = recording(&fx);
+    let fx = conflicting_in(fx);
+    let lines = |record: &std::path::Path| -> Vec<String> {
+        std::fs::read_to_string(record)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let before = lines(&record);
+    let coder = before
+        .iter()
+        .find(|line| line.starts_with("coder --session-id "))
+        .expect("the coder of MIS-0001 started fresh");
+    let id = coder.split(' ').nth(2).unwrap().to_owned();
+    // The merge step conflicts and opens the round; the next step launches its coder.
+    for _ in 0..2 {
+        let run = fx.run_mission(&[], &["--step"]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+    assert_eq!(fx.mission().merge_rounds, 1);
+    let after = lines(&record);
+    let launched = &after[before.len()..];
+    let merge = launched
+        .iter()
+        .find(|line| line.starts_with("coder "))
+        .unwrap_or_else(|| panic!("no coder launched for the merge round: {launched:?}"));
+    assert!(
+        merge.starts_with(&format!("coder --resume {id} ")),
+        "{merge} (the coder's id was {id})"
+    );
 }

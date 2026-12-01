@@ -1721,7 +1721,7 @@ fn no_resume_without_an_earlier_coder_session() {
 }
 
 #[test]
-fn no_resume_when_the_last_coder_session_has_no_id() {
+fn the_latest_session_that_recorded_an_id_is_the_one_resumed() {
     let config = resumable_config();
     let sessions = vec![
         coder_session(1, "box", 100, Some(uuid(9))),
@@ -1735,8 +1735,127 @@ fn no_resume_when_the_last_coder_session_has_no_id() {
             &sessions,
             "box"
         ),
+        Some(uuid(9))
+    );
+    let none = vec![coder_session(1, "box", 100, None)];
+    assert_eq!(
+        resumable(&config, &running_at(0, false), Role::Coder, &none, "box"),
         None
     );
+}
+
+fn lineage_session(
+    number: u32,
+    role: Role,
+    started: u64,
+    agent: Option<AgentSessionId>,
+    resumed: Option<AgentSessionId>,
+) -> Session {
+    let session = Session::start(
+        SessionId::new(number),
+        MissionId::new(1),
+        role,
+        "box",
+        Timestamp::from_unix_seconds(started),
+        300,
+    )
+    .unwrap();
+    match agent {
+        Some(id) => session.with_agent_session(id, resumed),
+        None => session,
+    }
+}
+
+#[test]
+fn a_fixer_session_of_round_one_or_two_is_the_latest_of_the_lineage() {
+    let config = resumable_config();
+    // The coder, then a fresh fallback fixer of round 1 (it resumed nothing).
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None),
+    ];
+    for (mission, role) in [
+        (running_at(1, false), Role::Fixer),
+        (running_at(2, false), Role::Fixer),
+        (running_at(1, true), Role::Coder),
+    ] {
+        assert_eq!(
+            resumable(&config, &mission, role, &sessions, "box"),
+            Some(uuid(8)),
+            "{role} at round {}",
+            mission.round
+        );
+    }
+}
+
+#[test]
+fn a_resumed_fixer_session_keeps_the_lineage_id() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(9)), Some(uuid(9))),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(2, false),
+            Role::Fixer,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(9))
+    );
+}
+
+#[test]
+fn sessions_of_other_roles_are_not_in_the_lineage() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Reviewer, 200, Some(uuid(7)), None),
+        lineage_session(3, Role::Author, 300, Some(uuid(6)), None),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(9))
+    );
+}
+
+#[test]
+fn a_merge_round_after_the_last_round_resumes_the_session_before_the_last_fixer() {
+    let config = resumable_config();
+    // The round-3 fixer starts fresh by design; its session holds no earlier work.
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(9)), Some(uuid(9))),
+        lineage_session(3, Role::Fixer, 300, Some(uuid(7)), None),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(MAX_FIX_ROUNDS, true),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(9))
+    );
+}
+
+#[test]
+fn the_deadline_leaves_nothing_at_or_past_it() {
+    let now = std::time::Instant::now();
+    let later = now + std::time::Duration::from_secs(5);
+    assert!(time_left(None, now));
+    assert!(time_left(Some(later), now));
+    assert!(!time_left(Some(now), now));
+    assert!(!time_left(Some(now), later));
 }
 
 #[test]
