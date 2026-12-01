@@ -545,7 +545,10 @@ fn show_and_log_of_a_note_that_does_not_exist_fail_naming_it() {
         ] {
             let run = repo.run(args);
             assert_eq!(run.code, 1, "{args:?}");
-            assert_eq!(run.stdout, "", "{args:?}");
+            // With --json the error is also the object stdout holds.
+            if !args.contains(&"--json") {
+                assert_eq!(run.stdout, "", "{args:?}");
+            }
             let line = run.assert_one_line_error();
             assert!(line.contains(id), "{args:?}: {line}");
             assert!(line.contains("does not exist"), "{args:?}: {line}");

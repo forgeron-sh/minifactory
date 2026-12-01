@@ -544,13 +544,26 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
 
 /// The failure for an identifier that names nothing.
 pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
+    // Notes are read by `notes`, by type.
+    let list = match kind {
+        EntityKind::Debt
+        | EntityKind::Defect
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => format!("minifactory notes --type {kind}"),
+        EntityKind::Mission
+        | EntityKind::Milestone
+        | EntityKind::Fix
+        | EntityKind::Decision
+        | EntityKind::Drive
+        | EntityKind::Session
+        | EntityKind::Question => format!("minifactory list {}", plural(kind)),
+    };
     Failure::new(
         format!("cannot read {id}"),
         "it does not exist in this repository",
-        Some(format!(
-            "minifactory list {}, or minifactory sync to fetch it",
-            plural(kind)
-        )),
+        Some(format!("{list}, or minifactory sync to fetch it")),
     )
 }
 

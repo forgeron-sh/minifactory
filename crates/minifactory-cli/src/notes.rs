@@ -11,7 +11,9 @@ use minifactory_model::note::{NoteAuthor, NoteBase, NoteLink, NoteScope};
 use minifactory_model::plain_note::{Note, NoteStatus};
 use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::{Trap, TrapStatus};
-use minifactory_model::{EntityKind, MissionId, MissionSnapshot, NumberedId, Timestamp, glob};
+use minifactory_model::{
+    EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Timestamp, glob,
+};
 use minifactory_store::Store;
 use serde_json::{Value, json};
 use std::str::FromStr;
@@ -32,7 +34,7 @@ fn usage(why: impl std::fmt::Display) -> Failure {
 }
 
 /// A note of any of the six types, as `notes` lists it.
-struct Entry {
+pub(crate) struct Entry {
     kind: EntityKind,
     number: u32,
     id: String,
@@ -48,7 +50,7 @@ struct Entry {
 }
 
 /// A note type as `notes` reads it.
-trait Noted: Shown {
+pub(crate) trait Noted: Shown {
     fn entry(&self) -> Entry;
 }
 
@@ -71,6 +73,73 @@ fn entry<I: NumberedId>(
         written_at: base.written_at,
         links: base.links.clone(),
         properties,
+    }
+}
+
+impl Entry {
+    /// The entities the note links to, in the order of its links.
+    pub(crate) fn entity_links(&self) -> Vec<EntityId> {
+        self.links
+            .iter()
+            .filter_map(|link| match link {
+                NoteLink::Entity(entity) => Some(*entity),
+                NoteLink::Code { .. } | NoteLink::Drive { .. } => None,
+            })
+            .collect()
+    }
+
+    /// What `show` prints of a note beside its title and body: a field for each of its
+    /// stored fields but the identifier, the status, the title and the body (which have a
+    /// place of their own), and `paths` for the links that are no entity (those are `link`
+    /// lines). The text is the human form's.
+    pub(crate) fn detail<S: Noted>(
+        &self,
+        snapshot: &S,
+    ) -> (String, serde_json::Map<String, Value>) {
+        let mut fields = match serde_json::to_value(snapshot) {
+            Ok(Value::Object(fields)) => fields,
+            Ok(_) | Err(_) => serde_json::Map::new(),
+        };
+        fields.remove("id");
+        fields.remove("status");
+        if let Some(Value::Object(base)) = fields.remove("base") {
+            for (key, value) in base {
+                if !matches!(key.as_str(), "title" | "body" | "links") {
+                    fields.insert(key, value);
+                }
+            }
+        }
+        fields.insert(
+            "scope".to_owned(),
+            json!(crate::note::scope_text(self.scope)),
+        );
+        let paths: Vec<String> = self
+            .links
+            .iter()
+            .filter(|link| !matches!(link, NoteLink::Entity(_)))
+            .map(ToString::to_string)
+            .collect();
+        let mut text = format!(
+            "{} at {} by {} on {}",
+            self.word,
+            crate::note::scope_text(self.scope),
+            self.author.role.as_str(),
+            utc(self.written_at)
+        );
+        let properties: Vec<String> = self
+            .properties
+            .iter()
+            .map(|(name, value)| format!("{name} {}", value.unwrap_or("none")))
+            .collect();
+        if !properties.is_empty() {
+            text.push('\n');
+            text.push_str(&properties.join("  "));
+        }
+        for path in &paths {
+            text.push_str(&format!("\npath {path}"));
+        }
+        fields.insert("paths".to_owned(), json!(paths));
+        (text, fields)
     }
 }
 

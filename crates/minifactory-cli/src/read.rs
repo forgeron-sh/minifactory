@@ -1,10 +1,16 @@
 //! The read commands: `list`, `show` and `log`. None of them writes.
 
 use anyhow::Result;
+use minifactory_model::alert::Alert;
+use minifactory_model::debt::Debt;
+use minifactory_model::defect::Defect;
+use minifactory_model::plain_note::Note;
+use minifactory_model::risk::Risk;
+use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Session,
-    SessionId, parse_state,
+    AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
+    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NoteId, NumberedId,
+    Question, QuestionId, RiskId, Session, SessionId, TrapId, parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -189,22 +195,24 @@ pub fn list(
             listed_rows::<Question>(&store, filters, |snapshot| Some(snapshot.mission))?
         }
         EntityKind::Debt => {
-            return Err(not_kept(EntityKind::Debt, "cannot list debts".to_owned()).into());
+            return Err(listed_by_notes(EntityKind::Debt, "cannot list debts".to_owned()).into());
         }
         EntityKind::Defect => {
-            return Err(not_kept(EntityKind::Defect, "cannot list defects".to_owned()).into());
+            return Err(
+                listed_by_notes(EntityKind::Defect, "cannot list defects".to_owned()).into(),
+            );
         }
         EntityKind::Risk => {
-            return Err(not_kept(EntityKind::Risk, "cannot list risks".to_owned()).into());
+            return Err(listed_by_notes(EntityKind::Risk, "cannot list risks".to_owned()).into());
         }
         EntityKind::Note => {
-            return Err(not_kept(EntityKind::Note, "cannot list notes".to_owned()).into());
+            return Err(listed_by_notes(EntityKind::Note, "cannot list notes".to_owned()).into());
         }
         EntityKind::Trap => {
-            return Err(not_kept(EntityKind::Trap, "cannot list traps".to_owned()).into());
+            return Err(listed_by_notes(EntityKind::Trap, "cannot list traps".to_owned()).into());
         }
         EntityKind::Alert => {
-            return Err(not_kept(EntityKind::Alert, "cannot list alerts".to_owned()).into());
+            return Err(listed_by_notes(EntityKind::Alert, "cannot list alerts".to_owned()).into());
         }
     };
     let mut rows: Vec<Row> = rows;
@@ -563,14 +571,49 @@ fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String
     (line, fields)
 }
 
-/// The failure for a note of `kind`: its identifier parses, but a ref for one could exist
-/// and the store cannot read it yet, so it is not reported as missing. The kind is named
-/// in the plural, as the store folder is.
-pub(crate) fn not_kept(kind: EntityKind, what: String) -> Failure {
+/// The failure for a note type given to `list` or `search --type`, which the parser does
+/// not take: notes are read by `notes`.
+pub(crate) fn listed_by_notes(kind: EntityKind, what: String) -> Failure {
     Failure::new(
         what,
-        format!("{kind}s are not kept in the store yet"),
-        Some("minifactory list missions".to_owned()),
+        format!("{kind}s are read by minifactory notes"),
+        Some(format!("minifactory notes --type {kind}")),
+    )
+}
+
+/// An entity a note links to, as a row of its `show`.
+fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
+    match id {
+        EntityId::Mission(id) => link::<MissionSnapshot>(store, relation, id),
+        EntityId::Milestone(id) => link::<MilestoneSnapshot>(store, relation, id),
+        EntityId::Fix(id) => link::<FixSnapshot>(store, relation, id),
+        EntityId::Decision(id) => link::<Decision>(store, relation, id),
+        EntityId::Drive(id) => link::<Drive>(store, relation, id),
+        EntityId::Session(id) => link::<Session>(store, relation, id),
+        EntityId::Question(id) => link::<Question>(store, relation, id),
+        EntityId::Debt(id) => link::<Debt>(store, relation, id),
+        EntityId::Defect(id) => link::<Defect>(store, relation, id),
+        EntityId::Risk(id) => link::<Risk>(store, relation, id),
+        EntityId::Note(id) => link::<Note>(store, relation, id),
+        EntityId::Trap(id) => link::<Trap>(store, relation, id),
+        EntityId::Alert(id) => link::<Alert>(store, relation, id),
+    }
+}
+
+/// `show` of a note: its fields, and a `link` line for each entity it is about.
+fn note_shown<S: crate::notes::Noted>(store: &Store, id: S::Id) -> Result<Output> {
+    shown::<S>(
+        store,
+        id,
+        |store, snapshot| {
+            Ok(snapshot
+                .entry()
+                .entity_links()
+                .into_iter()
+                .map(|entity| entity_link(store, "about", entity))
+                .collect())
+        },
+        |_, snapshot| Some(snapshot.entry().detail(snapshot)),
     )
 }
 
@@ -662,12 +705,12 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 Some((shown::question_lines(snapshot), fields))
             },
         ),
-        EntityId::Debt(_)
-        | EntityId::Defect(_)
-        | EntityId::Risk(_)
-        | EntityId::Note(_)
-        | EntityId::Trap(_)
-        | EntityId::Alert(_) => Err(not_kept(id.kind(), format!("cannot read {id}")).into()),
+        EntityId::Debt(id) => note_shown::<Debt>(store, id),
+        EntityId::Defect(id) => note_shown::<Defect>(store, id),
+        EntityId::Risk(id) => note_shown::<Risk>(store, id),
+        EntityId::Note(id) => note_shown::<Note>(store, id),
+        EntityId::Trap(id) => note_shown::<Trap>(store, id),
+        EntityId::Alert(id) => note_shown::<Alert>(store, id),
     }
 }
 
@@ -794,12 +837,12 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
         EntityId::Question(id) => events_of::<Question>(store, id),
-        EntityId::Debt(_)
-        | EntityId::Defect(_)
-        | EntityId::Risk(_)
-        | EntityId::Note(_)
-        | EntityId::Trap(_)
-        | EntityId::Alert(_) => Err(not_kept(id.kind(), format!("cannot read the log of {id}"))),
+        EntityId::Debt(id) => events_of::<Debt>(store, id),
+        EntityId::Defect(id) => events_of::<Defect>(store, id),
+        EntityId::Risk(id) => events_of::<Risk>(store, id),
+        EntityId::Note(id) => events_of::<Note>(store, id),
+        EntityId::Trap(id) => events_of::<Trap>(store, id),
+        EntityId::Alert(id) => events_of::<Alert>(store, id),
     }
 }
 
@@ -821,6 +864,12 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<DriveId>(store, EntityId::Drive)?);
     all.extend(ids::<SessionId>(store, EntityId::Session)?);
     all.extend(ids::<QuestionId>(store, EntityId::Question)?);
+    all.extend(ids::<DebtId>(store, EntityId::Debt)?);
+    all.extend(ids::<DefectId>(store, EntityId::Defect)?);
+    all.extend(ids::<RiskId>(store, EntityId::Risk)?);
+    all.extend(ids::<NoteId>(store, EntityId::Note)?);
+    all.extend(ids::<TrapId>(store, EntityId::Trap)?);
+    all.extend(ids::<AlertId>(store, EntityId::Alert)?);
     Ok(all)
 }
 
