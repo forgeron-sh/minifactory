@@ -630,11 +630,19 @@ impl Milestone {
 pub struct FixItem {
     pub id: FixId,
     pub mission: MissionId,
-    /// 1 for the first round of fix.
+    /// 1 for the first round of fix; 0 for the item of a merge round.
     pub round: u8,
+    /// 1 or 2 for the item of a merge round (DEC-0042), 0 for a finding. Items stored
+    /// before merge rounds read back with 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub merge_round: u8,
     pub title: String,
     /// The finding, in markdown, written once at creation.
     pub body: String,
+}
+
+const fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 impl FixItem {
@@ -643,8 +651,17 @@ impl FixItem {
             id,
             mission,
             round,
+            merge_round: 0,
             title: title.into(),
             body: String::new(),
+        }
+    }
+
+    /// The item of merge round `merge_round`, in no fix round.
+    pub fn merge(id: FixId, mission: MissionId, merge_round: u8, title: impl Into<String>) -> Self {
+        Self {
+            merge_round,
+            ..Self::new(id, mission, 0, title)
         }
     }
 

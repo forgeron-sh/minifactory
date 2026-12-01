@@ -499,6 +499,8 @@ pub fn turn(mission: &MissionSnapshot) -> Turn {
     match mission.state {
         MissionState::Draft => Turn::Agent(Role::Author),
         MissionState::Ready => Turn::Agent(Role::Coder),
+        // A merge round is the coder's, worked like a fix round (DEC-0042).
+        MissionState::Running if mission.merge_fix.is_some() => Turn::Agent(Role::Coder),
         MissionState::Running if mission.round == 0 => Turn::Milestones,
         MissionState::Running => Turn::Agent(Role::Fixer),
         MissionState::Review => Turn::Agent(Role::Reviewer),

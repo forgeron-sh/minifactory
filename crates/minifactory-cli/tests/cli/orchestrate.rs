@@ -63,8 +63,32 @@ main() {
             while [ ! -e "$AGENT_STATE/go" ]; do sleep 0.05; done
             mode=all
         fi
+        # A coder that already did all of a mission is back for a merge round.
+        if [ "$mode" = all ] && [ -e "$AGENT_STATE/coded_$mission" ]; then mode=merge; fi
         case "$mode" in
         none) ;;
+        merge)
+            item=$(head -n 1 "$AGENT_STATE/merge_fixes")
+            tail -n +2 "$AGENT_STATE/merge_fixes" > "$AGENT_STATE/merge_fixes.tmp" && mv "$AGENT_STATE/merge_fixes.tmp" "$AGENT_STATE/merge_fixes"
+            mf fix start "$item" || exit 100
+            git merge --no-edit "$(cat "$AGENT_STATE/base")" >/dev/null 2>&1
+            for f in $(git diff --name-only --diff-filter=U); do
+                printf 'merged by the coder\n' > "$f"
+                git add "$f"
+            done
+            if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then git commit -q --no-edit || exit 101; fi
+            if [ -e "$AGENT_STATE/break" ]; then
+                : > broken.flag
+                git add broken.flag && git commit -q -m break || exit 103
+            fi
+            # With `move_base`, the base moves again while the round is worked.
+            if [ -e "$AGENT_STATE/move_base" ]; then
+                main=$(git worktree list --porcelain | head -n 1 | cut -d ' ' -f 2)
+                printf 'moved %s\n' "$item" >> "$main/work.txt"
+                git -C "$main" commit -q -a -m moved || exit 104
+            fi
+            mf fix done "$item" || exit 102
+            ;;
         ask) mf question ask "Which name?" || exit 70 ;;
         half)
             mkdir -p tests
@@ -111,6 +135,7 @@ main() {
                 mf milestone done "$m" || exit 83
             done
             git add tests work.txt && git commit -q -m work || exit 84
+            : > "$AGENT_STATE/coded_$mission"
             ;;
         esac
         ;;
@@ -766,9 +791,19 @@ fn a_failing_check_stops_the_merge_and_leaves_the_base() {
     let fx = Fx::with(&check("boom", "echo broken; exit 3"), true);
     let before = fx.base_tip();
     let run = fx.run_mission(&[], &[]);
-    assert_stop(&run, "boom", "minifactory merge MIS-0001");
+    assert_stop(&run, "boom", "minifactory run MIS-0001");
     assert_eq!(fx.base_tip(), before, "the base moved");
-    assert_eq!(fx.mission().state, MissionState::Done);
+    // `run` records the hold as the queue does (DEC-0042, NB-0208).
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Held);
+    let hold = mission.held.expect("a hold");
+    assert_eq!(hold.from, MissionState::Done);
+    assert!(hold.reason.contains("boom"), "{}", hold.reason);
+    assert!(
+        hold.next.contains("minifactory run MIS-0001"),
+        "{}",
+        hold.next
+    );
     assert_eq!(fx.launched(), ["coder", "reviewer"]);
 }
 

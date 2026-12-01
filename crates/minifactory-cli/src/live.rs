@@ -502,3 +502,45 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod merge_round_tests {
+    use super::*;
+
+    /// MIS-0064: a merge round shows on the screen's meta line and adds one coder and one
+    /// reviewer line, in the coloured and the plain forms.
+    #[test]
+    fn the_screen_shows_the_merge_round_and_its_coder_and_reviewer() {
+        let done = |session: &str| PhaseState::Done {
+            session: session.to_owned(),
+            seconds: 5,
+        };
+        let phase = |label: &str, session: &str| Phase {
+            label: label.to_owned(),
+            state: done(session),
+        };
+        let frame = Frame {
+            id: "MIS-0001".to_owned(),
+            title: "Title".to_owned(),
+            meta: "lane full · difficulty high · model sonnet · merge round 1".to_owned(),
+            phases: vec![
+                phase("coder", "SES-0001"),
+                phase("reviewer", "SES-0002"),
+                phase("coder", "SES-0003"),
+                phase("reviewer", "SES-0004"),
+            ],
+            tail: Vec::new(),
+        };
+        for colour in [false, true] {
+            let lines = render(&with_pending(frame.clone()), colour, 200);
+            let text = lines.join("\n");
+            assert!(text.contains("merge round 1"), "{text}");
+            assert_eq!(text.matches("coder").count(), 2, "{text}");
+            assert_eq!(text.matches("reviewer").count(), 2, "{text}");
+            let merge = lines
+                .iter()
+                .position(|l| l.contains("merge") && l.contains('○'));
+            assert_eq!(merge, Some(lines.len() - 1), "{text}");
+        }
+    }
+}

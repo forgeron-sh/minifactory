@@ -272,7 +272,6 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     for command in [
         "minifactory run MIS-0002",
         "minifactory run MIS-0002 --step",
-        "minifactory merge MIS-0002",
         "h  minifactory mission hold MIS-0002 \"<reason>\" --next \"minifactory mission release MIS-0002\"",
     ] {
         assert!(screen.contains(command), "{command:?} missing:\n{screen}");
@@ -288,7 +287,12 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     assert!(screen.contains("the view only reads"), "{screen}");
     assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
     let screen = detail_screen(&f, Section::Queued, "MIS-0002", true);
-    assert!(screen.contains("minifactory merge MIS-0002"), "{screen}");
+    assert!(
+        screen.contains("minifactory run MIS-0002 --step"),
+        "{screen}"
+    );
+    // The merge is a step of `run`: no command of its own is named (DEC-0040).
+    assert!(!screen.contains("minifactory merge"), "{screen}");
 }
 
 /// The detail of the running session SES-0001 on a terminal of `height` lines, its log

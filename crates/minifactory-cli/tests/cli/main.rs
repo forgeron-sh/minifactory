@@ -56,6 +56,9 @@ mod status;
 #[cfg(unix)]
 mod merge;
 #[cfg(test)]
+#[cfg(unix)]
+mod merge_round;
+#[cfg(test)]
 mod notebook;
 // Through a fake agent.
 #[cfg(test)]

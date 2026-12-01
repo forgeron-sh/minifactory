@@ -15,12 +15,37 @@ use crate::shown;
 use crate::worktree;
 
 pub fn run(input: &str) -> Result<Output> {
-    run_said(input).map(|(output, _)| output)
+    match try_said(input)? {
+        Tried::Merged(output, _) => Ok(output),
+        // The merge command opens no merge round: `run` does (DEC-0042).
+        Tried::Conflicted(conflict) => Err(conflict.refusal.into()),
+    }
 }
 
-/// [`run`], and the lines `orchestrate` says for the merge: the first line of the text,
-/// and the push's.
-pub(crate) fn run_said(input: &str) -> Result<(Output, Vec<String>)> {
+/// A merge that conflicted: what the merge round's item says, and the refusal the merge
+/// command gives when no round is opened.
+#[derive(Debug)]
+pub(crate) struct Conflict {
+    /// The base branch.
+    pub(crate) base: String,
+    /// The commit of the base the merge was tried on.
+    pub(crate) tip: String,
+    pub(crate) paths: Vec<String>,
+    refusal: Failure,
+}
+
+/// How a merge ended, when it was tried.
+pub(crate) enum Tried {
+    /// The merge ended: what it printed, and the lines `orchestrate` says for it (the first
+    /// line of the text, and the push's). A merge that a check or an interrupt stopped is
+    /// one that ended, with its failure in the output.
+    Merged(Output, Vec<String>),
+    /// The two sides changed the same lines.
+    Conflicted(Conflict),
+}
+
+/// [`run`], and the lines `orchestrate` says for the merge, or the conflict.
+pub(crate) fn try_said(input: &str) -> Result<Tried> {
     require_human(Actor::from_env()?, "merge")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     // Before the first step, so no signal of the whole merge goes unseen (DEC-0026).
@@ -29,7 +54,7 @@ pub(crate) fn run_said(input: &str) -> Result<(Output, Vec<String>)> {
             format!("cannot merge {id}"),
             why,
             Some(
-                "run minifactory merge where /proc is mounted: it reads which signals its caller ignores"
+                "run minifactory where /proc is mounted: it reads which signals its caller ignores"
                     .to_owned(),
             ),
         )
@@ -44,38 +69,46 @@ pub(crate) fn run_said(input: &str) -> Result<(Output, Vec<String>)> {
                 snapshot.state.as_str()
             ),
             Some(format!(
-                "a mission is done after a valid verdict, or after minifactory mission resolve; then run minifactory merge {id}"
+                "a mission is done after a valid verdict, or after minifactory mission resolve; then run minifactory run {id}"
             )),
         )
         .into());
     }
     let what = format!("cannot merge {id}");
-    let prepared = store.prepare_merge(id).map_err(|err| {
-        if matches!(err, StoreError::MergeConflict { .. }) {
-            Failure::store_or(
+    let prepared = match store.prepare_merge(id) {
+        Ok(prepared) => prepared,
+        Err(StoreError::MergeConflict {
+            path,
+            paths,
+            base,
+            tip,
+        }) => {
+            let err = StoreError::MergeConflict {
+                path,
+                paths: paths.clone(),
+                base: base.clone(),
+                tip,
+            };
+            let refusal = Failure::store_or(
                 &what,
                 &err,
-                format!(
-                    "resolve the conflict on minifactory/{id}, then run minifactory merge {id} again"
-                ),
-            )
-        } else if matches!(err, StoreError::MergeOntoMissionBranch { .. }) {
-            // A mission worktree is where the human is when the merge is refused: the
-            // fix is the main worktree, where the base is checked out.
-            let main = store
-                .main_root()
-                .map_or_else(|_| "the main worktree".to_owned(), |path| path.display().to_string());
-            Failure::store_or(
-                &what,
-                &err,
-                format!("cd {main}, then minifactory merge {id}"),
-            )
-        } else {
-            Failure::store(&what, &err)
+                format!("resolve the conflict on minifactory/{id}, then run minifactory run {id}"),
+            );
+            return Ok(Tried::Conflicted(Conflict {
+                base,
+                tip: tip.to_string(),
+                paths,
+                refusal,
+            }));
         }
-    })?;
+        Err(err) => return Err(refused(&store, &what, id, &err).into()),
+    };
     let merge = match prepared {
-        Prepared::AlreadyMerged => return Ok(said_first(already_merged(id))),
+        Prepared::AlreadyMerged => {
+            let output = already_merged(id);
+            let said = said(&output);
+            return Ok(Tried::Merged(output, said));
+        }
         Prepared::Ready(merge) => merge,
     };
     let mut steps = Real {
@@ -86,9 +119,15 @@ pub(crate) fn run_said(input: &str) -> Result<(Output, Vec<String>)> {
         watch: &watch,
     };
     Ok(match proceed(&mut steps)? {
-        Course::Failed { outcomes, failed } => said_first(failing(id, &merge, &outcomes, &failed)),
+        Course::Failed { outcomes, failed } => {
+            let output = failing(id, &merge, &outcomes, &failed);
+            let said = said(&output);
+            Tried::Merged(output, said)
+        }
         Course::Interrupted { outcomes, code } => {
-            said_first(interrupted(id, &merge, &outcomes, code))
+            let output = interrupted(id, &merge, &outcomes, code);
+            let said = said(&output);
+            Tried::Merged(output, said)
         }
         Course::Moved {
             outcomes,
@@ -96,17 +135,31 @@ pub(crate) fn run_said(input: &str) -> Result<(Output, Vec<String>)> {
             pushes,
         } => {
             let output = merged(&store, id, &merge, &outcomes, then, &pushes);
-            let mut said: Vec<String> = output.text().lines().take(1).map(str::to_owned).collect();
+            let mut said = said(&output);
             said.extend(pushes.lines.iter().cloned());
-            (output, said)
+            Tried::Merged(output, said)
         }
     })
 }
 
-/// An output whose first line is all `orchestrate` says of it.
-fn said_first(output: Output) -> (Output, Vec<String>) {
-    let said = output.text().lines().take(1).map(str::to_owned).collect();
-    (output, said)
+/// The failure of a merge that could not be prepared, other than a conflict.
+fn refused(store: &Store, what: &str, id: MissionId, err: &StoreError) -> Failure {
+    if matches!(err, StoreError::MergeOntoMissionBranch { .. }) {
+        // A mission worktree is where the human is when the merge is refused: the fix is
+        // the main worktree, where the base is checked out.
+        let main = store.main_root().map_or_else(
+            |_| "the main worktree".to_owned(),
+            |path| path.display().to_string(),
+        );
+        Failure::store_or(what, err, format!("cd {main}, then minifactory run {id}"))
+    } else {
+        Failure::store(what, err)
+    }
+}
+
+/// The first line of an output's text: all `orchestrate` says of it.
+fn said(output: &Output) -> Vec<String> {
+    output.text().lines().take(1).map(str::to_owned).collect()
 }
 
 /// The steps of a merge on the repository, watching the signals.
@@ -130,7 +183,7 @@ impl Steps for Real<'_> {
     fn move_base(&mut self) -> Result<()> {
         let id = self.id;
         let fix = format!(
-            "clean or commit the base worktree if it holds changes, then run minifactory merge {id} again"
+            "clean or commit the base worktree if it holds changes, then run minifactory run {id}"
         );
         self.store
             .move_base(self.merge)
@@ -312,7 +365,7 @@ fn run_checks(merge: &PreparedMerge, what: &str, watch: &Watch) -> Result<Vec<Ou
             what,
             why,
             Some(
-                "run minifactory merge where /proc is mounted: it reads which signals its caller ignores"
+                "run minifactory where /proc is mounted: it reads which signals its caller ignores"
                     .to_owned(),
             ),
         )
@@ -409,7 +462,7 @@ fn failing(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], failed: &
             failed.log.display()
         ),
         Some(format!(
-            "fix it on minifactory/{id}, then run minifactory merge {id} again; the merged result is kept in {}",
+            "fix it on minifactory/{id}, then run minifactory run {id}; the merged result is kept in {}",
             merge.path.display()
         )),
     ))
@@ -452,7 +505,7 @@ fn interrupted(id: MissionId, merge: &PreparedMerge, outcomes: &[Outcome], code:
             merge.base
         ),
         Some(format!(
-            "minifactory merge {id}; the merged result is kept in {}",
+            "minifactory run {id}; the merged result is kept in {}",
             merge.path.display()
         )),
     ))

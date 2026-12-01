@@ -433,7 +433,6 @@ impl App {
             Some((id, Kind::Queued)) => vec![
                 format!("minifactory run {id}"),
                 format!("minifactory run {id} --step"),
-                format!("minifactory merge {id}"),
             ],
             // What waits on the human has no long-running command to name.
             Some(_) | None => Vec::new(),
