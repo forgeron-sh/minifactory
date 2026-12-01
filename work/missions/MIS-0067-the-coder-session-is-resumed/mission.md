@@ -1,7 +1,7 @@
 +++
 id = "MIS-0067"
 title = "The coder's earlier agent session is resumed for its later rounds when agent.toml says how (DEC-0045)"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

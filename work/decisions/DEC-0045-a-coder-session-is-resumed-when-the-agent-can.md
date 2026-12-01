@@ -24,6 +24,8 @@ On 2026-12-01 the human approved the supervising agent's proposal and delegated 
 
 ## Consequences
 
+- In the code, fix rounds 1 and 2 are launched under the role `fixer` with the coder's model (DEC-0029). "The coder" above means the coder's agent session: a fixer launch at round 1 or 2 resumes it, as `work/FLOW.md` has always said; round 3 is fresh (supervisor's note at MIS-0067's review, 2026-12-01).
+
 - With Claude Code, a fix round or a merge round starts with the coder's full context, as FLOW.md has always said.
 - An agent's own session store is local: a mission continued on another host starts fresh, by the rule above.
 - The session record gains two optional fields (its agent session id, and the id it resumed); sessions stored before read back without them.
