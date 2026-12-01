@@ -23,7 +23,9 @@ On 2026-12-01 the human asked for the prototype to become the view, and delegate
 
 **Membership.**
 - The initiative holds its missions, as events on the initiative's own ref. The mission record does not change: its plan stays fixed.
-- A mission is in at most one initiative.
+- This departs from DEC-0009's "links are fields" on the child, on purpose. A mission's plan is written once and never edited (`mission` has no edit command), so the link cannot go on the mission without a mission event outside its flow.
+- A mission is in at most one initiative: `initiative add` checks it under the store lock (DEC-0034).
+- Two clones may each add the same mission to a different initiative before they sync, since the check covers only the refs of one clone. Readers then show the mission in both. `show` marks it `also in INI-NNNN`, and `initiative remove` on either one repairs it. While the mission is in either, `initiative add` refuses it for any other initiative.
 - An initiative may hold missions in any state.
 
 **State, derived and never stored.**
@@ -36,7 +38,9 @@ On 2026-12-01 the human asked for the prototype to become the view, and delegate
 
 The progress is `done/total`: the missions `Done` over all the initiative's missions, abandoned ones included in the total.
 
-**Commands.** All write through the store lock (DEC-0034). The human and the `author` role may run them; the `coder`, `reviewer` and `fixer` roles are refused, as DEC-0035 refuses a role on a command it does not own.
+**Commands.** All write through the store lock (DEC-0034).
+- They are open to every actor, as `mission new` and `decision propose` are (DEC-0035): grouping missions grants no right and passes no gate. They follow DEC-0012 and DEC-0035 on the role marker.
+- They belong to the human's circle of DEC-0040, next to `mission new`, and `--help` lists them there. The author uses them as it uses `mission new`.
 
 | Command | Effect | Refused when |
 | --- | --- | --- |
@@ -45,8 +49,16 @@ The progress is `done/total`: the missions `Done` over all the initiative's miss
 | `minifactory initiative remove INI-ID MIS-ID` | removes a mission | the mission is not in that initiative |
 | `minifactory list initiatives` | one row per initiative: id, state, progress, title | (none) |
 | `minifactory show INI-ID` | the initiative's body, state, progress and its missions with their states | (none) |
+| `minifactory log INI-ID` | the initiative's events: created, mission added, mission removed | (none) |
 
-Each prints for its reader (DEC-0041).
+- `search` covers the initiatives' titles and bodies, as it covers the other kinds (DEC-0006). `diff` stays a command of drives.
+- Each prints for its reader (DEC-0041), with exit codes of DEC-0041.
+
+**The plain form** (DEC-0041, DEC-0043), fixed here:
+- `list`: `initiative <INI-ID> <state> <done>/<total> <title>`. The progress has no space, and the title comes last.
+- `show`: the line of `list`, then one line per mission, `member <MIS-ID> <mission state> <title>`, and the body as `show` prints a mission's.
+- The writing commands print `initiative <INI-ID> created`, `initiative <INI-ID> added <MIS-ID>` and `initiative <INI-ID> removed <MIS-ID>`, then a `next` line as the other commands do.
+- JSON carries the same fields.
 
 **In the view (DEC-0046).**
 - The Initiatives page lists the initiatives: state glyph, id, title, a progress bar of ten cells, and `done/total`.

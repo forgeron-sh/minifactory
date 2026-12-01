@@ -33,7 +33,7 @@ The page of key `1`, and the page the view opens on, centred in the content fram
    - It is drawn in the theme's gradient, darker on lower rows.
    - A band of heat sweeps across it from left to right, once every five seconds.
 2. **The line** `software built by agents, decided by you`, secondary, when there is room.
-3. **The counts.** One line: `◆ N need you`, `● N running`, `○ N queued`, `● N done`, in the colours of their states. The counts are those of the sidebar and of `status`.
+3. **The counts.** One line: `◆ N need you`, `● N running`, `○ N queued`, `✓ N done`, with DEC-0041's glyphs, in the colours of their states. The first three are those of the sidebar and of `status`; done is the number of missions in `Done`.
 4. **"Needs you"**, a card of the width `min(72, content − 8)`: the rows of the Inbox page, selectable, Enter opening their ticket.
 5. **"Running now"**, a card of the same width under it: the live sessions, with their spinner, mission, role, title, id and duration.
 
@@ -85,10 +85,10 @@ Three sets, chosen in Settings:
 | Set | Content |
 | --- | --- |
 | Nerd Font (default) | Font Awesome and Octicons glyphs as Nerd Fonts patch them: home, inbox, sessions, drives, decisions, notebooks, questions, settings, branch, merge, commit, host, clock; Powerline caps (U+E0B6 and U+E0B4) round the pills |
-| Unicode | the state glyphs of DEC-0041 and the prototype's Unicode marks; no caps |
+| Unicode | the prototype's Unicode marks; no caps |
 | ASCII | one ASCII character or two per mark (the prototype's `--ascii` map); `+-|` frames |
 
-- The prototype's `G` map gives every glyph of the three sets.
+- The prototype's `G` map gives every glyph of the three sets, except the state glyphs. Those stay DEC-0041's in the Nerd Font and Unicode sets (DEC-0046): where the prototype differs, as `◍` for running, DEC-0041 wins. The ASCII set maps each state glyph to the prototype's ASCII mark.
 - A glyph must be one cell wide in the set it belongs to. The prototype dropped `◐` for this reason.
 - Running sessions show a spinner, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, ten frames a second. In ASCII the glyph does not move.
 
@@ -123,11 +123,18 @@ missions = "board"    # "board" or "list"
 sessions = "board"
 ```
 
-- It is written as `views.toml` is (DEC-0048): whole, through a temporary file, after each change.
+- It is the human's preference, not a record of the work: no ref, no sync.
+- It is written as `views.toml` is (DEC-0048): whole, through a temporary file renamed over it, after each change.
 - A missing file, or a missing key, gives the default.
-- A file that does not parse, or a value outside the lists above, gives the defaults for what it cannot read. The status line names the file and the key. A change is then refused with the same line rather than overwriting the file.
+- The whole file is refused, as DEC-0048 refuses `views.toml`, when it does not parse, holds an unknown key, or a value outside the lists above. The view then uses every default. The status line names the file and the first key at fault, and a change in Settings or by `t` is refused with the same line.
+- The view writes no `view.toml` in the three cases of DEC-0048: `--read-only`, a project opened from `view --all` or from the selector, and a path inside the working tree (DEC-0033's comparison).
+  - In the first two cases the file is still read. Settings shows its values, and Enter on a row says the view is read-only.
+  - With the path inside the working tree, the file is not read either.
+  - In all three, `t` still switches a page for the session, without saving it.
 
 ## Consequences
+
+- No new dependency. The noise, the dither and the banner are written in the view. Glyph widths come from what ratatui already uses.
 
 - DEC-0041's Forgeron look stays for every command but `view` (DEC-0046).
 - The view needs a font with the Nerd Font glyphs for its default set. A human without one changes Icons in Settings. That the default can show missing glyphs at the first start is accepted: the human who asked for the view uses a Nerd Font, and the key line names Settings.

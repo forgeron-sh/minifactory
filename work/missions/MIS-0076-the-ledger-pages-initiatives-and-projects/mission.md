@@ -59,7 +59,7 @@ Each page lists every record of its kind in the Linear row form of DEC-0046, wit
    - Rows, from the store, for:
      - initiatives: state glyph, id, title, a ten-cell progress bar and `done/total` (DEC-0047's derived state, MIS-0074, exists, reuse);
      - drives: id, name, scope, state active or cleaned, last save;
-     - notebook notes: id, status, kind, file, title;
+     - notebook notes: id, status, file, title, read as `minifactory notebook` reads them;
      - decisions: id, state, title;
      - questions: id, open or answered, its mission, the question.
    - The sidebar counts:
@@ -79,6 +79,7 @@ Each page lists every record of its kind in the Linear row form of DEC-0046, wit
    - Choosing another project shows its pages read-only: no act key bound, and the key line names the project and says read-only. Choosing the starting repository restores its acts.
    - A missing `projects.toml` lists only the starting repository, with one line naming the file's path.
    - An unreadable project is listed with `unreadable` and its error, and does not open.
+   - A project opened from `view --all` shows no selector (DEC-0046): moving between projects there stays the overview's.
    - Scripted-key tests on a temporary configuration directory.
 4. **Guide.** The `view` paragraph names the new pages and the selector.
 
@@ -86,7 +87,7 @@ Each page lists every record of its kind in the Linear row form of DEC-0046, wit
 
 - [ ] Decisions in each state (proposed, accepted, superseded, rejected) are listed with their glyph and state, and the sidebar counts all four. Shown by a model test and a TestBackend test.
 - [ ] Questions open and answered are both listed. The sidebar counts only the open ones. Shown by a model test.
-- [ ] Notebook notes with status open, fixed and obsolete are listed with their status and kind. The sidebar counts the open ones. Shown by a model test.
+- [ ] Notebook notes with status open, fixed and obsolete are listed with their status. The sidebar counts the open ones. Shown by a model test.
 - [ ] Drives of scope mission and shared, active and cleaned, are listed with scope and state, shown by a model test.
 - [ ] An initiative with two of four missions `Done` shows the progress bar half filled and `2/4`, shown by a TestBackend test.
 - [ ] Keys `3`, `6`, `7`, `8` and `9` show Initiatives, Drives, Notebooks, Decisions and Questions, shown by a scripted-key test.
@@ -95,6 +96,7 @@ Each page lists every record of its kind in the Linear row form of DEC-0046, wit
 - [ ] In that project none of the act keys `a`, `v`, `x`, `u`, `d` and `h` writes anything. Shown by the same test.
 - [ ] Coming back to the starting repository makes `v` on a draft mission confirm and act again, shown by the same test.
 - [ ] Without `projects.toml`, the selector lists the starting repository and one line naming the expected path, shown by a scripted-key test.
+- [ ] A project opened from `view --all` draws no selector, shown by a TestBackend test.
 - [ ] An unreadable entry in `projects.toml` is listed with `unreadable` and does not open on Enter, shown by a scripted-key test.
 - [ ] MIS-0075's tests pass unmodified, apart from the sidebar's expected lines, which gain the new entries.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.

@@ -64,7 +64,7 @@ This mission builds the tickets of all seven kinds DEC-0046 lists: mission, sess
    - TestBackend tests at 80×24 and 170×40.
 2. **Mission, session and initiative tickets.**
    - Mission tabs:
-     - Overview: the body, the milestones with their boxes, the fix items;
+     - Overview: the body, the milestones with their boxes, the fix items, the open questions as selectable rows, and last the commands that act on the mission outside the view, as today's detail screen names them (DEC-0028);
      - Activity: the events of `minifactory log`, newest first;
      - Sessions: a small board of the four session columns, Enter opening a session ticket;
      - Live: the live session's log, followed while it runs;
@@ -72,11 +72,11 @@ This mission builds the tickets of all seven kinds DEC-0046 lists: mission, sess
    - Its properties: state, lane, difficulty, model, round, initiative, branch, drive.
    - The session ticket: its log, as `logs` shows it, with role, host, start, duration and end in properties.
    - The initiative ticket: Overview with the body, and its progress in properties; Missions with its missions as rows, Enter opening their ticket.
-   - The acts of DEC-0028 on the ticket's record: the mission acts on the mission ticket, `a` on the mission's open question. Scripted-key tests.
+   - The acts of DEC-0028 on the ticket's record: the mission acts on the mission ticket, and `a` on the open question selected in its Overview. Scripted-key tests, with two open questions.
 3. **Drive, decision, question and note tickets.**
    - The drive ticket:
      - Files, a tree of the drive's last save, folders first. Enter opens or closes a folder, and on a file shows its text, scrollable, Esc returning to the tree.
-     - History: the saves, each with its commit, its session and its moment.
+     - History: the saves, each with its commit, the role that saved it, its moment and its message.
    - The decision and note tickets show their text.
    - The question ticket shows the question, the agent's proposals, and the answer or, when open, the answer line of `a`.
    - Tests on a seeded drive with a nested folder, on an empty drive and on a cleaned one, which says it is cleaned.
@@ -93,6 +93,8 @@ This mission builds the tickets of all seven kinds DEC-0046 lists: mission, sess
 - [ ] The Live tab of a mission whose session is running shows lines appended to its log after the ticket opened, shown by a test that appends to a session log between two refreshes.
 - [ ] On a drive with `a/b/c.txt` and `d.txt`, the Files tree shows `a` closed first. Enter on `a` shows `b`. Enter on `c.txt` shows its text. Esc returns to the tree. Shown by a scripted-key test.
 - [ ] A cleaned drive's ticket says it is cleaned, and its History still lists its saves, shown by a test.
+- [ ] On a mission with two open questions, `a` with the second selected in Overview answers the second, shown by a scripted-key test.
+- [ ] The mission ticket's Overview ends with the same commands the detail screen named before this mission, shown by a TestBackend test.
 - [ ] `v` on a draft mission's ticket and `a` on an open question's ticket show DEC-0028's confirmation lines and write the same records as from the pages, shown by scripted-key tests.
 - [ ] With `--read-only`, the act keys `a`, `v`, `x`, `u`, `d` and `h` write nothing from any ticket, shown by a scripted-key test.
 - [ ] `minifactory log`, `logs` and `drive` print unchanged: their existing tests pass unmodified.

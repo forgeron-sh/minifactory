@@ -53,7 +53,7 @@ After MIS-0078 the view draws with a fixed accent (208) and the Unicode glyphs. 
    - Fewer than 256 colours uses the 16-colour steps. `NO_COLOR`, or no colour, draws no colour at all (`form.rs`'s reader, exists, reuse).
    - Unit tests on the colour chosen for the accent for each theme at 256 and 16 colours. A TestBackend test with colour off reads no colour in any cell.
 2. **Icon sets.**
-   - The three sets, from the prototype's `G` map and its Nerd Font overrides:
+   - The three sets, from the prototype's `G` map and its Nerd Font overrides. The state glyphs stay DEC-0041's in the Nerd Font and Unicode sets, and become the prototype's ASCII marks in ASCII:
      - every glyph the view draws is looked up in the current set;
      - the Powerline caps around pills are drawn only with Nerd Font;
      - ASCII frames use `+`, `-` and `|`.
@@ -66,7 +66,8 @@ After MIS-0078 the view draws with a fixed accent (208) and the Unicode glyphs. 
      - DISPLAY: Icons.
    - Enter applies a theme at once, toggles a switch, or cycles the icon set.
    - `view.toml`, beside `views.toml` and written the same way (MIS-0078's code, exists, reuse), holds `theme`, `motion`, `backdrop`, `icons` and `[layout]`. `t` on a page saves its layout.
-   - A missing file or key gives the default. An unreadable file or value gives the defaults for what it cannot read, and its name and key show on the status line. A change is then refused rather than overwriting the file.
+   - A missing file or key gives the default. A file that does not parse, or holds an unknown key or value, is refused whole: every default applies, the status line names the file and the first key at fault, and a change is refused rather than overwriting the file.
+   - Nothing is written with `--read-only`, in a read-only project, or with the path inside the working tree (DEC-0049, the cases of MIS-0078, whose check exists, reuse). `t` then switches for the session only.
    - Scripted-key tests on a temporary configuration directory.
 4. **Guide.** Settings and `view.toml` in the `view` paragraph.
 
@@ -80,6 +81,7 @@ After MIS-0078 the view draws with a fixed accent (208) and the Unicode glyphs. 
 - [ ] In ASCII, the shell's frame is drawn with `+`, `-` and `|` only, and no cell holds a character outside ASCII. Shown by a TestBackend test.
 - [ ] The Powerline caps appear around pills with Nerd Font and in no other set, shown by a TestBackend test.
 - [ ] `t` on Missions, then a restart on the same configuration directory, shows Missions as a list, shown by a test.
+- [ ] With `--read-only`, Enter on a theme says the view is read-only and `view.toml` is unchanged, shown by a scripted-key test.
 - [ ] A `view.toml` with `theme = "Rust"` starts with Ember, names the file and `theme` on the status line, leaves the file byte for byte unchanged after a theme change, and refuses that change. Shown by a test.
 - [ ] Every command other than `view` prints byte for byte as before: their existing tests pass unmodified.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.

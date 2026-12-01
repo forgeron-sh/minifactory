@@ -13,10 +13,10 @@ Minifactory writes nothing in the user's configuration directory today. `agent.t
 
 ## Choice
 
-**Tabs.** On every page of DEC-0046 with rows, a row of tabs sits under the title bar, after a blank row. These pages are Initiatives, Missions, Sessions, Drives, Notebooks, Decisions and Questions.
+**Tabs.** A row of tabs sits under the title bar, after a blank row, on these pages of DEC-0046: Initiatives, Missions, Sessions, Drives, Notebooks, Decisions and Questions. Inbox has none: it is one list in the order of `status`, and Home has no rows of its own.
 - Each tab is a view: a name and a filter. It shows its count of rows.
 - The current tab is highlighted. A tab the human made is in the accent colour.
-- The tabs are followed, on the right of the same row, by `[ ] view   n new   e edit   d delete`.
+- The tabs are followed, on the right of the same row, by `[ ] view   n new   e edit   D delete`.
 - `]` (or `f`) and `[` move to the next and the previous view, and the selection goes back to the first row.
 - A board (missions, sessions) shows the same filter: a column keeps only the rows the view keeps.
 
@@ -26,11 +26,11 @@ Minifactory writes nothing in the user's configuration directory today. `agent.t
 | --- | --- |
 | Initiatives | state: planned, active, done |
 | Missions | state: draft, ready, running, review, done, problem, held, abandoned; lane: light, full; difficulty: low, medium, high |
-| Sessions | state: running, waiting, ended, failed (the columns of DEC-0046); role: coder, reviewer, fixer |
+| Sessions | state: running, waiting, ended, failed (the columns of DEC-0046); role: author, coder, reviewer, fixer |
 | Drives | scope: mission, shared; state: active, cleaned |
-| Notebooks | state: open, fixed, obsolete; kind: the `kind` values found in the notes |
+| Notebooks | state: open, fixed, obsolete |
 | Decisions | state: proposed, accepted, superseded, rejected |
-| Questions | state: open, answered; asked by: coder, reviewer, fixer |
+| Questions | state: open, answered; asked by: author, coder, reviewer, fixer |
 
 **Default views**, the same for everyone, never deleted:
 
@@ -55,13 +55,20 @@ Minifactory writes nothing in the user's configuration directory today. `agent.t
   - An empty name, or the name of another view of the page, is refused on the card's last line.
 - `e` on one of the human's views edits it.
 - `e` on a default view opens a copy named `<name> copy`, saved as a new view of the human.
-- `d` deletes one of the human's views, without confirmation.
-- `d` on a default view refuses with one line: `a default view cannot be deleted: e makes an editable copy`.
+- `D` (shift-d) deletes one of the human's views, after the confirmation line `Delete view <name>? y to delete, any other key to keep`, as DEC-0028 confirms its acts.
+- `D` on a default view refuses with one line: `a default view cannot be deleted: e makes an editable copy`.
+- `D` is not `d`: `d` stays DEC-0028's act on a mission in `Problem`, and does nothing on any other item, as DEC-0028 says.
 
-**Where they are kept.** `views.toml`, in the directory of `agent.toml` (DEC-0013), shared by all projects.
+**Where they are kept.** `views.toml`, in the directory of `agent.toml` (DEC-0013), shared by all projects. It is the human's preference, not a record of the work: no ref, no sync.
 - The view writes the file whole after each save or delete, through a temporary file renamed over it, so a crash never leaves half a file. It is the first file Minifactory writes in that directory, and the only one besides `view.toml` (DEC-0049).
 - A missing file means no view of the human's own.
-- A file that does not parse, or that names an unknown page, field or value, is ignored: the view shows the defaults and says on its status line which file and which entry it skipped. It never rewrites a file it could not read; a save then refuses with the same line.
+- As DEC-0030 does with `projects.toml`, the whole file is refused when it does not parse or names an unknown page, field or value. The view shows the defaults only, and says on its status line the file and the first entry at fault. It never rewrites a file it refused: `n`, `e` and `D` then refuse with the same line.
+- **When the view writes nothing.** The view does not write `views.toml`, and `n`, `e` and `D` refuse with one line, in these cases:
+  - with `--read-only`;
+  - in a project opened from `view --all` or from the selector, which are read-only (DEC-0028, DEC-0030);
+  - when the file's path is inside the working tree of the repository the view opened, compared as DEC-0033 compares `agent.toml`'s path. The view then also reads no `views.toml`, so a file a session can write never shapes the human's screen.
+  
+  Moving between views (`[`, `]`, `f`) works in all three cases.
 
 The format:
 
@@ -75,5 +82,7 @@ filter = { state = ["proposed", "accepted"] }
 ## Consequences
 
 - The view's model gains filters as pure functions over rows, tested without a terminal.
-- `n`, `e`, `[`, `]` and `f` are taken on the pages with tabs; DEC-0028's acts use none of them. `d` is also DEC-0028's act "resolve as done" on a mission in `Problem`. The act wins: while the selected row or card is a mission in `Problem`, `d` is that act, and the key line shows `d done` in place of `d delete`. With any other selection, `d` deletes the current view.
+- `n`, `e`, `D`, `[`, `]` and `f` are taken on the pages with tabs; DEC-0028's acts use none of them, and DEC-0028's `d` keeps its meaning.
+- Writing `views.toml` is not a write to the store or to the working tree. `view` stays out of DEC-0035's writing commands, and it never writes inside the working tree (DEC-0022, DEC-0033).
+- No new dependency: the file is written with the standard library's rename.
 - Views are per user, not per project, and not synced: they are a way of looking, not a record of the work.

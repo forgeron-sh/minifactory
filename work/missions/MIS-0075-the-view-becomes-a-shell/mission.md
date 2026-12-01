@@ -104,10 +104,12 @@ The acts of DEC-0028 keep their keys, confirmation lines and code, so the human 
 - [ ] `1`, `2`, `4` and `5` show Home, Inbox, Missions and Sessions. `3`, `6` to `9` and `0` change nothing. Shown by a scripted-key test.
 - [ ] On Missions and Sessions, `t` switches between board and list. The title bar shows `Board  List` with the current one highlighted. On Home and Inbox it shows neither. Shown by TestBackend tests.
 - [ ] A session card in the Running column does not contain the word "running". Its corner holds its duration. Shown by a TestBackend test.
+- [ ] A running mission shows DEC-0041's `●`, a review `◎`, a done `✓`, a problem `✗`, a held `‖`, an abandoned `⊘`, a ready `○` and a draft `◌`, on rows and cards. The prototype's `◍` appears nowhere. Shown by a TestBackend test.
+- [ ] With DEC-0028's answer line open, the digits `1` to `9` fill the proposed answer and do not change page, shown by a scripted-key test.
 - [ ] Each act of DEC-0028 (answer, ready, accept, reject, release, resolve done, resolve abandoned, hold) shows the same confirmation line as before this mission and writes the same record. It works from Inbox, and, for the mission acts, also from Missions in both layouts. Shown by scripted-key tests on a seeded store.
 - [ ] With `--read-only`, none of the act keys `a`, `v`, `x`, `u`, `d` and `h` writes anything, on any of the four pages, and the key line says read-only. Shown by a scripted-key test.
 - [ ] `view` still refuses without a terminal, restores the terminal on `q`, Ctrl-C, TERM and HUP, and rereads every two seconds and on `r`. Shown by the existing tests of `view.rs` and `signal_tests.rs`, passing, adapted only where they pressed keys of the old layout.
-- [ ] A project opened from `view --all` shows the shell read-only, shown by a test of `overview`'s opened project.
+- [ ] A project opened from `view --all` shows the shell read-only, and `q` there returns to the overview as DEC-0030 says, shown by a test of `overview`'s opened project.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 

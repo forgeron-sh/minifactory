@@ -92,7 +92,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 - Enter lists the current repository and the projects of `projects.toml` (DEC-0030).
 - Choosing another project shows that project's pages read-only, as `view --all` opens a project. Choosing the repository the view was started in returns to it with its acts.
 - Without a `projects.toml`, the selector lists only the current repository and says where the file goes.
-- `view --all` keeps its own screen (DEC-0030).
+- `view --all` keeps its own screen and its rules (DEC-0030): it does not open the repository of the current directory, and `q` in an opened project comes back to the overview. A project opened from `view --all` shows the shell read-only, **without the selector**: moving between projects there stays the overview's job.
 
 ### Tickets
 
@@ -118,7 +118,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 
 | Tab | Content |
 | --- | --- |
-| Overview | the body, the milestones and the fix items |
+| Overview | the body, the milestones, the fix items, the open questions as selectable rows, and at the end the commands that act on the mission outside the view (`run`, `orchestrate`, `merge`...), as DEC-0028's detail screen names them |
 | Activity | the events of `minifactory log`, newest first |
 | Sessions | the mission's sessions as a small board of the same four columns |
 | Live | the live session's log, followed as `logs --follow` does |
@@ -126,21 +126,26 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 
 **Drives** are browsed as a file tree:
 - Enter opens or closes a folder, or shows a file's text;
-- History lists the saves, each with its commit, its session and its moment.
+- History lists the saves, each with its commit, the role that saved it, its moment and its message (`DriveSave`).
 
 ### Keys and acts
 
-- **Pages:** `1` to `9` and `0` change page. Tab moves the focus between the sidebar and the content. The arrows and `j` `k` move. Left and right change column on a board.
+- **Pages:** `1` to `9` and `0` change page, in browsing only. While a text line is open (DEC-0028's answer or hold line, DEC-0048's view editor), every key types: the digits keep DEC-0028's meaning of filling the proposed answer. Tab moves the focus between the sidebar and the content. The arrows and `j` `k` move. Left and right change column on a board.
 - **Records:** Enter opens a ticket. Esc closes it. `t` switches a page between board and list, on the pages that have both. `?` shows the help.
 - **Quitting:** `q` quits. Ctrl-C keeps DEC-0027's behaviour.
-- **Acts:** the acts of DEC-0028 keep their keys, items, confirmation line and code. They apply to the selected row, card or ticket when it is an item DEC-0028 names. `a` answers an open question from its question ticket, from the Questions page and from the mission ticket. Nothing in this decision adds an act.
+- **Acts:** the acts of DEC-0028 keep their keys, items, confirmation line and code. They apply to the selected row, card or ticket when it is an item DEC-0028 names, wherever the shell shows it. DEC-0028's sections become these places:
+  - an open question: its row on Inbox and on Questions, its ticket, and its row in the Overview of its mission's ticket. With several open questions, `a` answers the one selected;
+  - a draft, held or problem mission, and a proposed decision: their rows, cards and tickets;
+  - a queued mission (DEC-0028's `h`): a mission in `orchestrate`'s queue, on its row, card or ticket.
+  
+  A key with no act for the selected item does nothing, as DEC-0028 says. Nothing in this decision adds an act.
 - **Read-only:** `--read-only` keeps its meaning: no act key is bound, and the key line says so.
 
 ### Reading
 
 - The pages read the store as the view does today: every two seconds, on `r`, and after an act.
 - Inbox and Missions use the functions that `status`, `view` and `orchestrate` already use, so the view never disagrees with them.
-- Pages without such a function today use the read layer of `show` and `list`: Drives, Notebooks, Decisions and Questions.
+- Drives, Decisions and Questions use the read layer of `show` and `list`. Notebooks reads the notes as `minifactory notebook` does (`notebook.rs`), since notes are files of the notebook drive, not records (DEC-0005).
 - The model of every page is pure, tested without a terminal, as DEC-0027 asked.
 
 ### Relation to DEC-0041
@@ -148,7 +153,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 - For `minifactory view` only, the look described here and in DEC-0049 replaces DEC-0041's Forgeron look:
   - rounded frames;
   - an accent colour from the theme;
-  - glyphs from the icon set;
+  - the icons of the icon set for navigation and metadata. The state glyphs stay DEC-0041's (`● running`, `◎ review`, `✓ done`, `✗ problem`, `○ ready`, `◌ draft`, `‖ held`, `⊘ abandoned`, `◆` waiting on the human) in the Nerd Font and Unicode sets. The ASCII set gives each an ASCII mark (DEC-0049);
   - the selection on a grey background rather than in reverse video.
 - `NO_COLOR` and a terminal without colour still give the same layout without colour, the glyphs carrying the state.
 - Every other command keeps DEC-0041.
@@ -156,7 +161,8 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 ## Consequences
 
 - DEC-0027's four-section screen is replaced by the shell. Its command, its refresh and its terminal handling stand.
-- DEC-0028 stands whole.
+- DEC-0028 stands whole. Its acts are placed as above, and its detail screen's list of commands moves to the mission ticket.
+- No new dependency: ratatui and crossterm draw everything (DEC-0027).
 - DEC-0030 stands. The view's selector adds a second way to reach the same read-only project screen.
 - The view's code grows by pages and tickets. Each page's model stays a pure function from the store's data to rows.
 - Missions build the shell and the pages first, then the tickets, then DEC-0047 to DEC-0049.
