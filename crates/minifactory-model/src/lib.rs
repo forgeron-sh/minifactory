@@ -4,6 +4,7 @@
 //! in any future server.
 
 pub mod debt;
+pub mod defect;
 pub mod drive;
 pub mod entity;
 pub mod flow;
@@ -12,6 +13,7 @@ pub mod id;
 pub mod note;
 pub mod progress;
 pub mod question;
+pub mod risk;
 pub mod role;
 pub mod session;
 

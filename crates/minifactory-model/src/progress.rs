@@ -473,6 +473,13 @@ pub enum SnapshotIssue {
     NoteRecordRole { note: EntityId, role: Role },
     #[error("{note} is obsolete with no reason")]
     NoteNoReason { note: EntityId },
+    /// A status that only the human sets (DEC-0010) was set by an agent role.
+    #[error("{note} is {status}, set by {role}: only the human sets that status (DEC-0010)")]
+    NoteGateRole {
+        note: EntityId,
+        role: Role,
+        status: &'static str,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
