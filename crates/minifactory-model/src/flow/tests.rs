@@ -3100,3 +3100,12 @@ fn an_unfinished_merge_item_after_the_review_is_not_a_board_whole_groups_make() 
         Err(BoardError::Flow(FlowIssue::Unfinished { .. }))
     ));
 }
+
+#[test]
+fn a_debt_has_the_states_open_fixed_and_obsolete() {
+    assert_eq!(state_names(EntityKind::Debt), ["open", "fixed", "obsolete"]);
+    for name in ["open", "fixed", "obsolete"] {
+        assert_eq!(parse_state(EntityKind::Debt, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Debt, "answered").is_err());
+}

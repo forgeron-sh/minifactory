@@ -525,3 +525,64 @@ fn show_of_a_mission_prints_its_board_first() {
     );
     assert_eq!(text.lines().last(), Some("next minifactory log MIS-0002"));
 }
+
+/// MIS-0074 milestone 1: a debt identifier parses, but the store keeps no debt yet.
+#[test]
+fn show_of_a_debt_says_debts_are_not_kept_in_the_store_yet() {
+    let repo = seeded();
+    for args in [&["show", "DBT-0001"][..], &["show", "DBT-0001", "--json"]] {
+        let run = repo.run(args);
+        assert_eq!(run.code, 1, "{args:?}");
+        assert_eq!(run.stdout, "", "{args:?}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains("DBT-0001"), "{args:?}: {line}");
+        assert!(
+            line.contains("debts are not kept in the store yet"),
+            "{args:?}: {line}"
+        );
+    }
+}
+
+#[test]
+fn log_of_a_debt_says_debts_are_not_kept_in_the_store_yet() {
+    let repo = seeded();
+    let run = repo.run(&["log", "DBT-0001"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    let line = run.assert_one_line_error();
+    assert!(line.contains("DBT-0001"), "{line}");
+    assert!(
+        line.contains("debts are not kept in the store yet"),
+        "{line}"
+    );
+}
+
+#[test]
+fn logs_of_a_debt_says_only_a_session_or_a_mission_has_a_log() {
+    let repo = seeded();
+    let run = repo.run(&["logs", "DBT-0001"]);
+    assert_eq!(run.code, 1);
+    assert_eq!(run.stdout, "");
+    let line = run.assert_one_line_error();
+    assert!(line.contains("DBT-0001"), "{line}");
+    assert!(
+        line.contains("only a session or a mission has a log"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_debt_ref_does_not_change_what_list_log_and_search_print_for_the_other_kinds() {
+    let repo = seeded();
+    let before_log = ok(&repo, &["log"]).stdout;
+    let before_list = ok(&repo, &["list", "missions"]).stdout;
+    let before_search = ok(&repo, &["search", "CLI"]).stdout;
+    // A debt ref made by hand: nothing in this version writes one.
+    let commit = repo
+        .ref_target("refs/minifactory/missions/MIS-0001")
+        .unwrap();
+    repo.git(&["update-ref", "refs/minifactory/debts/DBT-0001", &commit]);
+    assert_eq!(ok(&repo, &["log"]).stdout, before_log);
+    assert_eq!(ok(&repo, &["list", "missions"]).stdout, before_list);
+    assert_eq!(ok(&repo, &["search", "CLI"]).stdout, before_search);
+}
