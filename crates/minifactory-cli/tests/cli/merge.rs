@@ -414,7 +414,7 @@ fn after_an_interrupt(repo: &Repo, before: &str, output: &std::process::Output) 
     );
     assert_ne!(output.status.code(), Some(0), "{text}");
     assert!(text.contains("interrupted"), "{text}");
-    assert!(text.contains("minifactory merge MIS-0001"), "{text}");
+    assert!(text.contains("minifactory run MIS-0001"), "{text}");
     assert_eq!(tip(repo), before, "the base moved: {text}");
     assert!(
         temp_path(repo).exists(),
@@ -695,7 +695,7 @@ fn a_merge_run_in_the_mission_worktree_names_the_main_root_as_its_fix() {
     let main = repo.path.canonicalize().unwrap();
     assert!(
         line.contains(&format!(
-            "cd {}, then minifactory merge MIS-0001",
+            "cd {}, then minifactory run MIS-0001",
             main.display()
         )),
         "{line}"

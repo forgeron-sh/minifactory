@@ -5,15 +5,26 @@ use anyhow::Result;
 use minifactory_model::{Declaration, EntityKind, FixEvent, FixId, FixSnapshot, Role};
 use serde_json::json;
 
-use crate::actor::{Actor, owned_by};
+use crate::actor::{Actor, require_role};
 use crate::drive::at_boundary;
 use crate::mission::{declare, moved};
 use crate::output::Output;
 use crate::shown;
 use crate::write::{Fault, now, writer};
 
+/// The role whose step is a command on `id`: the coder's for the item of a merge round,
+/// which it works like a fix round (DEC-0042), the fixer's for any other.
+fn owner_of(store: &minifactory_store::Store, id: FixId) -> Role {
+    match store.read::<FixSnapshot>(id) {
+        Ok(Some(fix)) if fix.snapshot.item.merge_round > 0 => Role::Coder,
+        // An item that is missing or unreadable is refused below, by the role it would
+        // have had: the usual one.
+        Ok(_) | Err(_) => Role::Fixer,
+    }
+}
+
 fn step(
-    actor: Actor,
+    command: &str,
     input: &str,
     verb: &str,
     boundary: bool,
@@ -21,6 +32,8 @@ fn step(
 ) -> Result<Output> {
     let id: FixId = shown::parse(input, EntityKind::Fix)?;
     let store = crate::init::open()?;
+    let actor = Actor::from_env()?;
+    require_role(actor, owner_of(&store, id), command)?;
     let writer = writer(&store)?;
     let (read, group) = declare(
         &writer,
@@ -59,16 +72,14 @@ fn step(
 }
 
 pub fn start(input: &str) -> Result<Output> {
-    let actor = owned_by(Role::Fixer, "fix start")?;
-    step(actor, input, "started", false, |item| FixEvent::Started {
-        item,
+    step("fix start", input, "started", false, |item| {
+        FixEvent::Started { item }
     })
 }
 
 pub fn done(input: &str) -> Result<Output> {
-    let actor = owned_by(Role::Fixer, "fix done")?;
     let at = now();
-    step(actor, input, "done", true, |item| FixEvent::Done {
+    step("fix done", input, "done", true, |item| FixEvent::Done {
         item,
         at,
     })

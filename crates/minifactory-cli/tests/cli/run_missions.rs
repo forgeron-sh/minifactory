@@ -241,7 +241,7 @@ fn dry_run_of_a_done_mission_prints_the_merge() {
     let run = fx.run_mission(&[], &["--dry-run"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     assert!(
-        run.stdout.contains("minifactory merge MIS-0001"),
+        run.stdout.contains("minifactory run MIS-0001 --step"),
         "{}",
         run.stdout
     );

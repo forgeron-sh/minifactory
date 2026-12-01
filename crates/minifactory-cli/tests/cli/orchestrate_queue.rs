@@ -46,7 +46,7 @@ impl Fx {
             .snapshot
     }
 
-    fn queue(&self, extra: &[(&str, &str)], args: &[&str]) -> Run {
+    pub(crate) fn queue(&self, extra: &[(&str, &str)], args: &[&str]) -> Run {
         let mut command = minifactory(&self.repo.path);
         command.envs(self.envs());
         command.envs(extra.iter().copied());

@@ -1,0 +1,334 @@
+//! MIS-0064 milestone 2: a conflict at the merge of a done mission opens a merge round that
+//! the coder works and the reviewer judges, then the merge is tried again (DEC-0042).
+//! Through the binary, real git repositories and the fake agent of `orchestrate`.
+
+use minifactory_model::{FixId, FixSnapshot, MissionState};
+
+use crate::common::*;
+use crate::orchestrate::{Fx, check, passing};
+
+const PATHS: [&str; 2] = ["shared.txt", "work.txt"];
+const HELD_NEXT: &str = "resolve on minifactory/MIS-0001, then minifactory mission release MIS-0001 and minifactory run MIS-0001";
+
+fn base(fx: &Fx) -> String {
+    fx.repo.git(&["symbolic-ref", "--short", "HEAD"])
+}
+
+fn state_file(fx: &Fx, name: &str, text: &str) {
+    std::fs::write(fx.state.join(name), text).unwrap();
+}
+
+/// MIS-0001 is done and not merged, on the base as it was. MIS-0002 is then carried to its
+/// merge, and both missions changed `work.txt`; `shared.txt` is changed on both sides too.
+/// The next merge of MIS-0001 conflicts.
+fn conflicting(checks: &str) -> Fx {
+    let fx = Fx::with(checks, true);
+    fx.add_mission(true);
+    state_file(&fx, "base", &base(&fx));
+    state_file(&fx, "merge_fixes", "FIX-0001\nFIX-0002\nFIX-0003\n");
+    // The coder, then the reviewer, of MIS-0001; it is done.
+    for _ in 0..2 {
+        let step = fx.run_mission(&[], &["--step"]);
+        assert_eq!(step.code, 0, "{}{}", step.stdout, step.stderr);
+    }
+    assert_eq!(fx.mission().state, MissionState::Done);
+    write_file(&fx.worktree(), "shared.txt", "from the mission\n");
+    git(&fx.worktree(), &["add", "shared.txt"]);
+    git(
+        &fx.worktree(),
+        &["commit", "-q", "-m", "shared on the mission"],
+    );
+    let second = fx.run_mission_ids(&["MIS-0002"]);
+    assert_eq!(second.code, 0, "{}{}", second.stdout, second.stderr);
+    write_file(&fx.repo.path, "shared.txt", "from the base\n");
+    fx.repo.git(&["add", "shared.txt"]);
+    fx.repo.git(&["commit", "-q", "-m", "shared on the base"]);
+    fx
+}
+
+fn fix_of(fx: &Fx, number: u32) -> FixSnapshot {
+    fx.repo
+        .store()
+        .read::<FixSnapshot>(FixId::new(number))
+        .unwrap()
+        .unwrap()
+        .snapshot
+}
+
+fn tip(fx: &Fx) -> String {
+    fx.base_tip()
+}
+
+#[test]
+fn the_second_mission_of_two_that_changed_the_same_files_merges_after_a_merge_round() {
+    let fx = conflicting(&passing());
+    let before = tip(&fx);
+    let run = fx.run_mission(&[], &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(run.stderr, "");
+    // A coder and a reviewer for the merge round, then the merge landed.
+    assert_eq!(
+        fx.launched(),
+        [
+            "coder", "reviewer", "coder", "reviewer", "coder", "reviewer"
+        ]
+    );
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Done);
+    assert_eq!(mission.merge_rounds, 1);
+    assert_eq!(mission.round, 0);
+    assert_eq!(mission.merge_fix, None);
+    assert_ne!(tip(&fx), before, "the base did not advance");
+    assert_eq!(
+        fx.repo.git(&["log", "-1", "--format=%s"]),
+        format!("Merge MIS-0001 into {}", base(&fx))
+    );
+    // What the coder resolved is in the base.
+    for path in PATHS {
+        assert_eq!(
+            std::fs::read_to_string(fx.repo.path.join(path)).unwrap(),
+            "merged by the coder\n",
+            "{path}"
+        );
+    }
+    // The merge round's item: titled, naming the base commit and each path, done.
+    let item = fix_of(&fx, 1);
+    assert_eq!(item.item.merge_round, 1);
+    assert_eq!(item.item.round, 0);
+    assert_eq!(
+        item.item.title,
+        format!("Merge {} into minifactory/MIS-0001", base(&fx))
+    );
+    assert!(item.item.body.contains(&before), "{}", item.item.body);
+    for path in PATHS {
+        assert!(item.item.body.contains(path), "{}", item.item.body);
+    }
+    assert!(item.state.is_done());
+    // The branch the reviewer judged holds a merge commit of the base as it was.
+    let merges = fx
+        .repo
+        .git(&["log", "--merges", "--format=%H", "minifactory/MIS-0001"]);
+    let merge = merges.lines().next().expect("a merge commit on the branch");
+    assert_eq!(fx.repo.git(&["rev-parse", &format!("{merge}^2")]), before);
+    // The run said so.
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line.starts_with("conflict MIS-0001 merge round 1 ")),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line.starts_with("merged MIS-0001 into")),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn the_base_does_not_move_on_a_merge_round_the_reviewer_refused() {
+    let fx = conflicting(&passing());
+    let before = tip(&fx);
+    // The merge step conflicts and opens the round; the coder works it; the reviewer
+    // refuses it.
+    fx.verdicts(&["notvalid"]);
+    state_file(&fx, "fixes", "1");
+    let opened = fx.run_mission(&[], &["--step"]);
+    assert_eq!(opened.code, 0, "{}{}", opened.stdout, opened.stderr);
+    assert!(
+        opened
+            .stdout
+            .contains("next minifactory run MIS-0001 --step"),
+        "{}",
+        opened.stdout
+    );
+    assert_eq!(fx.mission().state, MissionState::Running);
+    assert_eq!(fx.mission().merge_rounds, 1);
+    for _ in 0..2 {
+        let step = fx.run_mission(&[], &["--step"]);
+        assert_eq!(step.code, 0, "{}{}", step.stdout, step.stderr);
+    }
+    // Not valid: an ordinary fix round, and the base is where it was.
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Running);
+    assert_eq!(mission.round, 1);
+    assert_eq!(mission.merge_rounds, 1);
+    assert_eq!(tip(&fx), before);
+    // The fixer works it, the reviewer finds it valid, and the merge lands.
+    let rest = fx.run_mission(&[], &[]);
+    assert_eq!(rest.code, 0, "{}{}", rest.stdout, rest.stderr);
+    assert_eq!(fx.mission().state, MissionState::Done);
+    assert_ne!(tip(&fx), before);
+    assert!(fx.launched().contains(&"fixer".to_owned()));
+}
+
+#[test]
+fn the_third_conflict_stops_the_run_with_its_paths_and_the_next_command() {
+    let fx = conflicting(&passing());
+    state_file(&fx, "move_base", "");
+    let run = fx.run_mission(&[], &[]);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    // Two merge rounds, each with its coder and reviewer, then the stop.
+    assert_eq!(
+        fx.launched(),
+        [
+            "coder", "reviewer", "coder", "reviewer", "coder", "reviewer", "coder", "reviewer"
+        ]
+    );
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Done);
+    assert_eq!(mission.merge_rounds, 2);
+    let stop = run
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("stopped "))
+        .unwrap_or_else(|| panic!("no stop in {}{}", run.stdout, run.stderr));
+    assert!(stop.contains("work.txt"), "{stop}");
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == format!("next {HELD_NEXT}")),
+        "{}",
+        run.stdout
+    );
+    assert!(!run.stdout.contains("minifactory merge"), "{}", run.stdout);
+    assert!(!run.stderr.contains("minifactory merge"), "{}", run.stderr);
+}
+
+#[test]
+fn orchestrate_holds_a_mission_at_its_third_conflict_as_done() {
+    let fx = conflicting(&passing());
+    state_file(&fx, "move_base", "");
+    let before = tip(&fx);
+    let run = fx.queue(&[], &[]);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Held);
+    assert_eq!(mission.merge_rounds, 2);
+    let hold = mission.held.expect("a hold");
+    assert_eq!(hold.from, MissionState::Done);
+    assert!(hold.reason.contains("work.txt"), "{}", hold.reason);
+    assert_eq!(hold.next, HELD_NEXT);
+    // The base moved only by the change the fake coder made to it while each of the two
+    // rounds was worked: no merge of MIS-0001 landed.
+    assert_ne!(tip(&fx), before);
+    assert_eq!(
+        fx.repo
+            .git(&["log", "--format=%s", &format!("{before}..HEAD")]),
+        "moved\nmoved"
+    );
+    // After the human resolved it, release and run carry on.
+    step(&fx.repo.path, &["mission", "release", "MIS-0001"]);
+    assert_eq!(fx.mission().state, MissionState::Done);
+}
+
+#[test]
+fn a_check_that_fails_on_the_merged_result_still_holds_and_the_base_stays() {
+    let fx = conflicting(&check("flag", "test ! -f broken.flag"));
+    state_file(&fx, "break", "");
+    let before = tip(&fx);
+    let run = fx.run_mission(&[], &[]);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    let stop = run
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("stopped "))
+        .unwrap_or_else(|| panic!("no stop in {}{}", run.stdout, run.stderr));
+    assert!(stop.contains("flag"), "{stop}");
+    assert!(
+        run.stdout.lines().any(|line| line
+            .starts_with("next fix it on minifactory/MIS-0001, then run minifactory run MIS-0001")),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(tip(&fx), before, "the base moved");
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Done);
+    assert_eq!(mission.merge_rounds, 1);
+}
+
+#[test]
+fn the_item_of_a_merge_round_is_the_coders_to_start_and_finish_and_not_the_fixers() {
+    let fx = conflicting(&passing());
+    let opened = fx.run_mission(&[], &["--step"]);
+    assert_eq!(opened.code, 0, "{}{}", opened.stdout, opened.stderr);
+    let refused = |role: &str, verb: &str| {
+        let run = run_as(&fx.repo.path, role, &["fix", verb, "FIX-0001"]);
+        run.assert_one_line_refusal().to_owned()
+    };
+    for verb in ["start", "done"] {
+        let line = refused("fixer", verb);
+        assert!(line.contains("agent:fixer"), "{line}");
+        assert!(line.contains("coder"), "{line}");
+        let line = refused("reviewer", verb);
+        assert!(line.contains("agent:reviewer"), "{line}");
+    }
+    let started = run_as(&fx.repo.path, "coder", &["fix", "start", "FIX-0001"]);
+    assert_eq!(started.code, 0, "{}{}", started.stdout, started.stderr);
+}
+
+#[test]
+fn a_step_that_reaches_the_third_conflict_names_run_and_never_merge() {
+    let fx = conflicting(&passing());
+    state_file(&fx, "move_base", "");
+    // Three merge steps, each after the coder and the reviewer of the round before it.
+    for round in 1..=2 {
+        let merge = fx.run_mission(&[], &["--step"]);
+        assert_eq!(merge.code, 0, "{}{}", merge.stdout, merge.stderr);
+        assert!(
+            merge
+                .stdout
+                .contains("next minifactory run MIS-0001 --step"),
+            "{}",
+            merge.stdout
+        );
+        assert_eq!(fx.mission().merge_rounds, round);
+        for _ in 0..2 {
+            let step = fx.run_mission(&[], &["--step"]);
+            assert_eq!(step.code, 0, "{}{}", step.stdout, step.stderr);
+        }
+        assert_eq!(fx.mission().state, MissionState::Done);
+    }
+    let third = fx.run_mission(&[], &["--step"]);
+    assert_eq!(third.code, 1, "{}{}", third.stdout, third.stderr);
+    assert!(
+        third
+            .stdout
+            .lines()
+            .any(|line| line == format!("next {HELD_NEXT}")),
+        "{}",
+        third.stdout
+    );
+    let error = third.stderr.trim_end().lines().last().unwrap_or_default();
+    assert!(error.contains(HELD_NEXT), "{error}");
+    assert!(error.contains("work.txt"), "{error}");
+    for text in [&third.stdout, &third.stderr] {
+        assert!(!text.contains("minifactory merge"), "{text}");
+    }
+    assert_eq!(fx.mission().merge_rounds, 2);
+}
+
+#[test]
+fn the_merge_command_still_refuses_a_conflict_and_sends_to_run() {
+    let fx = conflicting(&passing());
+    let before = tip(&fx);
+    let merge = run(&fx.repo.path, &["merge", "MIS-0001"]);
+    assert_eq!(merge.code, 1, "{}{}", merge.stdout, merge.stderr);
+    assert!(merge.stderr.contains("work.txt"), "{}", merge.stderr);
+    assert!(
+        merge.stderr.contains("then run minifactory run MIS-0001"),
+        "{}",
+        merge.stderr
+    );
+    assert!(
+        !merge.stderr.contains("minifactory merge"),
+        "{}",
+        merge.stderr
+    );
+    assert_eq!(tip(&fx), before);
+    // It opened no round: the mission is as it was.
+    assert_eq!(fx.mission().state, MissionState::Done);
+    assert_eq!(fx.mission().merge_rounds, 0);
+}
