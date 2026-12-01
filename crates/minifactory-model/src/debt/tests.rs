@@ -582,3 +582,359 @@ fn an_issue_names_the_note_by_its_identifier_on_one_line() {
         assert!(!text.contains('\n'), "{text}");
     }
 }
+
+// MIS-0074 milestone 4: who moves a debt's status.
+
+const ALL_ROLES: [Role; 5] = [
+    Role::Author,
+    Role::Coder,
+    Role::Reviewer,
+    Role::Fixer,
+    HUMAN,
+];
+
+fn me() -> EntityId {
+    EntityId::Debt(dbt())
+}
+
+fn claim_event(by: Role, link: NoteLink) -> DebtEvent {
+    DebtEvent::FixClaimed {
+        by,
+        at: at(WRITTEN + 5),
+        link,
+    }
+}
+
+fn fixed_event(by: Role) -> DebtEvent {
+    DebtEvent::Fixed {
+        by,
+        at: at(WRITTEN + 5),
+    }
+}
+
+fn obsolete_event(by: Role, reason: &str) -> DebtEvent {
+    DebtEvent::Obsoleted {
+        by,
+        at: at(WRITTEN + 5),
+        reason: reason.to_owned(),
+    }
+}
+
+fn moved_event(by: Role) -> DebtEvent {
+    DebtEvent::MovedToProject {
+        by,
+        at: at(WRITTEN + 5),
+    }
+}
+
+fn a_commit() -> NoteLink {
+    code("crates/a.rs", "abcdef0")
+}
+
+/// Applies `event` and checks the result still passes `validate`.
+fn applied(debt: &Debt, event: &DebtEvent) -> Debt {
+    let next = debt.apply(event).unwrap();
+    assert_eq!(next.validate(), Ok(()), "{event:?}");
+    next
+}
+
+#[test]
+fn a_fix_claim_is_accepted_from_a_coder_or_a_fixer_only() {
+    for by in ALL_ROLES {
+        let result = open().apply(&claim_event(by, a_commit()));
+        if matches!(by, Role::Coder | Role::Fixer) {
+            let debt = result.unwrap();
+            assert_eq!(debt.status, DebtStatus::Open, "{by}");
+            assert_eq!(
+                debt.claims,
+                [FixClaim {
+                    link: a_commit(),
+                    by,
+                    at: at(WRITTEN + 5)
+                }]
+            );
+            assert_eq!(debt.record, None);
+            assert_eq!(debt.validate(), Ok(()));
+        } else {
+            assert!(
+                matches!(result, Err(Refusal::NoteRole { note, role, .. }) if note == me() && role == by),
+                "{by}: {result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_fix_claim_links_code_a_fix_item_or_a_milestone() {
+    for link in [a_commit(), entity("FIX-0002"), entity("MIL-0003")] {
+        let debt = open()
+            .apply(&claim_event(Role::Coder, link.clone()))
+            .unwrap();
+        assert_eq!(debt.claims[0].link, link);
+        assert_eq!(debt.status, DebtStatus::Open);
+    }
+    let mut refused = vec![NoteLink::Drive {
+        drive: DriveId::new(1),
+        path: "a.md".to_owned(),
+    }];
+    for kind in EntityKind::ALL {
+        if !matches!(kind, EntityKind::Fix | EntityKind::Milestone) {
+            refused.push(entity(&format!("{}-0001", kind.prefix())));
+        }
+    }
+    assert_eq!(refused.len(), 7);
+    for link in refused {
+        assert_eq!(
+            open().apply(&claim_event(Role::Fixer, link.clone())),
+            Err(Refusal::NoteClaimLink {
+                note: me(),
+                link: link.clone()
+            }),
+            "{link}"
+        );
+    }
+    // A code link that breaks the link rules is refused as a link.
+    for bad in [
+        code("a", "abcdef"),
+        code("/a", "abcdef0"),
+        code("a/../b", "abcdef0"),
+    ] {
+        assert!(
+            matches!(
+                open().apply(&claim_event(Role::Coder, bad.clone())),
+                Err(Refusal::NoteLinkRefused { note, .. }) if note == me()
+            ),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn a_debt_can_be_claimed_more_than_once() {
+    let debt = applied(&open(), &claim_event(Role::Coder, a_commit()));
+    let debt = applied(&debt, &claim_event(Role::Fixer, entity("FIX-0001")));
+    assert_eq!(debt.claims.len(), 2);
+}
+
+#[test]
+fn fixed_obsolete_and_moved_to_project_are_accepted_from_a_reviewer_or_the_human_only() {
+    for by in ALL_ROLES {
+        let allowed = matches!(by, Role::Reviewer | HUMAN);
+        for event in [
+            fixed_event(by),
+            obsolete_event(by, "The module is gone."),
+            moved_event(by),
+        ] {
+            let result = open().apply(&event);
+            if allowed {
+                let debt = result.unwrap();
+                assert_eq!(debt.validate(), Ok(()), "{event:?}");
+            } else {
+                assert!(
+                    matches!(result, Err(Refusal::NoteRole { note, role, .. }) if note == me() && role == by),
+                    "{event:?}: {result:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn each_event_sets_what_it_says() {
+    let fixed = applied(&open(), &fixed_event(Role::Reviewer));
+    assert_eq!(fixed.status, DebtStatus::Fixed);
+    assert_eq!(
+        fixed.record,
+        Some(StatusRecord {
+            by: Role::Reviewer,
+            at: at(WRITTEN + 5),
+            reason: None
+        })
+    );
+    let obsolete = applied(&open(), &obsolete_event(HUMAN, "Superseded by DEC-0050."));
+    assert_eq!(obsolete.status, DebtStatus::Obsolete);
+    assert_eq!(
+        obsolete.record,
+        Some(StatusRecord {
+            by: HUMAN,
+            at: at(WRITTEN + 5),
+            reason: Some("Superseded by DEC-0050.".to_owned())
+        })
+    );
+    let moved = applied(&open(), &moved_event(Role::Reviewer));
+    assert_eq!(moved.base.scope, NoteScope::Project);
+    assert_eq!(moved.status, DebtStatus::Open);
+    assert_eq!(moved.record, None);
+    assert_eq!(moved.base.author, open().base.author);
+}
+
+#[test]
+fn an_obsolete_reason_follows_the_title_rules() {
+    for reason in ["", "   ", "a\nb", "a\rb", "a\u{1b}b"] {
+        assert!(
+            matches!(
+                open().apply(&obsolete_event(Role::Reviewer, reason)),
+                Err(Refusal::NoteReason { note, .. }) if note == me()
+            ),
+            "{reason:?}"
+        );
+    }
+    assert!(matches!(
+        open().apply(&obsolete_event(Role::Reviewer, &"a".repeat(121))),
+        Err(Refusal::NoteReason {
+            error: NoteError::LineTooLong { chars: 121, .. },
+            ..
+        })
+    ));
+    assert!(
+        open()
+            .apply(&obsolete_event(Role::Reviewer, &"é".repeat(120)))
+            .is_ok()
+    );
+}
+
+#[test]
+fn moving_a_project_debt_to_the_project_is_refused() {
+    let project = stored(|debt| debt.base.scope = NoteScope::Project);
+    assert_eq!(
+        project.apply(&moved_event(Role::Reviewer)),
+        Err(Refusal::NoteAlreadyProject { note: me() })
+    );
+    for scope in [NoteScope::Mission(mis(7)), NoteScope::Mission(mis(1))] {
+        let debt = stored(|debt| debt.base.scope = scope);
+        assert_eq!(
+            applied(&debt, &moved_event(HUMAN)).base.scope,
+            NoteScope::Project
+        );
+    }
+}
+
+fn every_event() -> Vec<DebtEvent> {
+    vec![
+        claim_event(Role::Coder, a_commit()),
+        fixed_event(Role::Reviewer),
+        obsolete_event(Role::Reviewer, "Gone."),
+        moved_event(Role::Reviewer),
+    ]
+}
+
+#[test]
+fn only_an_open_debt_is_claimed_fixed_or_made_obsolete_and_a_move_is_always_allowed() {
+    let fixed = closed(DebtStatus::Fixed, Role::Reviewer, None);
+    let obsolete = closed(DebtStatus::Obsolete, HUMAN, Some("Gone."));
+    for (debt, status) in [(fixed, "fixed"), (obsolete, "obsolete")] {
+        for event in every_event() {
+            let result = debt.apply(&event);
+            match event {
+                DebtEvent::MovedToProject { .. } => {
+                    let moved = result.unwrap();
+                    assert_eq!(moved.base.scope, NoteScope::Project, "{status}");
+                    // The status and its record are kept.
+                    assert_eq!(moved.status, debt.status);
+                    assert_eq!(moved.record, debt.record);
+                    assert_eq!(moved.validate(), Ok(()));
+                }
+                DebtEvent::FixClaimed { .. }
+                | DebtEvent::Fixed { .. }
+                | DebtEvent::Obsoleted { .. } => {
+                    assert!(
+                        matches!(result, Err(Refusal::NoteNotOpen { note, .. }) if note == me()),
+                        "{status} {event:?}: {result:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_event_before_the_time_written_is_refused_and_the_same_second_is_not() {
+    let before = at(WRITTEN - 1);
+    for event in [
+        DebtEvent::FixClaimed {
+            by: Role::Coder,
+            at: before,
+            link: a_commit(),
+        },
+        DebtEvent::Fixed {
+            by: Role::Reviewer,
+            at: before,
+        },
+        DebtEvent::Obsoleted {
+            by: Role::Reviewer,
+            at: before,
+            reason: "Gone.".to_owned(),
+        },
+        DebtEvent::MovedToProject {
+            by: Role::Reviewer,
+            at: before,
+        },
+    ] {
+        assert_eq!(
+            open().apply(&event),
+            Err(Refusal::NoteBackwards {
+                note: me(),
+                at: before,
+                written: at(WRITTEN)
+            }),
+            "{event:?}"
+        );
+    }
+    let same = DebtEvent::Fixed {
+        by: Role::Reviewer,
+        at: at(WRITTEN),
+    };
+    assert!(open().apply(&same).is_ok());
+}
+
+#[test]
+fn a_refused_event_leaves_the_debt_as_it_was() {
+    let debt = applied(&open(), &claim_event(Role::Coder, a_commit()));
+    let before = debt.clone();
+    for event in [
+        fixed_event(Role::Coder),
+        obsolete_event(Role::Reviewer, ""),
+        claim_event(Role::Reviewer, a_commit()),
+    ] {
+        assert!(debt.apply(&event).is_err());
+        assert_eq!(debt, before);
+    }
+}
+
+#[test]
+fn replaying_a_claim_then_a_fix_gives_a_fixed_debt_that_validates() {
+    let events = [
+        claim_event(Role::Fixer, entity("FIX-0001")),
+        DebtEvent::Fixed {
+            by: Role::Reviewer,
+            at: at(WRITTEN + 20),
+        },
+    ];
+    let debt = open().replay(&events).unwrap();
+    assert_eq!(debt.status, DebtStatus::Fixed);
+    assert_eq!(debt.claims.len(), 1);
+    assert_eq!(debt.validate(), Ok(()));
+    // The claim cannot follow the fix.
+    let wrong = [events[1].clone(), events[0].clone()];
+    assert!(matches!(
+        open().replay(&wrong),
+        Err(Refusal::NoteNotOpen { .. })
+    ));
+}
+
+#[test]
+fn refusals_name_the_note_the_role_and_the_event_on_one_line() {
+    let refusal = open().apply(&fixed_event(Role::Coder)).unwrap_err();
+    let text = refusal.to_string();
+    assert!(text.contains("DBT-0001"), "{text}");
+    assert!(text.contains("coder"), "{text}");
+    assert!(!text.contains('\n'), "{text}");
+    let refusal = closed(DebtStatus::Fixed, HUMAN, None)
+        .apply(&fixed_event(Role::Reviewer))
+        .unwrap_err();
+    let text = refusal.to_string();
+    assert!(
+        text.contains("DBT-0001") && text.contains("fixed"),
+        "{text}"
+    );
+}
