@@ -1517,3 +1517,66 @@ fn the_list_of_placeholders_names_the_agent_session() {
     assert_eq!(found.key.as_deref(), Some("command"));
     assert!(found.why.contains("{agent_session}"), "{found:?}");
 }
+
+// DEC-0045: `resume` in agent.toml.
+
+#[test]
+fn a_config_has_no_resume_unless_it_says_so() {
+    assert_eq!(config().resume, None);
+}
+
+#[test]
+fn a_config_reads_resume_as_a_list_like_the_command() {
+    let config = AgentConfig::parse(RESUME_TEXT).unwrap();
+    assert_eq!(
+        config.resume,
+        Some(vec![
+            "agent".to_owned(),
+            "--resume".to_owned(),
+            "{agent_session}".to_owned()
+        ])
+    );
+    assert_eq!(config.command.first().map(String::as_str), Some("agent"));
+}
+
+#[test]
+fn a_resume_that_is_not_a_command_names_the_key() {
+    for (resume, why) in [
+        ("\"agent --resume\"", "must be a list of strings"),
+        ("3", "must be a list of strings"),
+        ("[\"agent\", 3]", "must hold only strings"),
+        ("[]", "must start with the program"),
+        ("[\"  \", \"--resume\"]", "must start with the program"),
+    ] {
+        let found = issue(&format!(
+            "command = [\"agent\"]\nresume = {resume}\nprompt = \"p\"\n"
+        ));
+        assert_eq!(found.key.as_deref(), Some("resume"), "{resume}: {found:?}");
+        assert!(found.why.contains(why), "{resume}: {found:?}");
+    }
+}
+
+#[test]
+fn the_unknown_key_message_lists_resume() {
+    let found = issue("command = [\"agent\"]\nprompt = \"p\"\nresum = [\"a\"]\n");
+    assert_eq!(found.key.as_deref(), Some("resum"));
+    assert!(found.why.contains("resume"), "{found:?}");
+}
+
+#[test]
+fn an_unknown_placeholder_in_resume_is_found_when_it_is_used() {
+    let config = AgentConfig::parse(
+        "command = [\"agent\"]\nresume = [\"agent\", \"{nonsense}\"]\nprompt = \"p\"\n",
+    )
+    .unwrap();
+    let found = super::plan(
+        &config,
+        &bare(1),
+        Role::Coder,
+        None,
+        &Launching::Resume(uuid(2)),
+    )
+    .unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("resume"), "{found:?}");
+    assert!(found.why.contains("{nonsense}"), "{found:?}");
+}
