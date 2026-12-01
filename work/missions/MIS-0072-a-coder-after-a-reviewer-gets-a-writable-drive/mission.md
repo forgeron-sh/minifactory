@@ -1,7 +1,7 @@
 +++
 id = "MIS-0072"
 title = "A writer launched after a reader in the same worktree gets the mission drive writable again, and a stop is printed once"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
