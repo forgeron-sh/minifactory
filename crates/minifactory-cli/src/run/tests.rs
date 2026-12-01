@@ -47,6 +47,21 @@ fn filled(
     }
 }
 
+/// A plan for a session that starts fresh, so the tests of the placeholders before
+/// DEC-0045 read as they did.
+fn plan(
+    config: &AgentConfig,
+    mission: &MissionSnapshot,
+    role: Role,
+    lane: Option<Lane>,
+) -> Result<LaunchPlan, ConfigIssue> {
+    super::plan(config, mission, role, lane, &Launching::Fresh(uuid(1)))
+}
+
+fn uuid(number: u8) -> AgentSessionId {
+    AgentSessionId::from_random([number; 16])
+}
+
 fn issue(text: &str) -> ConfigIssue {
     AgentConfig::parse(text).unwrap_err()
 }
@@ -65,6 +80,7 @@ fn a_config_reads_the_command_and_the_prompt() {
                 "--model".to_owned(),
                 "opus".to_owned()
             ],
+            resume: None,
             prompt: "You are the {role} of {mission}, in the {lane} lane. Read {mission} first."
                 .to_owned(),
             heartbeat_seconds: DEFAULT_HEARTBEAT,
@@ -1434,4 +1450,70 @@ fn the_coder_of_a_merge_round_runs_on_the_missions_model_even_at_the_last_round(
         model_of(&Models::default(), &mission, Role::Coder),
         Ok("sonnet".to_owned())
     );
+}
+
+// DEC-0045: the agent session id.
+
+const RESUME_TEXT: &str = r#"
+command = ["agent", "--session-id", "{agent_session}"]
+resume = ["agent", "--resume", "{agent_session}"]
+prompt = "{role} of {mission}, session {agent_session}"
+"#;
+
+#[test]
+fn the_agent_session_is_a_placeholder_of_the_command_and_the_prompt() {
+    let id = uuid(1);
+    let config = AgentConfig::parse(&RESUME_TEXT.replace("resume = ", "# resume = ")).unwrap();
+    let plan = super::plan(
+        &config,
+        &bare(1),
+        Role::Coder,
+        None,
+        &Launching::Fresh(id.clone()),
+    )
+    .unwrap();
+    assert_eq!(
+        plan.args,
+        [
+            "--session-id".to_owned(),
+            id.to_string(),
+            format!("coder of MIS-0001, session {id}")
+        ]
+    );
+}
+
+#[test]
+fn the_agent_session_is_a_placeholder_of_resume() {
+    let earlier = uuid(2);
+    let config = AgentConfig::parse(RESUME_TEXT).unwrap();
+    let plan = super::plan(
+        &config,
+        &bare(1),
+        Role::Coder,
+        None,
+        &Launching::Resume(earlier.clone()),
+    )
+    .unwrap();
+    assert_eq!(plan.program, "agent");
+    assert_eq!(
+        plan.args,
+        [
+            "--resume".to_owned(),
+            earlier.to_string(),
+            format!("coder of MIS-0001, session {earlier}")
+        ]
+    );
+}
+
+#[test]
+fn the_list_of_placeholders_names_the_agent_session() {
+    let config = AgentConfig::parse("command = [\"agent\"]\nprompt = \"{nonsense}\"\n").unwrap();
+    let found = plan(&config, &bare(1), Role::Coder, None).unwrap_err();
+    assert!(found.why.contains("{agent_session}"), "{found:?}");
+    assert!(CONFIG_FORMAT.contains("{agent_session}"));
+    let config =
+        AgentConfig::parse("command = [\"agent\", \"{nonsense}\"]\nprompt = \"p\"\n").unwrap();
+    let found = plan(&config, &bare(1), Role::Coder, None).unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("command"));
+    assert!(found.why.contains("{agent_session}"), "{found:?}");
 }

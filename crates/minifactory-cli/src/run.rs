@@ -11,9 +11,10 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use minifactory_model::{
-    Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission,
-    MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role,
-    Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
+    AgentSessionId, Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane,
+    MAX_FIX_ROUNDS, Mission, MissionId, MissionSnapshot, MissionState, ModelName, Question,
+    QuestionId, QuestionState, Role, Session, SessionEnd, SessionEvent, SessionId, SessionState,
+    Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, LogKept, Record, Store, StoreError};
@@ -162,6 +163,9 @@ pub struct AgentConfig {
     pub models: Models,
     /// The program, then its arguments; never empty.
     pub command: Vec<String>,
+    /// The program and arguments that resume an agent session, when the agent can
+    /// (DEC-0045): like `command`, with `{agent_session}` naming the session to resume.
+    pub resume: Option<Vec<String>>,
     /// The template of the prompt, given to the program as its last argument.
     pub prompt: String,
     /// How often a running session writes its heartbeat.
@@ -302,6 +306,7 @@ impl AgentConfig {
         Ok(Self {
             models,
             command,
+            resume: None,
             prompt,
             heartbeat_seconds,
         })
@@ -416,6 +421,44 @@ fn render(
     Ok(rendered)
 }
 
+/// How a session starts: fresh, under the agent session id `run` made, or resuming the
+/// earlier agent session whose id it keeps (DEC-0045).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launching {
+    Fresh(AgentSessionId),
+    Resume(AgentSessionId),
+}
+
+impl Launching {
+    /// The agent session id the session records as its own: a resumed session keeps
+    /// the id it resumes.
+    pub const fn agent_session(&self) -> &AgentSessionId {
+        match self {
+            Launching::Fresh(id) | Launching::Resume(id) => id,
+        }
+    }
+
+    /// The id the session resumed, when it did.
+    pub const fn resumed(&self) -> Option<&AgentSessionId> {
+        match self {
+            Launching::Fresh(_) => None,
+            Launching::Resume(id) => Some(id),
+        }
+    }
+}
+
+/// The agent session `role` resumes on `mission`, when DEC-0045's conditions all hold.
+pub fn resumable(
+    config: &AgentConfig,
+    mission: &MissionSnapshot,
+    role: Role,
+    sessions: &[Session],
+    host: &str,
+) -> Option<AgentSessionId> {
+    let _ = (config, mission, role, sessions, host);
+    None
+}
+
 /// The program to launch, its arguments and the one environment change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchPlan {
@@ -452,7 +495,9 @@ pub fn plan(
     mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
+    launching: &Launching,
 ) -> Result<LaunchPlan, ConfigIssue> {
+    let _ = launching;
     let prompt = render(
         &config.prompt,
         "prompt",
@@ -1096,8 +1141,14 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     refuse_inside_tree(&store, &path, &what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
-    let plan = plan(&config, read.board().mission(), role, request.lane)
-        .map_err(|issue| config_failure(&what, &path, &issue))?;
+    let plan = plan(
+        &config,
+        read.board().mission(),
+        role,
+        request.lane,
+        &Launching::Fresh(AgentSessionId::from_random([0; 16])),
+    )
+    .map_err(|issue| config_failure(&what, &path, &issue))?;
     let outside_line = outside_worktree_line(&store, id, role).filter(|_| request.warn_outside);
     let planted_line = planted.as_ref().map(|planted| {
         format!(
