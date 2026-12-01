@@ -1752,3 +1752,518 @@ fn notes_writes_nothing_and_ignores_a_well_formed_role_marker() {
     }
     assert_eq!(state_of(&repo.path), before);
 }
+
+// Milestone 2: the filters by scope, property and mission.
+
+/// `notes` with `args`, which must be refused as a usage error before anything is read:
+/// the line on stderr.
+fn usage_refused(repo: &Repo, args: &[&str]) -> String {
+    let mut all = vec!["notes"];
+    all.extend_from_slice(args);
+    let before = state_of(&repo.path);
+    let run = with(&repo.path, None, None, &all);
+    let line = run.assert_usage_error().to_owned();
+    assert_eq!(run.stdout, "", "{all:?}");
+    assert_eq!(state_of(&repo.path), before, "{all:?} wrote");
+    line
+}
+
+/// A note written at `scope` with its own properties changed by `extra`.
+fn written(repo: &Repo, word: &str, scope: &str, extra: &[&str]) -> String {
+    let mut args = vec!["note", "write", word, "--title", "T", "--scope", scope];
+    args.extend_from_slice(extra);
+    if word == "alert" {
+        args.extend(["--link", "MIS-0001"]);
+    }
+    let run = with(&repo.path, None, None, &args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+#[test]
+fn scope_keeps_the_notes_at_that_scope_and_initiative_names_its_decision() {
+    let repo = seeded();
+    let at_project = written(&repo, "note", "project", &[]);
+    let first = written(&repo, "trap", "MIS-0001", &[]);
+    let also_first = written(&repo, "alert", "MIS-0001", &["--level", "warning"]);
+    let second = written(
+        &repo,
+        "debt",
+        "MIS-0002",
+        &["--priority", "low", "--effort", "S"],
+    );
+    for (scope, want) in [
+        ("project", vec![at_project.clone()]),
+        ("MIS-0001", vec![first.clone(), also_first.clone()]),
+        ("MIS-0002", vec![second.clone()]),
+        ("MIS-0099", Vec::new()),
+    ] {
+        let run = listing(&repo, &["--scope", scope]);
+        assert_eq!(sorted(ids(&run)), sorted(want), "--scope {scope}");
+    }
+    // A scope that moved: a note moved to the project is listed there and no more at its mission.
+    step(&repo.path, &["note", "move-to-project", &first]);
+    assert_eq!(
+        sorted(ids(&listing(&repo, &["--scope", "project"]))),
+        sorted(vec![at_project, first])
+    );
+    assert_eq!(ids(&listing(&repo, &["--scope", "MIS-0001"])), [also_first]);
+    let line = usage_refused(&repo, &["--scope", "initiative"]);
+    assert!(line.contains("DEC-0048"), "{line}");
+    let line = usage_refused(&repo, &["--scope", "somewhere"]);
+    assert!(line.contains("somewhere"), "{line}");
+}
+
+/// Notes with each property given a value, and a debt stored without any.
+struct Props {
+    repo: Repo,
+    debt_high_s: String,
+    debt_low_xl: String,
+    defect: String,
+    defect_low: String,
+    risk: String,
+    alert_warning: String,
+    alert_critical: String,
+    note: String,
+    trap: String,
+    stored: DebtId,
+}
+
+fn with_properties() -> Props {
+    let repo = seeded();
+    let debt_high_s = written(
+        &repo,
+        "debt",
+        "MIS-0001",
+        &["--priority", "high", "--effort", "S"],
+    );
+    let debt_low_xl = written(
+        &repo,
+        "debt",
+        "MIS-0001",
+        &["--priority", "low", "--effort", "XL"],
+    );
+    let defect = written(
+        &repo,
+        "defect",
+        "MIS-0001",
+        &[
+            "--severity",
+            "high",
+            "--effort",
+            "S",
+            "--evidence",
+            "reproduced",
+            "--actor",
+            "crafted",
+        ],
+    );
+    let defect_low = written(
+        &repo,
+        "defect",
+        "MIS-0001",
+        &[
+            "--severity",
+            "low",
+            "--effort",
+            "M",
+            "--evidence",
+            "read only",
+            "--actor",
+            "normal use",
+        ],
+    );
+    let risk = written(
+        &repo,
+        "risk",
+        "MIS-0001",
+        &["--severity", "high", "--actor", "crafted"],
+    );
+    let alert_warning = written(&repo, "alert", "MIS-0001", &["--level", "warning"]);
+    let alert_critical = written(&repo, "alert", "MIS-0001", &["--level", "critical"]);
+    let note = written(&repo, "note", "MIS-0001", &[]);
+    let trap = written(&repo, "trap", "MIS-0001", &[]);
+    let stored = stored_debt(&repo.store(), 1_000, true);
+    Props {
+        repo,
+        debt_high_s,
+        debt_low_xl,
+        defect,
+        defect_low,
+        risk,
+        alert_warning,
+        alert_critical,
+        note,
+        trap,
+        stored,
+    }
+}
+
+#[test]
+fn each_property_option_keeps_the_types_that_have_it_with_that_value() {
+    let p = with_properties();
+    let keeps = |args: &[&str]| sorted(ids(&listing(&p.repo, args)));
+    assert_eq!(keeps(&["--priority", "high"]), vec![p.debt_high_s.clone()]);
+    assert_eq!(keeps(&["--priority", "low"]), vec![p.debt_low_xl.clone()]);
+    assert_eq!(keeps(&["--priority", "urgent"]), Vec::<String>::new());
+    assert_eq!(
+        keeps(&["--effort", "S"]),
+        sorted(vec![p.debt_high_s.clone(), p.defect.clone()])
+    );
+    assert_eq!(keeps(&["--effort", "XL"]), vec![p.debt_low_xl.clone()]);
+    assert_eq!(
+        keeps(&["--severity", "high"]),
+        sorted(vec![p.defect.clone(), p.risk.clone()])
+    );
+    assert_eq!(keeps(&["--severity", "low"]), vec![p.defect_low.clone()]);
+    assert_eq!(keeps(&["--evidence", "reproduced"]), vec![p.defect.clone()]);
+    assert_eq!(
+        keeps(&["--evidence", "read only"]),
+        vec![p.defect_low.clone()]
+    );
+    assert_eq!(
+        keeps(&["--actor", "crafted"]),
+        sorted(vec![p.defect.clone(), p.risk.clone()])
+    );
+    assert_eq!(
+        keeps(&["--actor", "normal use"]),
+        vec![p.defect_low.clone()]
+    );
+    assert_eq!(
+        keeps(&["--level", "warning"]),
+        vec![p.alert_warning.clone()]
+    );
+    assert_eq!(
+        keeps(&["--level", "critical"]),
+        vec![p.alert_critical.clone()]
+    );
+    // The options combine: severity and effort both belong to a defect only.
+    assert_eq!(
+        keeps(&["--severity", "high", "--effort", "S"]),
+        vec![p.defect.clone()]
+    );
+    assert_eq!(
+        keeps(&[
+            "--severity",
+            "high",
+            "--actor",
+            "crafted",
+            "--evidence",
+            "reproduced"
+        ]),
+        vec![p.defect.clone()]
+    );
+    assert_eq!(
+        keeps(&["--priority", "high", "--severity", "high"]),
+        Vec::<String>::new()
+    );
+    // A property with a type is a type filter too.
+    assert_eq!(
+        keeps(&["--type", "risk", "--severity", "high"]),
+        vec![p.risk.clone()]
+    );
+    // Without a property option, notes without properties are listed.
+    assert!(keeps(&[]).contains(&p.note) && keeps(&[]).contains(&p.trap));
+}
+
+#[test]
+fn a_stored_note_whose_property_is_empty_is_never_kept_by_that_property() {
+    let p = with_properties();
+    let stored = p.stored.to_string();
+    assert!(ids(&listing(&p.repo, &[])).contains(&stored));
+    for value in ["urgent", "high", "medium", "low"] {
+        let run = listing(&p.repo, &["--priority", value]);
+        assert!(!ids(&run).contains(&stored), "--priority {value}");
+    }
+    for value in ["XS", "S", "M", "L", "XL"] {
+        let run = listing(&p.repo, &["--effort", value]);
+        assert!(!ids(&run).contains(&stored), "--effort {value}");
+    }
+    // Still listed by what does not look at the property.
+    assert!(ids(&listing(&p.repo, &["--type", "debt"])).contains(&stored));
+}
+
+#[test]
+fn a_property_a_type_lacks_or_a_value_that_is_none_is_a_usage_error() {
+    let p = with_properties();
+    let repo = &p.repo;
+    for (args, named) in [
+        (&["--type", "trap", "--priority", "high"][..], "trap"),
+        (&["--type", "note", "--level", "warning"], "note"),
+        (&["--type", "debt", "--severity", "high"], "debt"),
+        (&["--type", "risk", "--effort", "S"], "risk"),
+        (&["--type", "alert", "--actor", "crafted"], "alert"),
+        (&["--type", "defect", "--priority", "high"], "defect"),
+        (&["--type", "debt", "--evidence", "reproduced"], "debt"),
+    ] {
+        let line = usage_refused(repo, args);
+        assert!(line.contains(named), "{args:?}: {line}");
+    }
+    // The message names the type's own properties.
+    let line = usage_refused(repo, &["--type", "debt", "--severity", "high"]);
+    assert!(
+        line.contains("priority") && line.contains("effort"),
+        "{line}"
+    );
+    let line = usage_refused(repo, &["--type", "defect", "--priority", "high"]);
+    for property in ["severity", "effort", "evidence", "actor"] {
+        assert!(line.contains(property), "{line}");
+    }
+    let line = usage_refused(repo, &["--type", "alert", "--actor", "crafted"]);
+    assert!(line.contains("level"), "{line}");
+    // Values none of the type's accepts, as `note write` refuses them.
+    for (args, named) in [
+        (&["--severity", "huge"][..], "huge"),
+        (&["--priority", "huge"], "huge"),
+        (&["--effort", "XXL"], "XXL"),
+        (&["--evidence", "guessed"], "guessed"),
+        (&["--actor", "nobody"], "nobody"),
+        (&["--level", "fatal"], "fatal"),
+        (&["--type", "trap", "--severity", "huge"], "huge"),
+        (&["--evidence", "read-only"], "read-only"),
+    ] {
+        let line = usage_refused(repo, args);
+        assert!(line.contains(named), "{args:?}: {line}");
+    }
+    // Each option once.
+    let run = with(
+        &repo.path,
+        None,
+        None,
+        &["notes", "--priority", "high", "--priority", "low"],
+    );
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+}
+
+/// MIS-0001 touches `crates/a/**` and `docs/guide.md`, MIS-0002 touches nothing, MIS-0003
+/// touches `crates/b/src/*.rs`.
+struct Touched {
+    repo: Repo,
+    /// A debt linked to `crates/a/src/lib.rs`, at MIS-0001.
+    first: String,
+    /// A note linked to `README.md` and then to `docs/guide.md`: its second link matches.
+    second_link: String,
+    /// A trap linked to `crates/b/src/main.rs`.
+    other_mission: String,
+    /// A risk linked only to a drive path that looks like a match.
+    drive_only: String,
+    /// A defect linked only to an entity.
+    entity_only: String,
+    /// An alert linked to MIS-0001 and to `crates/a/other.rs`.
+    alert: String,
+    /// A debt with no link.
+    unlinked: String,
+}
+
+fn touching(repo: &Repo, name: &str, touches: &[&str]) {
+    let quoted: Vec<String> = touches.iter().map(|touch| format!("{touch:?}")).collect();
+    let text = plan_text(name, &[]).replacen(
+        "decided = []",
+        &format!("decided = []\ntouches = [{}]", quoted.join(", ")),
+        1,
+    );
+    let plan = plan_file(&repo.outside(), name, &text);
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+}
+
+fn touched() -> Touched {
+    let repo = Repo::new();
+    touching(&repo, "First", &["crates/a/**", "docs/guide.md"]);
+    touching(&repo, "Second", &[]);
+    touching(&repo, "Third", &["crates/b/src/*.rs"]);
+    let drive = repo
+        .store()
+        .list::<minifactory_model::DriveId>()
+        .unwrap()
+        .ids
+        .first()
+        .copied()
+        .unwrap();
+    let debt = ["--priority", "high", "--effort", "S"];
+    let with_links = |word: &str, scope: &str, extra: &[&str], links: &[&str]| {
+        let mut args = vec!["note", "write", word, "--title", "T", "--scope", scope];
+        args.extend_from_slice(extra);
+        for link in links {
+            args.extend(["--link", link]);
+        }
+        let run = with(&repo.path, None, None, &args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+    };
+    let drive_link = format!("{drive}:crates/a/x.md");
+    let first = with_links("debt", "MIS-0001", &debt, &["crates/a/src/lib.rs@abcdef1"]);
+    let second_link = with_links(
+        "note",
+        "project",
+        &[],
+        &["README.md@abcdef1", "docs/guide.md@abcdef1"],
+    );
+    let other_mission = with_links("trap", "MIS-0003", &[], &["crates/b/src/main.rs@abcdef1"]);
+    let drive_only = with_links(
+        "risk",
+        "project",
+        &["--severity", "low", "--actor", "crafted"],
+        &[&drive_link],
+    );
+    let entity_only = with_links(
+        "defect",
+        "MIS-0001",
+        &[
+            "--severity",
+            "low",
+            "--effort",
+            "S",
+            "--evidence",
+            "reproduced",
+            "--actor",
+            "crafted",
+        ],
+        &["MIL-0001"],
+    );
+    let alert = with_links(
+        "alert",
+        "MIS-0001",
+        &["--level", "warning"],
+        &["MIS-0001", "crates/a/other.rs@abcdef1"],
+    );
+    let unlinked = with_links("debt", "project", &debt, &[]);
+    Touched {
+        repo,
+        first,
+        second_link,
+        other_mission,
+        drive_only,
+        entity_only,
+        alert,
+        unlinked,
+    }
+}
+
+#[test]
+fn for_keeps_the_notes_with_a_code_link_a_touch_of_the_mission_matches() {
+    let t = touched();
+    let keeps = |args: &[&str]| sorted(ids(&listing(&t.repo, args)));
+    // The second link of a note matches when its first does not; a drive path, an entity
+    // and no link never match.
+    assert_eq!(
+        keeps(&["--for", "MIS-0001"]),
+        sorted(vec![
+            t.first.clone(),
+            t.second_link.clone(),
+            t.alert.clone()
+        ])
+    );
+    assert_eq!(keeps(&["--for", "MIS-0003"]), vec![t.other_mission.clone()]);
+    for dropped in [&t.drive_only, &t.entity_only, &t.unlinked] {
+        for mission in ["MIS-0001", "MIS-0003"] {
+            assert!(
+                !keeps(&["--for", mission]).contains(dropped),
+                "{dropped} for {mission}"
+            );
+        }
+    }
+    // Without --for they are all listed.
+    assert_eq!(keeps(&[]).len(), 7);
+}
+
+#[test]
+fn for_combines_with_the_other_filters() {
+    let t = touched();
+    let keeps = |args: &[&str]| sorted(ids(&listing(&t.repo, args)));
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--type", "debt", "--status", "open"]),
+        vec![t.first.clone()]
+    );
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--type", "alert", "--status", "raised"]),
+        vec![t.alert.clone()]
+    );
+    // A type the matching notes are not of, and a status they do not have.
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--type", "trap"]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--status", "acknowledged"]),
+        Vec::<String>::new()
+    );
+    step(&t.repo.path, &["note", "acknowledge", &t.alert]);
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--status", "acknowledged"]),
+        vec![t.alert.clone()]
+    );
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--status", "raised"]),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--all", "--type", "alert"]),
+        vec![t.alert.clone()]
+    );
+    // Scope, property and mission together.
+    assert_eq!(
+        keeps(&["--for", "MIS-0001", "--scope", "project"]),
+        vec![t.second_link.clone()]
+    );
+    assert_eq!(
+        keeps(&[
+            "--for",
+            "MIS-0001",
+            "--scope",
+            "MIS-0001",
+            "--priority",
+            "high"
+        ]),
+        vec![t.first.clone()]
+    );
+    assert_eq!(
+        keeps(&["--for", "MIS-0003", "--scope", "MIS-0001"]),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn for_a_mission_without_touches_says_so_first_and_lists_what_the_others_keep() {
+    let t = touched();
+    let said = "MIS-0002 has no touches: every note is listed";
+    let run = listing(&t.repo, &["--for", "MIS-0002"]);
+    assert_eq!(run.stdout.lines().next(), Some(said), "{}", run.stdout);
+    assert_eq!(ids(&run), ids(&listing(&t.repo, &[])));
+    assert_eq!(ids(&run).len(), 7);
+    // The other filters still apply.
+    let run = listing(&t.repo, &["--for", "MIS-0002", "--type", "debt"]);
+    assert_eq!(run.stdout.lines().next(), Some(said), "{}", run.stdout);
+    assert_eq!(
+        sorted(ids(&run)),
+        sorted(vec![t.first.clone(), t.unlinked.clone()])
+    );
+    let run = listing(&t.repo, &["--for", "MIS-0002", "--scope", "MIS-0003"]);
+    assert_eq!(ids(&run), vec![t.other_mission.clone()]);
+    // With --json the rows are stdout's and the line is stderr's.
+    let json = with(
+        &t.repo.path,
+        None,
+        None,
+        &["notes", "--for", "MIS-0002", "--json"],
+    );
+    assert_eq!(json.code, 0, "{}", json.stderr);
+    assert_eq!(json.json_lines().len(), 7, "{}", json.stdout);
+    assert!(json.stderr.contains(said), "{}", json.stderr);
+    // A mission with touches prints no such line.
+    let run = listing(&t.repo, &["--for", "MIS-0001"]);
+    assert!(!run.stdout.contains("no touches"), "{}", run.stdout);
+}
+
+#[test]
+fn for_a_mission_that_does_not_exist_fails_and_a_malformed_identifier_is_a_usage_error() {
+    let t = touched();
+    let before = state_of(&t.repo.path);
+    let run = with(&t.repo.path, None, None, &["notes", "--for", "MIS-0099"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("MIS-0099"), "{line}");
+    assert_eq!(run.stdout, "");
+    let line = usage_refused(&t.repo, &["--for", "nowhere"]);
+    assert!(line.contains("nowhere"), "{line}");
+    assert_eq!(state_of(&t.repo.path), before);
+}
