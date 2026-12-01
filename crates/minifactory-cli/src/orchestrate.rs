@@ -461,9 +461,10 @@ fn stopped_output(verb: Verb, id: MissionId, stop: &Stop, steps: &[String]) -> O
         ],
         value,
     );
-    // The screen drawn while it worked ends with the failure on stderr: `✗`, its reason
-    // and the `→` line. Saying it again on stdout would repeat it.
-    if crate::live::enabled() {
+    // The human form says a stop once: the failure on stderr has `✗`, its reason and the
+    // `→` line, whether or not the live screen was drawn. Saying it again on stdout would
+    // repeat it.
+    if crate::form::reader().form == crate::form::Form::Human {
         output = output.with_human(Vec::new());
     }
     output.failed(Failure::new(
