@@ -20,5 +20,7 @@ On 2026-12-01 the human approved the supervising agent's proposal and delegated 
 
 ## Consequences
 
+- DEC-0034 says the end of `run`'s session is written with `Store::append`, never under the lock. For the end, this decision replaces that line: a write of two refs takes the lock, as DEC-0034 says of every such write. So that a held lock never loses the end, a combined write that cannot be made (the lock not released in time, the log ref taken) falls back to the end alone, with one warning about the log. Heartbeats and lost sessions stay as DEC-0034 says.
+
 - `logs <SES>` on an ended session always finds its log in the store, unless its file could not be read.
 - The write path of a session's end gains a store function that moves two refs at once; the store's transaction code is the place for it.
