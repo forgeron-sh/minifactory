@@ -8,7 +8,7 @@ Reviewed head `905e70c`. Brief: `fix-brief-1.md`, one item.
 
 **Changed:** `history(sessions, merged, now)` also keeps a session with no end whose `Session::state(now)` is stale. It is drawn `✗ <role> SES-n <duration> lost`, in session order with the others, whatever the role, with the duration from its start to its last heartbeat. A running session (fresh heartbeat) is still not a past line. `orchestrate::history_of` passes `write::now()`. The history is built once, at the first read, so the session the launch then records lost is already drawn and is not drawn again (checked in the last frame).
 
-**Tests, written first (commit `f4a1f4b` tests; fail at the reviewed behaviour):**
+**Tests, written first (commit `4eae024` tests; fail at the reviewed behaviour):**
 - `live::history_tests`: `a_stale_coder_is_crossed_as_lost_in_its_place_in_the_order` and `a_stale_reviewer_and_a_stale_fixer_are_crossed_as_lost_too` fail on the stub; `a_running_session_with_a_fresh_heartbeat_is_not_a_past_phase` passes before and after (guards preserved behaviour).
 - `run_screen::a_stale_session_opens_the_screen_as_lost_and_is_drawn_once`, on a pseudo-terminal with the fake agent, the stale coder recorded as in `run_sessions`: fails before (no SES-0001 line in the first frame); now the first frame holds `✗ ... lost`, and the last frame lists SES-0001, SES-0002, SES-0003 once each.
 
