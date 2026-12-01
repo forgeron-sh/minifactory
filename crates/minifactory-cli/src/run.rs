@@ -49,7 +49,7 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
 
 /// What `[models]` of `agent.toml` holds (DEC-0029).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -314,7 +314,7 @@ impl AgentConfig {
 }
 
 /// The placeholders a prompt or an argument of `command` may use.
-const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty} or {model}";
+const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty}, {model} or {agent_session}";
 
 /// The value of `{model}` for `role` on `mission`: the mission's own for the coder and
 /// for the fixer of the rounds before the last, the `[models]` entry of the role for the
@@ -359,6 +359,7 @@ fn render(
     mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
+    agent_session: &AgentSessionId,
 ) -> Result<String, ConfigIssue> {
     let id = mission.mission.id;
     let mut rendered = String::new();
@@ -380,6 +381,7 @@ fn render(
         let value = match name {
             "mission" => id.to_string(),
             "role" => role.as_str().to_owned(),
+            "agent_session" => agent_session.to_string(),
             "lane" => match mission.mission.lane.or(lane) {
                 Some(lane) => lane.as_str().to_owned(),
                 None => {
@@ -497,7 +499,7 @@ pub fn plan(
     lane: Option<Lane>,
     launching: &Launching,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    let _ = launching;
+    let agent_session = launching.agent_session();
     let prompt = render(
         &config.prompt,
         "prompt",
@@ -505,6 +507,7 @@ pub fn plan(
         mission,
         role,
         lane,
+        agent_session,
     )?;
     let (program, args) = config
         .command
@@ -513,7 +516,17 @@ pub fn plan(
     // The program is copied as it is, so a mission's data never chooses what runs.
     let mut filled = args
         .iter()
-        .map(|arg| render(arg, "command", &config.models, mission, role, lane))
+        .map(|arg| {
+            render(
+                arg,
+                "command",
+                &config.models,
+                mission,
+                role,
+                lane,
+                agent_session,
+            )
+        })
         .collect::<Result<Vec<String>, ConfigIssue>>()?;
     filled.push(prompt);
     Ok(LaunchPlan {
