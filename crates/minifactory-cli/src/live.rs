@@ -58,6 +58,8 @@ pub enum PhaseState {
     Failed {
         seconds: u64,
     },
+    /// A phase that ended before this call and has no time to show: `merge`.
+    Settled,
     Pending,
 }
 
@@ -76,6 +78,14 @@ pub struct Frame {
     pub meta: String,
     pub phases: Vec<Phase>,
     pub tail: Vec<String>,
+}
+
+/// The phases a mission already went through, from its recorded sessions of any state:
+/// oldest first, one for each session that ended, and `merge` when the mission was merged
+/// before this call. A session with no end is not past: it is the running line.
+pub fn history(sessions: &[minifactory_model::Session], merged: bool) -> Vec<Phase> {
+    let _ = (sessions, merged);
+    Vec::new()
 }
 
 /// `frame` with the phases still to come after those it has: `checks` and `merge`, and
@@ -284,6 +294,10 @@ pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
                 paint_with(colour, Tone::Danger, &format!("✗ {label}")),
                 elapsed(*seconds, false)
             )),
+            PhaseState::Settled => lines.push(format!(
+                "  {}",
+                paint_with(colour, Tone::Success, &format!("✓ {label}"))
+            )),
             PhaseState::Pending => lines.push(format!("  ○ {}", plain(&phase.label))),
         }
     }
@@ -460,6 +474,211 @@ mod tests {
             lines.last().map(String::as_str),
             Some("  ✗ coder  SES-0001  3s interrupted")
         );
+    }
+
+    mod history_tests {
+        use minifactory_model::{
+            Ending, MissionId, Role, Session, SessionEnd, SessionId, Timestamp,
+        };
+
+        use super::super::*;
+
+        fn session(n: u32, role: Role, start: u64, end: Option<SessionEnd>) -> Session {
+            Session {
+                id: SessionId::new(n),
+                mission: MissionId::new(1),
+                role,
+                host: "h".to_owned(),
+                started_at: Timestamp::from_unix_seconds(start),
+                interval_seconds: 10,
+                last_heartbeat: Timestamp::from_unix_seconds(start),
+                end,
+                agent_session: None,
+                resumed: None,
+            }
+        }
+
+        fn ended(at: u64, how: Ending) -> Option<SessionEnd> {
+            Some(SessionEnd::Ended {
+                at: Timestamp::from_unix_seconds(at),
+                how,
+            })
+        }
+
+        fn lines(phases: Vec<Phase>) -> Vec<String> {
+            render(
+                &Frame {
+                    phases,
+                    ..Frame::default()
+                },
+                false,
+                80,
+            )
+            .into_iter()
+            .skip(2)
+            .map(|line| line.trim().to_owned())
+            .collect()
+        }
+
+        fn done(n: u32, role: Role, start: u64, end: u64) -> Session {
+            session(n, role, start, ended(end, Ending::Exited { code: 0 }))
+        }
+
+        #[test]
+        fn no_session_is_no_phase() {
+            assert!(history(&[], false).is_empty());
+        }
+
+        #[test]
+        fn a_coder_that_is_done_is_one_line_with_its_duration() {
+            let phases = history(&[done(4, Role::Coder, 100, 158)], false);
+            assert_eq!(lines(phases), ["✓ coder  SES-0004  58s"]);
+        }
+
+        #[test]
+        fn a_coder_a_reviewer_a_fixer_and_a_reviewer_come_oldest_first() {
+            // Given out of order: the order is the sessions', not the slice's.
+            let phases = history(
+                &[
+                    done(4, Role::Reviewer, 400, 430),
+                    done(1, Role::Coder, 0, 58),
+                    done(3, Role::Fixer, 300, 372),
+                    done(2, Role::Reviewer, 100, 130),
+                ],
+                false,
+            );
+            assert_eq!(
+                lines(phases),
+                [
+                    "✓ coder     SES-0001  58s",
+                    "✓ reviewer  SES-0002  30s",
+                    "✓ fixer     SES-0003  1m12s",
+                    "✓ reviewer  SES-0004  30s",
+                ]
+            );
+        }
+
+        #[test]
+        fn a_merge_round_shows_as_the_sessions_of_the_round() {
+            let phases = history(
+                &[
+                    done(1, Role::Coder, 0, 10),
+                    done(2, Role::Reviewer, 10, 20),
+                    done(3, Role::Coder, 30, 45),
+                    done(4, Role::Reviewer, 50, 60),
+                ],
+                false,
+            );
+            assert_eq!(
+                phases.iter().map(|p| p.label.as_str()).collect::<Vec<_>>(),
+                ["coder", "reviewer", "coder", "reviewer"]
+            );
+        }
+
+        #[test]
+        fn a_session_still_live_is_not_a_past_phase() {
+            let phases = history(
+                &[
+                    done(1, Role::Coder, 0, 10),
+                    session(2, Role::Reviewer, 20, None),
+                ],
+                false,
+            );
+            assert_eq!(lines(phases), ["✓ coder  SES-0001  10s"]);
+        }
+
+        #[test]
+        fn a_session_that_ended_waiting_is_crossed_with_the_word_waiting() {
+            let phases = history(
+                &[session(15, Role::Coder, 0, ended(21, Ending::Waiting))],
+                false,
+            );
+            assert_eq!(lines(phases), ["✗ coder  SES-0015  21s waiting"]);
+        }
+
+        #[test]
+        fn every_ending_but_exit_0_is_crossed_with_its_words() {
+            for (how, words) in [
+                (Ending::Exited { code: 2 }, "exited 2"),
+                (Ending::TimedOut, "timed-out"),
+                (Ending::Interrupted, "interrupted"),
+                (Ending::Failed, "failed"),
+            ] {
+                let phases = history(&[session(1, Role::Coder, 0, ended(5, how))], false);
+                assert_eq!(lines(phases), [format!("✗ coder  SES-0001  5s {words}")]);
+            }
+            let lost = session(
+                1,
+                Role::Coder,
+                0,
+                Some(SessionEnd::Lost {
+                    at: Timestamp::from_unix_seconds(7),
+                }),
+            );
+            assert_eq!(
+                lines(history(&[lost], false)),
+                ["✗ coder  SES-0001  7s lost"]
+            );
+        }
+
+        #[test]
+        fn a_merge_done_before_the_call_is_the_last_line() {
+            let phases = history(&[done(1, Role::Coder, 0, 10)], true);
+            assert_eq!(lines(phases), ["✓ coder  SES-0001  10s", "✓ merge"]);
+        }
+
+        #[test]
+        fn a_frame_after_the_history_has_this_calls_phases_then_the_pending_ones() {
+            let mut frame = Frame {
+                phases: history(&[done(1, Role::Coder, 0, 10)], false),
+                ..Frame::default()
+            };
+            frame.phases.push(Phase {
+                label: "reviewer".to_owned(),
+                state: PhaseState::Running {
+                    session: "SES-0002".to_owned(),
+                    seconds: 1,
+                },
+            });
+            assert_eq!(
+                lines(with_pending(frame).phases),
+                [
+                    "✓ coder     SES-0001  10s",
+                    "● reviewer  SES-0002  0:01 running",
+                    "○ checks",
+                    "○ merge",
+                ]
+            );
+        }
+
+        #[test]
+        fn a_history_that_ends_in_a_coder_leaves_the_reviewer_pending() {
+            let frame = Frame {
+                phases: history(&[done(1, Role::Coder, 0, 10)], false),
+                ..Frame::default()
+            };
+            assert_eq!(
+                lines(with_pending(frame).phases),
+                [
+                    "✓ coder  SES-0001  10s",
+                    "○ reviewer",
+                    "○ checks",
+                    "○ merge",
+                ]
+            );
+        }
+
+        #[test]
+        fn a_merged_history_gets_no_pending_phase() {
+            let frame = Frame {
+                phases: history(&[done(1, Role::Coder, 0, 10)], true),
+                ..Frame::default()
+            };
+            assert_eq!(
+                lines(with_pending(frame).phases),
+                ["✓ coder  SES-0001  10s", "✓ merge"]
+            );
+        }
     }
 
     fn ran(label: &str) -> Phase {
