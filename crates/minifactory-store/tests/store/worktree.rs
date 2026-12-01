@@ -381,3 +381,27 @@ fn a_fresh_worktree_at_the_bases_tip_with_a_draft_is_kept() {
     assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
     assert!(added.path.join("draft.txt").exists());
 }
+
+/// Fix 1.1: a branch that never got a commit, behind a base that moved, was never merged.
+#[test]
+fn a_branch_with_no_commit_behind_a_moved_base_with_a_draft_is_kept() {
+    let repo = repo_with_commit();
+    let added = repo.store().add_mission_worktree(mis()).unwrap();
+    commit_in(&repo.path, "other.txt");
+    std::fs::write(added.path.join("draft.txt"), "wip\n").unwrap();
+    let err = repo.store().remove_mission_worktree(mis()).unwrap_err();
+    assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
+    assert!(added.path.join("draft.txt").exists());
+}
+
+/// A branch whose tip was merged, then moved on by a commit that was not merged, is
+/// not merged: its untracked files stay.
+#[test]
+fn a_merged_branch_with_a_later_unmerged_commit_and_a_draft_is_kept() {
+    let (repo, path) = merged_mission_worktree();
+    commit_in(&path, "later.txt");
+    std::fs::write(path.join("draft.txt"), "wip\n").unwrap();
+    let err = repo.store().remove_mission_worktree(mis()).unwrap_err();
+    assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
+    assert!(path.join("draft.txt").exists());
+}
