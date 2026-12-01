@@ -300,6 +300,15 @@ fn make_read_only(path: &Path) -> Result<(), StoreError> {
     std::fs::set_permissions(path, permissions).map_err(|err| folder_error(path, err))
 }
 
+/// Gives the folder of a drive the access of the role that is about to use it: nothing
+/// under it writable when `read_only`, owner-writable everywhere otherwise. Content and
+/// markers are untouched, so changes never saved stay there. Declared empty by the tests
+/// that come first.
+pub fn fit_folder(folder: &Path, read_only: bool) -> Result<(), StoreError> {
+    let _ = (folder, read_only);
+    Ok(())
+}
+
 /// Removes whatever is at `path`, a read-only folder included.
 fn remove(path: &Path) -> Result<(), StoreError> {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
