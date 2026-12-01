@@ -79,6 +79,9 @@ pub enum Command {
         #[arg(long)]
         all: bool,
     },
+    /// The notes of every type (debt, defect, risk, note, trap, alert), with filters: the
+    /// live ones by default.
+    Notes(NotesArgs),
     /// The events of one entity, or of every entity, oldest first.
     Log {
         #[arg(value_name = "ID")]
@@ -256,6 +259,7 @@ impl Command {
             | Command::Search { .. }
             | Command::Diff { .. }
             | Command::Notebook { .. }
+            | Command::Notes(_)
             | Command::Log { .. }
             | Command::Logs { .. }
             | Command::Status
@@ -323,6 +327,44 @@ pub enum NoteType {
     Note,
     Trap,
     Alert,
+}
+
+/// What `notes` takes. The filters combine: a note is listed when it passes each.
+#[derive(Debug, Args)]
+pub struct NotesArgs {
+    /// Every status, not only the live ones.
+    #[arg(long, conflicts_with = "status")]
+    pub all: bool,
+    /// Only the notes in this status.
+    #[arg(long, value_name = "STATUS", allow_hyphen_values = true)]
+    pub status: Option<String>,
+    /// Only the notes of this type.
+    #[arg(long = "type", value_name = "TYPE")]
+    pub kind: Option<NoteType>,
+    /// Only the notes at this scope: project, or the identifier of a mission.
+    #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+    pub scope: Option<String>,
+    /// Only the notes with a code link that one of this mission's touches matches.
+    #[arg(long = "for", value_name = "MIS-ID", allow_hyphen_values = true)]
+    pub mission: Option<String>,
+    /// Debt: urgent, high, medium or low.
+    #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+    pub priority: Option<String>,
+    /// Debt and defect: XS, S, M, L or XL.
+    #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
+    pub effort: Option<String>,
+    /// Defect and risk: critical, high, medium or low.
+    #[arg(long, value_name = "SEVERITY", allow_hyphen_values = true)]
+    pub severity: Option<String>,
+    /// Defect: reproduced or read only.
+    #[arg(long, value_name = "EVIDENCE", allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// Defect and risk: normal use, plausible misuse or crafted.
+    #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
+    pub actor: Option<String>,
+    /// Alert: warning or critical.
+    #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
+    pub level: Option<String>,
 }
 
 /// What `note write` takes. Each type requires exactly its own property options.

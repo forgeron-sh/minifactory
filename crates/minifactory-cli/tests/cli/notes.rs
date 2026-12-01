@@ -6,11 +6,16 @@ use std::path::Path;
 use minifactory_model::alert::{Alert, AlertEvent};
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
-use minifactory_model::note::{NoteLink, NoteScope};
+use minifactory_model::note::{
+    Actor as NoteActor, Effort, Evidence, Level, NoteAuthor, NoteLink, NoteScope, Priority,
+    Severity,
+};
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
-use minifactory_model::{AlertId, EntityId, MissionId, Role, SessionId};
+use minifactory_model::{
+    AlertId, DebtId, DefectId, EntityId, MissionId, NoteId, RiskId, Role, SessionId,
+};
 use minifactory_store::{Record, Store};
 
 use crate::common::*;
@@ -1037,4 +1042,713 @@ fn a_move_waits_for_no_session_and_reads_no_session_variable() {
         &["note", "fix", &id],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+// MIS-0078: `minifactory notes` reads the six note types.
+
+/// Each type and the statuses it has, each with the moves that lead there from its first.
+/// A status and the moves that lead to it.
+type Route = (&'static str, &'static [&'static str]);
+
+const PATHS: [(&str, &[Route]); 6] = [
+    (
+        "debt",
+        &[
+            ("open", &[]),
+            ("fixed", &["fix"]),
+            ("obsolete", &["obsolete"]),
+        ],
+    ),
+    (
+        "defect",
+        &[
+            ("open", &[]),
+            ("fixed", &["fix"]),
+            ("obsolete", &["obsolete"]),
+        ],
+    ),
+    (
+        "risk",
+        &[
+            ("open", &[]),
+            ("mitigated", &["mitigate"]),
+            ("accepted", &["accept"]),
+            ("obsolete", &["obsolete"]),
+        ],
+    ),
+    ("note", &[("open", &[]), ("archived", &["archive"])]),
+    ("trap", &[("active", &[]), ("obsolete", &["obsolete"])]),
+    (
+        "alert",
+        &[
+            ("raised", &[]),
+            ("acknowledged", &["acknowledge"]),
+            ("closed", &["acknowledge", "close"]),
+        ],
+    ),
+];
+
+/// The statuses a note can still leave (DEC-0046), which `notes` lists by default.
+const LIVE: [&str; 4] = ["open", "active", "raised", "acknowledged"];
+
+const WORDS: [&str; 6] = ["debt", "defect", "risk", "note", "trap", "alert"];
+
+fn kind_of(word: &str) -> &'static Type {
+    TYPES.iter().find(|kind| kind.word == word).unwrap()
+}
+
+/// A note of `kind` written at MIS-0001 and moved to `status`: its identifier.
+fn made(repo: &Repo, word: &str, status: &str, moves: &[&str]) -> String {
+    let id = fresh_titled(repo, kind_of(word), &format!("{word} {status}"));
+    for mv in moves {
+        let args: Vec<&str> = if *mv == "obsolete" {
+            vec!["note", mv, &id, "gone"]
+        } else {
+            vec!["note", mv, &id]
+        };
+        let run = with(&repo.path, None, None, &args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    }
+    assert_eq!(status_of(repo, &id), status);
+    id
+}
+
+fn fresh_titled(repo: &Repo, kind: &Type, title: &str) -> String {
+    let run = with(&repo.path, None, None, &write_args(kind, "MIS-0001", title));
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+/// One note in each status of each type, written with `minifactory note`: `(word, status, id)`.
+fn every_status() -> (Repo, Vec<(&'static str, &'static str, String)>) {
+    let repo = seeded();
+    let mut notes = Vec::new();
+    for (word, statuses) in PATHS {
+        for (status, moves) in statuses {
+            notes.push((word, *status, made(&repo, word, status, moves)));
+        }
+    }
+    (repo, notes)
+}
+
+/// `notes` with `args`, which must succeed: its stdout.
+fn listing(repo: &Repo, args: &[&str]) -> Run {
+    let mut all = vec!["notes"];
+    all.extend_from_slice(args);
+    let run = with(&repo.path, None, None, &all);
+    assert_eq!(run.code, 0, "{all:?}: {}{}", run.stdout, run.stderr);
+    run
+}
+
+/// The fields of each row of a plain listing: the lines that start with a type word.
+fn rows(run: &Run) -> Vec<Vec<&str>> {
+    run.stdout
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .filter(|fields| fields.len() > 2 && WORDS.contains(&fields[0]))
+        .collect()
+}
+
+fn ids(run: &Run) -> Vec<String> {
+    rows(run).iter().map(|row| row[1].to_owned()).collect()
+}
+
+fn sorted(mut ids: Vec<String>) -> Vec<String> {
+    ids.sort();
+    ids
+}
+
+fn expected<'a>(
+    notes: &'a [(&'static str, &'static str, String)],
+    keep: impl Fn(&str, &str) -> bool + 'a,
+) -> Vec<String> {
+    sorted(
+        notes
+            .iter()
+            .filter(|(word, status, _)| keep(word, status))
+            .map(|(_, _, id)| id.clone())
+            .collect(),
+    )
+}
+
+#[test]
+fn notes_lists_the_live_notes_of_the_six_types_oldest_first_and_all_lists_every_status() {
+    let (repo, made) = every_status();
+    assert_eq!(made.len(), 17);
+    let before = state_of(&repo.path);
+    let run = listing(&repo, &[]);
+    assert_eq!(
+        sorted(ids(&run)),
+        expected(&made, |_, status| LIVE.contains(&status))
+    );
+    assert_eq!(ids(&run).len(), 7, "{}", run.stdout);
+    // The status column is the note's own, and the written time never goes back.
+    for row in rows(&run) {
+        let (_, status, _) = made.iter().find(|(_, _, id)| id == row[1]).unwrap();
+        assert_eq!(row[2], *status, "{row:?}");
+    }
+    let times: Vec<&str> = rows(&run).iter().map(|row| row[5]).collect();
+    assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
+    // Neither fixed, obsolete, mitigated, accepted, archived nor closed.
+    for gone in [
+        "fixed",
+        "obsolete",
+        "mitigated",
+        "accepted",
+        "archived",
+        "closed",
+    ] {
+        assert!(
+            rows(&run).iter().all(|row| row[2] != gone),
+            "{gone}: {}",
+            run.stdout
+        );
+    }
+    let all = listing(&repo, &["--all"]);
+    assert_eq!(sorted(ids(&all)), expected(&made, |_, _| true));
+    assert_eq!(state_of(&repo.path), before, "notes wrote");
+}
+
+#[test]
+fn status_and_type_keep_what_they_name_and_a_status_a_type_lacks_is_a_usage_error() {
+    let (repo, made) = every_status();
+    // Each status of the six types, across the types that have it.
+    for status in [
+        "open",
+        "active",
+        "raised",
+        "acknowledged",
+        "fixed",
+        "obsolete",
+        "mitigated",
+        "accepted",
+        "archived",
+        "closed",
+    ] {
+        let run = listing(&repo, &["--status", status]);
+        assert_eq!(
+            sorted(ids(&run)),
+            expected(&made, |_, own| own == status),
+            "--status {status}"
+        );
+        assert!(!ids(&run).is_empty(), "--status {status}");
+    }
+    // `open` is the status of four types only.
+    let open = listing(&repo, &["--status", "open"]);
+    let prefixes: Vec<String> = sorted(ids(&open).iter().map(|id| id[..3].to_owned()).collect());
+    assert_eq!(prefixes, ["DBT", "DEF", "NTE", "RSK"]);
+    // One type, with and without a status.
+    let accepted = listing(&repo, &["--type", "risk", "--status", "accepted"]);
+    assert_eq!(
+        ids(&accepted),
+        expected(&made, |word, status| word == "risk" && status == "accepted")
+    );
+    assert_eq!(ids(&accepted).len(), 1);
+    for word in WORDS {
+        let run = listing(&repo, &["--type", word]);
+        assert_eq!(
+            sorted(ids(&run)),
+            expected(&made, |own, status| own == word && LIVE.contains(&status)),
+            "--type {word}"
+        );
+        assert!(!ids(&run).is_empty(), "--type {word}");
+        let all = listing(&repo, &["--type", word, "--all"]);
+        assert_eq!(
+            sorted(ids(&all)),
+            expected(&made, |own, _| own == word),
+            "--type {word} --all"
+        );
+    }
+    // A status of no type, of another type, and the option that conflicts.
+    let before = state_of(&repo.path);
+    for (args, named) in [
+        (&["--status", "pending"][..], "pending"),
+        (&["--type", "trap", "--status", "open"], "trap"),
+        (&["--type", "risk", "--status", "fixed"], "risk"),
+        (&["--type", "alert", "--status", "open"], "alert"),
+        (&["--type", "note", "--status", "accepted"], "note"),
+        (&["--type", "debt", "--status", "raised"], "debt"),
+    ] {
+        let mut all = vec!["notes"];
+        all.extend_from_slice(args);
+        let run = with(&repo.path, None, None, &all);
+        let line = run.assert_usage_error();
+        assert!(line.contains(named), "{all:?}: {line}");
+        assert_eq!(run.stdout, "", "{all:?}");
+    }
+    let run = with(
+        &repo.path,
+        None,
+        None,
+        &["notes", "--status", "fixed", "--all"],
+    );
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(run.stdout, "");
+    assert_eq!(state_of(&repo.path), before);
+}
+
+/// A note with every property given, as `note write` takes them.
+fn full(repo: &Repo, word: &str, title: &str, extra: &[&str]) -> String {
+    let mut args = vec![
+        "note", "write", word, "--title", title, "--scope", "MIS-0001", "--body", "A body.",
+        "--link", "MIL-0001",
+    ];
+    args.extend_from_slice(extra);
+    let run = with(&repo.path, None, None, &args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+/// Whether `text` is a time as the CLI prints one: `YYYY-MM-DDTHH:MM:SSZ`.
+fn is_time(text: &str) -> bool {
+    text.len() == 20
+        && text.ends_with('Z')
+        && text.as_bytes().get(10) == Some(&b'T')
+        && text.chars().filter(char::is_ascii_digit).count() == 14
+}
+
+#[test]
+fn each_row_is_type_id_status_scope_author_written_properties_then_the_title() {
+    let repo = seeded();
+    let title = "Keep the lock short";
+    let cases: [(&str, &[&str], &[&str]); 8] = [
+        (
+            "debt",
+            &["--priority", "urgent", "--effort", "XL"],
+            &["urgent", "XL"],
+        ),
+        (
+            "defect",
+            &[
+                "--severity",
+                "critical",
+                "--effort",
+                "XS",
+                "--evidence",
+                "reproduced",
+                "--actor",
+                "crafted",
+            ],
+            &["critical", "XS", "reproduced", "crafted"],
+        ),
+        (
+            "defect",
+            &[
+                "--severity",
+                "low",
+                "--effort",
+                "L",
+                "--evidence",
+                "read only",
+                "--actor",
+                "plausible misuse",
+            ],
+            &["low", "L", "read_only", "plausible_misuse"],
+        ),
+        (
+            "risk",
+            &["--severity", "medium", "--actor", "normal use"],
+            &["medium", "normal_use"],
+        ),
+        ("note", &[], &[]),
+        ("trap", &[], &[]),
+        ("alert", &["--level", "critical"], &["critical"]),
+        ("alert", &["--level", "warning"], &["warning"]),
+    ];
+    let mut written = Vec::new();
+    for (word, extra, _) in cases {
+        written.push(full(&repo, word, title, extra));
+    }
+    let run = listing(&repo, &[]);
+    assert_eq!(rows(&run).len(), 8, "{}", run.stdout);
+    for ((word, _, props), id) in cases.iter().zip(&written) {
+        let line = run
+            .stdout
+            .lines()
+            .find(|line| line.split_whitespace().nth(1) == Some(id))
+            .unwrap_or_else(|| panic!("{id} is not listed: {}", run.stdout));
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let first = if *word == "trap" {
+            "active"
+        } else if *word == "alert" {
+            "raised"
+        } else {
+            "open"
+        };
+        assert_eq!(
+            fields[..5],
+            [*word, id, first, "MIS-0001", "human"],
+            "{line}"
+        );
+        assert!(is_time(fields[5]), "{line}");
+        assert_eq!(fields[6..6 + props.len()], **props, "{line}");
+        assert_eq!(
+            fields[6 + props.len()..].join(" "),
+            title,
+            "the title is last: {line}"
+        );
+    }
+}
+
+#[test]
+fn an_agents_note_names_its_role_in_the_author_column() {
+    let repo = seeded();
+    let store = repo.store();
+    let id = session(&store, MissionId::new(1), Role::Coder, &[]);
+    let args = write_args(kind_of("trap"), "MIS-0001", "Seen by a coder");
+    let run = with(&repo.path, Some("coder"), Some(&id.to_string()), &args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let list = listing(&repo, &[]);
+    let row = &rows(&list)[0];
+    assert_eq!(
+        row[..5],
+        ["trap", "TRP-0001", "active", "MIS-0001", "coder"]
+    );
+}
+
+/// A note whose ref is written through the store, as an import will: with the times given
+/// and the properties it is made with, each to be emptied by `empty`.
+fn stored_debt(store: &Store, written_at: u64, empty: bool) -> DebtId {
+    let id = store.allocate::<DebtId>(HUMAN_ACTOR).unwrap();
+    let mut debt = Debt::write(
+        id,
+        format!("Stored debt {id}"),
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        Vec::new(),
+        Priority::High,
+        Effort::S,
+        at(written_at),
+    )
+    .unwrap();
+    if empty {
+        debt.priority = None;
+        debt.effort = None;
+    }
+    store
+        .append::<Debt>(id, None, &Record::Created(debt), HUMAN_ACTOR)
+        .unwrap();
+    id
+}
+
+fn stored_defect(store: &Store, written_at: u64) -> DefectId {
+    let id = store.allocate::<DefectId>(HUMAN_ACTOR).unwrap();
+    let mut defect = Defect::write(
+        id,
+        format!("Stored defect {id}"),
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        Vec::new(),
+        Severity::High,
+        Effort::M,
+        Evidence::Reproduced,
+        NoteActor::NormalUse,
+        at(written_at),
+    )
+    .unwrap();
+    defect.severity = None;
+    defect.effort = None;
+    defect.evidence = None;
+    defect.actor = None;
+    store
+        .append::<Defect>(id, None, &Record::Created(defect), HUMAN_ACTOR)
+        .unwrap();
+    id
+}
+
+fn stored_risk(store: &Store, written_at: u64) -> RiskId {
+    let id = store.allocate::<RiskId>(HUMAN_ACTOR).unwrap();
+    let mut risk = Risk::write(
+        id,
+        format!("Stored risk {id}"),
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        Vec::new(),
+        Severity::High,
+        NoteActor::Crafted,
+        at(written_at),
+    )
+    .unwrap();
+    risk.severity = None;
+    risk.actor = None;
+    store
+        .append::<Risk>(id, None, &Record::Created(risk), HUMAN_ACTOR)
+        .unwrap();
+    id
+}
+
+fn stored_note(store: &Store, written_at: u64) -> NoteId {
+    let id = store.allocate::<NoteId>(HUMAN_ACTOR).unwrap();
+    let note = Note::write(
+        id,
+        format!("Stored note {id}"),
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        Vec::new(),
+        at(written_at),
+    )
+    .unwrap();
+    store
+        .append::<Note>(id, None, &Record::Created(note), HUMAN_ACTOR)
+        .unwrap();
+    id
+}
+
+fn stored_alert(store: &Store, written_at: u64) -> AlertId {
+    let id = store.allocate::<AlertId>(HUMAN_ACTOR).unwrap();
+    let alert = Alert::write(
+        id,
+        format!("Stored alert {id}"),
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        vec![NoteLink::Entity(EntityId::Mission(MissionId::new(1)))],
+        Level::Warning,
+        at(written_at),
+    )
+    .unwrap();
+    store
+        .append::<Alert>(id, None, &Record::Created(alert), HUMAN_ACTOR)
+        .unwrap();
+    id
+}
+
+#[test]
+fn an_empty_property_is_a_dash_in_the_row_and_null_in_json() {
+    let repo = seeded();
+    let store = repo.store();
+    stored_debt(&store, 1_000, true);
+    stored_defect(&store, 1_001);
+    stored_risk(&store, 1_002);
+    let run = listing(&repo, &[]);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "debt DBT-0001 open project human 1970-01-01T00:16:40Z - - Stored debt DBT-0001",
+            "defect DEF-0001 open project human 1970-01-01T00:16:41Z - - - - Stored defect DEF-0001",
+            "risk RSK-0001 open project human 1970-01-01T00:16:42Z - - Stored risk RSK-0001",
+        ]
+    );
+    let json = with(&repo.path, None, None, &["notes", "--json"]).json_lines();
+    assert_eq!(json.len(), 3);
+    for (value, keys) in json.iter().zip([
+        &["priority", "effort"][..],
+        &["severity", "effort", "evidence", "actor"],
+        &["severity", "actor"],
+    ]) {
+        for key in keys {
+            assert!(value[key].is_null(), "{key} in {value}");
+        }
+    }
+}
+
+#[test]
+fn json_is_one_object_per_line_with_the_fields_of_the_type() {
+    let repo = seeded();
+    let store = repo.store();
+    let coder = session(&store, MissionId::new(1), Role::Coder, &[]);
+    let links = [
+        "--link",
+        "MIL-0001",
+        "--link",
+        "DRV-0001:findings/a.md",
+        "--link",
+        "src/lib.rs@abcdef1",
+    ];
+    let base = [
+        "id",
+        "type",
+        "title",
+        "status",
+        "scope",
+        "author",
+        "session",
+        "written_at",
+        "links",
+    ];
+    let cases: [(&str, &[&str], &[&str]); 6] = [
+        (
+            "debt",
+            &["--priority", "high", "--effort", "S"],
+            &["priority", "effort"],
+        ),
+        (
+            "defect",
+            &[
+                "--severity",
+                "high",
+                "--effort",
+                "M",
+                "--evidence",
+                "reproduced",
+                "--actor",
+                "crafted",
+            ],
+            &["severity", "effort", "evidence", "actor"],
+        ),
+        (
+            "risk",
+            &["--severity", "low", "--actor", "normal use"],
+            &["severity", "actor"],
+        ),
+        ("note", &[], &[]),
+        ("trap", &[], &[]),
+        ("alert", &["--level", "warning"], &["level"]),
+    ];
+    for (word, extra, _) in cases {
+        let mut args = vec![
+            "note", "write", word, "--title", "Json row", "--scope", "MIS-0001", "--link",
+            "MIS-0001",
+        ];
+        args.extend_from_slice(&links);
+        args.extend_from_slice(extra);
+        let run = with(&repo.path, Some("coder"), Some(&coder.to_string()), &args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    }
+    let run = with(&repo.path, None, None, &["notes", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines = run.json_lines();
+    assert_eq!(lines.len(), 6, "{}", run.stdout);
+    for (value, (word, _, props)) in lines.iter().zip(cases) {
+        let mut keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        keys.sort_unstable();
+        let mut want: Vec<&str> = base.iter().chain(props).copied().collect();
+        want.sort_unstable();
+        assert_eq!(keys, want, "{value}");
+        assert_eq!(value["type"], word);
+        assert_eq!(value["title"], "Json row");
+        assert_eq!(value["scope"], "MIS-0001");
+        assert_eq!(value["author"], "coder");
+        assert_eq!(value["session"], coder.to_string());
+        assert!(value["written_at"].is_u64(), "{value}");
+        let links: Vec<&str> = value["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|link| link.as_str().unwrap())
+            .collect();
+        let want_links = vec![
+            "MIS-0001",
+            "MIL-0001",
+            "DRV-0001:findings/a.md",
+            "src/lib.rs at abcdef1",
+        ];
+        assert_eq!(links, want_links, "{value}");
+    }
+    assert_eq!(lines[0]["priority"], "high");
+    assert_eq!(lines[1]["evidence"], "reproduced");
+    assert_eq!(lines[5]["level"], "warning");
+}
+
+#[test]
+fn an_empty_listing_prints_none_notes_and_json_prints_nothing() {
+    let repo = seeded();
+    let run = listing(&repo, &[]);
+    assert_eq!(run.stdout, "none notes\n");
+    let json = with(&repo.path, None, None, &["notes", "--json"]);
+    assert_eq!(json.code, 0, "{}", json.stderr);
+    assert_eq!(json.stdout, "");
+    // Notes that exist but are not live are none either.
+    let id = fresh(&repo, kind_of("note"));
+    step(&repo.path, &["note", "archive", &id]);
+    assert_eq!(listing(&repo, &[]).stdout, "none notes\n");
+    assert_eq!(ids(&listing(&repo, &["--all"])), [id]);
+}
+
+#[test]
+fn rows_are_in_written_order_then_type_order_then_identifier() {
+    let repo = seeded();
+    let store = repo.store();
+    // DBT-0001 at 300, DBT-0002 and DBT-0003 at 100, DEF-0001 at 100, NTE-0001 at 200,
+    // ALR-0001 at 100.
+    stored_debt(&store, 300, false);
+    stored_debt(&store, 100, false);
+    stored_debt(&store, 100, false);
+    stored_defect(&store, 100);
+    stored_note(&store, 200);
+    stored_alert(&store, 100);
+    let run = listing(&repo, &[]);
+    assert_eq!(
+        ids(&run),
+        [
+            "DBT-0002", "DBT-0003", "DEF-0001", "ALR-0001", "NTE-0001", "DBT-0001"
+        ]
+    );
+}
+
+#[test]
+fn a_ref_the_store_skips_is_a_stray_and_the_rest_is_listed() {
+    let repo = seeded();
+    let id = fresh(&repo, kind_of("note"));
+    let commit = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
+    repo.git(&["update-ref", "refs/minifactory/debts/DBT-0009", &commit]);
+    let run = listing(&repo, &[]);
+    assert_eq!(ids(&run), std::slice::from_ref(&id));
+    let stray: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter(|l| l.starts_with("stray "))
+        .collect();
+    assert_eq!(stray.len(), 1, "{}", run.stdout);
+    assert!(
+        stray[0].contains("refs/minifactory/debts/DBT-0009"),
+        "{}",
+        stray[0]
+    );
+    // With --json, the rows are stdout and the stray is stderr's.
+    let json = with(&repo.path, None, None, &["notes", "--json"]);
+    assert_eq!(json.code, 0, "{}", json.stderr);
+    assert_eq!(json.json_lines().len(), 1, "{}", json.stdout);
+    assert!(json.stderr.contains("DBT-0009"), "{}", json.stderr);
+}
+
+#[test]
+fn notes_writes_nothing_and_ignores_a_well_formed_role_marker() {
+    let (repo, _) = every_status();
+    let before = state_of(&repo.path);
+    for args in [
+        &["notes"][..],
+        &["notes", "--all"],
+        &["notes", "--all", "--json"],
+    ] {
+        let unmarked = with(&repo.path, None, None, args);
+        assert_eq!(unmarked.code, 0, "{args:?}: {}", unmarked.stderr);
+        for role in ["coder", "reviewer", "author", "fixer"] {
+            let marked = with(&repo.path, Some(role), None, args);
+            assert_eq!(marked.code, 0, "{role} {args:?}: {}", marked.stderr);
+            assert_eq!(marked.stdout, unmarked.stdout, "{role} {args:?}");
+            assert_eq!(marked.stderr, unmarked.stderr, "{role} {args:?}");
+        }
+    }
+    assert_eq!(state_of(&repo.path), before);
 }

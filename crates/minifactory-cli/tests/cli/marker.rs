@@ -230,8 +230,9 @@ fn a_read_command_ignores_a_malformed_marker() {
     let repo = repository();
     let home = repo.outside();
     // The read commands that derive no actor (DEC-0035).
-    let reads: [&[&str]; 8] = [
+    let reads: [&[&str]; 9] = [
         &["list", "missions"],
+        &["notes", "--all"],
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],

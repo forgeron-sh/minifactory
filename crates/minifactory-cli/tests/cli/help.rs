@@ -42,7 +42,7 @@ fn the_help_lists_work_then_read_in_their_order() {
     assert_eq!(
         under(&run.stdout, "Read"),
         [
-            "status", "view", "show", "logs", "log", "list", "search", "notebook", "diff"
+            "status", "view", "show", "logs", "log", "list", "search", "notes", "notebook", "diff"
         ]
     );
     let all = headings(&run.stdout);
@@ -166,4 +166,21 @@ fn a_usage_error_exits_2() {
         assert_eq!(run.code, 2, "{args:?}: {}{}", run.stdout, run.stderr);
         assert_eq!(run.stdout, "", "{args:?}");
     }
+}
+
+/// MIS-0078: `notebook` reads the old drive, now an archive, and points to `notes`.
+#[test]
+fn the_help_of_notebook_names_an_archive_and_points_to_notes() {
+    let repo = Repo::new();
+    let run = repo.run(&["notebook", "--help"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("archive"), "{}", run.stdout);
+    assert!(run.stdout.contains("minifactory notes"), "{}", run.stdout);
+    let top = repo.run(&["--help"]);
+    let line = top
+        .stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with("notebook "))
+        .unwrap();
+    assert!(line.contains("archive"), "{line}");
 }

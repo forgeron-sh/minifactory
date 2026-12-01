@@ -21,6 +21,7 @@ mod milestone;
 mod mission;
 mod note;
 mod notebook;
+mod notes;
 mod orchestrate;
 mod output;
 mod overview;
@@ -108,6 +109,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
         Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
+        Command::Notes(args) => notes::run(&args),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Agents { check } => agents::run(check),
