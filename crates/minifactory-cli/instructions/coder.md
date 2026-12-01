@@ -107,8 +107,11 @@ When the merge of your mission conflicts, the orchestrator sends the mission bac
 
 1. Merge the base commit the item names into the mission branch with a merge commit. No rebase and no force push: the history the reviewer judged stays.
 2. Resolve each conflict keeping the intent of both sides: what the mission does and what the base brought. Do not drop a side to make the conflict go away.
-3. Run `minifactory checks`. The checks pass on the merged result, or the merge round is not done.
-4. Commit, then `minifactory fix done <FIX-ID>`. The last one requests the review. Say in the item's notes what each side did in each path and how you kept both.
+3. When both intents can stand together, merge them and go on. When they cannot, because keeping one side's behaviour (what a user sees, both sides validated by the human) drops the other's, you do not choose: that choice is the human's. Finish what does not depend on it, write in your notes what each side did and what you would do for each answer, commit, and run `minifactory question ask "<the question>" --option "<a full answer>" ...`: name both missions and both outcomes, put your recommendation first and say why. Then end the session. When `MINIFACTORY_ANSWERS` is set, read each answer with `minifactory show <QST-ID>` and finish the round as answered. Example: MIS-0003 made `greet` return "Hi" and MIS-0004 made it return "Welcome". One function cannot return both, so ask "greet returns 'Hi' (MIS-0003) or 'Welcome' (MIS-0004)?", recommending one of the two with a reason, and wait.
+4. Run `minifactory checks`. The checks pass on the merged result, or the merge round is not done.
+5. Commit, then `minifactory fix done <FIX-ID>`. The last one requests the review. Say in your notes what each side did in each path and how you kept both, or which answer the human gave.
+
+Your notes go in `fixes/merge-<n>/notes.md` of the mission's drive, `<n>` being the merge round number that `minifactory show <MIS-ID>` shows, then `minifactory drive save <DRV-ID>`. A merge round has no fix round number, so `fixes/0/` and `fixes/<n>/` are not its folder. Write the file with the file tools (`Write`, `Edit`), which create the folder: do not rely on `mkdir` or a shell redirection, which your tool permissions may refuse.
 
 A merge round is not a place to fix anything else.
 

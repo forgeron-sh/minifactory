@@ -22,7 +22,10 @@ fn state_file(fx: &Fx, name: &str, text: &str) {
 /// merge, and both missions changed `work.txt`; `shared.txt` is changed on both sides too.
 /// The next merge of MIS-0001 conflicts.
 fn conflicting(checks: &str) -> Fx {
-    let fx = Fx::with(checks, true);
+    conflicting_in(Fx::with(checks, true))
+}
+
+fn conflicting_in(fx: Fx) -> Fx {
     fx.add_mission(true);
     state_file(&fx, "base", &base(&fx));
     state_file(&fx, "merge_fixes", "FIX-0001\nFIX-0002\nFIX-0003\n");
@@ -412,4 +415,188 @@ fn show_gives_the_merge_round_in_json() {
     );
     // The round of fix list holds none of it.
     assert_eq!(value["rounds"], serde_json::json!([]), "{value}");
+}
+
+/// Configures `resume`, and a wrapper that records each launch's arguments by role before
+/// it runs the fake agent. Returns the file the launches are recorded in.
+fn recording(fx: &Fx) -> std::path::PathBuf {
+    let outside = fx.repo.outside();
+    let agent = outside.join("agent.sh");
+    let wrapper = outside.join("wrapper.sh");
+    let record = outside.join("arguments");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\nprintf '%s %s\\n' \"$MINIFACTORY_ROLE\" \"$*\" >> {:?}\nexec /bin/sh {:?} \"$@\"\n",
+            record.to_str().unwrap(),
+            agent.to_str().unwrap()
+        ),
+    )
+    .unwrap();
+    let wrapper = wrapper.to_str().unwrap().to_owned();
+    write_file(
+        &fx.xdg,
+        "minifactory/agent.toml",
+        &format!(
+            "command = [\"/bin/sh\", {wrapper:?}, \"--session-id\", \"{{agent_session}}\"]\nresume = [\"/bin/sh\", {wrapper:?}, \"--resume\", \"{{agent_session}}\"]\nprompt = \"You are the {{role}} of {{mission}}.\"\n"
+        ),
+    );
+    record
+}
+
+#[test]
+fn the_coder_of_a_merge_round_resumes_the_latest_coder_session() {
+    let fx = Fx::with(&passing(), true);
+    let record = recording(&fx);
+    let fx = conflicting_in(fx);
+    let lines = |record: &std::path::Path| -> Vec<String> {
+        std::fs::read_to_string(record)
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    };
+    let before = lines(&record);
+    let coder = before
+        .iter()
+        .find(|line| line.starts_with("coder --session-id "))
+        .expect("the coder of MIS-0001 started fresh");
+    let id = coder.split(' ').nth(2).unwrap().to_owned();
+    // The merge step conflicts and opens the round; the next step launches its coder.
+    for _ in 0..2 {
+        let run = fx.run_mission(&[], &["--step"]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+    assert_eq!(fx.mission().merge_rounds, 1);
+    let after = lines(&record);
+    let launched = &after[before.len()..];
+    let merge = launched
+        .iter()
+        .find(|line| line.starts_with("coder "))
+        .unwrap_or_else(|| panic!("no coder launched for the merge round: {launched:?}"));
+    assert!(
+        merge.starts_with(&format!("coder --resume {id} ")),
+        "{merge} (the coder's id was {id})"
+    );
+}
+
+// MIS-0071: a merge round whose two sides cannot both stand asks the human (NB-0224), and
+// its coder can save its notes in the drive (NB-0223).
+
+/// The coder of a merge round, as a real one that finds the two sides cannot both stand:
+/// it starts the item, saves its notes under `fixes/merge-1/` of the mission drive, asks,
+/// and ends. Resumed with answers, it resolves as answered and closes the item. Every other
+/// role, and the coder of the mission's own milestones, run the shared fake agent.
+const ASKING_COACH: &str = r#"#!/bin/sh
+export GIT_AUTHOR_NAME=agent GIT_AUTHOR_EMAIL=agent@localhost
+export GIT_COMMITTER_NAME=agent GIT_COMMITTER_EMAIL=agent@localhost
+mission=$(basename "$(pwd -P)")
+if [ "$MINIFACTORY_ROLE" != coder ] || [ ! -e "$AGENT_STATE/coded_$mission" ]; then
+    exec /bin/sh "$AGENT_ORIGINAL" "$@"
+fi
+mf() { "$AGENT_BIN" "$@" >/dev/null; }
+stamp() { printf '%s %s %s %s\n' "$1" coder "$(pwd -P)" "$(date +%s%N)" >> "$AGENT_LOG"; }
+drive=DRV-0001
+stamp start
+if [ -z "$MINIFACTORY_ANSWERS" ]; then
+    mf fix start FIX-0001 || exit 100
+    mkdir -p ".minifactory/drives/$drive/fixes/merge-1"
+    printf 'greet: Hi (first mission) or Welcome (second)\n' > ".minifactory/drives/$drive/fixes/merge-1/notes.md"
+    mf drive save "$drive" || exit 105
+    mf question ask "Which greeting stays?" --option "Hi" --option "Welcome" || exit 70
+else
+    git merge --no-edit "$(cat "$AGENT_STATE/base")" >/dev/null 2>&1
+    for f in $(git diff --name-only --diff-filter=U); do
+        printf 'merged by the coder\n' > "$f"
+        git add "$f"
+    done
+    if [ -f "$(git rev-parse --git-path MERGE_HEAD)" ]; then git commit -q --no-edit || exit 101; fi
+    mf fix done FIX-0001 || exit 102
+fi
+stamp end
+"#;
+
+/// Makes the merge round's coder the one that asks. Returns nothing: the state is in `fx`.
+fn asking(fx: &Fx) {
+    let outside = fx.repo.outside();
+    let wrapper = outside.join("asking.sh");
+    std::fs::write(&wrapper, ASKING_COACH).unwrap();
+    write_file(
+        &fx.xdg,
+        "minifactory/agent.toml",
+        &format!(
+            "command = [\"/usr/bin/env\", \"AGENT_ORIGINAL={}\", \"/bin/sh\", {:?}]\nprompt = \"You are the {{role}} of {{mission}}.\"\n",
+            outside.join("agent.sh").to_str().unwrap(),
+            wrapper.to_str().unwrap()
+        ),
+    );
+}
+
+#[test]
+fn a_merge_round_coder_saves_its_notes_under_fixes_merge_and_the_drive_keeps_them() {
+    let fx = conflicting(&passing());
+    asking(&fx);
+    let waiting = fx.run_mission(&[], &[]);
+    // The coder saved with `drive save` before it asked: exit 105 would have stopped it.
+    assert!(
+        waiting.stdout.contains("QST-0001"),
+        "{}{}",
+        waiting.stdout,
+        waiting.stderr
+    );
+    // The save recorded the one file, and a restore brings it back.
+    let shown = run(&fx.repo.path, &["show", "DRV-0001", "--json"]);
+    assert_eq!(shown.json()["files"], 1, "{}", shown.stdout);
+    let folder = fx.worktree().join(".minifactory/drives/DRV-0001");
+    std::fs::remove_dir_all(&folder).unwrap();
+    let restored = run(&fx.worktree(), &["drive", "restore", "DRV-0001"]);
+    assert_eq!(restored.code, 0, "{}{}", restored.stdout, restored.stderr);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("fixes/merge-1/notes.md")).unwrap(),
+        "greet: Hi (first mission) or Welcome (second)\n"
+    );
+}
+
+#[test]
+fn a_merge_round_that_must_choose_waits_on_the_human_then_resumes_and_merges() {
+    let fx = conflicting(&passing());
+    asking(&fx);
+    let before = tip(&fx);
+    let waiting = fx.run_mission(&[], &[]);
+    assert_eq!(waiting.code, 1, "{}{}", waiting.stdout, waiting.stderr);
+    assert!(waiting.stdout.contains("QST-0001"), "{}", waiting.stdout);
+    assert_eq!(fx.mission().state, MissionState::Running);
+    assert_eq!(fx.mission().merge_rounds, 1);
+    assert_eq!(tip(&fx), before, "the base moved before the human answered");
+    // Nothing runs while the question waits, and status says it waits on the human.
+    let status = run_form(&fx.repo.path, "human", &["status"]);
+    assert_eq!(status.code, 0, "{}{}", status.stdout, status.stderr);
+    assert!(
+        status.stdout.to_lowercase().contains("needs you"),
+        "{}",
+        status.stdout
+    );
+    assert!(status.stdout.contains("QST-0001"), "{}", status.stdout);
+    let launched = fx.launched();
+    // Answered, the same run command resumes the round, the reviewer judges it, it merges.
+    let answered = run(&fx.repo.path, &["answer", "QST-0001", "Welcome"]);
+    assert_eq!(answered.code, 0, "{}{}", answered.stdout, answered.stderr);
+    let run = fx.run_mission(&[], &[]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let launched = fx.launched()[launched.len()..].to_vec();
+    assert_eq!(launched, ["coder", "reviewer"]);
+    assert_eq!(fx.mission().state, MissionState::Done);
+    assert_ne!(tip(&fx), before, "the base did not advance");
+    assert_eq!(
+        fx.repo.git(&["log", "-1", "--format=%s"]),
+        format!("Merge MIS-0001 into {}", base(&fx))
+    );
+    for path in PATHS {
+        assert_eq!(
+            std::fs::read_to_string(fx.repo.path.join(path)).unwrap(),
+            "merged by the coder\n",
+            "{path}"
+        );
+    }
+    assert!(fix_of(&fx, 1).state.is_done());
 }

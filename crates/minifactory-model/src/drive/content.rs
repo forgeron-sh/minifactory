@@ -8,7 +8,7 @@ use thiserror::Error;
 
 use crate::drive::{Drive, Layout};
 use crate::id::MilestoneId;
-use crate::progress::MAX_FIX_ROUNDS;
+use crate::progress::{MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS};
 use crate::role::Role;
 
 /// The directory git keeps its own files in. A drive holding one would be a repository
@@ -16,7 +16,11 @@ use crate::role::Role;
 const GIT_DIR: &str = ".git";
 
 /// The folders the imposed layout of the mission drive allows, as its refusal names them.
-pub const IMPOSED_FOLDERS: [&str; 3] = ["milestones/<MIL-NNNN>/", "fixes/<round>/", "findings/"];
+pub const IMPOSED_FOLDERS: [&str; 3] = [
+    "milestones/<MIL-NNNN>/",
+    "fixes/<round>/ or fixes/merge-<n>/",
+    "findings/",
+];
 
 /// Why a path cannot name a file of a drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
@@ -59,12 +63,22 @@ fn is_round(segment: &str) -> bool {
         .is_ok_and(|round| (1..=MAX_FIX_ROUNDS).contains(&round) && round.to_string() == segment)
 }
 
+/// A merge round as a folder name, `merge-<n>`: a merge round has no fix round number
+/// (its item's round is 0), so its notes cannot go under `fixes/<round>/`.
+fn is_merge_round(segment: &str) -> bool {
+    segment.strip_prefix("merge-").is_some_and(|number| {
+        number.parse::<u8>().is_ok_and(|round| {
+            (1..=MAX_MERGE_ROUNDS).contains(&round) && round.to_string() == number
+        })
+    })
+}
+
 /// Whether `segments` lie under one of the mission drive's folders, with at least one
 /// file name below it: the folder itself is never a file.
 fn in_imposed(segments: &[&str]) -> bool {
     match segments {
         ["milestones", milestone, _, ..] => milestone.parse::<MilestoneId>().is_ok(),
-        ["fixes", round, _, ..] => is_round(round),
+        ["fixes", round, _, ..] => is_round(round) || is_merge_round(round),
         ["findings", _, ..] => true,
         _ => false,
     }
@@ -220,7 +234,7 @@ pub enum ContentIssue {
     #[error("{path:?} cannot be a drive path: {issue}")]
     BadPath { path: String, issue: PathIssue },
     #[error(
-        "{path:?} is outside the imposed layout, which allows only milestones/<MIL-NNNN>/, fixes/<round>/ and findings/"
+        "{path:?} is outside the imposed layout, which allows only milestones/<MIL-NNNN>/, fixes/<round>/ or fixes/merge-<n>/, and findings/"
     )]
     OutsideLayout { path: String },
     #[error("{path:?} is under .git")]

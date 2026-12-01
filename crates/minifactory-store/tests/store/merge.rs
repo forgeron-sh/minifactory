@@ -417,22 +417,96 @@ fn a_worktree_with_a_modified_file_is_refused_and_untouched() {
 }
 
 #[test]
-fn a_worktree_with_an_untracked_file_is_refused_and_untouched() {
+fn an_untracked_file_elsewhere_does_not_stop_the_move_and_stays() {
     let repo = repo_with_mission();
     let merge = ready(repo.store().prepare_merge(mission()).unwrap());
     std::fs::write(repo.path.join("notes.txt"), "mine\n").unwrap();
-    let err = repo.store().move_base(&merge).unwrap_err();
-    assert!(matches!(err, StoreError::BaseDirty { .. }), "{err}");
-    assert!(err.to_string().contains("notes.txt"), "{err}");
+    std::fs::create_dir(repo.path.join("plans")).unwrap();
+    std::fs::write(repo.path.join("plans/p1.toml"), "plan\n").unwrap();
+    repo.store().move_base(&merge).unwrap();
+    assert_eq!(
+        repo.git(&["rev-parse", &base_ref(&repo)]),
+        merge.commit.to_string()
+    );
     assert_eq!(
         std::fs::read(repo.path.join("notes.txt")).unwrap(),
         b"mine\n"
     );
     assert_eq!(
+        std::fs::read(repo.path.join("plans/p1.toml")).unwrap(),
+        b"plan\n"
+    );
+    assert_eq!(
+        std::fs::read(repo.path.join("work.txt")).unwrap(),
+        b"work\n"
+    );
+}
+
+#[test]
+fn a_tracked_change_with_an_untracked_file_elsewhere_is_refused_naming_only_the_tracked_one() {
+    let repo = repo_with_mission();
+    let merge = ready(repo.store().prepare_merge(mission()).unwrap());
+    std::fs::write(repo.path.join("notes.txt"), "mine\n").unwrap();
+    std::fs::write(repo.path.join("README.md"), "my edit\n").unwrap();
+    let err = repo.store().move_base(&merge).unwrap_err();
+    assert!(matches!(err, StoreError::BaseDirty { .. }), "{err}");
+    let text = err.to_string();
+    assert!(
+        text.contains("README.md") && !text.contains("notes.txt"),
+        "{text}"
+    );
+    assert_eq!(
         repo.git(&["rev-parse", &base_ref(&repo)]),
         merge.tip.to_string()
     );
-    assert!(!repo.path.join("work.txt").exists());
+}
+
+#[test]
+fn a_staged_change_is_refused() {
+    let repo = repo_with_mission();
+    let merge = ready(repo.store().prepare_merge(mission()).unwrap());
+    std::fs::write(repo.path.join("staged.txt"), "new\n").unwrap();
+    repo.git(&["add", "staged.txt"]);
+    let err = repo.store().move_base(&merge).unwrap_err();
+    assert!(matches!(err, StoreError::BaseDirty { .. }), "{err}");
+    assert!(err.to_string().contains("staged.txt"), "{err}");
+}
+
+#[test]
+fn an_untracked_file_under_a_path_the_merge_adds_as_a_file_is_refused() {
+    // The branch adds `dir`, a file; the base has an untracked folder `dir`.
+    let repo = Repo::new();
+    write_and_commit(&repo.path, "README.md", "code\n");
+    let added = repo.store().add_mission_worktree(mission()).unwrap();
+    write_and_commit(&added.path, "dir", "a file\n");
+    repo.store().remove_mission_worktree(mission()).unwrap();
+    let merge = ready(repo.store().prepare_merge(mission()).unwrap());
+    std::fs::create_dir(repo.path.join("dir")).unwrap();
+    std::fs::write(repo.path.join("dir/mine.txt"), "mine\n").unwrap();
+    let err = repo.store().move_base(&merge).unwrap_err();
+    assert!(matches!(err, StoreError::BaseDirty { .. }), "{err}");
+    assert!(err.to_string().contains("dir/mine.txt"), "{err}");
+    assert_eq!(
+        std::fs::read(repo.path.join("dir/mine.txt")).unwrap(),
+        b"mine\n"
+    );
+}
+
+#[test]
+fn an_untracked_file_where_the_merge_adds_a_folder_is_refused() {
+    // The branch adds `dir/inner.txt`; the base has an untracked file `dir`.
+    let repo = Repo::new();
+    write_and_commit(&repo.path, "README.md", "code\n");
+    let added = repo.store().add_mission_worktree(mission()).unwrap();
+    std::fs::create_dir(added.path.join("dir")).unwrap();
+    write_and_commit(&added.path, "dir/inner.txt", "inner\n");
+    repo.store().remove_mission_worktree(mission()).unwrap();
+    let merge = ready(repo.store().prepare_merge(mission()).unwrap());
+    std::fs::write(repo.path.join("dir"), "mine\n").unwrap();
+    let err = repo.store().move_base(&merge).unwrap_err();
+    assert!(matches!(err, StoreError::BaseDirty { .. }), "{err}");
+    assert!(err.to_string().contains("dir"), "{err}");
+    assert_eq!(std::fs::read(repo.path.join("dir")).unwrap(), b"mine\n");
 }
 
 #[test]
@@ -442,6 +516,7 @@ fn an_untracked_file_the_merge_would_overwrite_is_refused_and_kept() {
     std::fs::write(repo.path.join("work.txt"), "mine, not the mission's\n").unwrap();
     let err = repo.store().move_base(&merge).unwrap_err();
     assert!(matches!(err, StoreError::BaseDirty { .. }), "{err}");
+    assert!(err.to_string().contains("work.txt"), "{err}");
     assert_eq!(
         std::fs::read(repo.path.join("work.txt")).unwrap(),
         b"mine, not the mission's\n"

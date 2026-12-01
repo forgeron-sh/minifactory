@@ -195,20 +195,74 @@ fn a_conflict_is_refused_with_its_paths_and_the_base_is_unchanged() {
 }
 
 #[test]
-fn a_dirty_base_worktree_with_an_untracked_file_is_refused_and_untouched() {
+fn an_untracked_file_at_a_path_the_merge_writes_is_refused_and_untouched() {
     let repo = setup(&passing());
-    write_file(&repo.path, "mine.txt", "mine\n");
+    write_file(&repo.path, "work.txt", "mine, not the mission's\n");
     let before = tip(&repo);
     let run = repo.run(&["merge", "MIS-0001"]);
     let line = run.assert_one_line_error();
-    assert!(line.contains("mine.txt"), "{line}");
+    assert!(line.contains("work.txt"), "{line}");
     assert_eq!(tip(&repo), before);
     assert_eq!(
-        std::fs::read(repo.path.join("mine.txt")).unwrap(),
-        b"mine\n"
+        std::fs::read(repo.path.join("work.txt")).unwrap(),
+        b"mine, not the mission's\n"
     );
-    assert!(!repo.path.join("work.txt").exists());
     assert!(wt_path(&repo).is_dir(), "the mission's worktree stays");
+}
+
+/// NB-0218: the plan files the guide has the human write at the root do not touch the
+/// merge, and they are still there after it.
+#[test]
+fn two_untracked_plan_files_at_the_root_do_not_stop_the_merge() {
+    let repo = setup(&passing());
+    write_file(&repo.path, "p1.toml", "plan one\n");
+    write_file(&repo.path, "p2.toml", "plan two\n");
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_ne!(tip(&repo), before, "the base did not advance");
+    assert_eq!(
+        std::fs::read(repo.path.join("p1.toml")).unwrap(),
+        b"plan one\n"
+    );
+    assert_eq!(
+        std::fs::read(repo.path.join("p2.toml")).unwrap(),
+        b"plan two\n"
+    );
+    assert!(repo.path.join("work.txt").is_file());
+    assert_eq!(run.stderr, "");
+}
+
+/// NB-0220: what the checks generated in the mission's worktree is build output of a
+/// branch that is now in the base.
+#[test]
+fn an_untracked_generated_file_does_not_keep_the_mission_worktree() {
+    let repo = setup(&passing());
+    let wt = wt_path(&repo);
+    write_file(&wt, "Cargo.lock", "generated\n");
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert!(!wt.exists(), "the mission's worktree is left");
+    assert_eq!(run.stderr, "", "no warning");
+    assert!(run.stdout.contains("removed"), "{}", run.stdout);
+}
+
+#[test]
+fn a_tracked_uncommitted_change_still_keeps_the_mission_worktree_with_the_warning() {
+    let repo = setup(&passing());
+    let wt = wt_path(&repo);
+    write_file(&wt, "work.txt", "changed after the commit\n");
+    write_file(&wt, "Cargo.lock", "generated\n");
+    let before = tip(&repo);
+    let run = repo.run(&["merge", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_ne!(tip(&repo), before, "the base advanced");
+    assert!(wt.is_dir(), "the mission's worktree is kept");
+    let warnings: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(warnings.len(), 1, "{:?}", run.stderr);
+    assert!(warnings[0].contains("work.txt"), "{}", warnings[0]);
+    assert!(!warnings[0].contains("Cargo.lock"), "{}", warnings[0]);
+    assert!(run.stdout.contains("kept"), "{}", run.stdout);
 }
 
 #[test]

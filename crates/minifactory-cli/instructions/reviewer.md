@@ -89,7 +89,8 @@ A merge round (`minifactory show <MIS-ID>` shows `merge round <n>`) follows a co
 1. Inspect the merge commit and the diff since your last verdict, not the mission again from the start. Compare each conflicting path with the mission's intent and with what the base brought since your verdict: both must survive.
 2. Run `minifactory checks` on the merged result.
 3. Block only under the usual tests: a side of the merge lost or broken, a check that fails, a path resolved by taking one side whole when both changed behaviour. A conflict resolved cleanly is `valid`.
-4. A `not valid` verdict opens an ordinary fix round, counted as any other.
+4. When the two intents cannot both stand, the coder must have asked the human (`minifactory show <MIS-ID>` and the coder's notes name the question and its answer). A merge round that drops either side's intent without an answer from the human is a blocking finding, even if the code is clean and the checks pass. Example: MIS-0003 made `greet` return "Hi", MIS-0004 "Welcome"; a merge that keeps "Welcome" with no answer from the human is `not valid`. When the human answered, judge that the merge follows the answer.
+5. A `not valid` verdict opens an ordinary fix round, counted as any other.
 
 ## Your review
 

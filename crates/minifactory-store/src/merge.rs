@@ -5,6 +5,7 @@
 //! is made in a detached temporary worktree, so nothing of the human's tree is touched
 //! until [`Store::move_base`], which only ever fast-forwards a clean one.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use minifactory_model::MissionId;
@@ -130,9 +131,10 @@ impl Store {
 
     /// Moves the base to the merge commit. Checked out nowhere, its ref is updated only if
     /// it still points at the tip the merge started from. Checked out in a worktree, that
-    /// worktree must have no change, ignored files aside, and is fast-forwarded with
-    /// `git merge --ff-only`. A dirty worktree or a moved tip is refused, and nothing is
-    /// changed (DEC-0024).
+    /// worktree must have no tracked change and no untracked file at a path the merge
+    /// writes, and is fast-forwarded with `git merge --ff-only`. Other untracked files, such
+    /// as a plan file, stay as they are. A dirty worktree or a moved tip is refused, and
+    /// nothing is changed (DEC-0024).
     pub fn move_base(&self, merge: &PreparedMerge) -> Result<(), StoreError> {
         let full = format!("refs/heads/{}", merge.base);
         let actual = self.commit_of(&full)?;
@@ -177,7 +179,8 @@ impl Store {
                 Err(err) => Err(err),
             };
         };
-        let mut files = self.uncommitted(&entry.path)?;
+        let mut files = self.tracked_changes(&entry.path)?;
+        files.extend(self.overwritten_untracked(&entry.path, merge)?);
         if !files.is_empty() {
             let more = files.len().saturating_sub(NAMED);
             files.truncate(NAMED);
@@ -196,6 +199,54 @@ impl Store {
             &["--ff-only", &merge.commit.to_string()],
         )?;
         Ok(())
+    }
+
+    /// The untracked files of `dir` that the fast-forward to the merge would overwrite: a
+    /// file at a path the merge writes, a file where the merge needs a folder, and a file
+    /// inside a folder where the merge writes a file.
+    fn overwritten_untracked(
+        &self,
+        dir: &Path,
+        merge: &PreparedMerge,
+    ) -> Result<Vec<String>, StoreError> {
+        let untracked = self.untracked_files(dir)?;
+        if untracked.is_empty() {
+            return Ok(Vec::new());
+        }
+        let written = self.git_output_in(
+            dir,
+            &[],
+            "diff",
+            &[
+                "--name-only",
+                "--no-renames",
+                "-z",
+                &merge.tip.to_string(),
+                &merge.commit.to_string(),
+            ],
+        )?;
+        let set: BTreeSet<&str> = untracked.iter().map(String::as_str).collect();
+        let mut hits: BTreeSet<String> = BTreeSet::new();
+        for path in written.split('\0').filter(|path| !path.is_empty()) {
+            // The path itself, or an untracked file standing where one of its folders goes.
+            for (index, _) in path.match_indices('/') {
+                if set.contains(&path[..index]) {
+                    hits.insert(path[..index].to_owned());
+                }
+            }
+            if set.contains(path) {
+                hits.insert(path.to_owned());
+            }
+            // Untracked files inside a folder the merge turns into a file.
+            let inside = format!("{path}/");
+            for found in set.range::<&str, _>(inside.as_str()..) {
+                if !found.starts_with(&inside) {
+                    break;
+                }
+                hits.insert((*found).to_owned());
+            }
+        }
+        Ok(hits.into_iter().collect())
     }
 
     /// Removes the temporary worktree of the mission's merge, with whatever it holds.

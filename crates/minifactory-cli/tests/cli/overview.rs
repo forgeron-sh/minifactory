@@ -94,14 +94,14 @@ fn it_prints_one_line_per_project_in_file_order_with_each_projects_own_counts() 
     assert_eq!(
         lines[0],
         format!(
-            "project alpha running 0 waiting 0 queued 2 strays 0 {}",
+            "project alpha running 0 waiting 0 queued 2 done 0 strays 0 {}",
             alpha.display()
         )
     );
     assert_eq!(
         lines[1],
         format!(
-            "project beta running 0 waiting 1 queued 0 strays 0 {}",
+            "project beta running 0 waiting 1 queued 0 done 0 strays 0 {}",
             beta.display()
         )
     );
@@ -176,7 +176,7 @@ fn it_runs_from_a_directory_outside_any_repository_and_opens_no_store_from_it() 
     assert_eq!(
         run.stdout,
         format!(
-            "project alpha running 0 waiting 0 queued 2 strays 0 {}\n",
+            "project alpha running 0 waiting 0 queued 2 done 0 strays 0 {}\n",
             alpha.display()
         )
     );

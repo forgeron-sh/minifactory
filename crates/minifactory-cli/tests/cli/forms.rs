@@ -22,7 +22,9 @@ fn status_in_the_plain_form_is_keyword_lines() {
         "waits DEC-0001 proposed accept-or-reject Open\n\
          next minifactory decision accept DEC-0001\n\
          running 0\n\
-         queued 0\n"
+         queued 0\n\
+         waiting 1\n\
+         done 0\n"
     );
 }
 
@@ -30,7 +32,10 @@ fn status_in_the_plain_form_is_keyword_lines() {
 fn status_in_the_plain_form_when_nothing_waits() {
     let repo = Repo::new();
     let run = run_form(&repo.path, "plain", &["status"]);
-    assert_eq!(run.stdout, "waits none\nrunning 0\nqueued 0\n");
+    assert_eq!(
+        run.stdout,
+        "waits none\nrunning 0\nqueued 0\nwaiting 0\ndone 0\n"
+    );
 }
 
 #[test]
@@ -42,7 +47,7 @@ fn status_in_the_human_form_is_the_inbox() {
         "◆ 1 needs you\n\
          \n  DEC-0001  ◆ proposed  Open\n\
          \x20           → minifactory decision accept DEC-0001\n\
-         \n0 running · 0 queued\n"
+         \n0 running · 0 queued · 0 done\n"
     );
 }
 
@@ -52,7 +57,7 @@ fn status_in_the_human_form_when_nothing_waits() {
     let run = run_form(&repo.path, "human", &["status"]);
     assert_eq!(
         run.stdout,
-        "✓ nothing waits on you\n\n0 running · 0 queued\n"
+        "✓ nothing waits on you\n\n0 running · 0 queued · 0 done\n"
     );
 }
 

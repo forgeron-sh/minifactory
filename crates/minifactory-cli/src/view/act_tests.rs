@@ -544,7 +544,7 @@ pub(super) fn waiting_count(screen: &str) -> String {
 #[test]
 fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     let f = seeded();
-    assert_eq!(waiting_count(&play(&f, Vec::new())), "NEEDS YOU · 3");
+    assert_eq!(waiting_count(&play(&f, Vec::new())), "NEEDS YOU · 2");
     let mut steps: VecDeque<Step<'_>> = cat(vec![
         goto(&f, Section::Waiting, "QST-0001"),
         typed("a"),
@@ -575,6 +575,12 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     );
     // The store was read again at once: the question no longer waits.
     assert_eq!(waiting_count(&screen), "NEEDS YOU · 2");
+    // The count is of missions: the question was on the held mission, which still waits, so
+    // the row is what shows that the question is gone.
+    assert!(
+        !screen.contains("◆ QST-0001"),
+        "the answered question is listed:\n{screen}"
+    );
     let question = f
         .store
         .read::<Question>(QuestionId::new(1))

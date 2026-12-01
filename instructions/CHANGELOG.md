@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.0 (2026-12-01)
+
+A merge round whose two sides cannot both stand asks the human (NB-0224), and says where its notes go (NB-0223).
+
+Changed:
+- `coder`: in a merge round, when keeping one side's behaviour drops the other's, the coder does not choose: it asks with `minifactory question ask`, naming both missions and both outcomes and recommending one, and finishes the round as answered. When both intents can stand together it merges without asking. Its notes go in `fixes/merge-<n>/` of the mission drive, written with the file tools.
+- `reviewer`: a merge round that drops either side's intent without an answer from the human is a blocking finding.
+
+Expected effect: no choice between two validated missions is made by an agent alone, and a merge round's reasoning is saved in the drive.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 1.3.0 (2026-12-01)
 
 A merge conflict is no longer left to the human (DEC-0042).

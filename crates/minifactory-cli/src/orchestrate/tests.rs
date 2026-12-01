@@ -115,9 +115,13 @@ fn a_held_mission_stops_with_its_reason_and_the_release() {
             ..snapshot(MissionState::Held, round)
         };
         let stop = stopped(next_step(&held, None));
-        assert_eq!(stop.reason, "the merge had a conflict", "round {round}");
+        // Held first, then the reason (the plain form, as under the test runner).
         assert_eq!(
-            stop.next, "minifactory mission release MIS-0007",
+            stop.reason, "MIS-0007 held: the merge had a conflict",
+            "round {round}"
+        );
+        assert_eq!(
+            stop.next, "minifactory mission release MIS-0007, then minifactory run MIS-0007",
             "round {round}"
         );
         // Neither a session nor a merge follows, whatever the last session did.

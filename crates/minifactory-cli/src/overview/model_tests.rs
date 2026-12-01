@@ -86,19 +86,20 @@ fn a_readable_project_has_the_counts_view_reads() {
         counts(&lines[0]),
         Counts {
             running: snapshot.running_count(),
-            waiting: snapshot.waiting.len(),
+            waiting: crate::view::model::count(&snapshot, crate::view::model::Section::Waiting),
             queued: snapshot.queued.len(),
+            done: snapshot.done_total,
             strays: snapshot.strays.len(),
         }
     );
-    // The fixture's own words: two sessions run, three items wait, one mission queues.
+    // The fixture's own words: two sessions run, two missions wait (a held one with a question, and a draft), one mission queues.
     assert_eq!(
         (
             counts(&lines[0]).running,
             counts(&lines[0]).waiting,
             counts(&lines[0]).queued
         ),
-        (2, 3, 1)
+        (2, 2, 1)
     );
     assert_eq!(lines[0].name, "seeded");
     assert_eq!(lines[0].path, f.path());
@@ -113,12 +114,13 @@ fn the_text_of_a_readable_line_has_the_counts_then_the_path() {
             running: 2,
             waiting: 3,
             queued: 1,
+            done: 0,
             strays: 0,
         }),
     };
     assert_eq!(
         line.text(),
-        "app  ● 2 running  ◆ 3 waiting  1 queued  /src/app"
+        "app  ● 2 running  ◆ 3 waiting  1 queued  0 done  /src/app"
     );
     let stray = Line {
         state: Ok(Counts {
@@ -129,7 +131,7 @@ fn the_text_of_a_readable_line_has_the_counts_then_the_path() {
     };
     assert_eq!(
         stray.text(),
-        "app  ● 2 running  ◆ 3 waiting  1 queued  ! 4 strays  /src/app"
+        "app  ● 2 running  ◆ 3 waiting  1 queued  0 done  ! 4 strays  /src/app"
     );
 }
 
@@ -155,6 +157,7 @@ fn the_json_of_a_line_has_every_field_and_a_null_error_when_readable() {
             running: 2,
             waiting: 3,
             queued: 1,
+            done: 0,
             strays: 5,
         }),
     };
@@ -253,6 +256,7 @@ fn the_store_is_opened_again_at_each_reading() {
             running: 0,
             waiting: 0,
             queued: 0,
+            done: 0,
             strays: 0
         }
     );

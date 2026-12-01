@@ -16,6 +16,7 @@ pub struct Counts {
     pub running: usize,
     pub waiting: usize,
     pub queued: usize,
+    pub done: usize,
     pub strays: usize,
 }
 
@@ -51,6 +52,7 @@ impl Line {
                         None,
                     ),
                     (format!("{} queued", counts.queued), None),
+                    (format!("{} done", counts.done), None),
                 ];
                 if counts.strays > 0 {
                     cells.push((format!("! {} strays", counts.strays), Some(Tone::Warning)));
@@ -80,18 +82,19 @@ impl Line {
             .join("  ")
     }
 
-    /// The plain form: `project <name> running R waiting W queued Q strays S <path>`, the
+    /// The plain form: `project <name> running R waiting W queued Q done D strays S <path>`, the
     /// path last; an unreadable project is `project <name> unreadable <path>` and an
     /// `error` line.
     pub fn plain(&self) -> Vec<String> {
         let path = self.path.display();
         match &self.state {
             Ok(counts) => vec![format!(
-                "project {} running {} waiting {} queued {} strays {} {path}",
+                "project {} running {} waiting {} queued {} done {} strays {} {path}",
                 crate::ui::token(&self.name),
                 counts.running,
                 counts.waiting,
                 counts.queued,
+                counts.done,
                 counts.strays
             )],
             Err(error) => vec![
@@ -114,11 +117,12 @@ impl Line {
                     String::new()
                 };
                 vec![format!(
-                    "{:<width$}  {}  {}  {} queued{strays}  {path}",
+                    "{:<width$}  {}  {}  {} queued  {} done{strays}  {path}",
                     self.name,
                     paint(Tone::Warning, &format!("● {} running", counts.running)),
                     format!("{} {} waiting", crate::ui::waits(), counts.waiting),
-                    counts.queued
+                    counts.queued,
+                    counts.done
                 )]
             }
             Err(error) => vec![
@@ -178,8 +182,9 @@ fn counts_of(project: &Project, now: Timestamp) -> Result<Counts, Failure> {
     let snapshot = crate::view::model::read(&store, now)?;
     Ok(Counts {
         running: snapshot.running_count(),
-        waiting: snapshot.waiting.len(),
+        waiting: crate::view::model::count(&snapshot, crate::view::model::Section::Waiting),
         queued: snapshot.queued.len(),
+        done: crate::view::model::count(&snapshot, crate::view::model::Section::Done),
         strays: snapshot.strays.len(),
     })
 }

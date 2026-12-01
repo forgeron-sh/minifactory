@@ -85,7 +85,7 @@ fn the_whole_screen_shows_the_header_the_four_sections_and_the_footer() {
     );
     for text in [
         "RUNNING · 2",
-        "NEEDS YOU · 3",
+        "NEEDS YOU · 2",
         "QUEUED · 1",
         "DONE · 1",
         "MIS-0001",

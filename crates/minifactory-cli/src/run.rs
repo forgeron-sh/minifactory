@@ -477,15 +477,33 @@ pub fn resumable(
     if !called {
         return None;
     }
-    // The last one only: an earlier session is not tried when the last cannot be.
+    // The latest session of the coder's lineage that recorded an agent session id: after
+    // a fallback it is the fallback's, which holds the work of the round it ran.
     let last = sessions
         .iter()
-        .filter(|session| session.mission == mission.mission.id && session.role == Role::Coder)
+        .filter(|session| {
+            session.mission == mission.mission.id
+                && session.agent_session.is_some()
+                && in_lineage(session, mission.round)
+        })
         .max_by_key(|session| (session.started_at, session.id))?;
     if last.host != host {
         return None;
     }
     last.agent_session.clone()
+}
+
+/// Whether `session` is of the coder's lineage: the coder, or a fixer of round 1 or 2.
+/// A session does not record its round. At the last round, a fixer session that resumed
+/// nothing is taken for that round's fixer, which starts fresh and holds none of the
+/// earlier work; a fresh fallback of an earlier round is lost with it, and the session
+/// before is resumed instead.
+fn in_lineage(session: &Session, round: u8) -> bool {
+    match session.role {
+        Role::Coder => true,
+        Role::Fixer => round < MAX_FIX_ROUNDS || session.resumed.is_some(),
+        Role::Author | Role::Reviewer | Role::Human(_) => false,
+    }
 }
 
 /// The program to launch, its arguments and the one environment change.
@@ -624,6 +642,23 @@ pub fn hold_reason(mission: &MissionSnapshot) -> &str {
         .map_or("no reason recorded", |hold| hold.reason.as_str())
 }
 
+/// Why a held mission is refused: that it is held, before the reason, which is the hold's
+/// own and may read like the failure that caused it. In the plain form `held` is the first
+/// word after the identifier, as in its other lines.
+pub fn held_why(mission: &MissionSnapshot) -> String {
+    let id = mission.mission.id;
+    let reason = hold_reason(mission);
+    match crate::form::reader().form {
+        crate::form::Form::Human => format!("{id} is held: {reason}"),
+        crate::form::Form::Plain | crate::form::Form::Json => format!("{id} held: {reason}"),
+    }
+}
+
+/// What to run for a held mission: only a release leaves `held` (DEC-0025), then the run.
+pub fn held_fix(id: MissionId) -> String {
+    format!("minifactory mission release {id}, then minifactory run {id}")
+}
+
 /// Refuses a role the mission is not ready for: why, naming the state, and the command
 /// that fits instead.
 pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String)> {
@@ -655,10 +690,7 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("{refused}: a human decides"),
             format!("minifactory mission resolve {id} done|abandoned"),
         ),
-        Turn::Held => (
-            format!("{refused}: it is held, {}", hold_reason(mission)),
-            format!("minifactory mission release {id}"),
-        ),
+        Turn::Held => (held_why(mission), held_fix(id)),
         Turn::Closed => (
             format!("{refused}: no role has work left on it"),
             format!("minifactory show {id}"),
@@ -1288,6 +1320,8 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         watch: &watch,
         told: &mut told,
         resume_failed: false,
+        deadline: None,
+        last_session: None,
     };
     let output = launch_session(&mut ctx, &launching, &plan)?;
     if !ctx.resume_failed {
@@ -1305,7 +1339,12 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         &path,
         &what,
     )?;
-    deadline(request.timeout, &what)?;
+    // Nothing left of the phase's timeout: the phase times out, with no second launch.
+    if !time_left(ctx.deadline.flatten(), Instant::now()) {
+        let session = ctx.last_session.clone().unwrap_or_default();
+        let (output, failure) = timed_out(id, role, request.timeout, &session);
+        return Ok(output.failed(failure).with_code(TIMED_OUT));
+    }
     ctx.resume_failed = false;
     let mut next = launch_session(&mut ctx, &fresh, &plan)?;
     for warning in output.warnings() {
@@ -1334,6 +1373,11 @@ struct Attempt<'a> {
     told: &'a mut Vec<String>,
     /// Set when the session was a resume that failed and a fresh launch is to follow.
     resume_failed: bool,
+    /// The phase's deadline, fixed when the first session is spawned and shared by the
+    /// fresh launch that follows a failed resume: `--timeout` bounds the whole phase.
+    deadline: Option<Option<Instant>>,
+    /// The last session launched, for the summary when the phase times out.
+    last_session: Option<String>,
 }
 
 /// Whether the mission's board differs from `before`. A board that cannot be read counts
@@ -1386,12 +1430,19 @@ fn launch_session(
         }
         output.failed(failure)
     };
-    let deadline = match deadline(ctx.request.timeout, what) {
-        Ok(deadline) => deadline,
-        Err(failure) => {
-            recorder.end(Ending::Failed);
-            return Ok(failed(&recorder, failure));
-        }
+    ctx.last_session = Some(recorder.id.to_string());
+    let deadline = match ctx.deadline {
+        Some(shared) => shared,
+        None => match deadline(ctx.request.timeout, what) {
+            Ok(fixed) => {
+                ctx.deadline = Some(fixed);
+                fixed
+            }
+            Err(failure) => {
+                recorder.end(Ending::Failed);
+                return Ok(failed(&recorder, failure));
+            }
+        },
     };
     let mut command = plan.command();
     command.env(SESSION_VAR, recorder.id.to_string());
@@ -1512,21 +1563,33 @@ fn launch_session(
             ))
         }
         Ended::TimedOut => {
-            let seconds = ctx.request.timeout.map_or(0, NonZeroU64::get);
-            let unit = if seconds == 1 { "second" } else { "seconds" };
-            Ok(warn(Output::new(Vec::new(), summary(json!("timed out"))))
-                .failed(Failure::new(
-                    format!("{id} {role} session stopped"),
-                    format!(
-                        "it timed out after {seconds} {unit}, so it was stopped with its children"
-                    ),
-                    Some(format!(
-                        "minifactory run {id} --step with a longer --timeout"
-                    )),
-                ))
-                .with_code(TIMED_OUT))
+            let (output, failure) = timed_out(id, role, ctx.request.timeout, &session);
+            Ok(warn(output).failed(failure).with_code(TIMED_OUT))
         }
     }
+}
+
+/// The outcome of a phase that used its whole `--timeout`.
+fn timed_out(
+    id: MissionId,
+    role: Role,
+    timeout: Option<NonZeroU64>,
+    session: &str,
+) -> (Output, Failure) {
+    let seconds = timeout.map_or(0, NonZeroU64::get);
+    let unit = if seconds == 1 { "second" } else { "seconds" };
+    let output = Output::new(
+        Vec::new(),
+        json!({ "mission": id.to_string(), "role": role.as_str(), "session": session, "status": "timed out" }),
+    );
+    let failure = Failure::new(
+        format!("{id} {role} session stopped"),
+        format!("it timed out after {seconds} {unit}, so it was stopped with its children"),
+        Some(format!(
+            "minifactory run {id} --step with a longer --timeout"
+        )),
+    );
+    (output, failure)
 }
 
 /// A drive folder `run` saves while its session runs (DEC-0020).
@@ -2077,6 +2140,11 @@ fn deadline(timeout: Option<NonZeroU64>, what: &str) -> Result<Option<Instant>, 
                 Some("give --timeout a smaller number of seconds".to_owned()),
             )
         })
+}
+
+/// Whether the phase's deadline leaves time to launch again. No deadline always does.
+fn time_left(deadline: Option<Instant>, now: Instant) -> bool {
+    deadline.is_none_or(|deadline| now < deadline)
 }
 
 fn dry_run(id: MissionId, plan: &LaunchPlan, answers: Option<&str>) -> Output {

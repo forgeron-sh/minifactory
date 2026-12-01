@@ -95,3 +95,38 @@ fn the_text_files_end_with_one_newline_and_hold_no_carriage_return() {
         assert!(!text.contains('\r'), "{role}");
     }
 }
+
+/// NB-0224: a merge round whose two sides cannot both stand asks the human; the reviewer
+/// blocks a merge that dropped a side with no answer.
+#[test]
+fn the_coder_asks_and_the_reviewer_blocks_a_merge_round_that_drops_a_side() {
+    let merge = CODER
+        .split("## A merge round")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("the coder's merge round section");
+    for text in [
+        "you do not choose",
+        "minifactory question ask",
+        "name both missions and both outcomes",
+        "put your recommendation first",
+        "When both intents can stand together, merge them",
+        "MINIFACTORY_ANSWERS",
+        "`greet`",
+        "fixes/merge-<n>/notes.md",
+        "file tools",
+    ] {
+        assert!(merge.contains(text), "coder: {text}");
+    }
+    let after = REVIEWER
+        .split("## After a merge round")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## ").next())
+        .expect("the reviewer's merge round section");
+    assert!(
+        after.contains("without an answer from the human"),
+        "{after}"
+    );
+    assert!(after.contains("blocking finding"), "{after}");
+    assert!(after.contains("greet"), "{after}");
+}

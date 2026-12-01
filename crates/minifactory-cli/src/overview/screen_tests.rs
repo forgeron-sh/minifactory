@@ -370,7 +370,7 @@ fn each_project_line_takes_its_marks_and_colours_from_the_states() {
     assert_eq!(at(&on, "alpha", "● 2 running"), Some(Color::Yellow));
     assert_eq!(at(&on, "gone", "✗ unreadable"), Some(Color::Red));
     // The waiting count has its diamond and no colour; the queue none.
-    assert_eq!(at(&on, "alpha", "◆ 5 waiting"), None);
+    assert_eq!(at(&on, "alpha", "◆ 4 waiting"), None);
     assert_eq!(at(&on, "alpha", "1 queued"), None);
     // Without colour the same layout has none, and the glyphs stay.
     let off = drawn(lines, &[KeyCode::Down, KeyCode::Down], false);
