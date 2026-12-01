@@ -28,7 +28,7 @@ drives = []
 
 DEC-0048 gives each page with rows a row of tabs, one per saved view, under the title bar. Those pages are Initiatives, Missions, Sessions, Drives, Notebooks, Decisions and Questions.
 - The defaults are fixed.
-- The human adds, edits and deletes their own with `n`, `e` and `d`, in a small editor.
+- The human adds, edits and deletes their own with `n`, `e` and `D`, in a small editor.
 - The human's views are kept per user in `views.toml`, next to `agent.toml`.
 
 Today the pages show every row. After this mission, the human filters each page by a tab, and their views come back at the next start.
