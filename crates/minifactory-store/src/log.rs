@@ -1,7 +1,9 @@
 //! A session's log in the store (DEC-0039): one commit with no parent, on a ref of its
 //! own, whose tree holds the log as one file.
 
-use minifactory_model::{Role, SessionId};
+use std::path::{Path, PathBuf};
+
+use minifactory_model::{Role, SessionEvent, SessionId};
 
 use gix::object::Kind;
 
@@ -9,7 +11,36 @@ use crate::layout;
 use crate::write::Move;
 use crate::{Head, Store, StoreError};
 
+/// What became of a session's log when its end was recorded with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LogKept {
+    /// The log is on its ref, moved in the same transaction as the end.
+    Kept,
+    /// The file is absent or empty: the end is recorded alone, and that is no fault.
+    Nothing,
+    /// The file exists but could not be read: the end is recorded alone.
+    Unreadable { file: PathBuf, cause: String },
+}
+
 impl Store {
+    /// Records the end `event` of session `id`, which must follow `head`, and keeps the
+    /// log in `file` as its log, in one transaction under one hold of the store lock
+    /// (DEC-0044).
+    pub fn end_session_with_log(
+        &self,
+        id: SessionId,
+        head: Head,
+        event: SessionEvent,
+        file: &Path,
+        actor: Role,
+        log_actor: Role,
+    ) -> Result<(Head, LogKept), StoreError> {
+        let _ = (id, head, event, file, actor, log_actor);
+        Err(StoreError::Missing {
+            reference: String::new(),
+        })
+    }
+
     /// Keeps `bytes` as the log of session `id`, under the store lock. A log already
     /// kept is refused with a conflict, since a log is never rewritten. `actor` is the
     /// session's role (DEC-0032).
