@@ -206,6 +206,34 @@ fn line_of(text: &str, offset: usize) -> usize {
         .saturating_add(1)
 }
 
+/// The value of `key` as a program followed by its arguments: `command` and `resume`
+/// are held to the same rules, and a failure names the key.
+fn program_list(key: &str, value: &toml::Value) -> Result<Vec<String>, ConfigIssue> {
+    let list = match value {
+        toml::Value::Array(items) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| ConfigIssue::key(key, "must hold only strings, the program first"))?,
+        other => {
+            return Err(ConfigIssue::key(
+                key,
+                format!(
+                    "must be a list of strings, the program first, not a {}",
+                    other.type_str()
+                ),
+            ));
+        }
+    };
+    if list.first().is_none_or(|program| program.trim().is_empty()) {
+        return Err(ConfigIssue::key(
+            key,
+            "must start with the program to launch",
+        ));
+    }
+    Ok(list)
+}
+
 impl AgentConfig {
     /// Reads the configuration. Each key is checked by hand rather than through serde,
     /// so a failure names the key at fault, not only the line.
@@ -223,42 +251,22 @@ impl AgentConfig {
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "command" | "prompt" | "heartbeat_seconds" | "models"
+                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models"
             )
         }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, prompt, heartbeat_seconds and models are read",
+                "is unknown: only command, resume, prompt, heartbeat_seconds and models are read",
             ));
         }
         let command = match table.get("command") {
             None => return Err(ConfigIssue::key("command", "is missing")),
-            Some(toml::Value::Array(items)) => items
-                .iter()
-                .map(|item| item.as_str().map(str::to_owned))
-                .collect::<Option<Vec<String>>>()
-                .ok_or_else(|| {
-                    ConfigIssue::key("command", "must hold only strings, the program first")
-                })?,
-            Some(other) => {
-                return Err(ConfigIssue::key(
-                    "command",
-                    format!(
-                        "must be a list of strings, the program first, not a {}",
-                        other.type_str()
-                    ),
-                ));
-            }
+            Some(value) => program_list("command", value)?,
         };
-        if command
-            .first()
-            .is_none_or(|program| program.trim().is_empty())
-        {
-            return Err(ConfigIssue::key(
-                "command",
-                "must start with the program to launch",
-            ));
-        }
+        let resume = table
+            .get("resume")
+            .map(|value| program_list("resume", value))
+            .transpose()?;
         let prompt = match table.get("prompt") {
             None => return Err(ConfigIssue::key("prompt", "is missing")),
             Some(toml::Value::String(prompt)) => prompt.clone(),
@@ -306,7 +314,7 @@ impl AgentConfig {
         Ok(Self {
             models,
             command,
-            resume: None,
+            resume,
             prompt,
             heartbeat_seconds,
         })
@@ -509,24 +517,19 @@ pub fn plan(
         lane,
         agent_session,
     )?;
-    let (program, args) = config
-        .command
+    let (key, list) = match (launching, &config.resume) {
+        (Launching::Resume(_), Some(resume)) => ("resume", resume),
+        // A resume asked of a configuration without one cannot happen through `run`,
+        // which asks only when `resume` is set; the command is the safe answer.
+        (Launching::Resume(_) | Launching::Fresh(_), _) => ("command", &config.command),
+    };
+    let (program, args) = list
         .split_first()
-        .ok_or_else(|| ConfigIssue::key("command", "must start with the program to launch"))?;
+        .ok_or_else(|| ConfigIssue::key(key, "must start with the program to launch"))?;
     // The program is copied as it is, so a mission's data never chooses what runs.
     let mut filled = args
         .iter()
-        .map(|arg| {
-            render(
-                arg,
-                "command",
-                &config.models,
-                mission,
-                role,
-                lane,
-                agent_session,
-            )
-        })
+        .map(|arg| render(arg, key, &config.models, mission, role, lane, agent_session))
         .collect::<Result<Vec<String>, ConfigIssue>>()?;
     filled.push(prompt);
     Ok(LaunchPlan {
