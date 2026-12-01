@@ -35,6 +35,8 @@ mod merges;
 #[cfg(test)]
 mod names;
 #[cfg(test)]
+mod notes;
+#[cfg(test)]
 mod objects;
 #[cfg(test)]
 mod questions;

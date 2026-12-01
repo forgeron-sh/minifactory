@@ -2,6 +2,12 @@
 
 use std::collections::BTreeMap;
 
+use minifactory_model::alert::Alert;
+use minifactory_model::debt::Debt;
+use minifactory_model::defect::Defect;
+use minifactory_model::plain_note::Note;
+use minifactory_model::risk::Risk;
+use minifactory_model::trap::Trap;
 use minifactory_model::{
     Board, Decision, Drive, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId,
     MissionSnapshot, NumberedId, Question, Role, Session, Timestamp,
@@ -147,6 +153,12 @@ fn identity(state: &[u8]) -> Option<EntityId> {
         .or_else(|| read::<Drive>(state, EntityId::Drive))
         .or_else(|| read::<Session>(state, EntityId::Session))
         .or_else(|| read::<Question>(state, EntityId::Question))
+        .or_else(|| read::<Debt>(state, EntityId::Debt))
+        .or_else(|| read::<Defect>(state, EntityId::Defect))
+        .or_else(|| read::<Risk>(state, EntityId::Risk))
+        .or_else(|| read::<Note>(state, EntityId::Note))
+        .or_else(|| read::<Trap>(state, EntityId::Trap))
+        .or_else(|| read::<Alert>(state, EntityId::Alert))
 }
 
 fn parse<T: DeserializeOwned>(reference: &str, file: &str, bytes: &[u8]) -> Result<T, StoreError> {
