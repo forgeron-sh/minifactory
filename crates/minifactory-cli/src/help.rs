@@ -49,7 +49,7 @@ const READ: Circle = Circle {
         ),
         ("search", "The entities that hold a text"),
         ("notes", "The notes of every type, with filters"),
-        ("notebook", "The open notes of the notebook drive"),
+        ("notebook", "The open notes of the archive drive; see notes"),
         ("diff", "What changed between two saves of a drive"),
     ],
 };

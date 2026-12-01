@@ -69,8 +69,9 @@ pub enum Command {
         #[arg(long, value_name = "N")]
         to: Option<usize>,
     },
-    /// The notes of the drive named notebook, from its last save: the open ones, or
-    /// those a mission's touches match.
+    /// The notes of the archive drive named notebook, from its last save: the open ones,
+    /// or those a mission's touches match. Notes written with `minifactory note` are
+    /// read with `minifactory notes`.
     Notebook {
         /// Only the notes whose file matches one of this mission's touches.
         #[arg(long = "for", value_name = "MIS-ID")]

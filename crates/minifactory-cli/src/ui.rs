@@ -217,6 +217,12 @@ pub fn kind_word(id: &str) -> &'static str {
         Some("DRV") => "drive",
         Some("SES") => "session",
         Some("QST") => "question",
+        Some("DBT") => "debt",
+        Some("DEF") => "defect",
+        Some("RSK") => "risk",
+        Some("NTE") => "note",
+        Some("TRP") => "trap",
+        Some("ALR") => "alert",
         Some("NB") => "note",
         _ => "entity",
     }

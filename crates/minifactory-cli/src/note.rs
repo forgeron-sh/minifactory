@@ -75,7 +75,7 @@ struct View {
     author: NoteAuthor,
 }
 
-fn scope_text(scope: NoteScope) -> String {
+pub(crate) fn scope_text(scope: NoteScope) -> String {
     match scope {
         NoteScope::Project => "project".to_owned(),
         NoteScope::Mission(mission) => mission.to_string(),
@@ -376,7 +376,7 @@ where
         .map_err(|err| usage(WRITE, format!("--{option}: {err}")))
 }
 
-fn word_of(kind: NoteType) -> &'static str {
+pub(crate) fn word_of(kind: NoteType) -> &'static str {
     match kind {
         NoteType::Debt => Debt::WORD,
         NoteType::Defect => Defect::WORD,
