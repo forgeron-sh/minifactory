@@ -567,3 +567,81 @@ fn a_host_with_a_control_character_is_refused_at_start_and_by_validate() {
         .is_ok()
     );
 }
+
+mod agent_session {
+    use super::*;
+
+    const EARLIER: &str = "123e4567-e89b-42d3-a456-426614174000";
+
+    fn id(text: &str) -> AgentSessionId {
+        text.parse().unwrap()
+    }
+
+    #[test]
+    fn a_random_id_is_a_version_4_uuid() {
+        let made = AgentSessionId::from_random([0xff; 16]);
+        assert_eq!(made.as_str(), "ffffffff-ffff-4fff-bfff-ffffffffffff");
+        let zero = AgentSessionId::from_random([0; 16]);
+        assert_eq!(zero.as_str(), "00000000-0000-4000-8000-000000000000");
+        assert!(made.as_str().parse::<AgentSessionId>().is_ok());
+    }
+
+    #[test]
+    fn only_a_lowercase_uuid_parses() {
+        assert_eq!(id(EARLIER).to_string(), EARLIER);
+        for bad in [
+            "",
+            "not-a-uuid",
+            "123E4567-E89B-42D3-A456-426614174000",
+            "123e4567e89b42d3a456426614174000",
+            "123e4567-e89b-42d3-a456-42661417400",
+            "123e4567-e89b-42d3-a456-42661417400g",
+        ] {
+            assert!(bad.parse::<AgentSessionId>().is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_session_starts_without_agent_ids() {
+        let session = started();
+        assert_eq!(session.agent_session, None);
+        assert_eq!(session.resumed, None);
+    }
+
+    #[test]
+    fn a_session_keeps_its_agent_session_and_the_one_it_resumed() {
+        let fresh = started().with_agent_session(id(EARLIER), None);
+        assert_eq!(fresh.agent_session, Some(id(EARLIER)));
+        assert_eq!(fresh.resumed, None);
+        let resumed = started().with_agent_session(id(EARLIER), Some(id(EARLIER)));
+        assert_eq!(resumed.resumed, Some(id(EARLIER)));
+        assert!(resumed.validate().is_ok());
+    }
+
+    #[test]
+    fn the_agent_ids_survive_a_round_trip() {
+        let session = started().with_agent_session(id(EARLIER), Some(id(EARLIER)));
+        let text = serde_json::to_string(&session).unwrap();
+        assert!(text.contains(EARLIER));
+        assert_eq!(serde_json::from_str::<Session>(&text).unwrap(), session);
+    }
+
+    #[test]
+    fn a_session_stored_before_reads_back_without_them() {
+        let old = serde_json::to_string(&started()).unwrap();
+        assert!(!old.contains("agent_session"), "{old}");
+        assert!(!old.contains("resumed"), "{old}");
+        let read: Session = serde_json::from_str(&old).unwrap();
+        assert_eq!(read.agent_session, None);
+        assert_eq!(read.resumed, None);
+    }
+
+    #[test]
+    fn a_stored_text_that_is_no_uuid_is_refused() {
+        let session = started().with_agent_session(id(EARLIER), None);
+        let text = serde_json::to_string(&session)
+            .unwrap()
+            .replace(EARLIER, "nonsense");
+        assert!(serde_json::from_str::<Session>(&text).is_err());
+    }
+}
