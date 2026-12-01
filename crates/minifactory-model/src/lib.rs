@@ -36,7 +36,4 @@ pub use progress::{
 };
 pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
 pub use role::{HumanForm, Role, RoleError};
-pub use session::{
-    AgentSessionId, AgentSessionIdError, Ending, Session, SessionEnd, SessionError, SessionEvent,
-    SessionState,
-};
+pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};

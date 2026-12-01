@@ -10,11 +10,11 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use minifactory_model::session::AgentSessionId;
 use minifactory_model::{
-    AgentSessionId, Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane,
-    MAX_FIX_ROUNDS, Mission, MissionId, MissionSnapshot, MissionState, ModelName, Question,
-    QuestionId, QuestionState, Role, Session, SessionEnd, SessionEvent, SessionId, SessionState,
-    Timestamp,
+    Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission,
+    MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role,
+    Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, LogKept, Record, Store, StoreError};

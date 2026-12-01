@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use minifactory_model::session::AgentSessionId;
 use minifactory_model::{
-    AgentSessionId, Ending, FixId, FixItem, MissionId, Role, Session, SessionEnd, SessionEvent,
-    SessionId,
+    Ending, FixId, FixItem, MissionId, Role, Session, SessionEnd, SessionEvent, SessionId,
 };
 use minifactory_store::Record;
 
