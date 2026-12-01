@@ -507,7 +507,13 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
         Outcome::Merged => None,
         Outcome::Stopped(stop) => Some(stop),
     };
-    Ok(match stop {
+    // A merge that stopped holds the mission as done, as in the queue (DEC-0042); a signal
+    // seen first holds nothing (DEC-0026).
+    let held = match stop {
+        Some(stop) if live.merge_stopped && !watch.raised() => hold_stop(id, stop).err(),
+        Some(_) | None => None,
+    };
+    let output = Ok(match stop {
         // The merge had started when the signal was seen, so it finished.
         None if watch.raised() => Output::new(
             vec![format!("merged {id} then-interrupted")],
@@ -523,6 +529,12 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
             json!({ "mission": id.to_string(), "merged": true, "steps": live.steps, "stop": null }),
         ),
         Some(stop) => stopped_output(Verb::Run, id, stop, &live.steps),
+    });
+    output.map(|mut output| {
+        if let Some((_, why)) = held {
+            output.warn(format!("{id} was not held: {}", flat(&why)));
+        }
+        output
     })
 }
 
@@ -549,8 +561,16 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
     };
     Ok(match end {
         StepEnd::Stopped(stop) => {
+            let held = if live.merge_stopped && !watch.raised() {
+                hold_stop(id, &stop).err()
+            } else {
+                None
+            };
             let mut output = stopped_output(Verb::Run, id, &stop, &live.steps);
             output.insert("next", json!(null));
+            if let Some((_, why)) = held {
+                output.warn(format!("{id} was not held: {}", flat(&why)));
+            }
             output
         }
         StepEnd::Merged if watch.raised() => Output::new(
@@ -686,28 +706,35 @@ fn carry(id: MissionId, request: &Request, watch: &Watch) -> Result<(Fate, Vec<S
         // Checked again right before the write: a hold decided before an interrupt is not
         // written after it (DEC-0026). Only the write of the record itself cannot be split.
         Disposition::Hold if watch.raised() => Fate::Interrupted,
-        Disposition::Hold => {
-            let reason = match flat(&stop.reason) {
-                blank if blank.is_empty() => "stopped".to_owned(),
-                reason => reason,
-            };
-            let next = match flat(&stop.next) {
-                blank if blank.is_empty() => format!("minifactory show {id}"),
-                next => next,
-            };
-            let held = mission::hold(&id.to_string(), &reason, &next)
-                .map_err(|err| Failure::from_error(&err).to_string())
-                .and_then(|output| match output.failure() {
-                    Some(failure) => Err(failure.to_string()),
-                    None => Ok(()),
-                });
-            match held {
-                Ok(()) => Fate::Held { reason, next },
-                Err(why) => Fate::NotHeld { reason, why },
-            }
-        }
+        Disposition::Hold => match hold_stop(id, &stop) {
+            Ok((reason, next)) => Fate::Held { reason, next },
+            Err((reason, why)) => Fate::NotHeld { reason, why },
+        },
     };
     Ok((fate, live.steps))
+}
+
+/// Records `stop` as the hold of `id` (DEC-0025): its reason and next command, one line
+/// each, or the reason and why it could not be recorded.
+fn hold_stop(id: MissionId, stop: &Stop) -> Result<(String, String), (String, String)> {
+    let reason = match flat(&stop.reason) {
+        blank if blank.is_empty() => "stopped".to_owned(),
+        reason => reason,
+    };
+    let next = match flat(&stop.next) {
+        blank if blank.is_empty() => format!("minifactory show {id}"),
+        next => next,
+    };
+    let held = mission::hold(&id.to_string(), &reason, &next)
+        .map_err(|err| Failure::from_error(&err).to_string())
+        .and_then(|output| match output.failure() {
+            Some(failure) => Err(failure.to_string()),
+            None => Ok(()),
+        });
+    match held {
+        Ok(()) => Ok((reason, next)),
+        Err(why) => Err((reason, why)),
+    }
 }
 
 /// The summary line of a mission. A merge or a hold that finished when a signal was seen
@@ -847,6 +874,8 @@ struct Live<'a> {
     steps: Vec<String>,
     /// Whether the mission was read once: what fails before is not a stop.
     read_once: bool,
+    /// Whether the merge ended in a stop, which holds the mission as `done` (DEC-0042).
+    merge_stopped: bool,
     /// Signals noticed since the run started, in any step, not only during a session.
     watch: &'a Watch,
     /// The screen drawn in place while the mission is carried, when the reader is a
@@ -871,6 +900,7 @@ impl<'a> Live<'a> {
             begun: std::time::Instant::now(),
             steps: Vec::new(),
             read_once: false,
+            merge_stopped: false,
             watch,
             screen: (crate::live::enabled() && !json).then(|| {
                 crate::live::Screen::new(crate::live::Frame {
@@ -1114,6 +1144,16 @@ impl Ports for Live<'_> {
     }
 
     fn merge(&mut self) -> Result<MergeEnd> {
+        let end = self.merge_end();
+        if matches!(end, Ok(MergeEnd::Stopped(_))) {
+            self.merge_stopped = true;
+        }
+        end
+    }
+}
+
+impl Live<'_> {
+    fn merge_end(&mut self) -> Result<MergeEnd> {
         let run = format!("minifactory run {}", self.id);
         let (output, said) = match merge::try_said(&self.text) {
             Ok(merge::Tried::Merged(output, said)) => (output, said),

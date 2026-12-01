@@ -793,7 +793,17 @@ fn a_failing_check_stops_the_merge_and_leaves_the_base() {
     let run = fx.run_mission(&[], &[]);
     assert_stop(&run, "boom", "minifactory run MIS-0001");
     assert_eq!(fx.base_tip(), before, "the base moved");
-    assert_eq!(fx.mission().state, MissionState::Done);
+    // `run` records the hold as the queue does (DEC-0042, NB-0208).
+    let mission = fx.mission();
+    assert_eq!(mission.state, MissionState::Held);
+    let hold = mission.held.expect("a hold");
+    assert_eq!(hold.from, MissionState::Done);
+    assert!(hold.reason.contains("boom"), "{}", hold.reason);
+    assert!(
+        hold.next.contains("minifactory run MIS-0001"),
+        "{}",
+        hold.next
+    );
     assert_eq!(fx.launched(), ["coder", "reviewer"]);
 }
 

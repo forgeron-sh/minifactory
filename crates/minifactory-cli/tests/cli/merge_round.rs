@@ -177,9 +177,22 @@ fn the_third_conflict_stops_the_run_with_its_paths_and_the_next_command() {
             "coder", "reviewer", "coder", "reviewer", "coder", "reviewer", "coder", "reviewer"
         ]
     );
+    // `run` holds the mission as done, as the queue does (NB-0208).
     let mission = fx.mission();
-    assert_eq!(mission.state, MissionState::Done);
+    assert_eq!(mission.state, MissionState::Held);
     assert_eq!(mission.merge_rounds, 2);
+    let hold = mission.held.expect("a hold");
+    assert_eq!(hold.from, MissionState::Done);
+    assert!(hold.reason.contains("work.txt"), "{}", hold.reason);
+    assert_eq!(hold.next, HELD_NEXT);
+    // The inbox shows it, with the release to run.
+    let status = run_form(&fx.repo.path, "plain", &["status"]);
+    assert!(
+        !status.stdout.starts_with("waits none"),
+        "{}",
+        status.stdout
+    );
+    assert!(status.stdout.contains("MIS-0001"), "{}", status.stdout);
     let stop = run
         .stdout
         .lines()
@@ -245,8 +258,12 @@ fn a_check_that_fails_on_the_merged_result_still_holds_and_the_base_stays() {
     );
     assert_eq!(tip(&fx), before, "the base moved");
     let mission = fx.mission();
-    assert_eq!(mission.state, MissionState::Done);
+    assert_eq!(mission.state, MissionState::Held);
+    assert_eq!(mission.held.expect("a hold").from, MissionState::Done);
     assert_eq!(mission.merge_rounds, 1);
+    // The human sees it: release is accepted, and the mission is done again.
+    step(&fx.repo.path, &["mission", "release", "MIS-0001"]);
+    assert_eq!(fx.mission().state, MissionState::Done);
 }
 
 #[test]
@@ -308,6 +325,7 @@ fn a_step_that_reaches_the_third_conflict_names_run_and_never_merge() {
         assert!(!text.contains("minifactory merge"), "{text}");
     }
     assert_eq!(fx.mission().merge_rounds, 2);
+    assert_eq!(fx.mission().state, MissionState::Held);
 }
 
 #[test]
