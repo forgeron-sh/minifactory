@@ -42,7 +42,7 @@ enum Move {
     Mitigate,
     Obsolete(String),
     Archive,
-    MoveToProject,
+    ToProject,
     Accept,
     Acknowledge,
     Close,
@@ -57,7 +57,7 @@ impl Move {
             Move::Mitigate => "mitigate",
             Move::Obsolete(_) => "obsolete",
             Move::Archive => "archive",
-            Move::MoveToProject => "move-to-project",
+            Move::ToProject => "move-to-project",
             Move::Accept => "accept",
             Move::Acknowledge => "acknowledge",
             Move::Close => "close",
@@ -147,7 +147,7 @@ impl Kind for Debt {
                 at,
                 reason: reason.clone(),
             }),
-            Move::MoveToProject => Some(DebtEvent::MovedToProject { by, at }),
+            Move::ToProject => Some(DebtEvent::MovedToProject { by, at }),
             Move::Mitigate | Move::Archive | Move::Accept | Move::Acknowledge | Move::Close => None,
         }
     }
@@ -181,7 +181,7 @@ impl Kind for Defect {
                 at,
                 reason: reason.clone(),
             }),
-            Move::MoveToProject => Some(DefectEvent::MovedToProject { by, at }),
+            Move::ToProject => Some(DefectEvent::MovedToProject { by, at }),
             Move::Mitigate | Move::Archive | Move::Accept | Move::Acknowledge | Move::Close => None,
         }
     }
@@ -211,7 +211,7 @@ impl Kind for Risk {
                 at,
                 reason: reason.clone(),
             }),
-            Move::MoveToProject => Some(RiskEvent::MovedToProject { by, at }),
+            Move::ToProject => Some(RiskEvent::MovedToProject { by, at }),
             Move::Claim(_) | Move::Fix | Move::Archive | Move::Acknowledge | Move::Close => None,
         }
     }
@@ -235,7 +235,7 @@ impl Kind for Note {
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<NoteEvent> {
         match mv {
             Move::Archive => Some(NoteEvent::Archived { by, at }),
-            Move::MoveToProject => Some(NoteEvent::MovedToProject { by, at }),
+            Move::ToProject => Some(NoteEvent::MovedToProject { by, at }),
             Move::Claim(_)
             | Move::Fix
             | Move::Mitigate
@@ -269,7 +269,7 @@ impl Kind for Trap {
                 at,
                 reason: reason.clone(),
             }),
-            Move::MoveToProject => Some(TrapEvent::MovedToProject { by, at }),
+            Move::ToProject => Some(TrapEvent::MovedToProject { by, at }),
             Move::Claim(_)
             | Move::Fix
             | Move::Mitigate
@@ -300,7 +300,7 @@ impl Kind for Alert {
         match mv {
             Move::Acknowledge => Some(AlertEvent::Acknowledged { by, at }),
             Move::Close => Some(AlertEvent::Closed { by, at }),
-            Move::MoveToProject => Some(AlertEvent::MovedToProject { by, at }),
+            Move::ToProject => Some(AlertEvent::MovedToProject { by, at }),
             Move::Claim(_)
             | Move::Fix
             | Move::Mitigate
@@ -834,7 +834,7 @@ pub fn archive(id: &str) -> Result<Output> {
 }
 
 pub fn move_to_project(id: &str) -> Result<Output> {
-    moved(id, &Move::MoveToProject, false)
+    moved(id, &Move::ToProject, false)
 }
 
 pub fn accept(id: &str) -> Result<Output> {
