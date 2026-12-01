@@ -90,6 +90,9 @@ main() {
             mf fix done "$item" || exit 102
             ;;
         ask) mf question ask "Which name?" || exit 70 ;;
+        asklong)
+            long=$(printf 'which-name-%s ' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)
+            mf question ask "$long" || exit 70 ;;
         half)
             mkdir -p tests
             printf 'test\n' > tests/a.rs
@@ -1032,4 +1035,47 @@ fn a_push_the_authority_refuses_is_a_warning_on_stderr_and_the_mission_is_merged
         "{}",
         warnings[0]
     );
+}
+
+// MIS-0072: a stop is said once in the human form, whatever the length of its reason.
+
+#[test]
+fn a_stop_with_a_long_reason_is_said_once_in_the_human_form() {
+    let fx = Fx::new();
+    let run = fx.run_mission(
+        &[("AGENT_CODER", "asklong"), ("MINIFACTORY_FORM", "human")],
+        &[],
+    );
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    let all = format!("{}{}", run.stdout, run.stderr);
+    assert_eq!(all.matches("which-name-20").count(), 1, "{all}");
+    assert_eq!(
+        all.matches("minifactory answer QST-0001").count(),
+        1,
+        "{all}"
+    );
+    assert_eq!(all.matches('✗').count(), 1, "{all}");
+    assert_eq!(all.matches('→').count(), 1, "{all}");
+}
+
+#[test]
+fn a_stop_with_a_long_reason_keeps_its_plain_form() {
+    let fx = Fx::new();
+    let run = fx.run_mission(
+        &[("AGENT_CODER", "asklong"), ("MINIFACTORY_FORM", "plain")],
+        &[],
+    );
+    assert_stop(&run, "which-name-20", "minifactory answer QST-0001");
+}
+
+#[test]
+fn a_stop_with_a_long_reason_keeps_its_json_form() {
+    let fx = Fx::new();
+    let run = fx.run_mission(&[("AGENT_CODER", "asklong")], &["--json"]);
+    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    let json = run.json();
+    let reason = json["stop"]["reason"].as_str().unwrap();
+    assert!(reason.contains("which-name-20"), "{reason}");
+    assert_eq!(json["stop"]["next"], "minifactory answer QST-0001 <TEXT>");
+    assert!(run.stderr.contains("which-name-20"), "{}", run.stderr);
 }

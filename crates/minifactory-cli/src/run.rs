@@ -1827,6 +1827,16 @@ impl<'a> Recorder<'a> {
                     continue;
                 }
             };
+            // The session before this one in the worktree may have been a reader, whose
+            // restore left the folder read-only (NB-0225): each role gets its own access.
+            if let Ok(folder) = crate::drive::folder(self.store, id)
+                && folder.is_dir()
+                && let Err(err) = minifactory_store::fit_folder(&folder, !drive.may_save(self.role))
+            {
+                warn_now(&one_line(&format!(
+                    "{id} keeps the access its last restore gave: {err}"
+                )));
+            }
             if !drive.may_save(self.role) {
                 continue;
             }

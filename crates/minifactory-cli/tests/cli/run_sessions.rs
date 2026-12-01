@@ -825,7 +825,15 @@ fn only_the_drives_the_role_may_write_are_saved() {
         &SECOND,
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    // The reviewer's drive is read-only for the coder (MIS-0072), so the fake agent's
+    // write there fails with its own line unless the tests run as root, who ignores the
+    // mode bits: only Minifactory's own lines are counted.
+    let lines: Vec<&str> = run
+        .stderr
+        .trim_end()
+        .lines()
+        .filter(|line| !(line.contains("agent.sh") && line.contains("DRV-0003")))
+        .collect();
     assert_eq!(lines.len(), 1, "{:?}", run.stderr);
     assert!(lines[0].contains("DRV-0009"), "{}", lines[0]);
     let content = |id: &str| format!("refs/minifactory/drive-content/{id}");
@@ -1451,4 +1459,55 @@ fn the_lost_record_of_a_stale_session_names_the_human() {
         actors(&setup.repo.path, "SES-0001"),
         ["agent:reviewer", "human"]
     );
+}
+
+// MIS-0072 (NB-0225): the drive's folder has the access of the session's own role,
+// whatever session came before it in the worktree.
+
+/// Whether `root`, and everything under it, has its write bit off.
+fn all_readonly(root: &Path) -> bool {
+    let mine = std::fs::metadata(root).unwrap().permissions().readonly();
+    mine && (!root.is_dir()
+        || std::fs::read_dir(root)
+            .unwrap()
+            .all(|entry| all_readonly(&entry.unwrap().path())))
+}
+
+/// Whether `root`, and everything under it, has its write bit on.
+fn all_writable(root: &Path) -> bool {
+    let mine = !std::fs::metadata(root).unwrap().permissions().readonly();
+    mine && (!root.is_dir()
+        || std::fs::read_dir(root)
+            .unwrap()
+            .all(|entry| all_writable(&entry.unwrap().path())))
+}
+
+#[test]
+fn a_coder_launched_after_a_reviewer_gets_the_drive_writable_and_its_files_are_saved() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    write_file(&folder, NOTES, "first\n");
+    step(&setup.repo.path, &["drive", "save", "DRV-0001"]);
+    // The reviewer's restore leaves the folder read-only (DEC-0004).
+    step_as(
+        &setup.repo.path,
+        "reviewer",
+        &["drive", "restore", "DRV-0001"],
+    );
+    assert!(all_readonly(&folder));
+
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[(
+            "AGENT_WRITE",
+            &format!("{} {}", path(&folder.join(B)), path(&folder.join(NOTES))),
+        )],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    assert!(all_writable(&folder));
+    let files = files_at(&setup.repo.path, CONTENT);
+    assert!(files.contains(&B.to_owned()), "{files:?}");
 }

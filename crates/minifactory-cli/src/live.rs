@@ -50,6 +50,14 @@ pub enum PhaseState {
         seconds: u64,
         how: String,
     },
+    /// A phase with no session that ended well: `checks` or `merge`.
+    Passed {
+        seconds: u64,
+    },
+    /// A phase with no session that failed: `checks` or `merge`.
+    Failed {
+        seconds: u64,
+    },
     Pending,
 }
 
@@ -70,16 +78,54 @@ pub struct Frame {
     pub tail: Vec<String>,
 }
 
-/// `frame` with the phases still to come, `checks` and `merge`, after those it has: they
-/// stay on the screen as `○` until the merge ends it.
+/// `frame` with the phases still to come after those it has: `checks` and `merge`, and
+/// before them the `reviewer` while the last phase is a coder or a fixer, whose work a
+/// review follows. They stay on the screen as `○` until the merge ends it.
 pub fn with_pending(mut frame: Frame) -> Frame {
-    for pending in ["checks", "merge"] {
+    let reviewed = frame
+        .phases
+        .last()
+        .is_some_and(|phase| matches!(phase.label.as_str(), "coder" | "fixer"));
+    let to_come: &[&str] = if reviewed {
+        &["reviewer", "checks", "merge"]
+    } else {
+        &["checks", "merge"]
+    };
+    for pending in to_come {
         frame.phases.push(Phase {
-            label: pending.to_owned(),
+            label: (*pending).to_owned(),
             state: PhaseState::Pending,
         });
     }
     frame
+}
+
+/// How `checks` or `merge` ended, for the screen that stays when `run` ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    Passed(u64),
+    Failed(u64),
+    NotRun,
+}
+
+/// `frame` with `checks` and `merge` as they ended: the final screen keeps them.
+pub fn with_ending(mut frame: Frame, checks: Ended, merge: Ended) -> Frame {
+    for (label, ended) in [("checks", checks), ("merge", merge)] {
+        frame.phases.push(Phase {
+            label: label.to_owned(),
+            state: match ended {
+                Ended::Passed(seconds) => PhaseState::Passed { seconds },
+                Ended::Failed(seconds) => PhaseState::Failed { seconds },
+                Ended::NotRun => PhaseState::Pending,
+            },
+        });
+    }
+    frame
+}
+
+/// What the screen leaves under its last drawing: one blank line, then the summary.
+pub fn closing(line: &str) -> String {
+    format!("\n{line}")
 }
 
 /// `4m12s` for a finished phase, `0:48` for one that runs.
@@ -228,6 +274,16 @@ pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
                 elapsed(*seconds, false),
                 paint_with(colour, Tone::Danger, how)
             )),
+            PhaseState::Passed { seconds } => lines.push(format!(
+                "  {}  {}",
+                paint_with(colour, Tone::Success, &format!("✓ {label}")),
+                elapsed(*seconds, false)
+            )),
+            PhaseState::Failed { seconds } => lines.push(format!(
+                "  {}  {}",
+                paint_with(colour, Tone::Danger, &format!("✗ {label}")),
+                elapsed(*seconds, false)
+            )),
             PhaseState::Pending => lines.push(format!("  ○ {}", plain(&phase.label))),
         }
     }
@@ -298,7 +354,7 @@ impl Screen {
     pub fn finish(&mut self, line: &str) {
         self.draw(true);
         let mut stderr = std::io::stderr().lock();
-        writeln!(stderr, "{line}")
+        writeln!(stderr, "{}", closing(line))
             .and_then(|()| stderr.flush())
             .ok();
         self.drawn = 0;
@@ -406,6 +462,115 @@ mod tests {
         );
     }
 
+    fn ran(label: &str) -> Phase {
+        Phase {
+            label: label.to_owned(),
+            state: PhaseState::Done {
+                session: "SES-0001".to_owned(),
+                seconds: 6,
+            },
+        }
+    }
+
+    fn labels(frame: Frame) -> Vec<String> {
+        frame.phases.into_iter().map(|phase| phase.label).collect()
+    }
+
+    #[test]
+    fn a_reviewer_is_pending_after_a_coder_or_a_fixer_whether_it_runs_or_is_done() {
+        for role in ["coder", "fixer"] {
+            let done = Frame {
+                phases: vec![ran(role)],
+                ..Frame::default()
+            };
+            assert_eq!(
+                labels(with_pending(done)),
+                [role, "reviewer", "checks", "merge"]
+            );
+            let running = Frame {
+                phases: vec![Phase {
+                    label: role.to_owned(),
+                    state: PhaseState::Running {
+                        session: "SES-0002".to_owned(),
+                        seconds: 1,
+                    },
+                }],
+                ..Frame::default()
+            };
+            assert_eq!(
+                labels(with_pending(running)),
+                [role, "reviewer", "checks", "merge"]
+            );
+        }
+    }
+
+    #[test]
+    fn no_reviewer_is_pending_while_the_last_phase_is_a_reviewer_or_there_is_none() {
+        let reviewing = Frame {
+            phases: vec![ran("coder"), ran("reviewer")],
+            ..Frame::default()
+        };
+        assert_eq!(
+            labels(with_pending(reviewing)),
+            ["coder", "reviewer", "checks", "merge"]
+        );
+        assert_eq!(labels(with_pending(Frame::default())), ["checks", "merge"]);
+    }
+
+    #[test]
+    fn a_merge_round_coder_shows_its_reviewer_still_to_come() {
+        let round = Frame {
+            phases: vec![ran("coder"), ran("reviewer"), ran("coder")],
+            ..Frame::default()
+        };
+        let lines = render(&with_pending(round), false, 80);
+        let tail: Vec<&str> = lines.iter().rev().take(3).map(String::as_str).collect();
+        assert_eq!(tail, ["  ○ merge", "  ○ checks", "  ○ reviewer"]);
+    }
+
+    fn ended(checks: Ended, merge: Ended) -> Vec<String> {
+        let frame = Frame {
+            phases: vec![ran("coder"), ran("reviewer")],
+            ..Frame::default()
+        };
+        render(&with_ending(frame, checks, merge), false, 80)
+            .into_iter()
+            .skip(2)
+            .collect()
+    }
+
+    #[test]
+    fn the_final_screen_keeps_checks_and_merge_with_their_duration() {
+        assert_eq!(
+            ended(Ended::Passed(12), Ended::Passed(1)),
+            [
+                "  ✓ coder     SES-0001  6s",
+                "  ✓ reviewer  SES-0001  6s",
+                "  ✓ checks    12s",
+                "  ✓ merge     1s",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failing_check_is_crossed_and_the_merge_stays_pending() {
+        let lines = ended(Ended::Failed(7), Ended::NotRun);
+        assert_eq!(lines[2], "  ✗ checks    7s");
+        assert_eq!(lines[3], "  ○ merge");
+    }
+
+    #[test]
+    fn a_failing_merge_is_crossed_after_checks_that_passed() {
+        let lines = ended(Ended::Passed(7), Ended::Failed(2));
+        assert_eq!(lines[2], "  ✓ checks    7s");
+        assert_eq!(lines[3], "  ✗ merge     2s");
+    }
+
+    #[test]
+    fn the_summary_comes_after_one_blank_line() {
+        assert_eq!(closing("done"), "\ndone");
+    }
+
     #[test]
     fn the_phases_to_come_stay_after_the_phases_that_ran() {
         let done = Frame {
@@ -423,7 +588,7 @@ mod tests {
             .into_iter()
             .map(|phase| phase.label)
             .collect();
-        assert_eq!(labels, ["coder", "checks", "merge"]);
+        assert_eq!(labels, ["coder", "reviewer", "checks", "merge"]);
     }
 
     fn frame() -> Frame {

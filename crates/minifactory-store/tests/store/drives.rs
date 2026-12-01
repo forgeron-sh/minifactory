@@ -993,3 +993,73 @@ fn a_drive_folder_that_is_a_symbolic_link_is_refused_by_save_and_changes() {
         .save_drive(id, &real.path, Role::Coder, None, "the folder")
         .unwrap();
 }
+
+/// Every file and folder under `root`, itself included, whose write bit is off or on.
+fn all_readonly(root: &Path) -> Vec<(PathBuf, bool)> {
+    let mut found = vec![(
+        root.to_path_buf(),
+        std::fs::metadata(root).unwrap().permissions().readonly(),
+    )];
+    if root.is_dir() {
+        for entry in std::fs::read_dir(root).unwrap() {
+            found.extend(all_readonly(&entry.unwrap().path()));
+        }
+    }
+    found
+}
+
+#[test]
+fn fitting_a_read_only_folder_for_a_writer_makes_everything_writable_and_keeps_its_files() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, NOTES);
+    store
+        .save_drive(id, &folder.path, Role::Coder, None, "notes")
+        .unwrap();
+    let destination = folder.sibling("fitted");
+    store
+        .restore_drive(id, &destination, Role::Reviewer, true)
+        .unwrap();
+    assert!(all_readonly(&destination).iter().all(|(_, ro)| *ro));
+
+    minifactory_store::fit_folder(&destination, false).unwrap();
+    let state = all_readonly(&destination);
+    assert!(state.iter().all(|(_, ro)| !ro), "{state:?}");
+    assert_eq!(files_of(&destination), files_of(&folder.path));
+    // A file written there is kept by a save.
+    fill(&destination, &[("later.md", b"later\n")]);
+    let saved = store
+        .save_drive(
+            id,
+            &destination,
+            Role::Coder,
+            store.drive_head(id).unwrap(),
+            "later",
+        )
+        .unwrap();
+    assert!(saved.written);
+}
+
+#[test]
+fn fitting_a_writable_folder_for_a_reader_takes_every_write_bit_away() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(&folder.path, NOTES);
+    store
+        .save_drive(id, &folder.path, Role::Coder, None, "notes")
+        .unwrap();
+    let destination = folder.sibling("fitted");
+    store
+        .restore_drive(id, &destination, Role::Coder, false)
+        .unwrap();
+    assert!(all_readonly(&destination).iter().all(|(_, ro)| !*ro));
+
+    minifactory_store::fit_folder(&destination, true).unwrap();
+    let state = all_readonly(&destination);
+    assert!(state.iter().all(|(_, ro)| *ro), "{state:?}");
+    assert_eq!(files_of(&destination), files_of(&folder.path));
+}
