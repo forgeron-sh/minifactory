@@ -193,9 +193,9 @@ impl Store {
             .collect())
     }
 
-    /// Whether the mission's branch was merged into the main worktree's branch: it has no
-    /// commit that branch lacks, and is not at its tip. The
-    /// main worktree is asked, not this one, which may be the mission's own.
+    /// Whether the mission's branch tip was merged into the main worktree's branch: that
+    /// branch holds a merge commit whose non-first parent is the tip. The main worktree is
+    /// asked, not this one, which may be the mission's own.
     fn merged_into_main_base(&self, mission: MissionId) -> Result<bool, StoreError> {
         let root = self.main_root()?;
         let branch_ref = format!("refs/heads/minifactory/{mission}");
@@ -207,21 +207,19 @@ impl Store {
         if base.starts_with("minifactory/") {
             return Ok(false);
         }
-        let ahead = self.git_output_in(
-            &root,
-            &[],
-            "rev-list",
-            &["--count", &format!("HEAD..{branch_ref}"), "--"],
-        );
-        if !matches!(ahead, Ok(count) if count.trim() == "0") {
+        // A branch that does not exist is no merged branch.
+        let Ok(tip) = self.git_output_in(&root, &[], "rev-parse", &[&branch_ref]) else {
             return Ok(false);
-        }
-        // A branch still at the base's tip holds no work yet, such as a fresh worktree
-        // with a draft in it: merges are never fast-forwards, so a merged branch is
-        // always behind the base.
-        let same = self.git_output_in(&root, &[], "rev-parse", &["HEAD", &branch_ref])?;
-        let mut tips = same.lines();
-        Ok(tips.next() != tips.next())
+        };
+        let tip = tip.trim();
+        // A merge commit of the base whose non-first parent is the branch's tip: the
+        // base holds that merge. A branch with no commit of its own, or one that moved on
+        // after the merge, has none.
+        let merges =
+            self.git_output_in(&root, &[], "rev-list", &["--merges", "--parents", "HEAD"])?;
+        Ok(merges
+            .lines()
+            .any(|line| line.split(' ').skip(2).any(|parent| parent == tip)))
     }
 
     /// Removes the mission's worktree and keeps its branch. Refused while the worktree
