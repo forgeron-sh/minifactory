@@ -2267,3 +2267,445 @@ fn for_a_mission_that_does_not_exist_fails_and_a_malformed_identifier_is_a_usage
     assert!(line.contains("nowhere"), "{line}");
     assert_eq!(state_of(&t.repo.path), before);
 }
+
+// Milestone 3: show, log and search read notes.
+
+/// A move: the subcommand, whether a coder makes it, and the name of the event it writes.
+type Step = (&'static str, bool, &'static str);
+
+/// A note of `word` at MIS-0001 with a two-line body and a link of each of the three forms.
+fn linked(repo: &Repo, word: &str, title: &str, body: &str) -> String {
+    let mut args = vec![
+        "note",
+        "write",
+        word,
+        "--title",
+        title,
+        "--scope",
+        "MIS-0001",
+        "--body",
+        body,
+        "--link",
+        "MIL-0001",
+        "--link",
+        "DRV-0001:findings/a.md",
+        "--link",
+        "src/lib.rs@abcdef1",
+        "--link",
+        "MIS-0002",
+    ];
+    args.extend_from_slice(kind_of(word).props);
+    let run = with(&repo.path, None, None, &args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+/// The property lines `show` prints for the properties `kind_of(word)` is written with.
+const SHOWN_PROPS: [(&str, &[&str]); 6] = [
+    ("debt", &["priority high", "effort S"]),
+    (
+        "defect",
+        &[
+            "severity high",
+            "effort M",
+            "evidence reproduced",
+            "actor normal use",
+        ],
+    ),
+    ("risk", &["severity medium", "actor crafted"]),
+    ("note", &[]),
+    ("trap", &[]),
+    ("alert", &["level warning"]),
+];
+
+#[test]
+fn show_of_each_note_type_prints_the_form_of_another_entity_with_its_fields_and_links() {
+    let repo = seeded();
+    let before = state_of(&repo.path);
+    for (word, props) in SHOWN_PROPS {
+        let id = linked(&repo, word, "Show me", "Line one\nLine two");
+        let before_show = state_of(&repo.path);
+        let run = with(&repo.path, None, None, &["show", &id]);
+        assert_eq!(run.code, 0, "{word}: {}", run.stderr);
+        let lines: Vec<&str> = run.stdout.lines().collect();
+        let first = if word == "trap" {
+            "active"
+        } else if word == "alert" {
+            "raised"
+        } else {
+            "open"
+        };
+        assert_eq!(lines[0], format!("{word} {id} {first}"), "{}", run.stdout);
+        assert_eq!(lines[1], "title Show me", "{}", run.stdout);
+        // The fields, then the body, then the links.
+        for field in ["scope MIS-0001", "author role human", "author session none"] {
+            assert!(lines.contains(&field), "{word}: {field} in {}", run.stdout);
+        }
+        assert!(
+            lines.iter().any(|line| line.starts_with("written_at ")),
+            "{}",
+            run.stdout
+        );
+        for prop in props {
+            assert!(lines.contains(prop), "{word}: {prop} in {}", run.stdout);
+        }
+        // A link to a file or a drive path is a field, an entity is a `link` line.
+        assert!(
+            lines.contains(&"paths src/lib.rs at abcdef1")
+                && lines.contains(&"paths DRV-0001:findings/a.md"),
+            "{}",
+            run.stdout
+        );
+        let body: Vec<usize> = (0..lines.len())
+            .filter(|at| lines[*at].starts_with("body "))
+            .collect();
+        assert_eq!(
+            body.iter().map(|at| lines[*at]).collect::<Vec<_>>(),
+            ["body Line one", "body Line two"]
+        );
+        let links: Vec<usize> = (0..lines.len())
+            .filter(|at| lines[*at].starts_with("link "))
+            .collect();
+        assert_eq!(links.len(), 2, "{}", run.stdout);
+        assert!(
+            lines[links[0]].starts_with("link about MIL-0001 "),
+            "{}",
+            lines[links[0]]
+        );
+        assert!(
+            lines[links[1]].starts_with("link about MIS-0002 "),
+            "{}",
+            lines[links[1]]
+        );
+        assert!(body[1] < links[0]);
+        assert!(
+            lines[2..body[0]]
+                .iter()
+                .all(|line| !line.starts_with("link "))
+        );
+        assert_eq!(state_of(&repo.path), before_show, "show wrote");
+    }
+    assert_ne!(state_of(&repo.path), before);
+}
+
+#[test]
+fn show_json_holds_every_field_of_the_stored_note() {
+    let repo = seeded();
+    let fields: [(&str, &[&str]); 6] = [
+        ("debt", &["priority", "effort", "claims", "record"]),
+        (
+            "defect",
+            &[
+                "severity", "effort", "evidence", "actor", "claims", "record",
+            ],
+        ),
+        ("risk", &["severity", "actor", "record"]),
+        ("note", &["record"]),
+        ("trap", &["record"]),
+        ("alert", &["level", "acknowledged", "closed"]),
+    ];
+    for (word, own) in fields {
+        let id = linked(&repo, word, "Json me", "Line one\nLine two");
+        let run = with(&repo.path, None, None, &["show", &id, "--json"]);
+        assert_eq!(run.code, 0, "{word}: {}", run.stderr);
+        let value = run.json();
+        assert_eq!(value["id"], id);
+        assert_eq!(value["kind"], word);
+        assert_eq!(value["title"], "Json me");
+        assert_eq!(value["body"], "Line one\nLine two");
+        let snapshot = value["snapshot"].as_object().unwrap();
+        for key in ["id", "base", "status"].iter().chain(own) {
+            assert!(snapshot.contains_key(*key), "{word}: {key} in {value}");
+        }
+        let base = snapshot["base"].as_object().unwrap();
+        for key in ["title", "body", "scope", "author", "links", "written_at"] {
+            assert!(base.contains_key(key), "{word}: base.{key} in {value}");
+        }
+        assert_eq!(base["links"].as_array().unwrap().len(), 4);
+        assert_eq!(snapshot["status"], value["state"]);
+        // The entity links, as show prints them for a mission.
+        let links = value["links"].as_array().unwrap();
+        assert_eq!(links.len(), 2, "{value}");
+        assert_eq!(links[0]["id"], "MIL-0001");
+        assert_eq!(links[1]["id"], "MIS-0002");
+    }
+}
+
+#[test]
+fn show_prints_the_claims_and_the_status_records_of_a_moved_note() {
+    let repo = seeded();
+    let store = repo.store();
+    let coder = session(&store, MissionId::new(1), Role::Coder, &[]);
+    let debt = linked(&repo, "debt", "Claimed", "");
+    let run = with(
+        &repo.path,
+        Some("coder"),
+        Some(&coder.to_string()),
+        &["note", "claim", &debt, "--link", "MIL-0001"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    step(&repo.path, &["note", "obsolete", &debt, "no longer true"]);
+    let text = with(&repo.path, None, None, &["show", &debt]).stdout;
+    assert!(
+        text.starts_with(&format!("debt {debt} obsolete\n")),
+        "{text}"
+    );
+    assert!(text.contains("claims by coder"), "{text}");
+    assert!(text.contains("record reason no longer true"), "{text}");
+    assert!(text.contains("record by human"), "{text}");
+    let alert = linked(&repo, "alert", "Seen", "");
+    step(&repo.path, &["note", "acknowledge", &alert]);
+    let text = with(&repo.path, None, None, &["show", &alert]).stdout;
+    assert!(
+        text.starts_with(&format!("alert {alert} acknowledged\n")),
+        "{text}"
+    );
+    assert!(text.contains("acknowledged by human"), "{text}");
+    assert!(text.contains("closed none"), "{text}");
+}
+
+#[test]
+fn log_of_each_note_type_prints_its_creation_and_each_move_with_their_actor() {
+    let repo = seeded();
+    let store = repo.store();
+    let coder = session(&store, MissionId::new(1), Role::Coder, &[]).to_string();
+    // The moves of each type after its creation: the subcommand, whether a coder makes it,
+    // and the name of the event it writes.
+    let moves: [(&str, &[Step]); 6] = [
+        (
+            "debt",
+            &[
+                ("claim", true, "fix_claimed"),
+                ("move-to-project", false, "moved_to_project"),
+                ("fix", false, "fixed"),
+            ],
+        ),
+        (
+            "defect",
+            &[
+                ("claim", true, "fix_claimed"),
+                ("move-to-project", false, "moved_to_project"),
+                ("fix", false, "fixed"),
+            ],
+        ),
+        (
+            "risk",
+            &[
+                ("move-to-project", false, "moved_to_project"),
+                ("accept", false, "accepted"),
+            ],
+        ),
+        (
+            "note",
+            &[
+                ("move-to-project", false, "moved_to_project"),
+                ("archive", false, "archived"),
+            ],
+        ),
+        (
+            "trap",
+            &[
+                ("move-to-project", false, "moved_to_project"),
+                ("obsolete", false, "obsoleted"),
+            ],
+        ),
+        (
+            "alert",
+            &[
+                ("move-to-project", false, "moved_to_project"),
+                ("acknowledge", false, "acknowledged"),
+                ("close", false, "closed"),
+            ],
+        ),
+    ];
+    for (word, steps) in moves {
+        let id = fresh(&repo, kind_of(word));
+        for (mv, by_coder, _) in steps {
+            let mut args = vec!["note", mv, &id];
+            match *mv {
+                "claim" => args.extend(["--link", "MIL-0001"]),
+                "obsolete" => args.push("gone"),
+                _ => {}
+            }
+            let run = if *by_coder {
+                with(&repo.path, Some("coder"), Some(&coder), &args)
+            } else {
+                with(&repo.path, None, None, &args)
+            };
+            assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        }
+        let before = state_of(&repo.path);
+        let run = with(&repo.path, None, None, &["log", &id]);
+        assert_eq!(run.code, 0, "{word}: {}", run.stderr);
+        let events: Vec<Vec<&str>> = run
+            .stdout
+            .lines()
+            .map(|line| line.split_whitespace().collect())
+            .collect();
+        assert_eq!(events.len(), steps.len() + 1, "{}", run.stdout);
+        for event in &events {
+            assert_eq!(event.len(), 6, "{event:?}");
+            assert_eq!(event[0], "event");
+            assert_eq!(event[1], id);
+            assert!(is_time(event[3]), "{event:?}");
+        }
+        assert_eq!(events[0][2], "created");
+        assert_eq!(events[0][5], "human");
+        for (event, (_, by_coder, name)) in events[1..].iter().zip(steps) {
+            assert_eq!(event[2], *name, "{word}: {}", run.stdout);
+            assert_eq!(
+                event[5],
+                if *by_coder { "agent:coder" } else { "human" },
+                "{word}: {}",
+                run.stdout
+            );
+        }
+        let json = with(&repo.path, None, None, &["log", &id, "--json"]).json();
+        assert_eq!(json.as_array().unwrap().len(), steps.len() + 1);
+        assert_eq!(json[0]["event"], "created");
+        assert_eq!(state_of(&repo.path), before, "log wrote");
+    }
+}
+
+#[test]
+fn log_without_an_identifier_includes_the_events_of_the_notes_in_time_order() {
+    let repo = seeded();
+    let note = fresh(&repo, kind_of("note"));
+    next_second();
+    let alert = fresh(&repo, kind_of("alert"));
+    step(&repo.path, &["note", "acknowledge", &alert]);
+    let run = with(&repo.path, None, None, &["log"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let events: Vec<Vec<&str>> = run
+        .stdout
+        .lines()
+        .map(|line| line.split_whitespace().collect())
+        .collect();
+    // The other entities' events are there, and so are the notes'.
+    assert!(
+        events.iter().any(|event| event[1] == "MIS-0001"),
+        "{}",
+        run.stdout
+    );
+    let of = |id: &str| -> Vec<&str> {
+        events
+            .iter()
+            .filter(|event| event[1] == id)
+            .map(|event| event[2])
+            .collect()
+    };
+    assert_eq!(of(&note), ["created"]);
+    assert_eq!(of(&alert), ["created", "acknowledged"]);
+    let times: Vec<&str> = events.iter().map(|event| event[3]).collect();
+    assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
+    // The note was written a second before the alert.
+    let at_of = |id: &str| events.iter().position(|event| event[1] == id).unwrap();
+    assert!(at_of(&note) < at_of(&alert));
+}
+
+#[test]
+fn search_finds_each_note_type_by_a_word_of_its_title_and_by_a_word_of_its_body() {
+    let repo = seeded();
+    let mut made = Vec::new();
+    for word in WORDS {
+        let title = format!("Zephyr{word} in the title");
+        let body = format!("first line\nthe Quasar{word} is here");
+        made.push((word, linked(&repo, word, &title, &body)));
+    }
+    let before = state_of(&repo.path);
+    for (word, id) in &made {
+        let first = if *word == "trap" {
+            "active"
+        } else if *word == "alert" {
+            "raised"
+        } else {
+            "open"
+        };
+        let by_title = with(
+            &repo.path,
+            None,
+            None,
+            &["search", &format!("zephyr{word}")],
+        );
+        assert_eq!(by_title.code, 0, "{}", by_title.stderr);
+        let lines: Vec<&str> = by_title.stdout.lines().collect();
+        assert_eq!(
+            lines,
+            [
+                format!("{word} {id} {first} Zephyr{word} in the title"),
+                format!("hit {id} title 1 Zephyr{word} in the title")
+            ],
+            "{}",
+            by_title.stdout
+        );
+        let by_body = with(
+            &repo.path,
+            None,
+            None,
+            &["search", &format!("QUASAR{word}")],
+        );
+        assert_eq!(by_body.code, 0, "{}", by_body.stderr);
+        let lines: Vec<&str> = by_body.stdout.lines().collect();
+        assert_eq!(lines.len(), 2, "{}", by_body.stdout);
+        assert!(
+            lines[0].starts_with(&format!("{word} {id} {first} ")),
+            "{}",
+            lines[0]
+        );
+        assert_eq!(
+            lines[1],
+            format!("hit {id} body 2 the Quasar{word} is here")
+        );
+        let json = with(
+            &repo.path,
+            None,
+            None,
+            &["search", &format!("zephyr{word}"), "--json"],
+        )
+        .json();
+        assert_eq!(json["matches"].as_array().unwrap().len(), 1, "{json}");
+        assert_eq!(json["matches"][0]["id"], id.as_str());
+        assert_eq!(json["matches"][0]["kind"], *word);
+    }
+    // A word of every note is found in all six, after the other kinds.
+    let all = with(&repo.path, None, None, &["search", "is here"]);
+    assert_eq!(all.code, 0, "{}", all.stderr);
+    let found: Vec<&str> = all
+        .stdout
+        .lines()
+        .filter(|line| !line.starts_with("hit "))
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .collect();
+    let want: Vec<&str> = made.iter().map(|(_, id)| id.as_str()).collect();
+    assert_eq!(found, want);
+    assert_eq!(state_of(&repo.path), before, "search wrote");
+}
+
+#[test]
+fn search_reports_the_strays_of_the_note_types_and_a_note_type_is_not_a_search_type() {
+    let repo = seeded();
+    let commit = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
+    for reference in ["debts/DBT-0007", "alerts/ALR-0007"] {
+        repo.git(&[
+            "update-ref",
+            &format!("refs/minifactory/{reference}"),
+            &commit,
+        ]);
+    }
+    let run = with(&repo.path, None, None, &["search", "nothing-matches"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    for reference in ["debts/DBT-0007", "alerts/ALR-0007"] {
+        assert!(
+            run.stdout
+                .lines()
+                .any(|line| line.starts_with(&format!("stray refs/minifactory/{reference} "))),
+            "{}",
+            run.stdout
+        );
+    }
+    // The parser takes the entity types of `list` only.
+    let run = with(&repo.path, None, None, &["search", "x", "--type", "debts"]);
+    assert_eq!(run.code, 2);
+    let run = with(&repo.path, None, None, &["list", "debts"]);
+    assert_eq!(run.code, 2);
+}

@@ -526,176 +526,91 @@ fn show_of_a_mission_prints_its_board_first() {
     assert_eq!(text.lines().last(), Some("next minifactory log MIS-0002"));
 }
 
-/// MIS-0074 milestone 1: a debt identifier parses, but the store keeps no debt yet.
+/// MIS-0078 milestone 3: the six note types are kept in the store, so a note that is not
+/// there is missing like any entity, and `show` and `log` read the ones that are (their
+/// tests are in `notes.rs`).
+const NOTE_IDS: [&str; 6] = [
+    "DBT-0001", "DEF-0001", "RSK-0001", "NTE-0001", "TRP-0001", "ALR-0001",
+];
+
 #[test]
-fn show_of_a_debt_says_debts_are_not_kept_in_the_store_yet() {
+fn show_and_log_of_a_note_that_does_not_exist_fail_naming_it() {
     let repo = seeded();
-    for args in [&["show", "DBT-0001"][..], &["show", "DBT-0001", "--json"]] {
-        let run = repo.run(args);
-        assert_eq!(run.code, 1, "{args:?}");
-        let line = run.assert_one_line_error();
-        assert!(line.contains("DBT-0001"), "{args:?}: {line}");
+    for id in NOTE_IDS {
+        for args in [
+            &["show", id][..],
+            &["show", id, "--json"],
+            &["log", id],
+            &["log", id, "--json"],
+        ] {
+            let run = repo.run(args);
+            assert_eq!(run.code, 1, "{args:?}");
+            assert_eq!(run.stdout, "", "{args:?}");
+            let line = run.assert_one_line_error();
+            assert!(line.contains(id), "{args:?}: {line}");
+            assert!(line.contains("does not exist"), "{args:?}: {line}");
+            assert!(!line.contains("not kept"), "{args:?}: {line}");
+        }
+    }
+}
+
+#[test]
+fn what_to_run_for_a_missing_note_is_notes_and_not_list() {
+    let repo = seeded();
+    for (id, kind) in [
+        ("DBT-0001", "debt"),
+        ("DEF-0001", "defect"),
+        ("RSK-0001", "risk"),
+        ("NTE-0001", "note"),
+        ("TRP-0001", "trap"),
+        ("ALR-0001", "alert"),
+    ] {
+        let line = repo.run(&["show", id]).assert_one_line_error().to_owned();
         assert!(
-            line.contains("debts are not kept in the store yet"),
-            "{args:?}: {line}"
+            line.contains(&format!("minifactory notes --type {kind}")),
+            "{line}"
+        );
+        assert!(!line.contains("minifactory list"), "{line}");
+    }
+}
+
+#[test]
+fn logs_of_a_note_says_only_a_session_or_a_mission_has_a_log() {
+    let repo = seeded();
+    for id in NOTE_IDS {
+        let run = repo.run(&["logs", id]);
+        assert_eq!(run.code, 1, "{id}");
+        assert_eq!(run.stdout, "", "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id), "{line}");
+        assert!(
+            line.contains("only a session or a mission has a log"),
+            "{line}"
         );
     }
 }
 
 #[test]
-fn log_of_a_debt_says_debts_are_not_kept_in_the_store_yet() {
-    let repo = seeded();
-    let run = repo.run(&["log", "DBT-0001"]);
-    assert_eq!(run.code, 1);
-    assert_eq!(run.stdout, "");
-    let line = run.assert_one_line_error();
-    assert!(line.contains("DBT-0001"), "{line}");
-    assert!(
-        line.contains("debts are not kept in the store yet"),
-        "{line}"
-    );
-}
-
-#[test]
-fn logs_of_a_debt_says_only_a_session_or_a_mission_has_a_log() {
-    let repo = seeded();
-    let run = repo.run(&["logs", "DBT-0001"]);
-    assert_eq!(run.code, 1);
-    assert_eq!(run.stdout, "");
-    let line = run.assert_one_line_error();
-    assert!(line.contains("DBT-0001"), "{line}");
-    assert!(
-        line.contains("only a session or a mission has a log"),
-        "{line}"
-    );
-}
-
-#[test]
-fn a_debt_ref_does_not_change_what_list_log_and_search_print_for_the_other_kinds() {
+fn a_hand_made_debt_ref_is_a_stray_search_reports_and_log_skips() {
     let repo = seeded();
     let before_log = ok(&repo, &["log"]).stdout;
     let before_list = ok(&repo, &["list", "missions"]).stdout;
     let before_search = ok(&repo, &["search", "CLI"]).stdout;
-    // A debt ref made by hand: nothing in this version writes one.
+    // A ref the layout would not give a debt: it holds a mission.
     let commit = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
     repo.git(&["update-ref", "refs/minifactory/debts/DBT-0001", &commit]);
     assert_eq!(ok(&repo, &["log"]).stdout, before_log);
     assert_eq!(ok(&repo, &["list", "missions"]).stdout, before_list);
-    assert_eq!(ok(&repo, &["search", "CLI"]).stdout, before_search);
-}
-
-/// MIS-0075 milestone 1: a defect and a risk identifier parse, but the store keeps none
-/// yet. One case per command and kind.
-const NOT_KEPT: [(&str, &str); 2] = [
-    ("DEF-0001", "defects are not kept in the store yet"),
-    ("RSK-0001", "risks are not kept in the store yet"),
-];
-
-#[test]
-fn show_of_a_defect_or_a_risk_says_the_kind_is_not_kept_in_the_store_yet() {
-    let repo = seeded();
-    for (id, message) in NOT_KEPT {
-        for args in [&["show", id][..], &["show", id, "--json"]] {
-            let run = repo.run(args);
-            assert_eq!(run.code, 1, "{args:?}");
-            let line = run.assert_one_line_error();
-            assert!(line.contains(id), "{args:?}: {line}");
-            assert!(line.contains(message), "{args:?}: {line}");
-        }
-    }
-}
-
-#[test]
-fn log_of_a_defect_or_a_risk_says_the_kind_is_not_kept_in_the_store_yet() {
-    let repo = seeded();
-    for (id, message) in NOT_KEPT {
-        let run = repo.run(&["log", id]);
-        assert_eq!(run.code, 1, "{id}");
-        assert_eq!(run.stdout, "", "{id}");
-        let line = run.assert_one_line_error();
-        assert!(line.contains(id), "{line}");
-        assert!(line.contains(message), "{line}");
-    }
-}
-
-#[test]
-fn logs_of_a_defect_or_a_risk_says_only_a_session_or_a_mission_has_a_log() {
-    let repo = seeded();
-    for (id, _) in NOT_KEPT {
-        let run = repo.run(&["logs", id]);
-        assert_eq!(run.code, 1, "{id}");
-        assert_eq!(run.stdout, "", "{id}");
-        let line = run.assert_one_line_error();
-        assert!(line.contains(id), "{line}");
-        assert!(
-            line.contains("only a session or a mission has a log"),
-            "{line}"
-        );
-    }
-}
-
-/// MIS-0076 milestone 1: a note, a trap and an alert identifier parse, but the store keeps
-/// none yet. One case per command and kind.
-const NOTES_NOT_KEPT: [(&str, &str); 3] = [
-    ("NTE-0001", "notes are not kept in the store yet"),
-    ("TRP-0001", "traps are not kept in the store yet"),
-    ("ALR-0001", "alerts are not kept in the store yet"),
-];
-
-#[test]
-fn show_of_a_note_a_trap_or_an_alert_says_the_kind_is_not_kept_in_the_store_yet() {
-    let repo = seeded();
-    for (id, message) in NOTES_NOT_KEPT {
-        for args in [&["show", id][..], &["show", id, "--json"]] {
-            let run = repo.run(args);
-            assert_eq!(run.code, 1, "{args:?}");
-            let line = run.assert_one_line_error();
-            assert!(line.contains(id), "{args:?}: {line}");
-            assert!(line.contains(message), "{args:?}: {line}");
-        }
-    }
-}
-
-#[test]
-fn log_of_a_note_a_trap_or_an_alert_says_the_kind_is_not_kept_in_the_store_yet() {
-    let repo = seeded();
-    for (id, message) in NOTES_NOT_KEPT {
-        let run = repo.run(&["log", id]);
-        assert_eq!(run.code, 1, "{id}");
-        assert_eq!(run.stdout, "", "{id}");
-        let line = run.assert_one_line_error();
-        assert!(line.contains(id), "{line}");
-        assert!(line.contains(message), "{line}");
-    }
-}
-
-#[test]
-fn logs_of_a_note_a_trap_or_an_alert_says_only_a_session_or_a_mission_has_a_log() {
-    let repo = seeded();
-    for (id, _) in NOTES_NOT_KEPT {
-        let run = repo.run(&["logs", id]);
-        assert_eq!(run.code, 1, "{id}");
-        assert_eq!(run.stdout, "", "{id}");
-        let line = run.assert_one_line_error();
-        assert!(line.contains(id), "{line}");
-        assert!(
-            line.contains("only a session or a mission has a log"),
-            "{line}"
-        );
-    }
-}
-
-#[test]
-fn show_of_a_debt_a_defect_or_a_risk_keeps_its_message() {
-    let repo = seeded();
-    for (id, message) in [
-        ("DBT-0001", "debts are not kept in the store yet"),
-        ("DEF-0001", "defects are not kept in the store yet"),
-        ("RSK-0001", "risks are not kept in the store yet"),
-    ] {
-        let run = repo.run(&["show", id]);
-        assert_eq!(run.code, 1, "{id}");
-        let line = run.assert_one_line_error();
-        assert!(line.contains(id) && line.contains(message), "{line}");
-    }
+    let search = ok(&repo, &["search", "CLI"]).stdout;
+    let added = search
+        .strip_prefix(&before_search)
+        .unwrap_or_else(|| panic!("search changed what it printed before:\n{search}"));
+    assert_eq!(added.lines().count(), 1, "{added}");
+    assert!(
+        added.starts_with("stray refs/minifactory/debts/DBT-0001 "),
+        "{added}"
+    );
+    // `log` of that identifier reads no event, as for any entity that is not there.
+    let run = repo.run(&["log", "DBT-0001"]);
+    run.assert_one_line_error();
 }
