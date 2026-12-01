@@ -536,24 +536,24 @@ fn asking(fx: &Fx) {
 fn a_merge_round_coder_saves_its_notes_under_fixes_merge_and_the_drive_keeps_them() {
     let fx = conflicting(&passing());
     asking(&fx);
-    let run = fx.run_mission(&[], &[]);
+    let waiting = fx.run_mission(&[], &[]);
     // The coder saved with `drive save` before it asked: exit 105 would have stopped it.
     assert!(
-        run.stdout.contains("QST-0001"),
+        waiting.stdout.contains("QST-0001"),
         "{}{}",
-        run.stdout,
-        run.stderr
+        waiting.stdout,
+        waiting.stderr
     );
-    let refs = fx.repo.git(&[
-        "for-each-ref",
-        "--format=%(refname)",
-        "refs/minifactory/drives/",
-    ]);
-    let drive_ref = refs.lines().next().expect("the mission drive has a ref");
-    let files = fx.repo.git(&["ls-tree", "-r", "--name-only", drive_ref]);
-    assert!(
-        files.lines().any(|line| line == "fixes/merge-1/notes.md"),
-        "{files}"
+    // The save recorded the one file, and a restore brings it back.
+    let shown = run(&fx.repo.path, &["show", "DRV-0001", "--json"]);
+    assert_eq!(shown.json()["files"], 1, "{}", shown.stdout);
+    let folder = fx.worktree().join(".minifactory/drives/DRV-0001");
+    std::fs::remove_dir_all(&folder).unwrap();
+    let restored = run(&fx.worktree(), &["drive", "restore", "DRV-0001"]);
+    assert_eq!(restored.code, 0, "{}{}", restored.stdout, restored.stderr);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("fixes/merge-1/notes.md")).unwrap(),
+        "greet: Hi (first mission) or Welcome (second)\n"
     );
 }
 
@@ -569,9 +569,13 @@ fn a_merge_round_that_must_choose_waits_on_the_human_then_resumes_and_merges() {
     assert_eq!(fx.mission().merge_rounds, 1);
     assert_eq!(tip(&fx), before, "the base moved before the human answered");
     // Nothing runs while the question waits, and status says it waits on the human.
-    let status = run(&fx.repo.path, &["status"]);
+    let status = run_form(&fx.repo.path, "human", &["status"]);
     assert_eq!(status.code, 0, "{}{}", status.stdout, status.stderr);
-    assert!(status.stdout.contains("NEEDS YOU"), "{}", status.stdout);
+    assert!(
+        status.stdout.to_lowercase().contains("needs you"),
+        "{}",
+        status.stdout
+    );
     assert!(status.stdout.contains("QST-0001"), "{}", status.stdout);
     let launched = fx.launched();
     // Answered, the same run command resumes the round, the reviewer judges it, it merges.
