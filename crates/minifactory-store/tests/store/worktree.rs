@@ -307,3 +307,77 @@ fn a_listed_worktree_is_found_and_a_plain_folder_is_not() {
         Some(added.path)
     );
 }
+
+/// A mission with a commit of its own, merged into the base: its worktree is removed and
+/// added again on the merged branch.
+fn merged_mission_worktree() -> (Repo, PathBuf) {
+    let repo = repo_with_commit();
+    let added = repo.store().add_mission_worktree(mis()).unwrap();
+    commit_in(&added.path, "work.txt");
+    repo.store().remove_mission_worktree(mis()).unwrap();
+    match repo.store().prepare_merge(mis()).unwrap() {
+        minifactory_store::Prepared::Ready(merge) => {
+            repo.store().move_base(&merge).unwrap();
+            repo.store().remove_merge_worktree(mis()).unwrap();
+        }
+        minifactory_store::Prepared::AlreadyMerged => panic!("expected a merge"),
+    }
+    let again = repo.store().add_mission_worktree(mis()).unwrap();
+    (repo, again.path)
+}
+
+#[test]
+fn a_merged_missions_worktree_with_an_untracked_file_is_removed() {
+    let (repo, path) = merged_mission_worktree();
+    std::fs::write(path.join("Cargo.lock"), "generated\n").unwrap();
+    let removal = repo.store().remove_mission_worktree(mis()).unwrap();
+    assert!(removal.removed);
+    assert!(!path.exists());
+    assert!(repo.ref_target(BRANCH).is_some());
+}
+
+#[test]
+fn a_merged_missions_worktree_with_a_tracked_change_is_kept() {
+    let (repo, path) = merged_mission_worktree();
+    std::fs::write(path.join("Cargo.lock"), "generated\n").unwrap();
+    std::fs::write(path.join("README.md"), "changed\n").unwrap();
+    let err = repo.store().remove_mission_worktree(mis()).unwrap_err();
+    assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
+    let text = err.to_string();
+    assert!(
+        text.contains("README.md") && !text.contains("Cargo.lock"),
+        "{text}"
+    );
+    assert!(path.join("README.md").exists());
+}
+
+#[test]
+fn a_merged_missions_worktree_with_a_staged_file_is_kept() {
+    let (repo, path) = merged_mission_worktree();
+    std::fs::write(path.join("staged.txt"), "new\n").unwrap();
+    git(&path, &["add", "staged.txt"]);
+    let err = repo.store().remove_mission_worktree(mis()).unwrap_err();
+    assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
+    assert!(path.join("staged.txt").exists());
+}
+
+#[test]
+fn an_unmerged_missions_worktree_with_an_untracked_file_is_still_kept() {
+    let repo = repo_with_commit();
+    let added = repo.store().add_mission_worktree(mis()).unwrap();
+    commit_in(&added.path, "work.txt");
+    std::fs::write(added.path.join("Cargo.lock"), "generated\n").unwrap();
+    let err = repo.store().remove_mission_worktree(mis()).unwrap_err();
+    assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
+    assert!(added.path.join("Cargo.lock").exists());
+}
+
+#[test]
+fn a_fresh_worktree_at_the_bases_tip_with_a_draft_is_kept() {
+    let repo = repo_with_commit();
+    let added = repo.store().add_mission_worktree(mis()).unwrap();
+    std::fs::write(added.path.join("draft.txt"), "wip\n").unwrap();
+    let err = repo.store().remove_mission_worktree(mis()).unwrap_err();
+    assert!(matches!(err, StoreError::WorktreeDirty { .. }), "{err}");
+    assert!(added.path.join("draft.txt").exists());
+}

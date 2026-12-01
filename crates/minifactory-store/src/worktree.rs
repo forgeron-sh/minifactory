@@ -159,15 +159,74 @@ impl Store {
     /// The paths `git status --porcelain` shows in `dir`, untracked ones included and
     /// ignored ones excluded.
     pub(crate) fn uncommitted(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
-        let status = self.git_output_in(dir, &[], "status", &["--porcelain"])?;
+        self.status_paths(dir, &[])
+    }
+
+    /// The paths of tracked files that differ from `HEAD` in `dir`, staged or not.
+    pub(crate) fn tracked_changes(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
+        self.status_paths(dir, &["--untracked-files=no"])
+    }
+
+    fn status_paths(&self, dir: &Path, extra: &[&str]) -> Result<Vec<String>, StoreError> {
+        let mut args = vec!["--porcelain"];
+        args.extend_from_slice(extra);
+        let status = self.git_output_in(dir, &[], "status", &args)?;
         Ok(status
             .lines()
             .map(|line| line.get(3..).unwrap_or(line).to_owned())
             .collect())
     }
 
+    /// Every untracked, not ignored file of `dir`, one path each: a folder is listed by
+    /// the files in it, so that a collision is found at the file.
+    pub(crate) fn untracked_files(&self, dir: &Path) -> Result<Vec<String>, StoreError> {
+        let listed = self.git_output_in(
+            dir,
+            &[],
+            "ls-files",
+            &["--others", "--exclude-standard", "-z"],
+        )?;
+        Ok(listed
+            .split('\0')
+            .filter(|path| !path.is_empty())
+            .map(str::to_owned)
+            .collect())
+    }
+
+    /// Whether the mission's branch was merged into the main worktree's branch: it has no
+    /// commit that branch lacks, and is not at its tip. The
+    /// main worktree is asked, not this one, which may be the mission's own.
+    fn merged_into_main_base(&self, mission: MissionId) -> Result<bool, StoreError> {
+        let root = self.main_root()?;
+        let branch_ref = format!("refs/heads/minifactory/{mission}");
+        let head =
+            self.git_output_in(&root, &[], "rev-parse", &["--symbolic-full-name", "HEAD"])?;
+        let Some(base) = head.trim().strip_prefix("refs/heads/") else {
+            return Ok(false);
+        };
+        if base.starts_with("minifactory/") {
+            return Ok(false);
+        }
+        let ahead = self.git_output_in(
+            &root,
+            &[],
+            "rev-list",
+            &["--count", &format!("HEAD..{branch_ref}"), "--"],
+        );
+        if !matches!(ahead, Ok(count) if count.trim() == "0") {
+            return Ok(false);
+        }
+        // A branch still at the base's tip holds no work yet, such as a fresh worktree
+        // with a draft in it: merges are never fast-forwards, so a merged branch is
+        // always behind the base.
+        let same = self.git_output_in(&root, &[], "rev-parse", &["HEAD", &branch_ref])?;
+        let mut tips = same.lines();
+        Ok(tips.next() != tips.next())
+    }
+
     /// Removes the mission's worktree and keeps its branch. Refused while the worktree
-    /// has uncommitted changes.
+    /// has uncommitted changes. Once the branch is merged into the base, untracked files
+    /// are not changes: they are what the checks generated for a branch now in the base.
     pub fn remove_mission_worktree(&self, mission: MissionId) -> Result<Removal, StoreError> {
         let path = self.mission_path(mission)?;
         if self.worktree_at(&path)?.is_none() {
@@ -176,7 +235,12 @@ impl Store {
                 removed: false,
             });
         }
-        let mut files = self.uncommitted(&path)?;
+        let merged = self.merged_into_main_base(mission)?;
+        let mut files = if merged {
+            self.tracked_changes(&path)?
+        } else {
+            self.uncommitted(&path)?
+        };
         if !files.is_empty() {
             let more = files.len().saturating_sub(NAMED);
             files.truncate(NAMED);
@@ -189,7 +253,16 @@ impl Store {
             crate::drive::make_writable(&drives)?;
         }
         let target = path.to_string_lossy().into_owned();
-        self.run_git("worktree", &["remove", "--end-of-options", &target])?;
+        // Git refuses a worktree with untracked files unless forced. Nothing tracked is
+        // changed here, and what is untracked is dropped only for a merged branch.
+        if merged {
+            self.run_git(
+                "worktree",
+                &["remove", "--force", "--end-of-options", &target],
+            )?;
+        } else {
+            self.run_git("worktree", &["remove", "--end-of-options", &target])?;
+        }
         Ok(Removal {
             path,
             removed: true,
