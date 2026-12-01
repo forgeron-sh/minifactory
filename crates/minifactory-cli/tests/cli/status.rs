@@ -481,3 +481,140 @@ fn status_with_an_alert_writes_nothing() {
     repo.run(&["status", "--json"]);
     assert_eq!(state_of(&repo.path), before);
 }
+
+// MIS-0080 milestone 4: a non-blocking question waits after everything else.
+
+/// MIS-0001 ready with a coder session; QST-0001 and QST-0002 non-blocking, asked first;
+/// then DEC-0001 proposed; then QST-0003 blocking; then MIS-0002 in draft. Each a second apart.
+fn with_non_blocking_questions() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (ready, _) = mission(&store, "Ready", 1);
+    declare(&store, ready, vec![Declaration::Validate]);
+    let coder = session(&store, ready, Role::Coder, &[]);
+    for text in ["Could we later?\nMore text.", "Or this one?"] {
+        ask(&repo.path, "coder", coder, &[text, "--blocking", "false"]);
+        next_second();
+    }
+    decision(&store, "Proposed after");
+    next_second();
+    ask(&repo.path, "coder", coder, &["Blocking now?"]);
+    next_second();
+    mission(&store, "Draft last", 1);
+    repo
+}
+
+#[test]
+fn a_non_blocking_question_waits_after_every_other_item_oldest_first() {
+    let repo = with_non_blocking_questions();
+    let items = items(&repo);
+    assert_eq!(
+        item_ids(&items),
+        ["DEC-0001", "QST-0003", "MIS-0002", "QST-0001", "QST-0002"]
+    );
+    for (index, id, title) in [
+        (3, "QST-0001", "Could we later?"),
+        (4, "QST-0002", "Or this one?"),
+    ] {
+        let item = &items[index];
+        assert_eq!(item["id"], id);
+        assert_eq!(item["state"], "open");
+        assert_eq!(item["waits_for"], "a non-blocking answer");
+        assert_eq!(item["title"], title);
+    }
+    assert_eq!(items[1]["waits_for"], "an answer");
+    let since = |index: usize| items[index]["since"].as_u64().unwrap();
+    assert!(since(3) < since(4), "oldest first among themselves");
+    assert!(
+        since(3) < since(0),
+        "asked before the decision, listed after it"
+    );
+
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    let position = |needle: &str| {
+        lines
+            .iter()
+            .position(|line| *line == needle)
+            .unwrap_or_else(|| panic!("no line {needle:?} in\n{}", run.stdout))
+    };
+    let first = position("waits QST-0001 open a-non-blocking-answer Could we later?");
+    assert_eq!(lines[first + 1], "next minifactory answer QST-0001 <text>");
+    let second = position("waits QST-0002 open a-non-blocking-answer Or this one?");
+    assert_eq!(lines[second + 1], "next minifactory answer QST-0002 <text>");
+    assert!(first < second);
+    let blocking = position("waits QST-0003 open an-answer Blocking now?");
+    assert_eq!(
+        lines[blocking + 1],
+        "next minifactory answer QST-0003 <text>"
+    );
+    let decision = lines
+        .iter()
+        .position(|line| line.starts_with("waits DEC-0001"))
+        .unwrap();
+    let draft = lines
+        .iter()
+        .position(|line| line.starts_with("waits MIS-0002"))
+        .unwrap();
+    assert!(
+        decision < blocking && blocking < draft && draft < first,
+        "{}",
+        run.stdout
+    );
+    // The decision, the mission with the blocking question, the draft, and each
+    // non-blocking question once on its own.
+    assert!(lines.contains(&"waiting 5"), "{}", run.stdout);
+}
+
+#[test]
+fn an_answered_non_blocking_question_is_not_listed() {
+    let repo = with_non_blocking_questions();
+    step(&repo.path, &["answer", "QST-0001", "yes"]);
+    assert_eq!(
+        item_ids(&items(&repo)),
+        ["DEC-0001", "QST-0003", "MIS-0002", "QST-0002"]
+    );
+    let run = repo.run(&["status"]);
+    assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
+    assert!(
+        run.stdout.lines().any(|line| line == "waiting 4"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn a_human_question_at_the_project_waits_with_the_non_blocking_ones() {
+    let repo = Repo::new();
+    let store = repo.store();
+    decision(&store, "Proposed");
+    next_second();
+    let run = run_as_human(
+        &repo,
+        &["question", "ask", "Which way?", "--scope", "project"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    next_second();
+    mission(&store, "Draft", 1);
+    let items = items(&repo);
+    assert_eq!(item_ids(&items), ["DEC-0001", "MIS-0001", "QST-0001"]);
+    assert!(items[2].get("mission").is_none(), "{}", items[2]);
+    let run = repo.run(&["status"]);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == "waits QST-0001 open a-non-blocking-answer Which way?"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.lines().any(|line| line == "waiting 3"),
+        "{}",
+        run.stdout
+    );
+}
+
+fn run_as_human(repo: &Repo, args: &[&str]) -> Run {
+    repo.run(args)
+}
