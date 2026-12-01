@@ -1095,6 +1095,11 @@ impl Ports for Live<'_> {
                 word(mission.difficulty.map(|difficulty| difficulty.to_string())),
                 word(mission.model.as_ref().map(ToString::to_string)),
             );
+            if snapshot.merge_rounds > 0 {
+                frame
+                    .meta
+                    .push_str(&format!(" · merge round {}", snapshot.merge_rounds));
+            }
         }
         Ok(snapshot)
     }

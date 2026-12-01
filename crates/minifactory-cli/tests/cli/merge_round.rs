@@ -332,3 +332,66 @@ fn the_merge_command_still_refuses_a_conflict_and_sends_to_run() {
     assert_eq!(fx.mission().state, MissionState::Done);
     assert_eq!(fx.mission().merge_rounds, 0);
 }
+
+/// MIS-0001 after the merge step opened its first merge round, and the coder's session.
+fn in_a_merge_round() -> Fx {
+    let fx = conflicting(&passing());
+    let opened = fx.run_mission(&[], &["--step"]);
+    assert_eq!(opened.code, 0, "{}{}", opened.stdout, opened.stderr);
+    fx
+}
+
+#[test]
+fn show_gives_the_merge_round_in_the_plain_form() {
+    let fx = in_a_merge_round();
+    let run = run_form(&fx.repo.path, "plain", &["show", "MIS-0001"]);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert!(lines.contains(&"round 0"), "{}", run.stdout);
+    assert!(lines.contains(&"merge_round 1"), "{}", run.stdout);
+    let item = lines
+        .iter()
+        .find(|line| line.starts_with("fix FIX-0001 "))
+        .unwrap_or_else(|| panic!("no item in {}", run.stdout));
+    assert!(item.contains(" merge-round-1 "), "{item}");
+    assert!(item.contains("Merge "), "{item}");
+    // The keyword line is only there once a merge round was opened.
+    let clean = Fx::new();
+    let run = run_form(&clean.repo.path, "plain", &["show", "MIS-0001"]);
+    assert!(!run.stdout.contains("merge_round"), "{}", run.stdout);
+}
+
+#[test]
+fn show_gives_the_merge_round_in_the_human_form() {
+    let fx = in_a_merge_round();
+    let run = run_form(&fx.repo.path, "human", &["show", "MIS-0001"]);
+    assert!(
+        run.stdout.contains("round 0 · merge round 1 · drive"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.to_lowercase().contains("merge round 1"),
+        "{}",
+        run.stdout
+    );
+    assert!(run.stdout.contains("FIX-0001"), "{}", run.stdout);
+    let clean = Fx::new();
+    let run = run_form(&clean.repo.path, "human", &["show", "MIS-0001"]);
+    assert!(!run.stdout.contains("merge round"), "{}", run.stdout);
+}
+
+#[test]
+fn show_gives_the_merge_round_in_json() {
+    let fx = in_a_merge_round();
+    let run = run(&fx.repo.path, &["show", "MIS-0001", "--json"]);
+    let value: serde_json::Value = serde_json::from_str(&run.stdout).unwrap();
+    assert_eq!(value["mission"]["merge_rounds"], 1, "{value}");
+    assert_eq!(value["mission"]["round"], 0, "{value}");
+    assert_eq!(value["merge_rounds"][0]["merge_round"], 1, "{value}");
+    assert_eq!(
+        value["merge_rounds"][0]["fixes"][0]["id"], "FIX-0001",
+        "{value}"
+    );
+    // The round of fix list holds none of it.
+    assert_eq!(value["rounds"], serde_json::json!([]), "{value}");
+}

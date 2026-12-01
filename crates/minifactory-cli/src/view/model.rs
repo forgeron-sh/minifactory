@@ -322,11 +322,19 @@ fn turn_short(snapshot: &MissionSnapshot) -> String {
 }
 
 fn mission_text(snapshot: &MissionSnapshot) -> String {
+    // A mission that had a merge round says so where its round is shown.
+    let round = if snapshot.merge_rounds > 0 {
+        format!(
+            "round {} merge round {}",
+            snapshot.round, snapshot.merge_rounds
+        )
+    } else {
+        format!("round {}", snapshot.round)
+    };
     format!(
-        "{}  {:<9} round {}  {:<22} {}",
+        "{}  {:<9} {round}  {:<22} {}",
         snapshot.mission.id,
         snapshot.state,
-        snapshot.round,
         turn_text(snapshot),
         snapshot.mission.title
     )
@@ -667,6 +675,9 @@ pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> 
     let board = read.board();
     let head = board.mission();
     let mut facts = vec![format!("round {}", head.round)];
+    if head.merge_rounds > 0 {
+        facts.push(format!("merge round {}", head.merge_rounds));
+    }
     facts.extend(head.mission.lane.map(|lane| lane.to_string()));
     facts.extend(
         head.mission
@@ -723,4 +734,27 @@ pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> 
         sessions: rows,
         live,
     })
+}
+
+#[cfg(test)]
+mod merge_round_tests {
+    use minifactory_model::{Mission, MissionId, MissionSnapshot};
+
+    use super::mission_text;
+
+    fn snapshot(merge_rounds: u8) -> MissionSnapshot {
+        MissionSnapshot {
+            merge_rounds,
+            ..MissionSnapshot::new(Mission::new(MissionId::new(1), "Title"))
+        }
+    }
+
+    /// MIS-0064: the view's row says `merge round n` where the round is shown, only when
+    /// the mission had one.
+    #[test]
+    fn a_row_says_merge_round_only_when_the_mission_had_one() {
+        assert!(!mission_text(&snapshot(0)).contains("merge round"));
+        let text = mission_text(&snapshot(2));
+        assert!(text.contains("round 0 merge round 2"), "{text}");
+    }
 }

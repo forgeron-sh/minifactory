@@ -869,12 +869,15 @@ fn board_then_entity(board: Output, entity: &Output) -> Output {
 }
 
 /// The plain and the human form of a mission's board (DEC-0041).
+/// The items of one round of fix or one merge round, with its number.
+type Round = (u8, Vec<Row>);
+
 fn board_forms(
     head: &Row,
-    round: u8,
+    (round, merge_rounds): (u8, u8),
     drive: Option<&str>,
     milestones: &[(u32, Row)],
-    rounds: &[(u8, Vec<Row>)],
+    (rounds, merges): (&[Round], &[Round]),
     sessions: &[SessionRow],
     questions: &[Row],
 ) -> (Vec<String>, Vec<String>) {
@@ -883,13 +886,27 @@ fn board_forms(
         format!("mission {} {}", head.id, head.state_text()),
         format!("title {}", head.title),
         format!("round {round}"),
-        format!("drive {}", drive.unwrap_or("none")),
     ];
+    // Only a mission that had a merge round has the line.
+    if merge_rounds > 0 {
+        plain.push(format!("merge_round {merge_rounds}"));
+    }
+    plain.push(format!("drive {}", drive.unwrap_or("none")));
     plain.extend(milestones.iter().map(|(_, row)| row.plain_line()));
     for (round, rows) in rounds {
         plain.extend(rows.iter().map(|row| {
             format!(
                 "fix {} {} round-{round} {}",
+                row.id,
+                row.state_text(),
+                row.title
+            )
+        }));
+    }
+    for (round, rows) in merges {
+        plain.extend(rows.iter().map(|row| {
+            format!(
+                "fix {} {} merge-round-{round} {}",
                 row.id,
                 row.state_text(),
                 row.title
@@ -913,7 +930,14 @@ fn board_forms(
         ),
         paint(
             Tone::Dim,
-            &format!("round {round} · drive {}", drive.unwrap_or("none")),
+            &if merge_rounds > 0 {
+                format!(
+                    "round {round} · merge round {merge_rounds} · drive {}",
+                    drive.unwrap_or("none")
+                )
+            } else {
+                format!("round {round} · drive {}", drive.unwrap_or("none"))
+            },
         ),
     ];
     if !milestones.is_empty() {
@@ -934,6 +958,15 @@ fn board_forms(
     for (round, rows) in rounds {
         human.push(String::new());
         human.push(heading(&format!("fixes round {round}"), None));
+        human.extend(
+            shown::human_lines(rows)
+                .into_iter()
+                .map(|line| format!("  {line}")),
+        );
+    }
+    for (round, rows) in merges {
+        human.push(String::new());
+        human.push(heading(&format!("merge round {round}"), None));
         human.extend(
             shown::human_lines(rows)
                 .into_iter()
@@ -1021,18 +1054,23 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
     let drive = mission.mission.drive.map(|drive| drive.to_string());
     let sessions = sessions_of(store, id)?;
     let questions = questions_of(store, id)?;
+    // The items of a merge round are shown apart from the rounds of fix (DEC-0042).
     let mut rounds: Vec<(u8, Vec<Row>)> = Vec::new();
+    let mut merges: Vec<(u8, Vec<Row>)> = Vec::new();
     for fix in board.fixes() {
         let row = Row::of(fix);
-        match rounds
-            .iter_mut()
-            .find(|(round, _)| *round == fix.item.round)
-        {
+        let (list, number) = if fix.item.merge_round > 0 {
+            (&mut merges, fix.item.merge_round)
+        } else {
+            (&mut rounds, fix.item.round)
+        };
+        match list.iter_mut().find(|(round, _)| *round == number) {
             Some((_, rows)) => rows.push(row),
-            None => rounds.push((fix.item.round, vec![row])),
+            None => list.push((number, vec![row])),
         }
     }
     rounds.sort_by_key(|(round, _)| *round);
+    merges.sort_by_key(|(round, _)| *round);
     let milestones: Vec<(u32, Row)> = board
         .milestones()
         .iter()
@@ -1040,16 +1078,17 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
         .collect();
     let (text, human) = board_forms(
         &head,
-        mission.round,
+        (mission.round, mission.merge_rounds),
         drive.as_deref(),
         &milestones,
-        &rounds,
+        (&rounds, &merges),
         &sessions,
         &questions,
     );
     let mut mission_json = head.json();
     if let Value::Object(map) = &mut mission_json {
         map.insert("round".to_owned(), json!(mission.round));
+        map.insert("merge_rounds".to_owned(), json!(mission.merge_rounds));
         map.insert("drive".to_owned(), json!(drive));
     }
     Ok(Output::new(
@@ -1070,6 +1109,13 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
                 .iter()
                 .map(|(round, rows)| json!({
                     "round": round,
+                    "fixes": rows.iter().map(Row::json).collect::<Vec<_>>(),
+                }))
+                .collect::<Vec<_>>(),
+            "merge_rounds": merges
+                .iter()
+                .map(|(round, rows)| json!({
+                    "merge_round": round,
                     "fixes": rows.iter().map(Row::json).collect::<Vec<_>>(),
                 }))
                 .collect::<Vec<_>>(),
