@@ -86,8 +86,9 @@ fn a_readable_project_has_the_counts_view_reads() {
         counts(&lines[0]),
         Counts {
             running: snapshot.running_count(),
-            waiting: snapshot.waiting.len(),
+            waiting: snapshot.waiting.len() + snapshot.orphans.len(),
             queued: snapshot.queued.len(),
+            done: snapshot.done_total,
             strays: snapshot.strays.len(),
         }
     );
@@ -113,12 +114,13 @@ fn the_text_of_a_readable_line_has_the_counts_then_the_path() {
             running: 2,
             waiting: 3,
             queued: 1,
+            done: 0,
             strays: 0,
         }),
     };
     assert_eq!(
         line.text(),
-        "app  ● 2 running  ◆ 3 waiting  1 queued  /src/app"
+        "app  ● 2 running  ◆ 3 waiting  1 queued  0 done  /src/app"
     );
     let stray = Line {
         state: Ok(Counts {
@@ -129,7 +131,7 @@ fn the_text_of_a_readable_line_has_the_counts_then_the_path() {
     };
     assert_eq!(
         stray.text(),
-        "app  ● 2 running  ◆ 3 waiting  1 queued  ! 4 strays  /src/app"
+        "app  ● 2 running  ◆ 3 waiting  1 queued  0 done  ! 4 strays  /src/app"
     );
 }
 
@@ -155,6 +157,7 @@ fn the_json_of_a_line_has_every_field_and_a_null_error_when_readable() {
             running: 2,
             waiting: 3,
             queued: 1,
+            done: 0,
             strays: 5,
         }),
     };
@@ -253,6 +256,7 @@ fn the_store_is_opened_again_at_each_reading() {
             running: 0,
             waiting: 0,
             queued: 0,
+            done: 0,
             strays: 0
         }
     );

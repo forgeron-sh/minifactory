@@ -72,6 +72,51 @@ pub struct Snapshot {
     pub unattended: Vec<MissionSnapshot>,
     /// Every mission, by identifier, for the titles of the rows of sessions.
     pub missions: std::collections::BTreeMap<String, MissionSnapshot>,
+    /// The section [`place`] gives each mission, by identifier: the one answer the rows and
+    /// the counts of the three screens are taken from.
+    pub places: std::collections::BTreeMap<String, Section>,
+    /// How many missions are `done` or `abandoned` and placed under DONE, whatever the
+    /// section lists of them.
+    pub done_total: usize,
+}
+
+/// What decides the section of a mission.
+#[derive(Debug, Clone, Copy)]
+pub struct Facts {
+    pub state: MissionState,
+    /// A session of the mission is `running` or `stale`.
+    pub live_session: bool,
+    /// An open question is asked on the mission.
+    pub open_question: bool,
+    /// The queue of `orchestrate` takes it: a ready mission, or a done one whose merge is
+    /// still to do.
+    pub queue_takes: bool,
+}
+
+/// The one section of a mission, the first that applies (NB-0214): NEEDS YOU for a mission
+/// that waits on the human, on a question, or whose agent ended mid-way; RUNNING for one at
+/// work or with a live session; QUEUED for what the queue takes; DONE for the rest. A live
+/// session does not make a `done` or `abandoned` mission run.
+pub const fn place(facts: Facts) -> Section {
+    let Facts {
+        state,
+        live_session,
+        open_question,
+        queue_takes,
+    } = facts;
+    if open_question {
+        return Section::Waiting;
+    }
+    match state {
+        MissionState::Draft | MissionState::Problem | MissionState::Held => Section::Waiting,
+        // `running` says an agent is at work: with no session it ended mid-way.
+        MissionState::Running if !live_session => Section::Waiting,
+        MissionState::Running | MissionState::Review => Section::Running,
+        MissionState::Ready if live_session => Section::Running,
+        MissionState::Ready => Section::Queued,
+        MissionState::Done | MissionState::Abandoned if queue_takes => Section::Queued,
+        MissionState::Done | MissionState::Abandoned => Section::Done,
+    }
 }
 
 /// One row of a section: the entity its detail is about, and the text drawn.
@@ -109,36 +154,45 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let questions = crate::orchestrate::questions_of(store);
     let queue =
         crate::orchestrate::queue_of(store, &questions).map_err(|err| Failure::from_error(&err))?;
+    let (missions, finished) = missions_and_finished(store)?;
+    let asked: std::collections::BTreeSet<String> = waiting
+        .iter()
+        .filter_map(|item| item.mission.map(|mission| mission.to_string()))
+        .collect();
+    let places: std::collections::BTreeMap<String, Section> = missions
+        .iter()
+        .map(|(id, mission)| {
+            let section = place(Facts {
+                state: mission.state,
+                live_session: running
+                    .iter()
+                    .any(|session| session.mission.to_string() == *id),
+                open_question: asked.contains(id),
+                queue_takes: queue.contains(&mission.mission.id),
+            });
+            (id.clone(), section)
+        })
+        .collect();
+    let placed = |id: MissionId, section: Section| places.get(&id.to_string()) == Some(&section);
     let mut queued = Vec::new();
     for id in queue {
-        if let Some(entry) = store
-            .read::<MissionSnapshot>(id)
-            .map_err(|err| Failure::store("cannot read the queued missions", &err))?
+        if placed(id, Section::Queued)
+            && let Some(entry) = store
+                .read::<MissionSnapshot>(id)
+                .map_err(|err| Failure::store("cannot read the queued missions", &err))?
         {
             queued.push(entry.snapshot);
         }
     }
-    // What stays queued as a done mission is not listed again under DONE.
-    let queued_ids: Vec<MissionId> = queued
-        .iter()
-        .filter(|queued| {
-            !running
-                .iter()
-                .any(|session| session.mission == queued.mission.id)
-        })
-        .map(|queued| queued.mission.id)
-        .collect();
-    let (missions, done) = missions_and_finished(store, &queued_ids)?;
     let orphans = orphans_of(&missions, &running, &waiting);
-    let unattended = unattended_of(&missions, &running, &waiting, &orphans);
-    // What waits for a `run` is not queued, and neither is what runs: the queue is what
-    // `orchestrate` carries next. Each mission is in one section (NB-0194, NB-0202).
-    queued.retain(|queued| {
-        let id = queued.mission.id;
-        !is_running_state(queued.state)
-            && !orphans.iter().any(|orphan| orphan.mission.id == id)
-            && !running.iter().any(|session| session.mission == id)
-    });
+    let unattended = unattended_of(&missions, &running, &places);
+    let mut done: Vec<Finished> = finished
+        .into_iter()
+        .filter(|finished| placed(finished.snapshot.mission.id, Section::Done))
+        .collect();
+    done.sort_by_key(|finished| std::cmp::Reverse((finished.at, finished.snapshot.mission.id)));
+    let done_total = done.len();
+    done.truncate(DONE_SHOWN);
     Ok(Snapshot {
         repository: store
             .workdir()
@@ -156,68 +210,38 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         orphans,
         unattended,
         missions,
+        places,
+        done_total,
     })
 }
 
-/// Whether a mission in `state` is at work: the one answer that puts a mission under
-/// RUNNING and counts it as running, in `view`, `view --all` and `status`.
-const fn is_running_state(state: MissionState) -> bool {
-    match state {
-        MissionState::Running | MissionState::Review => true,
-        MissionState::Draft
-        | MissionState::Ready
-        | MissionState::Done
-        | MissionState::Abandoned
-        | MissionState::Problem
-        | MissionState::Held => false,
-    }
-}
-
-/// The missions at work that have no live session, are not an orphan and are not waiting
-/// on a question, in identifier order.
+/// The missions placed under RUNNING that have no live session: between two sessions of a
+/// `run`. They are shown under RUNNING and never queued (NB-0194, NB-0202).
 fn unattended_of(
     missions: &std::collections::BTreeMap<String, MissionSnapshot>,
     running: &[Session],
-    waiting: &[Waiting],
-    orphans: &[MissionSnapshot],
+    places: &std::collections::BTreeMap<String, Section>,
 ) -> Vec<MissionSnapshot> {
     missions
         .iter()
-        .filter(|(id, mission)| {
-            is_running_state(mission.state)
+        .filter(|(id, _)| {
+            places.get(*id) == Some(&Section::Running)
                 && !running
                     .iter()
                     .any(|session| session.mission.to_string() == **id)
-                && !waiting
-                    .iter()
-                    .any(|item| item.mission.is_some_and(|asked| asked.to_string() == **id))
-                && !orphans
-                    .iter()
-                    .any(|orphan| orphan.mission.id.to_string() == **id)
         })
         .map(|(_, mission)| mission.clone())
         .collect()
 }
 
 impl Snapshot {
-    /// How many missions are at work: those with a live session and those `unattended`,
-    /// each once. What `status` and `view --all` count as running.
+    /// How many missions [`place`] puts under RUNNING. What `status`, `view` and
+    /// `view --all` count as running.
     pub fn running_count(&self) -> usize {
-        self.running
-            .iter()
-            .map(|session| session.mission)
-            .collect::<std::collections::BTreeSet<_>>()
-            .len()
-            + self
-                .unattended
-                .iter()
-                .filter(|mission| {
-                    !self
-                        .running
-                        .iter()
-                        .any(|session| session.mission == mission.mission.id)
-                })
-                .count()
+        self.places
+            .values()
+            .filter(|section| **section == Section::Running)
+            .count()
     }
 }
 
@@ -246,7 +270,7 @@ fn orphans_of(
 }
 
 /// What an orphan says in place of a title: the role whose session ended.
-fn orphan_note(mission: &MissionSnapshot) -> String {
+pub(crate) fn orphan_note(mission: &MissionSnapshot) -> String {
     let role = match turn(mission) {
         Turn::Agent(role) => role.to_string(),
         Turn::Milestones => "coder".to_owned(),
@@ -276,12 +300,10 @@ fn proposals_of(
     Ok(proposals)
 }
 
-/// Every mission by identifier, and the last [`DONE_SHOWN`] of them `done` or `abandoned`,
-/// by the time of their last event, newest first; on equal times the higher number is the
-/// newer.
+/// Every mission by identifier, and every one `done` or `abandoned` with the time of its
+/// last event.
 fn missions_and_finished(
     store: &Store,
-    queued: &[MissionId],
 ) -> Result<
     (
         std::collections::BTreeMap<String, MissionSnapshot>,
@@ -304,8 +326,6 @@ fn missions_and_finished(
         };
         missions.insert(id.to_string(), entry.snapshot.clone());
         match entry.snapshot.state {
-            // A done mission whose merge is still to do is queued, and only there.
-            MissionState::Done if queued.contains(&id) => {}
             MissionState::Done | MissionState::Abandoned => {
                 let at = store
                     .written_at(entry.head)
@@ -324,8 +344,6 @@ fn missions_and_finished(
             | MissionState::Held => {}
         }
     }
-    done.sort_by_key(|finished| std::cmp::Reverse((finished.at, finished.snapshot.mission.id)));
-    done.truncate(DONE_SHOWN);
     Ok((missions, done))
 }
 
@@ -430,6 +448,11 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
         Section::Running => snapshot
             .running
             .iter()
+            // A session of a mission placed elsewhere (a leftover of a done mission, or a
+            // mission that waits on a question) is not a row here.
+            .filter(|session| {
+                snapshot.places.get(&session.mission.to_string()) == Some(&Section::Running)
+            })
             .map(|session| {
                 let mission = session.mission.to_string();
                 Item {
@@ -527,13 +550,23 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
 pub fn count(snapshot: &Snapshot, section: Section) -> usize {
     match section {
         Section::Running => snapshot.running_count(),
-        Section::Waiting | Section::Queued | Section::Done => length(snapshot, section),
+        Section::Done => snapshot.done_total,
+        Section::Waiting | Section::Queued => length(snapshot, section),
     }
 }
 
 fn length(snapshot: &Snapshot, section: Section) -> usize {
     match section {
-        Section::Running => snapshot.running.len() + snapshot.unattended.len(),
+        Section::Running => {
+            snapshot
+                .running
+                .iter()
+                .filter(|session| {
+                    snapshot.places.get(&session.mission.to_string()) == Some(&Section::Running)
+                })
+                .count()
+                + snapshot.unattended.len()
+        }
         Section::Waiting => snapshot.waiting.len() + snapshot.orphans.len(),
         Section::Queued => snapshot.queued.len(),
         Section::Done => snapshot.done.len(),

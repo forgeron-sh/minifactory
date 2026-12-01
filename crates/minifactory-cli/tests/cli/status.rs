@@ -84,10 +84,10 @@ fn status_lists_exactly_what_waits_on_a_human_oldest_first() {
     // The text holds the same items, in the same order.
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    // Each item on a `waits` line then its `next` line; then what runs and is queued.
+    // Each item on a `waits` line then its `next` line; then the four counts.
     let lines = waits_lines(&run.stdout);
     assert_eq!(lines.len(), 4, "{}", run.stdout);
-    assert_eq!(run.stdout.lines().count(), 4 * 2 + 2, "{}", run.stdout);
+    assert_eq!(run.stdout.lines().count(), 4 * 2 + 4, "{}", run.stdout);
     for (line, item) in lines.iter().zip(items) {
         for field in ["id", "title", "state"] {
             let Value::String(text) = &item[field] else {
@@ -106,7 +106,7 @@ fn an_empty_status_says_so() {
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
-        run.stdout, "waits none\nrunning 0\nqueued 0\n",
+        run.stdout, "waits none\nrunning 0\nqueued 0\nwaiting 0\ndone 0\n",
         "{}",
         run.stdout
     );
@@ -257,8 +257,13 @@ fn status_ends_with_one_line_counting_running_and_queued_missions() {
     let repo = Repo::new();
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let tail: Vec<&str> = run.stdout.lines().rev().take(2).collect();
-    assert_eq!(tail, ["queued 0", "running 0"], "{}", run.stdout);
+    let tail: Vec<&str> = run.stdout.lines().rev().take(4).collect();
+    assert_eq!(
+        tail,
+        ["done 0", "waiting 0", "queued 0", "running 0"],
+        "{}",
+        run.stdout
+    );
     let store = repo.store();
     let (first, _) = mission(&store, "Runs", 1);
     declare(&store, first, vec![Declaration::Validate]);
@@ -275,9 +280,14 @@ fn status_ends_with_one_line_counting_running_and_queued_missions() {
     );
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let tail: Vec<&str> = run.stdout.lines().rev().take(2).collect();
+    let tail: Vec<&str> = run.stdout.lines().rev().take(4).collect();
     // The mission with a session is running and not queued (NB-0194).
-    assert_eq!(tail, ["queued 1", "running 1"], "{}", run.stdout);
+    assert_eq!(
+        tail,
+        ["done 0", "waiting 0", "queued 1", "running 1"],
+        "{}",
+        run.stdout
+    );
     let value = repo.run(&["status", "--json"]).json();
     assert_eq!(value["running"], 1, "{value}");
     assert_eq!(value["queued"], 1, "{value}");
@@ -304,7 +314,7 @@ fn one_running_mission_is_one_running_and_no_queued() {
     assert!(run.stdout.contains("running 1\nqueued 0"), "{}", run.stdout);
     let human = crate::common::run_form(&repo.path, "human", &["status"]);
     assert!(
-        human.stdout.contains("1 running · 0 queued"),
+        human.stdout.contains("1 running · 0 queued · 0 done"),
         "{}",
         human.stdout
     );

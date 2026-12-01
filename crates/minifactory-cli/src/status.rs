@@ -191,21 +191,27 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
 /// `minifactory status`: what waits on a human, then what runs and what is queued.
 pub fn run() -> Result<Output> {
     let store = crate::init::open()?;
-    let mut output = waiting_output(&store)?;
-    // The same reading as the view, so a mission is counted once (NB-0194).
+    // The same reading as the view, so a mission is counted once, in the one section
+    // `place` gives it (NB-0194, NB-0214).
     let snapshot = crate::view::model::read(&store, crate::write::now())?;
+    let mut output = waiting_output(&store, &snapshot.orphans)?;
     let (running, queued) = (snapshot.running_count(), snapshot.queued.len());
+    let (waiting, done) = (
+        snapshot.waiting.len() + snapshot.orphans.len(),
+        snapshot.done_total,
+    );
     output.push_both(
-        format!("running {running}\nqueued {queued}"),
-        format!("\n{running} running · {queued} queued"),
+        format!("running {running}\nqueued {queued}\nwaiting {waiting}\ndone {done}"),
+        format!("\n{running} running · {queued} queued · {done} done"),
     );
     output.insert("running", json!(running));
     output.insert("queued", json!(queued));
     Ok(output)
 }
 
-/// What waits on a human, oldest first: the part of `status` the view mirrors.
-pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
+/// What waits on a human, oldest first: the part of `status` the view mirrors, then the
+/// `orphans`, the missions `running` whose agent ended mid-way.
+pub(crate) fn waiting_output(store: &Store, orphans: &[MissionSnapshot]) -> Result<Output> {
     let Gathered { found, strays } = gather(store)?;
     let mut text: Vec<String> = Vec::new();
     for waiting in &found {
@@ -221,15 +227,25 @@ pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
         }
         text.push(format!("next {}", waiting.command()));
     }
-    if found.is_empty() {
+    for orphan in orphans {
+        text.push(format!(
+            "waits {} {} {} {}",
+            orphan.mission.id,
+            orphan.state,
+            crate::ui::token(&crate::view::model::orphan_note(orphan)),
+            orphan.mission.title
+        ));
+        text.push(format!("next minifactory run {}", orphan.mission.id));
+    }
+    if found.is_empty() && orphans.is_empty() {
         text.push("waits none".to_owned());
     }
     text.extend(strays.iter().map(|stray| format!("stray {stray}")));
     let mut human = Vec::new();
-    if found.is_empty() {
+    if found.is_empty() && orphans.is_empty() {
         human.push(crate::ui::ok("nothing waits on you"));
     } else {
-        let count = found.len();
+        let count = found.len() + orphans.len();
         human.push(format!(
             "{} {count} {}",
             crate::ui::waits(),
@@ -258,6 +274,22 @@ pub(crate) fn waiting_output(store: &Store) -> Result<Output> {
             human.push(format!(
                 "{pad}{}",
                 crate::ui::paint(crate::ui::Tone::Dim, &format!("→ {}", waiting.command()))
+            ));
+        }
+        for orphan in orphans {
+            human.push(format!(
+                "  {}  {}  {}",
+                orphan.mission.id,
+                crate::ui::state_cell(orphan.state.as_str(), width),
+                crate::view::model::orphan_note(orphan)
+            ));
+            let pad = " ".repeat(orphan.mission.id.to_string().chars().count() + 4);
+            human.push(format!(
+                "{pad}{}",
+                crate::ui::paint(
+                    crate::ui::Tone::Dim,
+                    &format!("→ minifactory run {}", orphan.mission.id)
+                )
             ));
         }
     }

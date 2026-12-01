@@ -178,7 +178,8 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
             .collect();
         assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{at:?}");
         // Each row: its mark, its identifier, its title and its right column.
-        let row = |id: &str| lines[line_index(&lines, id)].clone();
+        // From under the heading: the right panel's first line names the selected mission.
+        let row = |id: &str| lines[at[0] + 1 + line_index(&lines[at[0] + 1..], id)].clone();
         let cases = [
             ("QST-0001", "◆", "Which parser?"),
             ("MIS-0003", "◆", "Held one"),
@@ -425,7 +426,7 @@ fn colour_is_on_the_states_only_and_only_when_the_flag_is_on() {
     assert_eq!(colour_of(&on, "Done one", "✓"), Some(Color::Green));
     assert_eq!(colour_of(&on, "2m00s", "●"), Some(Color::Yellow));
     // `◆` and the text carry no colour.
-    assert_eq!(colour_of(&on, "MIS-0003", "◆"), None);
+    assert_eq!(colour_of(&on, "◆ MIS-0003", "◆"), None);
     let off = render(&app, 120, 40, false);
     for (needle, glyph) in [("Done one", "✓"), ("2m00s", "●")] {
         assert_eq!(colour_of(&off, needle, glyph), None, "{needle}");
@@ -518,4 +519,25 @@ fn the_header_and_the_titles_count_missions_where_a_mission_has_several_rows() {
             );
         }
     }
+}
+
+/// NB-0215: the mark of a mission in review is `◎`, in the warning colour when colour is on.
+#[test]
+fn the_review_mark_is_in_the_warning_colour() {
+    let f = each_once();
+    let app = App::new(read(&f.store, f.now).expect("reads"));
+    let colour_of = |terminal: &Terminal<TestBackend>| {
+        let lines = lines_of(terminal);
+        let y = u16::try_from(line_index(&lines, "Between sessions")).expect("small");
+        let buffer = terminal.backend().buffer();
+        let x = (0..buffer.area.width)
+            .find(|x| buffer[(*x, y)].symbol() == "◎")
+            .expect("a review mark on the row");
+        buffer[(x, y)]
+            .style()
+            .fg
+            .filter(|colour| *colour != Color::Reset)
+    };
+    assert_eq!(colour_of(&render(&app, 120, 40, true)), Some(Color::Yellow));
+    assert_eq!(colour_of(&render(&app, 120, 40, false)), None);
 }
