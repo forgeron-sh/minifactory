@@ -320,6 +320,21 @@ impl Store {
         record: &RecordOf<S>,
         actor: Role,
     ) -> Result<Head, StoreError> {
+        let step = self.prepare_append::<S>(id, head, record, actor)?;
+        self.transact(std::slice::from_ref(&step))?;
+        Ok(step.new)
+    }
+
+    /// Everything of [`Store::append_unchecked`] but the move of the ref: the checks, and
+    /// the commit written, as the move that would publish it. A caller that writes
+    /// several refs at once moves them in one transaction.
+    pub(crate) fn prepare_append<S: Stored>(
+        &self,
+        id: S::Id,
+        head: Option<Head>,
+        record: &RecordOf<S>,
+        actor: Role,
+    ) -> Result<Move, StoreError> {
         let reference = layout::ref_of(id);
         let wrong = |reason| StoreError::WrongRecord {
             reference: reference.clone(),
@@ -352,11 +367,10 @@ impl Store {
             self.check_allocated(id)?;
         }
         let new = self.write_record(id, head, record, &snapshot, actor)?;
-        self.transact(&[Move {
+        Ok(Move {
             reference,
             expected: head,
             new,
-        }])?;
-        Ok(new)
+        })
     }
 }

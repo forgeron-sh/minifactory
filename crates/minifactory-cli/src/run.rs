@@ -16,7 +16,7 @@ use minifactory_model::{
     Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
-use minifactory_store::{Head, Record, Store, StoreError};
+use minifactory_store::{Head, LogKept, Record, Store, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
@@ -1333,8 +1333,6 @@ struct Recorder<'a> {
     /// Why the first push failed, for the one push warning given at the end.
     push_failed: Option<String>,
     write_warned: bool,
-    /// Whether the session's log is now on its ref, which only a full push sends.
-    log_kept: bool,
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
     last_scan: Instant,
@@ -1423,7 +1421,6 @@ impl<'a> Recorder<'a> {
             warnings: Vec::new(),
             push_failed: None,
             write_warned: false,
-            log_kept: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
             save_warned: Vec::new(),
@@ -1674,42 +1671,49 @@ impl<'a> Recorder<'a> {
                 }
             }
         }
-        let at = self.at();
-        self.write(SessionEvent::Ended { at, how }, "its end");
-        self.keep_log();
-        // The push after the end sends the log ref with the session's.
-        if self.log_kept {
-            self.push();
-        }
+        self.write_end(how);
         self.finish(limit);
     }
 
-    /// Keeps the session's log file in the store (DEC-0039), once the agent's output is
-    /// all in it. It takes the store lock, so it comes after the end is recorded: the
-    /// end is never held up by another writer (DEC-0034). A session with no file or an
-    /// empty one gets no ref, and that is not an error. A failure is one warning, never
-    /// a change of `run`'s exit code.
-    fn keep_log(&mut self) {
+    /// Records the end and keeps the session's log in the same write (DEC-0044): both
+    /// refs move in one transaction under one hold of the store lock, so a reader sees
+    /// the end with its log or neither. The agent's output is all in the file by now. A
+    /// session with no file or an empty one gets no log ref, and that is no fault. When
+    /// the combined write fails, the end is still recorded alone, as before, and the
+    /// log's absence is one warning: a session is never left running for want of its
+    /// log. The push the write asks for sends the session's ref and its log's.
+    fn write_end(&mut self, how: Ending) {
+        let at = self.at();
+        let event = SessionEvent::Ended { at, how };
         let store = self.store;
-        let path = crate::logs::path(store.common_dir(), self.id);
         let id = self.id;
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) if bytes.is_empty() => return,
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+        let path = crate::logs::path(store.common_dir(), id);
+        let written = store.end_session_with_log(
+            id,
+            self.head,
+            event.clone(),
+            &path,
+            role_of(Actor::Human),
+            self.role,
+        );
+        match written {
+            Ok((head, kept)) => {
+                self.head = head;
+                self.last_at = at;
+                if let LogKept::Unreadable { file, cause } = kept {
+                    warn_now(&one_line(&format!(
+                        "cannot read the log {} to keep it in the store: {cause}; minifactory logs {id} will not find it in another clone",
+                        file.display()
+                    )));
+                }
+                self.push();
+            }
             Err(err) => {
                 warn_now(&one_line(&format!(
-                    "cannot read the log {} to keep it in the store: {err}; minifactory logs {id} will not find it in another clone",
-                    path.display()
+                    "cannot keep the log of {id} in the store: {err}; minifactory logs {id} will not find it in another clone"
                 )));
-                return;
+                self.write(event, "its end");
             }
-        };
-        match store.write_log(id, &bytes, self.role) {
-            Ok(_) => self.log_kept = true,
-            Err(err) => warn_now(&one_line(&format!(
-                "cannot keep the log of {id} in the store: {err}; minifactory logs {id} will not find it in another clone"
-            ))),
         }
     }
 
