@@ -85,8 +85,20 @@ impl AgentSessionId {
     /// The UUID v4 made of 16 random bytes: the version and variant bits are set, the
     /// rest is kept. The caller draws the bytes, since the model does no I/O.
     pub fn from_random(mut bytes: [u8; 16]) -> Self {
-        let _ = &mut bytes;
-        Self(String::new())
+        if let Some(byte) = bytes.get_mut(6) {
+            *byte = (*byte & 0x0f) | 0x40;
+        }
+        if let Some(byte) = bytes.get_mut(8) {
+            *byte = (*byte & 0x3f) | 0x80;
+        }
+        let mut text = String::with_capacity(36);
+        for (index, byte) in bytes.iter().enumerate() {
+            if matches!(index, 4 | 6 | 8 | 10) {
+                text.push('-');
+            }
+            text.push_str(&format!("{byte:02x}"));
+        }
+        Self(text)
     }
 
     pub fn as_str(&self) -> &str {
@@ -98,7 +110,16 @@ impl TryFrom<String> for AgentSessionId {
     type Error = AgentSessionIdError;
 
     fn try_from(text: String) -> Result<Self, Self::Error> {
-        Ok(Self(text))
+        let groups: Vec<&str> = text.split('-').collect();
+        let lengths: Vec<usize> = groups.iter().map(|group| group.len()).collect();
+        let hex = text
+            .chars()
+            .all(|c| c == '-' || c.is_ascii_digit() || ('a'..='f').contains(&c));
+        if lengths == [8, 4, 4, 4, 12] && hex {
+            Ok(Self(text))
+        } else {
+            Err(AgentSessionIdError(text))
+        }
     }
 }
 
@@ -209,8 +230,11 @@ impl Session {
         agent_session: AgentSessionId,
         resumed: Option<AgentSessionId>,
     ) -> Self {
-        let _ = (&agent_session, &resumed);
-        self
+        Self {
+            agent_session: Some(agent_session),
+            resumed,
+            ..self
+        }
     }
 
     /// The state at `now`, by the reader's clock.
