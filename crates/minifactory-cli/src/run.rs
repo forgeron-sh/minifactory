@@ -1355,10 +1355,10 @@ fn append_to_log(path: &Path, line: &str) {
         .append(true)
         .create(true)
         .open(path);
-    if let Ok(mut file) = file {
-        if writeln!(file, "{line}").is_err() {
-            warn_now("cannot write the line to the session log");
-        }
+    if let Ok(mut file) = file
+        && writeln!(file, "{line}").is_err()
+    {
+        warn_now("cannot write the line to the session log");
     }
 }
 
