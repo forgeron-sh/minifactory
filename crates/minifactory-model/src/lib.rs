@@ -29,8 +29,8 @@ pub use flow::{
     state_names,
 };
 pub use id::{
-    DebtId, DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
-    MissionId, NumberedId, QuestionId, SessionId, WorkItemId, next,
+    DebtId, DecisionId, DefectId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted,
+    MilestoneId, MissionId, NumberedId, QuestionId, RiskId, SessionId, WorkItemId, next,
 };
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,

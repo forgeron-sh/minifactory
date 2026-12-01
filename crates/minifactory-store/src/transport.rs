@@ -7,9 +7,9 @@ use std::path::Path;
 use std::process::Command;
 
 use minifactory_model::{
-    DebtId, Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot,
-    MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId,
-    Session, SessionId,
+    DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
+    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question,
+    QuestionId, RiskId, Session, SessionId,
 };
 
 use crate::layout::{self, Named};
@@ -573,6 +573,9 @@ impl Store {
             // Nothing in this version writes a debt, so there is no history to check its
             // snapshot against; the mission that stores debts replaces this arm.
             Named::Entity(EntityId::Debt(_)) => Ok(None),
+            // The same holds for a defect and a risk.
+            Named::Entity(EntityId::Defect(_)) => Ok(None),
+            Named::Entity(EntityId::Risk(_)) => Ok(None),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -581,6 +584,8 @@ impl Store {
             Named::Counter(EntityKind::Session) => self.counter_moved_back::<SessionId>(),
             Named::Counter(EntityKind::Question) => self.counter_moved_back::<QuestionId>(),
             Named::Counter(EntityKind::Debt) => self.counter_moved_back::<DebtId>(),
+            Named::Counter(EntityKind::Defect) => self.counter_moved_back::<DefectId>(),
+            Named::Counter(EntityKind::Risk) => self.counter_moved_back::<RiskId>(),
             Named::Content(_) => Ok(None),
         }
     }
@@ -617,7 +622,9 @@ impl Store {
             | EntityId::Drive(_)
             | EntityId::Session(_)
             | EntityId::Question(_)
-            | EntityId::Debt(_) => None,
+            | EntityId::Debt(_)
+            | EntityId::Defect(_)
+            | EntityId::Risk(_) => None,
         })
     }
 

@@ -18,6 +18,8 @@ pub const fn folder(kind: EntityKind) -> &'static str {
         EntityKind::Session => "sessions",
         EntityKind::Question => "questions",
         EntityKind::Debt => "debts",
+        EntityKind::Defect => "defects",
+        EntityKind::Risk => "risks",
     }
 }
 

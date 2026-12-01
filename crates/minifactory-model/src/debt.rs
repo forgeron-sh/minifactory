@@ -140,7 +140,7 @@ pub enum DebtEvent {
 }
 
 /// Whether a claim may link `link`: code, or the fix item or milestone that made the fix.
-fn is_claim_link(link: &NoteLink) -> bool {
+pub(crate) fn is_claim_link(link: &NoteLink) -> bool {
     match link {
         NoteLink::Code { .. } => true,
         NoteLink::Entity(EntityId::Fix(_) | EntityId::Milestone(_)) => true,
@@ -151,13 +151,15 @@ fn is_claim_link(link: &NoteLink) -> bool {
             | EntityId::Drive(_)
             | EntityId::Session(_)
             | EntityId::Question(_)
-            | EntityId::Debt(_),
+            | EntityId::Debt(_)
+            | EntityId::Defect(_)
+            | EntityId::Risk(_),
         ) => false,
     }
 }
 
 /// Whether `role` sets `fixed`, `obsolete` or the project scope.
-const fn is_reviewer_or_human(role: Role) -> bool {
+pub(crate) const fn is_reviewer_or_human(role: Role) -> bool {
     match role {
         Role::Reviewer | Role::Human(_) => true,
         Role::Author | Role::Coder | Role::Fixer => false,

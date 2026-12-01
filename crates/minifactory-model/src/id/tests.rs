@@ -284,7 +284,7 @@ fn a_debt_identifier_is_an_entity_kind_of_its_own() {
     assert_eq!(EntityKind::Debt.as_str(), "debt");
     assert_eq!(EntityKind::Debt.to_string(), "debt");
     assert!(EntityKind::ALL.contains(&EntityKind::Debt));
-    assert_eq!(EntityKind::ALL.len(), 8);
+    assert_eq!(EntityKind::ALL.len(), 10);
     assert_eq!(<DebtId as NumberedId>::KIND, EntityKind::Debt);
 }
 
@@ -348,4 +348,113 @@ fn an_entity_identifier_is_written_as_its_text() {
     }
     assert!(serde_json::from_str::<EntityId>("\"ABC-0001\"").is_err());
     assert!(serde_json::from_str::<EntityId>("\"MIS-0000\"").is_err());
+}
+
+#[test]
+fn a_defect_and_a_risk_are_entity_kinds_of_their_own() {
+    assert_eq!(EntityKind::Defect.prefix(), "DEF");
+    assert_eq!(EntityKind::Defect.as_str(), "defect");
+    assert_eq!(EntityKind::Defect.to_string(), "defect");
+    assert_eq!(EntityKind::Risk.prefix(), "RSK");
+    assert_eq!(EntityKind::Risk.as_str(), "risk");
+    assert_eq!(EntityKind::Risk.to_string(), "risk");
+    let position = |kind| EntityKind::ALL.iter().position(|k| *k == kind);
+    assert_eq!(
+        position(EntityKind::Defect),
+        position(EntityKind::Debt).map(|n| n + 1)
+    );
+    assert_eq!(
+        position(EntityKind::Risk),
+        position(EntityKind::Debt).map(|n| n + 2)
+    );
+    assert_eq!(EntityKind::ALL.len(), 10);
+    assert_eq!(<DefectId as NumberedId>::KIND, EntityKind::Defect);
+    assert_eq!(<RiskId as NumberedId>::KIND, EntityKind::Risk);
+}
+
+#[test]
+fn a_defect_and_a_risk_identifier_parse_and_print_back() {
+    round_trips::<DefectId>(&["DEF-0001", "DEF-0042", "DEF-12345"]);
+    round_trips::<RiskId>(&["RSK-0001", "RSK-0042", "RSK-12345"]);
+    round_trips::<EntityId>(&["DEF-0042", "RSK-0042"]);
+    assert_eq!(
+        "DEF-0042".parse::<EntityId>().unwrap(),
+        EntityId::Defect(DefectId::new(42))
+    );
+    assert_eq!(
+        "RSK-0042".parse::<EntityId>().unwrap(),
+        EntityId::Risk(RiskId::new(42))
+    );
+    assert_eq!(
+        "DEF-0042".parse::<EntityId>().unwrap().kind(),
+        EntityKind::Defect
+    );
+    assert_eq!(
+        "RSK-0042".parse::<EntityId>().unwrap().kind(),
+        EntityKind::Risk
+    );
+    assert_eq!(EntityId::Defect(DefectId::new(42)).to_string(), "DEF-0042");
+    assert_eq!(EntityId::Risk(RiskId::new(42)).to_string(), "RSK-0042");
+    for bad in [
+        "DEF-0000",
+        "DEF-042",
+        "DEF-00042",
+        "def-0001",
+        "DEF0001",
+        "RSK-0001",
+    ] {
+        assert!(bad.parse::<DefectId>().is_err(), "{bad}");
+    }
+    for bad in [
+        "RSK-0000",
+        "RSK-042",
+        "RSK-00042",
+        "rsk-0001",
+        "RSK0001",
+        "DEF-0001",
+    ] {
+        assert!(bad.parse::<RiskId>().is_err(), "{bad}");
+    }
+    assert!("DEF-0001".parse::<DebtId>().is_err());
+    assert!("RSK-0001".parse::<MissionId>().is_err());
+}
+
+#[test]
+fn a_defect_and_a_risk_have_a_counter_each() {
+    assert_eq!(next::<DefectId>(None).unwrap(), DefectId::new(1));
+    assert_eq!(next(Some(DefectId::new(9))).unwrap(), DefectId::new(10));
+    assert_eq!(next::<RiskId>(None).unwrap(), RiskId::new(1));
+    assert_eq!(next(Some(RiskId::new(9))).unwrap(), RiskId::new(10));
+    assert_eq!(DefectId::new(7).number(), 7);
+    assert_eq!(RiskId::new(7).number(), 7);
+}
+
+#[test]
+fn a_defect_and_a_risk_are_no_work_item() {
+    assert!("DEF-0001".parse::<WorkItemId>().is_err());
+    assert!("RSK-0001".parse::<WorkItemId>().is_err());
+}
+
+#[test]
+fn a_defect_and_a_risk_identifier_are_written_as_their_text() {
+    let json = serde_json::to_string(&DefectId::new(3)).unwrap();
+    assert_eq!(json, "\"DEF-0003\"");
+    assert_eq!(
+        serde_json::from_str::<DefectId>(&json).unwrap(),
+        DefectId::new(3)
+    );
+    assert!(serde_json::from_str::<DefectId>("\"RSK-0001\"").is_err());
+    let json = serde_json::to_string(&RiskId::new(3)).unwrap();
+    assert_eq!(json, "\"RSK-0003\"");
+    assert_eq!(
+        serde_json::from_str::<RiskId>(&json).unwrap(),
+        RiskId::new(3)
+    );
+    assert!(serde_json::from_str::<RiskId>("\"DEF-0001\"").is_err());
+    for text in ["DEF-0004", "RSK-0005"] {
+        let id: EntityId = text.parse().unwrap();
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(json, format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<EntityId>(&json).unwrap(), id);
+    }
 }

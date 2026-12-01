@@ -62,10 +62,12 @@ pub enum EntityKind {
     Session,
     Question,
     Debt,
+    Defect,
+    Risk,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 8] = [
+    pub const ALL: [EntityKind; 10] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -74,6 +76,8 @@ impl EntityKind {
         EntityKind::Session,
         EntityKind::Question,
         EntityKind::Debt,
+        EntityKind::Defect,
+        EntityKind::Risk,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -86,6 +90,8 @@ impl EntityKind {
             EntityKind::Session => "SES",
             EntityKind::Question => "QST",
             EntityKind::Debt => "DBT",
+            EntityKind::Defect => "DEF",
+            EntityKind::Risk => "RSK",
         }
     }
 
@@ -99,6 +105,8 @@ impl EntityKind {
             EntityKind::Session => "session",
             EntityKind::Question => "question",
             EntityKind::Debt => "debt",
+            EntityKind::Defect => "defect",
+            EntityKind::Risk => "risk",
         }
     }
 }
@@ -256,6 +264,18 @@ numbered_id!(
     DebtId,
     EntityKind::Debt
 );
+numbered_id!(
+    /// `DEF-0001`. A defect is a note (DEC-0046): a flaw in the product that someone saw,
+    /// with how bad it is and how it was shown.
+    DefectId,
+    EntityKind::Defect
+);
+numbered_id!(
+    /// `RSK-0001`. A risk is a note (DEC-0046): something that may go wrong, which the
+    /// human may accept (DEC-0010).
+    RiskId,
+    EntityKind::Risk
+);
 
 /// Any global identifier, read by its prefix. Written as its text, so a link to any
 /// entity is one string in a snapshot.
@@ -270,6 +290,8 @@ pub enum EntityId {
     Session(SessionId),
     Question(QuestionId),
     Debt(DebtId),
+    Defect(DefectId),
+    Risk(RiskId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -297,6 +319,8 @@ impl EntityId {
             EntityId::Session(_) => EntityKind::Session,
             EntityId::Question(_) => EntityKind::Question,
             EntityId::Debt(_) => EntityKind::Debt,
+            EntityId::Defect(_) => EntityKind::Defect,
+            EntityId::Risk(_) => EntityKind::Risk,
         }
     }
 }
@@ -312,6 +336,8 @@ impl fmt::Display for EntityId {
             EntityId::Session(id) => id.fmt(f),
             EntityId::Question(id) => id.fmt(f),
             EntityId::Debt(id) => id.fmt(f),
+            EntityId::Defect(id) => id.fmt(f),
+            EntityId::Risk(id) => id.fmt(f),
         }
     }
 }
@@ -334,6 +360,8 @@ impl FromStr for EntityId {
             EntityKind::Session => EntityId::Session(SessionId(number)),
             EntityKind::Question => EntityId::Question(QuestionId(number)),
             EntityKind::Debt => EntityId::Debt(DebtId(number)),
+            EntityKind::Defect => EntityId::Defect(DefectId(number)),
+            EntityKind::Risk => EntityId::Risk(RiskId(number)),
         })
     }
 }
@@ -379,7 +407,9 @@ impl FromStr for WorkItemId {
                 | EntityId::Drive(_)
                 | EntityId::Session(_)
                 | EntityId::Question(_)
-                | EntityId::Debt(_),
+                | EntityId::Debt(_)
+                | EntityId::Defect(_)
+                | EntityId::Risk(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",
