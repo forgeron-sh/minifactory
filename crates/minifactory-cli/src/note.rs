@@ -314,12 +314,17 @@ impl Kind for Alert {
 // Reading the command line: what makes no sense is exit 2, before anything is read.
 
 fn usage(what: &str, why: impl std::fmt::Display) -> Failure {
-    Failure::new(what, why, Some(WRITE_FIX.to_owned())).usage_error()
+    usage_with(what, why, WRITE_FIX)
+}
+
+/// A usage error for a command other than `note write`, which says its own fix.
+pub(crate) fn usage_with(what: &str, why: impl std::fmt::Display, fix: &str) -> Failure {
+    Failure::new(what, why, Some(fix.to_owned())).usage_error()
 }
 
 /// A link as written: an identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`, tried in
 /// that order. Whether its path and commit are well formed is the model's to say.
-fn parse_link(what: &str, input: &str) -> Result<NoteLink, Failure> {
+pub(crate) fn parse_link(what: &str, fix: &str, input: &str) -> Result<NoteLink, Failure> {
     if let Ok(entity) = input.parse::<EntityId>() {
         return Ok(NoteLink::Entity(entity));
     }
@@ -337,15 +342,16 @@ fn parse_link(what: &str, input: &str) -> Result<NoteLink, Failure> {
             commit: commit.to_owned(),
         });
     }
-    Err(usage(
+    Err(usage_with(
         what,
         format!(
             "link {input:?} is none of an identifier such as MIS-0001, <DRV-ID>:<PATH> or <PATH>@<COMMIT>"
         ),
+        fix,
     ))
 }
 
-fn parse_scope(input: &str) -> Result<NoteScope, Failure> {
+pub(crate) fn parse_scope(what: &str, fix: &str, input: &str) -> Result<NoteScope, Failure> {
     match input {
         "project" => Ok(NoteScope::Project),
         "initiative" => Ok(NoteScope::Initiative),
@@ -353,11 +359,12 @@ fn parse_scope(input: &str) -> Result<NoteScope, Failure> {
             .parse::<MissionId>()
             .map(NoteScope::Mission)
             .map_err(|_| {
-                usage(
-                    WRITE,
+                usage_with(
+                    what,
                     format!(
                         "scope {other:?} is none of project, initiative or a mission identifier"
                     ),
+                    fix,
                 )
             }),
     }
@@ -489,7 +496,7 @@ fn move_refusal(what: &str, refusal: &Refusal, fix: &str) -> Failure {
     }
 }
 
-fn present<S: Stored>(store: &Store, id: S::Id) -> Result<bool, StoreError> {
+pub(crate) fn present<S: Stored>(store: &Store, id: S::Id) -> Result<bool, StoreError> {
     Ok(store.read::<S>(id)?.is_some())
 }
 
@@ -515,7 +522,7 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
 /// Fails when what a link or a scope points at is not in this clone: a note that points
 /// at nothing defeats the entity link of DEC-0046. A code link is checked for its form
 /// only, by the model.
-fn point_at(what: &str, store: &Store, link: &NoteLink, fix: &str) -> Result<(), Fault> {
+pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink, fix: &str) -> Result<(), Fault> {
     let target = match link {
         NoteLink::Entity(entity) => *entity,
         NoteLink::Drive { drive, .. } => EntityId::Drive(*drive),
@@ -595,11 +602,11 @@ fn create<K: Kind>(
 pub fn write(args: &NoteWrite) -> Result<Output> {
     let actor = Actor::from_env()?;
     let properties = Properties::parse(args)?;
-    let scope = parse_scope(&args.scope)?;
+    let scope = parse_scope(WRITE, WRITE_FIX, &args.scope)?;
     let links = args
         .links
         .iter()
-        .map(|link| parse_link(WRITE, link))
+        .map(|link| parse_link(WRITE, WRITE_FIX, link))
         .collect::<Result<Vec<_>, _>>()?;
     let draft = Draft {
         title: args.title.clone(),
@@ -813,7 +820,7 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
 }
 
 pub fn claim(id: &str, link: &str) -> Result<Output> {
-    let link = parse_link("cannot claim", link)?;
+    let link = parse_link("cannot claim", WRITE_FIX, link)?;
     moved(id, &Move::Claim(link), false)
 }
 

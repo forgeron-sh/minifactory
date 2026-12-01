@@ -256,7 +256,7 @@ next minifactory log MIS-0002
 | `search` | the matching rows as `list` prints them, each followed by `hit <id> <field> <line> <text>`; `matches 0 <query>` when nothing matches; `stray <ref> <reason>` |
 | `instructions` | the role's document, as it is, in every form |
 | `view --all` without a terminal | `project <name> running <n> waiting <n> queued <n> strays <n> <path>`, or `project <name> unreadable <path>` and `error <text>` |
-| `question ask`, `answer` | `question <id> asked <mission> <session> <first line>`, `question <id> answered <time>` |
+| `question ask`, `answer` | `question <id> asked <scope> <session or -> <first line>`, `question <id> answered <time>` |
 | `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `stopped <reason>` and `next <command>`, `queue empty` |
 
 The fields of a `list` row, after the state and before the title (DEC-0043). Each is always present, `-` when it has no value, and has no space: a time is RFC 3339 in UTC, a size is in bytes, a hash is its first 7 characters, a host name has each space written `_`. Adding a field at the end of a list needs a decision; `--json` is the contract for scripts.
@@ -266,13 +266,13 @@ The fields of a `list` row, after the state and before the title (DEC-0043). Eac
 | `mission`, `milestone`, `fix`, `decision` | none |
 | `drive` | `head files bytes`: `- 0 0` when never saved, `- - -` when its content cannot be read |
 | `session` | `mission role host started heartbeat interval ended how`: `interval` in seconds; `ended` and `how` (`exited_<code>`, `timed-out`, `interrupted`, `waiting`, `failed`, `lost`) are `-` while it runs |
-| `question` | `mission session role asked options answered`: `options` is how many were proposed, `answered` is the time of the answer or `-` |
+| `question` | `mission session role asked options answered` (`project` for a question asked at the project, `-` for the human's session): `options` is how many were proposed, `answered` is the time of the answer or `-` |
 
 A free-text field is last on its line, and a name that may hold a space (a check's) is written with dashes where it is not last. The `view` screen itself is not part of this contract.
 
 ## 6. When it stops
 
-**A question.** The agent ran `question ask` and ended; its session is recorded as waiting. `run` then refuses that role (`the coder waits for the answer to QST-0001`) until you run `minifactory answer QST-0001 "<text>"`. The next session gets `MINIFACTORY_ANSWERS=QST-0001`.
+**A question.** `question ask <TEXT> [--option <TEXT>]... [--scope <project|MIS-ID>] [--link <LINK>]... [--blocking <true|false>]` asks at a scope, with the links of `note write`. An agent asks at its own mission by default, and its question blocks; with `--blocking false`, or at the project (a reviewer only), it blocks nothing and waits in `status` after everything else. You ask with `--scope` (required), and your question never blocks. The agent ran a blocking `question ask` and ended; its session is recorded as waiting. `run` then refuses that role (`the coder waits for the answer to QST-0001`) until you run `minifactory answer QST-0001 "<text>"`. The next session gets `MINIFACTORY_ANSWERS=QST-0001`.
 
 **A coder that ended mid-way.** The coder ended with milestones under way, whether it crashed, was refused a command, or asked a question that is now answered: the mission stays `running`. Run `minifactory run <MIS-ID>` again, or `minifactory run <MIS-ID> --step` for the coder alone; the coder resumes from its notes.
 

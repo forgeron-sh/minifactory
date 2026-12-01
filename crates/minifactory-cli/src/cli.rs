@@ -125,7 +125,7 @@ pub enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// Answer an open question of an agent session. A human gate.
+    /// Answer an open question, blocking or not. A human gate.
     Answer {
         #[arg(value_name = "QST-ID")]
         id: String,
@@ -232,7 +232,7 @@ pub enum Command {
     /// Drives: real folders under .minifactory/drives/, saved in git refs.
     #[command(subcommand)]
     Drive(DriveCommand),
-    /// An agent session's question to the human (DEC-0017); the human answers with `answer`.
+    /// A question to the human, from an agent session or from the human (DEC-0017, DEC-0049); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
     /// Write a note, or move its status (DEC-0046).

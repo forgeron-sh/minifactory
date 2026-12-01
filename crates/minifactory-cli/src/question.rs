@@ -2,8 +2,10 @@
 //! (DEC-0017). Both write locally; `sync` sends them.
 
 use anyhow::Result;
+use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
-    EntityKind, Question, QuestionEvent, QuestionId, Role, Session, SessionEnd, SessionId, Snapshot,
+    EntityKind, MissionSnapshot, Question, QuestionError, QuestionEvent, QuestionId, Role, Session,
+    SessionEnd, SessionId, Snapshot,
 };
 use minifactory_store::{Record, Store};
 use serde_json::json;
@@ -11,6 +13,7 @@ use serde_json::json;
 use crate::actor::{Actor, require_human};
 use crate::drive::role_of;
 use crate::failure::Failure;
+use crate::note::{parse_link, parse_scope, point_at, present, scope_text, usage_with};
 use crate::output::Output;
 use crate::run::SESSION_VAR;
 use crate::shown;
@@ -118,42 +121,137 @@ pub struct Asking {
     pub blocking: Option<String>,
 }
 
-pub fn ask(asking: &Asking) -> Result<Output> {
-    let Asking { text, options, .. } = asking;
-    let (text, options) = (text.as_str(), options.clone());
-    let role = match Actor::from_env()? {
-        Actor::Human => {
-            return Err(Failure::new(
-                ASK,
-                "a human decides and does not ask: a question comes from an agent session (DEC-0017)",
-                Some("answer an agent's question with minifactory answer <QST-ID> <TEXT>".to_owned()),
-            )
-            .refused()
-            .into());
-        }
-        Actor::Agent(role) => role,
-    };
-    let from = FromSession::ask();
-    let session = session_of_env(&from)?;
-    let rule = |err| {
-        Failure::new(
+const ASK_FIX: &str = "minifactory question ask <TEXT> [--option <TEXT>]... [--scope <SCOPE>] [--link <LINK>]... [--blocking <true|false>]";
+
+/// A refusal of the model at asking: of who you are is exit 3, the rest exit 1.
+fn rule(error: QuestionError) -> Failure {
+    let refused = matches!(
+        error,
+        QuestionError::NotAnAgent { .. }
+            | QuestionError::Note(NoteError::NotItsMission { .. } | NoteError::ProjectScope { .. })
+    );
+    let failure = Failure::new(ASK, error, Some(ASK_FIX.to_owned()));
+    if refused { failure.refused() } else { failure }
+}
+
+fn parse_blocking(input: &str) -> Result<bool, Failure> {
+    match input {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        other => Err(usage_with(
             ASK,
-            err,
-            Some("minifactory question ask <TEXT> [--option <TEXT>]...".to_owned()),
+            format!("--blocking {other:?} is neither true nor false"),
+            ASK_FIX,
+        )),
+    }
+}
+
+pub fn ask(asking: &Asking) -> Result<Output> {
+    let Asking {
+        text,
+        options,
+        scope,
+        links,
+        blocking,
+    } = asking;
+    let actor = Actor::from_env()?;
+    let role = role_of(actor);
+    // What makes no sense is exit 2, before anything is read.
+    let scope = scope
+        .as_deref()
+        .map(|input| parse_scope(ASK, ASK_FIX, input))
+        .transpose()?;
+    let links = links
+        .iter()
+        .map(|link| parse_link(ASK, ASK_FIX, link))
+        .collect::<Result<Vec<_>, _>>()?;
+    let blocking = blocking.as_deref().map(parse_blocking).transpose()?;
+    if actor == Actor::Human && scope.is_none() {
+        return Err(usage_with(
+            ASK,
+            "the human asks at a scope: pass --scope project or --scope <MIS-ID>",
+            ASK_FIX,
         )
+        .into());
+    }
+    // An agent asks from the session `run` launched; the human has none.
+    let from = FromSession::ask();
+    let session = match actor {
+        Actor::Human => None,
+        Actor::Agent(_) => Some(session_of_env(&from)?),
     };
     // Before the lock and the counter, so a refused question allocates nothing.
-    Question::check(role, text, &options).map_err(rule)?;
+    Question::check_content(text, options).map_err(rule)?;
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
-        let live = live_session(writer.store(), session, role, &from)?;
+        let (author, session_mission) = match session {
+            Some(id) => {
+                let live = live_session(writer.store(), id, role, &from)?;
+                (
+                    NoteAuthor {
+                        role,
+                        session: Some(id),
+                    },
+                    Some(live.mission),
+                )
+            }
+            None => (
+                NoteAuthor {
+                    role,
+                    session: None,
+                },
+                None,
+            ),
+        };
+        let scope = match (scope, session_mission) {
+            (Some(scope), _) => scope,
+            (None, Some(mission)) => NoteScope::Mission(mission),
+            (None, None) => {
+                return Err(
+                    usage_with(ASK, "a question needs a scope: pass --scope", ASK_FIX).into(),
+                );
+            }
+        };
+        // What can block is an agent at its own mission: its calls from before this
+        // option keep their meaning.
+        let blocking = blocking.unwrap_or_else(|| {
+            session_mission.is_some_and(|mission| scope == NoteScope::Mission(mission))
+        });
+        // Everything the model checks, before the counter moves.
+        Question::write(
+            QuestionId::new(u32::MAX),
+            author,
+            session_mission,
+            scope,
+            blocking,
+            links.clone(),
+            text,
+            options.clone(),
+            now(),
+        )
+        .map_err(rule)?;
+        if let NoteScope::Mission(mission) = scope
+            && !present::<MissionSnapshot>(writer.store(), mission)?
+        {
+            return Err(Failure::new(
+                ASK,
+                format!("scope {mission} does not exist in this repository"),
+                Some("minifactory list missions".to_owned()),
+            )
+            .into());
+        }
+        for link in &links {
+            point_at(ASK, writer.store(), link, "minifactory list missions")?;
+        }
         let id = writer.allocate::<QuestionId>(role)?;
-        let question = Question::ask(
+        let question = Question::write(
             id,
-            live.mission,
-            session,
-            role,
+            author,
+            session_mission,
+            scope,
+            blocking,
+            links.clone(),
             text,
             options.clone(),
             now(),
@@ -162,12 +260,12 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         writer.append::<Question>(id, None, &Record::Created(question.clone()), role)?;
         Ok(question)
     })?;
+    let scope = scope_text(question.scope());
+    let session = shown::session_word(question.session);
     Ok(Output::new(
         vec![format!(
-            "question {} asked {} {} {}",
+            "question {} asked {scope} {session} {}",
             question.id,
-            shown::mission_word(question.mission),
-            shown::session_word(question.session),
             question.first_line()
         )],
         json!({
@@ -175,15 +273,13 @@ pub fn ask(asking: &Asking) -> Result<Output> {
             "mission": question.mission.map(|id| id.to_string()),
             "session": question.session.map(|id| id.to_string()),
             "state": question.state().as_str(),
+            "scope": scope,
+            "blocking": question.blocking,
+            "links": question.links.iter().map(ToString::to_string).collect::<Vec<_>>(),
         }),
     )
     .with_human(vec![
-        crate::ui::ok(&format!(
-            "{} asked  on {} by {}",
-            question.id,
-            shown::mission_word(question.mission),
-            shown::session_word(question.session)
-        )),
+        crate::ui::ok(&format!("{} asked  on {scope} by {session}", question.id)),
         crate::ui::note(question.first_line()),
     ]))
 }
