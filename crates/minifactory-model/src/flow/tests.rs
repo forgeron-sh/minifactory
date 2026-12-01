@@ -3109,3 +3109,27 @@ fn a_debt_has_the_states_open_fixed_and_obsolete() {
     }
     assert!(parse_state(EntityKind::Debt, "answered").is_err());
 }
+
+#[test]
+fn a_defect_has_the_states_open_fixed_and_obsolete() {
+    assert_eq!(
+        state_names(EntityKind::Defect),
+        ["open", "fixed", "obsolete"]
+    );
+    for name in ["open", "fixed", "obsolete"] {
+        assert_eq!(parse_state(EntityKind::Defect, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Defect, "mitigated").is_err());
+}
+
+#[test]
+fn a_risk_has_the_states_open_mitigated_accepted_and_obsolete() {
+    assert_eq!(
+        state_names(EntityKind::Risk),
+        ["open", "mitigated", "accepted", "obsolete"]
+    );
+    for name in ["open", "mitigated", "accepted", "obsolete"] {
+        assert_eq!(parse_state(EntityKind::Risk, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Risk, "fixed").is_err());
+}

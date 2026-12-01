@@ -1,7 +1,7 @@
 +++
 id = "MIS-0075"
 title = "Notes: the Defect and Risk entities in the model"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

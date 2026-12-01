@@ -30,7 +30,12 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         EntityKind::Milestone | EntityKind::Fix | EntityKind::Session | EntityKind::Question => {
             true
         }
-        EntityKind::Mission | EntityKind::Decision | EntityKind::Drive | EntityKind::Debt => false,
+        EntityKind::Mission
+        | EntityKind::Decision
+        | EntityKind::Drive
+        | EntityKind::Debt
+        | EntityKind::Defect
+        | EntityKind::Risk => false,
     }
 }
 
@@ -180,7 +185,15 @@ pub fn list(
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| Some(snapshot.mission))?
         }
-        EntityKind::Debt => return Err(debts_not_kept("cannot list debts".to_owned()).into()),
+        EntityKind::Debt => {
+            return Err(not_kept(EntityKind::Debt, "cannot list debts".to_owned()).into());
+        }
+        EntityKind::Defect => {
+            return Err(not_kept(EntityKind::Defect, "cannot list defects".to_owned()).into());
+        }
+        EntityKind::Risk => {
+            return Err(not_kept(EntityKind::Risk, "cannot list risks".to_owned()).into());
+        }
     };
     let mut rows: Vec<Row> = rows;
     let mut strays = strays;
@@ -231,7 +244,9 @@ pub fn list(
         | EntityKind::Milestone
         | EntityKind::Fix
         | EntityKind::Decision
-        | EntityKind::Debt => {}
+        | EntityKind::Debt
+        | EntityKind::Defect
+        | EntityKind::Risk => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
     let mut human = shown::human_lines(&rows);
@@ -258,7 +273,9 @@ pub fn list(
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Debt => Vec::new(),
+        | EntityKind::Debt
+        | EntityKind::Defect
+        | EntityKind::Risk => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -272,7 +289,9 @@ pub fn list(
         | EntityKind::Drive
         | EntityKind::Session
         | EntityKind::Question
-        | EntityKind::Debt => Vec::new(),
+        | EntityKind::Debt
+        | EntityKind::Defect
+        | EntityKind::Risk => Vec::new(),
     };
     notes.extend(
         without_drive
@@ -523,12 +542,13 @@ fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String
     (line, fields)
 }
 
-/// The failure for a debt: its identifier parses, but a ref for one could exist and the
-/// store cannot read it yet, so it is not reported as missing.
-pub(crate) fn debts_not_kept(what: String) -> Failure {
+/// The failure for a note of `kind`: its identifier parses, but a ref for one could exist
+/// and the store cannot read it yet, so it is not reported as missing. The kind is named
+/// in the plural, as the store folder is.
+pub(crate) fn not_kept(kind: EntityKind, what: String) -> Failure {
     Failure::new(
         what,
-        "debts are not kept in the store yet",
+        format!("{kind}s are not kept in the store yet"),
         Some("minifactory list missions".to_owned()),
     )
 }
@@ -621,7 +641,9 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 Some((shown::question_lines(snapshot), fields))
             },
         ),
-        EntityId::Debt(id) => Err(debts_not_kept(format!("cannot read {id}")).into()),
+        EntityId::Debt(_) | EntityId::Defect(_) | EntityId::Risk(_) => {
+            Err(not_kept(id.kind(), format!("cannot read {id}")).into())
+        }
     }
 }
 
@@ -748,7 +770,9 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
         EntityId::Question(id) => events_of::<Question>(store, id),
-        EntityId::Debt(id) => Err(debts_not_kept(format!("cannot read the log of {id}"))),
+        EntityId::Debt(_) | EntityId::Defect(_) | EntityId::Risk(_) => {
+            Err(not_kept(id.kind(), format!("cannot read the log of {id}")))
+        }
     }
 }
 

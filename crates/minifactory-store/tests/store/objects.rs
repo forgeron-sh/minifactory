@@ -1,9 +1,9 @@
 //! Milestone 2: the layout of DEC-0009 and the objects of an entity's ref.
 
 use minifactory_model::{
-    Board, BoardError, DebtId, Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, Snapshot,
-    SnapshotIssue,
+    Board, BoardError, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId,
+    EntityKind, FixId, FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
+    RiskId, Snapshot, SnapshotIssue,
 };
 use minifactory_store::layout::{self, Named, counter_ref, entity_ref};
 use minifactory_store::{Record, StoreError, Stray, StrayReason};
@@ -35,6 +35,14 @@ fn ref_names_are_exactly_those_of_dec_0009() {
             "refs/minifactory/debts/DBT-0001",
         ),
         (
+            EntityId::Defect(DefectId::new(1)),
+            "refs/minifactory/defects/DEF-0001",
+        ),
+        (
+            EntityId::Risk(RiskId::new(1)),
+            "refs/minifactory/risks/RSK-0001",
+        ),
+        (
             EntityId::Milestone(mil(12345)),
             "refs/minifactory/milestones/MIL-12345",
         ),
@@ -51,6 +59,8 @@ fn ref_names_are_exactly_those_of_dec_0009() {
         (EntityKind::Decision, "refs/minifactory/counters/decisions"),
         (EntityKind::Drive, "refs/minifactory/counters/drives"),
         (EntityKind::Debt, "refs/minifactory/counters/debts"),
+        (EntityKind::Defect, "refs/minifactory/counters/defects"),
+        (EntityKind::Risk, "refs/minifactory/counters/risks"),
     ] {
         assert_eq!(counter_ref(kind), name);
     }
@@ -67,6 +77,30 @@ fn ref_names_are_exactly_those_of_dec_0009() {
     // A debt's identifier in another folder, and another's in debts/.
     assert_eq!(layout::named("refs/minifactory/questions/DBT-0001"), None);
     assert_eq!(layout::named("refs/minifactory/debts/QST-0001"), None);
+    // `named` reads back a defect and a risk, and each counter.
+    assert_eq!(
+        layout::named("refs/minifactory/defects/DEF-0001"),
+        Some(Named::Entity(EntityId::Defect(DefectId::new(1))))
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/risks/RSK-0001"),
+        Some(Named::Entity(EntityId::Risk(RiskId::new(1))))
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/counters/defects"),
+        Some(Named::Counter(EntityKind::Defect))
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/counters/risks"),
+        Some(Named::Counter(EntityKind::Risk))
+    );
+    assert_eq!(layout::folder(EntityKind::Defect), "defects");
+    assert_eq!(layout::folder(EntityKind::Risk), "risks");
+    // An identifier in the folder of another kind is no ref of the store.
+    assert_eq!(layout::named("refs/minifactory/debts/DEF-0001"), None);
+    assert_eq!(layout::named("refs/minifactory/defects/RSK-0001"), None);
+    assert_eq!(layout::named("refs/minifactory/risks/DEF-0001"), None);
+    assert_eq!(layout::named("refs/minifactory/risks/DBT-0001"), None);
 }
 
 /// One entity of every type, written with plumbing commands.

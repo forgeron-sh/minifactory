@@ -583,3 +583,53 @@ fn a_debt_ref_does_not_change_what_list_log_and_search_print_for_the_other_kinds
     assert_eq!(ok(&repo, &["list", "missions"]).stdout, before_list);
     assert_eq!(ok(&repo, &["search", "CLI"]).stdout, before_search);
 }
+
+/// MIS-0075 milestone 1: a defect and a risk identifier parse, but the store keeps none
+/// yet. One case per command and kind.
+const NOT_KEPT: [(&str, &str); 2] = [
+    ("DEF-0001", "defects are not kept in the store yet"),
+    ("RSK-0001", "risks are not kept in the store yet"),
+];
+
+#[test]
+fn show_of_a_defect_or_a_risk_says_the_kind_is_not_kept_in_the_store_yet() {
+    let repo = seeded();
+    for (id, message) in NOT_KEPT {
+        for args in [&["show", id][..], &["show", id, "--json"]] {
+            let run = repo.run(args);
+            assert_eq!(run.code, 1, "{args:?}");
+            let line = run.assert_one_line_error();
+            assert!(line.contains(id), "{args:?}: {line}");
+            assert!(line.contains(message), "{args:?}: {line}");
+        }
+    }
+}
+
+#[test]
+fn log_of_a_defect_or_a_risk_says_the_kind_is_not_kept_in_the_store_yet() {
+    let repo = seeded();
+    for (id, message) in NOT_KEPT {
+        let run = repo.run(&["log", id]);
+        assert_eq!(run.code, 1, "{id}");
+        assert_eq!(run.stdout, "", "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id), "{line}");
+        assert!(line.contains(message), "{line}");
+    }
+}
+
+#[test]
+fn logs_of_a_defect_or_a_risk_says_only_a_session_or_a_mission_has_a_log() {
+    let repo = seeded();
+    for (id, _) in NOT_KEPT {
+        let run = repo.run(&["logs", id]);
+        assert_eq!(run.code, 1, "{id}");
+        assert_eq!(run.stdout, "", "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id), "{line}");
+        assert!(
+            line.contains("only a session or a mission has a log"),
+            "{line}"
+        );
+    }
+}
