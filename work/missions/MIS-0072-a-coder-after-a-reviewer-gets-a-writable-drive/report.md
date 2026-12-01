@@ -28,7 +28,7 @@ In the human form, `stopped <reason>` and `→` went to stdout, and `✗ run MIS
 - Fail before the fix: `a_coder_launched_after_a_reviewer_gets_the_drive_writable_and_its_files_are_saved`, the two `fitting_*` store tests, `a_stop_with_a_long_reason_is_said_once_in_the_human_form`. The plain and JSON stop tests pass before and after: they guard preserved behaviour.
 - Tests commits precede each code commit. Old-code runs were the failures seen on the tests commits themselves.
 - Fixer after reviewer: covered by the same code path as the coder (the fit depends on `may_save` of the role); not launched through `run` as a fixer, which needs a fix round fixture. Ruling: the store test and the coder test cover both roles' access; cost if wrong: a role-specific path in `run` would not be seen.
-- Final checks on the last commit: fmt clean, clippy `-D warnings` clean, workspace tests all pass (cli unit 450, cli integration 652 with 1 ignored that was already, model 306, store 307).
+- Final checks on the last commit: fmt clean, clippy `-D warnings` clean, workspace tests all pass (cli unit 461, cli integration 652 with 1 ignored that was already, model 306, store 307; re-run after the supervisor additions).
 
 ## Notebook candidates
 
