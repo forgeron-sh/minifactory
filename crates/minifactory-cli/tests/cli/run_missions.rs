@@ -269,3 +269,208 @@ fn the_old_forms_are_refused() {
     assert!(fx.launched().is_empty());
     assert_eq!(fx.mission().state, MissionState::Ready);
 }
+
+const HOLD_REASON: &str = "the merge stopped on a check";
+const RELEASE: &str = "minifactory mission release MIS-0001";
+const RERUN: &str = "minifactory run MIS-0001";
+
+/// A mission the human held, and `run` of it with `args` in the form `env` asks for.
+fn run_held(env: &[(&str, &str)], args: &[&str]) -> (Fx, Run) {
+    let fx = Fx::new();
+    step(
+        &fx.repo.path,
+        &["mission", "hold", "MIS-0001", HOLD_REASON, "--next", RERUN],
+    );
+    let before = fx.sessions().len();
+    let run = fx.run_mission(env, args);
+    assert_eq!(fx.sessions().len(), before, "a session was launched");
+    assert_eq!(fx.mission().state, MissionState::Held, "the hold was left");
+    (fx, run)
+}
+
+/// The three commands that meet a held mission: `run`, `run --step` and the launch of a
+/// role by hand.
+fn held_commands() -> [&'static [&'static str]; 3] {
+    [&[], &["--step"], &["--launch", "coder"]]
+}
+
+#[test]
+fn a_held_mission_says_it_is_held_before_the_reason_in_the_human_form() {
+    for args in held_commands() {
+        let (_, run) = run_held(&[("MINIFACTORY_FORM", "human"), ("NO_COLOR", "1")], args);
+        assert_ne!(run.code, 0, "{args:?}: {}{}", run.stdout, run.stderr);
+        let held = format!("MIS-0001 is held: {HOLD_REASON}");
+        let lines: Vec<&str> = run.stderr.lines().collect();
+        let at = lines
+            .iter()
+            .position(|line| line.trim() == held)
+            .unwrap_or_else(|| panic!("{args:?}: no `{held}` line: {}", run.stderr));
+        let next = lines.get(at + 1).unwrap_or(&"").trim();
+        assert!(
+            next.starts_with(&format!("→ {RELEASE}")) && next.contains(RERUN),
+            "{args:?}: {next}"
+        );
+    }
+}
+
+#[test]
+fn a_held_mission_has_held_as_the_first_word_after_its_identifier_in_the_plain_form() {
+    for args in held_commands() {
+        let (_, run) = run_held(&[("MINIFACTORY_FORM", "plain")], args);
+        assert_ne!(run.code, 0, "{args:?}: {}{}", run.stdout, run.stderr);
+        let held = format!("MIS-0001 held: {HOLD_REASON}");
+        let error = run.stderr.trim_end().lines().last().unwrap_or_default();
+        assert!(error.contains(&held), "{args:?}: {error}");
+        assert!(
+            error.contains(&format!("fix: {RELEASE}")) && error.contains(RERUN),
+            "{args:?}: {error}"
+        );
+        // `run` and `run --step` also say it on stdout, as a stop.
+        if !args.contains(&"--launch") {
+            assert!(
+                run.stdout.contains(&format!("stopped {held}")),
+                "{args:?}: {}",
+                run.stdout
+            );
+            let next = run
+                .stdout
+                .lines()
+                .find(|line| line.starts_with(&format!("next {RELEASE}")))
+                .unwrap_or_else(|| panic!("{args:?}: no next line: {}", run.stdout));
+            assert!(next.contains(RERUN), "{args:?}: {next}");
+        }
+    }
+}
+
+#[test]
+fn a_held_mission_says_it_is_held_first_in_the_json_form() {
+    for args in held_commands() {
+        let mut with_json = args.to_vec();
+        with_json.push("--json");
+        let (_, run) = run_held(&[], &with_json);
+        assert_ne!(run.code, 0, "{args:?}: {}{}", run.stdout, run.stderr);
+        let held = format!("MIS-0001 held: {HOLD_REASON}");
+        let text = format!("{}{}", run.stdout, run.stderr);
+        assert!(text.contains(&held), "{args:?}: {text}");
+        assert!(
+            text.contains(RELEASE) && text.contains(RERUN),
+            "{args:?}: {text}"
+        );
+        assert!(
+            !text.contains("it is held"),
+            "{args:?}: the old wording: {text}"
+        );
+    }
+}
+
+/// What a terminal shows of `text` written to it: each erase (`ESC [ n A ESC [ J`) takes
+/// back the last `n` rows, as the live screen draws in place.
+fn visible_rows(text: &str) -> Vec<String> {
+    let mut rows: Vec<String> = Vec::new();
+    let mut rest = text.replace("\r\n", "\n");
+    while !rest.is_empty() {
+        let erase = rest
+            .find("\u{1b}[")
+            .filter(|at| rest[*at..].contains("A\u{1b}[J"));
+        let (head, tail) = match erase {
+            Some(at) => (rest[..at].to_owned(), Some(rest[at + 2..].to_owned())),
+            None => (rest.clone(), None),
+        };
+        rows.extend(head.lines().map(str::to_owned));
+        match tail {
+            Some(after) => {
+                let count: usize = after
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse()
+                    .unwrap_or(0);
+                let keep = rows.len().saturating_sub(count);
+                rows.truncate(keep);
+                rest = after
+                    .split_once("A\u{1b}[J")
+                    .map_or_else(String::new, |(_, after)| after.to_owned());
+            }
+            None => break,
+        }
+    }
+    rows
+}
+
+/// How many rows of `rows` are the title line of `id`: its identifier, two spaces, the title.
+fn title_rows(rows: &[String], id: &str, title: &str) -> usize {
+    rows.iter()
+        .filter(|row| row.trim_end() == format!("{id}  {title}"))
+        .count()
+}
+
+/// NB-0221: a run that carries two missions shows each title line once.
+#[test]
+fn carrying_two_missions_prints_each_title_line_once() {
+    // The plain form has no screen: each mission is announced once and no title repeats.
+    let fx = Fx::with(&passing(), false);
+    fx.add_mission(false);
+    fx.validate(1);
+    fx.validate(2);
+    let titles = [
+        ("MIS-0001", fx.mission_n(1).mission.title.clone()),
+        ("MIS-0002", fx.mission_n(2).mission.title.clone()),
+    ];
+    let run = fx.run_mission_ids_with(&[("MINIFACTORY_FORM", "plain")], &["MIS-0001", "MIS-0002"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let rows: Vec<String> = run.stdout.lines().map(str::to_owned).collect();
+    for (id, title) in &titles {
+        assert_eq!(
+            rows.iter()
+                .filter(|row| **row == format!("carrying {id}"))
+                .count(),
+            1,
+            "{}",
+            run.stdout
+        );
+        assert!(title_rows(&rows, id, title) <= 1, "{}", run.stdout);
+    }
+
+    // The human form on a terminal draws the screen in place: after each erase, one title
+    // line is left for each mission. A terminal is made by `script`; without it, the
+    // plain half above is all this test can check.
+    let probe = std::process::Command::new("script")
+        .arg("--version")
+        .output();
+    if probe.is_err() {
+        eprintln!("`script` is not installed: the human form was not checked");
+        return;
+    }
+    let fx = Fx::with(&passing(), false);
+    fx.add_mission(false);
+    fx.validate(1);
+    fx.validate(2);
+    let bin = assert_cmd::cargo::cargo_bin("minifactory");
+    let mut command = std::process::Command::new("script");
+    command
+        .current_dir(&fx.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .envs(fx.envs())
+        .env("MINIFACTORY_FORM", "human")
+        .env("TERM", "xterm")
+        .env("NO_COLOR", "1")
+        .args([
+            "-qec",
+            &format!(
+                "stty cols 100 rows 40; {} run MIS-0001 MIS-0002",
+                bin.display()
+            ),
+            "/dev/null",
+        ]);
+    let output = command.output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    let rows = visible_rows(&text);
+    assert!(
+        rows.iter().any(|row| row.contains("merged MIS-0002")),
+        "{rows:#?}"
+    );
+    for (id, title) in &titles {
+        assert_eq!(title_rows(&rows, id, title), 1, "{rows:#?}");
+    }
+}

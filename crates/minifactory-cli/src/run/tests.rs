@@ -770,7 +770,11 @@ fn a_held_mission_is_refused_to_every_role_with_its_reason_and_the_release() {
             why.contains("the reviewer ended without moving the mission"),
             "{why}"
         );
-        assert_eq!(fix, "minifactory mission release MIS-0003", "{role}");
+        assert!(why.contains("held"), "{why}");
+        assert_eq!(
+            fix, "minifactory mission release MIS-0003, then minifactory run MIS-0003",
+            "{role}"
+        );
     }
 }
 

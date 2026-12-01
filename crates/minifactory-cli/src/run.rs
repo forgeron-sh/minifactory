@@ -642,6 +642,23 @@ pub fn hold_reason(mission: &MissionSnapshot) -> &str {
         .map_or("no reason recorded", |hold| hold.reason.as_str())
 }
 
+/// Why a held mission is refused: that it is held, before the reason, which is the hold's
+/// own and may read like the failure that caused it. In the plain form `held` is the first
+/// word after the identifier, as in its other lines.
+pub fn held_why(mission: &MissionSnapshot) -> String {
+    let id = mission.mission.id;
+    let reason = hold_reason(mission);
+    match crate::form::reader().form {
+        crate::form::Form::Human => format!("{id} is held: {reason}"),
+        crate::form::Form::Plain | crate::form::Form::Json => format!("{id} held: {reason}"),
+    }
+}
+
+/// What to run for a held mission: only a release leaves `held` (DEC-0025), then the run.
+pub fn held_fix(id: MissionId) -> String {
+    format!("minifactory mission release {id}, then minifactory run {id}")
+}
+
 /// Refuses a role the mission is not ready for: why, naming the state, and the command
 /// that fits instead.
 pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String)> {
@@ -673,10 +690,7 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("{refused}: a human decides"),
             format!("minifactory mission resolve {id} done|abandoned"),
         ),
-        Turn::Held => (
-            format!("{refused}: it is held, {}", hold_reason(mission)),
-            format!("minifactory mission release {id}"),
-        ),
+        Turn::Held => (held_why(mission), held_fix(id)),
         Turn::Closed => (
             format!("{refused}: no role has work left on it"),
             format!("minifactory show {id}"),
