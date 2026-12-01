@@ -1,7 +1,7 @@
 +++
 id = "MIS-0076"
 title = "Notes: the Note, Trap and Alert entities in the model"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
