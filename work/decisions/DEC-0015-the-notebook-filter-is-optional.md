@@ -1,7 +1,8 @@
 +++
 id = "DEC-0015"
 title = "Missions record the paths they may touch; reading the notebook filtered by them is an option, not the only way"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0046"
 kind = "process"
 +++
 
