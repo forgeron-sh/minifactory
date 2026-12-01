@@ -1,7 +1,7 @@
 +++
 id = "MIS-0069"
 title = "A failed resume and its fresh fallback share one timeout, the next round resumes the latest coder-lineage session, and the merge round's resume has an integration test (NB-0216)"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
