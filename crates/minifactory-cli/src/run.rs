@@ -465,8 +465,27 @@ pub fn resumable(
     sessions: &[Session],
     host: &str,
 ) -> Option<AgentSessionId> {
-    let _ = (config, mission, role, sessions, host);
-    None
+    config.resume.as_ref()?;
+    // Fix rounds 1 and 2 are launched as the fixer (see `turn`) and are the coder's by
+    // FLOW.md; the fixer of the last round, the author and the reviewer start fresh.
+    // Every other pairing of turn and role gets false, the safe answer: a fresh launch.
+    let pair = (turn(mission), role);
+    let called = matches!(pair, (Turn::Milestones, Role::Coder))
+        || (matches!(pair, (Turn::Agent(Role::Coder), Role::Coder)) && mission.merge_fix.is_some())
+        || (matches!(pair, (Turn::Agent(Role::Fixer), Role::Fixer))
+            && mission.round < MAX_FIX_ROUNDS);
+    if !called {
+        return None;
+    }
+    // The last one only: an earlier session is not tried when the last cannot be.
+    let last = sessions
+        .iter()
+        .filter(|session| session.mission == mission.mission.id && session.role == Role::Coder)
+        .max_by_key(|session| (session.started_at, session.id))?;
+    if last.host != host {
+        return None;
+    }
+    last.agent_session.clone()
 }
 
 /// The program to launch, its arguments and the one environment change.
