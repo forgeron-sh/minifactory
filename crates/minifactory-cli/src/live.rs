@@ -81,28 +81,37 @@ pub struct Frame {
 }
 
 /// The phases a mission already went through, from its recorded sessions of any state:
-/// oldest first, one for each session that ended, and `merge` when the mission was merged
-/// before this call. A session with no end is not past: it is the running line.
+/// oldest first, one for each session that ended or is stale at `now`, and `merge` when the
+/// mission was merged before this call. A stale session (no end, no heartbeat for too
+/// long) is a crash the launch records as lost later: it is drawn as lost, to the last
+/// heartbeat. A running one is not past: it is the running line.
 pub fn history(
     sessions: &[minifactory_model::Session],
     merged: bool,
     now: minifactory_model::Timestamp,
 ) -> Vec<Phase> {
-    let _ = now;
     let mut past: Vec<&minifactory_model::Session> = sessions
         .iter()
-        .filter(|session| session.end.is_some())
+        .filter(|session| {
+            session.end.is_some() || session.state(now) == minifactory_model::SessionState::Stale
+        })
         .collect();
     past.sort_by_key(|session| session.id);
     let mut phases: Vec<Phase> = past
         .into_iter()
         .map(|session| {
-            let seconds = session.end.map_or(0, |end| {
-                end.at()
-                    .as_unix_seconds()
-                    .saturating_sub(session.started_at.as_unix_seconds())
-            });
-            let how = crate::shown::session_words(session);
+            // No end recorded: it lasted until its last sign of life.
+            let until = session
+                .end
+                .map_or(session.last_heartbeat, minifactory_model::SessionEnd::at);
+            let seconds = until
+                .as_unix_seconds()
+                .saturating_sub(session.started_at.as_unix_seconds());
+            let how = if session.end.is_some() {
+                crate::shown::session_words(session)
+            } else {
+                "lost".to_owned()
+            };
             let id = session.id.to_string();
             Phase {
                 label: session.role.to_string(),
@@ -706,7 +715,7 @@ mod tests {
             assert_eq!(
                 lines(phases),
                 [
-                    "✗ coder     SES-0001  1m0s lost",
+                    "✗ coder     SES-0001  1m00s lost",
                     "✓ reviewer  SES-0002  30s"
                 ]
             );
