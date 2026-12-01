@@ -1,7 +1,7 @@
 +++
 id = "MIS-0066"
 title = "The end of a session and its kept log are one write (DEC-0044)"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

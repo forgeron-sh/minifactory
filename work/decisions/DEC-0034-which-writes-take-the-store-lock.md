@@ -27,7 +27,7 @@ The supervising agent recommended making the rule of `lock.rs` a decision. The h
 
 **What does not.** `Store::append` of one record takes no lock: the compare-and-swap of its one ref is enough, and a send never sees half of it. A command may still append under a `Writer` it holds for a series.
 
-**`run`.**
+**`run`.** (The end of a session is now written with its log under the lock: DEC-0044 replaces the line below for the end.)
 - The records of `run`'s session (the heartbeats, the lost sessions and the end) are written with `Store::append`, never under the lock, so a push or a save in progress never holds them up.
 - Its drive saves take the lock, as every save does.
 - Its pushes run in their own thread (DEC-0020, MIS-0027).
