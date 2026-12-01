@@ -340,3 +340,144 @@ fn waits_lines(stdout: &str) -> Vec<&str> {
         .filter(|line| line.starts_with("waits ") && *line != "waits none")
         .collect()
 }
+
+// MIS-0078 milestone 4: a raised alert waits in the inbox until acknowledged.
+
+/// A note written by the human: its identifier.
+fn note(repo: &Repo, word: &str, scope: &str, title: &str, extra: &[&str]) -> String {
+    let mut args = vec![
+        "note", "write", word, "--title", title, "--scope", scope, "--link", "MIS-0001",
+    ];
+    args.extend_from_slice(extra);
+    let run = repo.run(&args);
+    assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+const DEBT: [&str; 4] = ["--priority", "high", "--effort", "S"];
+const RISK: [&str; 4] = ["--severity", "high", "--actor", "crafted"];
+const CRITICAL: [&str; 2] = ["--level", "critical"];
+
+/// MIS-0001 validated (it waits on nobody), then DEC-0001 proposed, then ALR-0001 raised
+/// at MIS-0001, then MIS-0002 in draft. Each step a second apart.
+fn with_an_alert() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (ready, _) = mission(&store, "Ready", 1);
+    declare(&store, ready, vec![Declaration::Validate]);
+    decision(&store, "Proposed first");
+    next_second();
+    note(&repo, "alert", "MIS-0001", "Disk almost full", &CRITICAL);
+    next_second();
+    mission(&store, "Draft last", 1);
+    repo
+}
+
+#[test]
+fn a_raised_alert_waits_between_older_and_newer_items_with_its_command() {
+    let repo = with_an_alert();
+    let items = items(&repo);
+    assert_eq!(item_ids(&items), ["DEC-0001", "ALR-0001", "MIS-0002"]);
+    let alert = &items[1];
+    assert_eq!(alert["state"], "raised");
+    assert_eq!(alert["waits_for"], "acknowledge");
+    assert_eq!(alert["mission"], "MIS-0001");
+    assert_eq!(alert["title"], "Disk almost full");
+    let shown = repo.run(&["show", "ALR-0001", "--json"]).json();
+    assert_eq!(
+        alert["since"], shown["snapshot"]["base"]["written_at"],
+        "it waits since it was written"
+    );
+    let since: Vec<u64> = items
+        .iter()
+        .map(|item| item["since"].as_u64().unwrap())
+        .collect();
+    assert!(since.windows(2).all(|pair| pair[0] < pair[1]), "{since:?}");
+
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| *line == "waits ALR-0001 raised acknowledge Disk almost full")
+        .unwrap_or_else(|| panic!("no waits line for the alert in {}", run.stdout));
+    assert_eq!(lines[at + 1], "next minifactory note acknowledge ALR-0001");
+    // Between the decision and the draft mission, in time order.
+    assert!(lines[at - 1].starts_with("next ") && lines[at - 2].contains("DEC-0001"));
+    assert!(lines[at + 2].contains("MIS-0002"), "{}", run.stdout);
+    // The alert counts with the mission of its scope: MIS-0001, MIS-0002 and the decision.
+    assert!(lines.contains(&"waiting 3"), "{}", run.stdout);
+}
+
+#[test]
+fn an_acknowledged_or_closed_alert_leaves_the_inbox() {
+    let repo = with_an_alert();
+    assert!(item_ids(&items(&repo)).contains(&"ALR-0001"));
+    step(&repo.path, &["note", "acknowledge", "ALR-0001"]);
+    let found = items(&repo);
+    assert_eq!(item_ids(&found), ["DEC-0001", "MIS-0002"]);
+    let run = repo.run(&["status"]);
+    assert!(!run.stdout.contains("ALR-0001"), "{}", run.stdout);
+    assert!(run.stdout.contains("waiting 2"), "{}", run.stdout);
+    step(&repo.path, &["note", "close", "ALR-0001"]);
+    assert_eq!(item_ids(&items(&repo)), ["DEC-0001", "MIS-0002"]);
+}
+
+#[test]
+fn no_other_note_waits_and_every_raised_alert_does() {
+    let repo = with_an_alert();
+    let before = items(&repo).len();
+    note(&repo, "debt", "MIS-0001", "An open debt", &DEBT);
+    note(
+        &repo,
+        "defect",
+        "MIS-0001",
+        "An open defect",
+        &[
+            "--severity",
+            "high",
+            "--effort",
+            "S",
+            "--evidence",
+            "reproduced",
+            "--actor",
+            "crafted",
+        ],
+    );
+    note(&repo, "risk", "MIS-0001", "An open risk", &RISK);
+    note(&repo, "note", "MIS-0001", "An open note", &[]);
+    note(&repo, "trap", "MIS-0001", "An active trap", &[]);
+    let accepted = note(&repo, "risk", "project", "An accepted risk", &RISK);
+    step(&repo.path, &["note", "accept", &accepted]);
+    assert_eq!(items(&repo).len(), before);
+    // A second alert, at the project, waits too and counts for itself.
+    next_second();
+    note(&repo, "alert", "project", "Second alert", &CRITICAL);
+    let found = items(&repo);
+    assert_eq!(
+        item_ids(&found),
+        ["DEC-0001", "ALR-0001", "MIS-0002", "ALR-0002"]
+    );
+    assert!(found[3].get("mission").is_none(), "{}", found[3]);
+    let run = repo.run(&["status"]);
+    assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
+    // A third at MIS-0001 counts with the first, which has that mission already.
+    note(&repo, "alert", "MIS-0001", "Third alert", &CRITICAL);
+    let run = repo.run(&["status"]);
+    assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
+    assert!(
+        run.stdout
+            .contains("next minifactory note acknowledge ALR-0003"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn status_with_an_alert_writes_nothing() {
+    let repo = with_an_alert();
+    let before = state_of(&repo.path);
+    repo.run(&["status"]);
+    repo.run(&["status", "--json"]);
+    assert_eq!(state_of(&repo.path), before);
+}
