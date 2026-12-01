@@ -548,3 +548,141 @@ fn the_scopes_and_links_are_written_as_snake_case_text() {
     let json = serde_json::to_string(&note).unwrap();
     assert_eq!(serde_json::from_str::<NoteBase>(&json).unwrap(), note);
 }
+
+/// MIS-0075 milestone 2.
+#[test]
+fn every_severity_evidence_and_actor_parses_prints_and_serializes_as_its_text() {
+    assert_eq!(Severity::ALL.len(), 4);
+    for (value, text) in [
+        (Severity::Critical, "critical"),
+        (Severity::High, "high"),
+        (Severity::Medium, "medium"),
+        (Severity::Low, "low"),
+    ] {
+        assert_eq!(text.parse::<Severity>().unwrap(), value);
+        assert_eq!(value.as_str(), text);
+        assert_eq!(value.to_string(), text);
+        let json = serde_json::to_string(&value).unwrap();
+        assert_eq!(json, format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<Severity>(&json).unwrap(), value);
+    }
+    assert_eq!(Evidence::ALL.len(), 2);
+    for (value, text) in [
+        (Evidence::Reproduced, "reproduced"),
+        (Evidence::ReadOnly, "read only"),
+    ] {
+        assert_eq!(text.parse::<Evidence>().unwrap(), value);
+        assert_eq!(value.as_str(), text);
+        assert_eq!(value.to_string(), text);
+        let json = serde_json::to_string(&value).unwrap();
+        assert_eq!(json, format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<Evidence>(&json).unwrap(), value);
+    }
+    assert_eq!(Actor::ALL.len(), 3);
+    for (value, text) in [
+        (Actor::NormalUse, "normal use"),
+        (Actor::PlausibleMisuse, "plausible misuse"),
+        (Actor::Crafted, "crafted"),
+    ] {
+        assert_eq!(text.parse::<Actor>().unwrap(), value);
+        assert_eq!(value.as_str(), text);
+        assert_eq!(value.to_string(), text);
+        let json = serde_json::to_string(&value).unwrap();
+        assert_eq!(json, format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<Actor>(&json).unwrap(), value);
+    }
+}
+
+#[test]
+fn a_severity_outside_the_closed_list_is_refused() {
+    for bad in [
+        "Critical", "urgent", "", " high", "high ", "HIGH", "med", "normal",
+    ] {
+        assert_eq!(
+            bad.parse::<Severity>(),
+            Err(NoteError::UnknownSeverity {
+                input: bad.to_owned()
+            }),
+            "{bad:?}"
+        );
+        assert!(
+            serde_json::from_str::<Severity>(&serde_json::to_string(bad).unwrap()).is_err(),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn an_evidence_outside_the_closed_list_is_refused() {
+    for bad in [
+        "read-only",
+        "read_only",
+        "readonly",
+        "Read only",
+        "read  only",
+        "read only ",
+        " read only",
+        "Reproduced",
+        "reproduce",
+        "",
+    ] {
+        assert_eq!(
+            bad.parse::<Evidence>(),
+            Err(NoteError::UnknownEvidence {
+                input: bad.to_owned()
+            }),
+            "{bad:?}"
+        );
+        assert!(
+            serde_json::from_str::<Evidence>(&serde_json::to_string(bad).unwrap()).is_err(),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn an_actor_outside_the_closed_list_is_refused() {
+    for bad in [
+        "normal",
+        "normal-use",
+        "normal_use",
+        "normaluse",
+        "Normal use",
+        "normal  use",
+        "plausible",
+        "plausible-misuse",
+        "plausible_misuse",
+        "Crafted",
+        " crafted",
+        "crafted ",
+        "",
+    ] {
+        assert_eq!(
+            bad.parse::<Actor>(),
+            Err(NoteError::UnknownActor {
+                input: bad.to_owned()
+            }),
+            "{bad:?}"
+        );
+        assert!(
+            serde_json::from_str::<Actor>(&serde_json::to_string(bad).unwrap()).is_err(),
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
+fn each_refusal_of_a_value_lists_the_accepted_values() {
+    let severity = "x".parse::<Severity>().unwrap_err().to_string();
+    for text in ["critical", "high", "medium", "low"] {
+        assert!(severity.contains(text), "{severity}");
+    }
+    let evidence = "x".parse::<Evidence>().unwrap_err().to_string();
+    for text in ["reproduced", "read only"] {
+        assert!(evidence.contains(text), "{evidence}");
+    }
+    let actor = "x".parse::<Actor>().unwrap_err().to_string();
+    for text in ["normal use", "plausible misuse", "crafted"] {
+        assert!(actor.contains(text), "{actor}");
+    }
+}

@@ -72,6 +72,12 @@ pub enum NoteError {
     UnknownPriority { input: String },
     #[error("unknown effort {input:?}: expected XS, S, M, L or XL")]
     UnknownEffort { input: String },
+    #[error("unknown severity {input:?}: expected critical, high, medium or low")]
+    UnknownSeverity { input: String },
+    #[error("unknown evidence {input:?}: expected reproduced or read only")]
+    UnknownEvidence { input: String },
+    #[error("unknown actor {input:?}: expected normal use, plausible misuse or crafted")]
+    UnknownActor { input: String },
 }
 
 /// Where a note applies (DEC-0047). The initiative has no identifier because initiatives
@@ -239,6 +245,173 @@ impl TryFrom<String> for Effort {
 impl From<Effort> for String {
     fn from(effort: Effort) -> Self {
         effort.as_str().to_owned()
+    }
+}
+
+/// How bad a note's flaw or danger is. Written as its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Severity {
+    Critical,
+    High,
+    Medium,
+    Low,
+}
+
+impl Severity {
+    pub const ALL: [Severity; 4] = [
+        Severity::Critical,
+        Severity::High,
+        Severity::Medium,
+        Severity::Low,
+    ];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Severity::Critical => "critical",
+            Severity::High => "high",
+            Severity::Medium => "medium",
+            Severity::Low => "low",
+        }
+    }
+}
+
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Severity {
+    type Err = NoteError;
+
+    fn from_str(input: &str) -> Result<Self, NoteError> {
+        Severity::ALL
+            .into_iter()
+            .find(|severity| severity.as_str() == input)
+            .ok_or_else(|| NoteError::UnknownSeverity {
+                input: input.to_owned(),
+            })
+    }
+}
+
+impl TryFrom<String> for Severity {
+    type Error = NoteError;
+
+    fn try_from(text: String) -> Result<Self, NoteError> {
+        text.parse()
+    }
+}
+
+impl From<Severity> for String {
+    fn from(severity: Severity) -> Self {
+        severity.as_str().to_owned()
+    }
+}
+
+/// How a note's claim was shown: by running it, or by reading the code only. Written as its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Evidence {
+    Reproduced,
+    ReadOnly,
+}
+
+impl Evidence {
+    pub const ALL: [Evidence; 2] = [Evidence::Reproduced, Evidence::ReadOnly];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Evidence::Reproduced => "reproduced",
+            Evidence::ReadOnly => "read only",
+        }
+    }
+}
+
+impl fmt::Display for Evidence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Evidence {
+    type Err = NoteError;
+
+    fn from_str(input: &str) -> Result<Self, NoteError> {
+        Evidence::ALL
+            .into_iter()
+            .find(|evidence| evidence.as_str() == input)
+            .ok_or_else(|| NoteError::UnknownEvidence {
+                input: input.to_owned(),
+            })
+    }
+}
+
+impl TryFrom<String> for Evidence {
+    type Error = NoteError;
+
+    fn try_from(text: String) -> Result<Self, NoteError> {
+        text.parse()
+    }
+}
+
+impl From<Evidence> for String {
+    fn from(evidence: Evidence) -> Self {
+        evidence.as_str().to_owned()
+    }
+}
+
+/// Who can trigger what a note describes. Not the CLI's `actor::Actor`, which is who runs a command. Written as its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Actor {
+    NormalUse,
+    PlausibleMisuse,
+    Crafted,
+}
+
+impl Actor {
+    pub const ALL: [Actor; 3] = [Actor::NormalUse, Actor::PlausibleMisuse, Actor::Crafted];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Actor::NormalUse => "normal use",
+            Actor::PlausibleMisuse => "plausible misuse",
+            Actor::Crafted => "crafted",
+        }
+    }
+}
+
+impl fmt::Display for Actor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Actor {
+    type Err = NoteError;
+
+    fn from_str(input: &str) -> Result<Self, NoteError> {
+        Actor::ALL
+            .into_iter()
+            .find(|actor| actor.as_str() == input)
+            .ok_or_else(|| NoteError::UnknownActor {
+                input: input.to_owned(),
+            })
+    }
+}
+
+impl TryFrom<String> for Actor {
+    type Error = NoteError;
+
+    fn try_from(text: String) -> Result<Self, NoteError> {
+        text.parse()
+    }
+}
+
+impl From<Actor> for String {
+    fn from(actor: Actor) -> Self {
+        actor.as_str().to_owned()
     }
 }
 
