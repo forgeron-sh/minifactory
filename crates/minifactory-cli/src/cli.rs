@@ -330,6 +330,34 @@ pub enum NoteType {
     Alert,
 }
 
+/// The seven types `notes` reads: the six of `note write`, and the question (DEC-0049),
+/// which is asked with `question ask`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ListedType {
+    Debt,
+    Defect,
+    Risk,
+    Note,
+    Trap,
+    Alert,
+    Question,
+}
+
+impl ListedType {
+    /// The type of `note write` it is, none for the question.
+    pub const fn note(self) -> Option<NoteType> {
+        match self {
+            ListedType::Debt => Some(NoteType::Debt),
+            ListedType::Defect => Some(NoteType::Defect),
+            ListedType::Risk => Some(NoteType::Risk),
+            ListedType::Note => Some(NoteType::Note),
+            ListedType::Trap => Some(NoteType::Trap),
+            ListedType::Alert => Some(NoteType::Alert),
+            ListedType::Question => None,
+        }
+    }
+}
+
 /// What `notes` takes. The filters combine: a note is listed when it passes each.
 #[derive(Debug, Args)]
 pub struct NotesArgs {
@@ -341,7 +369,7 @@ pub struct NotesArgs {
     pub status: Option<String>,
     /// Only the notes of this type.
     #[arg(long = "type", value_name = "TYPE")]
-    pub kind: Option<NoteType>,
+    pub kind: Option<ListedType>,
     /// Only the notes at this scope: project, or the identifier of a mission.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: Option<String>,
@@ -366,6 +394,9 @@ pub struct NotesArgs {
     /// Alert: warning or critical.
     #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
     pub level: Option<String>,
+    /// Question: true or false.
+    #[arg(long, value_name = "BOOL", allow_hyphen_values = true)]
+    pub blocking: Option<String>,
 }
 
 /// What `note write` takes. Each type requires exactly its own property options.

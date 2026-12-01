@@ -1133,3 +1133,195 @@ fn answer_closes_a_non_blocking_question_and_refuses_each_agent() {
         assert_eq!(read(&repo, qst).state(), QuestionState::Answered);
     }
 }
+
+// MIS-0080 milestone 5: `show` and `list` read the new fields.
+
+/// QST-0001 asked by the human at the project with a link of each form.
+fn human_project_question(repo: &Repo) {
+    let run = human(
+        &repo.path,
+        &[
+            "question",
+            "ask",
+            "Which way?\nIt matters.",
+            "--scope",
+            "project",
+            "--link",
+            "MIS-0001",
+            "--link",
+            "DRV-0001:findings/a.md",
+            "--link",
+            "src/lib.rs@abc1234",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
+fn show_of_a_human_question_at_the_project_prints_project_a_dash_blocking_and_its_links() {
+    let (repo, _) = with_every_role();
+    human_project_question(&repo);
+    let text = ok(&repo, &["show", "QST-0001"]).stdout;
+    for expected in [
+        "question QST-0001 open",
+        "text Which way?",
+        "text It matters.",
+        "mission project",
+        "session -",
+        "role human",
+        "blocking false",
+        "scope project",
+        "paths DRV-0001:findings/a.md",
+        "paths src/lib.rs at abc1234",
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "lacks {expected:?}:\n{text}"
+        );
+    }
+    let about: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("link "))
+        .collect();
+    assert_eq!(about.len(), 1, "{text}");
+    assert!(about[0].starts_with("link about MIS-0001 "), "{}", about[0]);
+    let human_form = run_form(&repo.path, "human", &["show", "QST-0001"]);
+    assert_eq!(human_form.code, 0, "{}", human_form.stderr);
+    let lines: Vec<&str> = human_form.stdout.lines().map(str::trim).collect();
+    for expected in ["path DRV-0001:findings/a.md", "path src/lib.rs at abc1234"] {
+        assert!(
+            lines.contains(&expected),
+            "lacks {expected:?}:\n{}",
+            human_form.stdout
+        );
+    }
+    assert!(
+        lines.iter().any(|line| line.contains("blocking false")),
+        "{}",
+        human_form.stdout
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("project") && line.contains("session -")),
+        "{}",
+        human_form.stdout
+    );
+}
+
+#[test]
+fn the_json_of_show_holds_blocking_links_and_scope() {
+    let (repo, _) = with_every_role();
+    human_project_question(&repo);
+    let value = ok(&repo, &["show", "QST-0001", "--json"]).json();
+    assert_eq!(value["kind"], "question");
+    assert_eq!(value["blocking"], serde_json::Value::Bool(false));
+    assert_eq!(value["scope"], "project");
+    assert_eq!(value["role"], "human");
+    assert_eq!(
+        value["paths"],
+        serde_json::json!(["DRV-0001:findings/a.md", "src/lib.rs at abc1234"])
+    );
+    let links: Vec<(&str, &str)> = value["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| {
+            (
+                link["relation"].as_str().unwrap(),
+                link["id"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(links, [("about", "MIS-0001")]);
+    // The stored question is in the snapshot, with what it holds.
+    assert_eq!(value["snapshot"]["blocking"], false);
+    assert_eq!(value["snapshot"]["links"].as_array().map(Vec::len), Some(3));
+}
+
+#[test]
+fn show_of_a_question_asked_before_the_options_prints_what_it_printed_and_blocking_true() {
+    let (repo, _) = asked_and_answered();
+    let text = ok(&repo, &["show", "QST-0003"]).stdout;
+    for expected in [
+        "question QST-0003 open",
+        "text Still open?",
+        "options none",
+        "answer none",
+        "session SES-0001",
+        "mission MIS-0001",
+        "role coder",
+        "blocking true",
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "lacks {expected:?}:\n{text}"
+        );
+    }
+    assert!(
+        !text.lines().any(|line| line.starts_with("paths ")),
+        "{text}"
+    );
+    let value = ok(&repo, &["show", "QST-0003", "--json"]).json();
+    assert_eq!(value["blocking"], true);
+    assert_eq!(value["scope"], "MIS-0001");
+    assert_eq!(value["mission"], "MIS-0001");
+    assert_eq!(value["session"], "SES-0001");
+    let relations: Vec<&str> = value["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| link["relation"].as_str().unwrap())
+        .collect();
+    assert_eq!(relations, ["mission", "session"]);
+}
+
+#[test]
+fn list_questions_prints_project_and_a_dash_in_the_row_of_a_human_question() {
+    let (repo, _) = with_every_role();
+    human_project_question(&repo);
+    let text = ok(&repo, &["list", "questions"]).stdout;
+    let words: Vec<&str> = text
+        .lines()
+        .find(|line| line.contains("QST-0001"))
+        .unwrap()
+        .split(' ')
+        .collect();
+    assert_eq!(words[..4], ["question", "QST-0001", "open", "project"]);
+    assert_eq!(words[4], "-");
+    assert_eq!(words[5], "human");
+    assert!(
+        words[6].ends_with('Z') && words[6].contains('T'),
+        "{words:?}"
+    );
+    assert_eq!(words[7..9], ["0", "-"]);
+    assert_eq!(words[9..], ["Which", "way?"]);
+    // `--mission` never matches a question at the project.
+    let text = ok(&repo, &["list", "questions", "--mission", "MIS-0001"]).stdout;
+    assert!(!text.contains("QST-0001"), "{text}");
+    let rows = ok(&repo, &["list", "questions", "--json"]).json_lines();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "QST-0001");
+}
+
+#[test]
+fn the_board_of_a_mission_lists_a_non_blocking_question_asked_at_it() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, coder) = sessions[1];
+    ask(
+        &repo.path,
+        "coder",
+        coder,
+        &["Free?", "--blocking", "false"],
+    );
+    human(
+        &repo.path,
+        &ask_args("From the human?", &["--scope", "MIS-0002"]),
+    );
+    human(
+        &repo.path,
+        &ask_args("At the project?", &["--scope", "project"]),
+    );
+    let value = ok(&repo, &["show", "MIS-0002", "--json"]).json();
+    assert_eq!(ids(&value["questions"]), ["QST-0001", "QST-0002"]);
+}

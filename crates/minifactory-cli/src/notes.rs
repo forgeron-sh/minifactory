@@ -18,7 +18,7 @@ use minifactory_store::Store;
 use serde_json::{Value, json};
 use std::str::FromStr;
 
-use crate::cli::{NoteType, NotesArgs};
+use crate::cli::{ListedType, NoteType, NotesArgs};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::read::{self, Listed};
@@ -294,7 +294,9 @@ impl Touches {
 impl Filters {
     fn parse(args: &NotesArgs) -> Result<Self, Failure> {
         let status = match (&args.status, args.all) {
-            (Some(text), _) => Status::Only(checked_status(args.kind, text)?),
+            (Some(text), _) => {
+                Status::Only(checked_status(args.kind.and_then(ListedType::note), text)?)
+            }
             (None, true) => Status::All,
             (None, false) => Status::Live,
         };
@@ -309,7 +311,10 @@ impl Filters {
             ("level", &args.level),
         ] {
             if let Some(text) = value {
-                properties.push((name, checked_property(args.kind, name, text)?));
+                properties.push((
+                    name,
+                    checked_property(args.kind.and_then(ListedType::note), name, text)?,
+                ));
             }
         }
         let mission = args
@@ -320,7 +325,7 @@ impl Filters {
             })
             .transpose()?;
         Ok(Self {
-            kind: args.kind,
+            kind: args.kind.and_then(ListedType::note),
             status,
             scope,
             properties,
