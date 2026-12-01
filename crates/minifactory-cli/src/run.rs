@@ -2079,6 +2079,11 @@ fn deadline(timeout: Option<NonZeroU64>, what: &str) -> Result<Option<Instant>, 
         })
 }
 
+#[expect(dead_code, reason = "used by the fallback in the next commit")]
+fn time_left(_deadline: Option<Instant>, _now: Instant) -> bool {
+    true
+}
+
 fn dry_run(id: MissionId, plan: &LaunchPlan, answers: Option<&str>) -> Output {
     let (name, value) = plan.environment();
     let arguments = plan

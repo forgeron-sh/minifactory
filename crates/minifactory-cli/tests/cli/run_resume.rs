@@ -6,30 +6,37 @@ use std::path::{Path, PathBuf};
 
 use minifactory_model::session::AgentSessionId;
 use minifactory_model::{
-    Ending, FixId, FixItem, MissionId, Role, Session, SessionEnd, SessionEvent, SessionId,
+    Declaration, Ending, FixEvent, FixId, FixItem, MissionId, Role, Session, SessionEnd,
+    SessionEvent, SessionId,
 };
 use minifactory_store::Record;
 
 use crate::common::*;
 use crate::run::{PROMPT, Setup};
 
-/// Records one line per launch in `AGENT_LOG`: the arguments, without the program. A
-/// launch that resumes exits with `RESUME_EXIT` and may first move the mission
-/// (`RESUME_MOVE`); a fresh one exits with `FRESH_EXIT`. The agent's output is small and
+/// Records one line per launch in `AGENT_LOG`: the arguments, without the program, and
+/// the time it starts in `AGENT_TIMES`. A launch that resumes exits with `RESUME_EXIT`
+/// after `RESUME_SLEEP` seconds and may first move the mission (`RESUME_MOVE`); a fresh
+/// one exits with `FRESH_EXIT` after `FRESH_SLEEP` seconds. The agent's output is small and
 /// goes to the session's log.
 const AGENT: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$AGENT_LOG"
+date +%s%N >> "$AGENT_TIMES"
 case "$1" in
 --resume)
+    if [ -n "$RESUME_SLEEP" ]; then sleep "$RESUME_SLEEP"; fi
     if [ -n "$RESUME_MOVE" ]; then "$MF" milestone start MIL-0002 > /dev/null 2>&1; fi
     exit "${RESUME_EXIT:-0}" ;;
-*) exit "${FRESH_EXIT:-0}" ;;
+*)
+    if [ -n "$FRESH_SLEEP" ]; then sleep "$FRESH_SLEEP"; fi
+    exit "${FRESH_EXIT:-0}" ;;
 esac
 "#;
 
 struct Resuming {
     setup: Setup,
     log: PathBuf,
+    times: PathBuf,
 }
 
 impl Resuming {
@@ -50,6 +57,7 @@ impl Resuming {
         ));
         Self {
             log: outside.join("launches"),
+            times: outside.join("times"),
             setup,
         }
     }
@@ -63,6 +71,7 @@ impl Resuming {
         let mf = assert_cmd::cargo::cargo_bin("minifactory");
         let mut all = vec![
             ("AGENT_LOG", self.log.to_str().unwrap()),
+            ("AGENT_TIMES", self.times.to_str().unwrap()),
             ("MF", mf.to_str().unwrap()),
             ("MINIFACTORY_QUIET_AGENT", "1"),
         ];
@@ -104,6 +113,44 @@ impl Resuming {
             .lines()
             .map(str::to_owned)
             .collect()
+    }
+
+    /// When each launch started, in nanoseconds, oldest first.
+    fn started(&self) -> Vec<u128> {
+        std::fs::read_to_string(&self.times)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| line.parse().unwrap())
+            .collect()
+    }
+
+    /// `run` with `--timeout`, and how long it took.
+    fn run_within(&self, seconds: &str, envs: &[(&str, &str)]) -> (Run, std::time::Duration) {
+        let mf = assert_cmd::cargo::cargo_bin("minifactory");
+        let mut all = vec![
+            ("AGENT_LOG", self.log.to_str().unwrap()),
+            ("AGENT_TIMES", self.times.to_str().unwrap()),
+            ("MF", mf.to_str().unwrap()),
+            ("MINIFACTORY_QUIET_AGENT", "1"),
+        ];
+        all.extend_from_slice(envs);
+        let began = std::time::Instant::now();
+        let run = self.setup.run_with(
+            self.dir(),
+            None,
+            &all,
+            &[
+                "run",
+                "MIS-0001",
+                "--launch",
+                "coder",
+                "--lane",
+                "full",
+                "--timeout",
+                seconds,
+            ],
+        );
+        (run, began.elapsed())
     }
 
     fn sessions(&self) -> Vec<Session> {
@@ -306,4 +353,110 @@ fn a_mission_continued_on_another_host_starts_fresh() {
     assert_eq!(launches.len(), 1, "{launches:?}");
     assert_eq!(flag_of(&launches[0]), "--session-id");
     assert_ne!(id_in(&launches[0]), earlier);
+}
+
+/// `run`'s exit code when a session timed out.
+const TIMED_OUT: i32 = 124;
+
+#[test]
+fn a_failed_resume_and_its_fallback_share_the_timeout() {
+    let fx = Resuming::new(true);
+    fx.run("coder", &[]);
+    fx.milestones_under_way();
+    // The resume fails after 3 of the 4 seconds: the fallback has one left, not four.
+    let (run, took) = fx.run_within(
+        "4",
+        &[
+            ("RESUME_SLEEP", "3"),
+            ("RESUME_EXIT", "3"),
+            ("FRESH_SLEEP", "30"),
+        ],
+    );
+    assert_eq!(run.code, TIMED_OUT, "{}", run.stderr);
+    let launches = fx.launches();
+    assert_eq!(launches.len(), 3, "{launches:?}");
+    assert_eq!(flag_of(&launches[2]), "--session-id");
+    let times = fx.started();
+    let gap = times[2] - times[1];
+    assert!(gap >= 2_900_000_000, "the fallback started at once: {gap}");
+    assert!(
+        took < std::time::Duration::from_secs(6),
+        "the fallback had its own timeout: {took:?}"
+    );
+    let last = fx.sessions().pop().unwrap();
+    assert!(matches!(
+        last.end,
+        Some(SessionEnd::Ended {
+            how: Ending::TimedOut,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn a_resume_that_uses_the_whole_timeout_launches_no_fallback() {
+    let fx = Resuming::new(true);
+    fx.run("coder", &[]);
+    fx.milestones_under_way();
+    let (run, _) = fx.run_within(
+        "2",
+        &[
+            ("RESUME_SLEEP", "30"),
+            ("RESUME_EXIT", "3"),
+            ("FRESH_SLEEP", "30"),
+        ],
+    );
+    assert_eq!(run.code, TIMED_OUT, "{}", run.stderr);
+    assert_eq!(fx.launches().len(), 2, "{:?}", fx.launches());
+}
+
+#[test]
+fn a_fallback_inside_the_timeout_runs_as_before() {
+    let fx = Resuming::new(true);
+    fx.run("coder", &[]);
+    fx.milestones_under_way();
+    let (run, _) = fx.run_within("60", &[("RESUME_EXIT", "3")]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(fx.launches().len(), 3, "{:?}", fx.launches());
+}
+
+#[test]
+fn after_a_fallback_round_two_resumes_the_fallbacks_session() {
+    let fx = Resuming::new(true);
+    fx.run("coder", &[]);
+    fx.round_one();
+    // Round 1: the resume fails, the fallback runs under an id of its own.
+    let run = fx.run("fixer", &[("RESUME_EXIT", "3")]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let launches = fx.launches();
+    assert_eq!(launches.len(), 3, "{launches:?}");
+    let coder = id_in(&launches[0]);
+    let fallback = id_in(&launches[2]);
+    assert_ne!(fallback, coder);
+    // Round 1's item is worked and refused again: round 2 opens on a second item.
+    let store = fx.setup.repo.store();
+    let first = "FIX-0001".parse().unwrap();
+    let second = store.allocate::<FixId>(HUMAN_ACTOR).unwrap();
+    declare(
+        &store,
+        mission(),
+        vec![
+            Declaration::Fix(FixEvent::Started { item: first }),
+            Declaration::Fix(FixEvent::Done {
+                item: first,
+                at: at(20),
+            }),
+            not_valid(vec![
+                FixItem::new(second, mission(), 2, "again").with_body(BODY),
+            ]),
+        ],
+    );
+    let run = fx.run("fixer", &[]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let launches = fx.launches();
+    assert_eq!(launches.len(), 4, "{launches:?}");
+    assert_eq!(flag_of(&launches[3]), "--resume");
+    assert_eq!(id_in(&launches[3]), fallback, "{launches:?}");
+    let sessions = fx.sessions();
+    assert_eq!(sessions[3].resumed, Some(fallback));
 }
