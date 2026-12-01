@@ -1,7 +1,7 @@
 +++
 id = "MIS-0065"
 title = "What the human and agents read: each mission counted once, view opens on a row, plain list rows carry their detail (DEC-0043), plain live screen on a dumb terminal, clearer release refusal, guide without merge"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
