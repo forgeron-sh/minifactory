@@ -18,6 +18,7 @@ use crate::id::{
     DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId,
     WorkItemId,
 };
+use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
 use crate::role::Role;
 
@@ -421,6 +422,24 @@ pub enum SnapshotIssue {
     QuestionBlankAnswer { question: QuestionId },
     #[error("{question} is answered before it was asked")]
     QuestionAnsweredBefore { question: QuestionId },
+    /// A note breaks a rule of its writing. Notes are named by [`EntityId`] so every note
+    /// type reuses these variants.
+    #[error("{note}: {error}")]
+    Note { note: EntityId, error: NoteError },
+    #[error("{note} holds a fix claim by {role}: only a coder or a fixer claims a fix")]
+    NoteClaimRole { note: EntityId, role: Role },
+    #[error(
+        "{note} holds a fix claim linking {link}: a claim links code, a fix item or a milestone"
+    )]
+    NoteClaimLink { note: EntityId, link: NoteLink },
+    #[error("{note} holds a time earlier than the time it was written")]
+    NoteBackwards { note: EntityId },
+    #[error("{note}: its status and its record of who set it disagree")]
+    NoteStatusRecord { note: EntityId },
+    #[error("{note} was set by {role}: only a reviewer or the human sets it")]
+    NoteRecordRole { note: EntityId, role: Role },
+    #[error("{note} is obsolete with no reason")]
+    NoteNoReason { note: EntityId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
