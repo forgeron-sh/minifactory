@@ -1,7 +1,7 @@
 +++
 id = "MIS-0070"
 title = "What the test from scratch found: untracked files do not stop a merge or keep a worktree, a held mission says it is held, a carried mission's title is printed once"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
