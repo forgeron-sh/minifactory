@@ -355,6 +355,25 @@ pub enum Refusal {
         status: &'static str,
         event: &'static str,
     },
+    /// For a note whose life cycle does not start at `open`: `required` is the status the
+    /// event needs.
+    #[error("{note} is {status}: it cannot {event}, only a note that is {required} can")]
+    NoteNotIn {
+        note: EntityId,
+        status: &'static str,
+        event: &'static str,
+        required: &'static str,
+    },
+    #[error(
+        "{note}: it cannot be closed at {}, before it was acknowledged, at {} (Unix seconds)",
+        .at.as_unix_seconds(),
+        .acknowledged.as_unix_seconds()
+    )]
+    NoteClosedBeforeAcknowledged {
+        note: EntityId,
+        at: Timestamp,
+        acknowledged: Timestamp,
+    },
     /// Times are in seconds since the Unix epoch.
     #[error(
         "{note}: an event at {} cannot come before the note was written, at {} (Unix seconds)",
@@ -473,6 +492,8 @@ pub enum SnapshotIssue {
     NoteRecordRole { note: EntityId, role: Role },
     #[error("{note} is obsolete with no reason")]
     NoteNoReason { note: EntityId },
+    #[error("{note} was closed before it was acknowledged")]
+    NoteClosedBeforeAcknowledged { note: EntityId },
     /// A status that only the human sets (DEC-0010) was set by an agent role.
     #[error("{note} is {status}, set by {role}: only the human sets that status (DEC-0010)")]
     NoteGateRole {

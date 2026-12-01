@@ -3,6 +3,7 @@
 //! This crate does no I/O: the same rules must run in the CLI, in a supervision app and
 //! in any future server.
 
+pub mod alert;
 pub mod debt;
 pub mod defect;
 pub mod drive;
@@ -11,11 +12,13 @@ pub mod flow;
 pub mod glob;
 pub mod id;
 pub mod note;
+pub mod plain_note;
 pub mod progress;
 pub mod question;
 pub mod risk;
 pub mod role;
 pub mod session;
+pub mod trap;
 
 pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, PathIssue, check_path,
