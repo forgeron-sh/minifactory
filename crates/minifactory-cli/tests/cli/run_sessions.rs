@@ -825,7 +825,15 @@ fn only_the_drives_the_role_may_write_are_saved() {
         &SECOND,
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    // The reviewer's drive is read-only for the coder (MIS-0072), so the fake agent's
+    // write there fails with its own line unless the tests run as root, who ignores the
+    // mode bits: only Minifactory's own lines are counted.
+    let lines: Vec<&str> = run
+        .stderr
+        .trim_end()
+        .lines()
+        .filter(|line| !(line.contains("agent.sh") && line.contains("DRV-0003")))
+        .collect();
     assert_eq!(lines.len(), 1, "{:?}", run.stderr);
     assert!(lines[0].contains("DRV-0009"), "{}", lines[0]);
     let content = |id: &str| format!("refs/minifactory/drive-content/{id}");
