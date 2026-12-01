@@ -1,7 +1,8 @@
 +++
 id = "DEC-0005"
 title = "Findings: agents propose in the mission drive, the reviewer integrates them into the notebook, a shared drive"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0046"
 kind = "process"
 +++
 
