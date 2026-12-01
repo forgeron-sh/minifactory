@@ -5,7 +5,8 @@ use std::path::Path;
 use anyhow::Result;
 use minifactory_model::{
     BoardError, Decision, Declaration, Drive, DriveId, EntityKind, FixId, Group, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, Resolution, SessionState, Unsettled,
+    MilestoneSnapshot, MissionId, MissionSnapshot, MissionState, Resolution, SessionState,
+    Unsettled,
 };
 use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
@@ -431,7 +432,31 @@ pub fn release_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
     release_of(store, gated(actor, "mission release", input)?)
 }
 
+/// The refusal of a release on a mission that is not held: it says what the mission is,
+/// and the next step is `run` for a mission `run` takes, `show` for any other (NB-0209).
+fn not_held(id: MissionId, state: MissionState) -> Failure {
+    let next = match state {
+        MissionState::Ready | MissionState::Running | MissionState::Review => {
+            format!("minifactory run {id}")
+        }
+        MissionState::Draft
+        | MissionState::Problem
+        | MissionState::Held
+        | MissionState::Done
+        | MissionState::Abandoned => format!("minifactory show {id}"),
+    };
+    Failure::new(
+        format!("cannot release {id}"),
+        format!("{id} is {state}, not held: there is nothing to release"),
+        Some(next),
+    )
+}
+
 fn release_of(store: &Store, id: MissionId) -> Result<Output> {
+    let state = shown::read::<MissionSnapshot>(store, id)?.state;
+    if state != MissionState::Held {
+        return Err(not_held(id, state).into());
+    }
     let writer = writer(store)?;
     let (read, group) = declare(
         &writer,

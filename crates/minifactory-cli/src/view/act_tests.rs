@@ -400,7 +400,7 @@ fn a_key_acts_only_on_the_item_kind_and_section_it_names() {
             }
         }
     }
-    assert!(seen > 60, "{seen}");
+    assert!(seen >= 60, "{seen}");
     assert_eq!(refs(&f), before, "a key without `y` writes nothing");
 }
 

@@ -160,7 +160,7 @@ fn the_top_line_has_the_project_and_branch_on_the_left_and_the_counts_on_the_rig
         assert!(top.starts_with(&repo), "{width}x{height}: {top}");
         assert!(top.contains(&app.snapshot.base), "{top}");
         assert!(
-            top.ends_with("● 2 running  ◆ 3 need you  ○ 2 queued  ✓ 1 done"),
+            top.ends_with("● 2 running  ◆ 3 need you  ○ 1 queued  ✓ 1 done"),
             "{width}x{height}: {top}"
         );
     }
@@ -172,20 +172,17 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
     let app = App::new(read(&f.store, f.now).expect("reads"));
     for (width, height) in SIZES {
         let lines = left_half(&lines_of(&render(&app, width, height, false)), width);
-        let at: Vec<usize> = ["NEEDS YOU · 3", "RUNNING · 2", "QUEUED · 2", "DONE · 1"]
+        let at: Vec<usize> = ["NEEDS YOU · 3", "RUNNING · 2", "QUEUED · 1", "DONE · 1"]
             .iter()
             .map(|heading| line_index(&lines, heading))
             .collect();
         assert!(at.windows(2).all(|pair| pair[0] < pair[1]), "{at:?}");
         // Each row: its mark, its identifier, its title and its right column.
         let row = |id: &str| lines[line_index(&lines, id)].clone();
-        // MIS-0002 and MIS-0004 are in two sections: the queued row has its turn.
-        let queued = |text: &str| lines[line_index(&lines, text)].clone();
         let cases = [
             ("QST-0001", "◆", "Which parser?"),
             ("MIS-0003", "◆", "Held one"),
             ("MIS-0005", "◆", "Draft one"),
-            ("reviewer", "◎", "In review"),
             ("MIS-0004", "✓", "Done one"),
         ];
         for (id, mark, title) in cases {
@@ -205,7 +202,14 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
             running.contains("●") && running.contains("MIS-0001") && running.contains("2m00s"),
             "{running}"
         );
-        assert!(queued("In review").contains("MIS-0002"));
+        // The review mission runs: its session row is its only row (NB-0202).
+        assert!(row("MIS-0002").contains("2h00m"));
+        assert!(
+            lines[at[2]..at[3]]
+                .iter()
+                .all(|line| !line.contains("In review")),
+            "{lines:?}"
+        );
     }
 }
 
@@ -213,7 +217,7 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
 fn the_selected_row_is_in_reverse_video_and_the_others_are_not() {
     let f = seeded();
     for (section, id) in [
-        (Section::Queued, "MIS-0002"),
+        (Section::Queued, "MIS-0004"),
         (Section::Waiting, "MIS-0003"),
         (Section::Done, "MIS-0004"),
         (Section::Running, "SES-0001"),
@@ -249,7 +253,7 @@ fn the_selected_row_is_in_reverse_video_and_the_others_are_not() {
 #[test]
 fn what_waits_on_you_has_its_diamond_in_reverse_video() {
     let f = seeded();
-    let app = app_at(&f, Section::Queued, "MIS-0002");
+    let app = app_at(&f, Section::Queued, "MIS-0004");
     let terminal = render(&app, 120, 40, false);
     let lines = left_half(&lines_of(&terminal), 120);
     let y = u16::try_from(line_index(&lines, "MIS-0003")).expect("small");
@@ -418,13 +422,12 @@ fn colour_is_on_the_states_only_and_only_when_the_flag_is_on() {
             .filter(|colour| *colour != Color::Reset)
     };
     let on = render(&app, 120, 40, true);
-    assert_eq!(colour_of(&on, "reviewer", "◎"), Some(Color::Yellow));
     assert_eq!(colour_of(&on, "Done one", "✓"), Some(Color::Green));
     assert_eq!(colour_of(&on, "2m00s", "●"), Some(Color::Yellow));
     // `◆` and the text carry no colour.
     assert_eq!(colour_of(&on, "MIS-0003", "◆"), None);
     let off = render(&app, 120, 40, false);
-    for (needle, glyph) in [("reviewer", "◎"), ("Done one", "✓"), ("2m00s", "●")] {
+    for (needle, glyph) in [("Done one", "✓"), ("2m00s", "●")] {
         assert_eq!(colour_of(&off, needle, glyph), None, "{needle}");
     }
     // Without colour no cell has a foreground or a dim modifier.

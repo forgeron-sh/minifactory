@@ -177,7 +177,7 @@ fn counts_of(project: &Project, now: Timestamp) -> Result<Counts, Failure> {
     let store = open(project)?;
     let snapshot = crate::view::model::read(&store, now)?;
     Ok(Counts {
-        running: snapshot.running.len(),
+        running: snapshot.running_count(),
         waiting: snapshot.waiting.len(),
         queued: snapshot.queued.len(),
         strays: snapshot.strays.len(),

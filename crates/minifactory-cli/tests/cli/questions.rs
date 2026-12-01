@@ -508,6 +508,40 @@ fn list_filters_by_state_and_mission() {
 }
 
 #[test]
+fn a_plain_question_row_has_its_fields_in_order_and_its_title_last() {
+    // `<kind> <id> <state> mission session role asked options answered <title>`.
+    let (repo, answered) = asked_and_answered();
+    let text = ok(&repo, &["list", "questions"]).stdout;
+    let words = |id: &str| -> Vec<String> {
+        text.lines()
+            .find(|line| line.contains(id))
+            .unwrap()
+            .split(' ')
+            .map(ToOwned::to_owned)
+            .collect()
+    };
+    let first = words("QST-0001");
+    assert_eq!(
+        first[..5],
+        ["question", "QST-0001", "answered", "MIS-0001", "SES-0001"]
+    );
+    assert_eq!(first[5], "coder");
+    assert!(
+        first[6].ends_with('Z') && first[6].contains('T'),
+        "{first:?}"
+    );
+    assert_eq!(first[7], "2");
+    assert_eq!(first[8], answered);
+    assert_eq!(first[9..], ["Keep", "the", "old", "flag?"]);
+    // Open, with no option: the options are 0 and the answer is empty.
+    let open = words("QST-0002");
+    assert_eq!(open[..3], ["question", "QST-0002", "open"]);
+    assert_eq!(open[3], "MIS-0002");
+    assert_eq!(open[7..9], ["0", "-"]);
+    assert_eq!(open[9..], ["Other", "mission?"]);
+}
+
+#[test]
 fn show_an_open_and_an_answered_question() {
     let (repo, _when) = asked_and_answered();
     let text = ok(&repo, &["show", "QST-0001"]).stdout;

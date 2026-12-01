@@ -146,9 +146,10 @@ pub struct App {
 
 impl App {
     pub fn new(snapshot: Snapshot) -> Self {
+        let selection = Selection::opening(&snapshot);
         let mut app = Self {
             snapshot,
-            selection: Selection::first(),
+            selection,
             detail: None,
             mode: Mode::Browse,
             read_only: false,

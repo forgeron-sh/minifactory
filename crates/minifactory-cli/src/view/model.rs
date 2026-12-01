@@ -66,6 +66,10 @@ pub struct Snapshot {
     /// The missions in state `running` that no session runs and no open question waits
     /// on: their agent ended mid-way, and what they wait for is a `run` (NB-0185).
     pub orphans: Vec<MissionSnapshot>,
+    /// The missions `running` or in `review` that no session runs at this moment, yet
+    /// wait on neither the human nor a question: between two sessions of a `run`. They are
+    /// shown under RUNNING and never queued (NB-0194, NB-0202).
+    pub unattended: Vec<MissionSnapshot>,
     /// Every mission, by identifier, for the titles of the rows of sessions.
     pub missions: std::collections::BTreeMap<String, MissionSnapshot>,
 }
@@ -116,11 +120,14 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     }
     let (missions, done) = missions_and_finished(store)?;
     let orphans = orphans_of(&missions, &running, &waiting);
-    // What waits for a `run` is not queued: the queue is what `orchestrate` carries next.
+    let unattended = unattended_of(&missions, &running, &waiting, &orphans);
+    // What waits for a `run` is not queued, and neither is what runs: the queue is what
+    // `orchestrate` carries next. Each mission is in one section (NB-0194, NB-0202).
     queued.retain(|queued| {
-        !orphans
-            .iter()
-            .any(|orphan| orphan.mission.id == queued.mission.id)
+        let id = queued.mission.id;
+        !is_running_state(queued.state)
+            && !orphans.iter().any(|orphan| orphan.mission.id == id)
+            && !running.iter().any(|session| session.mission == id)
     });
     Ok(Snapshot {
         repository: store
@@ -137,8 +144,71 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         queued,
         done,
         orphans,
+        unattended,
         missions,
     })
+}
+
+/// Whether a mission in `state` is at work: the one answer that puts a mission under
+/// RUNNING and counts it as running, in `view`, `view --all` and `status`.
+const fn is_running_state(state: MissionState) -> bool {
+    match state {
+        MissionState::Running | MissionState::Review => true,
+        MissionState::Draft
+        | MissionState::Ready
+        | MissionState::Done
+        | MissionState::Abandoned
+        | MissionState::Problem
+        | MissionState::Held => false,
+    }
+}
+
+/// The missions at work that have no live session, are not an orphan and are not waiting
+/// on a question, in identifier order.
+fn unattended_of(
+    missions: &std::collections::BTreeMap<String, MissionSnapshot>,
+    running: &[Session],
+    waiting: &[Waiting],
+    orphans: &[MissionSnapshot],
+) -> Vec<MissionSnapshot> {
+    missions
+        .iter()
+        .filter(|(id, mission)| {
+            is_running_state(mission.state)
+                && !running
+                    .iter()
+                    .any(|session| session.mission.to_string() == **id)
+                && !waiting
+                    .iter()
+                    .any(|item| item.mission.is_some_and(|asked| asked.to_string() == **id))
+                && !orphans
+                    .iter()
+                    .any(|orphan| orphan.mission.id.to_string() == **id)
+        })
+        .map(|(_, mission)| mission.clone())
+        .collect()
+}
+
+impl Snapshot {
+    /// How many missions are at work: those with a live session and those `unattended`,
+    /// each once. What `status` and `view --all` count as running.
+    pub fn running_count(&self) -> usize {
+        self.running
+            .iter()
+            .map(|session| session.mission)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            + self
+                .unattended
+                .iter()
+                .filter(|mission| {
+                    !self
+                        .running
+                        .iter()
+                        .any(|session| session.mission == mission.mission.id)
+                })
+                .count()
+    }
 }
 
 /// The missions `running` with no live session, in identifier order. A session that is
@@ -362,6 +432,15 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
                     mission: Some(mission),
                 }
             })
+            .chain(snapshot.unattended.iter().map(|mission| Item {
+                id: mission.mission.id.to_string(),
+                text: mission_text(mission),
+                label: mission.mission.id.to_string(),
+                title: mission.mission.title.clone(),
+                state: mission.state.as_str(),
+                right: turn_short(mission),
+                mission: Some(mission.mission.id.to_string()),
+            }))
             .collect(),
         Section::Waiting => snapshot
             .waiting
@@ -432,7 +511,7 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
 
 fn length(snapshot: &Snapshot, section: Section) -> usize {
     match section {
-        Section::Running => snapshot.running.len(),
+        Section::Running => snapshot.running.len() + snapshot.unattended.len(),
         Section::Waiting => snapshot.waiting.len() + snapshot.orphans.len(),
         Section::Queued => snapshot.queued.len(),
         Section::Done => snapshot.done.len(),
@@ -452,6 +531,18 @@ impl Selection {
             section: Section::Waiting,
             row: 0,
         }
+    }
+
+    /// Where the view opens: the first row of the first section that has one, and the
+    /// first section when none has (NB-0204).
+    pub fn opening(snapshot: &Snapshot) -> Self {
+        Section::ALL
+            .iter()
+            .find(|section| length(snapshot, **section) > 0)
+            .map_or_else(Self::first, |section| Self {
+                section: *section,
+                row: 0,
+            })
     }
 
     /// One row up in the section, from the first to the last.

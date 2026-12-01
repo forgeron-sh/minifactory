@@ -188,6 +188,7 @@ pub fn list(
             for row in &mut rows {
                 if let Ok(id) = row.id.parse::<DriveId>() {
                     row.detail = Some(shown::drive_detail(&store, id));
+                    row.fields = shown::drive_fields(&store, id);
                 }
             }
             // Content refs that cannot be restored are reported, not a failure.
@@ -206,6 +207,7 @@ pub fn list(
                     && let Ok(Some(entry)) = store.read::<Session>(id)
                 {
                     row.detail = Some(shown::session_detail(&entry.snapshot));
+                    row.fields = shown::session_fields(&entry.snapshot);
                 }
             }
         }
@@ -219,6 +221,7 @@ pub fn list(
                     continue;
                 };
                 row.detail = Some(shown::question_detail(&entry.snapshot));
+                row.fields = shown::question_fields(&entry.snapshot);
                 kept.push(row);
             }
             rows = kept;
@@ -320,12 +323,14 @@ fn link<S: Shown>(store: &Store, relation: &'static str, id: S::Id) -> Link {
             title: String::new(),
             state: Some("missing"),
             detail: None,
+            fields: Vec::new(),
         },
         Err(_) => Row {
             id: id.to_string(),
             title: String::new(),
             state: Some("unreadable"),
             detail: None,
+            fields: Vec::new(),
         },
     };
     Link { relation, row }

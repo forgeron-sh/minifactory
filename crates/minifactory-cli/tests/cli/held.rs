@@ -228,6 +228,60 @@ fn a_release_is_refused_when_the_mission_is_not_held() {
 }
 
 #[test]
+fn a_release_on_a_mission_that_is_not_held_says_so_in_the_three_forms() {
+    // MIS-0001 is ready: `run` takes it, so that is the next step (NB-0209).
+    let setup = Setup::new();
+    let dir = &setup.repo.path;
+    let before = refs(dir);
+    let reason = "MIS-0001 is ready, not held: there is nothing to release";
+    let plain = run_form(dir, "plain", &["mission", "release", "MIS-0001"]);
+    let line = plain.assert_one_line_error();
+    assert!(line.contains(reason), "{line}");
+    assert!(line.contains("minifactory run MIS-0001"), "{line}");
+    assert!(!line.contains("cannot record release"), "{line}");
+    let human = run_form(dir, "human", &["mission", "release", "MIS-0001"]);
+    assert_eq!(human.code, 1, "{}", human.stderr);
+    assert!(
+        human.stderr.contains("✗ cannot release MIS-0001"),
+        "{}",
+        human.stderr
+    );
+    assert!(human.stderr.contains(reason), "{}", human.stderr);
+    assert!(
+        human.stderr.contains("→ minifactory run MIS-0001"),
+        "{}",
+        human.stderr
+    );
+    let json = run_form(dir, "json", &["mission", "release", "MIS-0001"]);
+    assert_eq!(json.code, 1, "{}", json.stderr);
+    assert!(json.stderr.contains(reason), "{}", json.stderr);
+    assert!(
+        json.stderr.contains("minifactory run MIS-0001"),
+        "{}",
+        json.stderr
+    );
+    assert_eq!(refs(dir), before);
+}
+
+#[test]
+fn a_release_on_a_mission_run_does_not_take_points_to_show() {
+    // MIS-0002 is a draft, which `run` does not take.
+    let setup = Setup::new();
+    let dir = &setup.repo.path;
+    mission(&setup.repo.store(), "Draft", 1);
+    let before = refs(dir);
+    let run = run_form(dir, "plain", &["mission", "release", "MIS-0002"]);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains("MIS-0002 is draft, not held: there is nothing to release"),
+        "{line}"
+    );
+    assert!(line.contains("minifactory show MIS-0002"), "{line}");
+    assert!(!line.contains("minifactory run"), "{line}");
+    assert_eq!(refs(dir), before);
+}
+
+#[test]
 fn hold_and_release_are_refused_to_every_agent_role_with_nothing_recorded() {
     let setup = Setup::new();
     let repo = &setup.repo;

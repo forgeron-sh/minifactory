@@ -452,6 +452,41 @@ fn drive_status_names_what_changed_and_whether_the_ref_moved() {
 }
 
 #[test]
+fn a_plain_drive_row_has_head_files_and_bytes_before_its_title() {
+    // `<kind> <id> <state> head files bytes <title>`: the head is seven characters.
+    let repo = Repo::new();
+    create(&repo.path, "notes", &["coder"], &[]);
+    create(&repo.path, "empty drive", &["coder"], &[]);
+    write_file(&folder(&repo.path, "DRV-0001"), "a.md", "12345\n");
+    let head = step_as(
+        &repo.path,
+        "coder",
+        &["--json", "drive", "save", "DRV-0001"],
+    )
+    .json()["head"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let text = repo.run(&["list", "drives"]).stdout;
+    let rows: Vec<Vec<&str>> = text.lines().map(|line| line.split(' ').collect()).collect();
+    assert_eq!(rows[0][0..2], ["drive", "DRV-0001"]);
+    assert_eq!(rows[0][3..], [&head[..7], "1", "6", "notes"]);
+    // Never saved: no head, and no file.
+    assert_eq!(rows[1][0..2], ["drive", "DRV-0002"]);
+    assert_eq!(rows[1][3..], ["-", "0", "0", "empty", "drive"]);
+    // A content ref that cannot be read leaves every field empty and is still listed.
+    let tree = repo.git(&["write-tree"]);
+    repo.git(&[
+        "update-ref",
+        "refs/minifactory/drive-content/DRV-0002",
+        &tree,
+    ]);
+    let text = repo.run(&["list", "drives"]).stdout;
+    let broken = text.lines().find(|line| line.contains("DRV-0002")).unwrap();
+    assert!(broken.ends_with(" - - - empty drive"), "{broken}");
+}
+
+#[test]
 fn list_drives_and_show_give_the_head_and_the_size() {
     let repo = Repo::new();
     create(&repo.path, "notes", &["coder"], &[]);

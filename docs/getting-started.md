@@ -27,7 +27,7 @@ A relative local path such as `../authority.git` works: Minifactory reads it aga
 
 ### Checks
 
-`merge` refuses to merge without `.minifactory/checks.toml` (DEC-0023). Each check is a program and its arguments, run without a shell, and all must exit 0:
+A merge is refused without `.minifactory/checks.toml` (DEC-0023); `run` merges, so it needs the file too. Each check is a program and its arguments, run without a shell, and all must exit 0:
 
 ```toml
 [[check]]
@@ -154,9 +154,9 @@ Human gates are marked (gate). An agent with a role is refused at every one of t
 
    **The queue** (gate): `minifactory orchestrate` takes no mission. It carries every validated mission in turn, oldest validation first, and looks for missions validated while it runs, until none is left. One session at a time.
 5. **Review.** The reviewer agent records `review valid` or `review not-valid`. After three rounds still not valid, the mission goes to `problem` and you decide: `minifactory mission resolve MIS-0001 done|abandoned` (gate).
-6. **Merge** (gate), from the main working tree: `minifactory merge MIS-0001` merges the branch in a temporary worktree, runs the checks there, and moves the base only if they pass. It removes the mission's worktree and keeps the branch. `run` does this step itself.
+6. **Merge.** `run` does it when the mission is done: it merges the branch in a temporary worktree, runs the checks there, and moves the base only if they pass. It removes the mission's worktree and keeps the branch. With `--step` the merge is a phase of its own, taken by the next `run MIS-0001 --step`.
    **When the merge conflicts** (two missions changed the same lines), `run` and `orchestrate` do not stop. The mission goes back to its coder for a *merge round*: the coder merges the base into `minifactory/MIS-0001` with a merge commit, keeps the intent of both sides and runs the checks; the reviewer judges that merge; then the merge is tried again. The base never moves on a merge no reviewer judged. A `not valid` verdict on the round opens an ordinary fix round. `minifactory show MIS-0001` shows `merge round 1`. The third conflict of a mission stops it (`orchestrate` holds it as `done`) with the conflicting paths and the next command: resolve on `minifactory/MIS-0001`, then `minifactory mission release MIS-0001` and `minifactory run MIS-0001`.
-7. **Share.** `merge` pushes the mission branch, and the base branch unless it is the authority's default branch (DEC-0021, DEC-0022), which a human pushes with git. A push that fails is a warning naming the `git push` to run. `minifactory sync` sends the refs under `refs/minifactory/`; the human gates (`decision accept`, `mission ready`, ...) are written locally and print a line naming `sync` when an authority is set.
+7. **Share.** The merge pushes the mission branch, and the base branch unless it is the authority's default branch (DEC-0021, DEC-0022), which a human pushes with git. A push that fails is a warning naming the `git push` to run. `minifactory sync` sends the refs under `refs/minifactory/`; the human gates (`decision accept`, `mission ready`, ...) are written locally and print a line naming `sync` when an authority is set.
 
 Other gates: `mission hold`, `mission release`, `mission abandon` (refused while a session of the mission is live: `minifactory logs MIS-0001` shows it), `answer`, `decision reject` and `decision supersede`.
 
@@ -164,11 +164,11 @@ Other gates: `mission hold`, `mission release`, `mission abandon` (refused while
 
 | Command | What it shows |
 | --- | --- |
-| `minifactory status` | what waits on you, oldest first: proposed decisions, drafts, questions, missions in problem or held, each with the command that settles it; then what runs and what is queued |
+| `minifactory status` | what waits on you, oldest first: proposed decisions, drafts, questions, missions in problem or held, each with the command that settles it; then what runs and what is queued; a mission is counted once, as running while it has a live session or is in `running` or `review`, and as queued only when the queue takes it next |
 | `minifactory show MIS-0001` | a mission: its milestones, its fix items by round, its sessions and questions, then its fields and body. `show` of another entity prints its snapshot, body and links |
 | `minifactory log [ID]` | the events of one entity, or of all, oldest first, with the actor of each: `human`, `agent:coder`, … |
 | `minifactory logs SES-0001` | the last lines of a session's log, 10 by default (`-n 50`); a mission stands for its latest session. `-f` keeps printing what is appended until the session ends, and `--json` prints `session`, `source` (`file` or `store`), `path` (null for `store`) and `lines` (not with `-f`). It reads the local file, else the copy in the store; `-f` on a log that only the store has prints its last lines and returns. A session started before logs existed, or whose clone has not synced, has none. |
-| `minifactory list sessions` | each session: role, host, start, last heartbeat, how it ended. `--state <state>` and `--mission MIS-0001` keep some; with `--json`, one object per line |
+| `minifactory list sessions` | each session: mission, role, host, start, last heartbeat, how it ended. `--state <state>` and `--mission MIS-0001` keep some; with `--json`, one object per line |
 | `minifactory view` | a full-screen view in two panels. On the left, `NEEDS YOU`, `RUNNING`, `QUEUED` and `DONE`, each row a state mark (`●` running, `◎` review, `✓` done, `◆` what waits on you), an identifier, a title and an age, a turn or a short hash; the selected row is in reverse video. On the right, the selected mission: its state, round, lane, difficulty and model, `MILESTONES n/m`, its `SESSIONS`, and the `LIVE` last lines of the log of its running session. The top line has the project, its branch and the counts; the last line has the keys. A mission in `running` whose agent ended mid-way is under `NEEDS YOU`, with the `minifactory run` command that goes on. Arrows and Tab move, Enter opens the detail, `r` rereads, `q` quits. On the selected item, `v` validates a draft or accepts a decision, `x` rejects or abandons, `a` answers a question, `h` holds, `u` releases, `d` resolves done; each act shows its command and waits for `y`. `--read-only` binds none. Colour only marks a state, and `NO_COLOR` turns it off. It needs a terminal; it was not run on one while writing this guide. |
 | `minifactory view --all` | one line per project listed in `projects.toml`, next to `agent.toml`: `[[projects]]` with `path = "/abs/path"` and an optional `name`. On a terminal each line has the running, waiting and queued counts with their marks, and a project that cannot be read says why; the selected line is in reverse video, and Enter opens the project in the same view, read-only. Without a terminal it prints the lines once. |
 | `minifactory notebook` | the open notes of the drive named `notebook`; `--for MIS-0001` only those a mission's touches match, `--all` the closed ones too. Without that drive it prints the command that creates it: `minifactory drive create --name notebook --scope shared --lifetime permanent --layout free --writer reviewer`. |
@@ -185,7 +185,7 @@ Each command writes for its reader (DEC-0041):
 | plain | stdout is not a terminal, or `MINIFACTORY_ROLE` is set | one fact per line, each starting with a stable lowercase keyword, no glyph, no colour, no padding. It changes only with a decision. This is what agents read |
 | JSON | `--json` | the form scripts may rely on across versions: it only adds fields |
 
-`NO_COLOR` set to any non-empty value, or `TERM=dumb`, gives the human form without colour: the layout is the same and the glyphs carry the state. Results go to stdout; progress, warnings and errors go to stderr.
+`NO_COLOR` set to any non-empty value, or `TERM=dumb`, gives the human form without colour: the layout is the same and the glyphs carry the state. On `TERM=dumb`, the live screen of `run` and `orchestrate` is not redrawn in place: it prints one line per phase as it ends, as when stdout is not a terminal. Results go to stdout; progress, warnings and errors go to stderr.
 
 An error says what failed, why and what to do. In the human form: `✗ <what>`, the reason on the next lines, then `→ <command>`. In the plain form, one line: `minifactory: <what>: <why>; fix: <command>`. With `--json`, stderr holds `{"error": <what>, "why": <why>, "fix": <command>}`, and stdout keeps the object `{"error": {"what", "why", "fix"}}` it always had. A warning is `! <text>` in the human form and `warning: <text>` otherwise.
 
@@ -217,7 +217,7 @@ next minifactory log MIS-0002
 | --- | --- |
 | `show` a mission | `mission <id> <state>`, `title`, `round`, `drive`, `milestone <id> <state> <title>`, `fix <id> <state> round-<n> <title>`, `session <id> <role> <running\|stale\|lost\|exited <code>\|timed-out\|interrupted\|waiting\|failed>`, `question <id> <state> <title>`, then its fields (`difficulty`, `lane`, `model`, `touches`, one line each), `body <text>` per line, `link <relation> <id> <state> <title>`, and last `next <command>` |
 | `show` another entity | `<kind> <id> <state>`, `title`, one line per field of its JSON (`<field> <value>`, a nested field as `<field> <name> <value>`, a list as one line per item, `none` when empty), `body`, `link` |
-| `list <kind>` | `<kind> <id> <state> <title>` per entity, `none <kinds>` when empty, then `stray`, `orphan` and `no drive` notes |
+| `list <kind>` | `<kind> <id> <state> <field>... <title>` per entity, the fields below, `none <kinds>` when empty, then `stray`, `orphan` and `no drive` notes |
 | `status` | for each item `waits <id> <state> <what-it-waits-for> <title>`, an optional `reason <text>` for a held mission, and `next <command>`; `waits none` when nothing waits; then `running <n>` and `queued <n>` |
 | `log [id]` | `event <id> <name> <time> <head> <actor>`; a verdict's findings as `finding <n> <title>` and `finding-body <n> <text>` |
 | `logs` | the session's lines, as they are |
@@ -239,6 +239,15 @@ next minifactory log MIS-0002
 | `view --all` without a terminal | `project <name> running <n> waiting <n> queued <n> strays <n> <path>`, or `project <name> unreadable <path>` and `error <text>` |
 | `question ask`, `answer` | `question <id> asked <mission> <session> <first line>`, `question <id> answered <time>` |
 | `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `stopped <reason>` and `next <command>`, `queue empty` |
+
+The fields of a `list` row, after the state and before the title (DEC-0043). Each is always present, `-` when it has no value, and has no space: a time is RFC 3339 in UTC, a size is in bytes, a hash is its first 7 characters, a host name has each space written `_`. Adding a field at the end of a list needs a decision; `--json` is the contract for scripts.
+
+| Type | Fields, in order |
+| --- | --- |
+| `mission`, `milestone`, `fix`, `decision` | none |
+| `drive` | `head files bytes`: `- 0 0` when never saved, `- - -` when its content cannot be read |
+| `session` | `mission role host started heartbeat interval ended how`: `interval` in seconds; `ended` and `how` (`exited_<code>`, `timed-out`, `interrupted`, `waiting`, `failed`, `lost`) are `-` while it runs |
+| `question` | `mission session role asked options answered`: `options` is how many were proposed, `answered` is the time of the answer or `-` |
 
 A free-text field is last on its line, and a name that may hold a space (a check's) is written with dashes where it is not last. The `view` screen itself is not part of this contract.
 
@@ -273,7 +282,7 @@ Remove the file only when no `minifactory` command runs.
 These commands are not in `minifactory --help`; each answers `--help` by name. `run` takes their steps itself, so use them when it cannot.
 
 - `minifactory worktree MIS-0001` creates or finds the mission's branch and worktree and prints its path; `--remove` removes the worktree and keeps the branch.
-- `minifactory merge MIS-0001` merges a done mission and runs the checks; `run` does it for you.
+- `minifactory merge MIS-0001` merges a done mission and runs the checks; `run` does it for you, and a conflict opens a merge round there, so this is only for repair.
 - `minifactory checks` runs `.minifactory/checks.toml` in the current directory.
 - `minifactory agents` writes `AGENTS.md` again, or `agents --check` says whether it is current.
 - `minifactory drive create`, `drive caps` and `drive clean` make a drive, set its caps, and delete the content of the drives of closed missions.

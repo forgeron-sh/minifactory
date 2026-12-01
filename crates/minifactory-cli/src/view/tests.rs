@@ -357,11 +357,51 @@ fn queued_is_the_queue_of_orchestrate_in_its_order_with_state_round_and_turn() {
     let queue = crate::orchestrate::queue_of(&f.store, &questions).expect("queue");
     let expected: Vec<String> = queue.iter().map(ToString::to_string).collect();
     assert_eq!(expected, ["MIS-0002", "MIS-0004"]);
-    assert_eq!(ids(&rows), expected);
-    assert!(rows[0].text.contains("review"), "{}", rows[0].text);
-    assert!(rows[0].text.contains("round 0"), "{}", rows[0].text);
-    assert!(rows[0].text.contains("reviewer"), "{}", rows[0].text);
-    assert!(rows[1].text.contains("done"), "{}", rows[1].text);
+    // MIS-0002 is in review with a live session: it runs, so the view does not queue it
+    // although the queue of `orchestrate` holds it (NB-0202).
+    assert_eq!(ids(&rows), ["MIS-0004"]);
+    assert!(rows[0].text.contains("done"), "{}", rows[0].text);
+}
+
+#[test]
+fn a_mission_is_in_one_section_and_counted_once() {
+    // MIS-0001 runs with a live session, MIS-0002 is in review with a stale one.
+    let f = seeded();
+    let snapshot = read_seeded(&f);
+    let queued = items(&snapshot, Section::Queued, f.now);
+    for row in items(&snapshot, Section::Running, f.now) {
+        let mission = row.mission.expect("mission");
+        assert!(
+            queued.iter().all(|queued| queued.id != mission),
+            "{mission} is queued too"
+        );
+    }
+    assert_eq!(snapshot.running_count(), 2);
+}
+
+#[test]
+fn a_review_mission_with_no_session_is_under_running_not_queued() {
+    let f = Fixture::empty();
+    let (mission, milestones) = f.mission("Between sessions", 1);
+    f.to_review(mission, &milestones);
+    let snapshot = read_seeded(&f);
+    let running = items(&snapshot, Section::Running, f.now);
+    assert_eq!(ids(&running), ["MIS-0001"]);
+    assert_eq!(running[0].state, "review");
+    assert!(items(&snapshot, Section::Queued, f.now).is_empty());
+    assert!(items(&snapshot, Section::Waiting, f.now).is_empty());
+    assert_eq!(snapshot.running_count(), 1);
+}
+
+#[test]
+fn a_ready_mission_is_queued_and_not_running() {
+    let f = Fixture::empty();
+    let (mission, _) = f.mission("Next", 1);
+    f.declare(mission, vec![Declaration::Validate]);
+    let snapshot = read_seeded(&f);
+    assert_eq!(ids(&items(&snapshot, Section::Queued, f.now)), ["MIS-0001"]);
+    assert!(items(&snapshot, Section::Running, f.now).is_empty());
+    assert_eq!(snapshot.running_count(), 0);
 }
 
 #[test]
@@ -507,7 +547,7 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     let f = seeded();
     let (board, show) = f.here(|| {
         (
-            crate::read::board_in(&f.store, "MIS-0002")
+            crate::read::board_in(&f.store, "MIS-0004")
                 .expect("board")
                 .text(),
             crate::read::show("QST-0001").expect("show").text(),
@@ -730,12 +770,12 @@ fn rows_carry_what_the_left_panel_draws_in_every_section() {
     assert_eq!((held.state, held.title.as_str()), ("held", "Held one"));
     assert_eq!(held.mission.as_deref(), Some("MIS-0003"));
     assert_eq!(row("MIS-0005", &waiting).state, "draft");
-    // Queued: the state and whose turn it is.
+    // Queued: the state, and not what runs.
     let queued = items(&snapshot, Section::Queued, f.now);
-    let review = row("MIS-0002", &queued);
-    assert_eq!(review.state, "review");
-    assert_eq!(review.title, "In review");
-    assert_eq!(review.right, "reviewer");
+    let waits_for_merge = row("MIS-0004", &queued);
+    assert_eq!(waits_for_merge.state, "done");
+    assert_eq!(waits_for_merge.title, "Done one");
+    assert!(queued.iter().all(|queued| queued.label != "MIS-0002"));
     // Done: the state and a short hash of the last event.
     let done = items(&snapshot, Section::Done, f.now);
     let finished = row("MIS-0004", &done);
@@ -880,4 +920,75 @@ fn what_is_not_running_is_never_taken_for_an_orphan() {
 /// [`running_mission`] with an ended coder, for the tests of the drawing.
 pub fn stopped_for_screen() -> Fixture {
     running_mission(Some("ended"))
+}
+
+#[test]
+fn the_view_opens_on_the_first_row_of_the_first_section_that_has_one() {
+    use super::app::App;
+    // NEEDS YOU first when it has a row.
+    let f = seeded();
+    let app = App::new(read_seeded(&f));
+    assert_eq!(
+        (app.selection.section, app.selection.row),
+        (Section::Waiting, 0)
+    );
+    // Nothing waits: the first running row.
+    let f = Fixture::empty();
+    let (mission, milestones) = f.mission("Reviewed", 1);
+    f.to_review(mission, &milestones);
+    let app = App::new(read_seeded(&f));
+    assert_eq!(
+        (app.selection.section, app.selection.row),
+        (Section::Running, 0)
+    );
+    assert!(app.panel.is_some(), "the right panel is not empty");
+    // Only a queued mission.
+    let f = Fixture::empty();
+    let (mission, _) = f.mission("Next", 1);
+    f.declare(mission, vec![Declaration::Validate]);
+    let app = App::new(read_seeded(&f));
+    assert_eq!(
+        (app.selection.section, app.selection.row),
+        (Section::Queued, 0)
+    );
+    assert!(app.panel.is_some());
+    // Nothing at all: the first section, no row.
+    let app = App::new(read_seeded(&Fixture::empty()));
+    assert_eq!(
+        (app.selection.section, app.selection.row),
+        (Section::Waiting, 0)
+    );
+    assert!(app.panel.is_none());
+}
+
+#[test]
+fn a_selection_whose_row_left_its_section_moves_to_a_row_that_exists() {
+    use super::app::App;
+    // The queued mission starts: it leaves QUEUED for RUNNING, and the selection follows
+    // to a section that has a row instead of staying on an empty one.
+    let f = Fixture::empty();
+    let (mission, milestones) = f.mission("Next", 1);
+    f.declare(mission, vec![Declaration::Validate]);
+    let mut app = App::new(read_seeded(&f));
+    assert_eq!(app.selection.section, Section::Queued);
+    f.declare(
+        mission,
+        vec![Declaration::Milestone(MilestoneEvent::Started {
+            milestone: milestones[0],
+        })],
+    );
+    let now = f.now.as_unix_seconds();
+    f.session(
+        mission,
+        Role::Coder,
+        "laptop",
+        now - 5,
+        &[SessionEvent::Heartbeat { at: at(now - 1) }],
+    );
+    app.refresh(read_seeded(&f));
+    assert_eq!(
+        (app.selection.section, app.selection.row),
+        (Section::Running, 0)
+    );
+    assert!(app.panel.is_some());
 }

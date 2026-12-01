@@ -17,9 +17,21 @@ pub const REFRESH: Duration = Duration::from_millis(500);
 /// output goes to its log only: the screen shows its last lines.
 pub const QUIET_VAR: &str = "MINIFACTORY_QUIET_AGENT";
 
-/// Whether the screen is drawn: the human form, with stderr on a terminal.
+/// Whether the screen is drawn: the human form, with stderr on a terminal that moves the
+/// cursor. A `dumb` terminal prints the cursor sequences as text, so it gets the plain
+/// form, as a pipe does (NB-0198).
 pub fn enabled() -> bool {
-    reader().form == Form::Human && std::io::stderr().is_terminal()
+    let term = std::env::var("TERM").ok();
+    redraws(
+        reader().form,
+        std::io::stderr().is_terminal(),
+        term.as_deref(),
+    )
+}
+
+/// [`enabled`] for a given form, stderr and `TERM`.
+fn redraws(form: Form, stderr_is_terminal: bool, term: Option<&str>) -> bool {
+    form == Form::Human && stderr_is_terminal && term != Some("dumb")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -542,5 +554,24 @@ mod merge_round_tests {
                 .position(|l| l.contains("merge") && l.contains('○'));
             assert_eq!(merge, Some(lines.len() - 1), "{text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod dumb_terminal_tests {
+    use super::{Form, redraws};
+
+    #[test]
+    fn a_dumb_terminal_gets_the_plain_form_and_another_terminal_the_screen() {
+        assert!(!redraws(Form::Human, true, Some("dumb")));
+        assert!(redraws(Form::Human, true, Some("xterm-256color")));
+        assert!(redraws(Form::Human, true, None));
+    }
+
+    #[test]
+    fn a_pipe_or_another_form_never_gets_the_screen() {
+        assert!(!redraws(Form::Human, false, Some("xterm")));
+        assert!(!redraws(Form::Plain, true, Some("xterm")));
+        assert!(!redraws(Form::Json, true, Some("xterm")));
     }
 }

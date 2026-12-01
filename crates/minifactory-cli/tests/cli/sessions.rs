@@ -130,10 +130,12 @@ fn entity<'a>(entities: &'a [Value], id: &str) -> &'a Value {
 fn list_shows_each_session_with_its_state() {
     let (repo, _) = seeded();
     let text = ok(&repo, &["list", "sessions"]).stdout;
-    for (id, state, role, _host) in OF_FIRST {
+    for (id, state, role, host) in OF_FIRST {
         let line = line_of(&text, id);
         assert!(line.contains(state), "{line}");
         assert!(line.contains(role), "{line}");
+        // The host is the sixth word of the plain row (DEC-0043).
+        assert_eq!(line.split(' ').nth(5), Some(host), "{line}");
     }
     assert!(line_of(&text, "SES-0005").contains("running"));
 
@@ -148,6 +150,67 @@ fn list_shows_each_session_with_its_state() {
         assert_eq!(entity["mission"], "MIS-0001", "{entity}");
     }
     assert_eq!(entity(entities, "SES-0005")["mission"], "MIS-0002");
+}
+
+/// The words of a time in RFC 3339 UTC, as the plain rows print it.
+fn is_time(word: &str) -> bool {
+    word.len() == 20 && word.ends_with('Z') && word.as_bytes().get(10) == Some(&b'T')
+}
+
+#[test]
+fn a_plain_session_row_has_its_fields_in_order_and_its_title_last() {
+    // `<kind> <id> <state> mission role host started heartbeat interval ended how <title>`.
+    let (repo, _) = seeded();
+    let text = ok(&repo, &["list", "sessions"]).stdout;
+    let words = |id: &str| -> Vec<String> {
+        line_of(&text, id)
+            .split(' ')
+            .map(ToOwned::to_owned)
+            .collect()
+    };
+    let running = words("SES-0001");
+    assert_eq!(
+        running[..6],
+        [
+            "session", "SES-0001", "running", "MIS-0001", "coder", "laptop"
+        ]
+    );
+    assert!(is_time(&running[6]) && is_time(&running[7]), "{running:?}");
+    assert_eq!(running[8], INTERVAL.to_string());
+    // Still running: nothing ended, and the way it ended is empty.
+    assert_eq!(running[9..11], ["-", "-"]);
+    assert_eq!(running[11..], ["coder", "on", "MIS-0001"]);
+    let ended = words("SES-0003");
+    assert!(is_time(&ended[9]), "{ended:?}");
+    assert_eq!(ended[10], "exited_3");
+    assert_eq!(ended[11..], ["fixer", "on", "MIS-0001"]);
+    let lost = words("SES-0004");
+    assert!(is_time(&lost[9]), "{lost:?}");
+    assert_eq!(lost[10], "lost");
+    // Every row has the same number of fields before its title.
+    assert!(
+        text.lines().all(|line| line.split(' ').count() == 14),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_host_name_with_a_space_is_one_plain_field_and_an_empty_one_is_a_dash() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (first, _) = mission(&store, "Hosts", 1);
+    let now = now();
+    session(&store, first, Role::Coder, "build box  2", now - 60, &[]);
+    session(&store, first, Role::Reviewer, "", now - 60, &[]);
+    let text = ok(&repo, &["list", "sessions"]).stdout;
+    let spaced: Vec<&str> = line_of(&text, "SES-0001").split(' ').collect();
+    assert_eq!(spaced[5], "build_box_2", "{spaced:?}");
+    assert_eq!(spaced[6..].len(), 8, "{spaced:?}");
+    let empty: Vec<&str> = line_of(&text, "SES-0002").split(' ').collect();
+    assert_eq!(empty[5], "-", "{empty:?}");
+    // JSON keeps the host as it was written.
+    let rows = ok(&repo, &["list", "sessions", "--json"]).json_lines();
+    assert_eq!(entity(&rows, "SES-0001")["host"], "build box  2");
 }
 
 #[test]
