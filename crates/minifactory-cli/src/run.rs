@@ -778,11 +778,14 @@ pub fn ending(ended: Ended) -> Ending {
 }
 
 /// How the session ended, from how its agent stopped and the questions of the store
-/// (DEC-0017): an agent that stopped on its own with a question of its session still open
-/// waits for the answer. A timeout or an interrupt says what happened instead.
+/// (DEC-0017): an agent that stopped on its own with a blocking question of its session
+/// still open waits for the answer. A question that does not block (DEC-0049) stops
+/// nothing. A timeout or an interrupt says what happened instead.
 pub fn session_ending(ended: Ended, session: SessionId, questions: &[Question]) -> Ending {
     let asked = questions.iter().any(|question| {
-        question.session == Some(session) && question.state() == QuestionState::Open
+        question.session == Some(session)
+            && question.blocking
+            && question.state() == QuestionState::Open
     });
     match ended {
         Ended::Exited(_) if asked => Ending::Waiting,
@@ -790,22 +793,24 @@ pub fn session_ending(ended: Ended, session: SessionId, questions: &[Question]) 
     }
 }
 
-/// The oldest open question asked by `role` on `mission`, which the role waits on
-/// (DEC-0017): blocked by role and mission, whichever session asked.
+/// The oldest open blocking question asked by `role` on `mission`, which the role waits
+/// on (DEC-0017): blocked by role and mission, whichever session asked. A question that
+/// does not block (DEC-0049) is waited on by no one.
 pub fn waiting_on(questions: &[Question], mission: MissionId, role: Role) -> Option<&Question> {
     questions
         .iter()
         .filter(|question| {
             question.mission == Some(mission)
                 && question.role == role
+                && question.blocking
                 && question.state() == QuestionState::Open
         })
         .min_by_key(|question| (question.asked_at, question.id))
 }
 
-/// The value of [`ANSWERS_VAR`] for a session of `role` on `mission`: the questions its
-/// role's most recent session there asked, in identifier order, when that session ended
-/// waiting; `None` otherwise. Sessions started in the same second are told apart by
+/// The value of [`ANSWERS_VAR`] for a session of `role` on `mission`: the blocking
+/// questions its role's most recent session there asked, in identifier order, when that
+/// session ended waiting; `None` otherwise, and when it asked none. Sessions started in the same second are told apart by
 /// their identifiers, allocated in order.
 pub fn answers(
     sessions: &[Session],
@@ -838,9 +843,12 @@ pub fn answers(
     let previous = previous?;
     let mut asked: Vec<QuestionId> = questions
         .iter()
-        .filter(|question| question.session == Some(previous.id))
+        .filter(|question| question.session == Some(previous.id) && question.blocking)
         .map(|question| question.id)
         .collect();
+    if asked.is_empty() {
+        return None;
+    }
     asked.sort_unstable();
     let asked: Vec<String> = asked.iter().map(ToString::to_string).collect();
     Some(asked.join(" "))
