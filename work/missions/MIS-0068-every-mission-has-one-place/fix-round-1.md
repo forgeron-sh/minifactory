@@ -21,7 +21,13 @@ Reviewed head `fba1fda` (review at `951b1db`). Item 1.1 only.
 
 ## Commands
 
-Final results are in the commit message of the report commit and below.
+On the final code commit `7cdfeb2`: `cargo fmt --all` clean; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace`: 445 unit and 633 cli (1 ignored as before), 304, 294, 1 and 2 passed; 0 failed.
+
+## Commits since `fba1fda`
+
+- `6457e9e` tests for the NEEDS YOU count of missions
+- `36af2b6` the fix
+- `7cdfeb2` the assertion that the answered question's row is gone (the first attempt in `36af2b6` did not match the text after `cargo fmt`; the full run caught it)
 
 ## Not done
 
