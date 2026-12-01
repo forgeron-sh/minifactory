@@ -1,7 +1,7 @@
 +++
 id = "MIS-0068"
 title = "Every mission has exactly one place and one count in status, view and view --all, including the edge cases of NB-0214"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
