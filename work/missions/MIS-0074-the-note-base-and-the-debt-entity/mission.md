@@ -1,7 +1,7 @@
 +++
 id = "MIS-0074"
 title = "Notes: the shared note base and the Debt entity in the model"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
