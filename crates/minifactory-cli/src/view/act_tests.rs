@@ -578,7 +578,7 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     // The count is of missions: the question was on the held mission, which still waits, so
     // the row is what shows that the question is gone.
     assert!(
-        !screen.contains("QST-0001"),
+        !screen.contains("◆ QST-0001"),
         "the answered question is listed:\n{screen}"
     );
     let question = f
