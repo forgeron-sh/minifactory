@@ -153,6 +153,41 @@ mod tests {
         }
     }
 
+    /// A merge round is the coder's to work and the reviewer's to judge (DEC-0042).
+    #[test]
+    fn the_coder_and_the_reviewer_say_what_a_merge_round_is() {
+        for (role, text, words) in [
+            (
+                "coder",
+                CODER,
+                &[
+                    "A merge round",
+                    "merge commit",
+                    "No rebase",
+                    "no force push",
+                    "both sides",
+                    "minifactory checks",
+                    "fix done",
+                ][..],
+            ),
+            (
+                "reviewer",
+                REVIEWER,
+                &[
+                    "After a merge round",
+                    "merge commit",
+                    "diff since your last verdict",
+                    "base brought",
+                ][..],
+            ),
+            ("fixer", FIXER, &["Merge rounds are not yours"][..]),
+        ] {
+            for word in words {
+                assert!(text.contains(word), "{role}: {word}");
+            }
+        }
+    }
+
     /// What every text names: how to read the work, how to ask, the notebook, and the
     /// commands it never runs.
     const COMMON: [&str; 8] = [

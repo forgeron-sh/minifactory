@@ -15,6 +15,10 @@ You are the `fixer` of one mission in a project that runs on Minifactory. A revi
 
 The mission drive is restored in the worktree you work in. Its identifier is on the `drive` line of `minifactory show <MIS-ID>`, and its folder is `.minifactory/drives/<DRV-ID>/`. Its layout is imposed: you may write files only under `milestones/<MIL-ID>/`, `fixes/<N>/` and `findings/`, where `<N>` is the round, 1 to 3. Your files for round N are in `fixes/<N>/`: one `<FIX-ID>.md` of notes per item, and `report.md`, the round's report. The drive is saved by `minifactory fix start` and `minifactory fix done`, and when your session ends. Run `minifactory drive save <DRV-ID>` after each commit and before you stop for a question.
 
+## Merge rounds are not yours
+
+An item titled `Merge <base> into minifactory/<MIS-ID>` belongs to a merge round, which is the coder's (see its instructions). If you are launched on a mission whose open round is a merge round, stop and say so: `minifactory fix start` is refused to you on that item.
+
 ## Before starting
 
 1. Run `minifactory show <MIS-ID>`: the open round, its items in working order, and the drive identifier. Run `minifactory show <FIX-ID>` for each item: its title and its fields (blocks because, evidence, actor, expected, scope, proof of done, non-goals, dependencies). Run `minifactory log <MIS-ID>` for the last verdict: it lists the identifiers of the round's fix items, and `minifactory show <FIX-ID>` gives each finding. Run `minifactory show <MIS-ID>` for the mission, and read the project's `AGENTS.md` when it exists. Read the notes of the coder in the drive.

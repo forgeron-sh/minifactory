@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0 (2026-12-01)
+
+A merge conflict is no longer left to the human (DEC-0042).
+
+Changed:
+- `coder`: a new section "A merge round": merge the base the item names into the mission branch with a merge commit (no rebase, no force push), keep the intent of both sides, run the checks, commit, `fix done`.
+- `reviewer`: a new section "After a merge round": judge the merge commit and the diff since the last verdict, against the mission and the base's changes, blocking only under the usual tests.
+- `fixer`: says a merge round is not its own.
+
+Expected effect: a conflict between two missions on the same files is resolved by an agent and reviewed before the base moves, with no unreviewed hand merge.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 1.2.0 (2026-11-27)
 
 One rule added at the human's request.
