@@ -302,10 +302,38 @@ fn make_read_only(path: &Path) -> Result<(), StoreError> {
 
 /// Gives the folder of a drive the access of the role that is about to use it: nothing
 /// under it writable when `read_only`, owner-writable everywhere otherwise. Content and
-/// markers are untouched, so changes never saved stay there. Declared empty by the tests
-/// that come first.
+/// markers are untouched, so changes never saved stay there. A session does not restore
+/// its drive, so the access the session before it left (a reader's restore is read-only)
+/// would otherwise stay.
 pub fn fit_folder(folder: &Path, read_only: bool) -> Result<(), StoreError> {
-    let _ = (folder, read_only);
+    if read_only {
+        make_read_only(folder)
+    } else {
+        make_owner_writable(folder)
+    }
+}
+
+/// [`make_writable`] for files too, which a restore replaces but a writer edits in place.
+fn make_owner_writable(path: &Path) -> Result<(), StoreError> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|err| folder_error(path, err))?;
+    let mut permissions = metadata.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let owner = if metadata.is_dir() { 0o700 } else { 0o600 };
+        permissions.set_mode(permissions.mode() | owner);
+    }
+    #[cfg(not(unix))]
+    permissions.set_readonly(false);
+    if !metadata.file_type().is_symlink() {
+        std::fs::set_permissions(path, permissions).map_err(|err| folder_error(path, err))?;
+    }
+    if metadata.is_dir() {
+        for entry in std::fs::read_dir(path).map_err(|err| folder_error(path, err))? {
+            let entry = entry.map_err(|err| folder_error(path, err))?;
+            make_owner_writable(&entry.path())?;
+        }
+    }
     Ok(())
 }
 
