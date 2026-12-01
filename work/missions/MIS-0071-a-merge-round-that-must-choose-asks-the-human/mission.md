@@ -1,7 +1,7 @@
 +++
 id = "MIS-0071"
 title = "A merge round whose two sides cannot both stand asks the human, and the merge round coder can write its notes"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

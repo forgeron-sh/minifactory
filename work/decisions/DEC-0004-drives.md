@@ -24,7 +24,7 @@ Agents need a scratch space that survives a crash, that a later session or the r
 
 **What it is made of.** A real folder in the working environment, so agents use `ls`, `cat` and `grep`. A git ref points to a commit whose tree is that folder: saving is committing and pushing it, restoring is checking it out. The folder is excluded from the project's code history.
 
-**The mission drive.** Every mission gets one automatically: scope `mission`, lifetime `mission`, imposed layout `milestones/<id>/`, `fixes/<round>/` and `findings/`, writers `coder` then `fixer`, readers everyone. It is the drive of DEC-0003's progress tracking.
+**The mission drive.** Every mission gets one automatically: scope `mission`, lifetime `mission`, imposed layout `milestones/<id>/`, `fixes/<round>/` (and `fixes/merge-<n>/` for a merge round, DEC-0042, added by MIS-0071 on the human's delegation of 2026-12-01) and `findings/`, writers `coder` then `fixer`, readers everyone. It is the drive of DEC-0003's progress tracking.
 
 **Other drives.** A mission may declare more in its `mission.md`: create a new drive, shared and permanent or not, or use an existing one with read or write access, within the writers that drive allows. A human validates the mission, so a human validates every drive it creates or opens to a role.
 
