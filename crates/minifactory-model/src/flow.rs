@@ -15,8 +15,8 @@ use thiserror::Error;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, EntityKind, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
-    ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MilestoneEvent, MilestoneSnapshot,
-    MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, one_line,
+    ContentHash, FixEvent, FixSnapshot, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
+    MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, one_line,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -26,7 +26,8 @@ pub enum MissionState {
     Draft,
     /// Validated: the coder may start.
     Ready,
-    /// The coder works on milestones, or the fixer on a round of fix items.
+    /// The coder works on milestones or on a merge round, or the fixer on a round of fix
+    /// items.
     Running,
     /// Waiting for the reviewer's verdict.
     Review,
@@ -220,6 +221,15 @@ pub enum MissionEvent {
     Released { mission: MissionId },
     /// A human gave up a mission that is not closed.
     Abandoned { mission: MissionId },
+    /// The merge of a done mission conflicted: it goes back to running for a merge round
+    /// whose only item is `fix` (DEC-0042). `base` is the commit the merge was tried on
+    /// and `paths` the conflicting files.
+    Conflicted {
+        mission: MissionId,
+        base: String,
+        paths: Vec<String>,
+        fix: FixId,
+    },
 }
 
 /// What a mission event does, for refusals.
@@ -233,6 +243,7 @@ pub enum MissionStep {
     Held,
     Released,
     Abandoned,
+    Conflicted,
 }
 
 impl MissionStep {
@@ -246,6 +257,7 @@ impl MissionStep {
             MissionStep::Held => "hold",
             MissionStep::Released => "release",
             MissionStep::Abandoned => "abandonment",
+            MissionStep::Conflicted => "conflict",
         }
     }
 }
@@ -266,7 +278,8 @@ impl MissionEvent {
             | MissionEvent::Resolved { mission, .. }
             | MissionEvent::Held { mission, .. }
             | MissionEvent::Released { mission }
-            | MissionEvent::Abandoned { mission } => *mission,
+            | MissionEvent::Abandoned { mission }
+            | MissionEvent::Conflicted { mission, .. } => *mission,
         }
     }
 
@@ -280,6 +293,7 @@ impl MissionEvent {
             MissionEvent::Held { .. } => MissionStep::Held,
             MissionEvent::Released { .. } => MissionStep::Released,
             MissionEvent::Abandoned { .. } => MissionStep::Abandoned,
+            MissionEvent::Conflicted { .. } => MissionStep::Conflicted,
         }
     }
 }
@@ -311,6 +325,17 @@ pub struct MissionSnapshot {
     /// for a mission with no round, and for a round opened before verdicts listed them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub round_fixes: Vec<FixId>,
+    /// The number of merge rounds opened so far (DEC-0042), apart from `round`. A
+    /// snapshot stored before merge rounds reads back with 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub merge_rounds: u8,
+    /// The item of the merge round that is open, until its review is requested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_fix: Option<FixId>,
+}
+
+const fn is_zero(value: &u8) -> bool {
+    *value == 0
 }
 
 impl MissionSnapshot {
@@ -321,6 +346,8 @@ impl MissionSnapshot {
             round: 0,
             held: None,
             round_fixes: Vec::new(),
+            merge_rounds: 0,
+            merge_fix: None,
         }
     }
 }
@@ -341,6 +368,8 @@ impl Snapshot for MissionSnapshot {
             state: self.state,
         };
         let mut round_fixes = self.round_fixes.clone();
+        let mut merge_rounds = self.merge_rounds;
+        let mut merge_fix = self.merge_fix;
         let (state, round, held) = match (self.state, event) {
             (MissionState::Draft, MissionEvent::Validated { .. }) => {
                 (MissionState::Ready, self.round, None)
@@ -349,7 +378,24 @@ impl Snapshot for MissionSnapshot {
                 (MissionState::Running, self.round, None)
             }
             (MissionState::Running, MissionEvent::ReviewRequested { .. }) => {
+                merge_fix = None;
                 (MissionState::Review, self.round, None)
+            }
+            // The only way back from done: a merge that conflicted. The verdict that
+            // follows the round is the reviewer's, so no path leads from here to done
+            // without one.
+            (MissionState::Done, MissionEvent::Conflicted { fix, .. })
+                if self.merge_rounds < MAX_MERGE_ROUNDS =>
+            {
+                merge_rounds = merge_rounds.saturating_add(1);
+                merge_fix = Some(*fix);
+                (MissionState::Running, self.round, None)
+            }
+            (MissionState::Done, MissionEvent::Conflicted { .. }) => {
+                return Err(Refusal::MergeRoundsExhausted {
+                    mission: self.mission.id,
+                    max: MAX_MERGE_ROUNDS,
+                });
             }
             (MissionState::Review, MissionEvent::Verdict { verdict, fixes, .. }) => match verdict {
                 Verdict::Valid => (MissionState::Done, self.round, None),
@@ -466,7 +512,17 @@ impl Snapshot for MissionSnapshot {
                 MissionState::Draft | MissionState::Problem | MissionState::Abandoned,
                 MissionEvent::Held { .. },
             )
-            | (MissionState::Done | MissionState::Abandoned, MissionEvent::Abandoned { .. }) => {
+            | (MissionState::Done | MissionState::Abandoned, MissionEvent::Abandoned { .. })
+            | (
+                MissionState::Draft
+                | MissionState::Ready
+                | MissionState::Running
+                | MissionState::Review
+                | MissionState::Problem
+                | MissionState::Abandoned
+                | MissionState::Held,
+                MissionEvent::Conflicted { .. },
+            ) => {
                 return Err(refused());
             }
         };
@@ -476,6 +532,8 @@ impl Snapshot for MissionSnapshot {
             round,
             held,
             round_fixes,
+            merge_rounds,
+            merge_fix,
         })
     }
 
@@ -510,6 +568,22 @@ impl Snapshot for MissionSnapshot {
             return Err(SnapshotIssue::RoundOutOfRange {
                 mission: self.mission.id,
                 round: self.round,
+            });
+        }
+        if self.merge_rounds > MAX_MERGE_ROUNDS {
+            return Err(SnapshotIssue::MergeRoundsOutOfRange {
+                mission: self.mission.id,
+                merge_rounds: self.merge_rounds,
+            });
+        }
+        // A merge round is open only on a running mission, or on one held while running.
+        let running = match (&self.state, &self.held) {
+            (MissionState::Held, Some(hold)) => hold.from == MissionState::Running,
+            (state, _) => *state == MissionState::Running,
+        };
+        if self.merge_fix.is_some() && (!running || self.merge_rounds == 0) {
+            return Err(SnapshotIssue::MergeMismatch {
+                mission: self.mission.id,
             });
         }
         Ok(())
@@ -591,6 +665,15 @@ pub enum Declaration {
     Release,
     /// A human gives up a mission that is not closed.
     Abandon,
+    /// The merge of a done mission conflicted (DEC-0042): `fix` is the item of the merge
+    /// round, with its title and body.
+    Conflict {
+        base: String,
+        paths: Vec<String>,
+        fix: FixId,
+        title: String,
+        body: String,
+    },
 }
 
 /// Why snapshots read from storage do not make a board.
@@ -691,6 +774,13 @@ impl Board {
                     expected,
                 }));
             }
+            if fix.item.merge_round > mission.merge_rounds {
+                return Err(BoardError::Snapshot(SnapshotIssue::MergeRoundNotOpened {
+                    item,
+                    merge_round: fix.item.merge_round,
+                    opened: mission.merge_rounds,
+                }));
+            }
             if fix.item.round > mission.round {
                 return Err(BoardError::Snapshot(SnapshotIssue::FixRoundNotOpened {
                     item,
@@ -729,10 +819,14 @@ impl Board {
                 .find(|m| !m.state.is_done())
                 .map(|m| WorkItemId::from(m.milestone.id))
         };
+        // Past the work, every item of a merge round and of the last fix round is done.
         let unfinished_item = || {
             self.fixes
                 .iter()
-                .find(|f| f.item.round == round && !f.state.is_done())
+                .find(|f| {
+                    (f.item.merge_round > 0 || (round > 0 && f.item.round == round))
+                        && !f.state.is_done()
+                })
                 .map(|f| WorkItemId::from(f.item.id))
         };
         let unfinished = |item| FlowIssue::Unfinished {
@@ -765,6 +859,16 @@ impl Board {
                 item: *item,
             });
         }
+        if let Some(item) = self.mission.merge_fix
+            && !unreadable.contains(&item)
+            && !self.fixes.iter().any(|f| f.item.id == item)
+        {
+            return Some(FlowIssue::MissingFix {
+                mission,
+                round: 0,
+                item,
+            });
+        }
         match state {
             // Held without a hold: nothing says what to check.
             MissionState::Held => None,
@@ -781,9 +885,9 @@ impl Board {
             MissionState::Running => {
                 if self.awaits_review() {
                     Some(FlowIssue::ReviewNotRequested { mission })
-                } else if round > 0 && !self.fixes.iter().any(|f| f.item.round == round) {
+                } else if self.round_open() && self.open_items().next().is_none() {
                     Some(FlowIssue::EmptyRound { mission, round })
-                } else if round > 0 {
+                } else if self.round_open() {
                     // A round opens only after a review, which needs every milestone.
                     unfinished_milestone().map(unfinished)
                 } else {
@@ -796,7 +900,7 @@ impl Board {
             // is done; a verdict changes neither.
             MissionState::Review | MissionState::Done | MissionState::Problem => {
                 unfinished_milestone()
-                    .or_else(|| if round > 0 { unfinished_item() } else { None })
+                    .or_else(unfinished_item)
                     .map(unfinished)
             }
         }
@@ -953,6 +1057,26 @@ impl Board {
             })],
             Declaration::Release => vec![Change::Mission(MissionEvent::Released { mission })],
             Declaration::Abandon => vec![Change::Mission(MissionEvent::Abandoned { mission })],
+            Declaration::Conflict {
+                base,
+                paths,
+                fix,
+                title,
+                body,
+            } => {
+                let merge_round = self.mission.merge_rounds.saturating_add(1);
+                vec![
+                    Change::Mission(MissionEvent::Conflicted {
+                        mission,
+                        base: base.clone(),
+                        paths: paths.clone(),
+                        fix: *fix,
+                    }),
+                    Change::NewFix(
+                        FixItem::merge(*fix, mission, merge_round, title).with_body(body),
+                    ),
+                ]
+            }
         };
         let mut after = self.apply_changes(&changes)?;
         if after.awaits_review() {
@@ -982,7 +1106,8 @@ impl Board {
         for change in changes {
             // A fix item comes with the verdict that opens its round, never later, so
             // the reviewer's findings are the whole round.
-            let opened_here = next.mission.round > self.mission.round;
+            let opened_here = next.mission.round > self.mission.round
+                || next.mission.merge_rounds > self.mission.merge_rounds;
             next.apply_change(change, opened_here)?;
             if let Change::Mission(MissionEvent::Verdict { findings, .. }) = change
                 && !findings.is_empty()
@@ -994,19 +1119,17 @@ impl Board {
         Self::check_verdict_lists(changes)?;
         // A verdict that opens a round must bring its items in the same group.
         if next.mission.state == MissionState::Running
-            && next.mission.round > 0
-            && !next
-                .fixes
-                .iter()
-                .any(|f| f.item.round == next.mission.round)
+            && next.round_open()
+            && next.open_items().next().is_none()
         {
             return Err(Refusal::EmptyRound);
         }
         Ok(next)
     }
 
-    /// The items a verdict lists are the items the group creates, each once (DEC-0031).
-    /// Checked here, not in `declare`, so a group built by hand or read back is held to it.
+    /// The items a verdict lists, or a conflict opens a merge round with, are the items
+    /// the group creates, each once (DEC-0031, DEC-0042). Checked here, not in `declare`,
+    /// so a group built by hand or read back is held to it.
     fn check_verdict_lists(changes: &[Change]) -> Result<(), Refusal> {
         let created: Vec<FixId> = changes
             .iter()
@@ -1017,6 +1140,15 @@ impl Board {
             .collect();
         let mut listed: Vec<FixId> = Vec::new();
         for change in changes {
+            if let Change::Mission(MissionEvent::Conflicted { fix, .. }) = change {
+                if listed.contains(fix) {
+                    return Err(Refusal::FixListedTwice { item: *fix });
+                }
+                if !created.contains(fix) {
+                    return Err(Refusal::FixNotCreated { item: *fix });
+                }
+                listed.push(*fix);
+            }
             if let Change::Mission(MissionEvent::Verdict { fixes, .. }) = change {
                 for id in fixes {
                     if listed.contains(id) {
@@ -1040,16 +1172,28 @@ impl Board {
         if self.mission.state != MissionState::Running {
             return false;
         }
-        if self.mission.round == 0 {
-            !self.milestones.is_empty() && self.milestones.iter().all(|m| m.state.is_done())
-        } else {
-            let mut round = self
-                .fixes
-                .iter()
-                .filter(|f| f.item.round == self.mission.round)
-                .peekable();
+        if self.round_open() {
+            let mut round = self.open_items().peekable();
             round.peek().is_some() && round.all(|f| f.state.is_done())
+        } else {
+            !self.milestones.is_empty() && self.milestones.iter().all(|m| m.state.is_done())
         }
+    }
+
+    /// Whether a round of fix or a merge round is open, as opposed to the milestones.
+    fn round_open(&self) -> bool {
+        self.mission.round > 0 || self.mission.merge_fix.is_some()
+    }
+
+    /// The items of the open round: the item of the open merge round, else those of the
+    /// current round of fix. None while the milestones run.
+    fn open_items(&self) -> impl Iterator<Item = &FixSnapshot> {
+        let merge_fix = self.mission.merge_fix;
+        let round = self.mission.round;
+        self.fixes.iter().filter(move |f| match merge_fix {
+            Some(id) => f.item.id == id,
+            None => f.item.merge_round == 0 && f.item.round == round,
+        })
     }
 
     fn apply_change(&mut self, change: &Change, round_opened_here: bool) -> Result<(), Refusal> {
@@ -1071,14 +1215,15 @@ impl Board {
             | MissionEvent::Resolved { .. }
             | MissionEvent::Held { .. }
             | MissionEvent::Released { .. }
-            | MissionEvent::Abandoned { .. } => {}
+            | MissionEvent::Abandoned { .. }
+            | MissionEvent::Conflicted { .. } => {}
         }
         self.mission = next;
         Ok(())
     }
 
     fn check_ready_for_review(&self) -> Result<(), Refusal> {
-        if self.mission.round == 0 {
+        if !self.round_open() {
             if self.milestones.is_empty() {
                 return Err(Refusal::NothingToReview);
             }
@@ -1087,11 +1232,7 @@ impl Board {
                     milestone: unfinished.milestone.id,
                 });
             }
-        } else if let Some(untreated) = self
-            .fixes
-            .iter()
-            .find(|f| f.item.round == self.mission.round && !f.state.is_done())
-        {
+        } else if let Some(untreated) = self.open_items().find(|f| !f.state.is_done()) {
             return Err(Refusal::UntreatedItem {
                 item: untreated.item.id.into(),
             });
@@ -1116,7 +1257,7 @@ impl Board {
     }
 
     fn apply_milestone(&mut self, event: &MilestoneEvent) -> Result<(), Refusal> {
-        if self.mission.round > 0 {
+        if self.round_open() {
             return Err(Refusal::MilestonePhaseOver);
         }
         // Checked last, so a step out of order on the milestone itself is named first:
@@ -1169,27 +1310,34 @@ impl Board {
         Ok(())
     }
 
-    fn open_round(&self) -> Result<u8, Refusal> {
-        if self.mission.state == MissionState::Running && self.mission.round > 0 {
-            Ok(self.mission.round)
+    fn check_round_open(&self) -> Result<(), Refusal> {
+        if self.mission.state == MissionState::Running && self.round_open() {
+            Ok(())
         } else {
             Err(Refusal::NoRoundOpen)
         }
     }
 
     fn apply_fix(&mut self, event: &FixEvent) -> Result<(), Refusal> {
-        let round = self.open_round()?;
+        self.check_round_open()?;
         let id = event.item();
         let item = WorkItemId::from(id);
         let in_progress = self
-            .fixes
-            .iter()
-            .find(|f| f.item.round == round && f.state.is_started())
+            .open_items()
+            .find(|f| f.state.is_started())
             .map(|f| f.item.id);
+        let merge_fix = self.mission.merge_fix;
+        let round = self.mission.round;
         let snapshot = self
             .fixes
             .iter_mut()
-            .find(|f| f.item.id == id && f.item.round == round)
+            .find(|f| {
+                f.item.id == id
+                    && match merge_fix {
+                        Some(open) => f.item.id == open,
+                        None => f.item.merge_round == 0 && f.item.round == round,
+                    }
+            })
             .ok_or(Refusal::UnknownItem { item })?;
         if snapshot.state.is_done() {
             return Err(Refusal::AlreadyRecorded { item });
@@ -1222,17 +1370,48 @@ impl Board {
                 got: item.mission,
             });
         }
+        if item.merge_round > 0 {
+            return self.add_merge_fix(item, round_opened_here);
+        }
         if item.round > MAX_FIX_ROUNDS {
             return Err(Refusal::FixRoundsExhausted {
                 max: MAX_FIX_ROUNDS,
             });
         }
-        let round = self.open_round()?;
+        // A finding joins a round of fix, never a merge round.
+        let round = match self.mission.merge_fix {
+            None if self.mission.state == MissionState::Running && self.mission.round > 0 => {
+                self.mission.round
+            }
+            _ => return Err(Refusal::NoRoundOpen),
+        };
         if item.round != round {
             return Err(Refusal::RoundOutOfSequence {
                 expected: round,
                 got: item.round,
             });
+        }
+        if self.fix(item.id).is_some() {
+            return Err(Refusal::AlreadyRecorded {
+                item: item.id.into(),
+            });
+        }
+        if !round_opened_here {
+            return Err(Refusal::FixOutsideVerdict { item: item.id });
+        }
+        self.fixes.push(FixSnapshot::new(item.clone()));
+        Ok(())
+    }
+
+    /// The item of a merge round comes with the conflict that opens the round (DEC-0042),
+    /// and is the round's only item.
+    fn add_merge_fix(&mut self, item: &FixItem, round_opened_here: bool) -> Result<(), Refusal> {
+        if self.mission.state != MissionState::Running || item.round != 0 {
+            return Err(Refusal::NoRoundOpen);
+        }
+        if self.mission.merge_fix != Some(item.id) || item.merge_round != self.mission.merge_rounds
+        {
+            return Err(Refusal::NotMergeItem { item: item.id });
         }
         if self.fix(item.id).is_some() {
             return Err(Refusal::AlreadyRecorded {
