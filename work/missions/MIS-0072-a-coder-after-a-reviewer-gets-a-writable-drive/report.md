@@ -17,6 +17,12 @@ Reverse case: a reader after a writer gets the folder read-only, tested in the s
 
 In the human form, `stopped <reason>` and `→` went to stdout, and `✗ run MIS stopped`, the reason and `→` to stderr. The existing suppression of stdout only held while the live screen was drawn (stderr on a terminal). With stderr not a terminal, or the form forced, both were printed. `stopped_output` now empties the human stdout lines for the whole human form. Plain and JSON are unchanged (tests with a long reason in the three forms).
 
+## Additions from the supervisor (live.rs, human form only)
+
+1. `with_pending` shows `○ reviewer` before `○ checks` and `○ merge` while the last phase is a coder or a fixer, running or done. A merge round coder shows it too. The existing test `the_phases_to_come_stay_after_the_phases_that_ran` changed its expected labels (a coder frame now has `reviewer`): that is the requirement itself, not a weakened assertion. The light lane is not special-cased: if a light mission has no review, its screen would show a reviewer that never comes (to check by a human).
+2. When `run` ends, the screen keeps `checks` and `merge`: `✓ <duration>` on success, `✗` on the phase that failed, with a later phase left `○`; a stop draws that final frame before the failure is printed. One blank line, then the summary line (`Screen::finish`). The checks take the seconds their entries report and the merge the rest of the attempt (`ending_of` in orchestrate.rs, from the merge's own JSON, since `merge.rs` is outside the touches). A mission that was already merged has no checks entry, so it shows `✓ checks 0s`.
+3. Tests: unit tests in live.rs (reviewer pending for coder and fixer, running and done, none after a reviewer, merge round, final screen on success, failing check, failing merge, blank line) and `ending_tests` in orchestrate.rs. The screen only exists on a terminal, so there is no integration test of the drawing itself; the plain and JSON forms are untouched. The `ending_of` tests were written together with the code, not before it.
+
 ## Tests
 
 - Fail before the fix: `a_coder_launched_after_a_reviewer_gets_the_drive_writable_and_its_files_are_saved`, the two `fitting_*` store tests, `a_stop_with_a_long_reason_is_said_once_in_the_human_form`. The plain and JSON stop tests pass before and after: they guard preserved behaviour.

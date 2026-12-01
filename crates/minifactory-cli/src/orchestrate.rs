@@ -879,6 +879,8 @@ struct Live<'a> {
     /// The screen drawn in place while the mission is carried, when the reader is a
     /// person at a terminal (DEC-0041).
     screen: Option<crate::live::Screen>,
+    /// How `checks` and `merge` ended, for the screen that stays on the last drawing.
+    ending: (crate::live::Ended, crate::live::Ended),
 }
 
 impl<'a> Live<'a> {
@@ -900,6 +902,7 @@ impl<'a> Live<'a> {
             read_once: false,
             merge_stopped: false,
             watch,
+            ending: (crate::live::Ended::NotRun, crate::live::Ended::NotRun),
             screen: (crate::live::enabled() && !json).then(|| {
                 crate::live::Screen::new(crate::live::Frame {
                     id: id.to_string(),
@@ -921,10 +924,9 @@ impl Live<'_> {
         if let Some(screen) = &mut self.screen {
             // The screen speaks for the phases; the merge ends it.
             if let Some(merged) = line.strip_prefix("merged ") {
-                screen
-                    .frame_mut()
-                    .phases
-                    .retain(|phase| phase.label != "merge");
+                let (checks, merge) = self.ending;
+                let frame = crate::live::with_ending(screen.frame_mut().clone(), checks, merge);
+                *screen.frame_mut() = frame;
                 // `<id> into <base> at <commit>`: the commit as git abbreviates it.
                 let short = match merged.rsplit_once(" at ") {
                     Some((head, commit)) => {
@@ -939,6 +941,38 @@ impl Live<'_> {
             crate::output::progress(&line);
         }
         self.steps.push(line);
+    }
+}
+
+/// How the checks and the merge ended, from what the merge reported and the seconds the
+/// whole attempt took: the checks took what their entries say, the merge the rest. A
+/// check that did not pass is the failure, and the merge never ran; otherwise a failure
+/// is the merge's.
+fn ending_of(output: &Output, total: u64) -> (crate::live::Ended, crate::live::Ended) {
+    use crate::live::Ended;
+    let value: serde_json::Value = serde_json::from_str(&output.json_line()).unwrap_or_default();
+    let entries = value
+        .get("checks")
+        .and_then(serde_json::Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    let seconds: f64 = entries
+        .iter()
+        .filter_map(|entry| entry.get("seconds").and_then(serde_json::Value::as_f64))
+        .sum();
+    // Rounded down to the whole seconds the screen shows, and never past the total.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a sum of durations: not negative, and far below u64"
+    )]
+    let checks = (seconds.max(0.0) as u64).min(total);
+    let check_failed = entries
+        .iter()
+        .any(|entry| entry.get("result").and_then(serde_json::Value::as_str) != Some("passed"));
+    match (check_failed, output.failure().is_some()) {
+        (true, _) => (Ended::Failed(checks), Ended::NotRun),
+        (false, true) => (Ended::Passed(checks), Ended::Failed(total - checks)),
+        (false, false) => (Ended::Passed(checks), Ended::Passed(total - checks)),
     }
 }
 
@@ -1153,14 +1187,23 @@ impl Ports for Live<'_> {
 impl Live<'_> {
     fn merge_end(&mut self) -> Result<MergeEnd> {
         let run = format!("minifactory run {}", self.id);
-        let (output, said) = match merge::try_said(&self.text) {
+        let began = std::time::Instant::now();
+        let tried = merge::try_said(&self.text);
+        let (output, said) = match tried {
             Ok(merge::Tried::Merged(output, said)) => (output, said),
             Ok(merge::Tried::Conflicted(conflict)) => return self.conflicted(&conflict),
             Err(err) => {
                 return Ok(MergeEnd::Stopped(stop_of(&Failure::from_error(&err), &run)));
             }
         };
+        self.ending = ending_of(&output, began.elapsed().as_secs());
         if let Some(failure) = output.failure() {
+            // The screen that stays shows which phase failed and the one that never ran.
+            if let Some(screen) = &mut self.screen {
+                let (checks, merge) = self.ending;
+                let frame = crate::live::with_ending(screen.frame_mut().clone(), checks, merge);
+                screen.draw_frame(&frame);
+            }
             return Ok(MergeEnd::Stopped(stop_of(failure, &run)));
         }
         for warning in output.warnings() {
@@ -1353,3 +1396,45 @@ pub mod queue;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod ending_tests {
+    use super::*;
+    use crate::live::Ended;
+
+    fn merged(results: &[(&str, f64)]) -> Output {
+        let checks: Vec<_> = results
+            .iter()
+            .map(|(result, seconds)| json!({ "result": result, "seconds": seconds }))
+            .collect();
+        Output::new(Vec::new(), json!({ "merged": true, "checks": checks }))
+    }
+
+    #[test]
+    fn a_merge_that_passed_gives_the_checks_their_seconds_and_the_merge_the_rest() {
+        let output = merged(&[("passed", 4.4), ("passed", 3.0)]);
+        assert_eq!(ending_of(&output, 9), (Ended::Passed(7), Ended::Passed(2)));
+    }
+
+    #[test]
+    fn a_failing_check_is_the_failure_and_the_merge_never_ran() {
+        let output = merged(&[("passed", 2.0), ("failed", 5.0)]).failed(Failure::new(
+            "cannot merge",
+            "a check failed",
+            None,
+        ));
+        assert_eq!(ending_of(&output, 8), (Ended::Failed(7), Ended::NotRun));
+    }
+
+    #[test]
+    fn a_failure_after_passing_checks_is_the_merges() {
+        let output = merged(&[("passed", 2.0)]).failed(Failure::new("cannot merge", "why", None));
+        assert_eq!(ending_of(&output, 5), (Ended::Passed(2), Ended::Failed(3)));
+    }
+
+    #[test]
+    fn checks_never_take_longer_than_the_whole_attempt() {
+        let output = merged(&[("passed", 30.0)]);
+        assert_eq!(ending_of(&output, 4), (Ended::Passed(4), Ended::Passed(0)));
+    }
+}

@@ -78,12 +78,22 @@ pub struct Frame {
     pub tail: Vec<String>,
 }
 
-/// `frame` with the phases still to come, `checks` and `merge`, after those it has: they
-/// stay on the screen as `○` until the merge ends it.
+/// `frame` with the phases still to come after those it has: `checks` and `merge`, and
+/// before them the `reviewer` while the last phase is a coder or a fixer, whose work a
+/// review follows. They stay on the screen as `○` until the merge ends it.
 pub fn with_pending(mut frame: Frame) -> Frame {
-    for pending in ["checks", "merge"] {
+    let reviewed = frame
+        .phases
+        .last()
+        .is_some_and(|phase| matches!(phase.label.as_str(), "coder" | "fixer"));
+    let to_come: &[&str] = if reviewed {
+        &["reviewer", "checks", "merge"]
+    } else {
+        &["checks", "merge"]
+    };
+    for pending in to_come {
         frame.phases.push(Phase {
-            label: pending.to_owned(),
+            label: (*pending).to_owned(),
             state: PhaseState::Pending,
         });
     }
@@ -99,13 +109,23 @@ pub enum Ended {
 }
 
 /// `frame` with `checks` and `merge` as they ended: the final screen keeps them.
-pub fn with_ending(frame: Frame, _checks: Ended, _merge: Ended) -> Frame {
+pub fn with_ending(mut frame: Frame, checks: Ended, merge: Ended) -> Frame {
+    for (label, ended) in [("checks", checks), ("merge", merge)] {
+        frame.phases.push(Phase {
+            label: label.to_owned(),
+            state: match ended {
+                Ended::Passed(seconds) => PhaseState::Passed { seconds },
+                Ended::Failed(seconds) => PhaseState::Failed { seconds },
+                Ended::NotRun => PhaseState::Pending,
+            },
+        });
+    }
     frame
 }
 
 /// What the screen leaves under its last drawing: one blank line, then the summary.
 pub fn closing(line: &str) -> String {
-    line.to_owned()
+    format!("\n{line}")
 }
 
 /// `4m12s` for a finished phase, `0:48` for one that runs.
@@ -254,7 +274,16 @@ pub fn render(frame: &Frame, colour: bool, columns: usize) -> Vec<String> {
                 elapsed(*seconds, false),
                 paint_with(colour, Tone::Danger, how)
             )),
-            PhaseState::Passed { .. } | PhaseState::Failed { .. } => {}
+            PhaseState::Passed { seconds } => lines.push(format!(
+                "  {}  {}",
+                paint_with(colour, Tone::Success, &format!("✓ {label}")),
+                elapsed(*seconds, false)
+            )),
+            PhaseState::Failed { seconds } => lines.push(format!(
+                "  {}  {}",
+                paint_with(colour, Tone::Danger, &format!("✗ {label}")),
+                elapsed(*seconds, false)
+            )),
             PhaseState::Pending => lines.push(format!("  ○ {}", plain(&phase.label))),
         }
     }
@@ -325,7 +354,7 @@ impl Screen {
     pub fn finish(&mut self, line: &str) {
         self.draw(true);
         let mut stderr = std::io::stderr().lock();
-        writeln!(stderr, "{line}")
+        writeln!(stderr, "{}", closing(line))
             .and_then(|()| stderr.flush())
             .ok();
         self.drawn = 0;
@@ -506,7 +535,7 @@ mod tests {
         };
         render(&with_ending(frame, checks, merge), false, 80)
             .into_iter()
-            .skip(3)
+            .skip(2)
             .collect()
     }
 
