@@ -351,8 +351,16 @@ impl Stored for Debt {
         definition.id
     }
 
+    /// A note is created in its first status, with no claim and no status record,
+    /// whatever its definition says: only an event moves it, by a role the model allows
+    /// (DEC-0046).
     fn create(definition: Debt) -> Self {
-        definition
+        Debt {
+            status: DebtStatus::Open,
+            claims: Vec::new(),
+            record: None,
+            ..definition
+        }
     }
 
     /// A note belongs to no board: it records what an agent or the human saw.
@@ -375,8 +383,16 @@ impl Stored for Defect {
         definition.id
     }
 
+    /// A note is created in its first status, with no claim and no status record,
+    /// whatever its definition says: only an event moves it, by a role the model allows
+    /// (DEC-0046).
     fn create(definition: Defect) -> Self {
-        definition
+        Defect {
+            status: DefectStatus::Open,
+            claims: Vec::new(),
+            record: None,
+            ..definition
+        }
     }
 
     /// A note belongs to no board: it records what an agent or the human saw.
@@ -399,8 +415,15 @@ impl Stored for Risk {
         definition.id
     }
 
+    /// A note is created in its first status, with no claim and no status record,
+    /// whatever its definition says: only an event moves it, by a role the model allows
+    /// (DEC-0046).
     fn create(definition: Risk) -> Self {
-        definition
+        Risk {
+            status: RiskStatus::Open,
+            record: None,
+            ..definition
+        }
     }
 
     /// A note belongs to no board: it records what an agent or the human saw.
@@ -423,8 +446,15 @@ impl Stored for Note {
         definition.id
     }
 
+    /// A note is created in its first status, with no claim and no status record,
+    /// whatever its definition says: only an event moves it, by a role the model allows
+    /// (DEC-0046).
     fn create(definition: Note) -> Self {
-        definition
+        Note {
+            status: NoteStatus::Open,
+            record: None,
+            ..definition
+        }
     }
 
     /// A note belongs to no board: it records what an agent or the human saw.
@@ -447,8 +477,15 @@ impl Stored for Trap {
         definition.id
     }
 
+    /// A note is created in its first status, with no claim and no status record,
+    /// whatever its definition says: only an event moves it, by a role the model allows
+    /// (DEC-0046).
     fn create(definition: Trap) -> Self {
-        definition
+        Trap {
+            status: TrapStatus::Active,
+            record: None,
+            ..definition
+        }
     }
 
     /// A note belongs to no board: it records what an agent or the human saw.
@@ -471,8 +508,16 @@ impl Stored for Alert {
         definition.id
     }
 
+    /// A note is created in its first status, with no claim and no status record,
+    /// whatever its definition says: only an event moves it, by a role the model allows
+    /// (DEC-0046).
     fn create(definition: Alert) -> Self {
-        definition
+        Alert {
+            status: AlertStatus::Raised,
+            acknowledged: None,
+            closed: None,
+            ..definition
+        }
     }
 
     /// A note belongs to no board: it records what an agent or the human saw.

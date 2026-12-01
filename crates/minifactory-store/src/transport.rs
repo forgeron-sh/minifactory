@@ -6,6 +6,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
 
+use minifactory_model::alert::Alert;
+use minifactory_model::debt::Debt;
+use minifactory_model::defect::Defect;
+use minifactory_model::plain_note::Note;
+use minifactory_model::risk::Risk;
+use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
     FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NoteId, NumberedId,
@@ -570,15 +576,12 @@ impl Store {
             Named::Entity(EntityId::Drive(id)) => self.mismatch::<Drive>(id),
             Named::Entity(EntityId::Session(id)) => self.mismatch::<Session>(id),
             Named::Entity(EntityId::Question(id)) => self.mismatch::<Question>(id),
-            // Nothing in this version writes a debt, so there is no history to check its
-            // snapshot against; the mission that stores debts replaces this arm.
-            Named::Entity(EntityId::Debt(_)) => Ok(None),
-            // The same holds for a defect and a risk.
-            Named::Entity(EntityId::Defect(_)) => Ok(None),
-            Named::Entity(EntityId::Risk(_)) => Ok(None),
-            Named::Entity(EntityId::Note(_)) => Ok(None),
-            Named::Entity(EntityId::Trap(_)) => Ok(None),
-            Named::Entity(EntityId::Alert(_)) => Ok(None),
+            Named::Entity(EntityId::Debt(id)) => self.mismatch::<Debt>(id),
+            Named::Entity(EntityId::Defect(id)) => self.mismatch::<Defect>(id),
+            Named::Entity(EntityId::Risk(id)) => self.mismatch::<Risk>(id),
+            Named::Entity(EntityId::Note(id)) => self.mismatch::<Note>(id),
+            Named::Entity(EntityId::Trap(id)) => self.mismatch::<Trap>(id),
+            Named::Entity(EntityId::Alert(id)) => self.mismatch::<Alert>(id),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
