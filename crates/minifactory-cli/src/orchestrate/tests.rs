@@ -18,6 +18,8 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
         round,
         held: None,
         round_fixes: Vec::new(),
+        merge_rounds: 0,
+        merge_fix: None,
     }
 }
 
@@ -224,6 +226,8 @@ struct Script {
     merges: usize,
     after: After,
     refuse_merge: bool,
+    /// How many merges conflict and reopen the mission before one succeeds.
+    reopen: usize,
     /// The launches after which an interrupt has arrived; 0 is before the first.
     interrupted_after: Option<usize>,
 }
@@ -237,6 +241,7 @@ impl Script {
             merges: 0,
             after: After::Continue,
             refuse_merge: false,
+            reopen: 0,
             interrupted_after: None,
         }
     }
@@ -260,15 +265,22 @@ impl Ports for Script {
         Ok(self.after.clone())
     }
 
-    fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
+    fn merge(&mut self) -> Result<MergeEnd> {
         self.merges += 1;
         if self.refuse_merge {
-            return Ok(Err(Stop {
+            return Ok(MergeEnd::Stopped(Stop {
                 reason: "the check boom failed".to_owned(),
-                next: format!("minifactory merge {ID}"),
+                next: format!("minifactory run {ID}"),
             }));
         }
-        Ok(Ok(()))
+        if self.reopen > 0 {
+            self.reopen -= 1;
+            if let Some(next) = self.boards.pop_front() {
+                self.current = next;
+            }
+            return Ok(MergeEnd::Reopened);
+        }
+        Ok(MergeEnd::Merged)
     }
 }
 
@@ -484,4 +496,100 @@ fn a_merge_failure_with_a_fix_keeps_it() {
         stop.next,
         "resolve it, then minifactory merge MIS-0007 again"
     );
+}
+
+// MIS-0064: a merge that conflicts reopens the mission for a merge round (DEC-0042).
+
+/// A mission in an open merge round, after `round` rounds of fix.
+fn merging(round: u8) -> MissionSnapshot {
+    MissionSnapshot {
+        merge_rounds: 1,
+        merge_fix: Some(minifactory_model::FixId::new(1)),
+        ..snapshot(MissionState::Running, round)
+    }
+}
+
+#[test]
+fn a_merge_round_launches_the_coder_and_never_the_fixer_at_every_round() {
+    for round in 0..=3 {
+        assert_eq!(
+            next_step(&merging(round), None),
+            Step::Launch(Role::Coder),
+            "round {round}"
+        );
+        // After the coder's session left it as it was, the run stops.
+        let last = launched(Role::Coder, MissionState::Running, round);
+        assert!(matches!(next_step(&merging(round), last), Step::Stop(_)));
+    }
+}
+
+#[test]
+fn a_conflict_sends_the_mission_to_its_coder_and_its_reviewer_then_merges_again() {
+    let mut script = Script::new(
+        snapshot(MissionState::Done, 0),
+        vec![
+            merging(0),
+            snapshot(MissionState::Review, 0),
+            snapshot(MissionState::Done, 0),
+        ],
+    );
+    script.reopen = 1;
+    assert_eq!(drive(id(), &mut script).unwrap(), Outcome::Merged);
+    assert_eq!(script.launches, [Role::Coder, Role::Reviewer]);
+    assert_eq!(script.merges, 2);
+}
+
+#[test]
+fn the_sessions_of_two_merge_rounds_come_on_top_of_the_eight_of_the_rounds() {
+    let mut boards = vec![snapshot(MissionState::Review, 0)];
+    for round in 1..=3 {
+        boards.push(snapshot(MissionState::Running, round));
+        boards.push(snapshot(MissionState::Review, round));
+    }
+    boards.push(snapshot(MissionState::Done, 3));
+    for _ in 0..2 {
+        boards.extend([
+            merging(3),
+            snapshot(MissionState::Review, 3),
+            snapshot(MissionState::Done, 3),
+        ]);
+    }
+    let mut script = Script::new(snapshot(MissionState::Ready, 0), boards);
+    script.reopen = 2;
+    assert_eq!(drive(id(), &mut script).unwrap(), Outcome::Merged);
+    assert_eq!(script.launches.len(), MAX_SESSIONS + 4);
+    assert_eq!(script.merges, 3);
+}
+
+#[test]
+fn a_merge_that_keeps_reopening_the_mission_ends_the_run() {
+    let mut script = Script::new(
+        snapshot(MissionState::Done, 0),
+        vec![
+            merging(0),
+            snapshot(MissionState::Review, 0),
+            snapshot(MissionState::Done, 0),
+            merging(0),
+            snapshot(MissionState::Review, 0),
+            snapshot(MissionState::Done, 0),
+            merging(0),
+        ],
+    );
+    script.reopen = 9;
+    match drive(id(), &mut script).unwrap() {
+        Outcome::Stopped(stop) => assert_eq!(stop.reason, "more than 2 merge rounds"),
+        Outcome::Merged => panic!("merged"),
+    }
+    assert_eq!(script.merges, 3);
+}
+
+#[test]
+fn a_step_that_conflicts_ends_with_the_coder_next() {
+    let mut script = Script::new(snapshot(MissionState::Done, 0), vec![merging(0)]);
+    script.reopen = 1;
+    assert_eq!(
+        drive_step(id(), &mut script).unwrap(),
+        StepEnd::Ran(Next::Step)
+    );
+    assert!(script.launches.is_empty());
 }

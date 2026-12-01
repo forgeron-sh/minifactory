@@ -192,9 +192,15 @@ pub enum StoreError {
     #[error("cannot merge: the branch {branch} does not exist")]
     MissionBranchMissing { branch: String },
     /// A merge that conflicts. The merge was aborted and the temporary worktree at `path`
-    /// is kept; `paths` are the conflicting files.
+    /// is kept; `paths` are the conflicting files, and `tip` the commit of `base` the merge
+    /// was tried on.
     #[error("the merge conflicts in {}; the temporary worktree {} is kept", .paths.join(", "), .path.display())]
-    MergeConflict { path: PathBuf, paths: Vec<String> },
+    MergeConflict {
+        path: PathBuf,
+        paths: Vec<String>,
+        base: String,
+        tip: Head,
+    },
     /// A base worktree with changes, which a fast-forward would mix with the merge:
     /// nothing moved. `files` holds the first few changes; `more` counts the rest.
     #[error("the base worktree {} holds uncommitted changes: {}{}; the checked merge {commit} is not applied", .worktree.display(), .files.join(", "), if *.more == 0 { String::new() } else { format!(" and {} more", .more) })]

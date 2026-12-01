@@ -4,7 +4,7 @@ use super::*;
 use crate::entity::{FixItem, Milestone, Mission, PlanIssue};
 use crate::id::{EntityId, FixId, MilestoneId, MissionId, WorkItemId};
 use crate::progress::{
-    ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MilestoneEvent,
+    ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
 
@@ -2692,4 +2692,411 @@ fn the_abandonment_has_a_name_and_round_trips() {
     let event = MissionEvent::Abandoned { mission: mission() };
     let text = serde_json::to_string(&event).unwrap();
     assert_eq!(serde_json::from_str::<MissionEvent>(&text).unwrap(), event);
+}
+
+// MIS-0064: a conflict at the merge of a done mission opens a merge round (DEC-0042).
+
+fn conflict(id: &str) -> Declaration {
+    Declaration::Conflict {
+        base: "abc1234".to_owned(),
+        paths: vec!["src/lib.rs".to_owned(), "src/main.rs".to_owned()],
+        fix: fix(id),
+        title: "Merge main into minifactory/MIS-0001".to_owned(),
+        body: "body\n".to_owned(),
+    }
+}
+
+/// A conflict, the merge round worked, and the reviewer's verdict on it.
+fn merge_round(id: &str, verdict: Declaration) -> Vec<Declaration> {
+    vec![conflict(id), item_started(id), item_done(id), verdict]
+}
+
+fn done_board() -> Board {
+    run(with(after_milestones(), [Declaration::Valid]))
+}
+
+#[test]
+fn a_conflict_moves_a_done_mission_to_running_and_opens_a_merge_round() {
+    let done = done_board();
+    assert_eq!(state(&done), MissionState::Done);
+    let (group, board) = done.declare(&conflict("FIX-0001")).unwrap();
+    assert_eq!(
+        group.changes(),
+        [
+            Change::Mission(MissionEvent::Conflicted {
+                mission: mission(),
+                base: "abc1234".to_owned(),
+                paths: vec!["src/lib.rs".to_owned(), "src/main.rs".to_owned()],
+                fix: fix("FIX-0001"),
+            }),
+            Change::NewFix(
+                FixItem::merge(
+                    fix("FIX-0001"),
+                    mission(),
+                    1,
+                    "Merge main into minifactory/MIS-0001"
+                )
+                .with_body("body\n")
+            ),
+        ]
+    );
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().merge_rounds, 1);
+    assert_eq!(board.mission().merge_fix, Some(fix("FIX-0001")));
+    // Apart from the fix rounds.
+    assert_eq!(board.mission().round, 0);
+    assert_eq!(done.apply(&group).unwrap(), board);
+    assert_eq!(board.fix(fix("FIX-0001")).unwrap().item.merge_round, 1);
+    // Read back from its snapshots, the board is one whole groups make.
+    Board::from_snapshots(
+        board.mission().clone(),
+        board.milestones().to_vec(),
+        board.fixes().to_vec(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_conflict_is_refused_on_a_mission_in_any_other_state() {
+    let boards: Vec<(&str, Board)> = vec![
+        ("draft", draft()),
+        ("ready", planned()),
+        ("running", run([started("MIL-0001")])),
+        ("review", run(after_milestones())),
+        (
+            "fixing",
+            run(with(after_milestones(), [not_valid(1, &["FIX-0001"])])),
+        ),
+        ("problem", in_problem()),
+        (
+            "abandoned",
+            run(with(after_milestones(), [Declaration::Abandon])),
+        ),
+        ("held", run(with(after_milestones(), [hold()]))),
+        (
+            "merging",
+            run(with(done_board_declarations(), [conflict("FIX-0001")])),
+        ),
+    ];
+    for (name, board) in &boards {
+        let err = board.decide(&conflict("FIX-0009")).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Refusal::MissionOutOfOrder {
+                    got: MissionStep::Conflicted,
+                    ..
+                }
+            ),
+            "{name}: {err}"
+        );
+    }
+}
+
+fn done_board_declarations() -> Vec<Declaration> {
+    with(after_milestones(), [Declaration::Valid])
+}
+
+#[test]
+fn a_merge_round_goes_to_review_when_its_item_is_done_and_a_valid_verdict_makes_it_done() {
+    let board = run(with(done_board_declarations(), [conflict("FIX-0001")]));
+    let board = board.declare(&item_started("FIX-0001")).unwrap().1;
+    let (group, board) = board.declare(&item_done("FIX-0001")).unwrap();
+    assert_eq!(group.changes().last(), Some(&review_requested()));
+    assert_eq!(state(&board), MissionState::Review);
+    // The round is closed: the item is no longer the open one.
+    assert_eq!(board.mission().merge_fix, None);
+    assert_eq!(board.mission().merge_rounds, 1);
+    let board = board.declare(&Declaration::Valid).unwrap().1;
+    assert_eq!(state(&board), MissionState::Done);
+    assert_eq!(board.mission().round, 0);
+    assert_eq!(board.mission().merge_rounds, 1);
+}
+
+#[test]
+fn nothing_leads_from_a_conflict_to_done_without_a_verdict() {
+    let merging = run(with(done_board_declarations(), [conflict("FIX-0001")]));
+    for declaration in [
+        Declaration::Valid,
+        resolve(Resolution::Done),
+        Declaration::Release,
+    ] {
+        assert!(merging.decide(&declaration).is_err(), "{declaration:?}");
+    }
+    // Item done, review requested: still not done.
+    let reviewing = run(with(
+        done_board_declarations(),
+        [
+            conflict("FIX-0001"),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+        ],
+    ));
+    assert_eq!(state(&reviewing), MissionState::Review);
+    for declaration in [resolve(Resolution::Done), conflict("FIX-0002")] {
+        assert!(reviewing.decide(&declaration).is_err(), "{declaration:?}");
+    }
+}
+
+#[test]
+fn a_not_valid_verdict_on_a_merge_round_opens_an_ordinary_fix_round() {
+    let board = run(with(
+        done_board_declarations(),
+        merge_round("FIX-0001", not_valid(1, &["FIX-0002"])),
+    ));
+    assert_eq!(state(&board), MissionState::Running);
+    assert_eq!(board.mission().round, 1);
+    assert_eq!(board.mission().merge_rounds, 1);
+    assert_eq!(board.mission().merge_fix, None);
+    assert_eq!(board.mission().round_fixes, [fix("FIX-0002")]);
+    assert_eq!(board.fix(fix("FIX-0002")).unwrap().item.round, 1);
+    assert_eq!(board.fix(fix("FIX-0002")).unwrap().item.merge_round, 0);
+    // The fix round closes as always, and the mission is done again.
+    let board = run(with(
+        done_board_declarations(),
+        merge_round("FIX-0001", not_valid(1, &["FIX-0002"]))
+            .into_iter()
+            .chain([
+                item_started("FIX-0002"),
+                item_done("FIX-0002"),
+                Declaration::Valid,
+            ]),
+    ));
+    assert_eq!(state(&board), MissionState::Done);
+}
+
+#[test]
+fn a_not_valid_verdict_on_a_merge_round_after_the_last_fix_round_sends_it_to_problem() {
+    let mut declarations = three_rounds();
+    declarations.push(Declaration::Valid);
+    let done = run(declarations.clone());
+    assert_eq!(state(&done), MissionState::Done);
+    declarations.extend(merge_round("FIX-0009", not_valid(4, &["FIX-0010"])));
+    let board = run(declarations);
+    assert_eq!(state(&board), MissionState::Problem);
+    assert_eq!(board.mission().round, MAX_FIX_ROUNDS);
+    assert_eq!(board.mission().merge_rounds, 1);
+}
+
+#[test]
+fn two_merge_rounds_then_a_fix_round_in_one_history_are_counted_apart() {
+    let mut declarations = done_board_declarations();
+    declarations.extend(merge_round("FIX-0001", Declaration::Valid));
+    declarations.extend(merge_round("FIX-0002", not_valid(1, &["FIX-0003"])));
+    let board = run(declarations.clone());
+    assert_eq!(board.mission().round, 1);
+    assert_eq!(board.mission().merge_rounds, 2);
+    declarations.extend([
+        item_started("FIX-0003"),
+        item_done("FIX-0003"),
+        Declaration::Valid,
+    ]);
+    let board = run(declarations);
+    assert_eq!(state(&board), MissionState::Done);
+    assert_eq!(board.mission().round, 1);
+    assert_eq!(board.mission().merge_rounds, 2);
+    assert_eq!(board.fix(fix("FIX-0001")).unwrap().item.merge_round, 1);
+    assert_eq!(board.fix(fix("FIX-0002")).unwrap().item.merge_round, 2);
+    // A third conflict is refused: a human resolves it.
+    assert_eq!(
+        board.decide(&conflict("FIX-0004")).unwrap_err(),
+        Refusal::MergeRoundsExhausted {
+            mission: mission(),
+            max: MAX_MERGE_ROUNDS,
+        }
+    );
+    Board::from_snapshots(
+        board.mission().clone(),
+        board.milestones().to_vec(),
+        board.fixes().to_vec(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_merge_round_refuses_milestones_and_a_finding() {
+    let board = run(with(done_board_declarations(), [conflict("FIX-0001")]));
+    assert_eq!(
+        refusal(&board, started("MIL-0001")),
+        Refusal::MilestonePhaseOver
+    );
+    // Only the item of the round is worked.
+    assert!(matches!(
+        refusal(&board, item_started("FIX-0009")),
+        Refusal::UnknownItem { .. }
+    ));
+    let finding = Change::NewFix(fix_item("FIX-0009", 1));
+    assert_eq!(
+        apply_raw(&board, vec![finding]).unwrap_err(),
+        Refusal::NoRoundOpen
+    );
+}
+
+#[test]
+fn the_item_of_a_merge_round_comes_with_its_conflict_and_only_there() {
+    let done = done_board_declarations();
+    let done = run(done);
+    let event = |fix_id: &str| {
+        Change::Mission(MissionEvent::Conflicted {
+            mission: mission(),
+            base: "abc".to_owned(),
+            paths: Vec::new(),
+            fix: fix(fix_id),
+        })
+    };
+    let merge_item = |id: &str, merge_round: u8| {
+        Change::NewFix(FixItem::merge(fix(id), mission(), merge_round, "merge"))
+    };
+    // The conflict without its item, and the item without its conflict.
+    assert_eq!(
+        apply_raw(&done, vec![event("FIX-0001")]).unwrap_err(),
+        Refusal::FixNotCreated {
+            item: fix("FIX-0001")
+        }
+    );
+    assert!(apply_raw(&done, vec![merge_item("FIX-0001", 1)]).is_err());
+    // An item that is not the one the conflict names, or not the round's number.
+    assert!(apply_raw(&done, vec![event("FIX-0001"), merge_item("FIX-0002", 1)]).is_err());
+    assert!(apply_raw(&done, vec![event("FIX-0001"), merge_item("FIX-0001", 2)]).is_err());
+    // A second item in the same group is not listed by the conflict.
+    assert!(
+        apply_raw(
+            &done,
+            vec![
+                event("FIX-0001"),
+                merge_item("FIX-0001", 1),
+                merge_item("FIX-0002", 1)
+            ]
+        )
+        .is_err()
+    );
+    assert!(apply_raw(&done, vec![event("FIX-0001"), merge_item("FIX-0001", 1)]).is_ok());
+}
+
+#[test]
+fn a_mission_held_in_a_merge_round_returns_to_it_on_release() {
+    let merging = run(with(done_board_declarations(), [conflict("FIX-0001")]));
+    let held = merging.declare(&hold()).unwrap().1;
+    assert_eq!(state(&held), MissionState::Held);
+    Board::from_snapshots(
+        held.mission().clone(),
+        held.milestones().to_vec(),
+        held.fixes().to_vec(),
+    )
+    .unwrap();
+    let released = held.declare(&Declaration::Release).unwrap().1;
+    assert_eq!(state(&released), MissionState::Running);
+    assert_eq!(released.mission().merge_fix, Some(fix("FIX-0001")));
+    // The merge round is worked as before.
+    let released = released.declare(&item_started("FIX-0001")).unwrap().1;
+    assert_eq!(
+        state(&released.declare(&item_done("FIX-0001")).unwrap().1),
+        MissionState::Review
+    );
+}
+
+#[test]
+fn a_held_done_mission_keeps_its_merge_rounds_and_conflicts_again_after_release() {
+    let board = run(with(
+        done_board_declarations(),
+        merge_round("FIX-0001", Declaration::Valid),
+    ));
+    let held = board.declare(&hold()).unwrap().1;
+    assert_eq!(held.mission().merge_rounds, 1);
+    let released = held.declare(&Declaration::Release).unwrap().1;
+    assert_eq!(state(&released), MissionState::Done);
+    assert_eq!(released.mission().merge_rounds, 1);
+    assert!(released.decide(&conflict("FIX-0002")).is_ok());
+}
+
+#[test]
+fn a_snapshot_stored_before_merge_rounds_reads_back_with_none() {
+    let snapshot = planned().mission().clone();
+    let text = serde_json::to_string(&snapshot).unwrap();
+    assert!(!text.contains("merge_rounds"), "{text}");
+    assert!(!text.contains("merge_fix"), "{text}");
+    let read: MissionSnapshot = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.merge_rounds, 0);
+    assert_eq!(read.merge_fix, None);
+    assert_eq!(serde_json::to_string(&read).unwrap(), text);
+    // With a merge round, the fields are written and read back.
+    let merging = run(with(done_board_declarations(), [conflict("FIX-0001")]));
+    let text = serde_json::to_string(merging.mission()).unwrap();
+    let read: MissionSnapshot = serde_json::from_str(&text).unwrap();
+    assert_eq!(&read, merging.mission());
+    assert_eq!(read.merge_rounds, 1);
+    // An item stored before merge rounds has none.
+    let item = fix_item("FIX-0001", 1);
+    let text = serde_json::to_string(&item).unwrap();
+    assert!(!text.contains("merge_round"), "{text}");
+    let read: FixItem = serde_json::from_str(&text).unwrap();
+    assert_eq!(read.merge_round, 0);
+}
+
+#[test]
+fn a_board_read_back_with_a_merge_round_out_of_line_is_refused() {
+    let merging = run(with(done_board_declarations(), [conflict("FIX-0001")]));
+    let parts = |board: &Board| {
+        (
+            board.mission().clone(),
+            board.milestones().to_vec(),
+            board.fixes().to_vec(),
+        )
+    };
+    // The item of the open merge round is missing.
+    let (mission_snapshot, milestones, _) = parts(&merging);
+    assert!(matches!(
+        Board::from_snapshots(mission_snapshot, milestones, Vec::new()),
+        Err(BoardError::Flow(FlowIssue::MissingFix { .. }))
+    ));
+    // An item of a merge round the mission did not open.
+    let (mut mission_snapshot, milestones, fixes) = parts(&merging);
+    mission_snapshot.merge_rounds = 0;
+    mission_snapshot.merge_fix = None;
+    assert!(Board::from_snapshots(mission_snapshot, milestones, fixes).is_err());
+    // A merge item open while the mission is done.
+    let (mut mission_snapshot, milestones, fixes) = parts(&merging);
+    mission_snapshot.state = MissionState::Done;
+    assert!(matches!(
+        Board::from_snapshots(mission_snapshot, milestones, fixes),
+        Err(BoardError::Snapshot(SnapshotIssue::MergeMismatch { .. }))
+    ));
+    // A merge round past the last.
+    let (mut mission_snapshot, milestones, fixes) = parts(&merging);
+    mission_snapshot.merge_rounds = MAX_MERGE_ROUNDS + 1;
+    assert!(matches!(
+        Board::from_snapshots(mission_snapshot, milestones, fixes),
+        Err(BoardError::Snapshot(
+            SnapshotIssue::MergeRoundsOutOfRange { .. }
+        ))
+    ));
+    // A merge item that is also in a fix round, or past the last merge round.
+    for (round, merge_round) in [(1, 1), (0, MAX_MERGE_ROUNDS + 1)] {
+        let (mission_snapshot, milestones, mut fixes) = parts(&merging);
+        fixes[0].item.round = round;
+        fixes[0].item.merge_round = merge_round;
+        assert!(Board::from_snapshots(mission_snapshot, milestones, fixes).is_err());
+    }
+}
+
+#[test]
+fn an_unfinished_merge_item_after_the_review_is_not_a_board_whole_groups_make() {
+    let reviewing = run(with(
+        done_board_declarations(),
+        [
+            conflict("FIX-0001"),
+            item_started("FIX-0001"),
+            item_done("FIX-0001"),
+        ],
+    ));
+    let mut fixes = reviewing.fixes().to_vec();
+    fixes[0].state = FixState::Pending;
+    assert!(matches!(
+        Board::from_snapshots(
+            reviewing.mission().clone(),
+            reviewing.milestones().to_vec(),
+            fixes
+        ),
+        Err(BoardError::Flow(FlowIssue::Unfinished { .. }))
+    ));
 }

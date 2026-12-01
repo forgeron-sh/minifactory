@@ -164,9 +164,18 @@ fn a_conflict_returns_its_paths_keeps_the_worktree_and_leaves_the_base() {
     write_and_commit(&repo.path, "other.txt", "base\n");
     let tip = repo.git(&["rev-parse", "HEAD"]);
     let err = repo.store().prepare_merge(mission()).unwrap_err();
-    let StoreError::MergeConflict { path, paths } = &err else {
+    let StoreError::MergeConflict {
+        path,
+        paths,
+        base,
+        tip: conflict_tip,
+    } = &err
+    else {
         panic!("expected a conflict: {err}");
     };
+    // The base commit the merge was tried on, for the merge round's item (DEC-0042).
+    assert_eq!(*base, self::base(&repo));
+    assert_eq!(conflict_tip.to_string(), tip);
     assert!(same(path, &temp_path(&repo)));
     let mut paths = paths.clone();
     paths.sort();

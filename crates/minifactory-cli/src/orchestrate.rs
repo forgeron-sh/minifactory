@@ -7,8 +7,8 @@ use std::process::Command;
 
 use anyhow::Result;
 use minifactory_model::{
-    Ending, EntityKind, MissionEvent, MissionId, MissionSnapshot, MissionState, Question,
-    QuestionId, Role, Session, SessionEnd, SessionId,
+    Ending, EntityKind, MAX_MERGE_ROUNDS, MissionEvent, MissionId, MissionSnapshot, MissionState,
+    Question, QuestionId, Role, Session, SessionEnd, SessionId,
 };
 use minifactory_store::{Record, Store};
 use serde_json::json;
@@ -25,6 +25,9 @@ use queue::{Candidate, Disposition, Fate};
 
 /// The most sessions one run launches: the coder, four reviews and three fixers.
 pub const MAX_SESSIONS: usize = 8;
+
+/// The sessions one merge round adds to a run: the coder's and the reviewer's.
+const MERGE_ROUND_SESSIONS: usize = 2;
 
 /// The exit codes of an agent ended by a hangup, an interrupt or a termination.
 const SIGNAL_CODES: [i32; 3] = [129, 130, 143];
@@ -147,23 +150,37 @@ pub enum Outcome {
     Stopped(Stop),
 }
 
-/// What the loop needs from the world. A refused merge is its stop, not an error.
+/// How a merge of a done mission ended, for the loop.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MergeEnd {
+    Merged,
+    /// The merge conflicted and a merge round is open (DEC-0042): the mission is running
+    /// again, and the coder has the next turn.
+    Reopened,
+    /// The merge was refused: its stop, not an error.
+    Stopped(Stop),
+}
+
+/// What the loop needs from the world.
 pub trait Ports {
     /// The mission's board, read afresh.
     fn read(&mut self) -> Result<MissionSnapshot>;
     /// Runs the session of `role` to its end and says whether to go on.
     fn launch(&mut self, role: Role) -> Result<After>;
-    /// Merges the mission: its stop when the merge is refused.
-    fn merge(&mut self) -> Result<std::result::Result<(), Stop>>;
+    /// Merges the mission.
+    fn merge(&mut self) -> Result<MergeEnd>;
     /// Whether an interrupt, a termination or a hangup reached the run since it started.
     fn interrupted(&mut self) -> bool;
 }
 
 /// Applies [`next_step`] until the mission merges or a stop. Every pass either ends the
-/// run or launches a session, and at most [`MAX_SESSIONS`] launch, so it always ends.
+/// run or launches a session, and at most [`MAX_SESSIONS`] launch, plus the two of each of
+/// the at most [`MAX_MERGE_ROUNDS`] merge rounds, so it always ends.
 pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
     let mut last = None;
     let mut launched = 0_usize;
+    let mut allowed = MAX_SESSIONS;
+    let mut reopened = 0_u8;
     loop {
         let snapshot = ports.read()?;
         match next_step(&snapshot, last) {
@@ -172,19 +189,29 @@ pub fn drive(id: MissionId, ports: &mut impl Ports) -> Result<Outcome> {
                 if ports.interrupted() {
                     return Ok(Outcome::Stopped(interrupt_stop(id)));
                 }
-                return Ok(match ports.merge()? {
-                    Ok(()) => Outcome::Merged,
-                    Err(stop) => Outcome::Stopped(stop),
-                });
+                match ports.merge()? {
+                    MergeEnd::Merged => return Ok(Outcome::Merged),
+                    MergeEnd::Stopped(stop) => return Ok(Outcome::Stopped(stop)),
+                    MergeEnd::Reopened => {
+                        reopened = reopened.saturating_add(1);
+                        if reopened > MAX_MERGE_ROUNDS {
+                            return Ok(Outcome::Stopped(Stop {
+                                reason: format!("more than {MAX_MERGE_ROUNDS} merge rounds"),
+                                next: format!("minifactory show {id}"),
+                            }));
+                        }
+                        allowed = allowed.saturating_add(MERGE_ROUND_SESSIONS);
+                    }
+                }
             }
             Step::Launch(role) => {
                 // Checked before the bound, so an interrupt is what the human is told.
                 if ports.interrupted() {
                     return Ok(Outcome::Stopped(interrupt_stop(id)));
                 }
-                if launched >= MAX_SESSIONS {
+                if launched >= allowed {
                     return Ok(Outcome::Stopped(Stop {
-                        reason: format!("more than {MAX_SESSIONS} sessions"),
+                        reason: format!("more than {allowed} sessions"),
                         next: format!("minifactory show {id}"),
                     }));
                 }
@@ -244,8 +271,10 @@ pub fn drive_step(id: MissionId, ports: &mut impl Ports) -> Result<StepEnd> {
                 return Ok(StepEnd::Stopped(interrupt_stop(id)));
             }
             return Ok(match ports.merge()? {
-                Ok(()) => StepEnd::Merged,
-                Err(stop) => StepEnd::Stopped(stop),
+                MergeEnd::Merged => StepEnd::Merged,
+                // The coder's turn is the next step.
+                MergeEnd::Reopened => StepEnd::Ran(Next::Step),
+                MergeEnd::Stopped(stop) => StepEnd::Stopped(stop),
             });
         }
         Step::Launch(role) => role,
@@ -410,7 +439,7 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
             warn_outside: false,
         }),
         Step::Merge => {
-            let command = format!("minifactory merge {id}");
+            let command = format!("minifactory run {id} --step");
             Ok(Output::new(
                 vec![command.clone()],
                 json!({ "mission": id.to_string(), "phase": "merge", "command": command }),
@@ -478,7 +507,13 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
         Outcome::Merged => None,
         Outcome::Stopped(stop) => Some(stop),
     };
-    Ok(match stop {
+    // A merge that stopped holds the mission as done, as in the queue (DEC-0042); a signal
+    // seen first holds nothing (DEC-0026).
+    let held = match stop {
+        Some(stop) if live.merge_stopped && !watch.raised() => hold_stop(id, stop).err(),
+        Some(_) | None => None,
+    };
+    let output = Ok(match stop {
         // The merge had started when the signal was seen, so it finished.
         None if watch.raised() => Output::new(
             vec![format!("merged {id} then-interrupted")],
@@ -494,6 +529,12 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
             json!({ "mission": id.to_string(), "merged": true, "steps": live.steps, "stop": null }),
         ),
         Some(stop) => stopped_output(Verb::Run, id, stop, &live.steps),
+    });
+    output.map(|mut output| {
+        if let Some((_, why)) = held {
+            output.warn(format!("{id} was not held: {}", flat(&why)));
+        }
+        output
     })
 }
 
@@ -520,8 +561,16 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
     };
     Ok(match end {
         StepEnd::Stopped(stop) => {
+            let held = if live.merge_stopped && !watch.raised() {
+                hold_stop(id, &stop).err()
+            } else {
+                None
+            };
             let mut output = stopped_output(Verb::Run, id, &stop, &live.steps);
             output.insert("next", json!(null));
+            if let Some((_, why)) = held {
+                output.warn(format!("{id} was not held: {}", flat(&why)));
+            }
             output
         }
         StepEnd::Merged if watch.raised() => Output::new(
@@ -657,28 +706,35 @@ fn carry(id: MissionId, request: &Request, watch: &Watch) -> Result<(Fate, Vec<S
         // Checked again right before the write: a hold decided before an interrupt is not
         // written after it (DEC-0026). Only the write of the record itself cannot be split.
         Disposition::Hold if watch.raised() => Fate::Interrupted,
-        Disposition::Hold => {
-            let reason = match flat(&stop.reason) {
-                blank if blank.is_empty() => "stopped".to_owned(),
-                reason => reason,
-            };
-            let next = match flat(&stop.next) {
-                blank if blank.is_empty() => format!("minifactory show {id}"),
-                next => next,
-            };
-            let held = mission::hold(&id.to_string(), &reason, &next)
-                .map_err(|err| Failure::from_error(&err).to_string())
-                .and_then(|output| match output.failure() {
-                    Some(failure) => Err(failure.to_string()),
-                    None => Ok(()),
-                });
-            match held {
-                Ok(()) => Fate::Held { reason, next },
-                Err(why) => Fate::NotHeld { reason, why },
-            }
-        }
+        Disposition::Hold => match hold_stop(id, &stop) {
+            Ok((reason, next)) => Fate::Held { reason, next },
+            Err((reason, why)) => Fate::NotHeld { reason, why },
+        },
     };
     Ok((fate, live.steps))
+}
+
+/// Records `stop` as the hold of `id` (DEC-0025): its reason and next command, one line
+/// each, or the reason and why it could not be recorded.
+fn hold_stop(id: MissionId, stop: &Stop) -> Result<(String, String), (String, String)> {
+    let reason = match flat(&stop.reason) {
+        blank if blank.is_empty() => "stopped".to_owned(),
+        reason => reason,
+    };
+    let next = match flat(&stop.next) {
+        blank if blank.is_empty() => format!("minifactory show {id}"),
+        next => next,
+    };
+    let held = mission::hold(&id.to_string(), &reason, &next)
+        .map_err(|err| Failure::from_error(&err).to_string())
+        .and_then(|output| match output.failure() {
+            Some(failure) => Err(failure.to_string()),
+            None => Ok(()),
+        });
+    match held {
+        Ok(()) => Ok((reason, next)),
+        Err(why) => Err((reason, why)),
+    }
 }
 
 /// The summary line of a mission. A merge or a hold that finished when a signal was seen
@@ -818,6 +874,8 @@ struct Live<'a> {
     steps: Vec<String>,
     /// Whether the mission was read once: what fails before is not a stop.
     read_once: bool,
+    /// Whether the merge ended in a stop, which holds the mission as `done` (DEC-0042).
+    merge_stopped: bool,
     /// Signals noticed since the run started, in any step, not only during a session.
     watch: &'a Watch,
     /// The screen drawn in place while the mission is carried, when the reader is a
@@ -842,6 +900,7 @@ impl<'a> Live<'a> {
             begun: std::time::Instant::now(),
             steps: Vec::new(),
             read_once: false,
+            merge_stopped: false,
             watch,
             screen: (crate::live::enabled() && !json).then(|| {
                 crate::live::Screen::new(crate::live::Frame {
@@ -1066,6 +1125,11 @@ impl Ports for Live<'_> {
                 word(mission.difficulty.map(|difficulty| difficulty.to_string())),
                 word(mission.model.as_ref().map(ToString::to_string)),
             );
+            if snapshot.merge_rounds > 0 {
+                frame
+                    .meta
+                    .push_str(&format!(" · merge round {}", snapshot.merge_rounds));
+            }
         }
         Ok(snapshot)
     }
@@ -1079,21 +1143,27 @@ impl Ports for Live<'_> {
         }
     }
 
-    fn merge(&mut self) -> Result<std::result::Result<(), Stop>> {
-        let (output, said) = match merge::run_said(&self.text) {
-            Ok(output) => output,
+    fn merge(&mut self) -> Result<MergeEnd> {
+        let end = self.merge_end();
+        if matches!(end, Ok(MergeEnd::Stopped(_))) {
+            self.merge_stopped = true;
+        }
+        end
+    }
+}
+
+impl Live<'_> {
+    fn merge_end(&mut self) -> Result<MergeEnd> {
+        let run = format!("minifactory run {}", self.id);
+        let (output, said) = match merge::try_said(&self.text) {
+            Ok(merge::Tried::Merged(output, said)) => (output, said),
+            Ok(merge::Tried::Conflicted(conflict)) => return self.conflicted(&conflict),
             Err(err) => {
-                return Ok(Err(stop_of(
-                    &Failure::from_error(&err),
-                    &format!("minifactory merge {}", self.id),
-                )));
+                return Ok(MergeEnd::Stopped(stop_of(&Failure::from_error(&err), &run)));
             }
         };
         if let Some(failure) = output.failure() {
-            return Ok(Err(stop_of(
-                failure,
-                &format!("minifactory merge {}", self.id),
-            )));
+            return Ok(MergeEnd::Stopped(stop_of(failure, &run)));
         }
         for warning in output.warnings() {
             warn_now(warning);
@@ -1101,11 +1171,38 @@ impl Ports for Live<'_> {
         for line in said {
             self.say(line);
         }
-        Ok(Ok(()))
+        Ok(MergeEnd::Merged)
     }
 }
 
 impl Live<'_> {
+    /// A merge that conflicted: the mission goes back to its coder for a merge round, or
+    /// stops once it has had its last (DEC-0042).
+    fn conflicted(&mut self, conflict: &merge::Conflict) -> Result<MergeEnd> {
+        let id = self.id;
+        let store = crate::init::open()?;
+        let snapshot = shown::read::<MissionSnapshot>(&store, id)?;
+        if snapshot.merge_rounds >= MAX_MERGE_ROUNDS {
+            return Ok(MergeEnd::Stopped(Stop {
+                reason: format!(
+                    "the merge of {id} into {} conflicted again after {MAX_MERGE_ROUNDS} merge rounds, in {}",
+                    conflict.base,
+                    conflict.paths.join(", ")
+                ),
+                next: format!(
+                    "resolve on minifactory/{id}, then minifactory mission release {id} and minifactory run {id}"
+                ),
+            }));
+        }
+        mission::open_merge_round(&store, id, &conflict.base, &conflict.tip, &conflict.paths)?;
+        self.say(format!(
+            "conflict {id} merge round {} {}",
+            snapshot.merge_rounds.saturating_add(1),
+            conflict.paths.join(" ")
+        ));
+        Ok(MergeEnd::Reopened)
+    }
+
     fn start_session(&mut self, role: Role) -> Result<After> {
         let id = self.id;
         let what = self.what();

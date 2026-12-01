@@ -42,6 +42,8 @@ fn filled(
         round,
         held: None,
         round_fixes: Vec::new(),
+        merge_rounds: 0,
+        merge_fix: None,
     }
 }
 
@@ -647,6 +649,8 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
             next: "minifactory show MIS-0003".to_owned(),
         }),
         round_fixes: Vec::new(),
+        merge_rounds: 0,
+        merge_fix: None,
     }
 }
 
@@ -1388,4 +1392,46 @@ fn the_answers_skip_sessions_whose_agent_did_not_run_to_its_own_end() {
     assert_eq!(of(&[ended(2, 800, how(Ending::Failed))]), None);
     // No session.
     assert_eq!(of(&[]), None);
+}
+
+// MIS-0064: a merge round is the coder's turn, whatever the round of fix.
+
+fn merging(round: u8) -> MissionSnapshot {
+    MissionSnapshot {
+        merge_rounds: 1,
+        merge_fix: Some(minifactory_model::FixId::new(1)),
+        ..snapshot(MissionState::Running, round)
+    }
+}
+
+#[test]
+fn a_merge_round_is_the_coders_turn_at_every_round_and_never_the_fixers() {
+    for round in 0..=MAX_FIX_ROUNDS {
+        let mission = merging(round);
+        assert_eq!(turn(&mission), Turn::Agent(Role::Coder), "round {round}");
+        assert_eq!(fits(&mission, Role::Coder), Ok(()), "round {round}");
+        let (why, fix) = fits(&mission, Role::Fixer).unwrap_err();
+        assert!(why.contains("the coder's"), "{why}");
+        assert!(fix.contains("minifactory run MIS-0003 --step"), "{fix}");
+    }
+}
+
+#[test]
+fn the_coder_of_a_merge_round_runs_on_the_missions_model_even_at_the_last_round() {
+    let mission = MissionSnapshot {
+        merge_rounds: 1,
+        merge_fix: Some(minifactory_model::FixId::new(1)),
+        ..filled(
+            1,
+            Lane::Full,
+            Difficulty::Medium,
+            "sonnet",
+            MissionState::Running,
+            MAX_FIX_ROUNDS,
+        )
+    };
+    assert_eq!(
+        model_of(&Models::default(), &mission, Role::Coder),
+        Ok("sonnet".to_owned())
+    );
 }

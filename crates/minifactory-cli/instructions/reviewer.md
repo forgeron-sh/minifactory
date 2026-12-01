@@ -82,6 +82,15 @@ Your standard is the previous round's items (`minifactory show <FIX-ID>`), not t
 3. Inspect the fix diff only. A new problem inside it that passes the blocking tests blocks.
 4. A variant outside the input class the previous round's item named is a note: the item missed it, not the fixer. It blocks only when normal use produces it, or when the fix diff caused it. Everything else outside the fix diff is a note and never extends the loop.
 
+## After a merge round
+
+A merge round (`minifactory show <MIS-ID>` shows `merge round <n>`) follows a conflict at the merge of a mission you judged valid. Its only item is `Merge <base> into minifactory/<MIS-ID>`, and `minifactory show <FIX-ID>` names the base commit and the conflicting paths.
+
+1. Inspect the merge commit and the diff since your last verdict, not the mission again from the start. Compare each conflicting path with the mission's intent and with what the base brought since your verdict: both must survive.
+2. Run `minifactory checks` on the merged result.
+3. Block only under the usual tests: a side of the merge lost or broken, a check that fails, a path resolved by taking one side whole when both changed behaviour. A conflict resolved cleanly is `valid`.
+4. A `not valid` verdict opens an ordinary fix round, counted as any other.
+
 ## Your review
 
 The mission drive is the coder's and the fixer's: you write nothing in it. Your review is the verdict and its findings, recorded by `minifactory review valid` or `minifactory review not-valid`, and your notes, which go to the notebook. Before the verdict, keep for yourself, in a file outside the repository, the reviewed head, the commands and their counts, the checklist table with the covering test, what you tried to break and what happened, and the process checks. Keep it short.

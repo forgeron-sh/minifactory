@@ -103,7 +103,12 @@ impl Store {
                     });
                 }
                 self.git_output_in(&path, &[], "merge", &["--abort"])?;
-                return Err(StoreError::MergeConflict { path, paths });
+                return Err(StoreError::MergeConflict {
+                    path,
+                    paths,
+                    base: base.to_owned(),
+                    tip,
+                });
             }
             Err(err) => return Err(err),
         }

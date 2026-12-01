@@ -25,6 +25,10 @@ use crate::role::Role;
 /// human (DEC-0002).
 pub const MAX_FIX_ROUNDS: u8 = 3;
 
+/// A mission whose merge conflicts this many times is sent back to its coder for a merge
+/// round each time; the next conflict holds it (DEC-0042).
+pub const MAX_MERGE_ROUNDS: u8 = 2;
+
 /// A hash of files, as lowercase hex. The model compares hashes and never computes them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -265,8 +269,12 @@ pub enum Refusal {
     OtherMission { expected: MissionId, got: MissionId },
     #[error("every item of {mission} is done: the same group must request its review")]
     ReviewNotRequested { mission: MissionId },
-    #[error("{item} must be created in the group of the verdict that opens its round")]
+    #[error("{item} must be created in the group of the verdict or conflict that opens its round")]
     FixOutsideVerdict { item: FixId },
+    #[error("{mission} already had {max} merge rounds: a human resolves the next conflict")]
+    MergeRoundsExhausted { mission: MissionId, max: u8 },
+    #[error("{item} is not the item of the open merge round")]
+    NotMergeItem { item: FixId },
     #[error("the verdict lists {item} but the group does not create it")]
     FixNotCreated { item: FixId },
     #[error("the group creates {item} but the verdict does not list it")]
@@ -362,6 +370,21 @@ pub enum SnapshotIssue {
     MissingTreeHash { milestone: MilestoneId },
     #[error("{item} claims round {round}, outside rounds 1 to {max}", max = MAX_FIX_ROUNDS)]
     FixRoundOutOfRange { item: FixId, round: u8 },
+    #[error("{mission} is at merge round {merge_rounds}, past the last merge round {max}", max = MAX_MERGE_ROUNDS)]
+    MergeRoundsOutOfRange {
+        mission: MissionId,
+        merge_rounds: u8,
+    },
+    #[error("{item} claims merge round {merge_round}, outside merge rounds 1 to {max}, or has a fix round too", max = MAX_MERGE_ROUNDS)]
+    MergeRoundOutOfRange { item: FixId, merge_round: u8 },
+    #[error("{item} claims merge round {merge_round}, but only {opened} merge rounds are opened")]
+    MergeRoundNotOpened {
+        item: FixId,
+        merge_round: u8,
+        opened: u8,
+    },
+    #[error("{mission}: its open merge item and its state disagree")]
+    MergeMismatch { mission: MissionId },
     #[error("{item} belongs to {mission}, not {expected}")]
     FixOfOtherMission {
         item: FixId,
@@ -660,7 +683,17 @@ impl Snapshot for FixSnapshot {
     fn validate(&self) -> Result<(), SnapshotIssue> {
         one_line(EntityId::Fix(self.item.id), "title", &self.item.title)?;
         let round = self.item.round;
-        if round == 0 || round > MAX_FIX_ROUNDS {
+        let merge_round = self.item.merge_round;
+        // A merge item belongs to a merge round and to no fix round; any other item to a
+        // fix round only.
+        if merge_round > 0 {
+            if round != 0 || merge_round > MAX_MERGE_ROUNDS {
+                return Err(SnapshotIssue::MergeRoundOutOfRange {
+                    item: self.item.id,
+                    merge_round,
+                });
+            }
+        } else if round == 0 || round > MAX_FIX_ROUNDS {
             return Err(SnapshotIssue::FixRoundOutOfRange {
                 item: self.item.id,
                 round,

@@ -101,6 +101,17 @@ Write `report.md` in `milestones/<MIL-ID>/` of the last milestone, in prose and 
 
 If the drive already holds notes for the mission, you are resuming after a crash, a question or a restart. Run `git log --oneline` on your branch and read the `notes.md` of the open milestone: trust them over your memory, and continue from its `next:` line. When `MINIFACTORY_ANSWERS` is set, a session of your role stopped on questions and the human has answered them: read each with `minifactory show <QST-ID>`, record the answer in the notes, then resume from the notes.
 
+## A merge round
+
+When the merge of your mission conflicts, the orchestrator sends the mission back to you: `minifactory show <MIS-ID>` shows a merge round, whose only item is `Merge <base> into minifactory/<MIS-ID>`, and `minifactory show <FIX-ID>` names the base commit and each conflicting path. Work it like a fix item, with `minifactory fix start <FIX-ID>` and `minifactory fix done <FIX-ID>`, and no contract:
+
+1. Merge the base commit the item names into the mission branch with a merge commit. No rebase and no force push: the history the reviewer judged stays.
+2. Resolve each conflict keeping the intent of both sides: what the mission does and what the base brought. Do not drop a side to make the conflict go away.
+3. Run `minifactory checks`. The checks pass on the merged result, or the merge round is not done.
+4. Commit, then `minifactory fix done <FIX-ID>`. The last one requests the review. Say in the item's notes what each side did in each path and how you kept both.
+
+A merge round is not a place to fix anything else.
+
 ## When to stop
 
 Stop the affected work, not the whole mission, when:
