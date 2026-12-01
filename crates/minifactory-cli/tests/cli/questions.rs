@@ -130,8 +130,8 @@ fn ask_creates_a_question_on_the_session_mission_for_each_role() {
         let expected = format!("QST-{number:04}");
         assert!(run.stdout.contains(&expected), "{}", run.stdout);
         let question = read(&repo, &expected);
-        assert_eq!(question.mission, second);
-        assert_eq!(question.session, id);
+        assert_eq!(question.mission, Some(second));
+        assert_eq!(question.session, Some(id));
         assert_eq!(question.role, role);
         assert_eq!(question.text, format!("Which name, {marker}?"));
         assert!(question.options.is_empty());

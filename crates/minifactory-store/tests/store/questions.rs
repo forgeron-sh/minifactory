@@ -2,6 +2,7 @@
 //! one ref per question under its identifier, a counter, the snapshot of each commit
 //! equal to the replay of its history, and sync carrying their refs.
 
+use minifactory_model::note::{NoteAuthor, NoteError, NoteLink, NoteScope};
 use minifactory_model::{
     Answer, Drive, EntityId, EntityKind, HumanForm, MissionId, Question, QuestionError,
     QuestionEvent, QuestionId, QuestionState, Refusal, Role, SessionId, Snapshot, SnapshotIssue,
@@ -209,7 +210,7 @@ fn a_refused_answer_writes_nothing() {
             refused,
             Err(StoreError::Invalid {
                 issue: SnapshotIssue::Question {
-                    error: QuestionError::NotAnAgent { .. },
+                    error: QuestionError::Note(NoteError::HumanWithSession { .. }),
                     ..
                 },
                 ..
@@ -291,4 +292,126 @@ fn a_question_reaches_a_second_clone_through_sync() {
             .count(),
         2
     );
+}
+
+// MIS-0080 milestone 1: a question written before the base reads back as it was.
+
+/// The pre-mission shape: exactly these keys, and no others.
+const OLD_QUESTION: &str = r#"{"id":"QST-0001","mission":"MIS-0001","session":"SES-0002","role":"coder","text":"Keep the old flag?","options":["yes","no"],"asked_at":1000000,"answer":null}"#;
+
+fn old_record() -> String {
+    format!(r#"{{"created":{OLD_QUESTION}}}"#)
+}
+
+/// QST-0001 written by hand in the old shape, with its counter, in the repository at `path`.
+fn write_old(path: &std::path::Path) -> String {
+    let commit = write_commit_at(
+        path,
+        "refs/minifactory/questions/QST-0001",
+        None,
+        &old_record(),
+        OLD_QUESTION,
+        "written by a test",
+    );
+    let store = Store::open(path).unwrap();
+    allocated_up_to(&store, qst(1));
+    commit
+}
+
+#[test]
+fn a_question_ref_in_the_old_shape_reads_back_blocking_at_its_mission_with_no_links() {
+    let repo = Repo::new();
+    let commit = write_old(&repo.path);
+    let store = repo.store();
+    let read = store.read::<Question>(qst(1)).unwrap().unwrap();
+    assert_eq!(read.head.to_string(), commit);
+    assert_eq!(read.snapshot, question(1));
+    assert_eq!(read.snapshot.mission, Some(mis(1)));
+    assert_eq!(read.snapshot.session, Some(SessionId::new(2)));
+    assert!(read.snapshot.blocking);
+    assert!(read.snapshot.links.is_empty());
+    assert_eq!(read.snapshot.scope(), NoteScope::Mission(mis(1)));
+    assert_eq!(store.replay::<Question>(qst(1)).unwrap(), Some(question(1)));
+    assert_eq!(store.verify::<Question>(qst(1)).unwrap(), None);
+}
+
+#[test]
+fn an_answer_appended_to_an_old_question_reads_back_answered_and_verifies() {
+    let repo = Repo::new();
+    write_old(&repo.path);
+    let store = repo.store();
+    let head = store.read::<Question>(qst(1)).unwrap().unwrap().head;
+    store
+        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "yes"), HUMAN_ACTOR)
+        .unwrap();
+    let read = store.read::<Question>(qst(1)).unwrap().unwrap().snapshot;
+    assert_eq!(read.state(), QuestionState::Answered);
+    assert!(read.blocking);
+    assert_eq!(read.mission, Some(mis(1)));
+    assert_eq!(store.verify::<Question>(qst(1)).unwrap(), None);
+}
+
+#[test]
+fn an_old_question_pushed_to_an_authority_reaches_a_second_clone_untampered() {
+    let pair = Pair::new();
+    write_old(&pair.clone);
+    let store = Store::open(&pair.clone).unwrap();
+    let fetched = store.sync("origin").unwrap();
+    assert_eq!(fetched.tampered, []);
+    let other_path = pair.second_clone();
+    let other = Store::open(&other_path).unwrap();
+    let fetched = other.sync("origin").unwrap();
+    assert_eq!(fetched.tampered, []);
+    let there = other.read::<Question>(qst(1)).unwrap().unwrap();
+    assert_eq!(there.snapshot, question(1));
+    assert!(there.snapshot.blocking);
+    assert_eq!(there, store.read::<Question>(qst(1)).unwrap().unwrap());
+    assert_eq!(other.verify::<Question>(qst(1)).unwrap(), None);
+    // And an answer given on the first clone reaches the second as before.
+    let head = store.read::<Question>(qst(1)).unwrap().unwrap().head;
+    store
+        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "no"), HUMAN_ACTOR)
+        .unwrap();
+    store.sync("origin").unwrap();
+    let fetched = other.sync("origin").unwrap();
+    assert_eq!(fetched.tampered, []);
+    assert_eq!(
+        other
+            .read::<Question>(qst(1))
+            .unwrap()
+            .unwrap()
+            .snapshot
+            .state(),
+        QuestionState::Answered
+    );
+    assert_eq!(other.verify::<Question>(qst(1)).unwrap(), None);
+}
+
+#[test]
+fn a_question_of_the_new_shape_is_stored_and_replayed_equal() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, qst(1));
+    let written = Question::write(
+        qst(1),
+        NoteAuthor {
+            role: Role::Human(HumanForm::Terminal),
+            session: None,
+        },
+        None,
+        NoteScope::Project,
+        false,
+        vec![NoteLink::Entity(EntityId::Mission(mis(1)))],
+        "Which way?",
+        Vec::new(),
+        at(ASKED),
+    )
+    .unwrap();
+    store
+        .append::<Question>(qst(1), None, &Record::Created(written.clone()), HUMAN_ACTOR)
+        .unwrap();
+    let read = store.read::<Question>(qst(1)).unwrap().unwrap().snapshot;
+    assert_eq!(read, written);
+    assert_eq!(store.replay::<Question>(qst(1)).unwrap(), Some(written));
+    assert_eq!(store.verify::<Question>(qst(1)).unwrap(), None);
 }

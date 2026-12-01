@@ -1262,7 +1262,7 @@ fn the_end_is_waiting_only_for_an_agent_that_exited_with_an_open_question() {
 fn a_role_waits_on_its_oldest_open_question_on_its_mission() {
     let asked = |number: u32, mission: MissionId, role: Role, seconds: u64| {
         let mut question = question_of(number, ses(1), false);
-        question.mission = mission;
+        question.mission = Some(mission);
         question.role = role;
         question.asked_at = Timestamp::from_unix_seconds(NOW - seconds);
         question

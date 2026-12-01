@@ -781,9 +781,9 @@ pub fn ending(ended: Ended) -> Ending {
 /// (DEC-0017): an agent that stopped on its own with a question of its session still open
 /// waits for the answer. A timeout or an interrupt says what happened instead.
 pub fn session_ending(ended: Ended, session: SessionId, questions: &[Question]) -> Ending {
-    let asked = questions
-        .iter()
-        .any(|question| question.session == session && question.state() == QuestionState::Open);
+    let asked = questions.iter().any(|question| {
+        question.session == Some(session) && question.state() == QuestionState::Open
+    });
     match ended {
         Ended::Exited(_) if asked => Ending::Waiting,
         Ended::Exited(_) | Ended::TimedOut | Ended::Interrupted(_) => ending(ended),
@@ -796,7 +796,7 @@ pub fn waiting_on(questions: &[Question], mission: MissionId, role: Role) -> Opt
     questions
         .iter()
         .filter(|question| {
-            question.mission == mission
+            question.mission == Some(mission)
                 && question.role == role
                 && question.state() == QuestionState::Open
         })
@@ -838,7 +838,7 @@ pub fn answers(
     let previous = previous?;
     let mut asked: Vec<QuestionId> = questions
         .iter()
-        .filter(|question| question.session == previous.id)
+        .filter(|question| question.session == Some(previous.id))
         .map(|question| question.id)
         .collect();
     asked.sort_unstable();

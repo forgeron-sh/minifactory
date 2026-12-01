@@ -155,21 +155,23 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
         vec![format!(
             "question {} asked {} {} {}",
             question.id,
-            question.mission,
-            question.session,
+            shown::mission_word(question.mission),
+            shown::session_word(question.session),
             question.first_line()
         )],
         json!({
             "id": question.id.to_string(),
-            "mission": question.mission.to_string(),
-            "session": question.session.to_string(),
+            "mission": question.mission.map(|id| id.to_string()),
+            "session": question.session.map(|id| id.to_string()),
             "state": question.state().as_str(),
         }),
     )
     .with_human(vec![
         crate::ui::ok(&format!(
             "{} asked  on {} by {}",
-            question.id, question.mission, question.session
+            question.id,
+            shown::mission_word(question.mission),
+            shown::session_word(question.session)
         )),
         crate::ui::note(question.first_line()),
     ]))

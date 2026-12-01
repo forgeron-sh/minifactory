@@ -9,8 +9,8 @@ use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
-    NumberedId, Question, Session, SessionEnd,
+    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -360,12 +360,22 @@ pub fn session_fields(session: &Session) -> Vec<String> {
     ]
 }
 
+/// A question's scope in a row: its mission, or `project`.
+pub fn mission_word(mission: Option<MissionId>) -> String {
+    mission.map_or_else(|| "project".to_owned(), |id| id.to_string())
+}
+
+/// A question's session in a row: its identifier, or `-` for the human.
+pub fn session_word(session: Option<SessionId>) -> String {
+    session.map_or_else(|| "-".to_owned(), |id| id.to_string())
+}
+
 /// The plain fields of a question row, in order: `mission session role asked options
 /// answered`, the options as their number and `answered` as a time or `-`.
 pub fn question_fields(question: &Question) -> Vec<String> {
     vec![
-        question.mission.to_string(),
-        question.session.to_string(),
+        mission_word(question.mission),
+        session_word(question.session),
         question.role.as_str().to_owned(),
         utc(question.asked_at),
         question.options.len().to_string(),
@@ -440,8 +450,14 @@ pub fn session_words(session: &Session) -> String {
 /// times as text in UTC, and as Unix seconds in JSON like the snapshot.
 pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, Value>) {
     let mut fields = serde_json::Map::new();
-    fields.insert("mission".to_owned(), json!(question.mission.to_string()));
-    fields.insert("session".to_owned(), json!(question.session.to_string()));
+    fields.insert(
+        "mission".to_owned(),
+        json!(question.mission.map(|id| id.to_string())),
+    );
+    fields.insert(
+        "session".to_owned(),
+        json!(question.session.map(|id| id.to_string())),
+    );
     fields.insert("role".to_owned(), json!(question.role.as_str()));
     fields.insert("text".to_owned(), json!(question.text));
     fields.insert("options".to_owned(), json!(question.options));
@@ -458,8 +474,8 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     );
     let mut text = format!(
         "mission {}  session {}  role {}  asked {}  options {}",
-        question.mission,
-        question.session,
+        mission_word(question.mission),
+        session_word(question.session),
         question.role,
         utc(question.asked_at),
         question.options.len()
@@ -475,9 +491,9 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
 pub fn question_lines(question: &Question) -> String {
     let mut lines = vec![format!(
         "session: {}  role {}  mission {}  asked {}",
-        question.session,
+        session_word(question.session),
         question.role,
-        question.mission,
+        mission_word(question.mission),
         utc(question.asked_at)
     )];
     if question.options.is_empty() {

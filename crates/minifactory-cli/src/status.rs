@@ -190,7 +190,7 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
         |question| question_waits(question.state()),
         |question| Own {
             since: Some(question.asked_at),
-            mission: Some(question.mission),
+            mission: question.mission,
             held: None,
         },
         &mut found,
