@@ -155,7 +155,7 @@ Human gates are marked (gate). An agent with a role is refused at every one of t
    body = "hello.txt holds Hello."
    ```
 
-   `minifactory mission new --from plan.toml` creates it as a draft, with its milestones and its drive. The plan never changes afterwards; a different plan is a new mission.
+   `minifactory mission new --from plan.toml` creates it as a draft, with its milestones and its drive. The plan never changes afterwards; a different plan is a new mission. The plan file may stay in the working tree, untracked: only tracked changes, or an untracked file at a path a merge writes, stop a merge.
 3. **Ready.** `minifactory show MIS-0001` shows what you validate, then `minifactory mission ready MIS-0001` (gate).
 4. **Run** (gate), from the main working tree:
 
@@ -292,6 +292,8 @@ Remove the file only when no `minifactory` command runs.
 **A push that failed.** `run` pushes its session's records when the agent stops, and only warns if it cannot (`it is recorded here, and minifactory sync sends it`). `minifactory sync` fetches from the authority, then pushes, and says what moved and what diverged.
 
 **A stop.** `run` exits 1 with the reason and the next command, for example `stopped the coder ended without moving the mission` then `next minifactory show MIS-0001` (in the human form, `✗ run MIS-0001 stopped`, the reason, and `→ minifactory show MIS-0001`). `orchestrate` carries the queue the same way: a mission that waits on a question or is in `problem` is left as it is, any other stop holds the mission, and `minifactory status` lists it with its reason; `minifactory mission release <MIS-ID>` puts it back. Ctrl-C stops the running session and starts nothing new. A command line that cannot be parsed exits 2.
+
+**A held mission.** `run` on a held mission says it is held before the reason: `✗ run MIS-0001 stopped`, then `MIS-0001 is held: <reason>` and `→ minifactory mission release MIS-0001, then minifactory run MIS-0001` (in the plain form `MIS-0001 held: <reason>`, with `held` first after the identifier). Only `mission release` leaves `held`: release it once the cause is fixed, then run again.
 
 ## 7. Repair
 
