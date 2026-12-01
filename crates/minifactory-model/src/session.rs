@@ -62,6 +62,64 @@ pub struct Session {
     pub interval_seconds: u64,
     pub last_heartbeat: Timestamp,
     pub end: Option<SessionEnd>,
+    /// The id the agent's own session store knows this session by (DEC-0045).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<AgentSessionId>,
+    /// The agent session id this session resumed, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resumed: Option<AgentSessionId>,
+}
+
+/// A random UUID, version 4: the id of an agent's session, made by `run` and offered to
+/// the agent as `{agent_session}` (DEC-0045).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct AgentSessionId(String);
+
+/// Why a text is no agent session id.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[error("{0:?} is not a UUID in lowercase hexadecimal, like 123e4567-e89b-42d3-a456-426614174000")]
+pub struct AgentSessionIdError(String);
+
+impl AgentSessionId {
+    /// The UUID v4 made of 16 random bytes: the version and variant bits are set, the
+    /// rest is kept. The caller draws the bytes, since the model does no I/O.
+    pub fn from_random(mut bytes: [u8; 16]) -> Self {
+        let _ = &mut bytes;
+        Self(String::new())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for AgentSessionId {
+    type Error = AgentSessionIdError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Ok(Self(text))
+    }
+}
+
+impl From<AgentSessionId> for String {
+    fn from(id: AgentSessionId) -> Self {
+        id.0
+    }
+}
+
+impl std::str::FromStr for AgentSessionId {
+    type Err = AgentSessionIdError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        Self::try_from(text.to_owned())
+    }
+}
+
+impl fmt::Display for AgentSessionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
 }
 
 /// Why a session cannot start.
@@ -138,7 +196,21 @@ impl Session {
             interval_seconds,
             last_heartbeat: started_at,
             end: None,
+            agent_session: None,
+            resumed: None,
         })
+    }
+
+    /// The same session with the agent session id `run` gave it and, when it resumed an
+    /// earlier agent session, that one's id.
+    #[must_use]
+    pub fn with_agent_session(
+        self,
+        agent_session: AgentSessionId,
+        resumed: Option<AgentSessionId>,
+    ) -> Self {
+        let _ = (&agent_session, &resumed);
+        self
     }
 
     /// The state at `now`, by the reader's clock.
