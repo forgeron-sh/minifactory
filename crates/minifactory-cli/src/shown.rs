@@ -2,6 +2,12 @@
 
 use std::borrow::Cow;
 
+use minifactory_model::alert::Alert;
+use minifactory_model::debt::Debt;
+use minifactory_model::defect::Defect;
+use minifactory_model::plain_note::Note;
+use minifactory_model::risk::Risk;
+use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
     NumberedId, Question, Session, SessionEnd,
@@ -106,6 +112,78 @@ impl Shown for Question {
     }
     fn body(&self) -> Option<&str> {
         Some(&self.text)
+    }
+}
+
+impl Shown for Debt {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.base.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.base.body)
+    }
+}
+
+impl Shown for Defect {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.base.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.base.body)
+    }
+}
+
+impl Shown for Risk {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.base.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.base.body)
+    }
+}
+
+impl Shown for Note {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.base.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.base.body)
+    }
+}
+
+impl Shown for Trap {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.base.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.base.body)
+    }
+}
+
+impl Shown for Alert {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.base.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.base.body)
     }
 }
 
@@ -466,13 +544,26 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
 
 /// The failure for an identifier that names nothing.
 pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
+    // Notes are read by `notes`, by type.
+    let list = match kind {
+        EntityKind::Debt
+        | EntityKind::Defect
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => format!("minifactory notes --type {kind}"),
+        EntityKind::Mission
+        | EntityKind::Milestone
+        | EntityKind::Fix
+        | EntityKind::Decision
+        | EntityKind::Drive
+        | EntityKind::Session
+        | EntityKind::Question => format!("minifactory list {}", plural(kind)),
+    };
     Failure::new(
         format!("cannot read {id}"),
         "it does not exist in this repository",
-        Some(format!(
-            "minifactory list {}, or minifactory sync to fetch it",
-            plural(kind)
-        )),
+        Some(format!("{list}, or minifactory sync to fetch it")),
     )
 }
 

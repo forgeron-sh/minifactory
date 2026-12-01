@@ -60,6 +60,8 @@ mod merge;
 mod merge_round;
 #[cfg(test)]
 mod notebook;
+#[cfg(test)]
+mod notes;
 // Through a fake agent.
 #[cfg(test)]
 #[cfg(unix)]

@@ -1,6 +1,12 @@
 //! `search`: the entities whose title, body or name holds a text. It writes nothing.
 
 use anyhow::Result;
+use minifactory_model::alert::Alert;
+use minifactory_model::debt::Debt;
+use minifactory_model::defect::Defect;
+use minifactory_model::plain_note::Note;
+use minifactory_model::risk::Risk;
+use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot, NumberedId,
     Question, Session,
@@ -134,36 +140,58 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
                 searched::<Question>(&store, query, &mut found, &mut strays)?;
             }
             EntityKind::Debt => {
-                return Err(
-                    read::not_kept(EntityKind::Debt, "cannot search debts".to_owned()).into(),
-                );
+                return Err(read::listed_by_notes(
+                    EntityKind::Debt,
+                    "cannot search debts".to_owned(),
+                )
+                .into());
             }
             EntityKind::Defect => {
-                return Err(
-                    read::not_kept(EntityKind::Defect, "cannot search defects".to_owned()).into(),
-                );
+                return Err(read::listed_by_notes(
+                    EntityKind::Defect,
+                    "cannot search defects".to_owned(),
+                )
+                .into());
             }
             EntityKind::Risk => {
-                return Err(
-                    read::not_kept(EntityKind::Risk, "cannot search risks".to_owned()).into(),
-                );
+                return Err(read::listed_by_notes(
+                    EntityKind::Risk,
+                    "cannot search risks".to_owned(),
+                )
+                .into());
             }
             EntityKind::Note => {
-                return Err(
-                    read::not_kept(EntityKind::Note, "cannot search notes".to_owned()).into(),
-                );
+                return Err(read::listed_by_notes(
+                    EntityKind::Note,
+                    "cannot search notes".to_owned(),
+                )
+                .into());
             }
             EntityKind::Trap => {
-                return Err(
-                    read::not_kept(EntityKind::Trap, "cannot search traps".to_owned()).into(),
-                );
+                return Err(read::listed_by_notes(
+                    EntityKind::Trap,
+                    "cannot search traps".to_owned(),
+                )
+                .into());
             }
             EntityKind::Alert => {
-                return Err(
-                    read::not_kept(EntityKind::Alert, "cannot search alerts".to_owned()).into(),
-                );
+                return Err(read::listed_by_notes(
+                    EntityKind::Alert,
+                    "cannot search alerts".to_owned(),
+                )
+                .into());
             }
         }
+    }
+    // The notes are searched with the other entities when no type is given: the parser
+    // takes none of them as a type, `notes` reads them by type.
+    if kind.is_none() {
+        searched::<Debt>(&store, query, &mut found, &mut strays)?;
+        searched::<Defect>(&store, query, &mut found, &mut strays)?;
+        searched::<Risk>(&store, query, &mut found, &mut strays)?;
+        searched::<Note>(&store, query, &mut found, &mut strays)?;
+        searched::<Trap>(&store, query, &mut found, &mut strays)?;
+        searched::<Alert>(&store, query, &mut found, &mut strays)?;
     }
     let mut text: Vec<String> = Vec::new();
     for hit in &found {

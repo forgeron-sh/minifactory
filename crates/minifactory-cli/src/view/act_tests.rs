@@ -673,3 +673,65 @@ fn a_done_mission_in_queued_is_held_from_the_view_and_released_back_to_done() {
     let queued = items(&snapshot, Section::Queued, f.now);
     assert!(queued.iter().any(|item| item.id == "MIS-0004"));
 }
+
+/// MIS-0078 milestone 4: a raised alert is in the waiting section, and no key is bound
+/// for it: acknowledging stays `minifactory note acknowledge`.
+#[test]
+fn a_raised_alert_is_listed_in_waiting_and_the_act_keys_offer_nothing_for_it() {
+    use minifactory_model::alert::Alert;
+    use minifactory_model::note::{Level, NoteAuthor, NoteLink, NoteScope};
+    use minifactory_model::{AlertId, EntityId};
+
+    let f = seeded();
+    let human = crate::drive::role_of(crate::actor::Actor::Human);
+    let id = f.store.allocate::<AlertId>(human).expect("id");
+    let alert = Alert::write(
+        id,
+        "Disk almost full",
+        "",
+        NoteScope::Project,
+        NoteAuthor {
+            role: human,
+            session: None,
+        },
+        None,
+        vec![NoteLink::Entity(EntityId::Mission(MissionId::new(1)))],
+        Level::Critical,
+        Timestamp::from_unix_seconds(5),
+    )
+    .expect("an alert");
+    f.store
+        .append::<Alert>(id, None, &Record::Created(alert), human)
+        .expect("alert");
+
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let rows = items(&snapshot, Section::Waiting, f.now);
+    let row = rows
+        .iter()
+        .find(|row| row.id == "ALR-0001")
+        .expect("the alert waits");
+    assert!(row.text.contains("raised"), "{}", row.text);
+    assert!(row.text.contains("Disk almost full"), "{}", row.text);
+
+    let mut app = App::new(snapshot);
+    for event in goto(&f, Section::Waiting, "ALR-0001") {
+        app.press(event);
+    }
+    assert!(app.keys().is_empty(), "{:?}", app.keys());
+    // The keys of the other acts do nothing on it, in the list and in its detail.
+    for _ in 0..2 {
+        for c in ['v', 'x', 'a', 'h', 'u', 'd'] {
+            assert!(matches!(app.press(k(c)), Flow::Continue), "{c}");
+            assert!(app.keys().is_empty(), "{c}: {:?}", app.keys());
+        }
+        app.press(key(ENTER));
+    }
+    // Nothing was carried out: the alert is raised still.
+    let kept = f
+        .store
+        .read::<Alert>(id)
+        .expect("reads")
+        .expect("exists")
+        .snapshot;
+    assert_eq!(kept.status.as_str(), "raised");
+}

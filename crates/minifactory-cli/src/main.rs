@@ -19,7 +19,9 @@ mod logs;
 mod merge;
 mod milestone;
 mod mission;
+mod note;
 mod notebook;
+mod notes;
 mod orchestrate;
 mod output;
 mod overview;
@@ -48,7 +50,7 @@ use clap::error::ErrorKind;
 use crate::actor::Actor;
 use crate::cli::{
     Cli, Command, DecisionCommand, DriveCommand, FixCommand, MilestoneCommand, MissionCommand,
-    QuestionCommand, ReviewCommand,
+    NoteCommand, QuestionCommand, ReviewCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -107,6 +109,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Search { text, kind } => search::run(&text, kind.map(cli::Kind::entity)),
         Command::Diff { id, from, to } => diff::run(&id, from, to),
         Command::Notebook { mission, all } => notebook::run(mission.as_deref(), all),
+        Command::Notes(args) => notes::run(&args, json),
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Agents { check } => agents::run(check),
@@ -207,6 +210,18 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask { text, options } => question::ask(&text, options),
+        },
+        Command::Note(command) => match command {
+            NoteCommand::Write(args) => note::write(&args),
+            NoteCommand::Claim { id, link } => note::claim(&id, &link),
+            NoteCommand::Fix { id } => note::fix(&id),
+            NoteCommand::Mitigate { id } => note::mitigate(&id),
+            NoteCommand::Obsolete { id, reason } => note::obsolete(&id, &reason),
+            NoteCommand::Archive { id } => note::archive(&id),
+            NoteCommand::MoveToProject { id } => note::move_to_project(&id),
+            NoteCommand::Accept { id } => note::accept(&id),
+            NoteCommand::Acknowledge { id } => note::acknowledge(&id),
+            NoteCommand::Close { id } => note::close(&id),
         },
     }
 }

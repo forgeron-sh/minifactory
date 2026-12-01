@@ -234,6 +234,30 @@ fn every_write_command_waits_for_the_store_lock() {
         ),
         (Some("fixer"), vec!["fix", "start", "FIX-0001"]),
         (Some("fixer"), vec!["fix", "done", "FIX-0001"]),
+        (
+            None,
+            vec![
+                "note", "write", "note", "--title", "T", "--scope", "project",
+            ],
+        ),
+        (
+            Some("coder"),
+            vec!["note", "claim", "DBT-0001", "--link", "MIL-0001"],
+        ),
+        (Some("reviewer"), vec!["note", "fix", "DBT-0001"]),
+        (Some("reviewer"), vec!["note", "mitigate", "RSK-0001"]),
+        (
+            Some("reviewer"),
+            vec!["note", "obsolete", "DBT-0001", "gone"],
+        ),
+        (Some("reviewer"), vec!["note", "archive", "NTE-0001"]),
+        (
+            Some("reviewer"),
+            vec!["note", "move-to-project", "DBT-0001"],
+        ),
+        (None, vec!["note", "accept", "RSK-0001"]),
+        (None, vec!["note", "acknowledge", "ALR-0001"]),
+        (None, vec!["note", "close", "ALR-0001"]),
     ];
     let children: Vec<(Vec<&str>, Child)> = commands
         .iter()

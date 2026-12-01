@@ -19,32 +19,67 @@ use crate::write::{Fault, now, retried, writer};
 
 const ASK: &str = "cannot ask a question";
 
+/// What a command that writes from an agent session says in the session checks: the
+/// failure, what comes from the session, and what the agent does to fix it.
+pub struct FromSession {
+    pub what: String,
+    /// "a question", as in "a question comes from a live session".
+    pub subject: &'static str,
+    /// "ask", as in "ask from the agent session minifactory run launched".
+    pub verb: &'static str,
+}
+
+impl FromSession {
+    fn ask() -> Self {
+        Self {
+            what: ASK.to_owned(),
+            subject: "a question",
+            verb: "ask",
+        }
+    }
+}
+
 /// The session this process runs in, as `run` named it.
-fn session_of_env() -> Result<SessionId, Failure> {
+pub fn session_of_env(from: &FromSession) -> Result<SessionId, Failure> {
+    let FromSession {
+        what,
+        subject,
+        verb,
+    } = from;
     let Some(value) = std::env::var_os(SESSION_VAR) else {
         return Err(Failure::new(
-            ASK,
-            format!("{SESSION_VAR} is not set: a question comes from a session that run launched"),
-            Some("ask from the agent session minifactory run launched".to_owned()),
+            what,
+            format!("{SESSION_VAR} is not set: {subject} comes from a session that run launched"),
+            Some(format!(
+                "{verb} from the agent session minifactory run launched"
+            )),
         ));
     };
     let value = value.to_string_lossy();
     value.parse::<SessionId>().map_err(|err| {
         Failure::new(
-            ASK,
+            what,
             format!("{SESSION_VAR}={value:?} is not a session identifier: {err}"),
-            Some("ask from the agent session minifactory run launched".to_owned()),
+            Some(format!(
+                "{verb} from the agent session minifactory run launched"
+            )),
         )
     })
 }
 
-/// The session a question is asked from: it exists, has not ended, and runs `role`, so
+/// The session a command writes from: it exists, has not ended, and runs `role`, so
 /// its mission is the one the agent works on.
-fn live_session(store: &Store, id: SessionId, role: Role) -> Result<Session, Fault> {
+pub fn live_session(
+    store: &Store,
+    id: SessionId,
+    role: Role,
+    from: &FromSession,
+) -> Result<Session, Fault> {
+    let FromSession { what, subject, .. } = from;
     let fix = || Some(format!("minifactory show {id}"));
     let Some(entry) = store.read::<Session>(id)? else {
         return Err(Failure::new(
-            ASK,
+            what,
             format!("{SESSION_VAR} names {id}, which does not exist in this repository"),
             Some("minifactory list sessions".to_owned()),
         )
@@ -53,10 +88,10 @@ fn live_session(store: &Store, id: SessionId, role: Role) -> Result<Session, Fau
     let session = entry.snapshot;
     let why = match session.end {
         Some(SessionEnd::Ended { .. }) => Some(format!(
-            "{id} has ended: a question comes from a live session"
+            "{id} has ended: {subject} comes from a live session"
         )),
         Some(SessionEnd::Lost { .. }) => Some(format!(
-            "{id} was lost: a question comes from a live session"
+            "{id} was lost: {subject} comes from a live session"
         )),
         None if session.role != role => Some(format!(
             "{id} is a session of the {}, and this session's role is {role}",
@@ -67,9 +102,9 @@ fn live_session(store: &Store, id: SessionId, role: Role) -> Result<Session, Fau
     match why {
         // A session of another role is a refusal; an ended one is a failure.
         Some(why) if session.role != role && session.end.is_none() => {
-            Err(Failure::new(ASK, why, fix()).refused().into())
+            Err(Failure::new(what, why, fix()).refused().into())
         }
-        Some(why) => Err(Failure::new(ASK, why, fix()).into()),
+        Some(why) => Err(Failure::new(what, why, fix()).into()),
         None => Ok(session),
     }
 }
@@ -87,7 +122,8 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
         }
         Actor::Agent(role) => role,
     };
-    let session = session_of_env()?;
+    let from = FromSession::ask();
+    let session = session_of_env(&from)?;
     let rule = |err| {
         Failure::new(
             ASK,
@@ -100,7 +136,7 @@ pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
-        let live = live_session(writer.store(), session, role)?;
+        let live = live_session(writer.store(), session, role, &from)?;
         let id = writer.allocate::<QuestionId>(role)?;
         let question = Question::ask(
             id,

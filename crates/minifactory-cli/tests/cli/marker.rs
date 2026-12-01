@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-const WRITING: [&[&str]; 32] = [
+const WRITING: [&[&str]; 42] = [
     &["init"],
     &["agents"],
     &["sync"],
@@ -37,6 +37,18 @@ const WRITING: [&[&str]; 32] = [
     &["fix", "done", "FIX-0001"],
     &["question", "ask", "why"],
     &["answer", "QST-0001", "yes"],
+    &[
+        "note", "write", "note", "--title", "T", "--scope", "project",
+    ],
+    &["note", "claim", "DBT-0001", "--link", "MIL-0001"],
+    &["note", "fix", "DBT-0001"],
+    &["note", "mitigate", "RSK-0001"],
+    &["note", "obsolete", "DBT-0001", "gone"],
+    &["note", "archive", "NTE-0001"],
+    &["note", "move-to-project", "DBT-0001"],
+    &["note", "accept", "RSK-0001"],
+    &["note", "acknowledge", "ALR-0001"],
+    &["note", "close", "ALR-0001"],
     &[
         "drive",
         "create",
@@ -218,8 +230,9 @@ fn a_read_command_ignores_a_malformed_marker() {
     let repo = repository();
     let home = repo.outside();
     // The read commands that derive no actor (DEC-0035).
-    let reads: [&[&str]; 8] = [
+    let reads: [&[&str]; 9] = [
         &["list", "missions"],
+        &["notes", "--all"],
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],
