@@ -1,7 +1,7 @@
 +++
 id = "MIS-0073"
 title = "The run screen shows every phase of the mission from the start, with its state, also when run resumes"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
