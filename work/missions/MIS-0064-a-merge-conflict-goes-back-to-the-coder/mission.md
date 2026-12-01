@@ -1,7 +1,7 @@
 +++
 id = "MIS-0064"
 title = "A merge conflict opens a merge round that the coder works and the reviewer judges (DEC-0042)"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
