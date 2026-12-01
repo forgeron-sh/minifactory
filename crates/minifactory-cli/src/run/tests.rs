@@ -42,6 +42,8 @@ fn filled(
         round,
         held: None,
         round_fixes: Vec::new(),
+        merge_rounds: 0,
+        merge_fix: None,
     }
 }
 
@@ -647,6 +649,8 @@ fn snapshot(state: MissionState, round: u8) -> MissionSnapshot {
             next: "minifactory show MIS-0003".to_owned(),
         }),
         round_fixes: Vec::new(),
+        merge_rounds: 0,
+        merge_fix: None,
     }
 }
 

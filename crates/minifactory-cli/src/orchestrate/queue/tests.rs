@@ -18,6 +18,8 @@ fn candidate(number: u32, state: MissionState, validated: Option<Timestamp>) -> 
             round: 0,
             held: None,
             round_fixes: Vec::new(),
+            merge_rounds: 0,
+            merge_fix: None,
         },
         validated,
         merged: false,

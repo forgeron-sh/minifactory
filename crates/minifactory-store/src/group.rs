@@ -186,7 +186,9 @@ fn advanced(group: &Group) -> Option<MissionId> {
             | MissionEvent::Started { .. }
             | MissionEvent::Held { .. }
             | MissionEvent::Released { .. }
-            | MissionEvent::Abandoned { .. },
+            | MissionEvent::Abandoned { .. }
+            // A conflict sends a done mission back to work: it passes no item.
+            | MissionEvent::Conflicted { .. },
         )
         | Change::Milestone(_)
         | Change::Fix(_)
