@@ -1,11 +1,11 @@
 //! Milestone 2: the layout of DEC-0009 and the objects of an entity's ref.
 
 use minifactory_model::{
-    Board, BoardError, Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId,
+    Board, BoardError, DebtId, Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId,
     FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, Snapshot,
     SnapshotIssue,
 };
-use minifactory_store::layout::{counter_ref, entity_ref};
+use minifactory_store::layout::{self, Named, counter_ref, entity_ref};
 use minifactory_store::{Record, StoreError, Stray, StrayReason};
 
 use crate::common::*;
@@ -31,6 +31,10 @@ fn ref_names_are_exactly_those_of_dec_0009() {
             "refs/minifactory/drives/DRV-0001",
         ),
         (
+            EntityId::Debt(DebtId::new(1)),
+            "refs/minifactory/debts/DBT-0001",
+        ),
+        (
             EntityId::Milestone(mil(12345)),
             "refs/minifactory/milestones/MIL-12345",
         ),
@@ -46,9 +50,23 @@ fn ref_names_are_exactly_those_of_dec_0009() {
         (EntityKind::Fix, "refs/minifactory/counters/fixes"),
         (EntityKind::Decision, "refs/minifactory/counters/decisions"),
         (EntityKind::Drive, "refs/minifactory/counters/drives"),
+        (EntityKind::Debt, "refs/minifactory/counters/debts"),
     ] {
         assert_eq!(counter_ref(kind), name);
     }
+    // `named` reads both back: a debt entity and the debt counter.
+    assert_eq!(
+        layout::named("refs/minifactory/debts/DBT-0001"),
+        Some(Named::Entity(EntityId::Debt(DebtId::new(1))))
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/counters/debts"),
+        Some(Named::Counter(EntityKind::Debt))
+    );
+    assert_eq!(layout::folder(EntityKind::Debt), "debts");
+    // A debt's identifier in another folder, and another's in debts/.
+    assert_eq!(layout::named("refs/minifactory/questions/DBT-0001"), None);
+    assert_eq!(layout::named("refs/minifactory/debts/QST-0001"), None);
 }
 
 /// One entity of every type, written with plumbing commands.

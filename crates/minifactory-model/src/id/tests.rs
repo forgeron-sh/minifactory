@@ -277,3 +277,75 @@ fn next_refuses_to_wrap_around() {
     let err = next(Some(MissionId::new(u32::MAX))).unwrap_err();
     assert!(err.to_string().contains("mission"));
 }
+
+#[test]
+fn a_debt_identifier_is_an_entity_kind_of_its_own() {
+    assert_eq!(EntityKind::Debt.prefix(), "DBT");
+    assert_eq!(EntityKind::Debt.as_str(), "debt");
+    assert_eq!(EntityKind::Debt.to_string(), "debt");
+    assert!(EntityKind::ALL.contains(&EntityKind::Debt));
+    assert_eq!(EntityKind::ALL.len(), 8);
+    assert_eq!(<DebtId as NumberedId>::KIND, EntityKind::Debt);
+}
+
+#[test]
+fn a_debt_identifier_parses_and_prints_back() {
+    round_trips::<DebtId>(&["DBT-0001", "DBT-0042", "DBT-12345"]);
+    round_trips::<EntityId>(&["DBT-0042"]);
+    assert_eq!(
+        "DBT-0042".parse::<EntityId>().unwrap(),
+        EntityId::Debt(DebtId::new(42))
+    );
+    assert_eq!(
+        "DBT-0042".parse::<EntityId>().unwrap().kind(),
+        EntityKind::Debt
+    );
+    assert_eq!(EntityId::Debt(DebtId::new(42)).to_string(), "DBT-0042");
+    for bad in [
+        "DBT-0000",
+        "DBT-042",
+        "DBT-00042",
+        "dbt-0001",
+        "DBT0001",
+        "QST-0001",
+    ] {
+        assert!(bad.parse::<DebtId>().is_err(), "{bad}");
+    }
+    assert!("DBT-0001".parse::<QuestionId>().is_err());
+    assert!("DBT-0001".parse::<MissionId>().is_err());
+}
+
+#[test]
+fn a_debt_has_its_own_counter() {
+    assert_eq!(next::<DebtId>(None).unwrap(), DebtId::new(1));
+    assert_eq!(next(Some(DebtId::new(9))).unwrap(), DebtId::new(10));
+    assert_eq!(DebtId::new(7).number(), 7);
+}
+
+#[test]
+fn a_debt_is_no_work_item() {
+    assert!("DBT-0001".parse::<WorkItemId>().is_err());
+}
+
+#[test]
+fn a_debt_identifier_is_written_as_its_text() {
+    let json = serde_json::to_string(&DebtId::new(3)).unwrap();
+    assert_eq!(json, "\"DBT-0003\"");
+    assert_eq!(
+        serde_json::from_str::<DebtId>(&json).unwrap(),
+        DebtId::new(3)
+    );
+    assert!(serde_json::from_str::<DebtId>("\"DEC-0001\"").is_err());
+}
+
+#[test]
+fn an_entity_identifier_is_written_as_its_text() {
+    for text in ["MIS-0001", "DRV-0002", "QST-0003", "DBT-0004"] {
+        let id: EntityId = text.parse().unwrap();
+        let json = serde_json::to_string(&id).unwrap();
+        assert_eq!(json, format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<EntityId>(&json).unwrap(), id);
+    }
+    assert!(serde_json::from_str::<EntityId>("\"ABC-0001\"").is_err());
+    assert!(serde_json::from_str::<EntityId>("\"MIS-0000\"").is_err());
+}

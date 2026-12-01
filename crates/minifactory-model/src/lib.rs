@@ -3,11 +3,13 @@
 //! This crate does no I/O: the same rules must run in the CLI, in a supervision app and
 //! in any future server.
 
+pub mod debt;
 pub mod drive;
 pub mod entity;
 pub mod flow;
 pub mod glob;
 pub mod id;
+pub mod note;
 pub mod progress;
 pub mod question;
 pub mod role;
@@ -27,7 +29,7 @@ pub use flow::{
     state_names,
 };
 pub use id::{
-    DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
+    DebtId, DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
     MissionId, NumberedId, QuestionId, SessionId, WorkItemId, next,
 };
 pub use progress::{

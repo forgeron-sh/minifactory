@@ -18,6 +18,7 @@ use crate::id::{
     DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId,
     WorkItemId,
 };
+use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
 use crate::role::Role;
 
@@ -340,6 +341,39 @@ pub enum Refusal {
     BlankAnswer { question: QuestionId },
     /// A session is lost only once its last heartbeat is stale; times are in seconds
     /// since the Unix epoch.
+    /// Notes are named by [`EntityId`], and `event` by what it does, so every note type
+    /// reuses these variants.
+    #[error("{note}: {role} cannot {event}")]
+    NoteRole {
+        note: EntityId,
+        role: Role,
+        event: &'static str,
+    },
+    #[error("{note} is {status}: it cannot {event}, only an open note can")]
+    NoteNotOpen {
+        note: EntityId,
+        status: &'static str,
+        event: &'static str,
+    },
+    /// Times are in seconds since the Unix epoch.
+    #[error(
+        "{note}: an event at {} cannot come before the note was written, at {} (Unix seconds)",
+        .at.as_unix_seconds(),
+        .written.as_unix_seconds()
+    )]
+    NoteBackwards {
+        note: EntityId,
+        at: Timestamp,
+        written: Timestamp,
+    },
+    #[error("{note} is already at the project scope")]
+    NoteAlreadyProject { note: EntityId },
+    #[error("{note}: a fix claim cannot link {link}: it links code, a fix item or a milestone")]
+    NoteClaimLink { note: EntityId, link: NoteLink },
+    #[error("{note}: the link is refused: {error}")]
+    NoteLinkRefused { note: EntityId, error: NoteError },
+    #[error("{note}: the reason is refused: {error}")]
+    NoteReason { note: EntityId, error: NoteError },
     #[error("{session} still runs at {} (Unix seconds): it cannot be recorded as lost", .at.as_unix_seconds())]
     SessionRunning { session: SessionId, at: Timestamp },
 }
@@ -421,6 +455,24 @@ pub enum SnapshotIssue {
     QuestionBlankAnswer { question: QuestionId },
     #[error("{question} is answered before it was asked")]
     QuestionAnsweredBefore { question: QuestionId },
+    /// A note breaks a rule of its writing. Notes are named by [`EntityId`] so every note
+    /// type reuses these variants.
+    #[error("{note}: {error}")]
+    Note { note: EntityId, error: NoteError },
+    #[error("{note} holds a fix claim by {role}: only a coder or a fixer claims a fix")]
+    NoteClaimRole { note: EntityId, role: Role },
+    #[error(
+        "{note} holds a fix claim linking {link}: a claim links code, a fix item or a milestone"
+    )]
+    NoteClaimLink { note: EntityId, link: NoteLink },
+    #[error("{note} holds a time earlier than the time it was written")]
+    NoteBackwards { note: EntityId },
+    #[error("{note}: its status and its record of who set it disagree")]
+    NoteStatusRecord { note: EntityId },
+    #[error("{note} was set by {role}: only a reviewer or the human sets it")]
+    NoteRecordRole { note: EntityId, role: Role },
+    #[error("{note} is obsolete with no reason")]
+    NoteNoReason { note: EntityId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

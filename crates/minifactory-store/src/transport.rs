@@ -7,9 +7,9 @@ use std::path::Path;
 use std::process::Command;
 
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Session,
-    SessionId,
+    DebtId, Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot,
+    MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId,
+    Session, SessionId,
 };
 
 use crate::layout::{self, Named};
@@ -570,6 +570,9 @@ impl Store {
             Named::Entity(EntityId::Drive(id)) => self.mismatch::<Drive>(id),
             Named::Entity(EntityId::Session(id)) => self.mismatch::<Session>(id),
             Named::Entity(EntityId::Question(id)) => self.mismatch::<Question>(id),
+            // Nothing in this version writes a debt, so there is no history to check its
+            // snapshot against; the mission that stores debts replaces this arm.
+            Named::Entity(EntityId::Debt(_)) => Ok(None),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -577,6 +580,7 @@ impl Store {
             Named::Counter(EntityKind::Drive) => self.counter_moved_back::<DriveId>(),
             Named::Counter(EntityKind::Session) => self.counter_moved_back::<SessionId>(),
             Named::Counter(EntityKind::Question) => self.counter_moved_back::<QuestionId>(),
+            Named::Counter(EntityKind::Debt) => self.counter_moved_back::<DebtId>(),
             Named::Content(_) => Ok(None),
         }
     }
@@ -612,7 +616,8 @@ impl Store {
             EntityId::Decision(_)
             | EntityId::Drive(_)
             | EntityId::Session(_)
-            | EntityId::Question(_) => None,
+            | EntityId::Question(_)
+            | EntityId::Debt(_) => None,
         })
     }
 
