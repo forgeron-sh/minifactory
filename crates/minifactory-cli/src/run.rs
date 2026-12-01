@@ -558,6 +558,32 @@ pub fn plan(
     })
 }
 
+/// A new agent session id: 16 random bytes from the system, made a UUID v4 by the model.
+fn new_agent_session(what: &str) -> Result<AgentSessionId, Failure> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|err| {
+        Failure::new(
+            what,
+            format!("cannot draw an agent session id from the system: {err}"),
+            None,
+        )
+    })?;
+    Ok(AgentSessionId::from_random(bytes))
+}
+
+/// [`plan`], its failure told as a fault of the configuration file at `path`.
+fn plan_of(
+    config: &AgentConfig,
+    mission: &MissionSnapshot,
+    role: Role,
+    lane: Option<Lane>,
+    launching: &Launching,
+    path: &Path,
+    what: &str,
+) -> Result<LaunchPlan, Failure> {
+    plan(config, mission, role, lane, launching).map_err(|issue| config_failure(what, path, &issue))
+}
+
 /// Who has the next step on a mission, read from its board.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turn {
@@ -1176,14 +1202,19 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     refuse_inside_tree(&store, &path, &what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
-    let plan = plan(
+    let launching = match resumable(&config, read.board().mission(), role, &ran, &host()) {
+        Some(earlier) => Launching::Resume(earlier),
+        None => Launching::Fresh(new_agent_session(&what)?),
+    };
+    let plan = plan_of(
         &config,
         read.board().mission(),
         role,
         request.lane,
-        &Launching::Fresh(AgentSessionId::from_random([0; 16])),
-    )
-    .map_err(|issue| config_failure(&what, &path, &issue))?;
+        &launching,
+        &path,
+        &what,
+    )?;
     let outside_line = outside_worktree_line(&store, id, role).filter(|_| request.warn_outside);
     let planted_line = planted.as_ref().map(|planted| {
         format!(
@@ -1215,7 +1246,6 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     for line in &unreadable {
         warn_now(line);
     }
-    let told = unreadable;
     let ignored = ignored_signals().map_err(|why| {
         Failure::new(
             &what,
@@ -1243,7 +1273,107 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // Last of the refusals: one about the role or the mission is more useful than one
     // about the clock. Checked before the session is recorded, so it records nothing.
     deadline(request.timeout, &what)?;
-    let mut recorder = Recorder::start(&store, id, role, config.heartbeat_seconds, &what)?;
+    let mut told = unreadable;
+    let mut ctx = Attempt {
+        request,
+        store: &store,
+        id,
+        role,
+        what: &what,
+        path: &path,
+        read: &read,
+        config_heartbeat: config.heartbeat_seconds,
+        answered: answered.as_deref(),
+        ignored,
+        watch: &watch,
+        told: &mut told,
+        resume_failed: false,
+    };
+    let output = launch_session(&mut ctx, &launching, &plan)?;
+    if !ctx.resume_failed {
+        return Ok(output);
+    }
+    // One fresh launch of the same role, and no other: whatever it does is the outcome.
+    // What the failed one printed is already out; its warnings go with the new output.
+    let fresh = Launching::Fresh(new_agent_session(&what)?);
+    let plan = plan_of(
+        &config,
+        read.board().mission(),
+        role,
+        request.lane,
+        &fresh,
+        &path,
+        &what,
+    )?;
+    deadline(request.timeout, &what)?;
+    ctx.resume_failed = false;
+    let mut next = launch_session(&mut ctx, &fresh, &plan)?;
+    for warning in output.warnings() {
+        next.warn(warning.clone());
+    }
+    Ok(next)
+}
+
+/// What one launch of a session needs besides how it starts; the same for the resume and
+/// the fresh launch that may follow it.
+struct Attempt<'a> {
+    request: &'a Request<'a>,
+    store: &'a Store,
+    id: MissionId,
+    role: Role,
+    what: &'a str,
+    /// The configuration file, named when the program cannot be launched.
+    path: &'a Path,
+    /// The mission's board as the run read it, before any session.
+    read: &'a minifactory_store::BoardRead,
+    config_heartbeat: NonZeroU64,
+    answered: Option<&'a str>,
+    ignored: crate::session::Ignored,
+    watch: &'a Watch,
+    /// The unreadable questions already said, so none is said twice.
+    told: &'a mut Vec<String>,
+    /// Set when the session was a resume that failed and a fresh launch is to follow.
+    resume_failed: bool,
+}
+
+/// Whether the mission's board differs from `before`. A board that cannot be read counts
+/// as moved: with no way to tell, a second launch could repeat what the first did.
+fn moved_since(
+    store: &Store,
+    id: MissionId,
+    what: &str,
+    before: &minifactory_model::Board,
+) -> bool {
+    crate::mission::board(store, id, what).map_or(true, |after| after.board() != before)
+}
+
+/// One line added to the log of a session. A log that cannot be written is left as it is:
+/// the line is also said on stderr.
+fn append_to_log(path: &Path, line: &str) {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path);
+    if let Ok(mut file) = file {
+        if writeln!(file, "{line}").is_err() {
+            warn_now("cannot write the line to the session log");
+        }
+    }
+}
+
+/// Records one session, launches the agent in it and waits for it: everything `run` does
+/// once the launch is certain.
+fn launch_session(
+    ctx: &mut Attempt<'_>,
+    launching: &Launching,
+    plan: &LaunchPlan,
+) -> Result<Output> {
+    let (store, id, role, what, path, read, watch) = (
+        ctx.store, ctx.id, ctx.role, ctx.what, ctx.path, ctx.read, ctx.watch,
+    );
+    let config_heartbeat = ctx.config_heartbeat;
+    let mut recorder = Recorder::start(store, id, role, config_heartbeat, what, launching)?;
     recorder.watch(&read.board().mission().mission);
     // Taken again at the spawn: the session's creation and its push are `run`'s time,
     // not the agent's.
@@ -1256,7 +1386,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
         output.failed(failure)
     };
-    let deadline = match deadline(request.timeout, &what) {
+    let deadline = match deadline(ctx.request.timeout, what) {
         Ok(deadline) => deadline,
         Err(failure) => {
             recorder.end(Ending::Failed);
@@ -1267,7 +1397,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     command.env(SESSION_VAR, recorder.id.to_string());
     // Never inherited: a value left in the caller's shell would name answers that are
     // not this session's.
-    match &answered {
+    match ctx.answered {
         Some(answered) => command.env(ANSWERS_VAR, answered),
         None => command.env_remove(ANSWERS_VAR),
     };
@@ -1298,9 +1428,14 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         &mut command,
         &crate::logs::path(store.common_dir(), recorder.id),
     );
-    let ended = spawn_and_wait_with(command, deadline, ignored, relay, Some(&watch), &mut || {
-        recorder.tick()
-    });
+    let ended = spawn_and_wait_with(
+        command,
+        deadline,
+        ctx.ignored,
+        relay,
+        Some(watch),
+        &mut || recorder.tick(),
+    );
     // Before the session's end is recorded: a reader that sees it ended sees its log whole.
     capture.finish();
     let ended = match ended {
@@ -1310,12 +1445,12 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             recorder.end(Ending::Failed);
             let failure = match err {
                 SessionError::NotStarted(_) => Failure::new(
-                    &what,
+                    what,
                     format!("cannot launch {}: {err}", plan.program),
                     Some(format!("check command in {}", path.display())),
                 ),
                 SessionError::NotWaited(_) => Failure::new(
-                    &what,
+                    what,
                     format!("cannot wait for {}: {err}", plan.program),
                     None,
                 ),
@@ -1324,11 +1459,11 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
     };
     // Read once the agent stopped, so the questions it asked are there.
-    let asked = match questions(&store) {
+    let asked = match questions(store) {
         Ok((asked, unreadable)) => {
             // One line per question for the whole run: those read before are not said again.
             for line in unreadable {
-                if !told.contains(&line) {
+                if !ctx.told.contains(&line) {
                     warn_now(&line);
                 }
             }
@@ -1343,6 +1478,17 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
     };
     let how = session_ending(ended, recorder.id, &asked);
+    // A resume that failed without moving the mission is followed by a fresh launch
+    // (DEC-0045). Said in the resumed session's log before its end keeps the log.
+    if let Some(earlier) = launching.resumed()
+        && matches!(how, Ending::Exited { code } if code != 0)
+        && !moved_since(store, id, what, read.board())
+    {
+        let line = format!("resume of {earlier} failed, launching fresh");
+        append_to_log(&crate::logs::path(store.common_dir(), recorder.id), &line);
+        warn_now(&line);
+        ctx.resume_failed = true;
+    }
     recorder.end(how);
     let session = recorder.id.to_string();
     let warn = |mut output: Output| {
@@ -1366,7 +1512,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             ))
         }
         Ended::TimedOut => {
-            let seconds = request.timeout.map_or(0, NonZeroU64::get);
+            let seconds = ctx.request.timeout.map_or(0, NonZeroU64::get);
             let unit = if seconds == 1 { "second" } else { "seconds" };
             Ok(warn(Output::new(Vec::new(), summary(json!("timed out"))))
                 .failed(Failure::new(
@@ -1437,6 +1583,7 @@ impl<'a> Recorder<'a> {
         role: Role,
         interval: NonZeroU64,
         what: &str,
+        launching: &Launching,
     ) -> Result<Self, Failure> {
         let stored = |err: StoreError| Failure::store(what, &err);
         let writer = crate::write::writer(store)?;
@@ -1488,7 +1635,11 @@ impl<'a> Recorder<'a> {
             .allocate::<SessionId>(role_of(Actor::Human))
             .map_err(stored)?;
         let session = Session::start(id, mission, role, host(), now, interval.get())
-            .map_err(|err| Failure::new(what, err, None))?;
+            .map_err(|err| Failure::new(what, err, None))?
+            .with_agent_session(
+                launching.agent_session().clone(),
+                launching.resumed().cloned(),
+            );
         let head = writer
             .append::<Session>(id, None, &Record::Created(session), role_of(Actor::Human))
             .map_err(stored)?;
