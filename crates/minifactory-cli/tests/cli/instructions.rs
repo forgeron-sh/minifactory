@@ -123,7 +123,10 @@ fn the_coder_asks_and_the_reviewer_blocks_a_merge_round_that_drops_a_side() {
         .nth(1)
         .and_then(|rest| rest.split("\n## ").next())
         .expect("the reviewer's merge round section");
-    assert!(after.contains("without an answer from the human"), "{after}");
+    assert!(
+        after.contains("without an answer from the human"),
+        "{after}"
+    );
     assert!(after.contains("blocking finding"), "{after}");
     assert!(after.contains("greet"), "{after}");
 }

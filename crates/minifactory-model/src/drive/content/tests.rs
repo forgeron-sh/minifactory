@@ -1,6 +1,7 @@
 use super::*;
 use crate::drive::{Drive, Layout, Lifetime, Readers, Scope};
 use crate::id::{DriveId, MissionId};
+use crate::progress::MAX_MERGE_ROUNDS;
 use crate::role::{HumanForm, Role};
 
 fn text(path: &str, size: u64) -> DriveEntry {
@@ -466,4 +467,38 @@ fn names_that_only_look_alike_do_not_clash() {
     assert_eq!(clashes(&["a/b", "ab"]), []);
     assert_eq!(clashes(&["a.md", "b.md"]), []);
     assert_eq!(clashes(&["a/b", "a/c", "b/b"]), []);
+}
+
+/// NB-0223: a merge round has no fix round number, so its notes had no folder in the layout.
+#[test]
+fn the_imposed_layout_gives_each_merge_round_a_folder_of_its_own() {
+    for round in 1..=MAX_MERGE_ROUNDS {
+        for path in [
+            format!("fixes/merge-{round}/notes.md"),
+            format!("fixes/merge-{round}/deep/er.md"),
+        ] {
+            assert_eq!(Layout::Imposed.allows(&path), Ok(()), "{path}");
+        }
+    }
+    for path in [
+        "fixes/merge-0/notes.md".to_owned(),
+        format!("fixes/merge-{}/notes.md", MAX_MERGE_ROUNDS + 1),
+        "fixes/merge-01/notes.md".to_owned(),
+        "fixes/merge-/notes.md".to_owned(),
+        "fixes/merge-one/notes.md".to_owned(),
+        "fixes/merge/notes.md".to_owned(),
+        "fixes/merge-1".to_owned(),
+    ] {
+        assert_eq!(
+            Layout::Imposed.allows(&path),
+            Err(ContentIssue::OutsideLayout { path: path.clone() }),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn the_refusal_of_a_path_names_the_merge_round_folder() {
+    let line = Layout::Imposed.allows("notes.md").unwrap_err().to_string();
+    assert!(line.contains("fixes/merge-<n>/"), "{line}");
 }
