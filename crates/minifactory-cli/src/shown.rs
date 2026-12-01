@@ -123,6 +123,9 @@ pub struct Row {
     /// What a type shows beyond its state, such as a drive's head and size: text at the
     /// end of its line, and fields of its JSON object.
     pub detail: Option<(String, serde_json::Map<String, Value>)>,
+    /// The same detail for the plain form: positional fields in a fixed order per type,
+    /// none of them empty or with a space (DEC-0043).
+    pub fields: Vec<String>,
 }
 
 impl Row {
@@ -132,6 +135,7 @@ impl Row {
             title: snapshot.title().into_owned(),
             state: snapshot.state(),
             detail: None,
+            fields: Vec::new(),
         }
     }
 
@@ -139,15 +143,22 @@ impl Row {
         self.state.unwrap_or("-")
     }
 
-    /// The plain form of a row: `<kind> <id> <state> <title>`, the title last.
+    /// The plain form of a row: `<kind> <id> <state> <field>... <title>`, the title last
+    /// (DEC-0043).
     pub fn plain_line(&self) -> String {
-        format!(
-            "{} {} {} {}",
+        let mut line = format!(
+            "{} {} {}",
             crate::ui::kind_word(&self.id),
             self.id,
-            self.state_text(),
-            self.title
-        )
+            self.state_text()
+        );
+        for field in &self.fields {
+            line.push(' ');
+            line.push_str(field);
+        }
+        line.push(' ');
+        line.push_str(&self.title);
+        line
     }
 
     /// The human form of a row: the identifier in its own column, the state with its
@@ -221,6 +232,70 @@ pub fn drive_detail(
         }
     };
     (text, fields)
+}
+
+/// A value as one plain field: `-` when empty, every run of whitespace one `_`.
+pub fn field(value: &str) -> String {
+    let words: Vec<&str> = value.split_whitespace().collect();
+    if words.is_empty() {
+        "-".to_owned()
+    } else {
+        words.join("_")
+    }
+}
+
+/// The plain fields of a drive row, in order: `head files bytes`. The head is its first
+/// seven characters; nothing is known of a drive never saved but that it has no files.
+pub fn drive_fields(store: &Store, id: minifactory_model::DriveId) -> Vec<String> {
+    match store
+        .drive_head(id)
+        .and_then(|head| Ok((head, store.drive_size(id)?)))
+    {
+        Ok((Some(head), Some(size))) => vec![
+            field(&head.to_string().chars().take(7).collect::<String>()),
+            size.files.to_string(),
+            size.bytes.to_string(),
+        ],
+        Ok((None, _) | (Some(_), None)) => vec!["-".to_owned(), "0".to_owned(), "0".to_owned()],
+        Err(_) => vec!["-".to_owned(), "-".to_owned(), "-".to_owned()],
+    }
+}
+
+/// The plain fields of a session row, in order:
+/// `mission role host started heartbeat interval ended how`. `ended` is when it ended or
+/// was lost, and `how` the way it ended (`exited_0`, `lost`); both `-` while it runs.
+pub fn session_fields(session: &Session) -> Vec<String> {
+    let (ended, how) = match session.end {
+        Some(SessionEnd::Ended { at, .. }) => (utc(at), session_words(session)),
+        Some(SessionEnd::Lost { at }) => (utc(at), "lost".to_owned()),
+        None => ("-".to_owned(), "-".to_owned()),
+    };
+    vec![
+        session.mission.to_string(),
+        session.role.as_str().to_owned(),
+        field(&session.host),
+        utc(session.started_at),
+        utc(session.last_heartbeat),
+        session.interval_seconds.to_string(),
+        ended,
+        field(&how),
+    ]
+}
+
+/// The plain fields of a question row, in order: `mission session role asked options
+/// answered`, the options as their number and `answered` as a time or `-`.
+pub fn question_fields(question: &Question) -> Vec<String> {
+    vec![
+        question.mission.to_string(),
+        question.session.to_string(),
+        question.role.as_str().to_owned(),
+        utc(question.asked_at),
+        question.options.len().to_string(),
+        question
+            .answer
+            .as_ref()
+            .map_or_else(|| "-".to_owned(), |answer| utc(answer.at)),
+    ]
 }
 
 /// A session's mission, role, host and times, for its row, its `show` and its board:

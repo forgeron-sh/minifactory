@@ -47,6 +47,21 @@ fn filled(
     }
 }
 
+/// A plan for a session that starts fresh, so the tests of the placeholders before
+/// DEC-0045 read as they did.
+fn plan(
+    config: &AgentConfig,
+    mission: &MissionSnapshot,
+    role: Role,
+    lane: Option<Lane>,
+) -> Result<LaunchPlan, ConfigIssue> {
+    super::plan(config, mission, role, lane, &Launching::Fresh(uuid(1)))
+}
+
+fn uuid(number: u8) -> AgentSessionId {
+    AgentSessionId::from_random([number; 16])
+}
+
 fn issue(text: &str) -> ConfigIssue {
     AgentConfig::parse(text).unwrap_err()
 }
@@ -65,6 +80,7 @@ fn a_config_reads_the_command_and_the_prompt() {
                 "--model".to_owned(),
                 "opus".to_owned()
             ],
+            resume: None,
             prompt: "You are the {role} of {mission}, in the {lane} lane. Read {mission} first."
                 .to_owned(),
             heartbeat_seconds: DEFAULT_HEARTBEAT,
@@ -1433,5 +1449,340 @@ fn the_coder_of_a_merge_round_runs_on_the_missions_model_even_at_the_last_round(
     assert_eq!(
         model_of(&Models::default(), &mission, Role::Coder),
         Ok("sonnet".to_owned())
+    );
+}
+
+// DEC-0045: the agent session id.
+
+const RESUME_TEXT: &str = r#"
+command = ["agent", "--session-id", "{agent_session}"]
+resume = ["agent", "--resume", "{agent_session}"]
+prompt = "{role} of {mission}, session {agent_session}"
+"#;
+
+#[test]
+fn the_agent_session_is_a_placeholder_of_the_command_and_the_prompt() {
+    let id = uuid(1);
+    let config = AgentConfig::parse(&RESUME_TEXT.replace("resume = ", "# resume = ")).unwrap();
+    let plan = super::plan(
+        &config,
+        &bare(1),
+        Role::Coder,
+        None,
+        &Launching::Fresh(id.clone()),
+    )
+    .unwrap();
+    assert_eq!(
+        plan.args,
+        [
+            "--session-id".to_owned(),
+            id.to_string(),
+            format!("coder of MIS-0001, session {id}")
+        ]
+    );
+}
+
+#[test]
+fn the_agent_session_is_a_placeholder_of_resume() {
+    let earlier = uuid(2);
+    let config = AgentConfig::parse(RESUME_TEXT).unwrap();
+    let plan = super::plan(
+        &config,
+        &bare(1),
+        Role::Coder,
+        None,
+        &Launching::Resume(earlier.clone()),
+    )
+    .unwrap();
+    assert_eq!(plan.program, "agent");
+    assert_eq!(
+        plan.args,
+        [
+            "--resume".to_owned(),
+            earlier.to_string(),
+            format!("coder of MIS-0001, session {earlier}")
+        ]
+    );
+}
+
+#[test]
+fn the_list_of_placeholders_names_the_agent_session() {
+    let config = AgentConfig::parse("command = [\"agent\"]\nprompt = \"{nonsense}\"\n").unwrap();
+    let found = plan(&config, &bare(1), Role::Coder, None).unwrap_err();
+    assert!(found.why.contains("{agent_session}"), "{found:?}");
+    assert!(CONFIG_FORMAT.contains("{agent_session}"));
+    let config =
+        AgentConfig::parse("command = [\"agent\", \"{nonsense}\"]\nprompt = \"p\"\n").unwrap();
+    let found = plan(&config, &bare(1), Role::Coder, None).unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("command"));
+    assert!(found.why.contains("{agent_session}"), "{found:?}");
+}
+
+// DEC-0045: `resume` in agent.toml.
+
+#[test]
+fn a_config_has_no_resume_unless_it_says_so() {
+    assert_eq!(config().resume, None);
+}
+
+#[test]
+fn a_config_reads_resume_as_a_list_like_the_command() {
+    let config = AgentConfig::parse(RESUME_TEXT).unwrap();
+    assert_eq!(
+        config.resume,
+        Some(vec![
+            "agent".to_owned(),
+            "--resume".to_owned(),
+            "{agent_session}".to_owned()
+        ])
+    );
+    assert_eq!(config.command.first().map(String::as_str), Some("agent"));
+}
+
+#[test]
+fn a_resume_that_is_not_a_command_names_the_key() {
+    for (resume, why) in [
+        ("\"agent --resume\"", "must be a list of strings"),
+        ("3", "must be a list of strings"),
+        ("[\"agent\", 3]", "must hold only strings"),
+        ("[]", "must start with the program"),
+        ("[\"  \", \"--resume\"]", "must start with the program"),
+    ] {
+        let found = issue(&format!(
+            "command = [\"agent\"]\nresume = {resume}\nprompt = \"p\"\n"
+        ));
+        assert_eq!(found.key.as_deref(), Some("resume"), "{resume}: {found:?}");
+        assert!(found.why.contains(why), "{resume}: {found:?}");
+    }
+}
+
+#[test]
+fn the_unknown_key_message_lists_resume() {
+    let found = issue("command = [\"agent\"]\nprompt = \"p\"\nresum = [\"a\"]\n");
+    assert_eq!(found.key.as_deref(), Some("resum"));
+    assert!(found.why.contains("resume"), "{found:?}");
+}
+
+#[test]
+fn an_unknown_placeholder_in_resume_is_found_when_it_is_used() {
+    let config = AgentConfig::parse(
+        "command = [\"agent\"]\nresume = [\"agent\", \"{nonsense}\"]\nprompt = \"p\"\n",
+    )
+    .unwrap();
+    let found = super::plan(
+        &config,
+        &bare(1),
+        Role::Coder,
+        None,
+        &Launching::Resume(uuid(2)),
+    )
+    .unwrap_err();
+    assert_eq!(found.key.as_deref(), Some("resume"), "{found:?}");
+    assert!(found.why.contains("{nonsense}"), "{found:?}");
+}
+
+// DEC-0045: when to resume.
+
+fn coder_session(number: u32, host: &str, started: u64, agent: Option<AgentSessionId>) -> Session {
+    let session = Session::start(
+        SessionId::new(number),
+        MissionId::new(1),
+        Role::Coder,
+        host,
+        Timestamp::from_unix_seconds(started),
+        300,
+    )
+    .unwrap();
+    match agent {
+        Some(id) => session.with_agent_session(id, None),
+        None => session,
+    }
+}
+
+fn running_at(round: u8, merge: bool) -> MissionSnapshot {
+    let mut mission = filled(
+        1,
+        Lane::Full,
+        Difficulty::High,
+        "sonnet",
+        MissionState::Running,
+        round,
+    );
+    if merge {
+        mission.merge_fix = Some(minifactory_model::FixId::new(1));
+    }
+    mission
+}
+
+fn resumable_config() -> AgentConfig {
+    AgentConfig::parse(RESUME_TEXT).unwrap()
+}
+
+fn here() -> Vec<Session> {
+    vec![coder_session(1, "box", 100, Some(uuid(9)))]
+}
+
+#[test]
+fn resume_holds_when_every_condition_does() {
+    let config = resumable_config();
+    for (mission, role) in [
+        (running_at(0, false), Role::Coder),
+        (running_at(0, true), Role::Coder),
+        (running_at(1, true), Role::Coder),
+        (running_at(1, false), Role::Fixer),
+        (running_at(2, false), Role::Fixer),
+    ] {
+        assert_eq!(
+            resumable(&config, &mission, role, &here(), "box"),
+            Some(uuid(9)),
+            "{role} at round {} {:?}",
+            mission.round,
+            mission.merge_fix
+        );
+    }
+}
+
+#[test]
+fn no_resume_when_the_configuration_has_none() {
+    assert_eq!(
+        resumable(
+            &config(),
+            &running_at(0, false),
+            Role::Coder,
+            &here(),
+            "box"
+        ),
+        None
+    );
+}
+
+#[test]
+fn no_resume_for_a_role_that_is_not_the_coder_called_back() {
+    let config = resumable_config();
+    for (mission, role) in [
+        (running_at(0, false), Role::Author),
+        (running_at(0, false), Role::Reviewer),
+        (running_at(0, false), Role::Fixer),
+        (running_at(MAX_FIX_ROUNDS, false), Role::Fixer),
+        (running_at(1, false), Role::Coder),
+        (running_at(0, false), Role::Human(HumanForm::Terminal)),
+    ] {
+        assert_eq!(
+            resumable(&config, &mission, role, &here(), "box"),
+            None,
+            "{role} at round {}",
+            mission.round
+        );
+    }
+}
+
+#[test]
+fn no_resume_when_the_mission_is_not_where_a_coder_is_called_back() {
+    let config = resumable_config();
+    for state in [
+        MissionState::Draft,
+        MissionState::Ready,
+        MissionState::Review,
+        MissionState::Problem,
+        MissionState::Held,
+        MissionState::Done,
+        MissionState::Abandoned,
+    ] {
+        let mission = filled(1, Lane::Full, Difficulty::High, "sonnet", state, 0);
+        for role in AGENTS {
+            assert_eq!(
+                resumable(&config, &mission, role, &here(), "box"),
+                None,
+                "{role} on {state:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_resume_without_an_earlier_coder_session() {
+    let config = resumable_config();
+    let mission = running_at(0, false);
+    assert_eq!(resumable(&config, &mission, Role::Coder, &[], "box"), None);
+    let mut other_role = coder_session(1, "box", 100, Some(uuid(9)));
+    other_role.role = Role::Reviewer;
+    let mut other_mission = coder_session(2, "box", 100, Some(uuid(9)));
+    other_mission.mission = MissionId::new(2);
+    assert_eq!(
+        resumable(
+            &config,
+            &mission,
+            Role::Coder,
+            &[other_role, other_mission],
+            "box"
+        ),
+        None
+    );
+}
+
+#[test]
+fn no_resume_when_the_last_coder_session_has_no_id() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        coder_session(2, "box", 200, None),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        None
+    );
+}
+
+#[test]
+fn no_resume_when_the_last_coder_session_ran_on_another_host() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        coder_session(2, "laptop", 200, Some(uuid(8))),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        None
+    );
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "laptop"
+        ),
+        Some(uuid(8))
+    );
+}
+
+#[test]
+fn the_last_coder_session_is_the_one_that_started_last() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(2, "box", 200, Some(uuid(8))),
+        coder_session(1, "box", 100, Some(uuid(9))),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(8))
     );
 }

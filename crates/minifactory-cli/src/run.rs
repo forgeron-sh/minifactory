@@ -10,13 +10,14 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use minifactory_model::session::AgentSessionId;
 use minifactory_model::{
     Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission,
     MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role,
     Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
-use minifactory_store::{Head, Record, Store, StoreError};
+use minifactory_store::{Head, LogKept, Record, Store, StoreError};
 use serde_json::json;
 
 use crate::actor::{Actor, ROLE_VAR, require_human};
@@ -48,7 +49,7 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty} and {model}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
 
 /// What `[models]` of `agent.toml` holds (DEC-0029).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -162,6 +163,9 @@ pub struct AgentConfig {
     pub models: Models,
     /// The program, then its arguments; never empty.
     pub command: Vec<String>,
+    /// The program and arguments that resume an agent session, when the agent can
+    /// (DEC-0045): like `command`, with `{agent_session}` naming the session to resume.
+    pub resume: Option<Vec<String>>,
     /// The template of the prompt, given to the program as its last argument.
     pub prompt: String,
     /// How often a running session writes its heartbeat.
@@ -202,6 +206,34 @@ fn line_of(text: &str, offset: usize) -> usize {
         .saturating_add(1)
 }
 
+/// The value of `key` as a program followed by its arguments: `command` and `resume`
+/// are held to the same rules, and a failure names the key.
+fn program_list(key: &str, value: &toml::Value) -> Result<Vec<String>, ConfigIssue> {
+    let list = match value {
+        toml::Value::Array(items) => items
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect::<Option<Vec<String>>>()
+            .ok_or_else(|| ConfigIssue::key(key, "must hold only strings, the program first"))?,
+        other => {
+            return Err(ConfigIssue::key(
+                key,
+                format!(
+                    "must be a list of strings, the program first, not a {}",
+                    other.type_str()
+                ),
+            ));
+        }
+    };
+    if list.first().is_none_or(|program| program.trim().is_empty()) {
+        return Err(ConfigIssue::key(
+            key,
+            "must start with the program to launch",
+        ));
+    }
+    Ok(list)
+}
+
 impl AgentConfig {
     /// Reads the configuration. Each key is checked by hand rather than through serde,
     /// so a failure names the key at fault, not only the line.
@@ -219,42 +251,22 @@ impl AgentConfig {
         if let Some(unknown) = table.keys().find(|key| {
             !matches!(
                 key.as_str(),
-                "command" | "prompt" | "heartbeat_seconds" | "models"
+                "command" | "resume" | "prompt" | "heartbeat_seconds" | "models"
             )
         }) {
             return Err(ConfigIssue::key(
                 unknown,
-                "is unknown: only command, prompt, heartbeat_seconds and models are read",
+                "is unknown: only command, resume, prompt, heartbeat_seconds and models are read",
             ));
         }
         let command = match table.get("command") {
             None => return Err(ConfigIssue::key("command", "is missing")),
-            Some(toml::Value::Array(items)) => items
-                .iter()
-                .map(|item| item.as_str().map(str::to_owned))
-                .collect::<Option<Vec<String>>>()
-                .ok_or_else(|| {
-                    ConfigIssue::key("command", "must hold only strings, the program first")
-                })?,
-            Some(other) => {
-                return Err(ConfigIssue::key(
-                    "command",
-                    format!(
-                        "must be a list of strings, the program first, not a {}",
-                        other.type_str()
-                    ),
-                ));
-            }
+            Some(value) => program_list("command", value)?,
         };
-        if command
-            .first()
-            .is_none_or(|program| program.trim().is_empty())
-        {
-            return Err(ConfigIssue::key(
-                "command",
-                "must start with the program to launch",
-            ));
-        }
+        let resume = table
+            .get("resume")
+            .map(|value| program_list("resume", value))
+            .transpose()?;
         let prompt = match table.get("prompt") {
             None => return Err(ConfigIssue::key("prompt", "is missing")),
             Some(toml::Value::String(prompt)) => prompt.clone(),
@@ -302,6 +314,7 @@ impl AgentConfig {
         Ok(Self {
             models,
             command,
+            resume,
             prompt,
             heartbeat_seconds,
         })
@@ -309,7 +322,7 @@ impl AgentConfig {
 }
 
 /// The placeholders a prompt or an argument of `command` may use.
-const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty} or {model}";
+const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty}, {model} or {agent_session}";
 
 /// The value of `{model}` for `role` on `mission`: the mission's own for the coder and
 /// for the fixer of the rounds before the last, the `[models]` entry of the role for the
@@ -354,6 +367,7 @@ fn render(
     mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
+    agent_session: &AgentSessionId,
 ) -> Result<String, ConfigIssue> {
     let id = mission.mission.id;
     let mut rendered = String::new();
@@ -375,6 +389,7 @@ fn render(
         let value = match name {
             "mission" => id.to_string(),
             "role" => role.as_str().to_owned(),
+            "agent_session" => agent_session.to_string(),
             "lane" => match mission.mission.lane.or(lane) {
                 Some(lane) => lane.as_str().to_owned(),
                 None => {
@@ -416,6 +431,63 @@ fn render(
     Ok(rendered)
 }
 
+/// How a session starts: fresh, under the agent session id `run` made, or resuming the
+/// earlier agent session whose id it keeps (DEC-0045).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Launching {
+    Fresh(AgentSessionId),
+    Resume(AgentSessionId),
+}
+
+impl Launching {
+    /// The agent session id the session records as its own: a resumed session keeps
+    /// the id it resumes.
+    pub const fn agent_session(&self) -> &AgentSessionId {
+        match self {
+            Launching::Fresh(id) | Launching::Resume(id) => id,
+        }
+    }
+
+    /// The id the session resumed, when it did.
+    pub const fn resumed(&self) -> Option<&AgentSessionId> {
+        match self {
+            Launching::Fresh(_) => None,
+            Launching::Resume(id) => Some(id),
+        }
+    }
+}
+
+/// The agent session `role` resumes on `mission`, when DEC-0045's conditions all hold.
+pub fn resumable(
+    config: &AgentConfig,
+    mission: &MissionSnapshot,
+    role: Role,
+    sessions: &[Session],
+    host: &str,
+) -> Option<AgentSessionId> {
+    config.resume.as_ref()?;
+    // Fix rounds 1 and 2 are launched as the fixer (see `turn`) and are the coder's by
+    // FLOW.md; the fixer of the last round, the author and the reviewer start fresh.
+    // Every other pairing of turn and role gets false, the safe answer: a fresh launch.
+    let pair = (turn(mission), role);
+    let called = matches!(pair, (Turn::Milestones, Role::Coder))
+        || (matches!(pair, (Turn::Agent(Role::Coder), Role::Coder)) && mission.merge_fix.is_some())
+        || (matches!(pair, (Turn::Agent(Role::Fixer), Role::Fixer))
+            && mission.round < MAX_FIX_ROUNDS);
+    if !called {
+        return None;
+    }
+    // The last one only: an earlier session is not tried when the last cannot be.
+    let last = sessions
+        .iter()
+        .filter(|session| session.mission == mission.mission.id && session.role == Role::Coder)
+        .max_by_key(|session| (session.started_at, session.id))?;
+    if last.host != host {
+        return None;
+    }
+    last.agent_session.clone()
+}
+
 /// The program to launch, its arguments and the one environment change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchPlan {
@@ -452,7 +524,9 @@ pub fn plan(
     mission: &MissionSnapshot,
     role: Role,
     lane: Option<Lane>,
+    launching: &Launching,
 ) -> Result<LaunchPlan, ConfigIssue> {
+    let agent_session = launching.agent_session();
     let prompt = render(
         &config.prompt,
         "prompt",
@@ -460,15 +534,21 @@ pub fn plan(
         mission,
         role,
         lane,
+        agent_session,
     )?;
-    let (program, args) = config
-        .command
+    let (key, list) = match (launching, &config.resume) {
+        (Launching::Resume(_), Some(resume)) => ("resume", resume),
+        // A resume asked of a configuration without one cannot happen through `run`,
+        // which asks only when `resume` is set; the command is the safe answer.
+        (Launching::Resume(_) | Launching::Fresh(_), _) => ("command", &config.command),
+    };
+    let (program, args) = list
         .split_first()
-        .ok_or_else(|| ConfigIssue::key("command", "must start with the program to launch"))?;
+        .ok_or_else(|| ConfigIssue::key(key, "must start with the program to launch"))?;
     // The program is copied as it is, so a mission's data never chooses what runs.
     let mut filled = args
         .iter()
-        .map(|arg| render(arg, "command", &config.models, mission, role, lane))
+        .map(|arg| render(arg, key, &config.models, mission, role, lane, agent_session))
         .collect::<Result<Vec<String>, ConfigIssue>>()?;
     filled.push(prompt);
     Ok(LaunchPlan {
@@ -476,6 +556,32 @@ pub fn plan(
         args: filled,
         role,
     })
+}
+
+/// A new agent session id: 16 random bytes from the system, made a UUID v4 by the model.
+fn new_agent_session(what: &str) -> Result<AgentSessionId, Failure> {
+    let mut bytes = [0_u8; 16];
+    getrandom::fill(&mut bytes).map_err(|err| {
+        Failure::new(
+            what,
+            format!("cannot draw an agent session id from the system: {err}"),
+            None,
+        )
+    })?;
+    Ok(AgentSessionId::from_random(bytes))
+}
+
+/// [`plan`], its failure told as a fault of the configuration file at `path`.
+fn plan_of(
+    config: &AgentConfig,
+    mission: &MissionSnapshot,
+    role: Role,
+    lane: Option<Lane>,
+    launching: &Launching,
+    path: &Path,
+    what: &str,
+) -> Result<LaunchPlan, Failure> {
+    plan(config, mission, role, lane, launching).map_err(|issue| config_failure(what, path, &issue))
 }
 
 /// Who has the next step on a mission, read from its board.
@@ -1096,8 +1202,19 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     refuse_inside_tree(&store, &path, &what)?;
     let planted = planted_config(&store);
     let config = read_config(&path, &what, planted.as_deref())?;
-    let plan = plan(&config, read.board().mission(), role, request.lane)
-        .map_err(|issue| config_failure(&what, &path, &issue))?;
+    let launching = match resumable(&config, read.board().mission(), role, &ran, &host()) {
+        Some(earlier) => Launching::Resume(earlier),
+        None => Launching::Fresh(new_agent_session(&what)?),
+    };
+    let plan = plan_of(
+        &config,
+        read.board().mission(),
+        role,
+        request.lane,
+        &launching,
+        &path,
+        &what,
+    )?;
     let outside_line = outside_worktree_line(&store, id, role).filter(|_| request.warn_outside);
     let planted_line = planted.as_ref().map(|planted| {
         format!(
@@ -1129,7 +1246,6 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     for line in &unreadable {
         warn_now(line);
     }
-    let told = unreadable;
     let ignored = ignored_signals().map_err(|why| {
         Failure::new(
             &what,
@@ -1157,7 +1273,107 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // Last of the refusals: one about the role or the mission is more useful than one
     // about the clock. Checked before the session is recorded, so it records nothing.
     deadline(request.timeout, &what)?;
-    let mut recorder = Recorder::start(&store, id, role, config.heartbeat_seconds, &what)?;
+    let mut told = unreadable;
+    let mut ctx = Attempt {
+        request,
+        store: &store,
+        id,
+        role,
+        what: &what,
+        path: &path,
+        read: &read,
+        config_heartbeat: config.heartbeat_seconds,
+        answered: answered.as_deref(),
+        ignored,
+        watch: &watch,
+        told: &mut told,
+        resume_failed: false,
+    };
+    let output = launch_session(&mut ctx, &launching, &plan)?;
+    if !ctx.resume_failed {
+        return Ok(output);
+    }
+    // One fresh launch of the same role, and no other: whatever it does is the outcome.
+    // What the failed one printed is already out; its warnings go with the new output.
+    let fresh = Launching::Fresh(new_agent_session(&what)?);
+    let plan = plan_of(
+        &config,
+        read.board().mission(),
+        role,
+        request.lane,
+        &fresh,
+        &path,
+        &what,
+    )?;
+    deadline(request.timeout, &what)?;
+    ctx.resume_failed = false;
+    let mut next = launch_session(&mut ctx, &fresh, &plan)?;
+    for warning in output.warnings() {
+        next.warn(warning.clone());
+    }
+    Ok(next)
+}
+
+/// What one launch of a session needs besides how it starts; the same for the resume and
+/// the fresh launch that may follow it.
+struct Attempt<'a> {
+    request: &'a Request<'a>,
+    store: &'a Store,
+    id: MissionId,
+    role: Role,
+    what: &'a str,
+    /// The configuration file, named when the program cannot be launched.
+    path: &'a Path,
+    /// The mission's board as the run read it, before any session.
+    read: &'a minifactory_store::BoardRead,
+    config_heartbeat: NonZeroU64,
+    answered: Option<&'a str>,
+    ignored: crate::session::Ignored,
+    watch: &'a Watch,
+    /// The unreadable questions already said, so none is said twice.
+    told: &'a mut Vec<String>,
+    /// Set when the session was a resume that failed and a fresh launch is to follow.
+    resume_failed: bool,
+}
+
+/// Whether the mission's board differs from `before`. A board that cannot be read counts
+/// as moved: with no way to tell, a second launch could repeat what the first did.
+fn moved_since(
+    store: &Store,
+    id: MissionId,
+    what: &str,
+    before: &minifactory_model::Board,
+) -> bool {
+    crate::mission::board(store, id, what).map_or(true, |after| after.board() != before)
+}
+
+/// One line added to the log of a session. A log that cannot be written is left as it is:
+/// the line is also said on stderr.
+fn append_to_log(path: &Path, line: &str) {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path);
+    if let Ok(mut file) = file
+        && writeln!(file, "{line}").is_err()
+    {
+        warn_now("cannot write the line to the session log");
+    }
+}
+
+/// Records one session, launches the agent in it and waits for it: everything `run` does
+/// once the launch is certain.
+fn launch_session(
+    ctx: &mut Attempt<'_>,
+    launching: &Launching,
+    plan: &LaunchPlan,
+) -> Result<Output> {
+    let (store, id, role, what, path, read, watch) = (
+        ctx.store, ctx.id, ctx.role, ctx.what, ctx.path, ctx.read, ctx.watch,
+    );
+    let config_heartbeat = ctx.config_heartbeat;
+    let mut recorder = Recorder::start(store, id, role, config_heartbeat, what, launching)?;
     recorder.watch(&read.board().mission().mission);
     // Taken again at the spawn: the session's creation and its push are `run`'s time,
     // not the agent's.
@@ -1170,7 +1386,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
         output.failed(failure)
     };
-    let deadline = match deadline(request.timeout, &what) {
+    let deadline = match deadline(ctx.request.timeout, what) {
         Ok(deadline) => deadline,
         Err(failure) => {
             recorder.end(Ending::Failed);
@@ -1181,7 +1397,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     command.env(SESSION_VAR, recorder.id.to_string());
     // Never inherited: a value left in the caller's shell would name answers that are
     // not this session's.
-    match &answered {
+    match ctx.answered {
         Some(answered) => command.env(ANSWERS_VAR, answered),
         None => command.env_remove(ANSWERS_VAR),
     };
@@ -1212,9 +1428,14 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         &mut command,
         &crate::logs::path(store.common_dir(), recorder.id),
     );
-    let ended = spawn_and_wait_with(command, deadline, ignored, relay, Some(&watch), &mut || {
-        recorder.tick()
-    });
+    let ended = spawn_and_wait_with(
+        command,
+        deadline,
+        ctx.ignored,
+        relay,
+        Some(watch),
+        &mut || recorder.tick(),
+    );
     // Before the session's end is recorded: a reader that sees it ended sees its log whole.
     capture.finish();
     let ended = match ended {
@@ -1224,12 +1445,12 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             recorder.end(Ending::Failed);
             let failure = match err {
                 SessionError::NotStarted(_) => Failure::new(
-                    &what,
+                    what,
                     format!("cannot launch {}: {err}", plan.program),
                     Some(format!("check command in {}", path.display())),
                 ),
                 SessionError::NotWaited(_) => Failure::new(
-                    &what,
+                    what,
                     format!("cannot wait for {}: {err}", plan.program),
                     None,
                 ),
@@ -1238,11 +1459,11 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
     };
     // Read once the agent stopped, so the questions it asked are there.
-    let asked = match questions(&store) {
+    let asked = match questions(store) {
         Ok((asked, unreadable)) => {
             // One line per question for the whole run: those read before are not said again.
             for line in unreadable {
-                if !told.contains(&line) {
+                if !ctx.told.contains(&line) {
                     warn_now(&line);
                 }
             }
@@ -1257,6 +1478,17 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         }
     };
     let how = session_ending(ended, recorder.id, &asked);
+    // A resume that failed without moving the mission is followed by a fresh launch
+    // (DEC-0045). Said in the resumed session's log before its end keeps the log.
+    if let Some(earlier) = launching.resumed()
+        && matches!(how, Ending::Exited { code } if code != 0)
+        && !moved_since(store, id, what, read.board())
+    {
+        let line = format!("resume of {earlier} failed, launching fresh");
+        append_to_log(&crate::logs::path(store.common_dir(), recorder.id), &line);
+        warn_now(&line);
+        ctx.resume_failed = true;
+    }
     recorder.end(how);
     let session = recorder.id.to_string();
     let warn = |mut output: Output| {
@@ -1280,7 +1512,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
             ))
         }
         Ended::TimedOut => {
-            let seconds = request.timeout.map_or(0, NonZeroU64::get);
+            let seconds = ctx.request.timeout.map_or(0, NonZeroU64::get);
             let unit = if seconds == 1 { "second" } else { "seconds" };
             Ok(warn(Output::new(Vec::new(), summary(json!("timed out"))))
                 .failed(Failure::new(
@@ -1333,8 +1565,6 @@ struct Recorder<'a> {
     /// Why the first push failed, for the one push warning given at the end.
     push_failed: Option<String>,
     write_warned: bool,
-    /// Whether the session's log is now on its ref, which only a full push sends.
-    log_kept: bool,
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
     last_scan: Instant,
@@ -1353,6 +1583,7 @@ impl<'a> Recorder<'a> {
         role: Role,
         interval: NonZeroU64,
         what: &str,
+        launching: &Launching,
     ) -> Result<Self, Failure> {
         let stored = |err: StoreError| Failure::store(what, &err);
         let writer = crate::write::writer(store)?;
@@ -1404,7 +1635,11 @@ impl<'a> Recorder<'a> {
             .allocate::<SessionId>(role_of(Actor::Human))
             .map_err(stored)?;
         let session = Session::start(id, mission, role, host(), now, interval.get())
-            .map_err(|err| Failure::new(what, err, None))?;
+            .map_err(|err| Failure::new(what, err, None))?
+            .with_agent_session(
+                launching.agent_session().clone(),
+                launching.resumed().cloned(),
+            );
         let head = writer
             .append::<Session>(id, None, &Record::Created(session), role_of(Actor::Human))
             .map_err(stored)?;
@@ -1423,7 +1658,6 @@ impl<'a> Recorder<'a> {
             warnings: Vec::new(),
             push_failed: None,
             write_warned: false,
-            log_kept: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
             save_warned: Vec::new(),
@@ -1674,42 +1908,49 @@ impl<'a> Recorder<'a> {
                 }
             }
         }
-        let at = self.at();
-        self.write(SessionEvent::Ended { at, how }, "its end");
-        self.keep_log();
-        // The push after the end sends the log ref with the session's.
-        if self.log_kept {
-            self.push();
-        }
+        self.write_end(how);
         self.finish(limit);
     }
 
-    /// Keeps the session's log file in the store (DEC-0039), once the agent's output is
-    /// all in it. It takes the store lock, so it comes after the end is recorded: the
-    /// end is never held up by another writer (DEC-0034). A session with no file or an
-    /// empty one gets no ref, and that is not an error. A failure is one warning, never
-    /// a change of `run`'s exit code.
-    fn keep_log(&mut self) {
+    /// Records the end and keeps the session's log in the same write (DEC-0044): both
+    /// refs move in one transaction under one hold of the store lock, so a reader sees
+    /// the end with its log or neither. The agent's output is all in the file by now. A
+    /// session with no file or an empty one gets no log ref, and that is no fault. When
+    /// the combined write fails, the end is still recorded alone, as before, and the
+    /// log's absence is one warning: a session is never left running for want of its
+    /// log. The push the write asks for sends the session's ref and its log's.
+    fn write_end(&mut self, how: Ending) {
+        let at = self.at();
+        let event = SessionEvent::Ended { at, how };
         let store = self.store;
-        let path = crate::logs::path(store.common_dir(), self.id);
         let id = self.id;
-        let bytes = match std::fs::read(&path) {
-            Ok(bytes) if bytes.is_empty() => return,
-            Ok(bytes) => bytes,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return,
+        let path = crate::logs::path(store.common_dir(), id);
+        let written = store.end_session_with_log(
+            id,
+            self.head,
+            event.clone(),
+            &path,
+            role_of(Actor::Human),
+            self.role,
+        );
+        match written {
+            Ok((head, kept)) => {
+                self.head = head;
+                self.last_at = at;
+                if let LogKept::Unreadable { file, cause } = kept {
+                    warn_now(&one_line(&format!(
+                        "cannot read the log {} to keep it in the store: {cause}; minifactory logs {id} will not find it in another clone",
+                        file.display()
+                    )));
+                }
+                self.push();
+            }
             Err(err) => {
                 warn_now(&one_line(&format!(
-                    "cannot read the log {} to keep it in the store: {err}; minifactory logs {id} will not find it in another clone",
-                    path.display()
+                    "cannot keep the log of {id} in the store: {err}; minifactory logs {id} will not find it in another clone"
                 )));
-                return;
+                self.write(event, "its end");
             }
-        };
-        match store.write_log(id, &bytes, self.role) {
-            Ok(_) => self.log_kept = true,
-            Err(err) => warn_now(&one_line(&format!(
-                "cannot keep the log of {id} in the store: {err}; minifactory logs {id} will not find it in another clone"
-            ))),
         }
     }
 

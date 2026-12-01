@@ -72,7 +72,7 @@ pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
 /// The top line: the project and its branch on the left, the counts on the right.
 fn draw_top(frame: &mut Frame<'_>, app: &App, area: Rect, colour: bool) {
     let snapshot = &app.snapshot;
-    let count = |section| items(snapshot, section, app.now()).len();
+    let count = |section| crate::view::model::count(snapshot, section);
     let cells = [
         (ui::mark("running"), count(Section::Running), "running"),
         (("◆", None), count(Section::Waiting), "need you"),
@@ -235,7 +235,11 @@ fn left_lines(app: &App, width: usize, colour: bool) -> (Vec<Line<'static>>, Opt
     let mut at = None;
     for (section, rows) in &sections {
         lines.push(Line::from(Span::styled(
-            format!("{} · {}", section.title(), rows.len()),
+            format!(
+                "{} · {}",
+                section.title(),
+                crate::view::model::count(&app.snapshot, *section)
+            ),
             dim(colour),
         )));
         for (index, item) in rows.iter().enumerate() {

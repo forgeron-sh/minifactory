@@ -50,12 +50,12 @@ fn the_input_line_shows_what_is_typed_and_the_proposed_answers() {
     let screen = play(
         &f,
         cat(vec![
-            goto(&f, Section::Queued, "MIS-0007"),
+            goto(&f, Section::Queued, "MIS-0008"),
             typed("hno bud"),
         ]),
     );
     let line = status_of(&screen);
-    assert!(line.contains("hold, reason MIS-0007: no bud_"), "{line}");
+    assert!(line.contains("hold, reason MIS-0008: no bud_"), "{line}");
 }
 
 #[test]
@@ -67,14 +67,14 @@ fn the_confirmation_line_shows_the_exact_command_with_its_text() {
         ("accept", "minifactory decision accept DEC-0001"),
         ("reject", "minifactory decision reject DEC-0001"),
         ("release", "minifactory mission release MIS-0003"),
-        ("done", "minifactory mission resolve MIS-0006 done"),
+        ("done", "minifactory mission resolve MIS-0007 done"),
         (
             "abandoned",
-            "minifactory mission resolve MIS-0006 abandoned",
+            "minifactory mission resolve MIS-0007 abandoned",
         ),
         (
             "hold",
-            "minifactory mission hold MIS-0007 \"no budget\" --next \"minifactory mission release MIS-0007\"",
+            "minifactory mission hold MIS-0008 \"no budget\" --next \"minifactory mission release MIS-0008\"",
         ),
     ];
     for (name, keys) in act_keys(&f) {
@@ -92,7 +92,7 @@ fn the_confirmation_line_shows_the_exact_command_with_its_text() {
                 id: "MIS-0005".to_owned(),
             }),
             "done" => Some(Act::Resolve {
-                id: "MIS-0006".to_owned(),
+                id: "MIS-0007".to_owned(),
                 resolution: Resolution::Done,
             }),
             _ => None,
@@ -141,10 +141,10 @@ fn the_footer_lists_the_keys_valid_for_the_selected_item() {
         (Section::Waiting, "MIS-0003", &["u release"]),
         (
             Section::Waiting,
-            "MIS-0006",
+            "MIS-0007",
             &["d resolve done", "x resolve abandoned"],
         ),
-        (Section::Queued, "MIS-0007", &["h hold"]),
+        (Section::Queued, "MIS-0008", &["h hold"]),
         (Section::Running, "SES-0001", &[]),
     ];
     let all = [
@@ -268,11 +268,11 @@ fn detail_screen(f: &Fixture, section: Section, id: &str, read_only: bool) -> St
 #[test]
 fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item() {
     let f = seeded();
-    let screen = detail_screen(&f, Section::Queued, "MIS-0002", false);
+    let screen = detail_screen(&f, Section::Queued, "MIS-0006", false);
     for command in [
-        "minifactory run MIS-0002",
-        "minifactory run MIS-0002 --step",
-        "h  minifactory mission hold MIS-0002 \"<reason>\" --next \"minifactory mission release MIS-0002\"",
+        "minifactory run MIS-0006",
+        "minifactory run MIS-0006 --step",
+        "h  minifactory mission hold MIS-0006 \"<reason>\" --next \"minifactory mission release MIS-0006\"",
     ] {
         assert!(screen.contains(command), "{command:?} missing:\n{screen}");
     }
@@ -286,9 +286,9 @@ fn the_detail_names_the_commands_kept_outside_the_view_and_the_keys_of_the_item(
     let screen = detail_screen(&f, Section::Waiting, "QST-0001", true);
     assert!(screen.contains("the view only reads"), "{screen}");
     assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
-    let screen = detail_screen(&f, Section::Queued, "MIS-0002", true);
+    let screen = detail_screen(&f, Section::Queued, "MIS-0006", true);
     assert!(
-        screen.contains("minifactory run MIS-0002 --step"),
+        screen.contains("minifactory run MIS-0006 --step"),
         "{screen}"
     );
     // The merge is a step of `run`: no command of its own is named (DEC-0040).

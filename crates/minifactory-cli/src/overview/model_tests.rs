@@ -85,20 +85,20 @@ fn a_readable_project_has_the_counts_view_reads() {
     assert_eq!(
         counts(&lines[0]),
         Counts {
-            running: snapshot.running.len(),
+            running: snapshot.running_count(),
             waiting: snapshot.waiting.len(),
             queued: snapshot.queued.len(),
             strays: snapshot.strays.len(),
         }
     );
-    // The fixture's own words: two sessions run, three items wait, two missions queue.
+    // The fixture's own words: two sessions run, three items wait, one mission queues.
     assert_eq!(
         (
             counts(&lines[0]).running,
             counts(&lines[0]).waiting,
             counts(&lines[0]).queued
         ),
-        (2, 3, 2)
+        (2, 3, 1)
     );
     assert_eq!(lines[0].name, "seeded");
     assert_eq!(lines[0].path, f.path());
@@ -217,7 +217,7 @@ fn a_missing_path_a_path_outside_a_repository_and_a_corrupt_store_are_unreadable
         lines[2].text()
     );
     for at in [1, 4] {
-        assert_eq!(counts(&lines[at]).queued, 2);
+        assert_eq!(counts(&lines[at]).queued, 1);
     }
 }
 

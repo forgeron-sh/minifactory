@@ -35,6 +35,10 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm"]
 # version ratatui's backend uses, so the tree holds one copy. MIT.
 crossterm = "0.29"
 
+# The random bytes of an agent session id. Already in the dependency tree through
+# tempfile, so no new crate. MIT or Apache-2.0.
+getrandom = "0.4"
+
 [target.'cfg(unix)'.dependencies]
 # Signals the process group of a session that timed out, with no unsafe code. Already in
 # the dependency tree through tempfile. `system` gives the machine's name (uname) that a

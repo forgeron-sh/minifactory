@@ -2153,3 +2153,116 @@ fn the_end_push_sends_the_session_and_its_log_though_an_unrelated_ref_diverged()
     moved.sort();
     assert_eq!(moved, [LOG_REF, session_ref], "{moved:?}");
 }
+
+// MIS-0066 (DEC-0044): the end of a session and its log are one write.
+
+/// `run` as a child process whose output nobody reads, so the test runner's own streams
+/// stay quiet.
+fn spawn_run(setup: &Setup) -> std::process::Child {
+    use std::process::{Command, Stdio};
+    Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .env_remove("MINIFACTORY_SESSION")
+        .envs(setup.config_env())
+        .args(CODER)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+fn session_ended(setup: &Setup) -> bool {
+    let id: minifactory_model::SessionId = "SES-0001".parse().unwrap();
+    setup
+        .repo
+        .store()
+        .read::<minifactory_model::Session>(id)
+        .ok()
+        .flatten()
+        .is_some_and(|entry| entry.snapshot.end.is_some())
+}
+
+/// `run` is killed the moment its end is on the session: the log is already on its ref.
+#[test]
+fn a_run_stopped_right_after_its_end_has_already_kept_the_log() {
+    for _ in 0..3 {
+        let setup = Setup::new();
+        // Output, then a pause long enough for `run` to be killed before it exits by
+        // itself; the end is recorded when the agent ends.
+        agent_command(&setup, "echo output; sleep 1");
+        let mut child = spawn_run(&setup);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !session_ended(&setup) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(session_ended(&setup), "the end was never recorded");
+        assert_eq!(kept_log(&setup), Some(b"output\n".to_vec()));
+        assert_log_kept(&setup);
+    }
+}
+
+/// A signal ends the session as interrupted, and its log goes with the end.
+#[test]
+fn the_log_is_kept_with_the_end_when_a_signal_ends_the_session() {
+    let setup = Setup::new();
+    agent_command(&setup, "echo before; sleep 30");
+    let mut child = spawn_run(&setup);
+    let file = setup
+        .repo
+        .path
+        .join(".git/minifactory/sessions/SES-0001.log");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while std::fs::metadata(&file).map_or(true, |meta| meta.len() == 0)
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let sent = std::process::Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(sent.success());
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(143));
+    let id: minifactory_model::SessionId = "SES-0001".parse().unwrap();
+    let session = setup
+        .repo
+        .store()
+        .read::<minifactory_model::Session>(id)
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    assert!(
+        matches!(
+            session.end,
+            Some(minifactory_model::SessionEnd::Ended {
+                how: minifactory_model::Ending::Interrupted,
+                ..
+            })
+        ),
+        "{:?}",
+        session.end
+    );
+    assert_eq!(kept_log(&setup), Some(b"before\n".to_vec()));
+    assert_log_kept(&setup);
+}
+
+/// A log that cannot be stored leaves the end recorded, alone.
+#[test]
+fn a_log_that_cannot_be_stored_still_leaves_the_end_recorded() {
+    let setup = Setup::new();
+    let tree = git(
+        &setup.repo.path,
+        &["hash-object", "-w", "-t", "tree", "/dev/null"],
+    );
+    let commit = git(&setup.repo.path, &["commit-tree", &tree, "-m", "planted"]);
+    git(&setup.repo.path, &["update-ref", LOG_REF, &commit]);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(session_ended(&setup));
+    assert_eq!(git(&setup.repo.path, &["rev-parse", LOG_REF]), commit);
+}
