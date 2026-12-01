@@ -8,6 +8,7 @@ pub mod entity;
 pub mod flow;
 pub mod glob;
 pub mod id;
+pub mod note;
 pub mod progress;
 pub mod question;
 pub mod role;
