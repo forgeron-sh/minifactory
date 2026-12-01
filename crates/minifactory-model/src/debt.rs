@@ -6,8 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::MissionId;
-use crate::id::{DebtId, EntityId};
+use crate::id::{DebtId, EntityId, MissionId};
 use crate::note::{
     Effort, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Priority, check_line, check_link,
 };
@@ -165,11 +164,113 @@ const fn is_reviewer_or_human(role: Role) -> bool {
     }
 }
 
+impl DebtEvent {
+    const fn by_and_at(&self) -> (Role, Timestamp) {
+        match self {
+            DebtEvent::FixClaimed { by, at, .. }
+            | DebtEvent::Fixed { by, at }
+            | DebtEvent::Obsoleted { by, at, .. }
+            | DebtEvent::MovedToProject { by, at } => (*by, *at),
+        }
+    }
+
+    /// What the event does, for a refusal: "{role} cannot {action}".
+    const fn action(&self) -> &'static str {
+        match self {
+            DebtEvent::FixClaimed { .. } => "claim a fix",
+            DebtEvent::Fixed { .. } => "set the status fixed",
+            DebtEvent::Obsoleted { .. } => "set the status obsolete",
+            DebtEvent::MovedToProject { .. } => "move a note to the project scope",
+        }
+    }
+}
+
+impl Debt {
+    /// Claiming, fixing and making obsolete are for an open debt only.
+    fn require_open(&self, event: &DebtEvent) -> Result<(), Refusal> {
+        match self.status {
+            DebtStatus::Open => Ok(()),
+            DebtStatus::Fixed | DebtStatus::Obsolete => Err(Refusal::NoteNotOpen {
+                note: self.entity(),
+                status: self.status.as_str(),
+                event: event.action(),
+            }),
+        }
+    }
+}
+
 impl Snapshot for Debt {
     type Event = DebtEvent;
 
-    fn apply(&self, _event: &DebtEvent) -> Result<Self, Refusal> {
-        Ok(self.clone())
+    fn apply(&self, event: &DebtEvent) -> Result<Self, Refusal> {
+        let note = self.entity();
+        let (by, at) = event.by_and_at();
+        if at < self.base.written_at {
+            return Err(Refusal::NoteBackwards {
+                note,
+                at,
+                written: self.base.written_at,
+            });
+        }
+        let allowed = match event {
+            DebtEvent::FixClaimed { .. } => matches!(by, Role::Coder | Role::Fixer),
+            DebtEvent::Fixed { .. }
+            | DebtEvent::Obsoleted { .. }
+            | DebtEvent::MovedToProject { .. } => is_reviewer_or_human(by),
+        };
+        if !allowed {
+            return Err(Refusal::NoteRole {
+                note,
+                role: by,
+                event: event.action(),
+            });
+        }
+        let mut next = self.clone();
+        match event {
+            DebtEvent::FixClaimed { link, .. } => {
+                self.require_open(event)?;
+                check_link(self.claims.len() + 1, link)
+                    .map_err(|error| Refusal::NoteLinkRefused { note, error })?;
+                if !is_claim_link(link) {
+                    return Err(Refusal::NoteClaimLink {
+                        note,
+                        link: link.clone(),
+                    });
+                }
+                next.claims.push(FixClaim {
+                    link: link.clone(),
+                    by,
+                    at,
+                });
+            }
+            DebtEvent::Fixed { .. } => {
+                self.require_open(event)?;
+                next.status = DebtStatus::Fixed;
+                next.record = Some(StatusRecord {
+                    by,
+                    at,
+                    reason: None,
+                });
+            }
+            DebtEvent::Obsoleted { reason, .. } => {
+                self.require_open(event)?;
+                check_line("reason", reason)
+                    .map_err(|error| Refusal::NoteReason { note, error })?;
+                next.status = DebtStatus::Obsolete;
+                next.record = Some(StatusRecord {
+                    by,
+                    at,
+                    reason: Some(reason.clone()),
+                });
+            }
+            DebtEvent::MovedToProject { .. } => {
+                if self.base.scope == NoteScope::Project {
+                    return Err(Refusal::NoteAlreadyProject { note });
+                }
+                next.base.scope = NoteScope::Project;
+            }
+        }
+        Ok(next)
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
