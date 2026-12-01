@@ -1580,3 +1580,209 @@ fn an_unknown_placeholder_in_resume_is_found_when_it_is_used() {
     assert_eq!(found.key.as_deref(), Some("resume"), "{found:?}");
     assert!(found.why.contains("{nonsense}"), "{found:?}");
 }
+
+// DEC-0045: when to resume.
+
+fn coder_session(number: u32, host: &str, started: u64, agent: Option<AgentSessionId>) -> Session {
+    let session = Session::start(
+        SessionId::new(number),
+        MissionId::new(1),
+        Role::Coder,
+        host,
+        Timestamp::from_unix_seconds(started),
+        300,
+    )
+    .unwrap();
+    match agent {
+        Some(id) => session.with_agent_session(id, None),
+        None => session,
+    }
+}
+
+fn running_at(round: u8, merge: bool) -> MissionSnapshot {
+    let mut mission = filled(
+        1,
+        Lane::Full,
+        Difficulty::High,
+        "sonnet",
+        MissionState::Running,
+        round,
+    );
+    if merge {
+        mission.merge_fix = Some(minifactory_model::FixId::new(1));
+    }
+    mission
+}
+
+fn resumable_config() -> AgentConfig {
+    AgentConfig::parse(RESUME_TEXT).unwrap()
+}
+
+fn here() -> Vec<Session> {
+    vec![coder_session(1, "box", 100, Some(uuid(9)))]
+}
+
+#[test]
+fn resume_holds_when_every_condition_does() {
+    let config = resumable_config();
+    for (mission, role) in [
+        (running_at(0, false), Role::Coder),
+        (running_at(0, true), Role::Coder),
+        (running_at(1, true), Role::Coder),
+        (running_at(1, false), Role::Fixer),
+        (running_at(2, false), Role::Fixer),
+    ] {
+        assert_eq!(
+            resumable(&config, &mission, role, &here(), "box"),
+            Some(uuid(9)),
+            "{role} at round {} {:?}",
+            mission.round,
+            mission.merge_fix
+        );
+    }
+}
+
+#[test]
+fn no_resume_when_the_configuration_has_none() {
+    assert_eq!(
+        resumable(
+            &config(),
+            &running_at(0, false),
+            Role::Coder,
+            &here(),
+            "box"
+        ),
+        None
+    );
+}
+
+#[test]
+fn no_resume_for_a_role_that_is_not_the_coder_called_back() {
+    let config = resumable_config();
+    for (mission, role) in [
+        (running_at(0, false), Role::Author),
+        (running_at(0, false), Role::Reviewer),
+        (running_at(0, false), Role::Fixer),
+        (running_at(MAX_FIX_ROUNDS, false), Role::Fixer),
+        (running_at(1, false), Role::Coder),
+        (running_at(0, false), Role::Human(HumanForm::Terminal)),
+    ] {
+        assert_eq!(
+            resumable(&config, &mission, role, &here(), "box"),
+            None,
+            "{role} at round {}",
+            mission.round
+        );
+    }
+}
+
+#[test]
+fn no_resume_when_the_mission_is_not_where_a_coder_is_called_back() {
+    let config = resumable_config();
+    for state in [
+        MissionState::Draft,
+        MissionState::Ready,
+        MissionState::Review,
+        MissionState::Problem,
+        MissionState::Held,
+        MissionState::Done,
+        MissionState::Abandoned,
+    ] {
+        let mission = filled(1, Lane::Full, Difficulty::High, "sonnet", state, 0);
+        for role in AGENTS {
+            assert_eq!(
+                resumable(&config, &mission, role, &here(), "box"),
+                None,
+                "{role} on {state:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn no_resume_without_an_earlier_coder_session() {
+    let config = resumable_config();
+    let mission = running_at(0, false);
+    assert_eq!(resumable(&config, &mission, Role::Coder, &[], "box"), None);
+    let mut other_role = coder_session(1, "box", 100, Some(uuid(9)));
+    other_role.role = Role::Reviewer;
+    let mut other_mission = coder_session(2, "box", 100, Some(uuid(9)));
+    other_mission.mission = MissionId::new(2);
+    assert_eq!(
+        resumable(
+            &config,
+            &mission,
+            Role::Coder,
+            &[other_role, other_mission],
+            "box"
+        ),
+        None
+    );
+}
+
+#[test]
+fn no_resume_when_the_last_coder_session_has_no_id() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        coder_session(2, "box", 200, None),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        None
+    );
+}
+
+#[test]
+fn no_resume_when_the_last_coder_session_ran_on_another_host() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        coder_session(2, "laptop", 200, Some(uuid(8))),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        None
+    );
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "laptop"
+        ),
+        Some(uuid(8))
+    );
+}
+
+#[test]
+fn the_last_coder_session_is_the_one_that_started_last() {
+    let config = resumable_config();
+    let sessions = vec![
+        coder_session(2, "box", 200, Some(uuid(8))),
+        coder_session(1, "box", 100, Some(uuid(9))),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(0, false),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(8))
+    );
+}
