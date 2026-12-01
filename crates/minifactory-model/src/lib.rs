@@ -27,7 +27,7 @@ pub use flow::{
     state_names,
 };
 pub use id::{
-    DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
+    DebtId, DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
     MissionId, NumberedId, QuestionId, SessionId, WorkItemId, next,
 };
 pub use progress::{

@@ -66,7 +66,8 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Fix
         | EntityKind::Decision
         | EntityKind::Session
-        | EntityKind::Question => "title",
+        | EntityKind::Question
+        | EntityKind::Debt => "title",
     }
 }
 
@@ -126,6 +127,9 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Session => searched::<Session>(&store, query, &mut found, &mut strays)?,
             EntityKind::Question => {
                 searched::<Question>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::Debt => {
+                return Err(read::debts_not_kept("cannot search debts".to_owned()).into());
             }
         }
     }

@@ -106,6 +106,7 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         // Computed by the reader from the time, not written (DEC-0016).
         EntityKind::Session => &["running", "stale", "ended", "lost"],
         EntityKind::Question => &["open", "answered"],
+        EntityKind::Debt => &["open", "fixed", "obsolete"],
     }
 }
 
