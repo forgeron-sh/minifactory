@@ -1,7 +1,9 @@
 //! `minifactory status`: what waits on a human, oldest first.
 
 use anyhow::Result;
+use minifactory_model::alert::{Alert, AlertStatus};
 use minifactory_model::flow::Hold;
+use minifactory_model::note::NoteScope;
 use minifactory_model::{
     Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
     Timestamp,
@@ -54,6 +56,7 @@ impl Waiting {
         match crate::ui::kind_word(id) {
             "decision" => format!("minifactory decision accept {id}"),
             "question" => format!("minifactory answer {id} <text>"),
+            "alert" => format!("minifactory note acknowledge {id}"),
             _ => match self.row.state_text() {
                 "draft" => format!("minifactory mission ready {id}"),
                 "held" => self.held.as_ref().map_or_else(
@@ -93,8 +96,17 @@ const fn question_waits(state: QuestionState) -> Option<&'static str> {
     }
 }
 
+/// A raised alert waits for the human's acknowledgment (DEC-0010); once seen it waits on
+/// nobody. No other note waits: DEC-0046 makes nothing but an alert wait on the human.
+const fn alert_waits(status: AlertStatus) -> Option<&'static str> {
+    match status {
+        AlertStatus::Raised => Some("acknowledge"),
+        AlertStatus::Acknowledged | AlertStatus::Closed => None,
+    }
+}
+
 /// What an entity records of its own wait: when it began, and the mission it is about.
-/// Only a question records either.
+/// Only a question and an alert record either.
 #[derive(Default)]
 struct Own {
     since: Option<Timestamp>,
@@ -179,6 +191,22 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
         |question| Own {
             since: Some(question.asked_at),
             mission: Some(question.mission),
+            held: None,
+        },
+        &mut found,
+        &mut strays,
+    )?;
+    // An alert records when it was written, which is when it began to wait, and the
+    // mission of its scope when it has one.
+    waiting::<Alert>(
+        store,
+        |alert| alert_waits(alert.status),
+        |alert| Own {
+            since: Some(alert.base.written_at),
+            mission: match alert.base.scope {
+                NoteScope::Mission(mission) => Some(mission),
+                NoteScope::Project | NoteScope::Initiative => None,
+            },
             held: None,
         },
         &mut found,
