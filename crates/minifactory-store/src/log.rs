@@ -3,13 +3,13 @@
 
 use std::path::{Path, PathBuf};
 
-use minifactory_model::{Role, SessionEvent, SessionId};
+use minifactory_model::{Role, Session, SessionEvent, SessionId};
 
 use gix::object::Kind;
 
 use crate::layout;
 use crate::write::Move;
-use crate::{Head, Store, StoreError};
+use crate::{Head, Record, Store, StoreError};
 
 /// What became of a session's log when its end was recorded with it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,10 +35,47 @@ impl Store {
         actor: Role,
         log_actor: Role,
     ) -> Result<(Head, LogKept), StoreError> {
-        let _ = (id, head, event, file, actor, log_actor);
-        Err(StoreError::Missing {
-            reference: String::new(),
-        })
+        if !matches!(event, SessionEvent::Ended { .. }) {
+            return Err(StoreError::WrongRecord {
+                reference: layout::ref_of(id),
+                reason: "only the end of a session is written with its log",
+            });
+        }
+        // One hold of the store lock for the whole call. It is taken before the file is
+        // read, so a log read here is the one the transaction keeps.
+        let _held = self.lock()?;
+        let (log, kept) = match std::fs::read(file) {
+            Ok(bytes) if bytes.is_empty() => (None, LogKept::Nothing),
+            Ok(bytes) => (Some(bytes), LogKept::Kept),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => (None, LogKept::Nothing),
+            Err(err) => (
+                None,
+                LogKept::Unreadable {
+                    file: file.to_path_buf(),
+                    cause: err.to_string(),
+                },
+            ),
+        };
+        let end = self.prepare_append::<Session>(id, Some(head), &Record::Event(event), actor)?;
+        let new = end.new;
+        let mut moves = vec![end];
+        if let Some(bytes) = log {
+            let log_file = layout::log_file(id);
+            let commit = self.write_commit(
+                None,
+                &format!("{id}: log"),
+                &[(log_file.as_str(), &bytes)],
+                log_actor,
+            )?;
+            moves.push(Move {
+                reference: layout::log_ref(id),
+                expected: None,
+                new: commit,
+            });
+        }
+        // Both refs move or neither does: a reader never sees the end without the log.
+        self.transact(&moves)?;
+        Ok((new, kept))
     }
 
     /// Keeps `bytes` as the log of session `id`, under the store lock. A log already
