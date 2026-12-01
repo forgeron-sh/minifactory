@@ -3,7 +3,7 @@
 use std::num::NonZeroU64;
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use minifactory_model::{EntityKind, Lane, Layout, Lifetime, Resolution, Role, Scope};
 
 #[derive(Debug, Parser)]
@@ -231,6 +231,9 @@ pub enum Command {
     /// An agent session's question to the human (DEC-0017); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
+    /// Write a note, or move its status (DEC-0046).
+    #[command(subcommand)]
+    Note(NoteCommand),
 }
 
 impl Command {
@@ -295,8 +298,125 @@ impl Command {
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
             },
+            Command::Note(command) => match command {
+                NoteCommand::Write(_)
+                | NoteCommand::Claim { .. }
+                | NoteCommand::Fix { .. }
+                | NoteCommand::Mitigate { .. }
+                | NoteCommand::Obsolete { .. }
+                | NoteCommand::Archive { .. }
+                | NoteCommand::MoveToProject { .. }
+                | NoteCommand::Accept { .. }
+                | NoteCommand::Acknowledge { .. }
+                | NoteCommand::Close { .. } => true,
+            },
         }
     }
+}
+
+/// The six note types of DEC-0046 that `note write` takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum NoteType {
+    Debt,
+    Defect,
+    Risk,
+    Note,
+    Trap,
+    Alert,
+}
+
+/// What `note write` takes. Each type requires exactly its own property options.
+#[derive(Debug, Args)]
+pub struct NoteWrite {
+    /// debt, defect, risk, note, trap or alert.
+    #[arg(value_name = "TYPE")]
+    pub kind: NoteType,
+    /// One line, at most 120 characters.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub title: String,
+    /// Several lines, at most 2048 bytes.
+    #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
+    pub body: Option<String>,
+    /// project, or the identifier of a mission.
+    #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+    pub scope: String,
+    /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
+    #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
+    pub links: Vec<String>,
+    /// Debt: urgent, high, medium or low.
+    #[arg(long, value_name = "PRIORITY", allow_hyphen_values = true)]
+    pub priority: Option<String>,
+    /// Debt and defect: XS, S, M, L or XL.
+    #[arg(long, value_name = "EFFORT", allow_hyphen_values = true)]
+    pub effort: Option<String>,
+    /// Defect and risk: critical, high, medium or low.
+    #[arg(long, value_name = "SEVERITY", allow_hyphen_values = true)]
+    pub severity: Option<String>,
+    /// Defect: reproduced or read only.
+    #[arg(long, value_name = "EVIDENCE", allow_hyphen_values = true)]
+    pub evidence: Option<String>,
+    /// Defect and risk: normal use, plausible misuse or crafted.
+    #[arg(long, value_name = "ACTOR", allow_hyphen_values = true)]
+    pub actor: Option<String>,
+    /// Alert: warning or critical.
+    #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
+    pub level: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum NoteCommand {
+    /// Write a note of one of the six types, at a scope, from an agent session or as the human.
+    Write(NoteWrite),
+    /// Claim that a debt or a defect is fixed, with a link to the fix. The reviewer sets it fixed.
+    Claim {
+        #[arg(value_name = "ID")]
+        id: String,
+        /// A code link, or the identifier of the fix item or milestone that fixed it.
+        #[arg(long, value_name = "LINK", allow_hyphen_values = true)]
+        link: String,
+    },
+    /// Set a debt or a defect fixed.
+    Fix {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Set a risk mitigated.
+    Mitigate {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Set a debt, a defect, a risk or a trap obsolete, with the reason.
+    Obsolete {
+        #[arg(value_name = "ID")]
+        id: String,
+        #[arg(value_name = "REASON", allow_hyphen_values = true)]
+        reason: String,
+    },
+    /// Archive a note.
+    Archive {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Move any note to the project scope.
+    MoveToProject {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Accept a risk. A human gate.
+    Accept {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Acknowledge a raised alert. A human gate.
+    Acknowledge {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+    /// Close an acknowledged alert. A human gate.
+    Close {
+        #[arg(value_name = "ID")]
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
