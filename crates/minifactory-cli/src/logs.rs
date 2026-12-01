@@ -238,7 +238,10 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
         | EntityId::Question(_)
         | EntityId::Debt(_)
         | EntityId::Defect(_)
-        | EntityId::Risk(_) => {
+        | EntityId::Risk(_)
+        | EntityId::Note(_)
+        | EntityId::Trap(_)
+        | EntityId::Alert(_) => {
             let kind = shown::parse_any(id)?.kind();
             Err(Failure::new(
                 format!("cannot show the log of {id}"),

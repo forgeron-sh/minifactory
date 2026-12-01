@@ -35,7 +35,10 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         | EntityKind::Drive
         | EntityKind::Debt
         | EntityKind::Defect
-        | EntityKind::Risk => false,
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => false,
     }
 }
 
@@ -194,6 +197,15 @@ pub fn list(
         EntityKind::Risk => {
             return Err(not_kept(EntityKind::Risk, "cannot list risks".to_owned()).into());
         }
+        EntityKind::Note => {
+            return Err(not_kept(EntityKind::Note, "cannot list notes".to_owned()).into());
+        }
+        EntityKind::Trap => {
+            return Err(not_kept(EntityKind::Trap, "cannot list traps".to_owned()).into());
+        }
+        EntityKind::Alert => {
+            return Err(not_kept(EntityKind::Alert, "cannot list alerts".to_owned()).into());
+        }
     };
     let mut rows: Vec<Row> = rows;
     let mut strays = strays;
@@ -246,7 +258,10 @@ pub fn list(
         | EntityKind::Decision
         | EntityKind::Debt
         | EntityKind::Defect
-        | EntityKind::Risk => {}
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
     let mut human = shown::human_lines(&rows);
@@ -275,7 +290,10 @@ pub fn list(
         | EntityKind::Question
         | EntityKind::Debt
         | EntityKind::Defect
-        | EntityKind::Risk => Vec::new(),
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -291,7 +309,10 @@ pub fn list(
         | EntityKind::Question
         | EntityKind::Debt
         | EntityKind::Defect
-        | EntityKind::Risk => Vec::new(),
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => Vec::new(),
     };
     notes.extend(
         without_drive
@@ -641,9 +662,12 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 Some((shown::question_lines(snapshot), fields))
             },
         ),
-        EntityId::Debt(_) | EntityId::Defect(_) | EntityId::Risk(_) => {
-            Err(not_kept(id.kind(), format!("cannot read {id}")).into())
-        }
+        EntityId::Debt(_)
+        | EntityId::Defect(_)
+        | EntityId::Risk(_)
+        | EntityId::Note(_)
+        | EntityId::Trap(_)
+        | EntityId::Alert(_) => Err(not_kept(id.kind(), format!("cannot read {id}")).into()),
     }
 }
 
@@ -770,9 +794,12 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Drive(id) => events_of::<Drive>(store, id),
         EntityId::Session(id) => events_of::<Session>(store, id),
         EntityId::Question(id) => events_of::<Question>(store, id),
-        EntityId::Debt(_) | EntityId::Defect(_) | EntityId::Risk(_) => {
-            Err(not_kept(id.kind(), format!("cannot read the log of {id}")))
-        }
+        EntityId::Debt(_)
+        | EntityId::Defect(_)
+        | EntityId::Risk(_)
+        | EntityId::Note(_)
+        | EntityId::Trap(_)
+        | EntityId::Alert(_) => Err(not_kept(id.kind(), format!("cannot read the log of {id}"))),
     }
 }
 

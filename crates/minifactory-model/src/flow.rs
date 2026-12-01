@@ -109,6 +109,9 @@ pub const fn state_names(kind: EntityKind) -> &'static [&'static str] {
         EntityKind::Debt => &["open", "fixed", "obsolete"],
         EntityKind::Defect => &["open", "fixed", "obsolete"],
         EntityKind::Risk => &["open", "mitigated", "accepted", "obsolete"],
+        EntityKind::Note => &["open", "archived"],
+        EntityKind::Trap => &["active", "obsolete"],
+        EntityKind::Alert => &["raised", "acknowledged", "closed"],
     }
 }
 
