@@ -97,6 +97,10 @@ mod run_detached;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_sessions;
+// Through an agent script of its own that tells a resume from a fresh launch.
+#[cfg(test)]
+#[cfg(unix)]
+mod run_resume;
 // Through an agent of `run` that asks.
 #[cfg(test)]
 #[cfg(unix)]
