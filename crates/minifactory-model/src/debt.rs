@@ -1,0 +1,4 @@
+//! The Debt note (DEC-0046), declared empty so its tests commit first.
+
+#[cfg(test)]
+mod tests;
