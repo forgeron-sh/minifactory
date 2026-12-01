@@ -23,6 +23,8 @@ Outcome: all four milestones done. One point is outside `touches` (see "Outside 
 - Three-screen test: `status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place` (one store, nine missions: running 2, needs you 3, queued 2, done 2; each mission id is under one section only).
 - Existing tests changed by the rule, not weakened: `seeded()` asks its question on the held mission instead of MIS-0001 (a question puts a mission under NEEDS YOU, so MIS-0001's session left RUNNING); `logged()` validates its mission (a draft is not running); the queue and question-mission expectations follow; two layout lookups skip the right panel's first line. Expected strings of the plain and human forms gained the new counts.
 
+Final checks on commit e5e57b3: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` clean, `cargo test --workspace` green (444 unit and 633 cli tests in `minifactory-cli`, 1 ignored as before; 304, 294, 1 and 2 in the other crates). New tests write nothing to the real stdout or stderr: they read `Output` values and draw on the test backend.
+
 ## Outside the mission
 
 `tests/cli/forms.rs` and `tests/cli/forms_commands.rs` are not in `touches`, but compare the plain and human forms of `status` and `view --all` exactly. Adding the counts the objective asks for breaks them, so I changed only their expected strings. Revert them, or widen `touches`, if that is not wanted. The `view --all` row of the guide still lists three counts; it was not mine to edit.
