@@ -109,7 +109,18 @@ pub fn live_session(
     }
 }
 
-pub fn ask(text: &str, options: Vec<String>) -> Result<Output> {
+/// What `question ask` was given, as written.
+pub struct Asking {
+    pub text: String,
+    pub options: Vec<String>,
+    pub scope: Option<String>,
+    pub links: Vec<String>,
+    pub blocking: Option<String>,
+}
+
+pub fn ask(asking: &Asking) -> Result<Output> {
+    let Asking { text, options, .. } = asking;
+    let (text, options) = (text.as_str(), options.clone());
     let role = match Actor::from_env()? {
         Actor::Human => {
             return Err(Failure::new(

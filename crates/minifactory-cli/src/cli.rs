@@ -464,8 +464,8 @@ pub enum NoteCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum QuestionCommand {
-    /// Ask the human from an agent session: the question waits for an answer, listed by `status`. Its
-    /// mission and session come from MINIFACTORY_SESSION.
+    /// Ask the human from an agent session, or ask as the human: the question waits for an answer,
+    /// listed by `status`. An agent's mission and session come from MINIFACTORY_SESSION.
     Ask {
         /// One or more lines.
         #[arg(value_name = "TEXT", allow_hyphen_values = true)]
@@ -473,6 +473,17 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
+        /// project, or the identifier of a mission; an agent's own mission by default, required
+        /// for the human.
+        #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+        scope: Option<String>,
+        /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
+        #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
+        links: Vec<String>,
+        /// true or false: whether the role that asks waits for the answer. True by default for an
+        /// agent at its own mission, false everywhere else.
+        #[arg(long, value_name = "BOOL", allow_hyphen_values = true)]
+        blocking: Option<String>,
     },
 }
 
