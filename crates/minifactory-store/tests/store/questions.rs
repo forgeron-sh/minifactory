@@ -297,7 +297,7 @@ fn a_question_reaches_a_second_clone_through_sync() {
 // MIS-0080 milestone 1: a question written before the base reads back as it was.
 
 /// The pre-mission shape: exactly these keys, and no others.
-const OLD_QUESTION: &str = r#"{"id":"QST-0001","mission":"MIS-0001","session":"SES-0002","role":"coder","text":"Keep the old flag?","options":["yes","no"],"asked_at":1000000,"answer":null}"#;
+const OLD_QUESTION: &str = r#"{"id":"QST-0001","mission":"MIS-0001","session":"SES-0002","role":"coder","text":"Keep the old flag?\nIt is read by two tools.","options":["yes","no"],"asked_at":1000000,"answer":null}"#;
 
 fn old_record() -> String {
     format!(r#"{{"created":{OLD_QUESTION}}}"#)

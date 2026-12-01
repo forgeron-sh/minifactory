@@ -27,8 +27,10 @@ pub struct Question {
     pub id: QuestionId,
     /// Its scope: a mission, or none for the project. A question stored before DEC-0049
     /// always has one. The initiative cannot be stored until DEC-0048.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mission: Option<MissionId>,
     /// The session that asked; none for the human.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
     /// An agent role, or the human.
     pub role: Role,
@@ -38,12 +40,13 @@ pub struct Question {
     pub answer: Option<Answer>,
     /// Whether the role that asked waits for the answer (DEC-0017). Questions stored
     /// before DEC-0049 all block.
+    #[serde(default = "blocks")]
     pub blocking: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<NoteLink>,
 }
 
 /// The serde default of `blocking`: a question stored before DEC-0049 blocks.
-#[expect(dead_code, reason = "stub")]
 const fn blocks() -> bool {
     true
 }
@@ -135,8 +138,10 @@ impl Question {
     /// needs the author's session.
     fn check_stored(&self) -> Result<(), QuestionError> {
         Self::check_content(&self.text, &self.options)?;
-        if self.role.is_human() {
-            return Err(QuestionError::NotAnAgent { role: self.role });
+        self.author().check()?;
+        note::check_links(&self.links)?;
+        if self.blocking && (self.role.is_human() || self.mission.is_none()) {
+            return Err(QuestionError::CannotBlock);
         }
         Ok(())
     }
@@ -185,18 +190,30 @@ impl Question {
         options: Vec<String>,
         asked_at: Timestamp,
     ) -> Result<Self, QuestionError> {
-        let _ = (
+        let text = text.into();
+        Self::check_content(&text, &options)?;
+        author.check()?;
+        note::check_scope(&author, session_mission, &scope)?;
+        note::check_links(&links)?;
+        let mission = match scope {
+            NoteScope::Mission(mission) => Some(mission),
+            NoteScope::Project | NoteScope::Initiative => None,
+        };
+        if blocking && (author.role.is_human() || mission.is_none()) {
+            return Err(QuestionError::CannotBlock);
+        }
+        Ok(Self {
             id,
-            author,
-            session_mission,
-            scope,
-            blocking,
-            links,
-            text.into(),
+            mission,
+            session: author.session,
+            role: author.role,
+            text,
             options,
             asked_at,
-        );
-        Err(QuestionError::CannotBlock)
+            answer: None,
+            blocking,
+            links,
+        })
     }
 
     /// Where it was asked: its mission, or the project.
