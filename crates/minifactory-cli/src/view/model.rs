@@ -551,8 +551,37 @@ pub fn count(snapshot: &Snapshot, section: Section) -> usize {
     match section {
         Section::Running => snapshot.running_count(),
         Section::Done => snapshot.done_total,
-        Section::Waiting | Section::Queued => length(snapshot, section),
+        Section::Waiting => waiting_count(snapshot),
+        Section::Queued => length(snapshot, section),
     }
+}
+
+/// How many missions NEEDS YOU holds, each once however many rows it has (a question, a
+/// held row, an orphan row), plus each item that waits on the human and belongs to no
+/// mission: a proposed decision counts as one. The one answer of `status`, `view` and
+/// `view --all` (NB-0214).
+pub(crate) fn waiting_missions(waiting: &[Waiting], orphans: &[MissionSnapshot]) -> usize {
+    let mut missions = std::collections::BTreeSet::new();
+    let mut without = 0;
+    for item in waiting {
+        // The mission a question is asked on, or the mission the item is.
+        let mission = item
+            .mission
+            .map(|mission| mission.to_string())
+            .or_else(|| item.row.id.starts_with("MIS-").then(|| item.row.id.clone()));
+        match mission {
+            Some(mission) => {
+                missions.insert(mission);
+            }
+            None => without += 1,
+        }
+    }
+    missions.extend(orphans.iter().map(|orphan| orphan.mission.id.to_string()));
+    missions.len() + without
+}
+
+fn waiting_count(snapshot: &Snapshot) -> usize {
+    waiting_missions(&snapshot.waiting, &snapshot.orphans)
 }
 
 fn length(snapshot: &Snapshot, section: Section) -> usize {

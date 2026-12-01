@@ -196,9 +196,10 @@ pub fn run() -> Result<Output> {
     let snapshot = crate::view::model::read(&store, crate::write::now())?;
     let mut output = waiting_output(&store, &snapshot.orphans)?;
     let (running, queued) = (snapshot.running_count(), snapshot.queued.len());
+    use crate::view::model::{Section, count};
     let (waiting, done) = (
-        snapshot.waiting.len() + snapshot.orphans.len(),
-        snapshot.done_total,
+        count(&snapshot, Section::Waiting),
+        count(&snapshot, Section::Done),
     );
     output.push_both(
         format!("running {running}\nqueued {queued}\nwaiting {waiting}\ndone {done}"),
@@ -245,7 +246,7 @@ pub(crate) fn waiting_output(store: &Store, orphans: &[MissionSnapshot]) -> Resu
     if found.is_empty() && orphans.is_empty() {
         human.push(crate::ui::ok("nothing waits on you"));
     } else {
-        let count = found.len() + orphans.len();
+        let count = crate::view::model::waiting_missions(&found, orphans);
         human.push(format!(
             "{} {count} {}",
             crate::ui::waits(),

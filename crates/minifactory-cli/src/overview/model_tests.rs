@@ -86,20 +86,20 @@ fn a_readable_project_has_the_counts_view_reads() {
         counts(&lines[0]),
         Counts {
             running: snapshot.running_count(),
-            waiting: snapshot.waiting.len() + snapshot.orphans.len(),
+            waiting: crate::view::model::count(&snapshot, crate::view::model::Section::Waiting),
             queued: snapshot.queued.len(),
             done: snapshot.done_total,
             strays: snapshot.strays.len(),
         }
     );
-    // The fixture's own words: two sessions run, three items wait, one mission queues.
+    // The fixture's own words: two sessions run, two missions wait (a held one with a question, and a draft), one mission queues.
     assert_eq!(
         (
             counts(&lines[0]).running,
             counts(&lines[0]).waiting,
             counts(&lines[0]).queued
         ),
-        (2, 3, 1)
+        (2, 2, 1)
     );
     assert_eq!(lines[0].name, "seeded");
     assert_eq!(lines[0].path, f.path());

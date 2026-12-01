@@ -160,7 +160,7 @@ fn the_top_line_has_the_project_and_branch_on_the_left_and_the_counts_on_the_rig
         assert!(top.starts_with(&repo), "{width}x{height}: {top}");
         assert!(top.contains(&app.snapshot.base), "{top}");
         assert!(
-            top.ends_with("● 2 running  ◆ 3 need you  ○ 1 queued  ✓ 1 done"),
+            top.ends_with("● 2 running  ◆ 2 need you  ○ 1 queued  ✓ 1 done"),
             "{width}x{height}: {top}"
         );
     }
@@ -172,7 +172,7 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
     let app = App::new(read(&f.store, f.now).expect("reads"));
     for (width, height) in SIZES {
         let lines = left_half(&lines_of(&render(&app, width, height, false)), width);
-        let at: Vec<usize> = ["NEEDS YOU · 3", "RUNNING · 2", "QUEUED · 1", "DONE · 1"]
+        let at: Vec<usize> = ["NEEDS YOU · 2", "RUNNING · 2", "QUEUED · 1", "DONE · 1"]
             .iter()
             .map(|heading| line_index(&lines, heading))
             .collect();
