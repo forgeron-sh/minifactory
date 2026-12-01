@@ -69,7 +69,10 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Question
         | EntityKind::Debt
         | EntityKind::Defect
-        | EntityKind::Risk => "title",
+        | EntityKind::Risk
+        | EntityKind::Note
+        | EntityKind::Trap
+        | EntityKind::Alert => "title",
     }
 }
 
@@ -143,6 +146,21 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Risk => {
                 return Err(
                     read::not_kept(EntityKind::Risk, "cannot search risks".to_owned()).into(),
+                );
+            }
+            EntityKind::Note => {
+                return Err(
+                    read::not_kept(EntityKind::Note, "cannot search notes".to_owned()).into(),
+                );
+            }
+            EntityKind::Trap => {
+                return Err(
+                    read::not_kept(EntityKind::Trap, "cannot search traps".to_owned()).into(),
+                );
+            }
+            EntityKind::Alert => {
+                return Err(
+                    read::not_kept(EntityKind::Alert, "cannot search alerts".to_owned()).into(),
                 );
             }
         }

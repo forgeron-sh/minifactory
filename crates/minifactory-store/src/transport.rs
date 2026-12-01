@@ -7,9 +7,9 @@ use std::path::Path;
 use std::process::Command;
 
 use minifactory_model::{
-    DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question,
-    QuestionId, RiskId, Session, SessionId,
+    AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
+    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NoteId, NumberedId,
+    Question, QuestionId, RiskId, Session, SessionId, TrapId,
 };
 
 use crate::layout::{self, Named};
@@ -576,6 +576,9 @@ impl Store {
             // The same holds for a defect and a risk.
             Named::Entity(EntityId::Defect(_)) => Ok(None),
             Named::Entity(EntityId::Risk(_)) => Ok(None),
+            Named::Entity(EntityId::Note(_)) => Ok(None),
+            Named::Entity(EntityId::Trap(_)) => Ok(None),
+            Named::Entity(EntityId::Alert(_)) => Ok(None),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -586,6 +589,9 @@ impl Store {
             Named::Counter(EntityKind::Debt) => self.counter_moved_back::<DebtId>(),
             Named::Counter(EntityKind::Defect) => self.counter_moved_back::<DefectId>(),
             Named::Counter(EntityKind::Risk) => self.counter_moved_back::<RiskId>(),
+            Named::Counter(EntityKind::Note) => self.counter_moved_back::<NoteId>(),
+            Named::Counter(EntityKind::Trap) => self.counter_moved_back::<TrapId>(),
+            Named::Counter(EntityKind::Alert) => self.counter_moved_back::<AlertId>(),
             Named::Content(_) => Ok(None),
         }
     }
@@ -624,7 +630,10 @@ impl Store {
             | EntityId::Question(_)
             | EntityId::Debt(_)
             | EntityId::Defect(_)
-            | EntityId::Risk(_) => None,
+            | EntityId::Risk(_)
+            | EntityId::Note(_)
+            | EntityId::Trap(_)
+            | EntityId::Alert(_) => None,
         })
     }
 

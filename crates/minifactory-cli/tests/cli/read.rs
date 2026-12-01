@@ -633,3 +633,69 @@ fn logs_of_a_defect_or_a_risk_says_only_a_session_or_a_mission_has_a_log() {
         );
     }
 }
+
+/// MIS-0076 milestone 1: a note, a trap and an alert identifier parse, but the store keeps
+/// none yet. One case per command and kind.
+const NOTES_NOT_KEPT: [(&str, &str); 3] = [
+    ("NTE-0001", "notes are not kept in the store yet"),
+    ("TRP-0001", "traps are not kept in the store yet"),
+    ("ALR-0001", "alerts are not kept in the store yet"),
+];
+
+#[test]
+fn show_of_a_note_a_trap_or_an_alert_says_the_kind_is_not_kept_in_the_store_yet() {
+    let repo = seeded();
+    for (id, message) in NOTES_NOT_KEPT {
+        for args in [&["show", id][..], &["show", id, "--json"]] {
+            let run = repo.run(args);
+            assert_eq!(run.code, 1, "{args:?}");
+            let line = run.assert_one_line_error();
+            assert!(line.contains(id), "{args:?}: {line}");
+            assert!(line.contains(message), "{args:?}: {line}");
+        }
+    }
+}
+
+#[test]
+fn log_of_a_note_a_trap_or_an_alert_says_the_kind_is_not_kept_in_the_store_yet() {
+    let repo = seeded();
+    for (id, message) in NOTES_NOT_KEPT {
+        let run = repo.run(&["log", id]);
+        assert_eq!(run.code, 1, "{id}");
+        assert_eq!(run.stdout, "", "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id), "{line}");
+        assert!(line.contains(message), "{line}");
+    }
+}
+
+#[test]
+fn logs_of_a_note_a_trap_or_an_alert_says_only_a_session_or_a_mission_has_a_log() {
+    let repo = seeded();
+    for (id, _) in NOTES_NOT_KEPT {
+        let run = repo.run(&["logs", id]);
+        assert_eq!(run.code, 1, "{id}");
+        assert_eq!(run.stdout, "", "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id), "{line}");
+        assert!(
+            line.contains("only a session or a mission has a log"),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn show_of_a_debt_a_defect_or_a_risk_keeps_its_message() {
+    let repo = seeded();
+    for (id, message) in [
+        ("DBT-0001", "debts are not kept in the store yet"),
+        ("DEF-0001", "defects are not kept in the store yet"),
+        ("RSK-0001", "risks are not kept in the store yet"),
+    ] {
+        let run = repo.run(&["show", id]);
+        assert_eq!(run.code, 1, "{id}");
+        let line = run.assert_one_line_error();
+        assert!(line.contains(id) && line.contains(message), "{line}");
+    }
+}

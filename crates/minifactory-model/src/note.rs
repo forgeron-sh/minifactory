@@ -76,6 +76,10 @@ pub enum NoteError {
     UnknownSeverity { input: String },
     #[error("unknown evidence {input:?}: expected reproduced or read only")]
     UnknownEvidence { input: String },
+    #[error("unknown level {input:?}: expected warning or critical")]
+    UnknownLevel { input: String },
+    #[error("{note} must link at least one entity")]
+    NoEntityLink { note: EntityId },
     #[error("unknown actor {input:?}: expected normal use, plausible misuse or crafted")]
     UnknownActor { input: String },
 }
@@ -306,6 +310,58 @@ impl TryFrom<String> for Severity {
 impl From<Severity> for String {
     fn from(severity: Severity) -> Self {
         severity.as_str().to_owned()
+    }
+}
+
+/// How serious an alert is. Written as its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub enum Level {
+    Warning,
+    Critical,
+}
+
+impl Level {
+    pub const ALL: [Level; 2] = [Level::Warning, Level::Critical];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Level::Warning => "warning",
+            Level::Critical => "critical",
+        }
+    }
+}
+
+impl fmt::Display for Level {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Level {
+    type Err = NoteError;
+
+    fn from_str(input: &str) -> Result<Self, NoteError> {
+        Level::ALL
+            .into_iter()
+            .find(|level| level.as_str() == input)
+            .ok_or_else(|| NoteError::UnknownLevel {
+                input: input.to_owned(),
+            })
+    }
+}
+
+impl TryFrom<String> for Level {
+    type Error = NoteError;
+
+    fn try_from(text: String) -> Result<Self, NoteError> {
+        text.parse()
+    }
+}
+
+impl From<Level> for String {
+    fn from(level: Level) -> Self {
+        level.as_str().to_owned()
     }
 }
 
@@ -573,6 +629,20 @@ impl NoteBase {
         check_body(&self.body)?;
         self.author.check()?;
         check_links(&self.links)
+    }
+
+    /// Refuses links holding no link to an entity: a note that points at other entities
+    /// (an alert) needs one. Code and drive links may sit beside it.
+    pub fn check_entity_link(&self, note: EntityId) -> Result<(), NoteError> {
+        if self
+            .links
+            .iter()
+            .any(|link| matches!(link, NoteLink::Entity(_)))
+        {
+            Ok(())
+        } else {
+            Err(NoteError::NoEntityLink { note })
+        }
     }
 
     /// Refuses a link to `note` itself.

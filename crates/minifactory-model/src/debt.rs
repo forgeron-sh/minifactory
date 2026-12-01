@@ -153,7 +153,10 @@ pub(crate) fn is_claim_link(link: &NoteLink) -> bool {
             | EntityId::Question(_)
             | EntityId::Debt(_)
             | EntityId::Defect(_)
-            | EntityId::Risk(_),
+            | EntityId::Risk(_)
+            | EntityId::Note(_)
+            | EntityId::Trap(_)
+            | EntityId::Alert(_),
         ) => false,
     }
 }

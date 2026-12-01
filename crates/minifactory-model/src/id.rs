@@ -64,10 +64,13 @@ pub enum EntityKind {
     Debt,
     Defect,
     Risk,
+    Note,
+    Trap,
+    Alert,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 10] = [
+    pub const ALL: [EntityKind; 13] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -78,6 +81,9 @@ impl EntityKind {
         EntityKind::Debt,
         EntityKind::Defect,
         EntityKind::Risk,
+        EntityKind::Note,
+        EntityKind::Trap,
+        EntityKind::Alert,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -92,6 +98,9 @@ impl EntityKind {
             EntityKind::Debt => "DBT",
             EntityKind::Defect => "DEF",
             EntityKind::Risk => "RSK",
+            EntityKind::Note => "NTE",
+            EntityKind::Trap => "TRP",
+            EntityKind::Alert => "ALR",
         }
     }
 
@@ -107,6 +116,9 @@ impl EntityKind {
             EntityKind::Debt => "debt",
             EntityKind::Defect => "defect",
             EntityKind::Risk => "risk",
+            EntityKind::Note => "note",
+            EntityKind::Trap => "trap",
+            EntityKind::Alert => "alert",
         }
     }
 }
@@ -276,6 +288,23 @@ numbered_id!(
     RiskId,
     EntityKind::Risk
 );
+numbered_id!(
+    /// `NTE-0001`. A note is the plain note type (DEC-0046): anything that fits no other
+    /// type.
+    NoteId,
+    EntityKind::Note
+);
+numbered_id!(
+    /// `TRP-0001`. A trap is a note (DEC-0046): a lesson the next agent must know.
+    TrapId,
+    EntityKind::Trap
+);
+numbered_id!(
+    /// `ALR-0001`. An alert is a note (DEC-0046): something critical, pointing at other
+    /// entities, which the human acknowledges and closes.
+    AlertId,
+    EntityKind::Alert
+);
 
 /// Any global identifier, read by its prefix. Written as its text, so a link to any
 /// entity is one string in a snapshot.
@@ -292,6 +321,9 @@ pub enum EntityId {
     Debt(DebtId),
     Defect(DefectId),
     Risk(RiskId),
+    Note(NoteId),
+    Trap(TrapId),
+    Alert(AlertId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -321,6 +353,9 @@ impl EntityId {
             EntityId::Debt(_) => EntityKind::Debt,
             EntityId::Defect(_) => EntityKind::Defect,
             EntityId::Risk(_) => EntityKind::Risk,
+            EntityId::Note(_) => EntityKind::Note,
+            EntityId::Trap(_) => EntityKind::Trap,
+            EntityId::Alert(_) => EntityKind::Alert,
         }
     }
 }
@@ -338,6 +373,9 @@ impl fmt::Display for EntityId {
             EntityId::Debt(id) => id.fmt(f),
             EntityId::Defect(id) => id.fmt(f),
             EntityId::Risk(id) => id.fmt(f),
+            EntityId::Note(id) => id.fmt(f),
+            EntityId::Trap(id) => id.fmt(f),
+            EntityId::Alert(id) => id.fmt(f),
         }
     }
 }
@@ -362,6 +400,9 @@ impl FromStr for EntityId {
             EntityKind::Debt => EntityId::Debt(DebtId(number)),
             EntityKind::Defect => EntityId::Defect(DefectId(number)),
             EntityKind::Risk => EntityId::Risk(RiskId(number)),
+            EntityKind::Note => EntityId::Note(NoteId(number)),
+            EntityKind::Trap => EntityId::Trap(TrapId(number)),
+            EntityKind::Alert => EntityId::Alert(AlertId(number)),
         })
     }
 }
@@ -409,7 +450,10 @@ impl FromStr for WorkItemId {
                 | EntityId::Question(_)
                 | EntityId::Debt(_)
                 | EntityId::Defect(_)
-                | EntityId::Risk(_),
+                | EntityId::Risk(_)
+                | EntityId::Note(_)
+                | EntityId::Trap(_)
+                | EntityId::Alert(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

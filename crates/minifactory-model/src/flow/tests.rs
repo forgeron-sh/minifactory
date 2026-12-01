@@ -3133,3 +3133,33 @@ fn a_risk_has_the_states_open_mitigated_accepted_and_obsolete() {
     }
     assert!(parse_state(EntityKind::Risk, "fixed").is_err());
 }
+
+#[test]
+fn a_note_has_the_states_open_and_archived() {
+    assert_eq!(state_names(EntityKind::Note), ["open", "archived"]);
+    for name in ["open", "archived"] {
+        assert_eq!(parse_state(EntityKind::Note, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Note, "fixed").is_err());
+}
+
+#[test]
+fn a_trap_has_the_states_active_and_obsolete() {
+    assert_eq!(state_names(EntityKind::Trap), ["active", "obsolete"]);
+    for name in ["active", "obsolete"] {
+        assert_eq!(parse_state(EntityKind::Trap, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Trap, "open").is_err());
+}
+
+#[test]
+fn an_alert_has_the_states_raised_acknowledged_and_closed() {
+    assert_eq!(
+        state_names(EntityKind::Alert),
+        ["raised", "acknowledged", "closed"]
+    );
+    for name in ["raised", "acknowledged", "closed"] {
+        assert_eq!(parse_state(EntityKind::Alert, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Alert, "open").is_err());
+}
