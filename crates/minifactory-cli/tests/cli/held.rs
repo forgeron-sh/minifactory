@@ -2,7 +2,7 @@
 //! does to `inbox`, `run` and `orchestrate` (DEC-0025). Through the binary and the fake
 //! agent of `run`.
 
-use minifactory_model::{MissionId, MissionSnapshot, MissionState};
+use minifactory_model::{Declaration, MissionId, MissionSnapshot, MissionState};
 use serde_json::Value;
 
 use crate::common::*;
@@ -279,6 +279,38 @@ fn a_release_on_a_mission_run_does_not_take_points_to_show() {
     assert!(line.contains("minifactory show MIS-0002"), "{line}");
     assert!(!line.contains("minifactory run"), "{line}");
     assert_eq!(refs(dir), before);
+}
+
+/// A repository with a done mission, MIS-0001.
+fn done_and_problem() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (first, milestones) = mission(&store, "Done", 1);
+    to_review(&store, first, &milestones);
+    declare(&store, first, vec![Declaration::Valid]);
+    repo
+}
+
+#[test]
+fn a_release_on_a_done_mission_points_to_run_until_its_merge_is_done() {
+    // NB-0209: `run` takes a done mission whose merge is to do, as the queue does.
+    let repo = done_and_problem();
+    let line = run_form(&repo.path, "plain", &["mission", "release", "MIS-0001"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(
+        line.contains("MIS-0001 is done, not held: there is nothing to release"),
+        "{line}"
+    );
+    assert!(line.contains("minifactory run MIS-0001"), "{line}");
+    // Merged: nothing is left for `run` to do, and `show` is the next step.
+    repo.git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+    repo.git(&["branch", "minifactory/MIS-0001"]);
+    let line = run_form(&repo.path, "plain", &["mission", "release", "MIS-0001"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(line.contains("minifactory show MIS-0001"), "{line}");
+    assert!(!line.contains("minifactory run"), "{line}");
 }
 
 #[test]

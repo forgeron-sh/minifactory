@@ -118,7 +118,17 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             queued.push(entry.snapshot);
         }
     }
-    let (missions, done) = missions_and_finished(store)?;
+    // What stays queued as a done mission is not listed again under DONE.
+    let queued_ids: Vec<MissionId> = queued
+        .iter()
+        .filter(|queued| {
+            !running
+                .iter()
+                .any(|session| session.mission == queued.mission.id)
+        })
+        .map(|queued| queued.mission.id)
+        .collect();
+    let (missions, done) = missions_and_finished(store, &queued_ids)?;
     let orphans = orphans_of(&missions, &running, &waiting);
     let unattended = unattended_of(&missions, &running, &waiting, &orphans);
     // What waits for a `run` is not queued, and neither is what runs: the queue is what
@@ -271,6 +281,7 @@ fn proposals_of(
 /// newer.
 fn missions_and_finished(
     store: &Store,
+    queued: &[MissionId],
 ) -> Result<
     (
         std::collections::BTreeMap<String, MissionSnapshot>,
@@ -293,6 +304,8 @@ fn missions_and_finished(
         };
         missions.insert(id.to_string(), entry.snapshot.clone());
         match entry.snapshot.state {
+            // A done mission whose merge is still to do is queued, and only there.
+            MissionState::Done if queued.contains(&id) => {}
             MissionState::Done | MissionState::Abandoned => {
                 let at = store
                     .written_at(entry.head)
@@ -506,6 +519,15 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
                 mission: Some(finished.snapshot.mission.id.to_string()),
             })
             .collect(),
+    }
+}
+
+/// The number a section's title and the top line show: missions, not rows. A mission
+/// with two sessions has two rows under RUNNING and counts once.
+pub fn count(snapshot: &Snapshot, section: Section) -> usize {
+    match section {
+        Section::Running => snapshot.running_count(),
+        Section::Waiting | Section::Queued | Section::Done => length(snapshot, section),
     }
 }
 

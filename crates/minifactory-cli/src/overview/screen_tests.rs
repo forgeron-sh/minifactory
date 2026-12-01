@@ -642,7 +642,7 @@ fn a_new_reading_on_the_clock_and_on_r_shows_what_changed_in_a_project() {
 fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_projects_board() {
     let three = Three::new();
     let projects = three.projects();
-    let board = crate::read::board_in(&three.alpha.store, "MIS-0004")
+    let board = crate::read::board_in(&three.alpha.store, "MIS-0006")
         .expect("board")
         .text();
     // The process directory is the other repository while the screen runs.

@@ -152,7 +152,7 @@ fn enter_on_a_mission_shows_the_text_of_board() {
     assert_eq!(app.selection.section, Section::Queued);
     let board = f.here(|| {
         app.handle(Action::Enter);
-        crate::read::board_in(&f.store, "MIS-0004")
+        crate::read::board_in(&f.store, "MIS-0006")
             .expect("board")
             .text()
     });

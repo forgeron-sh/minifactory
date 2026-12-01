@@ -40,8 +40,8 @@ fn not_valid(items: Vec<FixItem>) -> Declaration {
     }
 }
 
-/// `seeded()` and a proposed decision (DEC-0001), a mission in problem (MIS-0006) and a
-/// validated mission that waits on nothing (MIS-0007), which is queued.
+/// `seeded()` and a proposed decision (DEC-0001), a mission in problem (MIS-0007) and a
+/// validated mission that waits on nothing (MIS-0008), which is queued.
 pub(super) fn acting() -> Fixture {
     let f = seeded();
     let decision = f
@@ -181,12 +181,12 @@ pub(super) fn act_keys(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>)> {
         ("accept", cat(vec![waiting("DEC-0001"), typed("v")])),
         ("reject", cat(vec![waiting("DEC-0001"), typed("x")])),
         ("release", cat(vec![waiting("MIS-0003"), typed("u")])),
-        ("done", cat(vec![waiting("MIS-0006"), typed("d")])),
-        ("abandoned", cat(vec![waiting("MIS-0006"), typed("x")])),
+        ("done", cat(vec![waiting("MIS-0007"), typed("d")])),
+        ("abandoned", cat(vec![waiting("MIS-0007"), typed("x")])),
         (
             "hold",
             cat(vec![
-                goto(f, Section::Queued, "MIS-0007"),
+                goto(f, Section::Queued, "MIS-0008"),
                 typed("h"),
                 typed("no budget"),
                 vec![key(ENTER)],
@@ -256,19 +256,19 @@ fn validating_accepting_rejecting_releasing_resolving_and_holding_record_their_c
             "accept" => assert_eq!(decision_status(&f), DecisionStatus::Accepted, "{screen}"),
             "reject" => assert_eq!(decision_status(&f), DecisionStatus::Rejected, "{screen}"),
             "release" => assert_ne!(state_of(&f, 3), MissionState::Held, "{screen}"),
-            "done" => assert_eq!(state_of(&f, 6), MissionState::Done, "{screen}"),
-            "abandoned" => assert_eq!(state_of(&f, 6), MissionState::Abandoned, "{screen}"),
+            "done" => assert_eq!(state_of(&f, 7), MissionState::Done, "{screen}"),
+            "abandoned" => assert_eq!(state_of(&f, 7), MissionState::Abandoned, "{screen}"),
             "hold" => {
                 let held = f
                     .store
-                    .read::<MissionSnapshot>(MissionId::new(7))
+                    .read::<MissionSnapshot>(MissionId::new(8))
                     .expect("reads")
                     .expect("exists")
                     .snapshot
                     .held
                     .expect("held");
                 assert_eq!(held.reason, "no budget");
-                assert_eq!(held.next, "minifactory mission release MIS-0007");
+                assert_eq!(held.next, "minifactory mission release MIS-0008");
             }
             other => panic!("{other}"),
         }
@@ -281,9 +281,9 @@ fn the_result_line_is_the_first_line_of_the_commands_output() {
         ("ready", "mission MIS-0005 ready Draft one"),
         ("accept", "decision DEC-0001 accepted Use X"),
         ("reject", "decision DEC-0001 rejected Use X"),
-        ("done", "mission MIS-0006 done In problem"),
-        ("abandoned", "mission MIS-0006 abandoned In problem"),
-        ("hold", "mission MIS-0007 held no budget"),
+        ("done", "mission MIS-0007 done In problem"),
+        ("abandoned", "mission MIS-0007 abandoned In problem"),
+        ("hold", "mission MIS-0008 held no budget"),
     ];
     for (name, line) in expected {
         // The rows wait in the order of their commits: the keys are made for this store.
@@ -334,24 +334,24 @@ fn the_command_line_of_each_act() {
         ),
         (
             Act::Resolve {
-                id: id("MIS-0006"),
+                id: id("MIS-0007"),
                 resolution: Resolution::Done,
             },
-            "minifactory mission resolve MIS-0006 done",
+            "minifactory mission resolve MIS-0007 done",
         ),
         (
             Act::Resolve {
-                id: id("MIS-0006"),
+                id: id("MIS-0007"),
                 resolution: Resolution::Abandoned,
             },
-            "minifactory mission resolve MIS-0006 abandoned",
+            "minifactory mission resolve MIS-0007 abandoned",
         ),
         (
             Act::Hold {
-                id: id("MIS-0007"),
+                id: id("MIS-0008"),
                 reason: id("no budget"),
             },
-            "minifactory mission hold MIS-0007 \"no budget\" --next \"minifactory mission release MIS-0007\"",
+            "minifactory mission hold MIS-0008 \"no budget\" --next \"minifactory mission release MIS-0008\"",
         ),
     ] {
         assert_eq!(act.command(), line);
@@ -366,7 +366,7 @@ pub(super) fn bound(section: Section, id: &str) -> &'static str {
         (Section::Waiting, "MIS-0005") => "v",
         (Section::Waiting, "DEC-0001") => "vx",
         (Section::Waiting, "MIS-0003") => "u",
-        (Section::Waiting, "MIS-0006") => "dx",
+        (Section::Waiting, "MIS-0007") => "dx",
         (Section::Queued, _) => "h",
         _ => "",
     }
@@ -478,7 +478,7 @@ fn a_blank_answer_or_reason_is_refused_with_the_commands_error() {
         assert_eq!(refs(&f), before);
 
         let keys = cat(vec![
-            goto(&f, Section::Queued, "MIS-0007"),
+            goto(&f, Section::Queued, "MIS-0008"),
             typed("h"),
             typed(blank),
             vec![key(ENTER)],
@@ -628,6 +628,8 @@ fn act_keys_work_from_the_detail_on_the_item_it_shows() {
 #[test]
 fn a_done_mission_in_queued_is_held_from_the_view_and_released_back_to_done() {
     let f = seeded();
+    // Its merge is still to do: only then is a done mission queued.
+    f.unmerge(MissionId::new(4));
     let done = MissionId::new(4);
     let hold = || {
         f.store

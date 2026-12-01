@@ -15,7 +15,7 @@ use super::app::App;
 use super::draw::draw_with;
 use super::model::{Section, read};
 use super::screen_tests::{key, screen_of};
-use super::tests::{Fixture, seeded};
+use super::tests::{Fixture, each_once, seeded};
 use crossterm::event::KeyCode;
 
 const SIZES: [(u16, u16); 2] = [(80, 24), (120, 40)];
@@ -217,7 +217,7 @@ fn the_left_panel_lists_the_four_sections_in_order_with_their_counts_and_rows() 
 fn the_selected_row_is_in_reverse_video_and_the_others_are_not() {
     let f = seeded();
     for (section, id) in [
-        (Section::Queued, "MIS-0004"),
+        (Section::Queued, "MIS-0006"),
         (Section::Waiting, "MIS-0003"),
         (Section::Done, "MIS-0004"),
         (Section::Running, "SES-0001"),
@@ -253,7 +253,7 @@ fn the_selected_row_is_in_reverse_video_and_the_others_are_not() {
 #[test]
 fn what_waits_on_you_has_its_diamond_in_reverse_video() {
     let f = seeded();
-    let app = app_at(&f, Section::Queued, "MIS-0004");
+    let app = app_at(&f, Section::Queued, "MIS-0006");
     let terminal = render(&app, 120, 40, false);
     let lines = left_half(&lines_of(&terminal), 120);
     let y = u16::try_from(line_index(&lines, "MIS-0003")).expect("small");
@@ -379,7 +379,7 @@ fn the_footer_hints_hold_only_the_keys_the_view_has() {
     for (section, id, expected) in [
         (Section::Waiting, "QST-0001", "a answer"),
         (Section::Waiting, "MIS-0005", "v validate"),
-        (Section::Queued, "MIS-0007", "h hold"),
+        (Section::Queued, "MIS-0008", "h hold"),
     ] {
         let app = app_at(&f, section, id);
         for (width, height) in SIZES {
@@ -494,5 +494,28 @@ fn a_mission_that_stopped_mid_way_is_drawn_under_needs_you_with_its_run_command(
             !footer.contains("answer") && !footer.contains("validate"),
             "{footer}"
         );
+    }
+}
+
+#[test]
+fn the_header_and_the_titles_count_missions_where_a_mission_has_several_rows() {
+    // Four RUNNING rows are three missions; the done mission with its merge to do is
+    // queued and not under DONE.
+    let f = each_once();
+    let app = App::new(read(&f.store, f.now).expect("reads"));
+    for (width, height) in SIZES {
+        let lines = lines_of(&render(&app, width, height, false));
+        assert!(
+            lines[0].ends_with("● 3 running  ◆ 1 need you  ○ 2 queued  ✓ 0 done"),
+            "{width}x{height}: {}",
+            lines[0]
+        );
+        let left = left_half(&lines, width);
+        for title in ["RUNNING · 3", "QUEUED · 2", "DONE · 0"] {
+            assert!(
+                left.iter().any(|line| line.contains(title)),
+                "{width}x{height}: {title} missing in {left:?}"
+            );
+        }
     }
 }
