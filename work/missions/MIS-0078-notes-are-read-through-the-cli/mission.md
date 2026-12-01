@@ -1,7 +1,7 @@
 +++
 id = "MIS-0078"
 title = "Notes: minifactory notes, show, log and search read the six note types, and a raised alert waits in status"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"

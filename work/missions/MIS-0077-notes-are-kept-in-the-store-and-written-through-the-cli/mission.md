@@ -1,7 +1,7 @@
 +++
 id = "MIS-0077"
 title = "Notes: the six note types are kept in the store, and the CLI writes them and moves their status"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
