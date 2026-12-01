@@ -701,7 +701,12 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 let session = snapshot
                     .session
                     .map(|id| link::<Session>(store, "session", id));
-                Ok(mission.into_iter().chain(session).collect())
+                // What it is about, as the links of a note are.
+                let about = crate::notes::Noted::entry(snapshot)
+                    .entity_links()
+                    .into_iter()
+                    .map(|entity| entity_link(store, "about", entity));
+                Ok(mission.into_iter().chain(session).chain(about).collect())
             },
             |_, snapshot| {
                 let (_, fields) = shown::question_detail(snapshot);

@@ -4,7 +4,9 @@ use std::borrow::Cow;
 
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
+
 use minifactory_model::defect::Defect;
+use minifactory_model::note::NoteLink;
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
@@ -446,18 +448,13 @@ pub fn session_words(session: &Session) -> String {
     }
 }
 
-/// A question's mission, session, role, options and answer, for its row and its `show`:
-/// times as text in UTC, and as Unix seconds in JSON like the snapshot.
+/// A question's mission, session, role, options, answer, `blocking` and links that are
+/// no entity, for its row and its `show`: times as text in UTC, and as Unix seconds in JSON
+/// like the snapshot. The entities it links to are `link` lines of `show`, as for a note.
 pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, Value>) {
     let mut fields = serde_json::Map::new();
-    fields.insert(
-        "mission".to_owned(),
-        json!(question.mission.map(|id| id.to_string())),
-    );
-    fields.insert(
-        "session".to_owned(),
-        json!(question.session.map(|id| id.to_string())),
-    );
+    fields.insert("mission".to_owned(), json!(mission_word(question.mission)));
+    fields.insert("session".to_owned(), json!(session_word(question.session)));
     fields.insert("role".to_owned(), json!(question.role.as_str()));
     fields.insert("text".to_owned(), json!(question.text));
     fields.insert("options".to_owned(), json!(question.options));
@@ -472,13 +469,23 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
             |answer| json!({ "text": answer.text, "at": answer.at.as_unix_seconds() }),
         ),
     );
+    fields.insert("blocking".to_owned(), json!(question.blocking));
+    fields.insert(
+        "scope".to_owned(),
+        json!(crate::note::scope_text(question.scope())),
+    );
+    let paths = paths_of(question);
+    if !paths.is_empty() {
+        fields.insert("paths".to_owned(), json!(paths));
+    }
     let mut text = format!(
-        "mission {}  session {}  role {}  asked {}  options {}",
+        "mission {}  session {}  role {}  asked {}  options {}  blocking {}",
         mission_word(question.mission),
         session_word(question.session),
         question.role,
         utc(question.asked_at),
-        question.options.len()
+        question.options.len(),
+        question.blocking
     );
     if let Some(answer) = &question.answer {
         text.push_str(&format!("  answered {}", utc(answer.at)));
@@ -486,16 +493,32 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     (text, fields)
 }
 
+/// The links of a question that are no entity: a file at a commit, a path of a drive.
+fn paths_of(question: &Question) -> Vec<String> {
+    question
+        .links
+        .iter()
+        .filter(|link| !matches!(link, NoteLink::Entity(_)))
+        .map(ToString::to_string)
+        .collect()
+}
+
 /// A question as `show` prints it: who asked, the options numbered from 1 as the human
 /// may name them, and the answer.
 pub fn question_lines(question: &Question) -> String {
     let mut lines = vec![format!(
-        "session: {}  role {}  mission {}  asked {}",
+        "session: {}  role {}  mission {}  blocking {}  asked {}",
         session_word(question.session),
         question.role,
         mission_word(question.mission),
+        question.blocking,
         utc(question.asked_at)
     )];
+    lines.extend(
+        paths_of(question)
+            .into_iter()
+            .map(|path| format!("path {path}")),
+    );
     if question.options.is_empty() {
         lines.push("options: none".to_owned());
     } else {

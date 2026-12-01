@@ -1203,7 +1203,7 @@ fn show_of_a_human_question_at_the_project_prints_project_a_dash_blocking_and_it
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("project") && line.contains("session -")),
+            .any(|line| line.contains("mission project") && line.contains("session: -")),
         "{}",
         human_form.stdout
     );
