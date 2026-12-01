@@ -64,6 +64,7 @@ A file left at `.minifactory/agent.toml` in the tree is never read; `run` warns 
 ### The format
 
 - `command`: the program, then its arguments. `run` adds the prompt as the last argument.
+- `resume`: optional, in the same form as `command`: how to resume an agent session. See "Resuming the coder" below.
 - `prompt`: the text of the prompt.
 - `heartbeat_seconds`: how often a running session records that it is alive; 300 by default.
 - `[models]`: optional, see below.
@@ -77,6 +78,7 @@ Placeholders, filled in `prompt` and in every argument of `command` after the pr
 | `{lane}` | the mission's lane, `light` or `full` |
 | `{difficulty}` | the mission's difficulty, `low`, `medium` or `high` |
 | `{model}` | the model of this role on this mission |
+| `{agent_session}` | the agent session id: a random UUID `run` makes for each session, and in `resume` the id of the session to resume |
 
 Any other `{word}` is refused as a likely typo; other braces stay as they are.
 
@@ -87,6 +89,16 @@ Any other `{word}` is refused as a likely typo; other braces stay as they are.
 ```toml
 command = [
   "claude",
+  "--session-id", "{agent_session}",
+  "--model", "{model}",
+  "--permission-mode", "acceptEdits",
+  "--setting-sources", "project,local",
+  "--allowedTools=Bash(minifactory *),Bash(git *),Bash(cargo *),Edit,Write",
+  "-p",
+]
+resume = [
+  "claude",
+  "--resume", "{agent_session}",
   "--model", "{model}",
   "--permission-mode", "acceptEdits",
   "--setting-sources", "project,local",
@@ -101,7 +113,7 @@ reviewer = { low = "sonnet", medium = "sonnet", high = "opus" }
 fixer = "opus"
 ```
 
-`minifactory run <MIS-ID> --dry-run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332. Check them on your machine:
+`minifactory run <MIS-ID> --dry-run` printed this command line correctly, but no real `claude` session was launched while writing this guide. The flags come from `claude --help` of Claude Code 2.1.332; `--session-id` and `--resume` were read in that of 2.1.333, and a real resume was not run while writing this guide. Check them on your machine:
 
 - `-p` (print mode) takes the prompt as its argument, which `run` puts last.
 - `--permission-mode acceptEdits` lets the agent edit files without asking. Shell commands still need permission: `--allowedTools` lists the ones allowed. The example allows `minifactory` and `git`, the file tools `Edit` and `Write`, and `Bash(cargo *)` for a Rust project's build and tests: replace the last with your project's own build and test commands. The option takes a list, so keep it in one argument with `=`, or it may take the prompt as a tool name.
@@ -116,6 +128,10 @@ minifactory logs MIS-0001 -f -n 50 | jq -r 'select(.type == "assistant") | .mess
 ```
 
 The agent gets three variables from `run`: `MINIFACTORY_ROLE` (its role, which every command checks; an agent with a role never passes a human gate), `MINIFACTORY_SESSION` (its session) and `MINIFACTORY_ANSWERS` (the questions answered since its role's last session, when there are any).
+
+### Resuming the coder
+
+With `resume` set, a coder called back on a mission (milestones left under way, or a merge round) and the fixer of fix rounds 1 and 2 continue the coder's earlier agent session, with its context, instead of starting a fresh one. `--session-id {agent_session}` in `command` gives each session the id that `--resume {agent_session}` in `resume` then names. The agent's sessions are stored on the machine they ran on: a mission continued on another machine starts fresh, and so does a resume that fails (the session log says `resume of <id> failed, launching fresh`). Without `resume`, every session starts fresh. The fixer of round 3, the reviewer and the author always do (DEC-0045).
 
 ## 4. The cycle
 
