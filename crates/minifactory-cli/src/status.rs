@@ -27,6 +27,9 @@ pub(crate) struct Waiting {
     pub(crate) mission: Option<MissionId>,
     /// The reason and the next command of a held mission.
     pub(crate) held: Option<Hold>,
+    /// A question that blocks nothing (DEC-0049): it waits after every other item and
+    /// holds no mission in NEEDS YOU.
+    pub(crate) non_blocking: bool,
 }
 
 impl Waiting {
@@ -89,10 +92,13 @@ const fn mission_waits(state: MissionState) -> Option<&'static str> {
     }
 }
 
-const fn question_waits(state: QuestionState) -> Option<&'static str> {
-    match state {
-        QuestionState::Open => Some("an answer"),
-        QuestionState::Answered => None,
+/// What an open question waits for: a blocking one, an answer the role stopped on; any
+/// other, an answer that can come later.
+const fn question_waits(state: QuestionState, blocking: bool) -> Option<&'static str> {
+    match (state, blocking) {
+        (QuestionState::Open, true) => Some("an answer"),
+        (QuestionState::Open, false) => Some("a non-blocking answer"),
+        (QuestionState::Answered, true | false) => None,
     }
 }
 
@@ -112,6 +118,7 @@ struct Own {
     since: Option<Timestamp>,
     mission: Option<MissionId>,
     held: Option<Hold>,
+    non_blocking: bool,
 }
 
 const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
@@ -158,6 +165,7 @@ fn waiting<S: Shown>(
                 since,
                 mission: own.mission,
                 held: own.held,
+                non_blocking: own.non_blocking,
             });
         }
     }
@@ -187,11 +195,12 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     )?;
     waiting::<Question>(
         store,
-        |question| question_waits(question.state()),
+        |question| question_waits(question.state(), question.blocking),
         |question| Own {
             since: Some(question.asked_at),
             mission: question.mission,
             held: None,
+            non_blocking: !question.blocking,
         },
         &mut found,
         &mut strays,
@@ -208,11 +217,13 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
                 NoteScope::Project | NoteScope::Initiative => None,
             },
             held: None,
+            non_blocking: false,
         },
         &mut found,
         &mut strays,
     )?;
-    found.sort_by_key(|waiting| waiting.since);
+    // After everything else that waits (DEC-0049), each group oldest first.
+    found.sort_by_key(|waiting| (waiting.non_blocking, waiting.since));
     Ok(Gathered { found, strays })
 }
 
