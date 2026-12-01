@@ -97,6 +97,10 @@ mod run_detached;
 #[cfg(test)]
 #[cfg(unix)]
 mod run_sessions;
+// On a pseudo-terminal, through the fake agent of `orchestrate`.
+#[cfg(test)]
+#[cfg(unix)]
+mod run_screen;
 // Through an agent script of its own that tells a resume from a fresh launch.
 #[cfg(test)]
 #[cfg(unix)]

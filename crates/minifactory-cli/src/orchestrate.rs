@@ -944,6 +944,22 @@ impl Live<'_> {
     }
 }
 
+/// The phases `snapshot`'s mission went through before this call, from its recorded
+/// sessions. The screen is only a view: sessions that cannot be read are left out.
+fn history_of(store: &Store, snapshot: &MissionSnapshot) -> Vec<crate::live::Phase> {
+    let id = snapshot.mission.id;
+    let sessions: Vec<Session> = session_ids(store)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|each| store.read::<Session>(each).ok().flatten())
+        .filter(|entry| entry.snapshot.mission == id)
+        .map(|entry| entry.snapshot)
+        .collect();
+    // Only a done mission can have been merged; a store that cannot say has not merged.
+    let merged = snapshot.state == MissionState::Done && store.branch_merged(id).unwrap_or(false);
+    crate::live::history(&sessions, merged)
+}
+
 /// How the checks and the merge ended, from what the merge reported and the seconds the
 /// whole attempt took: the checks took what their entries say, the merge the rest. A
 /// check that did not pass is the failure, and the merge never ran; otherwise a failure
@@ -1145,8 +1161,13 @@ impl Ports for Live<'_> {
     fn read(&mut self) -> Result<MissionSnapshot> {
         let store = crate::init::open()?;
         let snapshot = shown::read::<MissionSnapshot>(&store, self.id)?;
+        let first = !self.read_once;
         self.read_once = true;
         if let Some(screen) = &mut self.screen {
+            if first {
+                // What the mission went through before this call opens the screen.
+                screen.frame_mut().phases = history_of(&store, &snapshot);
+            }
             let mission = &snapshot.mission;
             let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
             let frame = screen.frame_mut();

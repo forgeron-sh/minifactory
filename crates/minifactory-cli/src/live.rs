@@ -84,14 +84,59 @@ pub struct Frame {
 /// oldest first, one for each session that ended, and `merge` when the mission was merged
 /// before this call. A session with no end is not past: it is the running line.
 pub fn history(sessions: &[minifactory_model::Session], merged: bool) -> Vec<Phase> {
-    let _ = (sessions, merged);
-    Vec::new()
+    let mut past: Vec<&minifactory_model::Session> = sessions
+        .iter()
+        .filter(|session| session.end.is_some())
+        .collect();
+    past.sort_by_key(|session| session.id);
+    let mut phases: Vec<Phase> = past
+        .into_iter()
+        .map(|session| {
+            let seconds = session.end.map_or(0, |end| {
+                end.at()
+                    .as_unix_seconds()
+                    .saturating_sub(session.started_at.as_unix_seconds())
+            });
+            let how = crate::shown::session_words(session);
+            let id = session.id.to_string();
+            Phase {
+                label: session.role.to_string(),
+                state: if how == "exited 0" {
+                    PhaseState::Done {
+                        session: id,
+                        seconds,
+                    }
+                } else {
+                    PhaseState::Stopped {
+                        session: id,
+                        seconds,
+                        how,
+                    }
+                },
+            }
+        })
+        .collect();
+    if merged {
+        phases.push(Phase {
+            label: "merge".to_owned(),
+            state: PhaseState::Settled,
+        });
+    }
+    phases
 }
 
 /// `frame` with the phases still to come after those it has: `checks` and `merge`, and
 /// before them the `reviewer` while the last phase is a coder or a fixer, whose work a
 /// review follows. They stay on the screen as `○` until the merge ends it.
 pub fn with_pending(mut frame: Frame) -> Frame {
+    // Merged already: nothing is left to come.
+    if frame
+        .phases
+        .last()
+        .is_some_and(|phase| phase.label == "merge" && phase.state == PhaseState::Settled)
+    {
+        return frame;
+    }
     let reviewed = frame
         .phases
         .last()
@@ -120,6 +165,14 @@ pub enum Ended {
 
 /// `frame` with `checks` and `merge` as they ended: the final screen keeps them.
 pub fn with_ending(mut frame: Frame, checks: Ended, merge: Ended) -> Frame {
+    // A merge shown from before this call is the one now ending: not drawn twice.
+    if frame
+        .phases
+        .last()
+        .is_some_and(|phase| phase.label == "merge" && phase.state == PhaseState::Settled)
+    {
+        frame.phases.pop();
+    }
     for (label, ended) in [("checks", checks), ("merge", merge)] {
         frame.phases.push(Phase {
             label: label.to_owned(),
@@ -660,11 +713,23 @@ mod tests {
             assert_eq!(
                 lines(with_pending(frame).phases),
                 [
-                    "✓ coder  SES-0001  10s",
+                    "✓ coder     SES-0001  10s",
                     "○ reviewer",
                     "○ checks",
                     "○ merge",
                 ]
+            );
+        }
+
+        #[test]
+        fn a_merge_ending_now_replaces_the_one_from_before_instead_of_repeating_it() {
+            let frame = Frame {
+                phases: history(&[done(1, Role::Coder, 0, 10)], true),
+                ..Frame::default()
+            };
+            assert_eq!(
+                lines(with_ending(frame, Ended::Passed(0), Ended::Passed(1)).phases),
+                ["✓ coder   SES-0001  10s", "✓ checks  0s", "✓ merge   1s"]
             );
         }
 
