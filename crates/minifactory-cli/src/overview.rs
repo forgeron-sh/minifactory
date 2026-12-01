@@ -1,7 +1,7 @@
 //! `minifactory view --all`: one read-only line per project of `projects.toml` (DEC-0030).
 
-mod model;
-mod projects;
+pub(crate) mod model;
+pub(crate) mod projects;
 mod screen;
 
 #[cfg(test)]

@@ -291,10 +291,10 @@ pub fn each_once() -> Fixture {
     f
 }
 
-/// MIS-0001 ready with a running coder session and an open question; MIS-0002 in review
-/// with a stale reviewer; MIS-0003 held; MIS-0004 done; MIS-0005 a draft. SES-0003 ended.
+/// MIS-0001 ready with a running coder session; MIS-0002 in review with a stale reviewer;
+/// MIS-0003 held, with an open question; MIS-0004 done; MIS-0005 a draft. SES-0003 ended.
 ///
-/// The queue leaves out MIS-0001 (it waits on its question), MIS-0003 and MIS-0005.
+/// The queue takes MIS-0001 and MIS-0002, which run, and MIS-0006.
 pub fn seeded() -> Fixture {
     let f = Fixture::empty();
     let now = f.now.as_unix_seconds();
@@ -337,7 +337,9 @@ pub fn seeded() -> Fixture {
             how: Ending::Exited { code: 0 },
         }],
     );
-    f.ask(first, running, "Which parser?");
+    // On a held mission, which has no session of its own: a question puts a mission under
+    // NEEDS YOU whatever else it has (NB-0214).
+    f.ask(third, running, "Which parser?");
     f
 }
 
@@ -397,7 +399,7 @@ fn waiting_is_the_inbox_in_its_order_and_its_words() {
     let f = seeded();
     let snapshot = read_seeded(&f);
     let rows = items(&snapshot, Section::Waiting, f.now);
-    let output = crate::status::waiting_output(&f.store).expect("inbox");
+    let output = crate::status::waiting_output(&f.store, &[]).expect("inbox");
     let json: Value = serde_json::from_str(&output.json_line()).expect("json");
     let expected: Vec<&str> = json["items"]
         .as_array()
@@ -428,9 +430,9 @@ fn queued_is_the_queue_of_orchestrate_in_its_order_with_state_round_and_turn() {
     let questions = crate::orchestrate::questions_of(&f.store);
     let queue = crate::orchestrate::queue_of(&f.store, &questions).expect("queue");
     let expected: Vec<String> = queue.iter().map(ToString::to_string).collect();
-    assert_eq!(expected, ["MIS-0002", "MIS-0006"]);
-    // MIS-0002 is in review with a live session: it runs, so the view does not queue it
-    // although the queue of `orchestrate` holds it (NB-0202).
+    assert_eq!(expected, ["MIS-0001", "MIS-0002", "MIS-0006"]);
+    // MIS-0001 and MIS-0002 have a live session: they run, so the view does not queue them
+    // although the queue of `orchestrate` holds them (NB-0202).
     assert_eq!(ids(&rows), ["MIS-0006"]);
     assert!(rows[0].text.contains("ready"), "{}", rows[0].text);
 }
@@ -711,6 +713,8 @@ fn ctrl_c_ends_the_loop_as_an_interrupt_and_q_as_a_quit() {
 fn logged(lines: usize) -> Fixture {
     let f = Fixture::empty();
     let (mission, _) = f.mission("Logged", 1);
+    // Ready: a draft waits on the human, and its session would not be under RUNNING.
+    f.declare(mission, vec![Declaration::Validate]);
     f.session(
         mission,
         Role::Coder,
@@ -837,7 +841,7 @@ fn rows_carry_what_the_left_panel_draws_in_every_section() {
     let question = row("QST-0001", &waiting);
     assert_eq!(question.title, "Which parser?");
     assert_eq!(question.state, "open");
-    assert_eq!(question.mission.as_deref(), Some("MIS-0001"));
+    assert_eq!(question.mission.as_deref(), Some("MIS-0003"));
     assert_eq!(question.right, "5s");
     let held = row("MIS-0003", &waiting);
     assert_eq!((held.state, held.title.as_str()), ("held", "Held one"));

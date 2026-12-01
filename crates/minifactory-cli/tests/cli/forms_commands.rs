@@ -603,14 +603,14 @@ fn view_all_without_a_terminal_has_a_project_line_in_each_form() {
     assert_eq!(
         go("plain"),
         format!(
-            "project alpha running 0 waiting 0 queued 0 strays 0 {}\n",
+            "project alpha running 0 waiting 0 queued 0 done 0 strays 0 {}\n",
             project.display()
         )
     );
     assert_eq!(
         go("human"),
         format!(
-            "alpha  ● 0 running  ◆ 0 waiting  0 queued  {}\n",
+            "alpha  ● 0 running  ◆ 0 waiting  0 queued  0 done  {}\n",
             project.display()
         )
     );
