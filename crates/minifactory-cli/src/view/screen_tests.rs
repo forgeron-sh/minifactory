@@ -86,7 +86,7 @@ fn the_whole_screen_shows_the_header_the_four_sections_and_the_footer() {
     for text in [
         "RUNNING · 2",
         "NEEDS YOU · 3",
-        "QUEUED · 2",
+        "QUEUED · 1",
         "DONE · 1",
         "MIS-0001",
         "MIS-0002",
@@ -152,7 +152,7 @@ fn enter_on_a_mission_shows_the_text_of_board() {
     assert_eq!(app.selection.section, Section::Queued);
     let board = f.here(|| {
         app.handle(Action::Enter);
-        crate::read::board_in(&f.store, "MIS-0002")
+        crate::read::board_in(&f.store, "MIS-0006")
             .expect("board")
             .text()
     });

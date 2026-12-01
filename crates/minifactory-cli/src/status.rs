@@ -4,7 +4,7 @@ use anyhow::Result;
 use minifactory_model::flow::Hold;
 use minifactory_model::{
     Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
-    SessionState, Timestamp,
+    Timestamp,
 };
 use minifactory_store::Store;
 use serde_json::json;
@@ -192,19 +192,9 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
 pub fn run() -> Result<Output> {
     let store = crate::init::open()?;
     let mut output = waiting_output(&store)?;
-    let now = crate::write::now();
-    let running = crate::run::sessions(&store)
-        .map_err(|err| Failure::store("cannot read the sessions", &err))?
-        .into_iter()
-        .filter(|session| match session.state(now) {
-            SessionState::Running | SessionState::Stale => true,
-            SessionState::Ended | SessionState::Lost => false,
-        })
-        .map(|session| session.mission)
-        .collect::<std::collections::BTreeSet<_>>()
-        .len();
-    let questions = crate::orchestrate::questions_of(&store);
-    let queued = crate::orchestrate::queue_of(&store, &questions)?.len();
+    // The same reading as the view, so a mission is counted once (NB-0194).
+    let snapshot = crate::view::model::read(&store, crate::write::now())?;
+    let (running, queued) = (snapshot.running_count(), snapshot.queued.len());
     output.push_both(
         format!("running {running}\nqueued {queued}"),
         format!("\n{running} running · {queued} queued"),

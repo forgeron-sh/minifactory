@@ -371,7 +371,7 @@ fn each_project_line_takes_its_marks_and_colours_from_the_states() {
     assert_eq!(at(&on, "gone", "✗ unreadable"), Some(Color::Red));
     // The waiting count has its diamond and no colour; the queue none.
     assert_eq!(at(&on, "alpha", "◆ 5 waiting"), None);
-    assert_eq!(at(&on, "alpha", "2 queued"), None);
+    assert_eq!(at(&on, "alpha", "1 queued"), None);
     // Without colour the same layout has none, and the glyphs stay.
     let off = drawn(lines, &[KeyCode::Down, KeyCode::Down], false);
     assert_eq!(at(&off, "alpha", "● 2 running"), None);
@@ -642,7 +642,7 @@ fn a_new_reading_on_the_clock_and_on_r_shows_what_changed_in_a_project() {
 fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_projects_board() {
     let three = Three::new();
     let projects = three.projects();
-    let board = crate::read::board_in(&three.alpha.store, "MIS-0002")
+    let board = crate::read::board_in(&three.alpha.store, "MIS-0006")
         .expect("board")
         .text();
     // The process directory is the other repository while the screen runs.

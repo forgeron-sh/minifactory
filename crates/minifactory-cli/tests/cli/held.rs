@@ -2,7 +2,7 @@
 //! does to `inbox`, `run` and `orchestrate` (DEC-0025). Through the binary and the fake
 //! agent of `run`.
 
-use minifactory_model::{MissionId, MissionSnapshot, MissionState};
+use minifactory_model::{Declaration, MissionId, MissionSnapshot, MissionState};
 use serde_json::Value;
 
 use crate::common::*;
@@ -225,6 +225,92 @@ fn a_release_is_refused_when_the_mission_is_not_held() {
     let line = run.assert_one_line_error();
     assert!(line.contains("ready"), "{line}");
     assert_eq!(refs(&setup.repo.path), before);
+}
+
+#[test]
+fn a_release_on_a_mission_that_is_not_held_says_so_in_the_three_forms() {
+    // MIS-0001 is ready: `run` takes it, so that is the next step (NB-0209).
+    let setup = Setup::new();
+    let dir = &setup.repo.path;
+    let before = refs(dir);
+    let reason = "MIS-0001 is ready, not held: there is nothing to release";
+    let plain = run_form(dir, "plain", &["mission", "release", "MIS-0001"]);
+    let line = plain.assert_one_line_error();
+    assert!(line.contains(reason), "{line}");
+    assert!(line.contains("minifactory run MIS-0001"), "{line}");
+    assert!(!line.contains("cannot record release"), "{line}");
+    let human = run_form(dir, "human", &["mission", "release", "MIS-0001"]);
+    assert_eq!(human.code, 1, "{}", human.stderr);
+    assert!(
+        human.stderr.contains("✗ cannot release MIS-0001"),
+        "{}",
+        human.stderr
+    );
+    assert!(human.stderr.contains(reason), "{}", human.stderr);
+    assert!(
+        human.stderr.contains("→ minifactory run MIS-0001"),
+        "{}",
+        human.stderr
+    );
+    let json = run_form(dir, "json", &["mission", "release", "MIS-0001"]);
+    assert_eq!(json.code, 1, "{}", json.stderr);
+    assert!(json.stderr.contains(reason), "{}", json.stderr);
+    assert!(
+        json.stderr.contains("minifactory run MIS-0001"),
+        "{}",
+        json.stderr
+    );
+    assert_eq!(refs(dir), before);
+}
+
+#[test]
+fn a_release_on_a_mission_run_does_not_take_points_to_show() {
+    // MIS-0002 is a draft, which `run` does not take.
+    let setup = Setup::new();
+    let dir = &setup.repo.path;
+    mission(&setup.repo.store(), "Draft", 1);
+    let before = refs(dir);
+    let run = run_form(dir, "plain", &["mission", "release", "MIS-0002"]);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains("MIS-0002 is draft, not held: there is nothing to release"),
+        "{line}"
+    );
+    assert!(line.contains("minifactory show MIS-0002"), "{line}");
+    assert!(!line.contains("minifactory run"), "{line}");
+    assert_eq!(refs(dir), before);
+}
+
+/// A repository with a done mission, MIS-0001.
+fn done_and_problem() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (first, milestones) = mission(&store, "Done", 1);
+    to_review(&store, first, &milestones);
+    declare(&store, first, vec![Declaration::Valid]);
+    repo
+}
+
+#[test]
+fn a_release_on_a_done_mission_points_to_run_until_its_merge_is_done() {
+    // NB-0209: `run` takes a done mission whose merge is to do, as the queue does.
+    let repo = done_and_problem();
+    let line = run_form(&repo.path, "plain", &["mission", "release", "MIS-0001"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(
+        line.contains("MIS-0001 is done, not held: there is nothing to release"),
+        "{line}"
+    );
+    assert!(line.contains("minifactory run MIS-0001"), "{line}");
+    // Merged: nothing is left for `run` to do, and `show` is the next step.
+    repo.git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+    repo.git(&["branch", "minifactory/MIS-0001"]);
+    let line = run_form(&repo.path, "plain", &["mission", "release", "MIS-0001"])
+        .assert_one_line_error()
+        .to_owned();
+    assert!(line.contains("minifactory show MIS-0001"), "{line}");
+    assert!(!line.contains("minifactory run"), "{line}");
 }
 
 #[test]
