@@ -2,7 +2,7 @@
 //! acts played with scripted keys, on stores made as the other tests of the view make them.
 
 use crossterm::event::KeyCode;
-use minifactory_model::{MissionId, MissionState};
+use minifactory_model::{Declaration, MissionId, MissionState};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Color;
@@ -584,6 +584,7 @@ fn the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_comm
                 go.push(key(KeyCode::Enter));
             }
             // The confirmation is the command and the way out, on the last row.
+            let before = refs(&f);
             let asked = play(&f, go.clone());
             let last = asked.lines().last().expect("a line");
             assert_eq!(
@@ -591,8 +592,7 @@ fn the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_comm
                 format!("{}  [y] run, any other key cancels", act.command()),
                 "{id} {act_key} list {list}"
             );
-            let before = refs(&f);
-            assert_eq!(refs(&f), before);
+            assert_eq!(refs(&f), before, "showing the confirmation writes nothing");
             let done = play(&f, with_y(go));
             assert!(
                 done.lines().last().expect("a line").starts_with(result),
@@ -671,4 +671,239 @@ fn a_draft_initiative_and_a_non_blocking_question_are_inbox_rows_with_no_act_but
     assert_eq!(app.selected().as_deref(), Some("QST-0001"));
     app.press(k('1'));
     assert_eq!(app.keys(), [('a', "answer")]);
+}
+
+// ---- fix round 1: the corner facts, and the differences from the prototype ----
+
+/// The lines of a screen drawn at `width` x `height`, with colour on.
+fn lines_at(app: &App, width: u16, height: u16) -> Vec<String> {
+    screen_of(&render(app, width, height, true))
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn every_mission_card_shows_its_corner_fact_whole_at_120_and_140_columns() {
+    let f = acting();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let cards: Vec<_> = missions(&snapshot, f.now).into_iter().flatten().collect();
+    // A queued mission, a live duration, a round, and the head of a merge are all there.
+    let with_fact: Vec<&str> = cards
+        .iter()
+        .filter(|card| !card.corner.is_empty())
+        .map(|card| card.corner.as_str())
+        .collect();
+    for kind in ["queued ", "m00s", "round ", ""] {
+        assert!(
+            with_fact.iter().any(|fact| fact.contains(kind)),
+            "{kind:?} in {with_fact:?}"
+        );
+    }
+    assert!(
+        cards
+            .iter()
+            .any(|card| card.state == MissionState::Done && !card.corner.is_empty()),
+        "a merged mission has its head"
+    );
+    for width in [120, 140] {
+        let mut app = app_of(&f);
+        press_all(&mut app, typed("4"));
+        let lines = lines_at(&app, width, 40);
+        for card in cards.iter().filter(|card| !card.corner.is_empty()) {
+            let title: String = card.title.chars().take(8).collect();
+            let glyph = super::pages::mission_glyph(card.state);
+            // The card's second inner row holds the glyph and the title; the first, the fact.
+            let found = lines.iter().enumerate().any(|(y, line)| {
+                y > 0
+                    && line.contains(&format!("{glyph} {title}"))
+                    && lines[y - 1].contains(&card.corner)
+            });
+            assert!(
+                found,
+                "{} {:?} at {width}:\n{}",
+                card.id,
+                card.corner,
+                lines.join("\n")
+            );
+        }
+    }
+}
+
+#[test]
+fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts() {
+    let f = acting();
+    let app = app_of(&f);
+    let lines = lines_at(&app, 140, 40);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let (n, m) = (
+        super::pages::inbox(&snapshot, f.now).len(),
+        super::pages::running_now(&snapshot, f.now).len(),
+    );
+    // view_home: block = counts + gap + (n+4) + gap + (m+4); y = max(1, (h - block) / 2).
+    let window = 40 - 1 - 2;
+    let block = n + m + 11;
+    let top = std::cmp::max(1, (window - block) / 2) + 1;
+    assert!(
+        lines[top].contains("need you"),
+        "row {top}:\n{}",
+        lines.join("\n")
+    );
+    assert!(
+        lines[top - 1]
+            .trim_matches(|c| c == '│' || c == ' ')
+            .is_empty()
+            || top == 1
+    );
+    // The card's right column is a short fact, whole: the mission of a question, `proposed`,
+    // `draft to validate`, `held: ` and its reason.
+    let screen = lines.join("\n");
+    for fact in [
+        "MIS-0003",
+        "proposed",
+        "draft to validate",
+        "held: reviewer stopped",
+    ] {
+        assert!(screen.contains(fact), "{fact}:\n{screen}");
+    }
+    assert!(!screen.contains("waits for"), "{screen}");
+}
+
+#[test]
+fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
+    let f = acting();
+    for (name, keys, first) in [
+        ("Inbox", page_keys('2', false), '◆'),
+        ("Missions", page_keys('4', false), '◌'),
+        ("Missions", page_keys('4', true), '◌'),
+        ("Sessions", page_keys('5', false), '◍'),
+        ("Sessions", page_keys('5', true), '✗'),
+    ] {
+        let mut app = app_of(&f);
+        press_all(&mut app, keys);
+        let lines = lines_at(&app, 140, 40);
+        let at = |line: &str, word: &str| line.find(word).map(|byte| line[..byte].chars().count());
+        let title = at(&lines[1], name).expect("the title bar");
+        // The rule is on row 2, a blank row under it, and the first row or head under that.
+        assert!(lines[2].contains('├'), "{name}");
+        assert!(
+            lines[3]
+                .chars()
+                .skip(23)
+                .collect::<String>()
+                .trim_matches(|c| c == '│' || c == ' ')
+                .is_empty(),
+            "{name}: {}",
+            lines[3]
+        );
+        let row = &lines[4];
+        assert!(
+            row.chars().skip(23).any(|c| c != ' ' && c != '│'),
+            "{name}: {row}"
+        );
+        // Rows and heads start two cells in, as the title does.
+        let _ = first;
+        let content = row
+            .chars()
+            .skip(24)
+            .position(|c| c != ' ')
+            .expect("a glyph")
+            + 24;
+        assert_eq!(title, content, "{name}: {}\n{row}", lines[1]);
+    }
+}
+
+#[test]
+fn a_pill_has_the_grey_cell_behind_it_and_none_without_colour() {
+    let f = acting();
+    let mut app = app_of(&f);
+    press_all(&mut app, page_keys('4', true));
+    let on = render(&app, 200, 50, true);
+    let off = render(&app, 200, 50, false);
+    let find = |terminal: &Terminal<TestBackend>, row: &str, word: &str| {
+        let screen = screen_of(terminal);
+        let (y, line) = screen
+            .lines()
+            .enumerate()
+            .find(|(_, line)| line.contains(row) && line.contains(word))
+            .unwrap_or_else(|| panic!("{row} {word}:\n{screen}"));
+        let x = line[..line.find(word).expect(word)].chars().count();
+        (
+            u16::try_from(x).expect("small"),
+            u16::try_from(y).expect("small"),
+        )
+    };
+    let bg = |terminal: &Terminal<TestBackend>, x: u16, y: u16| {
+        terminal.backend().buffer()[(x, y)].style().bg
+    };
+    let (x, y) = find(&on, "MIS-0007", "round 3");
+    let pill = Some(Color::Indexed(236));
+    // The text, the padding after it and the dot before it are on the grey cell; the gap is not.
+    assert_eq!(bg(&on, x, y), pill);
+    assert_eq!(bg(&on, x + 6, y), pill, "the last letter");
+    assert_eq!(bg(&on, x + 7, y), pill, "the padding after");
+    assert_eq!(bg(&on, x - 2, y), pill, "the dot");
+    assert_eq!(bg(&on, x - 4, y), None, "the gap between two pills");
+    assert_ne!(bg(&on, x - 3, y), None, "its own padding before the dot");
+    let (x, y) = find(&off, "MIS-0007", "round 3");
+    assert_eq!(bg(&off, x, y), None);
+}
+
+#[test]
+fn a_waiting_session_card_says_which_question_it_waits_on_and_a_card_counts_its_milestones() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let (mission, _) = f.mission("Ask first", 3);
+    f.declare(mission, vec![Declaration::Validate]);
+    let session = f.session(
+        mission,
+        minifactory_model::Role::Coder,
+        "laptop",
+        now - 100,
+        &[minifactory_model::SessionEvent::Ended {
+            at: minifactory_model::Timestamp::from_unix_seconds(now - 10),
+            how: minifactory_model::Ending::Waiting,
+        }],
+    );
+    let question = f.ask(mission, session, "Which parser?");
+    let (done, milestones) = f.mission("Half way", 2);
+    f.declare(
+        done,
+        vec![
+            Declaration::Validate,
+            Declaration::Milestone(minifactory_model::MilestoneEvent::Started {
+                milestone: milestones[0],
+            }),
+        ],
+    );
+    let mut app = app_of(&f);
+    press_all(&mut app, typed("5"));
+    let screen = lines_at(&app, 170, 40).join("\n");
+    assert!(screen.contains(&format!("on {question}")), "{screen}");
+    // The cards of Missions: done over total, none on a done mission.
+    let mut app = app_of(&f);
+    press_all(&mut app, typed("4"));
+    let screen = lines_at(&app, 170, 40).join("\n");
+    assert!(screen.contains("0/3"), "{screen}");
+    assert!(screen.contains("0/2"), "{screen}");
+}
+
+#[test]
+fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
+    let f = acting();
+    let mut app = app_of(&f);
+    press_all(&mut app, typed("5"));
+    let last = lines_at(&app, 140, 40).pop().expect("a line");
+    assert_eq!(
+        last.trim(),
+        "1 2 4 5 pages   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+    );
+    // The keys of the selected item come first, then the same order.
+    let mut app = app_of(&f);
+    press_all(&mut app, typed("2"));
+    let last = lines_at(&app, 140, 40).pop().expect("a line");
+    assert_eq!(
+        last.trim(),
+        "a answer   1 2 4 5 pages   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+    );
 }
