@@ -616,3 +616,104 @@ fn a_hand_made_debt_ref_is_a_stray_search_reports_and_log_skips() {
     let run = repo.run(&["log", "DBT-0001"]);
     run.assert_one_line_error();
 }
+
+// MIS-0090 milestone 4: `show <SES-ID>` names the drive made with the session
+// (DEC-0052), the one way an agent learns which drive is its own.
+
+#[test]
+fn show_of_a_session_run_recorded_lists_its_drive_after_its_mission_link() {
+    use crate::run::{CODER, Setup};
+    let setup = Setup::new();
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let text = setup.repo.run(&["show", "SES-0001"]).stdout;
+    let links: Vec<&str> = text.lines().filter(|l| l.starts_with("link ")).collect();
+    assert_eq!(links.len(), 2, "{text}");
+    assert!(links[0].starts_with("link mission MIS-0001 "), "{links:?}");
+    assert!(links[1].starts_with("link drive DRV-0002 "), "{links:?}");
+    assert!(
+        links[1].ends_with(" SES-0001"),
+        "the drive is named after it: {links:?}"
+    );
+    let value = setup.repo.run(&["show", "SES-0001", "--json"]).json();
+    let found = value["links"].as_array().unwrap();
+    assert_eq!(column(found, "id"), ["MIS-0001", "DRV-0002"]);
+    assert_eq!(found[1]["relation"], "drive");
+    // A second session's drive is its own: SES-0001 lists only the first.
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let value = setup.repo.run(&["show", "SES-0002", "--json"]).json();
+    assert_eq!(
+        column(value["links"].as_array().unwrap(), "id"),
+        ["MIS-0001", "DRV-0003"]
+    );
+    let value = setup.repo.run(&["show", "SES-0001", "--json"]).json();
+    assert_eq!(
+        column(value["links"].as_array().unwrap(), "id"),
+        ["MIS-0001", "DRV-0002"]
+    );
+}
+
+#[test]
+fn show_of_a_session_written_through_the_store_without_a_drive_lists_none() {
+    use minifactory_model::{Role, Session, SessionId};
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = self::mission(&store, "Sessioned", 1);
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    store
+        .append::<Session>(
+            id,
+            None,
+            &Record::Created(
+                Session::start(id, mission, Role::Coder, "box", at(1_000), 300).unwrap(),
+            ),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    let text = ok(&repo, &["show", "SES-0001"]).stdout;
+    let links: Vec<&str> = text.lines().filter(|l| l.starts_with("link ")).collect();
+    assert_eq!(links.len(), 1, "{text}");
+    assert!(links[0].starts_with("link mission MIS-0001 "), "{links:?}");
+    let value = ok(&repo, &["show", "SES-0001", "--json"]).json();
+    assert_eq!(
+        column(value["links"].as_array().unwrap(), "id"),
+        ["MIS-0001"]
+    );
+}
+
+/// The twelve words of the note types, each with the singular `notes --type` takes.
+pub const NOTE_WORDS: [(&str, &str); 12] = [
+    ("debt", "debt"),
+    ("debts", "debt"),
+    ("defect", "defect"),
+    ("defects", "defect"),
+    ("risk", "risk"),
+    ("risks", "risk"),
+    ("note", "note"),
+    ("notes", "note"),
+    ("trap", "trap"),
+    ("traps", "trap"),
+    ("alert", "alert"),
+    ("alerts", "alert"),
+];
+
+#[test]
+fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_parsers_line() {
+    let repo = seeded();
+    for (word, singular) in NOTE_WORDS {
+        let run = repo.run(&["list", word]);
+        let line = run.assert_usage_error();
+        assert!(line.contains(word), "{word}: {line}");
+        assert!(
+            line.ends_with(&format!("; fix: minifactory notes --type {singular}")),
+            "{word}: {line}"
+        );
+        assert_eq!(run.stdout, "", "{word}");
+    }
+    let run = repo.run(&["list", "nothing"]);
+    let line = run.assert_usage_error();
+    assert!(line.contains("nothing"), "{line}");
+    assert!(line.ends_with("; fix: minifactory --help"), "{line}");
+    assert!(!line.contains("notes --type"), "{line}");
+}

@@ -592,7 +592,7 @@ fn the_fifth_small_debt_on_one_file_writes_one_draft_mission_that_links_the_five
         &repo,
         &before,
         &[],
-        &["DBT-0005", "DRV-0001", "MIL-0001", "MIS-0001"],
+        &["DBT-0005", "DRV-0002", "MIL-0001", "MIS-0001"],
     );
     // `status` lists it as waiting for `ready`.
     let status = repo.run(&["status"]);
@@ -774,7 +774,7 @@ fn no_rule_decides_the_entities_it_writes_wait_on_a_human_and_nothing_else_moves
         &repo,
         &before,
         &[],
-        &["DBT-0005", "DRV-0001", "MIL-0001", "MIS-0001"],
+        &["DBT-0005", "DRV-0002", "MIL-0001", "MIS-0001"],
     );
     let store = repo.store();
     for n in 1..=5 {
@@ -1157,4 +1157,25 @@ fn a_note_that_cannot_be_set_fixed_is_named_and_the_verdict_stands() {
         "{}",
         run.stdout
     );
+}
+
+#[test]
+fn a_valid_verdict_recorded_by_the_human_sets_the_open_debt_fixed_by_the_human() {
+    let repo = rule_mission();
+    step(&repo.path, &["mission", "ready", "MIS-0001"]);
+    write_file(&repo.path, "tests/a.rs", "#[test] fn a() {}\n");
+    run_milestone(&repo.path, "MIL-0001", "tests");
+    let run = repo.run(&["review", "valid", "MIS-0001", "--json"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(
+        run.json()["fixed"],
+        json!(["DBT-0001", "DBT-0002", "DBT-0003", "DEF-0001", "DEF-0002"])
+    );
+    let shown = repo.run(&["show", "DBT-0001", "--json"]).json();
+    assert_eq!(shown["state"], "fixed");
+    let log = repo.run(&["log", "DBT-0001"]);
+    assert_eq!(log.code, 0, "{}", log.stderr);
+    let last = log.stdout.lines().last().unwrap();
+    assert!(last.contains("fixed") && last.contains("human"), "{last}");
+    assert_eq!(actors(&repo.path, "DBT-0001").last().unwrap(), "human");
 }

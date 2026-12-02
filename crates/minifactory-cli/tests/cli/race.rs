@@ -290,3 +290,58 @@ fn every_write_command_waits_for_the_store_lock() {
     }
     assert_eq!(refs(&repo.path), before);
 }
+
+// MIS-0090 milestone 2: two `init` at once create one project drive.
+
+#[test]
+fn two_init_at_once_leave_exactly_one_project_drive_and_one_says_kept() {
+    for with_authority in [false, true] {
+        for _ in 0..3 {
+            let pair = Pair::new();
+            let repo = Repo::new();
+            let dir = if with_authority { &pair.a } else { &repo.path };
+            if with_authority {
+                // Recorded beforehand: two `init` that both record it would race on the
+                // configuration file, which is not what is under test.
+                git(dir, &["config", "minifactory.authority", "origin"]);
+            }
+            let first = spawn(dir, None, &["init"]);
+            let second = spawn(dir, None, &["init"]);
+            let runs = [finish(first), finish(second)];
+            for run in &runs {
+                assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+            }
+            let drive_lines: Vec<&str> = runs
+                .iter()
+                .flat_map(|run| run.stdout.lines())
+                .filter(|line| line.starts_with("drive "))
+                .collect();
+            assert_eq!(drive_lines.len(), 2, "{drive_lines:?}");
+            assert_eq!(
+                drive_lines
+                    .iter()
+                    .filter(|line| line.starts_with("drive DRV-0001 created project "))
+                    .count(),
+                1,
+                "{drive_lines:?}"
+            );
+            assert_eq!(
+                drive_lines
+                    .iter()
+                    .filter(|line| **line == "drive DRV-0001 kept project project")
+                    .count(),
+                1,
+                "{drive_lines:?}"
+            );
+            let listed = run(dir, &["--json", "list", "drives"]).json_lines();
+            assert_eq!(listed.len(), 1, "{listed:?}");
+            assert_eq!(listed[0]["id"], "DRV-0001");
+            assert_eq!(
+                git(dir, &["for-each-ref", "refs/minifactory/counters/drives"])
+                    .lines()
+                    .count(),
+                1
+            );
+        }
+    }
+}

@@ -162,6 +162,17 @@ impl Writer<'_> {
             .create_mission_with_drive_held(mission, drive, actor)
     }
 
+    /// [`Store::create_session_with_drive_held`], under the lock this writer holds.
+    pub fn create_session_with_drive(
+        &self,
+        session: &minifactory_model::Session,
+        drive: &minifactory_model::Drive,
+        actor: Role,
+    ) -> Result<(crate::Head, crate::Head), StoreError> {
+        self.store
+            .create_session_with_drive_held(session, drive, actor)
+    }
+
     /// Appends `Activated` to initiative `id` at `head` and, with `drive`, creates the
     /// initiative's drive: both refs move in one transaction, or neither does.
     pub fn activate_initiative(

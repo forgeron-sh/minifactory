@@ -347,16 +347,9 @@ fn a_clone_that_synced_reads_the_log_of_a_session_run_in_another_clone() {
         .repo
         .git(&["remote", "add", "origin", bare.to_str().unwrap()]);
     step(&setup.repo.path, &["init", "--authority", "origin"]);
-    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    let written = std::fs::read_to_string(
-        setup
-            .repo
-            .path
-            .join(".git/minifactory/sessions/SES-0001.log"),
-    )
-    .unwrap();
-
+    // The other clone is initialised before the session runs: `init` fetches what the
+    // authority holds (MIS-0090), so a clone initialised after it would hold the log
+    // before any `sync`.
     let other = setup.repo.outside().join("other");
     git(
         &setup.repo.outside(),
@@ -369,6 +362,16 @@ fn a_clone_that_synced_reads_the_log_of_a_session_run_in_another_clone() {
     );
     let init = run_in(&other, &["init", "--authority", "origin"]);
     assert_eq!(init.code, 0, "{}", init.stderr);
+    let run = setup.run_with(&setup.repo.path, None, &[("AGENT_STDIO", "1")], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let written = std::fs::read_to_string(
+        setup
+            .repo
+            .path
+            .join(".git/minifactory/sessions/SES-0001.log"),
+    )
+    .unwrap();
+
     let before = run_in(&other, &["logs", "SES-0001"]);
     assert_eq!(before.code, 1, "no log before the sync");
     let synced = run_in(&other, &["sync"]);

@@ -468,6 +468,58 @@ fn a_not_valid_review_leads_to_a_fixer_then_a_second_review() {
     );
 }
 
+/// MIS-0090 milestone 3: each session `orchestrate` launches, through `run --launch`, is
+/// created with one drive of scope `session` that names it (DEC-0052).
+#[test]
+fn each_session_the_orchestrator_launches_has_exactly_one_drive_naming_it() {
+    let fx = Fx::new();
+    fx.verdicts(&["notvalid", "valid"]);
+    let run = fx.run_mission(&[], &[]);
+    assert_merged(&fx, &run);
+    let sessions = fx.sessions();
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|session| session.role)
+            .collect::<Vec<_>>(),
+        [
+            minifactory_model::Role::Coder,
+            minifactory_model::Role::Reviewer,
+            minifactory_model::Role::Fixer,
+            minifactory_model::Role::Reviewer,
+        ]
+    );
+    let store = fx.repo.store();
+    let drives: Vec<minifactory_model::Drive> = store
+        .list::<minifactory_model::DriveId>()
+        .unwrap()
+        .ids
+        .into_iter()
+        .map(|id| {
+            store
+                .read::<minifactory_model::Drive>(id)
+                .unwrap()
+                .unwrap()
+                .snapshot
+        })
+        .filter(|drive| drive.scope == minifactory_model::Scope::Session)
+        .collect();
+    assert_eq!(drives.len(), sessions.len(), "{drives:?}");
+    for session in &sessions {
+        let own: Vec<&minifactory_model::Drive> = drives
+            .iter()
+            .filter(|drive| drive.session == Some(session.id))
+            .collect();
+        assert_eq!(own.len(), 1, "{}: {drives:?}", session.id);
+        assert_eq!(own[0].writers, vec![session.role], "{}", session.id);
+        assert_eq!(own[0].name, session.id.to_string());
+    }
+    assert_eq!(
+        store.session_drives(MissionId::new(1)).unwrap().len(),
+        sessions.len()
+    );
+}
+
 /// MIS-0042: the lane and the model each role gets reach the agent's command through
 /// `run`, with no change to the orchestrator.
 #[test]

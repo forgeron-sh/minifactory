@@ -468,6 +468,79 @@ impl Store {
         Ok(found)
     }
 
+    /// Creates a session and its own drive in one ref transaction: both refs exist, or
+    /// neither does (DEC-0052). The drive must be the one [`Drive::for_session`] makes
+    /// for the session, named after it. Both identifiers must have been allocated, and a
+    /// ref that already exists makes the whole transaction fail.
+    pub(crate) fn create_session_with_drive_held(
+        &self,
+        session: &Session,
+        drive: &Drive,
+        actor: Role,
+    ) -> Result<(Head, Head), StoreError> {
+        if *drive != Drive::for_session(drive.id, session.id.to_string(), session.id, session.role)
+        {
+            return Err(StoreError::WrongRecord {
+                reference: layout::ref_of(drive.id),
+                reason: "the drive created with a session is the one Drive::for_session makes for it",
+            });
+        }
+        let created = self.prepare_append::<Session>(
+            session.id,
+            None,
+            &Record::Created(session.clone()),
+            actor,
+        )?;
+        let own =
+            self.prepare_append::<Drive>(drive.id, None, &Record::Created(drive.clone()), actor)?;
+        let heads = (created.new, own.new);
+        self.transact(&[created, own])?;
+        Ok(heads)
+    }
+
+    /// The drive of scope `project` with the lowest identifier, whatever its name: a
+    /// ref stored as `shared` reads as `project`. Two clones can each create one before
+    /// a sync, so there may be several. A drive ref that cannot be read is an error:
+    /// with it unread, the lowest could be a wrong answer.
+    pub fn project_drive(&self) -> Result<Option<DriveId>, StoreError> {
+        let mut found: Option<DriveId> = None;
+        for drive in self.list::<DriveId>()?.ids {
+            let Some(entry) = self.read::<Drive>(drive)? else {
+                continue;
+            };
+            if entry.snapshot.scope == Scope::Project && found.is_none_or(|lowest| drive < lowest) {
+                found = Some(drive);
+            }
+        }
+        Ok(found)
+    }
+
+    /// The drives of scope `session` whose session belongs to `mission`, in identifier
+    /// order, a cleaned one included. A drive whose session is missing or cannot be read
+    /// is left out: it names nothing of this mission that can be told.
+    pub fn session_drives(&self, mission: MissionId) -> Result<Vec<DriveId>, StoreError> {
+        let mut found = Vec::new();
+        for drive in self.list::<DriveId>()?.ids {
+            let Some(entry) = self.read::<Drive>(drive)? else {
+                continue;
+            };
+            let snapshot = entry.snapshot;
+            if snapshot.scope != Scope::Session {
+                continue;
+            }
+            let Some(session) = snapshot.session else {
+                continue;
+            };
+            if let Ok(Some(read)) = self.read::<Session>(session)
+                && read.snapshot.mission == mission
+            {
+                found.push(drive);
+            }
+        }
+        found.sort();
+        Ok(found)
+    }
+
     /// Appends `Activated` to initiative `id` at `head` and, with `drive`, creates the
     /// initiative's drive, in one ref transaction: both refs move or neither does
     /// (DEC-0048). The drive must be the one [`Drive::for_initiative`] makes.

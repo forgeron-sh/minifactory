@@ -1233,3 +1233,153 @@ fn a_folder_holding_a_gif_is_refused_naming_it_and_writes_nothing() {
     assert_eq!(store.drive_head(id).unwrap(), None);
     assert_eq!(repo.ref_target(&content_ref(id)), None);
 }
+
+// MIS-0090 milestone 1: `project_drive` finds the project's drive and `session_drives`
+// the drives of a mission's sessions (DEC-0052).
+
+fn ses(n: u32) -> minifactory_model::SessionId {
+    minifactory_model::SessionId::new(n)
+}
+
+/// Session `n` of mission `mission`, written as `run` writes it, with plumbing.
+fn session_of(path: &Path, n: u32, mission: u32) {
+    let started = minifactory_model::Session::start(
+        ses(n),
+        MissionId::new(mission),
+        Role::Coder,
+        "laptop",
+        at(1_000_000),
+        300,
+    )
+    .unwrap();
+    allocated_up_to(&Store::open(path).unwrap(), ses(n));
+    write_history_at::<minifactory_model::Session>(
+        path,
+        &ref_of(ses(n)),
+        &[Record::Created(started)],
+    );
+}
+
+fn session_drive(drive: u32, session: u32) -> Drive {
+    Drive::for_session(
+        drv(drive),
+        ses(session).to_string(),
+        ses(session),
+        Role::Coder,
+    )
+}
+
+#[test]
+fn project_drive_gives_none_with_no_drive_and_with_only_the_other_scopes() {
+    let repo = Repo::new();
+    let store = repo.store();
+    assert_eq!(store.project_drive().unwrap(), None);
+    create_drive(&store, Drive::for_mission(drv(1), MissionId::new(1)));
+    create_drive(
+        &store,
+        Drive::for_initiative(drv(2), minifactory_model::InitiativeId::new(1)),
+    );
+    create_drive(&store, session_drive(3, 1));
+    assert_eq!(store.project_drive().unwrap(), None);
+    create_drive(
+        &store,
+        Drive::new(drv(4), "project", Scope::Project, Layout::Free),
+    );
+    assert_eq!(store.project_drive().unwrap(), Some(drv(4)));
+}
+
+#[test]
+fn project_drive_gives_the_one_the_lowest_of_two_and_a_stored_shared() {
+    let repo = Repo::new();
+    let store = repo.store();
+    create_drive(&store, Drive::for_mission(drv(1), MissionId::new(1)));
+    create_drive(
+        &store,
+        Drive::new(drv(5), "project", Scope::Project, Layout::Free),
+    );
+    assert_eq!(store.project_drive().unwrap(), Some(drv(5)));
+    // Another name is the project's drive all the same.
+    create_drive(
+        &store,
+        Drive::new(drv(4), "notebook", Scope::Project, Layout::Free),
+    );
+    assert_eq!(store.project_drive().unwrap(), Some(drv(4)));
+    // A ref stored as `shared` before the four scopes reads as `project`.
+    write_old_drive(&repo.path, 3, "shared", "permanent", "old");
+    assert_eq!(store.project_drive().unwrap(), Some(drv(3)));
+    // A ref stored as `shared` and nothing else.
+    let only = Repo::new();
+    write_old_drive(&only.path, 1, "shared", "permanent", "old");
+    assert_eq!(only.store().project_drive().unwrap(), Some(drv(1)));
+}
+
+#[test]
+fn project_drive_fails_on_a_drive_ref_it_cannot_read() {
+    let repo = Repo::new();
+    let store = repo.store();
+    create_drive(
+        &store,
+        Drive::new(drv(2), "project", Scope::Project, Layout::Free),
+    );
+    // DRV-0001 is a drive the model refuses: a project drive naming a session. It is
+    // listed, since it is a drive's state, but cannot be read.
+    let mut damaged = Drive::new(drv(1), "project", Scope::Project, Layout::Free);
+    damaged.session = Some(ses(1));
+    let state = serde_json::to_string(&damaged).unwrap();
+    let event = serde_json::to_string(&Record::<Drive, minifactory_model::DriveEvent>::Created(
+        damaged,
+    ))
+    .unwrap();
+    repo.write_commit(&ref_of(drv(1)), None, &event, &state);
+    assert_eq!(store.list::<DriveId>().unwrap().ids, [drv(1), drv(2)]);
+    let err = store.project_drive().unwrap_err();
+    assert!(err.to_string().contains("DRV-0001"), "{err}");
+}
+
+#[test]
+fn session_drives_gives_the_drives_of_the_missions_sessions_in_identifier_order() {
+    let repo = Repo::new();
+    let store = repo.store();
+    // MIS-0001 has three sessions, SES-0002 without a drive; SES-0004 is of MIS-0002.
+    session_of(&repo.path, 1, 1);
+    session_of(&repo.path, 2, 1);
+    session_of(&repo.path, 3, 1);
+    session_of(&repo.path, 4, 2);
+    assert_eq!(store.session_drives(MissionId::new(1)).unwrap(), []);
+    create_drive(&store, Drive::for_mission(drv(1), MissionId::new(1)));
+    create_drive(&store, session_drive(2, 3));
+    create_drive(&store, session_drive(3, 4));
+    create_drive(&store, session_drive(4, 1));
+    assert_eq!(
+        store.session_drives(MissionId::new(1)).unwrap(),
+        [drv(2), drv(4)]
+    );
+    assert_eq!(store.session_drives(MissionId::new(2)).unwrap(), [drv(3)]);
+    assert_eq!(store.session_drives(MissionId::new(3)).unwrap(), []);
+}
+
+#[test]
+fn session_drives_includes_a_cleaned_drive_and_leaves_out_a_drive_with_no_session() {
+    let repo = Repo::new();
+    let store = repo.store();
+    session_of(&repo.path, 1, 1);
+    session_of(&repo.path, 2, 1);
+    create_drive(&store, session_drive(1, 1));
+    // A cleaned one.
+    repo.write_history::<Drive>(
+        &ref_of(drv(2)),
+        &[
+            Record::Created(session_drive(2, 2)),
+            Record::Event(minifactory_model::DriveEvent::Cleaned { at: at(9) }),
+        ],
+    );
+    // A drive of a session that was never written, and one whose session cannot be read.
+    create_drive(&store, session_drive(3, 7));
+    session_of(&repo.path, 8, 1);
+    create_drive(&store, session_drive(4, 8));
+    repo.write_commit(&ref_of(ses(8)), None, "{}", "not json");
+    assert_eq!(
+        store.session_drives(MissionId::new(1)).unwrap(),
+        [drv(1), drv(2)]
+    );
+}

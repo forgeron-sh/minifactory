@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::common::*;
 use crate::drive::{code_commit, folder};
 
-const NOTEBOOK: &str = "DRV-0001";
+const NOTEBOOK: &str = "DRV-0002";
 
 /// The notes saved in the notebook, by path. The four NB notes are readable; the others
 /// are each unreadable for one reason.
@@ -83,7 +83,7 @@ fn create_notebook(dir: &Path, readers: &[&str]) {
     step(dir, &args);
 }
 
-/// A repository whose notebook, DRV-0001 read by `readers`, holds `NOTES` in its last
+/// A repository whose notebook, DRV-0002 read by `readers`, holds `NOTES` in its last
 /// save, after a first save that held other notes.
 fn with_notebook(readers: &[&str]) -> Repo {
     let repo = Repo::new();
@@ -371,7 +371,7 @@ fn a_notebook_never_saved_lists_no_note() {
     step(&repo.path, &["init"]);
     create_notebook(&repo.path, &[]);
     let (lines, json) = listed(&repo, &[]);
-    assert_eq!(lines, ["DRV-0001 was never saved: no note"], "{lines:?}");
+    assert_eq!(lines, ["DRV-0002 was never saved: no note"], "{lines:?}");
     assert_eq!(json["notes"], serde_json::json!([]));
 }
 

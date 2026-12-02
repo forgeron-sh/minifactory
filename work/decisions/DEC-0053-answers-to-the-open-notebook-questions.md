@@ -24,7 +24,7 @@ On 2026-12-02 the notebook held open questions for the human, some since MIS-000
 | NB-0169 | The code stands: a lost-session record may wait on the store lock. This amends DEC-0034 on that one point. |
 | NB-0179 | `sync` refuses the `coder` and `fixer` roles (exit 3), as their instructions already forbid it. |
 | NB-0184 | `milestone tests-written` refuses files that are not committed at `HEAD` as named, and refuses a call naming no file. |
-| NB-0186 | A human may abandon a mission in `draft`, `ready`, `held` or `problem`. A `running` mission is held first. |
+| NB-0186 | Already answered by DEC-0040, built by MIS-0061: a human abandons any open mission with no live session. The note is closed. |
 | NB-0189 | `logs -f` also stops when the session is lost by the rule that marks sessions lost. |
 | NB-0191 | The hidden `run --launch` form refuses any caller that is not a `run` parent (exit 3). |
 | NB-0192 | `orchestrate` has no `--dry-run`; `run --dry-run` stays. This amends DEC-0040 on that one point. |

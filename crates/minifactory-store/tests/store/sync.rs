@@ -1265,3 +1265,124 @@ fn a_relative_url_fetches_from_each_place() {
         });
     }
 }
+
+// MIS-0090 milestone 1: `push_drive` sends a drive's ref and the drive counter, and
+// nothing else.
+
+fn drv(n: u32) -> minifactory_model::DriveId {
+    minifactory_model::DriveId::new(n)
+}
+
+/// DRV-0001 created through the store of the clone at `path`, with its counter.
+fn drive_created(store: &Store, n: u32) -> Head {
+    use minifactory_model::{Drive, Layout, Scope};
+    allocated_up_to(store, drv(n));
+    store
+        .append::<Drive>(
+            drv(n),
+            None,
+            &Record::Created(Drive::new(drv(n), "project", Scope::Project, Layout::Free)),
+            HUMAN_ACTOR,
+        )
+        .unwrap()
+}
+
+const DRIVE_COUNTER: &str = "refs/minifactory/counters/drives";
+
+#[test]
+fn push_drive_sends_the_drive_ref_and_the_counter_and_no_other() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = drive_created(&store, 1);
+    // A mission and a decision here, never pushed.
+    created(&store, &pair.clone);
+    decision_written(&pair.clone, 1);
+
+    store.push_drive("origin", drv(1)).unwrap();
+
+    let held = refs_of(&pair.authority);
+    assert_eq!(
+        held.iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        [DRIVE_COUNTER, ref_of(drv(1)).as_str()],
+        "{held:?}"
+    );
+    assert_eq!(
+        target(&pair.authority, &ref_of(drv(1))),
+        Some(head.to_string())
+    );
+    assert_eq!(
+        target(&pair.authority, DRIVE_COUNTER),
+        target(&pair.clone, DRIVE_COUNTER)
+    );
+}
+
+#[test]
+fn push_drive_leaves_the_authoritys_other_refs_unchanged() {
+    let pair = Pair::new();
+    let other = pair.second_clone();
+    decision_written(&other, 9);
+    git(&other, &["push", "-q", "origin", &ref_of(dec(9))]);
+    let store = open(&pair.clone);
+    drive_created(&store, 1);
+    let before = refs_of(&pair.authority);
+    assert_eq!(before.len(), 1);
+
+    store.push_drive("origin", drv(1)).unwrap();
+
+    let held = refs_of(&pair.authority);
+    assert_eq!(held.len(), 3, "{held:?}");
+    assert!(held.contains(&before[0]), "{held:?}");
+}
+
+#[test]
+fn push_drive_with_the_counter_moved_by_another_clone_fails_and_changes_nothing() {
+    let pair = Pair::new();
+    let other = open(&pair.second_clone());
+    // Another clone created DRV-0001 and sent it first.
+    drive_created(&other, 1);
+    other.push_drive("origin", drv(1)).unwrap();
+    // This clone, which never fetched, did the same under the same number.
+    let store = open(&pair.clone);
+    drive_created(&store, 1);
+    let before = refs_of(&pair.authority);
+
+    let err = store.push_drive("origin", drv(1)).unwrap_err();
+
+    assert!(matches!(err, StoreError::Rejected { .. }), "{err:?}");
+    assert_eq!(refs_of(&pair.authority), before);
+}
+
+#[test]
+fn push_drive_of_a_drive_this_clone_lacks_runs_no_git() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let err = store.push_drive("nowhere", drv(1)).unwrap_err();
+    assert!(
+        matches!(&err, StoreError::Missing { reference } if *reference == ref_of(drv(1))),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn push_drive_succeeds_while_another_ref_diverged() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    decision_written(&pair.clone, 1);
+    git(&pair.clone, &["push", "-q", "origin", &ref_of(dec(1))]);
+    write_commit_at(
+        &pair.authority,
+        &ref_of(dec(1)),
+        None,
+        "{}",
+        "{}",
+        "written on the authority",
+    );
+    drive_created(&store, 1);
+    assert!(store.push("origin").is_err(), "the full push is refused");
+
+    store.push_drive("origin", drv(1)).unwrap();
+
+    assert!(target(&pair.authority, &ref_of(drv(1))).is_some());
+}

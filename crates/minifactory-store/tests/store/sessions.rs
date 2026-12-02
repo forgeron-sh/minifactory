@@ -382,3 +382,213 @@ fn an_append_while_another_store_holds_the_lock_is_not_held_up() {
     drop(writer);
     assert!(!lock_file.exists(), "the lock outlived its writer");
 }
+
+// MIS-0090 milestone 1: a session is created with its drive in one ref transaction
+// (DEC-0052).
+
+fn drv(n: u32) -> minifactory_model::DriveId {
+    minifactory_model::DriveId::new(n)
+}
+
+/// What `run` makes for session `n`: the drive of that session, named after it.
+fn own_drive(drive: u32, n: u32) -> Drive {
+    Drive::for_session(drv(drive), ses(n).to_string(), ses(n), Role::Coder)
+}
+
+/// SES-0001 and DRV-0001 allocated, nothing created.
+fn allocated(store: &Store) {
+    allocated_up_to(store, ses(1));
+    allocated_up_to(store, drv(1));
+}
+
+#[test]
+fn a_session_and_its_drive_are_created_in_one_transaction() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let writer = store.writer().unwrap();
+    let (session_head, drive_head) = writer
+        .create_session_with_drive(&session(1), &own_drive(1, 1), HUMAN_ACTOR)
+        .unwrap();
+    drop(writer);
+    assert_eq!(
+        repo.ref_target(&ref_of(ses(1))),
+        Some(session_head.to_string())
+    );
+    assert_eq!(
+        repo.ref_target(&ref_of(drv(1))),
+        Some(drive_head.to_string())
+    );
+    let read = store.read::<Session>(ses(1)).unwrap().unwrap();
+    assert_eq!(read.snapshot, session(1));
+    let drive = store.read::<Drive>(drv(1)).unwrap().unwrap().snapshot;
+    assert_eq!(drive.scope, minifactory_model::Scope::Session);
+    assert_eq!(drive.lifetime, minifactory_model::Lifetime::Mission);
+    assert_eq!(drive.layout, minifactory_model::Layout::Free);
+    assert_eq!(drive.writers, vec![Role::Coder]);
+    assert_eq!(drive.session, Some(ses(1)));
+    assert_eq!(drive.name, "SES-0001");
+    assert_eq!(drive.cleaned, None);
+    assert_eq!(store.verify::<Session>(ses(1)).unwrap(), None);
+    assert_eq!(store.verify::<Drive>(drv(1)).unwrap(), None);
+    // The drive was never saved: no content ref.
+    assert_eq!(repo.ref_target(&layout::content_ref(drv(1))), None);
+}
+
+#[test]
+fn a_creation_that_is_refused_leaves_neither_ref() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    allocated_up_to(&store, ses(2));
+    allocated_up_to(&store, drv(2));
+    let mut other_name = own_drive(1, 1);
+    other_name.name = "scratch".to_owned();
+    let mut cleaned = own_drive(1, 1);
+    cleaned.cleaned = Some(at(5));
+    let mut other_layout = own_drive(1, 1);
+    other_layout.layout = minifactory_model::Layout::Imposed;
+    let mut with_readers = own_drive(1, 1);
+    with_readers.readers = minifactory_model::Readers::Only(vec![Role::Coder]);
+    let mut initiative = own_drive(1, 1);
+    initiative.initiative = Some(minifactory_model::InitiativeId::new(1));
+    let cases: [(&str, Drive); 8] = [
+        ("another session", own_drive(1, 2)),
+        (
+            "another role",
+            Drive::for_session(drv(1), "SES-0001", ses(1), Role::Reviewer),
+        ),
+        (
+            "scope project",
+            Drive::new(
+                drv(1),
+                "SES-0001",
+                minifactory_model::Scope::Project,
+                minifactory_model::Layout::Free,
+            ),
+        ),
+        ("another name", other_name),
+        ("cleaned", cleaned),
+        ("another layout", other_layout),
+        ("restricted readers", with_readers),
+        ("an initiative", initiative),
+    ];
+    let before = repo.minifactory_refs();
+    for (what, drive) in cases {
+        let err = store
+            .writer()
+            .unwrap()
+            .create_session_with_drive(&session(1), &drive, HUMAN_ACTOR)
+            .unwrap_err();
+        assert!(
+            matches!(&err, StoreError::WrongRecord { reference, .. } if *reference == ref_of(drv(1))),
+            "{what}: {err:?}"
+        );
+        assert_eq!(err.to_string().lines().count(), 1, "{what}: {err}");
+        assert_eq!(repo.minifactory_refs(), before, "{what}");
+        assert_eq!(store.head(ses(1)).unwrap(), None, "{what}");
+        assert_eq!(store.head(drv(1)).unwrap(), None, "{what}");
+    }
+}
+
+#[test]
+fn an_identifier_never_allocated_is_refused_and_leaves_neither_ref() {
+    let repo = Repo::new();
+    let store = repo.store();
+    // The session was handed out, its drive never was.
+    allocated_up_to(&store, ses(1));
+    let before = repo.minifactory_refs();
+    let err = store
+        .writer()
+        .unwrap()
+        .create_session_with_drive(&session(1), &own_drive(1, 1), HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::NotAllocated { reference, .. } if *reference == ref_of(drv(1))),
+        "{err:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
+    // The drive was handed out, its session never was.
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, drv(1));
+    let before = repo.minifactory_refs();
+    let err = store
+        .writer()
+        .unwrap()
+        .create_session_with_drive(&session(1), &own_drive(1, 1), HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::NotAllocated { reference, .. } if *reference == ref_of(ses(1))),
+        "{err:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
+    // A number above the last handed out is no better than one never handed out.
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let before = repo.minifactory_refs();
+    let err = store
+        .writer()
+        .unwrap()
+        .create_session_with_drive(&session(2), &own_drive(1, 2), HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::NotAllocated { .. }), "{err:?}");
+    assert_eq!(repo.minifactory_refs(), before);
+}
+
+#[test]
+fn a_session_ref_that_exists_stops_the_creation_and_stays_unchanged() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    allocated_up_to(&store, drv(1));
+    let before = repo.minifactory_refs();
+    let err = store
+        .writer()
+        .unwrap()
+        .create_session_with_drive(&session(1), &own_drive(1, 1), HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Conflict { .. }), "{err:?}");
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(repo.ref_target(&ref_of(ses(1))), Some(head.to_string()));
+    assert_eq!(store.head(drv(1)).unwrap(), None);
+}
+
+#[test]
+fn a_drive_ref_that_exists_stops_the_creation_and_no_session_is_written() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let existing = store
+        .append::<Drive>(drv(1), None, &Record::Created(own_drive(1, 1)), HUMAN_ACTOR)
+        .unwrap();
+    let before = repo.minifactory_refs();
+    let err = store
+        .writer()
+        .unwrap()
+        .create_session_with_drive(&session(1), &own_drive(1, 1), HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Conflict { .. }), "{err:?}");
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(store.head(drv(1)).unwrap(), Some(existing));
+    assert_eq!(store.head(ses(1)).unwrap(), None);
+}
+
+#[test]
+fn a_session_the_model_refuses_leaves_its_drive_uncreated() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    // A session the model refuses: a heartbeat interval of zero.
+    let mut invalid = session(1);
+    invalid.interval_seconds = 0;
+    let before = repo.minifactory_refs();
+    let err = store
+        .writer()
+        .unwrap()
+        .create_session_with_drive(&invalid, &own_drive(1, 1), HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(matches!(err, StoreError::Invalid { .. }), "{err:?}");
+    assert_eq!(repo.minifactory_refs(), before);
+}

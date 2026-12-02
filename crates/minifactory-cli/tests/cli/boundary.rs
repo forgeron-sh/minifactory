@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::common::*;
 use crate::drive::{files_of, folder};
 
-const CONTENT: &str = "refs/minifactory/drive-content/DRV-0001";
+const CONTENT: &str = "refs/minifactory/drive-content/DRV-0002";
 
 fn content_commits(dir: &Path) -> usize {
     let found = git(dir, &["for-each-ref", "--format=%(objectname)", CONTENT]);
@@ -25,7 +25,7 @@ fn sync(dir: &Path, json: bool) -> Run {
     run
 }
 
-/// MIS-0001 ready, with its drive DRV-0001, and the coder's tests written.
+/// MIS-0001 ready, with its drive DRV-0002, and the coder's tests written.
 fn ready(dir: &Path) {
     step(dir, &["init"]);
     ready_mission(dir);
@@ -41,7 +41,7 @@ fn the_coders_boundaries_save_the_mission_drive_when_its_folder_exists() {
     assert_eq!(run.stderr, "");
     assert_eq!(content_commits(&repo.path), 0);
 
-    let drive = folder(&repo.path, "DRV-0001");
+    let drive = folder(&repo.path, "DRV-0002");
     write_file(&drive, "milestones/MIL-0001/notes.md", "tests first\n");
     // Not a boundary: no save.
     step_as(
@@ -142,7 +142,7 @@ fn same_but_warned(good: &Path, bad: &Path, role: Option<&str>, args: &[&str]) {
     let line = warned.stderr.trim_end();
     assert_eq!(line.lines().count(), 1, "{args:?}: {line}");
     assert!(
-        line.contains("DRV-0001") && line.contains(".env"),
+        line.contains("DRV-0002") && line.contains(".env"),
         "{args:?}: {line}"
     );
 }
@@ -153,10 +153,10 @@ fn a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged() {
     let bad = Repo::new();
     for repo in [&good, &bad] {
         ready(&repo.path);
-        write_file(&folder(&repo.path, "DRV-0001"), "findings/a.md", "a\n");
+        write_file(&folder(&repo.path, "DRV-0002"), "findings/a.md", "a\n");
     }
     // A file named like a secret: every save of this folder is refused.
-    write_file(&folder(&bad.path, "DRV-0001"), "findings/.env", "TOKEN=1\n");
+    write_file(&folder(&bad.path, "DRV-0002"), "findings/.env", "TOKEN=1\n");
 
     for json in [false, true] {
         let flag: &[&str] = if json { &["--json"] } else { &[] };
@@ -217,14 +217,16 @@ fn a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged() {
 fn sync_carries_a_drive_to_a_second_clone_whose_restore_equals_it() {
     let pair = Pair::new();
     ready(&pair.a);
-    let drive = folder(&pair.a, "DRV-0001");
+    // Initialised before the first sync: `init` fetches what the authority holds
+    // (MIS-0090), so after it the clone would have the drive already.
+    step(&pair.b, &["init"]);
+    let drive = folder(&pair.a, "DRV-0002");
     write_file(&drive, "milestones/MIL-0001/notes.md", "what I tried\n");
     write_file(&drive, "findings/fragile.md", "this module is fragile\n");
     run_milestone(&pair.a, "MIL-0001", "tests");
     assert_eq!(content_commits(&pair.a), 1);
     sync(&pair.a, false);
 
-    step(&pair.b, &["init"]);
     let run = sync(&pair.b, true);
     let forwarded = run.json()["forwarded"].clone();
     assert!(
@@ -238,12 +240,12 @@ fn sync_carries_a_drive_to_a_second_clone_whose_restore_equals_it() {
     let restored = step_as(
         &pair.b,
         "reviewer",
-        &["--json", "drive", "restore", "DRV-0001"],
+        &["--json", "drive", "restore", "DRV-0002"],
     );
     assert_eq!(restored.json()["read_only"], true);
-    assert_eq!(files_of(&folder(&pair.b, "DRV-0001")), files_of(&drive));
+    assert_eq!(files_of(&folder(&pair.b, "DRV-0002")), files_of(&drive));
     assert_eq!(
-        std::fs::read_to_string(folder(&pair.b, "DRV-0001").join("findings/fragile.md")).unwrap(),
+        std::fs::read_to_string(folder(&pair.b, "DRV-0002").join("findings/fragile.md")).unwrap(),
         "this module is fragile\n"
     );
     // The drives' folders stay out of the code's history in both clones.
@@ -273,8 +275,8 @@ fn a_diverged_content_ref_is_reported_by_sync_and_left_alone() {
     sync(&pair.b, false);
     // Both clones save from nothing.
     for (root, text) in [(&pair.a, "a\n"), (&pair.b, "b\n")] {
-        write_file(&folder(root, "DRV-0001"), "notes.md", text);
-        step_as(root, "coder", &["drive", "save", "DRV-0001"]);
+        write_file(&folder(root, "DRV-0002"), "notes.md", text);
+        step_as(root, "coder", &["drive", "save", "DRV-0002"]);
     }
     sync(&pair.a, false);
     let ours = git(&pair.b, &["rev-parse", CONTENT]);
@@ -292,7 +294,7 @@ fn a_diverged_content_ref_is_reported_by_sync_and_left_alone() {
     let line = run.assert_one_line_error();
     assert!(
         line.contains(&format!(
-            "git update-ref {CONTENT} refs/remotes/origin/minifactory/drive-content/DRV-0001"
+            "git update-ref {CONTENT} refs/remotes/origin/minifactory/drive-content/DRV-0002"
         )),
         "{line}"
     );
@@ -350,19 +352,37 @@ fn sync_reports_content_that_cannot_be_restored() {
     let commit = git(&pair.authority, &["commit-tree", &tree, "-m", "binary"]);
     git(&pair.authority, &["update-ref", CONTENT, &commit]);
 
-    step(&pair.b, &["init"]);
-    let run = sync(&pair.b, false);
+    // A clone joining now is told by `init`, whose fetch forwards the ref: a later `sync`
+    // has nothing left to forward. Another joining clone gets it in JSON.
+    let init = run(&pair.b, &["init"]);
+    assert_eq!(init.code, 0, "{}", init.stderr);
     assert!(
-        run.stdout
-            .lines()
-            .any(|line| line.contains(CONTENT) && line.contains("image.png")),
+        init.stdout.lines().any(|line| line
+            .starts_with(&format!("content {CONTENT} cannot be restored: "))
+            && line.contains("image.png")),
         "{}",
-        run.stdout
+        init.stdout
+    );
+    let third = pair.b.parent().unwrap().join("c");
+    git(
+        pair.b.parent().unwrap(),
+        &["clone", "-q", pair.authority.to_str().unwrap(), "c"],
+    );
+    let joined = step(&third, &["--json", "init"]).json();
+    let contents = joined["contents"].as_array().unwrap();
+    assert_eq!(contents.len(), 1, "{joined}");
+    assert_eq!(contents[0]["reference"], CONTENT);
+    assert!(
+        contents[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("image.png"),
+        "{joined}"
     );
     let json = sync(&pair.b, true).json();
     assert!(json["contents"].is_array(), "{json}");
-    let restore = run_as(&pair.b, "coder", &["drive", "restore", "DRV-0001"]);
+    let restore = run_as(&pair.b, "coder", &["drive", "restore", "DRV-0002"]);
     let line = restore.assert_one_line_error();
     assert!(line.contains("image.png"), "{line}");
-    assert!(!folder(&pair.b, "DRV-0001").exists());
+    assert!(!folder(&pair.b, "DRV-0002").exists());
 }

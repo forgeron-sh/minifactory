@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::common::*;
 use crate::drive::{PNG_BYTES, code_commit, folder, write_images};
 
-const DRV: &str = "DRV-0001";
+const DRV: &str = "DRV-0002";
 
 const AGENTS: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 
@@ -25,7 +25,7 @@ fn create(dir: &Path, readers: &[&str]) {
     step(dir, &args);
 }
 
-/// A repository with drive DRV-0001 read by `readers`, saved three times by the human:
+/// A repository with drive DRV-0002 read by `readers`, saved three times by the human:
 /// save 1 holds `a.md`, `gone.md` and `keep.md`; save 2 appends to `a.md`, removes
 /// `gone.md` and adds `new.md`; save 3 adds a last line without a line break to `a.md`
 /// and adds `b/c.md`.
@@ -99,7 +99,7 @@ fn with_no_option_the_save_before_the_last_is_compared_with_the_last() {
     assert_eq!(
         lines(&run),
         [
-            "diff DRV-0001 2 3",
+            "diff DRV-0002 2 3",
             "file modified a.md",
             "@@ -1,2 +1,3 @@",
             " one",
@@ -119,7 +119,7 @@ fn from_zero_and_to_one_compare_with_the_empty_content() {
     let printed = lines(&diff(&repo, &["diff", DRV, "--from", "0"]));
     assert_eq!(
         printed.first().map(String::as_str),
-        Some("diff DRV-0001 0 3")
+        Some("diff DRV-0002 0 3")
     );
     assert_eq!(
         file_lines(&printed),
@@ -135,7 +135,7 @@ fn from_zero_and_to_one_compare_with_the_empty_content() {
     assert_eq!(
         printed,
         [
-            "diff DRV-0001 0 1",
+            "diff DRV-0002 0 1",
             "file added a.md",
             "@@ -0,0 +1,1 @@",
             "+one",
@@ -156,7 +156,7 @@ fn from_a_later_save_to_an_earlier_one_shows_the_changes_reversed() {
     assert_eq!(
         printed,
         [
-            "diff DRV-0001 3 1",
+            "diff DRV-0002 3 1",
             "file modified a.md",
             "@@ -1,3 +1,1 @@",
             " one",
@@ -193,7 +193,7 @@ fn two_equal_saves_print_no_change() {
         let printed = lines(&diff(&repo, &["diff", DRV, "--from", from, "--to", to]));
         assert_eq!(
             printed,
-            [format!("diff DRV-0001 {from} {to}"), "unchanged".to_owned(),]
+            [format!("diff DRV-0002 {from} {to}"), "unchanged".to_owned(),]
         );
         let run = diff(&repo, &["--json", "diff", DRV, "--from", from, "--to", to]);
         assert_eq!(run.code, 0, "{}", run.stderr);
@@ -213,7 +213,7 @@ fn a_save_number_past_the_last_is_refused_naming_the_drive_and_its_saves() {
         let run = diff(&repo, args);
         let line = run.assert_one_line_error();
         assert!(
-            line.contains("DRV-0001") && line.contains("3 saves"),
+            line.contains("DRV-0002") && line.contains("3 saves"),
             "{args:?}: {line}"
         );
         assert_eq!(run.stdout, "", "{args:?}");
@@ -238,11 +238,11 @@ fn a_drive_never_saved_says_so_and_exits_zero() {
     create(&repo.path, &[]);
     assert_eq!(
         lines(&diff(&repo, &["diff", DRV])),
-        ["diff DRV-0001 never-saved"]
+        ["diff DRV-0002 never-saved"]
     );
     assert_eq!(
         lines(&diff(&repo, &["diff", DRV, "--from", "0", "--to", "0"])),
-        ["diff DRV-0001 never-saved"]
+        ["diff DRV-0002 never-saved"]
     );
     let run = diff(&repo, &["--json", "diff", DRV]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -252,7 +252,7 @@ fn a_drive_never_saved_says_so_and_exits_zero() {
     let run = diff(&repo, &["diff", DRV, "--to", "1"]);
     let line = run.assert_one_line_error();
     assert!(
-        line.contains("DRV-0001") && line.contains("0 saves"),
+        line.contains("DRV-0002") && line.contains("0 saves"),
         "{line}"
     );
 }
@@ -279,7 +279,7 @@ fn an_agent_role_outside_the_readers_reads_nothing_and_the_human_and_a_reader_re
     let expected = lines(&diff(&repo, &["diff", DRV]));
     assert_eq!(
         expected.first().map(String::as_str),
-        Some("diff DRV-0001 2 3")
+        Some("diff DRV-0002 2 3")
     );
     for role in ["author", "coder", "fixer"] {
         for args in [
@@ -292,7 +292,7 @@ fn an_agent_role_outside_the_readers_reads_nothing_and_the_human_and_a_reader_re
             assert!(
                 line.contains("minifactory diff")
                     && line.contains(&format!("agent:{role}"))
-                    && line.contains("DRV-0001")
+                    && line.contains("DRV-0002")
                     && line.contains("reviewer"),
                 "{role} {args:?}: {line}"
             );
@@ -316,7 +316,7 @@ fn an_agent_role_outside_the_readers_is_refused_on_a_drive_never_saved() {
     assert!(line.contains("agent:coder"), "{line}");
     assert_eq!(
         lines(&diff_as(&repo, Some("reviewer"), &["diff", DRV])),
-        ["diff DRV-0001 never-saved"]
+        ["diff DRV-0002 never-saved"]
     );
 }
 
@@ -388,7 +388,7 @@ fn text_and_json_carry_the_same_data() {
         let (from, to) = (&json["from"]["save"], &json["to"]["save"]);
         assert_eq!(
             text.first().cloned(),
-            Some(format!("diff DRV-0001 {from} {to}")),
+            Some(format!("diff DRV-0002 {from} {to}")),
             "{args:?}"
         );
         // Every file, change and line of the JSON is in the text, in the same order.
@@ -432,17 +432,17 @@ fn text_and_json_carry_the_same_data() {
     assert_eq!(json["to"]["message"], "first");
 }
 
-/// Moves the content ref of DRV-0001 to a commit, built with git plumbing after its
+/// Moves the content ref of DRV-0002 to a commit, built with git plumbing after its
 /// head, that adds `raw.bin` holding bytes that are not UTF-8: `drive save` refuses such
 /// a file, so only a hand-built save can hold one.
 fn hand_built_binary_save(repo: &Repo) {
-    let reference = "refs/minifactory/drive-content/DRV-0001";
+    let reference = "refs/minifactory/drive-content/DRV-0002";
     let head = repo.git(&["rev-parse", reference]);
     let blob = git_with_stdin(&repo.path, &["hash-object", "-w", "--stdin"], RAW);
     let mut listing = repo.git(&["ls-tree", &head]);
     listing.push_str(&format!("\n100644 blob {blob}\traw.bin\n"));
     let tree = git_with_stdin(&repo.path, &["mktree"], listing.as_bytes());
-    let commit = repo.git(&["commit-tree", &tree, "-p", &head, "-m", "DRV-0001: raw"]);
+    let commit = repo.git(&["commit-tree", &tree, "-p", &head, "-m", "DRV-0002: raw"]);
     repo.git(&["update-ref", reference, &commit]);
 }
 

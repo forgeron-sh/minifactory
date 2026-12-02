@@ -249,7 +249,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         .map_err(rule)?;
         check_scope_exists(ASK, writer.store(), scope)?;
         for link in &links {
-            point_at(ASK, writer.store(), link, "minifactory list missions")?;
+            point_at(ASK, writer.store(), link)?;
         }
         let id = writer.allocate::<QuestionId>(role)?;
         let question = Question::write(

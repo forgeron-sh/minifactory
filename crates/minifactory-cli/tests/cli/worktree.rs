@@ -684,3 +684,207 @@ fn a_mission_of_no_initiative_or_of_one_without_a_drive_restores_what_it_did_bef
     assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
     assert_eq!(run.stderr, "");
 }
+
+// MIS-0090 milestone 4: `worktree` restores a mission's session drives after the
+// initiative's, and checks them before a removal (DEC-0052).
+
+use crate::run::{CODER, Setup};
+use minifactory_model::{Role, Session, SessionId};
+
+/// A repository with a commit and a ready MIS-0001, run twice by the coder: its own drive
+/// is DRV-0001, and the drives of SES-0001 and SES-0002 are DRV-0002 and DRV-0003.
+fn after_two_sessions() -> Setup {
+    let setup = Setup::new();
+    code_commit(&setup.repo);
+    for _ in 0..2 {
+        let run = setup.run(&CODER);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+    setup
+}
+
+/// Session `n` of MIS-0001 with its own drive `drive`, written through the store.
+fn session_with_drive(repo: &Repo, n: u32, drive: u32) {
+    let store = repo.store();
+    let session = SessionId::new(n);
+    let drive = DriveId::new(drive);
+    store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    store
+        .append::<Session>(
+            session,
+            None,
+            &Record::Created(
+                Session::start(
+                    session,
+                    MissionId::new(1),
+                    Role::Coder,
+                    "box",
+                    at(1_000),
+                    300,
+                )
+                .unwrap(),
+            ),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    while store.allocate::<DriveId>(HUMAN_ACTOR).unwrap() < drive {}
+    store
+        .append::<Drive>(
+            drive,
+            None,
+            &Record::Created(Drive::for_session(
+                drive,
+                session.to_string(),
+                session,
+                Role::Coder,
+            )),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+}
+
+#[test]
+fn an_add_restores_the_session_drives_of_the_mission_after_its_own() {
+    let setup = after_two_sessions();
+    let repo = &setup.repo;
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        drive_lines(&run),
+        [
+            "drive DRV-0001 restored",
+            "drive DRV-0002 restored",
+            "drive DRV-0003 restored"
+        ]
+    );
+    let path = wt_path(repo);
+    for id in ["DRV-0002", "DRV-0003"] {
+        let here = folder(&path, id);
+        assert!(here.is_dir(), "{id}");
+        assert!(files_of(&here).is_empty(), "{id}");
+    }
+    let json = repo.run(&["worktree", "MIS-0001", "--json"]).json();
+    let ids: Vec<&str> = json["drives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|drive| drive["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["DRV-0001", "DRV-0002", "DRV-0003"]);
+}
+
+#[test]
+fn a_cleaned_session_drive_is_skipped_with_its_line() {
+    let setup = after_two_sessions();
+    let repo = &setup.repo;
+    clean_by_hand(repo, DriveId::new(2));
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(
+        lines[0].contains("DRV-0002") && lines[0].contains("cleaned"),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(
+        drive_lines(&run),
+        ["drive DRV-0001 restored", "drive DRV-0003 restored"]
+    );
+    assert!(!folder(&wt_path(repo), "DRV-0002").exists());
+}
+
+#[test]
+fn a_session_drive_the_mission_declares_is_restored_once() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    session_with_drive(&repo, 1, 1);
+    add_mission(&repo, vec![DriveId::new(1)]);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
+    // And listed once in JSON.
+    let json = repo.run(&["worktree", "MIS-0001", "--json"]).json();
+    assert_eq!(json["drives"].as_array().unwrap().len(), 1, "{json}");
+}
+
+#[test]
+fn the_session_drives_come_after_the_initiatives() {
+    let repo = with_initiative_drive(vec![]);
+    session_with_drive(&repo, 1, 3);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        drive_lines(&run),
+        ["drive DRV-0002 restored", "drive DRV-0003 restored"]
+    );
+}
+
+#[test]
+fn a_session_drive_of_another_mission_is_not_restored() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    add_mission(&repo, vec![]);
+    // SES-0001 belongs to MIS-0002.
+    let store = repo.store();
+    store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    store
+        .append::<Session>(
+            SessionId::new(1),
+            None,
+            &Record::Created(
+                Session::start(
+                    SessionId::new(1),
+                    MissionId::new(2),
+                    Role::Coder,
+                    "box",
+                    at(1_000),
+                    300,
+                )
+                .unwrap(),
+            ),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    store.allocate::<DriveId>(HUMAN_ACTOR).unwrap();
+    store
+        .append::<Drive>(
+            DriveId::new(1),
+            None,
+            &Record::Created(Drive::for_session(
+                DriveId::new(1),
+                "SES-0001",
+                SessionId::new(1),
+                Role::Coder,
+            )),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), Vec::<String>::new());
+}
+
+#[test]
+fn remove_is_refused_while_a_session_drive_holds_an_unsaved_file() {
+    let setup = after_two_sessions();
+    let repo = &setup.repo;
+    step_text(repo, &["worktree", "MIS-0001"]);
+    let path = wt_path(repo);
+    write_file(&folder(&path, "DRV-0003"), "never-saved.md", "lost?\n");
+    let refused = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    let line = refused.assert_one_line_error();
+    assert!(line.contains("DRV-0003"), "{line}");
+    assert!(line.contains("minifactory drive save"), "{line}");
+    assert!(path.is_dir(), "nothing was removed");
+    assert_eq!(
+        std::fs::read(folder(&path, "DRV-0003").join("never-saved.md")).unwrap(),
+        b"lost?\n"
+    );
+    // Saved, the worktree goes.
+    let save = run(&path, &["drive", "save", "DRV-0003"]);
+    assert_eq!(save.code, 0, "{}", save.stderr);
+    let removed = repo.run(&["worktree", "MIS-0001", "--remove"]);
+    assert_eq!(removed.code, 0, "{}", removed.stderr);
+    assert!(!path.exists());
+}
