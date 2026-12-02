@@ -193,6 +193,24 @@ fn every_write_command_waits_for_the_store_lock() {
         &["decision", "propose", "--title", "Locked", "--body", BODY],
     );
     let plan = plan_file(&repo.outside(), "locked", &plan_text("Locked", &[]));
+    // The notebook `note import` reads, made before the lock is taken.
+    step(
+        &repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "notebook",
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+            "--writer",
+            "reviewer",
+        ],
+    );
     // A lock left by a writer that crashed: every write waits for it, then names it.
     let lock = repo.path.join(".git/minifactory.lock");
     std::fs::write(&lock, b"").unwrap();
@@ -258,6 +276,7 @@ fn every_write_command_waits_for_the_store_lock() {
         (None, vec!["note", "accept", "RSK-0001"]),
         (None, vec!["note", "acknowledge", "ALR-0001"]),
         (None, vec!["note", "close", "ALR-0001"]),
+        (None, vec!["note", "import"]),
     ];
     let children: Vec<(Vec<&str>, Child)> = commands
         .iter()

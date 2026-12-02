@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-const WRITING: [&[&str]; 42] = [
+const WRITING: [&[&str]; 43] = [
     &["init"],
     &["agents"],
     &["sync"],
@@ -49,6 +49,7 @@ const WRITING: [&[&str]; 42] = [
     &["note", "accept", "RSK-0001"],
     &["note", "acknowledge", "ALR-0001"],
     &["note", "close", "ALR-0001"],
+    &["note", "import"],
     &[
         "drive",
         "create",
