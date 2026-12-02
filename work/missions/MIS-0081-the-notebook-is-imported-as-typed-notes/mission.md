@@ -1,7 +1,7 @@
 +++
 id = "MIS-0081"
 title = "Notes: the human imports the notebook drive once, each old note becoming a typed note"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
