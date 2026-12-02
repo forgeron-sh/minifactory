@@ -9,6 +9,7 @@ use super::ledger::{decisions, drives, initiatives, notes, questions};
 use super::model::Snapshot;
 use super::model::detail;
 use super::pages::{Layout, Page, inbox, missions, sessions};
+use super::selector::{Choice, ProjectList};
 
 /// What a key asks for (DEC-0060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +61,10 @@ pub enum Flow {
     Reread,
     /// Carry this act out, then read the store.
     Carry(Act),
+    /// Ask the world for the projects the selector lists.
+    Projects,
+    /// Open this project of the list, or return to the starting repository.
+    Switch(Choice),
     Quit,
 }
 
@@ -140,6 +145,13 @@ pub enum Focus {
     Content,
 }
 
+/// The selector's list, open over the page, and the line under the cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chooser {
+    pub list: ProjectList,
+    pub at: usize,
+}
+
 /// The place a record was picked from, which decides the acts it offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
@@ -212,6 +224,12 @@ pub struct App {
     pub result: Option<String>,
     /// Where the view runs: with a selector, or inside the overview.
     pub context: Context,
+    /// The selector's list, when it is open.
+    pub chooser: Option<Chooser>,
+    /// The project of the selector that is shown instead of the starting repository.
+    pub viewing: Option<String>,
+    /// Whether the view was started with `--read-only`, which a return home restores.
+    own_read_only: bool,
 }
 
 fn picked(id: &str, origin: Origin) -> Picked {
@@ -254,6 +272,9 @@ impl App {
             read_only: false,
             result: None,
             context: Context::default(),
+            chooser: None,
+            viewing: None,
+            own_read_only: false,
         }
     }
 
@@ -268,8 +289,45 @@ impl App {
     pub fn read_only(self) -> Self {
         Self {
             read_only: true,
+            own_read_only: true,
             ..self
         }
+    }
+
+    /// The name of the project shown: the one of the selector, else the repository's.
+    pub fn project_name(&self) -> &str {
+        self.viewing.as_deref().unwrap_or(&self.snapshot.repo)
+    }
+
+    /// Opens the selector's list, the cursor on the project shown.
+    pub fn list_projects(&mut self, list: ProjectList) {
+        let at = self
+            .viewing
+            .as_ref()
+            .and_then(|name| {
+                list.choices
+                    .iter()
+                    .position(|choice| !choice.home && &choice.name == name)
+            })
+            .unwrap_or(0);
+        self.chooser = Some(Chooser { list, at });
+    }
+
+    /// Shows `snapshot`, the reading of the project `to`, from its Home: the starting
+    /// repository again has its acts back, another project has none.
+    pub fn switched(&mut self, snapshot: Snapshot, to: &Choice) {
+        self.snapshot = snapshot;
+        self.viewing = (!to.home).then(|| to.name.clone());
+        self.read_only = self.own_read_only || self.viewing.is_some();
+        self.chooser = None;
+        self.detail = None;
+        self.mode = Mode::Browse;
+        self.page = Page::Home;
+        self.focus = Focus::Content;
+        for page in Page::ALL {
+            *self.cursor_mut(page) = Cursor::default();
+        }
+        self.clamp();
     }
 
     /// The clock the rows are drawn at: the time of the last reading.
@@ -428,6 +486,9 @@ impl App {
                     // The help closes on any key, which does nothing else.
                     return Flow::Continue;
                 }
+                if self.chooser.is_some() {
+                    return self.chooser_key(key);
+                }
                 if let Some(mode) = self.begin(key) {
                     self.mode = mode;
                     return Flow::Continue;
@@ -438,6 +499,45 @@ impl App {
                 action(key).map_or(Flow::Continue, |action| self.handle(action))
             }
         }
+    }
+
+    /// A key with the selector's list open: it moves, chooses or closes it, and nothing
+    /// else is bound.
+    fn chooser_key(&mut self, key: KeyEvent) -> Flow {
+        let Some(chooser) = &mut self.chooser else {
+            return Flow::Continue;
+        };
+        let last = chooser.list.choices.len().saturating_sub(1);
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => chooser.at = chooser.at.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => chooser.at = (chooser.at + 1).min(last),
+            KeyCode::Esc => self.chooser = None,
+            KeyCode::Char('q') if key.modifiers.is_empty() => return Flow::Quit,
+            KeyCode::Enter => {
+                let Some(choice) = chooser.list.choices.get(chooser.at).cloned() else {
+                    self.chooser = None;
+                    return Flow::Continue;
+                };
+                if let Some(error) = &choice.error {
+                    // It does not open: the list stays, and the line says why.
+                    self.result = Some(format!("{}: unreadable: {error}", choice.name));
+                    return Flow::Continue;
+                }
+                let shown = if choice.home {
+                    self.viewing.is_none()
+                } else {
+                    self.viewing.as_ref() == Some(&choice.name)
+                };
+                if shown {
+                    self.chooser = None;
+                } else {
+                    return Flow::Switch(choice);
+                }
+            }
+            // Any other key does nothing.
+            _ => {}
+        }
+        Flow::Continue
     }
 
     /// A digit in browsing: it shows the page it numbers. The numbers of the pages that
@@ -656,9 +756,31 @@ impl App {
             return Flow::Continue;
         }
         match self.focus {
-            Focus::Project => {}
+            Focus::Project => return self.handle_project(action),
             Focus::Sidebar => self.handle_sidebar(action),
             Focus::Content => self.handle_content(action),
+        }
+        Flow::Continue
+    }
+
+    /// The project's row: Enter lists the projects, Down goes to the first page, Tab to
+    /// the content.
+    fn handle_project(&mut self, action: Action) -> Flow {
+        match action {
+            Action::Enter => return Flow::Projects,
+            Action::Down => {
+                self.page = Page::ALL.first().copied().unwrap_or(self.page);
+                self.focus = Focus::Sidebar;
+            }
+            Action::Tab => self.focus = Focus::Content,
+            Action::Up
+            | Action::Left
+            | Action::Right
+            | Action::Esc
+            | Action::Layout
+            | Action::Quit
+            | Action::Refresh
+            | Action::Help => {}
         }
         Flow::Continue
     }
@@ -667,6 +789,8 @@ impl App {
         let at = self.page.index();
         let shown = |index: usize| Page::ALL.get(index).copied().unwrap_or(self.page);
         match action {
+            // Up from the first entry reaches the project's row, where the view has one.
+            Action::Up if at == 0 && self.context.selector => self.focus = Focus::Project,
             Action::Up => self.page = shown(at.saturating_sub(1)),
             Action::Down => self.page = shown(at + 1),
             Action::Tab | Action::Enter | Action::Right => self.focus = Focus::Content,

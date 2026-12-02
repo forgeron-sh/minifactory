@@ -214,7 +214,7 @@ pub fn event_loop<B: Backend>(
     world: &mut impl World,
     read_only: bool,
 ) -> Result<Exit> {
-    let app = App::new(world.read(crate::write::now())?);
+    let app = App::new(world.read(crate::write::now())?).with_context(world.context());
     let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
     loop {
@@ -242,6 +242,14 @@ pub fn event_loop<B: Backend>(
                 Flow::Carry(act) => {
                     app.finish(result_line(&world.carry(&act)));
                     reread = true;
+                }
+                Flow::Projects => app.list_projects(world.projects(crate::write::now())),
+                Flow::Switch(choice) => {
+                    match world.switch(&choice, crate::write::now()) {
+                        Ok(snapshot) => app.switched(snapshot, &choice),
+                        Err(failure) => app.finish(failure.to_string()),
+                    }
+                    last = Instant::now();
                 }
                 Flow::Continue => {}
             }
@@ -281,11 +289,36 @@ impl World for Live<'_> {
     }
 
     fn carry(&mut self, act: &Act) -> Result<Output> {
+        // No act key is bound on a project of the selector; this is the second lock.
+        if self.switcher.viewing() {
+            return Err(Failure::new(
+                "cannot act",
+                "a project opened from the selector is only read",
+                None,
+            )
+            .into());
+        }
         act.run(self.switcher.store(), self.actor)
     }
 
     fn raised(&self) -> Raised {
         (self.raised)()
+    }
+
+    fn context(&self) -> Context {
+        Context {
+            selector: true,
+            back: false,
+        }
+    }
+
+    fn projects(&mut self, now: Timestamp) -> ProjectList {
+        self.switcher.list(now)
+    }
+
+    fn switch(&mut self, choice: &Choice, now: Timestamp) -> Result<Snapshot, Failure> {
+        self.switcher.switch(choice)?;
+        model::read(self.switcher.store(), now).inspect_err(|_| self.switcher.go_home())
     }
 }
 

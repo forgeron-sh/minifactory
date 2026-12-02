@@ -8,7 +8,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
-use super::app::{App, Ask, Focus, Mode, Typing};
+use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
 use super::ledger::{
     DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow, decisions, drives, initiatives,
     notes, questions,
@@ -261,6 +261,9 @@ pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
         put(frame, shell, 0, 2, &rule, pal.faint());
     }
     draw_bottom(frame, area, nw, app, pal);
+    if let Some(chooser) = &app.chooser {
+        draw_chooser(frame, area, chooser, app, pal);
+    }
     if app.help {
         draw_help(frame, area, pal);
     }
@@ -278,15 +281,37 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         pal.accent().add_modifier(Modifier::BOLD),
     );
     put(frame, bar, 4, 1, "Minifactory", pal.bold());
-    put(frame, bar, 2, 3, "▣", pal.faint());
+    // The project's row: the selector, which shows a chevron while it has the focus.
+    let on_project = app.focus == Focus::Project && app.context.selector;
+    if on_project {
+        put(
+            frame,
+            bar,
+            1,
+            3,
+            &" ".repeat(usize::from(nw).saturating_sub(2)),
+            pal.sel(),
+        );
+    }
+    put(
+        frame,
+        bar,
+        2,
+        3,
+        "▣",
+        if on_project { pal.sel() } else { pal.faint() },
+    );
     put(
         frame,
         bar,
         4,
         3,
-        &clip(&side.project, usize::from(nw).saturating_sub(9)),
-        pal.dim(),
+        &clip(app.project_name(), usize::from(nw).saturating_sub(9)),
+        if on_project { pal.sel() } else { pal.dim() },
     );
+    if on_project {
+        put(frame, bar, nw.saturating_sub(3), 3, "⌄", pal.sel());
+    }
     let mut y = 5;
     let entry = |frame: &mut Frame<'_>, y: u16, page: Page, count: Option<usize>| {
         let on = page == app.page;
@@ -1312,12 +1337,22 @@ fn keys_of(app: &App) -> Vec<(String, String)> {
         .into_iter()
         .map(|(key, what)| (key.to_string(), what.to_owned()))
         .collect();
-    let screen: Vec<(&str, &str)> = if app.detail.is_some() {
+    let quit = if app.context.back { "back" } else { "quit" };
+    let screen: Vec<(&str, &str)> = if app.chooser.is_some() {
+        vec![("↑↓", "move"), ("⏎", "open"), ("Esc", "close"), ("q", quit)]
+    } else if app.focus == Focus::Project {
+        vec![
+            ("⏎", "projects"),
+            ("↓", "pages"),
+            ("Tab", "content"),
+            ("q", quit),
+        ]
+    } else if app.detail.is_some() {
         vec![
             ("↑↓", "scroll"),
             ("Esc", "back"),
             ("r", "read now"),
-            ("q", "quit"),
+            ("q", quit),
         ]
     } else {
         let mut keys = vec![
@@ -1329,7 +1364,7 @@ fn keys_of(app: &App) -> Vec<(String, String)> {
         if app.page.has_layouts() {
             keys.push(("t", "list/board"));
         }
-        keys.extend([("?", "help"), ("q", "quit")]);
+        keys.extend([("?", "help"), ("q", quit)]);
         keys
     };
     hints.extend(
@@ -1349,7 +1384,9 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     }
     let mut x = nw + 2;
     let mut notes = Vec::new();
-    if app.read_only {
+    if let Some(name) = &app.viewing {
+        notes.push(format!("{name}  read-only"));
+    } else if app.read_only {
         notes.push("read-only".to_owned());
     }
     let strays = app.snapshot.strays.len();
@@ -1383,6 +1420,76 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     }
 }
 
+/// The selector's list over the page: a line for each project, the one shown marked, the
+/// one under the cursor highlighted, and the line that says where `projects.toml` goes.
+fn draw_chooser(frame: &mut Frame<'_>, area: Rect, chooser: &Chooser, app: &App, pal: Pal) {
+    let lines: Vec<(String, bool, bool)> = chooser
+        .list
+        .choices
+        .iter()
+        .enumerate()
+        .map(|(at, choice)| {
+            let shown = if choice.home {
+                app.viewing.is_none()
+            } else {
+                app.viewing.as_ref() == Some(&choice.name)
+            };
+            let mark = if shown { "●" } else { " " };
+            let text = match &choice.error {
+                Some(error) => format!(
+                    "{mark} {}  unreadable: {error}  {}",
+                    choice.name,
+                    choice.path.display()
+                ),
+                None => format!("{mark} {}  {}", choice.name, choice.path.display()),
+            };
+            (text, at == chooser.at, choice.error.is_some())
+        })
+        .collect();
+    let notes: Vec<&str> = chooser.list.note.iter().map(String::as_str).collect();
+    let inner = lines
+        .iter()
+        .map(|(text, _, _)| width_of(text))
+        .chain(notes.iter().map(|note| width_of(note)))
+        .chain([width_of("Projects")])
+        .max()
+        .unwrap_or(0);
+    let width = inner.saturating_add(6).min(area.width);
+    let height = u16::try_from(lines.len() + notes.len() + 4)
+        .unwrap_or(u16::MAX)
+        .min(area.height);
+    let rect = Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y + area.height.saturating_sub(height) / 3,
+        width,
+        height,
+    );
+    frame.render_widget(Clear, rect);
+    boxed(frame, rect, pal.accent(), None);
+    let room = usize::from(width.saturating_sub(6));
+    put(frame, rect, 3, 1, "Projects", pal.bold());
+    let mut y = 2;
+    for (text, on, broken) in &lines {
+        if *on {
+            let bar = " ".repeat(usize::from(width.saturating_sub(2)));
+            put(frame, rect, 1, y, &bar, pal.sel());
+        }
+        let style = if *on {
+            pal.sel()
+        } else if *broken {
+            pal.red()
+        } else {
+            pal.fg()
+        };
+        put(frame, rect, 3, y, &clip(text, room), style);
+        y += 1;
+    }
+    for note in notes {
+        put(frame, rect, 3, y, &clip(note, room), pal.dim());
+        y += 1;
+    }
+}
+
 fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
     let lines = [
         "Minifactory view",
@@ -1390,6 +1497,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
         "          Drives, Notebooks, Decisions, Questions",
         "Tab       sidebar / content",
+        "Up from the first page: the project selector (⏎ lists the projects)",
         "↑↓ j k    move          ←→  columns of a board",
         "⏎         open the detail        Esc  close it",
         "t         board / list, on Missions and Sessions",

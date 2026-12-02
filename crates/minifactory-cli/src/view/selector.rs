@@ -1,12 +1,14 @@
 //! The project selector of DEC-0060: the repository the view started in and the projects
 //! of `projects.toml`, and the store the view reads now.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use minifactory_model::Timestamp;
 use minifactory_store::Store;
 
 use crate::failure::Failure;
+use crate::overview::model::{open, read_all};
+use crate::overview::projects::{self, Project};
 
 /// One line of the selector's list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,18 +55,73 @@ impl<'a> Switcher<'a> {
         self.other.is_some()
     }
 
-    /// The list the selector shows.
-    pub fn list(&self, _now: Timestamp) -> ProjectList {
-        let _ = (&self.file, Path::new(""));
-        ProjectList::default()
+    /// The list the selector shows: the starting repository first, then each project of
+    /// `projects.toml` as the overview reads it, with the error of one that cannot be
+    /// opened. Without a usable file one line says where it goes.
+    pub fn list(&self, now: Timestamp) -> ProjectList {
+        let path = self
+            .home
+            .workdir()
+            .unwrap_or_else(|| self.home.common_dir())
+            .to_path_buf();
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let mut choices = vec![Choice {
+            name,
+            path,
+            home: true,
+            error: None,
+        }];
+        let note = match &self.file {
+            Err(why) => Some(format!("cannot place {}: {why}", projects::FILE)),
+            Ok(file) => match projects::load(file) {
+                Ok(projects) => {
+                    choices.extend(read_all(&projects, now).into_iter().map(|line| Choice {
+                        name: line.name,
+                        path: line.path,
+                        home: false,
+                        error: line.state.err(),
+                    }));
+                    None
+                }
+                Err(_) if !file.exists() => Some(format!(
+                    "no {}: create {} to list other projects",
+                    projects::FILE,
+                    file.display()
+                )),
+                Err(failure) => Some(failure.to_string()),
+            },
+        };
+        ProjectList { choices, note }
     }
 
-    /// Opens `choice`, or returns to the starting repository.
-    pub fn switch(&mut self, _choice: &Choice) -> Result<(), Failure> {
-        Err(Failure::new(
-            "cannot open the project",
-            "the selector is not built yet",
-            None,
-        ))
+    /// Opens `choice`, or returns to the starting repository. A project that cannot be
+    /// opened leaves what was open as it was.
+    pub fn switch(&mut self, choice: &Choice) -> Result<(), Failure> {
+        if choice.home {
+            self.other = None;
+            return Ok(());
+        }
+        if let Some(error) = &choice.error {
+            return Err(Failure::new(
+                format!("cannot open {}", choice.name),
+                error,
+                None,
+            ));
+        }
+        let project = Project {
+            name: choice.name.clone(),
+            path: choice.path.clone(),
+        };
+        let store = open(&project)?;
+        self.other = Some((choice.clone(), store));
+        Ok(())
+    }
+
+    /// Back to the starting repository.
+    pub fn go_home(&mut self) {
+        self.other = None;
     }
 }

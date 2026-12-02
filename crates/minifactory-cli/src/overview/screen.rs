@@ -22,7 +22,7 @@ use crate::session::Raised;
 use crate::time::utc;
 use crate::view::act::Act;
 use crate::view::model::{Snapshot, read};
-use crate::view::{Exit, Input, Next, REFRESH, World, event_loop, interrupts};
+use crate::view::{Context, Exit, Input, Next, REFRESH, World, event_loop, interrupts};
 
 const CONFIRM: &str =
     "Quit minifactory view --all? Ctrl-C again or y to quit, any other key to stay.";
@@ -208,6 +208,14 @@ impl World for Opened<'_> {
 
     fn raised(&self) -> Raised {
         (self.raised)()
+    }
+
+    /// A project of `view --all` has no selector, and `q` goes back (DEC-0060).
+    fn context(&self) -> Context {
+        Context {
+            selector: false,
+            back: true,
+        }
     }
 }
 
