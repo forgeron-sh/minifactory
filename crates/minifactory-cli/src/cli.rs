@@ -125,7 +125,7 @@ pub enum Command {
         #[arg(long)]
         all: bool,
     },
-    /// Answer an open question of an agent session. A human gate.
+    /// Answer an open question, blocking or not. A human gate.
     Answer {
         #[arg(value_name = "QST-ID")]
         id: String,
@@ -232,7 +232,7 @@ pub enum Command {
     /// Drives: real folders under .minifactory/drives/, saved in git refs.
     #[command(subcommand)]
     Drive(DriveCommand),
-    /// An agent session's question to the human (DEC-0017); the human answers with `answer`.
+    /// A question to the human, from an agent session or from the human (DEC-0017, DEC-0049); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
     /// Write a note, or move its status (DEC-0046).
@@ -330,6 +330,34 @@ pub enum NoteType {
     Alert,
 }
 
+/// The seven types `notes` reads: the six of `note write`, and the question (DEC-0049),
+/// which is asked with `question ask`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ListedType {
+    Debt,
+    Defect,
+    Risk,
+    Note,
+    Trap,
+    Alert,
+    Question,
+}
+
+impl ListedType {
+    /// The type of `note write` it is, none for the question.
+    pub const fn note(self) -> Option<NoteType> {
+        match self {
+            ListedType::Debt => Some(NoteType::Debt),
+            ListedType::Defect => Some(NoteType::Defect),
+            ListedType::Risk => Some(NoteType::Risk),
+            ListedType::Note => Some(NoteType::Note),
+            ListedType::Trap => Some(NoteType::Trap),
+            ListedType::Alert => Some(NoteType::Alert),
+            ListedType::Question => None,
+        }
+    }
+}
+
 /// What `notes` takes. The filters combine: a note is listed when it passes each.
 #[derive(Debug, Args)]
 pub struct NotesArgs {
@@ -341,7 +369,7 @@ pub struct NotesArgs {
     pub status: Option<String>,
     /// Only the notes of this type.
     #[arg(long = "type", value_name = "TYPE")]
-    pub kind: Option<NoteType>,
+    pub kind: Option<ListedType>,
     /// Only the notes at this scope: project, or the identifier of a mission.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: Option<String>,
@@ -366,6 +394,9 @@ pub struct NotesArgs {
     /// Alert: warning or critical.
     #[arg(long, value_name = "LEVEL", allow_hyphen_values = true)]
     pub level: Option<String>,
+    /// Question: true or false.
+    #[arg(long, value_name = "BOOL", allow_hyphen_values = true)]
+    pub blocking: Option<String>,
 }
 
 /// What `note write` takes. Each type requires exactly its own property options.
@@ -464,8 +495,8 @@ pub enum NoteCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum QuestionCommand {
-    /// Ask the human from an agent session: the question waits for an answer, listed by `status`. Its
-    /// mission and session come from MINIFACTORY_SESSION.
+    /// Ask the human from an agent session, or ask as the human: the question waits for an answer,
+    /// listed by `status`. An agent's mission and session come from MINIFACTORY_SESSION.
     Ask {
         /// One or more lines.
         #[arg(value_name = "TEXT", allow_hyphen_values = true)]
@@ -473,6 +504,17 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
+        /// project, or the identifier of a mission; an agent's own mission by default, required
+        /// for the human.
+        #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
+        scope: Option<String>,
+        /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
+        #[arg(long = "link", value_name = "LINK", allow_hyphen_values = true)]
+        links: Vec<String>,
+        /// true or false: whether the role that asks waits for the answer. True by default for an
+        /// agent at its own mission, false everywhere else.
+        #[arg(long, value_name = "BOOL", allow_hyphen_values = true)]
+        blocking: Option<String>,
     },
 }
 

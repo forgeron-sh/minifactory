@@ -2709,3 +2709,335 @@ fn search_reports_the_strays_of_the_note_types_and_a_note_type_is_not_a_search_t
     let run = with(&repo.path, None, None, &["list", "debts"]);
     assert_eq!(run.code, 2);
 }
+
+// MIS-0080 milestone 5: `notes` reads the question as a seventh type.
+
+/// The questions of `fixture`: the human's QST-0001 at the project, open, linked to MIS-0001;
+/// a coder's QST-0002 at MIS-0002, blocking; its QST-0003, not blocking; and the human's
+/// QST-0004 at MIS-0001, answered. Also NTE-0001, a note at MIS-0001.
+fn with_questions() -> Repo {
+    let repo = seeded();
+    let store = repo.store();
+    let coder = session(&store, MissionId::new(2), Role::Coder, &[]).to_string();
+    let human = |args: &[&str]| {
+        let run = with(&repo.path, None, None, args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        run
+    };
+    human(&[
+        "note", "write", "note", "--title", "A note", "--scope", "MIS-0001",
+    ]);
+    next_second();
+    human(&[
+        "question",
+        "ask",
+        "Which way?\nA second line.",
+        "--scope",
+        "project",
+        "--link",
+        "MIS-0001",
+    ]);
+    for args in [
+        &["question", "ask", "Blocking one?"][..],
+        &["question", "ask", "Free one?", "--blocking", "false"],
+    ] {
+        let run = with(&repo.path, Some("coder"), Some(&coder), args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    }
+    human(&["question", "ask", "Settled?", "--scope", "MIS-0001"]);
+    human(&["answer", "QST-0004", "yes"]);
+    repo
+}
+
+/// The rows of a plain listing that are questions, split into words.
+fn question_rows(run: &Run) -> Vec<Vec<&str>> {
+    run.stdout
+        .lines()
+        .filter(|line| line.starts_with("question "))
+        .map(|line| line.split_whitespace().collect())
+        .collect()
+}
+
+fn question_ids(run: &Run) -> Vec<String> {
+    question_rows(run)
+        .iter()
+        .map(|row| row[1].to_owned())
+        .collect()
+}
+
+/// Every id of a listing, whatever the type.
+fn all_ids(run: &Run) -> Vec<String> {
+    run.stdout
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .filter(|word| word.len() == 8 && word.as_bytes().get(3) == Some(&b'-'))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn notes_lists_open_questions_among_the_live_notes_and_all_lists_the_answered_too() {
+    let repo = with_questions();
+    let before = state_of(&repo.path);
+    let run = listing(&repo, &[]);
+    assert_eq!(
+        all_ids(&run),
+        ["NTE-0001", "QST-0001", "QST-0002", "QST-0003"],
+        "{}",
+        run.stdout
+    );
+    let all = listing(&repo, &["--all"]);
+    assert_eq!(
+        all_ids(&all),
+        ["NTE-0001", "QST-0001", "QST-0002", "QST-0003", "QST-0004"]
+    );
+    let questions = listing(&repo, &["--type", "question"]);
+    assert_eq!(
+        question_ids(&questions),
+        ["QST-0001", "QST-0002", "QST-0003"]
+    );
+    let answered = listing(&repo, &["--type", "question", "--status", "answered"]);
+    assert_eq!(question_ids(&answered), ["QST-0004"]);
+    let open = listing(&repo, &["--type", "question", "--status", "open"]);
+    assert_eq!(question_ids(&open), ["QST-0001", "QST-0002", "QST-0003"]);
+    // A status of no type given: `answered` is a question's, `open` is a note's too.
+    let answered = listing(&repo, &["--status", "answered"]);
+    assert_eq!(all_ids(&answered), ["QST-0004"]);
+    let open = listing(&repo, &["--status", "open"]);
+    assert_eq!(
+        all_ids(&open),
+        ["NTE-0001", "QST-0001", "QST-0002", "QST-0003"]
+    );
+    assert_eq!(state_of(&repo.path), before, "notes wrote");
+}
+
+#[test]
+fn a_status_a_type_lacks_is_a_usage_error_for_the_question_and_for_the_others() {
+    let repo = with_questions();
+    for (args, named) in [
+        (&["--type", "debt", "--status", "answered"][..], "debt"),
+        (&["--type", "note", "--status", "answered"], "note"),
+        (&["--type", "question", "--status", "raised"], "question"),
+        (&["--type", "question", "--status", "closed"], "question"),
+        (&["--type", "question", "--status", "fixed"], "question"),
+    ] {
+        let mut all = vec!["notes"];
+        all.extend_from_slice(args);
+        let run = with(&repo.path, None, None, &all);
+        let line = run.assert_usage_error();
+        assert!(line.contains(named), "{all:?}: {line}");
+        assert_eq!(run.stdout, "");
+    }
+}
+
+#[test]
+fn a_question_row_is_type_id_status_scope_author_written_blocking_then_the_first_line() {
+    let repo = with_questions();
+    let run = listing(&repo, &["--all", "--type", "question"]);
+    let rows = question_rows(&run);
+    assert_eq!(rows.len(), 4, "{}", run.stdout);
+    let expected = [
+        (
+            "QST-0001",
+            "open",
+            "project",
+            "human",
+            "false",
+            "Which way?",
+        ),
+        (
+            "QST-0002",
+            "open",
+            "MIS-0002",
+            "coder",
+            "true",
+            "Blocking one?",
+        ),
+        (
+            "QST-0003",
+            "open",
+            "MIS-0002",
+            "coder",
+            "false",
+            "Free one?",
+        ),
+        (
+            "QST-0004", "answered", "MIS-0001", "human", "false", "Settled?",
+        ),
+    ];
+    for (row, (id, status, scope, author, blocking, title)) in rows.iter().zip(expected) {
+        assert_eq!(row[0], "question");
+        assert_eq!(row[1], id);
+        assert_eq!(row[2], status);
+        assert_eq!(row[3], scope);
+        assert_eq!(row[4], author);
+        assert!(is_time(row[5]), "{row:?}");
+        assert_eq!(row[6], blocking, "{row:?}");
+        assert_eq!(row[7..].join(" "), title, "{row:?}");
+    }
+    // Rows of the other types keep their shape beside it.
+    let all = listing(&repo, &[]);
+    let note: Vec<&str> = all
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("note "))
+        .unwrap()
+        .split_whitespace()
+        .collect();
+    assert_eq!(note[..5], ["note", "NTE-0001", "open", "MIS-0001", "human"]);
+    assert_eq!(note[6..].join(" "), "A note");
+}
+
+#[test]
+fn questions_come_in_written_order_among_the_notes() {
+    let repo = with_questions();
+    let run = listing(&repo, &["--all"]);
+    let times: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter_map(|line| line.split_whitespace().find(|word| is_time(word)))
+        .collect();
+    assert_eq!(times.len(), 5);
+    assert!(times.windows(2).all(|pair| pair[0] <= pair[1]), "{times:?}");
+    // The note was written a second before the first question.
+    assert_eq!(all_ids(&run)[0], "NTE-0001");
+}
+
+#[test]
+fn the_json_of_a_question_has_blocking_as_a_boolean() {
+    let repo = with_questions();
+    let run = listing(&repo, &["--json", "--all", "--type", "question"]);
+    let values = run.json_lines();
+    assert_eq!(values.len(), 4);
+    let first = &values[0];
+    assert_eq!(first["id"], "QST-0001");
+    assert_eq!(first["type"], "question");
+    assert_eq!(first["status"], "open");
+    assert_eq!(first["title"], "Which way?");
+    assert_eq!(first["scope"], "project");
+    assert_eq!(first["author"], "human");
+    assert_eq!(first["session"], serde_json::Value::Null);
+    assert_eq!(first["blocking"], serde_json::Value::Bool(false));
+    assert_eq!(first["links"], serde_json::json!(["MIS-0001"]));
+    assert!(first["written_at"].is_u64(), "{first}");
+    let blocking: Vec<&serde_json::Value> = values.iter().map(|value| &value["blocking"]).collect();
+    assert_eq!(
+        blocking,
+        [
+            &serde_json::Value::Bool(false),
+            &serde_json::Value::Bool(true),
+            &serde_json::Value::Bool(false),
+            &serde_json::Value::Bool(false)
+        ]
+    );
+    assert_eq!(values[1]["author"], "coder");
+    assert!(values[1]["session"].is_string(), "{}", values[1]);
+    assert_eq!(values[3]["status"], "answered");
+    // The other types' objects do not gain the key.
+    let notes = listing(&repo, &["--json", "--type", "note"]).json_lines();
+    assert!(notes[0].get("blocking").is_none(), "{}", notes[0]);
+}
+
+#[test]
+fn blocking_keeps_the_questions_with_that_value_and_drops_every_other_type() {
+    let repo = with_questions();
+    let run = listing(&repo, &["--blocking", "false"]);
+    assert_eq!(all_ids(&run), ["QST-0001", "QST-0003"]);
+    let run = listing(&repo, &["--blocking", "true"]);
+    assert_eq!(all_ids(&run), ["QST-0002"]);
+    let run = listing(&repo, &["--blocking", "false", "--all"]);
+    assert_eq!(all_ids(&run), ["QST-0001", "QST-0003", "QST-0004"]);
+    let run = listing(&repo, &["--type", "question", "--blocking", "true"]);
+    assert_eq!(all_ids(&run), ["QST-0002"]);
+    // It combines with the scope and the status.
+    let run = listing(&repo, &["--blocking", "false", "--scope", "MIS-0002"]);
+    assert_eq!(all_ids(&run), ["QST-0003"]);
+    let run = listing(&repo, &["--blocking", "false", "--status", "answered"]);
+    assert_eq!(all_ids(&run), ["QST-0004"]);
+    // Another property option drops the questions: they have no such property.
+    let run = listing(&repo, &["--level", "warning"]);
+    assert_eq!(question_ids(&run), Vec::<String>::new());
+}
+
+#[test]
+fn blocking_with_another_type_or_another_value_is_a_usage_error() {
+    let repo = with_questions();
+    let before = state_of(&repo.path);
+    for (args, expected) in [
+        (
+            &["--type", "risk", "--blocking", "true"][..],
+            "severity, actor",
+        ),
+        (
+            &["--type", "debt", "--blocking", "false"],
+            "priority, effort",
+        ),
+        (&["--type", "note", "--blocking", "true"], "no properties"),
+        (&["--blocking", "maybe"], "maybe"),
+        (&["--blocking", "TRUE"], "TRUE"),
+        (&["--type", "question", "--blocking", ""], "blocking"),
+        (&["--type", "question", "--severity", "high"], "blocking"),
+        (&["--type", "question", "--level", "warning"], "blocking"),
+    ] {
+        let mut all = vec!["notes"];
+        all.extend_from_slice(args);
+        let run = with(&repo.path, None, None, &all);
+        let line = run.assert_usage_error();
+        assert!(line.contains(expected), "{all:?}: {line}");
+        assert_eq!(run.stdout, "");
+    }
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn scope_and_for_keep_the_questions_that_match() {
+    let repo = with_questions();
+    let run = listing(&repo, &["--scope", "project"]);
+    assert_eq!(all_ids(&run), ["QST-0001"]);
+    let run = listing(&repo, &["--scope", "MIS-0002", "--type", "question"]);
+    assert_eq!(question_ids(&run), ["QST-0002", "QST-0003"]);
+
+    let repo = Repo::new();
+    touching(&repo, "First", &["crates/a/**"]);
+    let ask = |text: &str, links: &[&str]| {
+        let mut args = vec!["question", "ask", text, "--scope", "project"];
+        for link in links {
+            args.extend(["--link", link]);
+        }
+        let run = with(&repo.path, None, None, &args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    };
+    ask("Matching?", &["crates/a/src/lib.rs@abcdef1"]);
+    ask(
+        "Second link matches?",
+        &["README.md@abcdef1", "crates/a/x.rs@abcdef1"],
+    );
+    ask("Elsewhere?", &["crates/b/src/lib.rs@abcdef1"]);
+    ask("Entity only?", &["MIS-0001"]);
+    ask("No link?", &[]);
+    let run = listing(&repo, &["--for", "MIS-0001"]);
+    assert_eq!(all_ids(&run), ["QST-0001", "QST-0002"]);
+    let run = listing(&repo, &["--for", "MIS-0001", "--blocking", "false"]);
+    assert_eq!(all_ids(&run), ["QST-0001", "QST-0002"]);
+}
+
+#[test]
+fn a_question_is_not_written_by_note_write_and_the_notes_commands_leave_it_alone() {
+    let repo = with_questions();
+    let before = state_of(&repo.path);
+    let run = with(
+        &repo.path,
+        None,
+        None,
+        &[
+            "note", "write", "question", "--title", "T", "--scope", "project",
+        ],
+    );
+    run.assert_usage_error();
+    // `note` keeps refusing a question's identifier as before.
+    for mv in ["fix", "archive", "close"] {
+        let run = with(&repo.path, None, None, &["note", mv, "QST-0001"]);
+        assert_eq!(run.code, 1, "{mv}: {}", run.stderr);
+    }
+    assert_eq!(state_of(&repo.path), before);
+}

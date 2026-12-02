@@ -157,6 +157,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let (missions, finished) = missions_and_finished(store)?;
     let asked: std::collections::BTreeSet<String> = waiting
         .iter()
+        .filter(|item| !item.non_blocking)
         .filter_map(|item| item.mission.map(|mission| mission.to_string()))
         .collect();
     let places: std::collections::BTreeMap<String, Section> = missions
@@ -261,9 +262,10 @@ fn orphans_of(
                 && !running
                     .iter()
                     .any(|session| session.mission.to_string() == **id)
-                && !waiting
-                    .iter()
-                    .any(|item| item.mission.is_some_and(|asked| asked.to_string() == **id))
+                && !waiting.iter().any(|item| {
+                    !item.non_blocking
+                        && item.mission.is_some_and(|asked| asked.to_string() == **id)
+                })
         })
         .map(|(_, mission)| mission.clone())
         .collect()
@@ -564,9 +566,11 @@ pub(crate) fn waiting_missions(waiting: &[Waiting], orphans: &[MissionSnapshot])
     let mut missions = std::collections::BTreeSet::new();
     let mut without = 0;
     for item in waiting {
-        // The mission a question is asked on, or the mission the item is.
+        // The mission a blocking question is asked on, or the mission the item is. A
+        // question that blocks nothing counts once on its own, as a proposed decision.
         let mission = item
             .mission
+            .filter(|_| !item.non_blocking)
             .map(|mission| mission.to_string())
             .or_else(|| item.row.id.starts_with("MIS-").then(|| item.row.id.clone()));
         match mission {

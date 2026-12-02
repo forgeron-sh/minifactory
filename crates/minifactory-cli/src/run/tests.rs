@@ -1256,13 +1256,111 @@ fn the_end_is_waiting_only_for_an_agent_that_exited_with_an_open_question() {
     );
 }
 
+// MIS-0080 milestone 3: only a blocking question stops anything.
+
+/// `question` as a non-blocking one: asked at the same mission by the same session.
+fn non_blocking(mut question: Question) -> Question {
+    question.blocking = false;
+    question
+}
+
+#[cfg(unix)]
+#[test]
+fn the_end_is_waiting_only_for_an_open_blocking_question_of_the_session() {
+    use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
+    let exited = |code: i32| Ended::Exited(ExitStatus::from_raw(code << 8));
+    let blocking = question_of(1, ses(1), false);
+    let free = non_blocking(question_of(2, ses(1), false));
+    // Only a non-blocking question is open: the session exited, it does not wait.
+    for code in [0, 3] {
+        assert_eq!(
+            session_ending(exited(code), ses(1), std::slice::from_ref(&free)),
+            Ending::Exited { code },
+            "{code}"
+        );
+    }
+    // Both, in either order: waiting.
+    for both in [
+        [blocking.clone(), free.clone()],
+        [free.clone(), blocking.clone()],
+    ] {
+        assert_eq!(session_ending(exited(0), ses(1), &both), Ending::Waiting);
+    }
+    // The blocking one answered, the non-blocking one open: not waiting.
+    let mut answered = blocking.clone();
+    answered.answer = question_of(1, ses(1), true).answer;
+    assert_eq!(
+        session_ending(exited(0), ses(1), &[answered, free.clone()]),
+        Ending::Exited { code: 0 }
+    );
+    // A blocking question of another session does not make this one wait.
+    let other = question_of(3, ses(2), false);
+    assert_eq!(
+        session_ending(exited(0), ses(1), &[other, free]),
+        Ending::Exited { code: 0 }
+    );
+    // A timeout or an interrupt still says what happened.
+    assert_eq!(
+        session_ending(Ended::TimedOut, ses(1), &[blocking]),
+        Ending::TimedOut
+    );
+}
+
+#[test]
+fn a_role_waits_on_a_blocking_question_only() {
+    let asked = |number: u32, seconds: u64, blocking: bool| {
+        let mut question = question_of(number, ses(1), false);
+        question.asked_at = Timestamp::from_unix_seconds(NOW - seconds);
+        question.blocking = blocking;
+        question
+    };
+    let id = |question: Option<&Question>| question.map(|question| question.id.to_string());
+    // The non-blocking one is older: it is passed over.
+    let both = [asked(1, 500, false), asked(2, 100, true)];
+    assert_eq!(
+        id(waiting_on(&both, mis(1), Role::Coder)),
+        Some("QST-0002".to_owned())
+    );
+    // Only non-blocking questions on the mission and role: nothing to wait on.
+    let free = [asked(1, 500, false), asked(2, 100, false)];
+    assert_eq!(id(waiting_on(&free, mis(1), Role::Coder)), None);
+    // A question at the project belongs to no mission: it stops no role.
+    let mut project = asked(3, 900, false);
+    project.mission = None;
+    assert_eq!(id(waiting_on(&[project], mis(1), Role::Coder)), None);
+}
+
+#[test]
+fn the_answers_name_the_blocking_questions_of_the_waiting_session_only() {
+    let mut waited = session_of(1, mis(1), Role::Coder, 0);
+    waited.started_at = Timestamp::from_unix_seconds(NOW - 100);
+    waited.end = Some(SessionEnd::Ended {
+        at: now(),
+        how: Ending::Waiting,
+    });
+    let questions = [
+        question_of(1, ses(1), true),
+        non_blocking(question_of(2, ses(1), true)),
+        question_of(3, ses(1), true),
+        non_blocking(question_of(4, ses(1), false)),
+    ];
+    assert_eq!(
+        answers(&[waited.clone()], &questions, mis(1), Role::Coder),
+        Some("QST-0001 QST-0003".to_owned())
+    );
+    // No blocking question left to name: none, not an empty variable.
+    let free = [non_blocking(question_of(2, ses(1), true))];
+    assert_eq!(answers(&[waited], &free, mis(1), Role::Coder), None);
+}
+
 // MIS-0025 milestone 2: the role waits on its oldest open question.
 
 #[test]
 fn a_role_waits_on_its_oldest_open_question_on_its_mission() {
     let asked = |number: u32, mission: MissionId, role: Role, seconds: u64| {
         let mut question = question_of(number, ses(1), false);
-        question.mission = mission;
+        question.mission = Some(mission);
         question.role = role;
         question.asked_at = Timestamp::from_unix_seconds(NOW - seconds);
         question

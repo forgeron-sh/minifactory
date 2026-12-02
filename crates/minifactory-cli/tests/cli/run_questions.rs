@@ -9,12 +9,15 @@ use crate::common::*;
 use crate::run::{CODER, PROMPT, Setup};
 
 /// An agent that touches `AGENT_MARK`, writes its environment to `AGENT_ENV`, asks
-/// `AGENT_ASK1` then `AGENT_ASK2` through `AGENT_BIN`, and exits with `AGENT_EXIT`.
+/// `AGENT_ASK1` then `AGENT_ASK2` through `AGENT_BIN`, with `--blocking false` when
+/// `AGENT_NONBLOCKING1` or `AGENT_NONBLOCKING2` is set, and exits with `AGENT_EXIT`.
 const ASKING: &str = r#"
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
 if [ -n "$AGENT_ENV" ]; then env > "$AGENT_ENV"; fi
-if [ -n "$AGENT_ASK1" ]; then "$AGENT_BIN" question ask "$AGENT_ASK1" >/dev/null || exit 90; fi
-if [ -n "$AGENT_ASK2" ]; then "$AGENT_BIN" question ask "$AGENT_ASK2" >/dev/null || exit 91; fi
+FREE1=""; if [ -n "$AGENT_NONBLOCKING1" ]; then FREE1="--blocking false"; fi
+FREE2=""; if [ -n "$AGENT_NONBLOCKING2" ]; then FREE2="--blocking false"; fi
+if [ -n "$AGENT_ASK1" ]; then "$AGENT_BIN" question ask "$AGENT_ASK1" $FREE1 >/dev/null || exit 90; fi
+if [ -n "$AGENT_ASK2" ]; then "$AGENT_BIN" question ask "$AGENT_ASK2" $FREE2 >/dev/null || exit 91; fi
 exit "${AGENT_EXIT:-0}"
 "#;
 
@@ -436,4 +439,140 @@ fn an_unreadable_question_is_named_once_and_the_launch_goes_on() {
         "{}",
         lines[0]
     );
+}
+
+// MIS-0080 milestone 3: only a blocking question stops anything.
+
+/// `run` of the coder on MIS-0001 whose agent asks two questions, each blocking or not,
+/// which must succeed. Returns `run`'s own JSON status.
+fn ask_two(setup: &Setup, first: (&str, bool), second: Option<(&str, bool)>) -> serde_json::Value {
+    let mut envs = vec![("AGENT_ASK1", first.0)];
+    if first.1 {
+        envs.push(("AGENT_NONBLOCKING1", "1"));
+    }
+    if let Some((text, non_blocking)) = second {
+        envs.push(("AGENT_ASK2", text));
+        if non_blocking {
+            envs.push(("AGENT_NONBLOCKING2", "1"));
+        }
+    }
+    let mut args = CODER.to_vec();
+    args.push("--json");
+    let run = launch(setup, &envs, &args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    last_json(&run)["status"].clone()
+}
+
+#[test]
+fn an_agent_that_asks_only_non_blocking_questions_ends_exited_and_its_role_is_not_refused() {
+    let setup = asking();
+    let status = ask_two(&setup, ("Which name?", true), Some(("Which colour?", true)));
+    assert_eq!(status, 0);
+    assert_eq!(
+        end_of(&session(&setup, 1)),
+        Some(Ending::Exited { code: 0 })
+    );
+    let shown = show(&setup, "SES-0001");
+    assert!(!shown.contains("waiting"), "{shown}");
+    // Both questions are recorded, open and non-blocking.
+    for qst in ["QST-0001", "QST-0002"] {
+        let shown = show(&setup, qst);
+        assert!(
+            shown
+                .lines()
+                .any(|line| line.starts_with(&format!("question {qst} open"))),
+            "{shown}"
+        );
+    }
+    // The role is not refused: a dry run and a run both launch it.
+    let mut dry = CODER.to_vec();
+    dry.push("--dry-run");
+    let run = launch(&setup, &[], &dry);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let _ = std::fs::remove_file(&setup.mark);
+    let run = launch(&setup, &[], &CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
+    // And the next session gets no answers: nothing it stopped on.
+    let seen = setup.repo.outside().join("env");
+    launch_seeing(&setup, &seen, None);
+    assert!(answers_seen(&seen).is_empty());
+}
+
+#[test]
+fn a_non_blocking_then_a_blocking_question_ends_waiting_and_only_the_blocking_one_refuses() {
+    let setup = asking();
+    let status = ask_two(
+        &setup,
+        ("Which name?", true),
+        Some(("Which colour?", false)),
+    );
+    assert_eq!(status, "waiting");
+    assert_eq!(end_of(&session(&setup, 1)), Some(Ending::Waiting));
+
+    let before = state_of(&setup.repo.path);
+    let _ = std::fs::remove_file(&setup.mark);
+    let run = launch(&setup, &[], &CODER);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains("QST-0002") && line.contains("Which colour?"),
+        "{line}"
+    );
+    assert!(!line.contains("QST-0001"), "{line}");
+    assert_eq!(state_of(&setup.repo.path), before);
+    assert!(!setup.ran());
+
+    // Answering the blocking one is enough to launch; the session is told of it alone.
+    let answered = run_answer(&setup, "QST-0002");
+    assert_eq!(answered, 0);
+    let seen = setup.repo.outside().join("env");
+    launch_seeing(&setup, &seen, None);
+    assert!(setup.ran());
+    assert_eq!(answers_seen(&seen), ["QST-0002"]);
+    let shown = show(&setup, "QST-0001");
+    assert!(
+        shown
+            .lines()
+            .any(|line| line.starts_with("question QST-0001 open")),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_blocking_then_a_non_blocking_question_ends_waiting_and_names_the_blocking_one() {
+    let setup = asking();
+    let status = ask_two(
+        &setup,
+        ("Which name?", false),
+        Some(("Which colour?", true)),
+    );
+    assert_eq!(status, "waiting");
+    let dry = {
+        let mut args = CODER.to_vec();
+        args.push("--dry-run");
+        launch(&setup, &[], &args)
+    };
+    let line = dry.assert_one_line_error();
+    assert!(line.contains("QST-0001"), "{line}");
+    // The human answers both: the next session is told of the blocking one only.
+    assert_eq!(run_answer(&setup, "QST-0002"), 0);
+    assert_eq!(run_answer(&setup, "QST-0001"), 0);
+    let mut args = CODER.to_vec();
+    args.push("--dry-run");
+    let dry = launch(&setup, &[], &args);
+    assert!(
+        dry.stdout
+            .lines()
+            .any(|line| line == "environment: MINIFACTORY_ANSWERS=QST-0001"),
+        "{}",
+        dry.stdout
+    );
+    let seen = setup.repo.outside().join("env");
+    launch_seeing(&setup, &seen, None);
+    assert_eq!(answers_seen(&seen), ["QST-0001"]);
+}
+
+fn run_answer(setup: &Setup, qst: &str) -> i32 {
+    run(&setup.repo.path, &["answer", qst, "This one"]).code
 }

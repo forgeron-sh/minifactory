@@ -130,8 +130,8 @@ fn ask_creates_a_question_on_the_session_mission_for_each_role() {
         let expected = format!("QST-{number:04}");
         assert!(run.stdout.contains(&expected), "{}", run.stdout);
         let question = read(&repo, &expected);
-        assert_eq!(question.mission, second);
-        assert_eq!(question.session, id);
+        assert_eq!(question.mission, Some(second));
+        assert_eq!(question.session, Some(id));
         assert_eq!(question.role, role);
         assert_eq!(question.text, format!("Which name, {marker}?"));
         assert!(question.options.is_empty());
@@ -181,18 +181,6 @@ fn ask_with_options_records_them() {
     }
     ask(&repo.path, "coder", coder, &args);
     assert_eq!(read(&repo, "QST-0002").options, nine);
-}
-
-#[test]
-fn ask_refuses_the_human() {
-    let (repo, coder) = seeded();
-    let line = refused_for_who(
-        &repo.path,
-        None,
-        Some(&coder.to_string()),
-        &["question", "ask", "Which name?"],
-    );
-    assert!(line.contains("a human decides and does not ask"), "{line}");
 }
 
 #[test]
@@ -716,4 +704,624 @@ fn a_question_names_the_agent_that_asked_it_and_the_human_that_answered() {
     let run = with(&repo.path, None, None, &["answer", "QST-0001", "this one"]);
     assert_one_line(&run, &["answer"]);
     assert_eq!(actors(&repo.path, "QST-0001"), ["agent:coder", "human"]);
+}
+
+// MIS-0080 milestone 2: a scope, links and `blocking`, and the human asks.
+
+/// The human's command, with no role marker and no session.
+fn human(dir: &Path, args: &[&str]) -> Run {
+    with(dir, None, None, args)
+}
+
+/// MIS-0001 and MIS-0002, a live session of each role on MIS-0002, and a drive for links.
+fn with_every_role() -> (Repo, Vec<(&'static str, Role, SessionId)>) {
+    let repo = Repo::new();
+    let store = repo.store();
+    mission(&store, "First", 1);
+    let (second, _) = mission(&store, "Second", 1);
+    step(
+        &repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "notes",
+            "--scope",
+            "shared",
+            "--lifetime",
+            "permanent",
+            "--layout",
+            "free",
+        ],
+    );
+    let sessions = AGENTS
+        .iter()
+        .map(|(marker, role)| (*marker, *role, session(&store, second, *role, &[])))
+        .collect();
+    (repo, sessions)
+}
+
+fn ask_args<'a>(text: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
+    let mut args = vec!["question", "ask", text];
+    args.extend_from_slice(extra);
+    args
+}
+
+#[test]
+fn an_agent_with_no_new_option_asks_as_before_a_blocking_question_at_its_mission() {
+    let (repo, sessions) = with_every_role();
+    for (number, (marker, role, id)) in sessions.iter().enumerate() {
+        let run = ask(&repo.path, marker, *id, &["Which name?\nSecond line."]);
+        let qst = format!("QST-{:04}", number + 1);
+        assert_eq!(
+            run.stdout.trim_end(),
+            format!("question {qst} asked MIS-0002 {id} Which name?")
+        );
+        let question = read(&repo, &qst);
+        assert_eq!(question.mission, Some(MissionId::new(2)));
+        assert_eq!(question.session, Some(*id));
+        assert_eq!(question.role, *role);
+        assert!(question.blocking, "{marker}");
+        assert!(question.links.is_empty());
+    }
+}
+
+#[test]
+fn an_agent_records_blocking_false_and_true_as_asked() {
+    let (repo, sessions) = with_every_role();
+    let mut number = 0;
+    for (marker, _, id) in &sessions {
+        for (value, expected) in [("false", false), ("true", true)] {
+            ask(&repo.path, marker, *id, &["Which?", "--blocking", value]);
+            number += 1;
+            assert_eq!(
+                read(&repo, &format!("QST-{number:04}")).blocking,
+                expected,
+                "{marker} {value}"
+            );
+        }
+        // At its own mission named by its identifier, the default is still blocking.
+        ask(&repo.path, marker, *id, &["Which?", "--scope", "MIS-0002"]);
+        number += 1;
+        assert!(
+            read(&repo, &format!("QST-{number:04}")).blocking,
+            "{marker}"
+        );
+    }
+}
+
+#[test]
+fn a_reviewer_asks_at_the_project_with_no_mission_and_no_blocking() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, reviewer) = sessions[2];
+    let run = ask(
+        &repo.path,
+        "reviewer",
+        reviewer,
+        &["Is this wanted?", "--scope", "project"],
+    );
+    assert_eq!(
+        run.stdout.trim_end(),
+        format!("question QST-0001 asked project {reviewer} Is this wanted?")
+    );
+    let question = read(&repo, "QST-0001");
+    assert_eq!(question.mission, None);
+    assert_eq!(question.session, Some(reviewer));
+    assert_eq!(question.role, Role::Reviewer);
+    assert!(!question.blocking);
+    // Explicitly false, at the project, is the same.
+    ask(
+        &repo.path,
+        "reviewer",
+        reviewer,
+        &["Again?", "--scope", "project", "--blocking", "false"],
+    );
+    assert!(!read(&repo, "QST-0002").blocking);
+}
+
+#[test]
+fn the_project_scope_is_refused_to_author_coder_and_fixer_and_another_mission_to_all_four() {
+    let (repo, sessions) = with_every_role();
+    for (marker, role, id) in &sessions {
+        let session = id.to_string();
+        if *role != Role::Reviewer {
+            let line = refused_for_who(
+                &repo.path,
+                Some(marker),
+                Some(&session),
+                &ask_args("Which?", &["--scope", "project"]),
+            );
+            assert!(line.contains("project scope"), "{marker}: {line}");
+        }
+        for blocking in [None, Some("false"), Some("true")] {
+            let mut extra = vec!["--scope", "MIS-0001"];
+            if let Some(value) = blocking {
+                extra.extend(["--blocking", value]);
+            }
+            let line = refused_for_who(
+                &repo.path,
+                Some(marker),
+                Some(&session),
+                &ask_args("Which?", &extra),
+            );
+            assert!(line.contains("MIS-0001"), "{marker}: {line}");
+        }
+    }
+    assert!(repo.store().list::<QuestionId>().unwrap().ids.is_empty());
+}
+
+#[test]
+fn a_question_that_cannot_block_is_refused_and_the_initiative_names_its_decision() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, reviewer) = sessions[2];
+    let line = refused(
+        &repo.path,
+        Some("reviewer"),
+        Some(&reviewer.to_string()),
+        &ask_args("Which?", &["--scope", "project", "--blocking", "true"]),
+    );
+    assert!(line.contains("can block"), "{line}");
+    for (marker, _, id) in &sessions {
+        let line = refused(
+            &repo.path,
+            Some(marker),
+            Some(&id.to_string()),
+            &ask_args("Which?", &["--scope", "initiative"]),
+        );
+        assert!(line.contains("DEC-0048"), "{marker}: {line}");
+    }
+    let line = refused(
+        &repo.path,
+        None,
+        None,
+        &ask_args("Which?", &["--scope", "initiative"]),
+    );
+    assert!(line.contains("DEC-0048"), "{line}");
+}
+
+#[test]
+fn the_human_asks_at_the_project_and_at_a_mission_with_no_session_and_no_blocking() {
+    let (repo, _) = with_every_role();
+    for (number, scope) in ["project", "MIS-0001"].into_iter().enumerate() {
+        let run = human(
+            &repo.path,
+            &ask_args("Which way?\nIt matters.", &["--scope", scope]),
+        );
+        assert_one_line(&run, &["question", "ask"]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        let qst = format!("QST-{:04}", number + 1);
+        assert_eq!(
+            run.stdout.trim_end(),
+            format!("question {qst} asked {scope} - Which way?")
+        );
+        let question = read(&repo, &qst);
+        assert_eq!(
+            question.role,
+            Role::Human(minifactory_model::HumanForm::Terminal)
+        );
+        assert_eq!(question.session, None);
+        assert!(!question.blocking);
+        assert_eq!(
+            question.mission,
+            (scope != "project").then_some(MissionId::new(1))
+        );
+        assert_eq!(actors(&repo.path, &qst), ["human"]);
+    }
+    // A session variable the human's shell happens to hold is ignored.
+    let run = with(
+        &repo.path,
+        None,
+        Some("SES-0001"),
+        &ask_args("With a variable?", &["--scope", "project"]),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(read(&repo, "QST-0003").session, None);
+}
+
+#[test]
+fn the_human_cannot_block_and_a_scope_or_link_that_names_nothing_fails() {
+    let (repo, _) = with_every_role();
+    for scope in ["project", "MIS-0001"] {
+        let line = refused(
+            &repo.path,
+            None,
+            None,
+            &ask_args("Which?", &["--scope", scope, "--blocking", "true"]),
+        );
+        assert!(line.contains("can block"), "{scope}: {line}");
+    }
+    let line = refused(
+        &repo.path,
+        None,
+        None,
+        &ask_args("Which?", &["--scope", "MIS-0099"]),
+    );
+    assert!(
+        line.contains("MIS-0099") && line.contains("does not exist"),
+        "{line}"
+    );
+    for link in ["MIS-0099", "DRV-0099:a.md", "DEC-0099"] {
+        let line = refused(
+            &repo.path,
+            None,
+            None,
+            &ask_args("Which?", &["--scope", "project", "--link", link]),
+        );
+        assert!(line.contains("does not exist"), "{link}: {line}");
+    }
+    // Text rules apply to the human as to an agent.
+    let line = refused(
+        &repo.path,
+        None,
+        None,
+        &ask_args(" ", &["--scope", "project"]),
+    );
+    assert!(line.contains("cannot be blank"), "{line}");
+}
+
+#[test]
+fn a_malformed_command_line_of_the_human_is_a_usage_error_that_writes_nothing() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, coder) = sessions[1];
+    let coder = coder.to_string();
+    let human_cases: [Vec<&str>; 6] = [
+        ask_args("Which?", &[]),
+        ask_args("Which?", &["--scope", "somewhere"]),
+        ask_args("Which?", &["--scope", "project", "--link", "nonsense"]),
+        ask_args("Which?", &["--scope", "project", "--blocking", "maybe"]),
+        ask_args("Which?", &["--scope", "project", "--blocking", ""]),
+        ask_args("Which?", &["--scope", "mis-0001"]),
+    ];
+    for args in &human_cases {
+        let before = state_of(&repo.path);
+        human(&repo.path, args).assert_usage_error();
+        assert_eq!(state_of(&repo.path), before, "{args:?}");
+    }
+    // An agent's malformed option is the same usage error.
+    for extra in [
+        &["--scope", "somewhere"][..],
+        &["--link", "nonsense"],
+        &["--blocking", "maybe"],
+        &["--blocking", "TRUE"],
+    ] {
+        let before = state_of(&repo.path);
+        let run = with(
+            &repo.path,
+            Some("coder"),
+            Some(&coder),
+            &ask_args("Which?", extra),
+        );
+        run.assert_usage_error();
+        assert_eq!(state_of(&repo.path), before, "{extra:?}");
+    }
+}
+
+#[test]
+fn a_link_of_each_form_is_recorded_for_the_human_and_an_agent() {
+    use minifactory_model::note::NoteLink;
+    use minifactory_model::{DriveId, EntityId};
+    let (repo, sessions) = with_every_role();
+    let links = ["MIS-0001", "DRV-0001:findings/a.md", "src/lib.rs@abc1234"];
+    let mut extra = vec!["--scope", "project"];
+    for link in links {
+        extra.extend(["--link", link]);
+    }
+    let run = human(&repo.path, &ask_args("Which?", &extra));
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let expected = vec![
+        NoteLink::Entity(EntityId::Mission(MissionId::new(1))),
+        NoteLink::Drive {
+            drive: DriveId::new(1),
+            path: "findings/a.md".to_owned(),
+        },
+        NoteLink::Code {
+            path: "src/lib.rs".to_owned(),
+            commit: "abc1234".to_owned(),
+        },
+    ];
+    assert_eq!(read(&repo, "QST-0001").links, expected);
+
+    let (_, _, coder) = sessions[1];
+    let mut extra = vec!["--blocking", "false"];
+    for link in links {
+        extra.extend(["--link", link]);
+    }
+    ask(&repo.path, "coder", coder, &ask_args("Which?", &extra)[2..]);
+    assert_eq!(read(&repo, "QST-0002").links, expected);
+    // A repeated link is refused by the model.
+    let line = refused(
+        &repo.path,
+        None,
+        None,
+        &ask_args(
+            "Which?",
+            &[
+                "--scope", "project", "--link", "MIS-0001", "--link", "MIS-0001",
+            ],
+        ),
+    );
+    assert!(line.contains("are the same"), "{line}");
+}
+
+#[test]
+fn a_refusal_moves_no_counter() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, coder) = sessions[1];
+    refused_for_who(
+        &repo.path,
+        Some("coder"),
+        Some(&coder.to_string()),
+        &ask_args("Which?", &["--scope", "project"]),
+    );
+    refused(
+        &repo.path,
+        None,
+        None,
+        &ask_args("Which?", &["--scope", "MIS-0099"]),
+    );
+    let run = human(&repo.path, &ask_args("Next?", &["--scope", "project"]));
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("QST-0001"), "{}", run.stdout);
+}
+
+#[test]
+fn the_json_of_ask_holds_the_scope_blocking_and_links() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, coder) = sessions[1];
+    let (_, _, reviewer) = sessions[2];
+    let value = ask(&repo.path, "coder", coder, &["--json", "Which?"]).json();
+    assert_eq!(value["id"], "QST-0001");
+    assert_eq!(value["mission"], "MIS-0002");
+    assert_eq!(value["session"], coder.to_string());
+    assert_eq!(value["state"], "open");
+    assert_eq!(value["scope"], "MIS-0002");
+    assert_eq!(value["blocking"], true);
+    assert_eq!(value["links"], serde_json::json!([]));
+
+    let value = ask(
+        &repo.path,
+        "reviewer",
+        reviewer,
+        &[
+            "--json", "Which?", "--scope", "project", "--link", "MIS-0001",
+        ],
+    )
+    .json();
+    assert_eq!(value["mission"], serde_json::Value::Null);
+    assert_eq!(value["session"], reviewer.to_string());
+    assert_eq!(value["scope"], "project");
+    assert_eq!(value["blocking"], false);
+    assert_eq!(value["links"], serde_json::json!(["MIS-0001"]));
+
+    let run = human(
+        &repo.path,
+        &ask_args("Which?", &["--scope", "MIS-0001", "--json"]),
+    );
+    let value = run.json();
+    assert_eq!(value["mission"], "MIS-0001");
+    assert_eq!(value["session"], serde_json::Value::Null);
+    assert_eq!(value["scope"], "MIS-0001");
+    assert_eq!(value["blocking"], false);
+}
+
+#[test]
+fn answer_closes_a_non_blocking_question_and_refuses_each_agent() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, coder) = sessions[1];
+    ask(
+        &repo.path,
+        "coder",
+        coder,
+        &["Which?", "--blocking", "false"],
+    );
+    human(
+        &repo.path,
+        &ask_args("From the human?", &["--scope", "project"]),
+    );
+    for (marker, _, id) in &sessions {
+        let line = refused_for_who(
+            &repo.path,
+            Some(marker),
+            Some(&id.to_string()),
+            &["answer", "QST-0001", "yes"],
+        );
+        assert!(line.contains("human gate"), "{line}");
+    }
+    for qst in ["QST-0001", "QST-0002"] {
+        let run = step(&repo.path, &["answer", qst, "yes"]);
+        assert!(run.stdout.contains("answered"), "{}", run.stdout);
+        assert_eq!(read(&repo, qst).state(), QuestionState::Answered);
+    }
+}
+
+// MIS-0080 milestone 5: `show` and `list` read the new fields.
+
+/// QST-0001 asked by the human at the project with a link of each form.
+fn human_project_question(repo: &Repo) {
+    let run = human(
+        &repo.path,
+        &[
+            "question",
+            "ask",
+            "Which way?\nIt matters.",
+            "--scope",
+            "project",
+            "--link",
+            "MIS-0001",
+            "--link",
+            "DRV-0001:findings/a.md",
+            "--link",
+            "src/lib.rs@abc1234",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
+fn show_of_a_human_question_at_the_project_prints_project_a_dash_blocking_and_its_links() {
+    let (repo, _) = with_every_role();
+    human_project_question(&repo);
+    let text = ok(&repo, &["show", "QST-0001"]).stdout;
+    for expected in [
+        "question QST-0001 open",
+        "text Which way?",
+        "text It matters.",
+        "mission project",
+        "session -",
+        "role human",
+        "blocking false",
+        "scope project",
+        "paths DRV-0001:findings/a.md",
+        "paths src/lib.rs at abc1234",
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "lacks {expected:?}:\n{text}"
+        );
+    }
+    let about: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("link "))
+        .collect();
+    assert_eq!(about.len(), 1, "{text}");
+    assert!(about[0].starts_with("link about MIS-0001 "), "{}", about[0]);
+    let human_form = run_form(&repo.path, "human", &["show", "QST-0001"]);
+    assert_eq!(human_form.code, 0, "{}", human_form.stderr);
+    let lines: Vec<&str> = human_form.stdout.lines().map(str::trim).collect();
+    for expected in ["path DRV-0001:findings/a.md", "path src/lib.rs at abc1234"] {
+        assert!(
+            lines.contains(&expected),
+            "lacks {expected:?}:\n{}",
+            human_form.stdout
+        );
+    }
+    assert!(
+        lines.iter().any(|line| line.contains("blocking false")),
+        "{}",
+        human_form.stdout
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains("mission project") && line.contains("session: -")),
+        "{}",
+        human_form.stdout
+    );
+}
+
+#[test]
+fn the_json_of_show_holds_blocking_links_and_scope() {
+    let (repo, _) = with_every_role();
+    human_project_question(&repo);
+    let value = ok(&repo, &["show", "QST-0001", "--json"]).json();
+    assert_eq!(value["kind"], "question");
+    assert_eq!(value["blocking"], serde_json::Value::Bool(false));
+    assert_eq!(value["scope"], "project");
+    assert_eq!(value["role"], "human");
+    assert_eq!(
+        value["paths"],
+        serde_json::json!(["DRV-0001:findings/a.md", "src/lib.rs at abc1234"])
+    );
+    let links: Vec<(&str, &str)> = value["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| {
+            (
+                link["relation"].as_str().unwrap(),
+                link["id"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(links, [("about", "MIS-0001")]);
+    // The stored question is in the snapshot, with what it holds.
+    assert_eq!(value["snapshot"]["blocking"], false);
+    assert_eq!(value["snapshot"]["links"].as_array().map(Vec::len), Some(3));
+}
+
+#[test]
+fn show_of_a_question_asked_before_the_options_prints_what_it_printed_and_blocking_true() {
+    let (repo, _) = asked_and_answered();
+    let text = ok(&repo, &["show", "QST-0003"]).stdout;
+    for expected in [
+        "question QST-0003 open",
+        "text Still open?",
+        "options none",
+        "answer none",
+        "session SES-0001",
+        "mission MIS-0001",
+        "role coder",
+        "blocking true",
+    ] {
+        assert!(
+            text.lines().any(|line| line == expected),
+            "lacks {expected:?}:\n{text}"
+        );
+    }
+    assert!(
+        !text.lines().any(|line| line.starts_with("paths ")),
+        "{text}"
+    );
+    let value = ok(&repo, &["show", "QST-0003", "--json"]).json();
+    assert_eq!(value["blocking"], true);
+    assert_eq!(value["scope"], "MIS-0001");
+    assert_eq!(value["mission"], "MIS-0001");
+    assert_eq!(value["session"], "SES-0001");
+    let relations: Vec<&str> = value["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| link["relation"].as_str().unwrap())
+        .collect();
+    assert_eq!(relations, ["mission", "session"]);
+}
+
+#[test]
+fn list_questions_prints_project_and_a_dash_in_the_row_of_a_human_question() {
+    let (repo, _) = with_every_role();
+    human_project_question(&repo);
+    let text = ok(&repo, &["list", "questions"]).stdout;
+    let words: Vec<&str> = text
+        .lines()
+        .find(|line| line.contains("QST-0001"))
+        .unwrap()
+        .split(' ')
+        .collect();
+    assert_eq!(words[..4], ["question", "QST-0001", "open", "project"]);
+    assert_eq!(words[4], "-");
+    assert_eq!(words[5], "human");
+    assert!(
+        words[6].ends_with('Z') && words[6].contains('T'),
+        "{words:?}"
+    );
+    assert_eq!(words[7..9], ["0", "-"]);
+    assert_eq!(words[9..], ["Which", "way?"]);
+    // `--mission` never matches a question at the project.
+    let text = ok(&repo, &["list", "questions", "--mission", "MIS-0001"]).stdout;
+    assert!(!text.contains("QST-0001"), "{text}");
+    let rows = ok(&repo, &["list", "questions", "--json"]).json_lines();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], "QST-0001");
+}
+
+#[test]
+fn the_board_of_a_mission_lists_a_non_blocking_question_asked_at_it() {
+    let (repo, sessions) = with_every_role();
+    let (_, _, coder) = sessions[1];
+    ask(
+        &repo.path,
+        "coder",
+        coder,
+        &["Free?", "--blocking", "false"],
+    );
+    human(
+        &repo.path,
+        &ask_args("From the human?", &["--scope", "MIS-0002"]),
+    );
+    human(
+        &repo.path,
+        &ask_args("At the project?", &["--scope", "project"]),
+    );
+    let value = ok(&repo, &["show", "MIS-0002", "--json"]).json();
+    assert_eq!(ids(&value["questions"]), ["QST-0001", "QST-0002"]);
 }

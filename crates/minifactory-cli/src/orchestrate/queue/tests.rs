@@ -126,6 +126,42 @@ fn a_question_on_the_role_whose_turn_it_is_leaves_the_mission_out() {
     assert_eq!(numbers(&build(&candidates, &questions)), [4]);
 }
 
+/// `question` as a non-blocking one.
+fn free(mut question: Question) -> Question {
+    question.blocking = false;
+    question
+}
+
+#[test]
+fn only_a_blocking_question_of_the_turn_leaves_the_mission_out() {
+    let candidates = [
+        candidate(1, MissionState::Ready, at(1)),
+        candidate(2, MissionState::Review, at(2)),
+        candidate(3, MissionState::Running, at(3)),
+        candidate(4, MissionState::Ready, at(4)),
+    ];
+    // The same missions and roles as a blocking question leaves out, one on each.
+    let non_blocking = [
+        free(question(1, 1, Role::Coder)),
+        free(question(2, 2, Role::Reviewer)),
+        free(question(3, 3, Role::Coder)),
+    ];
+    assert_eq!(numbers(&build(&candidates, &non_blocking)), [1, 2, 3, 4]);
+    // A blocking one beside a non-blocking one on the same mission and role still does.
+    let both = [
+        free(question(1, 1, Role::Coder)),
+        question(5, 1, Role::Coder),
+    ];
+    assert_eq!(numbers(&build(&candidates, &both)), [2, 3, 4]);
+    // A fix round: the fixer's non-blocking question keeps the mission.
+    let mut fixing = candidate(1, MissionState::Running, at(1));
+    fixing.snapshot.round = 1;
+    assert_eq!(
+        numbers(&build(&[fixing], &[free(question(1, 1, Role::Fixer))])),
+        [1]
+    );
+}
+
 #[test]
 fn a_fix_round_waits_on_the_fixer_not_the_coder() {
     let mut fixing = candidate(1, MissionState::Running, at(1));
@@ -189,6 +225,24 @@ fn a_stop_on_an_open_question_of_the_turn_is_waiting() {
     let asked = [question(7, 1, Role::Coder)];
     assert_eq!(
         dispose(false, &snapshot(MissionState::Ready), &asked),
+        Disposition::Waiting {
+            question: "QST-0007".parse().unwrap(),
+            first_line: "Which name?".to_owned()
+        }
+    );
+}
+
+#[test]
+fn a_stop_beside_a_non_blocking_question_is_not_waiting_and_a_blocking_one_still_is() {
+    let snapshot = snapshot(MissionState::Ready);
+    let only_free = [free(question(6, 1, Role::Coder))];
+    assert_eq!(dispose(false, &snapshot, &only_free), Disposition::Hold);
+    // An older non-blocking question does not hide the blocking one.
+    let mut older = free(question(6, 1, Role::Coder));
+    older.asked_at = Timestamp::from_unix_seconds(1);
+    let both = [older, question(7, 1, Role::Coder)];
+    assert_eq!(
+        dispose(false, &snapshot, &both),
         Disposition::Waiting {
             question: "QST-0007".parse().unwrap(),
             first_line: "Which name?".to_owned()

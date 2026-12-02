@@ -1,5 +1,5 @@
-//! `minifactory notes`: the notes of the six types of DEC-0046, read from the store, the
-//! live ones by default. It writes nothing and takes no lock.
+//! `minifactory notes`: the notes of the six types of DEC-0046 and the questions of
+//! DEC-0049, read from the store, the live ones by default. It writes nothing and takes no lock.
 
 use anyhow::Result;
 use clap::ValueEnum;
@@ -12,13 +12,14 @@ use minifactory_model::plain_note::{Note, NoteStatus};
 use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::{Trap, TrapStatus};
 use minifactory_model::{
-    EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Timestamp, glob,
+    EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Question, QuestionState,
+    Timestamp, glob,
 };
 use minifactory_store::Store;
 use serde_json::{Value, json};
 use std::str::FromStr;
 
-use crate::cli::{NoteType, NotesArgs};
+use crate::cli::{ListedType, NotesArgs};
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::read::{self, Listed};
@@ -33,7 +34,7 @@ fn usage(why: impl std::fmt::Display) -> Failure {
     Failure::new(WHAT, why, Some(FIX.to_owned())).usage_error()
 }
 
-/// A note of any of the six types, as `notes` lists it.
+/// A note of any of the six types, or a question, as `notes` lists it.
 pub(crate) struct Entry {
     kind: EntityKind,
     number: u32,
@@ -226,15 +227,42 @@ impl Noted for Alert {
     }
 }
 
+impl Noted for Question {
+    fn entry(&self) -> Entry {
+        Entry {
+            kind: EntityKind::Question,
+            number: self.id.to_number(),
+            id: self.id.to_string(),
+            word: "question",
+            status: self.state().as_str(),
+            title: self.first_line().to_owned(),
+            scope: self.scope(),
+            author: self.author(),
+            written_at: self.asked_at,
+            links: self.links.clone(),
+            properties: vec![(
+                "blocking",
+                Some(if self.blocking { "true" } else { "false" }),
+            )],
+        }
+    }
+}
+
+/// The word of a type, as `note write` and `notes` say it.
+fn word(kind: ListedType) -> &'static str {
+    kind.note().map_or("question", crate::note::word_of)
+}
+
 /// The statuses of a type, in the order of its life.
-fn statuses(kind: NoteType) -> Vec<&'static str> {
+fn statuses(kind: ListedType) -> Vec<&'static str> {
     match kind {
-        NoteType::Debt => DebtStatus::ALL.map(DebtStatus::as_str).to_vec(),
-        NoteType::Defect => DefectStatus::ALL.map(DefectStatus::as_str).to_vec(),
-        NoteType::Risk => RiskStatus::ALL.map(RiskStatus::as_str).to_vec(),
-        NoteType::Note => NoteStatus::ALL.map(NoteStatus::as_str).to_vec(),
-        NoteType::Trap => TrapStatus::ALL.map(TrapStatus::as_str).to_vec(),
-        NoteType::Alert => AlertStatus::ALL.map(AlertStatus::as_str).to_vec(),
+        ListedType::Debt => DebtStatus::ALL.map(DebtStatus::as_str).to_vec(),
+        ListedType::Defect => DefectStatus::ALL.map(DefectStatus::as_str).to_vec(),
+        ListedType::Risk => RiskStatus::ALL.map(RiskStatus::as_str).to_vec(),
+        ListedType::Note => NoteStatus::ALL.map(NoteStatus::as_str).to_vec(),
+        ListedType::Trap => TrapStatus::ALL.map(TrapStatus::as_str).to_vec(),
+        ListedType::Alert => AlertStatus::ALL.map(AlertStatus::as_str).to_vec(),
+        ListedType::Question => QuestionState::ALL.map(QuestionState::as_str).to_vec(),
     }
 }
 
@@ -244,19 +272,20 @@ fn live(status: &str) -> bool {
 }
 
 /// The properties of a type in the order of DEC-0046, as the options that filter by them.
-const fn property_names(kind: NoteType) -> &'static [&'static str] {
+const fn property_names(kind: ListedType) -> &'static [&'static str] {
     match kind {
-        NoteType::Debt => &["priority", "effort"],
-        NoteType::Defect => &["severity", "effort", "evidence", "actor"],
-        NoteType::Risk => &["severity", "actor"],
-        NoteType::Note | NoteType::Trap => &[],
-        NoteType::Alert => &["level"],
+        ListedType::Debt => &["priority", "effort"],
+        ListedType::Defect => &["severity", "effort", "evidence", "actor"],
+        ListedType::Risk => &["severity", "actor"],
+        ListedType::Note | ListedType::Trap => &[],
+        ListedType::Alert => &["level"],
+        ListedType::Question => &["blocking"],
     }
 }
 
 /// What `notes` keeps. A note is listed when it passes each.
 struct Filters {
-    kind: Option<NoteType>,
+    kind: Option<ListedType>,
     status: Status,
     scope: Option<NoteScope>,
     /// Each property option given: its name and the value as the model writes it.
@@ -307,6 +336,7 @@ impl Filters {
             ("evidence", &args.evidence),
             ("actor", &args.actor),
             ("level", &args.level),
+            ("blocking", &args.blocking),
         ] {
             if let Some(text) = value {
                 properties.push((name, checked_property(args.kind, name, text)?));
@@ -363,23 +393,40 @@ fn parse_scope(input: &str) -> Result<NoteScope, Failure> {
 
 /// A property option's value as the model writes it, for a type that has the property.
 fn checked_property(
-    kind: Option<NoteType>,
+    kind: Option<ListedType>,
     name: &'static str,
     text: &str,
 ) -> Result<&'static str, Failure> {
     let value = match name {
-        "priority" => Priority::from_str(text).map(Priority::as_str),
-        "effort" => Effort::from_str(text).map(Effort::as_str),
-        "severity" => Severity::from_str(text).map(Severity::as_str),
-        "evidence" => Evidence::from_str(text).map(Evidence::as_str),
-        "actor" => Actor::from_str(text).map(Actor::as_str),
-        _ => Level::from_str(text).map(Level::as_str),
+        "priority" => Priority::from_str(text)
+            .map(Priority::as_str)
+            .map_err(|err| err.to_string()),
+        "effort" => Effort::from_str(text)
+            .map(Effort::as_str)
+            .map_err(|err| err.to_string()),
+        "severity" => Severity::from_str(text)
+            .map(Severity::as_str)
+            .map_err(|err| err.to_string()),
+        "evidence" => Evidence::from_str(text)
+            .map(Evidence::as_str)
+            .map_err(|err| err.to_string()),
+        "actor" => Actor::from_str(text)
+            .map(Actor::as_str)
+            .map_err(|err| err.to_string()),
+        "blocking" => match text {
+            "true" => Ok("true"),
+            "false" => Ok("false"),
+            other => Err(format!("{other:?} is neither true nor false")),
+        },
+        _ => Level::from_str(text)
+            .map(Level::as_str)
+            .map_err(|err| err.to_string()),
     }
     .map_err(|err| usage(format!("--{name}: {err}")))?;
     if let Some(kind) = kind {
         let own = property_names(kind);
         if !own.contains(&name) {
-            let word = crate::note::word_of(kind);
+            let word = word(kind);
             return Err(usage(if own.is_empty() {
                 format!("--{name}: a {word} has no properties")
             } else {
@@ -394,10 +441,10 @@ fn checked_property(
 }
 
 /// The status named, if the type given (or any of the six) has it.
-fn checked_status(kind: Option<NoteType>, text: &str) -> Result<&'static str, Failure> {
-    let types: Vec<NoteType> = match kind {
+fn checked_status(kind: Option<ListedType>, text: &str) -> Result<&'static str, Failure> {
+    let types: Vec<ListedType> = match kind {
         Some(kind) => vec![kind],
-        None => NoteType::value_variants().to_vec(),
+        None => ListedType::value_variants().to_vec(),
     };
     let mut all: Vec<&'static str> = Vec::new();
     for kind in &types {
@@ -412,11 +459,11 @@ fn checked_status(kind: Option<NoteType>, text: &str) -> Result<&'static str, Fa
         None => Err(usage(match kind {
             Some(kind) => format!(
                 "--status {text}: a {} has no such status; its statuses are {}",
-                crate::note::word_of(kind),
+                word(kind),
                 all.join(", ")
             ),
             None => format!(
-                "--status {text}: none of the six note types has it; the statuses are {}",
+                "--status {text}: none of the note types has it; the statuses are {}",
                 all.join(", ")
             ),
         })),
@@ -474,7 +521,12 @@ fn json_of(entry: &Entry) -> Value {
         json!(entry.written_at.as_unix_seconds()),
     );
     for (name, value) in &entry.properties {
-        object.insert((*name).to_owned(), json!(value));
+        // The question's property is a boolean.
+        if *name == "blocking" {
+            object.insert((*name).to_owned(), json!(*value == Some("true")));
+        } else {
+            object.insert((*name).to_owned(), json!(value));
+        }
     }
     object.insert(
         "links".to_owned(),
@@ -503,17 +555,18 @@ pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
         .transpose()?;
     let mut entries = Vec::new();
     let mut strays = Vec::new();
-    for kind in NoteType::value_variants() {
+    for kind in ListedType::value_variants() {
         if filters.kind.is_some_and(|only| only != *kind) {
             continue;
         }
         match kind {
-            NoteType::Debt => collect::<Debt>(&store, &mut entries, &mut strays)?,
-            NoteType::Defect => collect::<Defect>(&store, &mut entries, &mut strays)?,
-            NoteType::Risk => collect::<Risk>(&store, &mut entries, &mut strays)?,
-            NoteType::Note => collect::<Note>(&store, &mut entries, &mut strays)?,
-            NoteType::Trap => collect::<Trap>(&store, &mut entries, &mut strays)?,
-            NoteType::Alert => collect::<Alert>(&store, &mut entries, &mut strays)?,
+            ListedType::Debt => collect::<Debt>(&store, &mut entries, &mut strays)?,
+            ListedType::Defect => collect::<Defect>(&store, &mut entries, &mut strays)?,
+            ListedType::Risk => collect::<Risk>(&store, &mut entries, &mut strays)?,
+            ListedType::Note => collect::<Note>(&store, &mut entries, &mut strays)?,
+            ListedType::Trap => collect::<Trap>(&store, &mut entries, &mut strays)?,
+            ListedType::Alert => collect::<Alert>(&store, &mut entries, &mut strays)?,
+            ListedType::Question => collect::<Question>(&store, &mut entries, &mut strays)?,
         }
     }
     entries.retain(|entry| filters.keeps(entry, touches.as_ref()));

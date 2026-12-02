@@ -1,5 +1,6 @@
-//! The question of DEC-0017: an agent session asks it, it waits in the human's inbox,
-//! and the human answers it once.
+//! The question of DEC-0017 on the note base of DEC-0046 (DEC-0049): an agent session or
+//! the human asks it, it waits in the human's inbox, and the human answers it once. It
+//! blocks the role that asked, or it does not.
 
 use std::fmt;
 
@@ -7,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::id::{MissionId, QuestionId, SessionId};
+use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
@@ -23,15 +25,30 @@ pub struct Answer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     pub id: QuestionId,
-    pub mission: MissionId,
-    /// The session that asked, whose mission and role the question carries.
-    pub session: SessionId,
-    /// An agent role: a human decides and does not ask.
+    /// Its scope: a mission, or none for the project. A question stored before DEC-0049
+    /// always has one. The initiative cannot be stored until DEC-0048.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<MissionId>,
+    /// The session that asked; none for the human.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionId>,
+    /// An agent role, or the human.
     pub role: Role,
     pub text: String,
     pub options: Vec<String>,
     pub asked_at: Timestamp,
     pub answer: Option<Answer>,
+    /// Whether the role that asked waits for the answer (DEC-0017). Questions stored
+    /// before DEC-0049 all block.
+    #[serde(default = "blocks")]
+    pub blocking: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<NoteLink>,
+}
+
+/// The serde default of `blocking`: a question stored before DEC-0049 blocks.
+const fn blocks() -> bool {
+    true
 }
 
 /// Why a question cannot be asked. Options are numbered from 1.
@@ -49,6 +66,12 @@ pub enum QuestionError {
     MultilineOption { position: usize },
     #[error("options {first} and {second} are the same")]
     SameOptions { first: usize, second: usize },
+    #[error(transparent)]
+    Note(#[from] NoteError),
+    #[error(
+        "only an agent's question at its own mission can block: a human, or the project scope, has no role to stop"
+    )]
+    CannotBlock,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -80,6 +103,11 @@ impl Question {
         if role.is_human() {
             return Err(QuestionError::NotAnAgent { role });
         }
+        Self::check_content(text, options)
+    }
+
+    /// The rules on the text and the options, whoever asks.
+    pub fn check_content(text: &str, options: &[String]) -> Result<(), QuestionError> {
         if text.trim().is_empty() {
             return Err(QuestionError::BlankText);
         }
@@ -106,6 +134,18 @@ impl Question {
         Ok(())
     }
 
+    /// What a stored question keeps: the rules of asking minus the scope rule, which
+    /// needs the author's session.
+    fn check_stored(&self) -> Result<(), QuestionError> {
+        Self::check_content(&self.text, &self.options)?;
+        self.author().check()?;
+        note::check_links(&self.links)?;
+        if self.blocking && (self.role.is_human() || self.mission.is_none()) {
+            return Err(QuestionError::CannotBlock);
+        }
+        Ok(())
+    }
+
     /// A question as its session asks it: open, with no answer.
     pub fn ask(
         id: QuestionId,
@@ -120,14 +160,72 @@ impl Question {
         Self::check(role, &text, &options)?;
         Ok(Self {
             id,
-            mission,
-            session,
+            mission: Some(mission),
+            session: Some(session),
             role,
             text,
             options,
             asked_at,
             answer: None,
+            blocking: true,
+            links: Vec::new(),
         })
+    }
+
+    /// Any question, as `author` asks it at `scope`, after every check of asking.
+    /// `session_mission` is the mission of the author's session, which only an agent has.
+    /// Only an agent at a mission can block: DEC-0017 stops "the role on its mission".
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a question is built from the base of DEC-0046 and its own fields, as the note types are"
+    )]
+    pub fn write(
+        id: QuestionId,
+        author: NoteAuthor,
+        session_mission: Option<MissionId>,
+        scope: NoteScope,
+        blocking: bool,
+        links: Vec<NoteLink>,
+        text: impl Into<String>,
+        options: Vec<String>,
+        asked_at: Timestamp,
+    ) -> Result<Self, QuestionError> {
+        let text = text.into();
+        Self::check_content(&text, &options)?;
+        author.check()?;
+        note::check_scope(&author, session_mission, &scope)?;
+        note::check_links(&links)?;
+        let mission = match scope {
+            NoteScope::Mission(mission) => Some(mission),
+            NoteScope::Project | NoteScope::Initiative => None,
+        };
+        if blocking && (author.role.is_human() || mission.is_none()) {
+            return Err(QuestionError::CannotBlock);
+        }
+        Ok(Self {
+            id,
+            mission,
+            session: author.session,
+            role: author.role,
+            text,
+            options,
+            asked_at,
+            answer: None,
+            blocking,
+            links,
+        })
+    }
+
+    /// Where it was asked: its mission, or the project.
+    pub fn scope(&self) -> NoteScope {
+        self.mission.map_or(NoteScope::Project, NoteScope::Mission)
+    }
+
+    pub const fn author(&self) -> NoteAuthor {
+        NoteAuthor {
+            role: self.role,
+            session: self.session,
+        }
     }
 
     pub const fn state(&self) -> QuestionState {
@@ -185,7 +283,7 @@ impl Snapshot for Question {
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
         let question = self.id;
-        Self::check(self.role, &self.text, &self.options)
+        self.check_stored()
             .map_err(|error| SnapshotIssue::Question { question, error })?;
         match &self.answer {
             Some(answer) if answer.text.trim().is_empty() => {

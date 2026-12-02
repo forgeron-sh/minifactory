@@ -239,6 +239,38 @@ impl Fixture {
         id
     }
 
+    /// A question that blocks nothing, asked by `session` at its coder's mission.
+    pub fn ask_free(&self, mission: MissionId, session: SessionId, text: &str) -> QuestionId {
+        let id = self
+            .store
+            .allocate::<QuestionId>(crate::drive::role_of(crate::actor::Actor::Human))
+            .expect("id");
+        let question = Question::write(
+            id,
+            minifactory_model::note::NoteAuthor {
+                role: Role::Coder,
+                session: Some(session),
+            },
+            Some(mission),
+            minifactory_model::note::NoteScope::Mission(mission),
+            false,
+            Vec::new(),
+            text,
+            Vec::new(),
+            at(self.now.as_unix_seconds() - 5),
+        )
+        .expect("question");
+        self.store
+            .append::<Question>(
+                id,
+                None,
+                &Record::Created(question),
+                crate::drive::role_of(crate::actor::Actor::Human),
+            )
+            .expect("asked");
+        id
+    }
+
     /// Runs `f` with the current directory in this repository, as the commands see it.
     pub fn here<T>(&self, f: impl FnOnce() -> T) -> T {
         let _turn = CWD
@@ -1127,4 +1159,63 @@ fn every_count_says_the_same_missions_at_work_and_queued() {
     let json: Value = serde_json::from_str(&output.json_line()).expect("json");
     assert_eq!(json["running"], 3, "{json}");
     assert_eq!(json["queued"], 2, "{json}");
+}
+
+// MIS-0080 milestone 4: a non-blocking question moves no mission.
+
+#[test]
+fn a_running_mission_with_a_live_session_and_a_non_blocking_question_stays_running() {
+    let f = running_mission(Some("live"));
+    f.ask_free(MissionId::new(1), SessionId::new(1), "Later, maybe?");
+    let snapshot = read_seeded(&f);
+    let running = items(&snapshot, Section::Running, f.now);
+    assert_eq!(ids(&running), ["SES-0001"]);
+    let waiting = items(&snapshot, Section::Waiting, f.now);
+    assert_eq!(ids(&waiting), ["QST-0001"]);
+    assert_eq!(waiting[0].state, "open");
+    assert_eq!(waiting[0].title, "Later, maybe?");
+    assert!(rows_of(&f, Section::Queued).is_empty());
+    // The question counts once on its own; the mission is still counted as running.
+    assert_eq!(super::model::count(&snapshot, Section::Waiting), 1);
+    assert_eq!(super::model::count(&snapshot, Section::Running), 1);
+}
+
+#[test]
+fn the_same_mission_with_a_blocking_question_is_under_needs_you() {
+    let f = running_mission(Some("live"));
+    f.ask(MissionId::new(1), SessionId::new(1), "Blocked now?");
+    let snapshot = read_seeded(&f);
+    assert!(items(&snapshot, Section::Running, f.now).is_empty());
+    assert_eq!(
+        ids(&items(&snapshot, Section::Waiting, f.now)),
+        ["QST-0001"]
+    );
+    assert_eq!(super::model::count(&snapshot, Section::Waiting), 1);
+    assert_eq!(super::model::count(&snapshot, Section::Running), 0);
+}
+
+#[test]
+fn a_mission_whose_agent_ended_stays_an_orphan_beside_its_non_blocking_question() {
+    let f = running_mission(Some("ended"));
+    f.ask_free(MissionId::new(1), SessionId::new(1), "Later, maybe?");
+    let snapshot = read_seeded(&f);
+    // The mission waits as it did without the question, and the question is its own row.
+    let waiting = items(&snapshot, Section::Waiting, f.now);
+    assert_eq!(ids(&waiting), ["QST-0001", "MIS-0001"]);
+    assert_eq!(waiting[1].title, "coder ended mid-way");
+    assert_eq!(super::model::count(&snapshot, Section::Waiting), 2);
+}
+
+#[test]
+fn the_view_lists_a_non_blocking_question_after_what_is_newer() {
+    let f = running_mission(Some("live"));
+    f.ask_free(MissionId::new(1), SessionId::new(1), "Older, but free");
+    let (draft, _) = f.mission("Newer draft", 1);
+    let snapshot = read_seeded(&f);
+    let waiting = items(&snapshot, Section::Waiting, f.now);
+    assert_eq!(
+        ids(&waiting),
+        [draft.to_string().as_str(), "QST-0001"],
+        "{waiting:?}"
+    );
 }

@@ -54,6 +54,7 @@ use crate::cli::{
 };
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::question::Asking;
 
 /// The exit code of a command line that cannot be parsed (DEC-0041).
 const USAGE: u8 = 2;
@@ -209,7 +210,19 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DriveCommand::Caps { id, bytes, files } => drive::caps(&id, bytes, files),
         },
         Command::Question(command) => match command {
-            QuestionCommand::Ask { text, options } => question::ask(&text, options),
+            QuestionCommand::Ask {
+                text,
+                options,
+                scope,
+                links,
+                blocking,
+            } => question::ask(&Asking {
+                text,
+                options,
+                scope,
+                links,
+                blocking,
+            }),
         },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),

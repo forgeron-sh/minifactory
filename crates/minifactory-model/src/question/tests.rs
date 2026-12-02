@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::flow::{parse_state, state_names};
-use crate::id::{EntityId, EntityKind, NumberedId, next};
+use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
+use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope};
 use crate::role::HumanForm;
 
 const ASKED: u64 = 1_000_000;
@@ -92,8 +93,10 @@ fn a_question_is_asked_by_each_agent_role() {
     for role in AGENTS {
         let question = asked_by(role, "Which name?", Vec::new()).unwrap();
         assert_eq!(question.id, qst());
-        assert_eq!(question.mission, MissionId::new(7));
-        assert_eq!(question.session, SessionId::new(3));
+        assert_eq!(question.mission, Some(MissionId::new(7)));
+        assert_eq!(question.session, Some(SessionId::new(3)));
+        assert!(question.blocking);
+        assert!(question.links.is_empty());
         assert_eq!(question.role, role);
         assert_eq!(question.text, "Which name?");
         assert!(question.options.is_empty());
@@ -276,6 +279,7 @@ fn each_state() {
 #[test]
 fn a_stored_question_that_no_ask_makes_is_invalid() {
     let question = qst();
+    // The old shape of a human's question: a session, and blocking by default.
     let mut human = open();
     human.role = Role::Human(HumanForm::Terminal);
     let mut blank = open();
@@ -297,9 +301,9 @@ fn a_stored_question_that_no_ask_makes_is_invalid() {
             human,
             SnapshotIssue::Question {
                 question,
-                error: QuestionError::NotAnAgent {
-                    role: Role::Human(HumanForm::Terminal),
-                },
+                error: QuestionError::Note(NoteError::HumanWithSession {
+                    session: SessionId::new(3),
+                }),
             },
         ),
         (
@@ -324,4 +328,394 @@ fn a_stored_question_that_no_ask_makes_is_invalid() {
     ] {
         assert_eq!(snapshot.validate(), Err(issue));
     }
+}
+
+// MIS-0080 milestone 1: a question on the note base, blocking or not.
+
+const HUMAN: Role = Role::Human(HumanForm::Terminal);
+
+fn author(role: Role) -> NoteAuthor {
+    NoteAuthor {
+        role,
+        session: (!role.is_human()).then(|| SessionId::new(3)),
+    }
+}
+
+fn entity_link() -> NoteLink {
+    NoteLink::Entity(EntityId::Mission(MissionId::new(2)))
+}
+
+fn code_link() -> NoteLink {
+    NoteLink::Code {
+        path: "src/lib.rs".to_owned(),
+        commit: "abc1234".to_owned(),
+    }
+}
+
+fn written(
+    role: Role,
+    scope: NoteScope,
+    blocking: bool,
+    links: Vec<NoteLink>,
+) -> Result<Question, QuestionError> {
+    Question::write(
+        qst(),
+        author(role),
+        (!role.is_human()).then(|| MissionId::new(7)),
+        scope,
+        blocking,
+        links,
+        "Which name?",
+        options(&["a", "b"]),
+        at(ASKED),
+    )
+}
+
+const THIS: NoteScope = NoteScope::Mission(MissionId::new(7));
+const OTHER: NoteScope = NoteScope::Mission(MissionId::new(8));
+
+#[test]
+fn write_accepts_each_agent_at_its_mission_blocking_or_not() {
+    for role in AGENTS {
+        for blocking in [true, false] {
+            let question = written(role, THIS, blocking, vec![entity_link()]).unwrap();
+            assert_eq!(question.mission, Some(MissionId::new(7)));
+            assert_eq!(question.session, Some(SessionId::new(3)));
+            assert_eq!(question.role, role);
+            assert_eq!(question.blocking, blocking);
+            assert_eq!(question.links, [entity_link()]);
+            assert_eq!(question.text, "Which name?");
+            assert_eq!(question.options, ["a", "b"]);
+            assert_eq!(question.scope(), THIS);
+            assert_eq!(question.author(), author(role));
+            assert_eq!(question.answer, None);
+            assert_eq!(question.validate(), Ok(()), "{role} {blocking}");
+        }
+    }
+}
+
+#[test]
+fn write_accepts_a_reviewer_at_the_project_and_the_human_at_the_project_or_a_mission() {
+    let reviewer = written(Role::Reviewer, NoteScope::Project, false, Vec::new()).unwrap();
+    assert_eq!(reviewer.mission, None);
+    assert_eq!(reviewer.session, Some(SessionId::new(3)));
+    assert_eq!(reviewer.scope(), NoteScope::Project);
+    assert!(!reviewer.blocking);
+    assert_eq!(reviewer.validate(), Ok(()));
+    for scope in [NoteScope::Project, THIS, OTHER] {
+        let human = written(HUMAN, scope, false, vec![code_link()]).unwrap();
+        assert_eq!(human.role, HUMAN);
+        assert_eq!(human.session, None);
+        assert_eq!(human.scope(), scope);
+        assert!(!human.blocking);
+        assert_eq!(human.author(), author(HUMAN));
+        assert_eq!(human.validate(), Ok(()), "{scope:?}");
+    }
+}
+
+#[test]
+fn write_refuses_an_agent_at_another_mission() {
+    for role in AGENTS {
+        for blocking in [true, false] {
+            assert_eq!(
+                written(role, OTHER, blocking, Vec::new()),
+                Err(QuestionError::Note(NoteError::NotItsMission {
+                    role,
+                    mission: MissionId::new(8)
+                })),
+                "{role}"
+            );
+        }
+    }
+}
+
+#[test]
+fn write_refuses_the_project_scope_to_author_coder_and_fixer() {
+    for role in [Role::Author, Role::Coder, Role::Fixer] {
+        assert_eq!(
+            written(role, NoteScope::Project, false, Vec::new()),
+            Err(QuestionError::Note(NoteError::ProjectScope { role })),
+            "{role}"
+        );
+    }
+}
+
+#[test]
+fn write_refuses_the_initiative_scope_to_everyone() {
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        HUMAN,
+    ] {
+        assert_eq!(
+            written(role, NoteScope::Initiative, false, Vec::new()),
+            Err(QuestionError::Note(NoteError::InitiativeScope)),
+            "{role}"
+        );
+    }
+}
+
+#[test]
+fn only_an_agent_at_a_mission_can_block() {
+    assert_eq!(
+        written(HUMAN, THIS, true, Vec::new()),
+        Err(QuestionError::CannotBlock)
+    );
+    assert_eq!(
+        written(HUMAN, NoteScope::Project, true, Vec::new()),
+        Err(QuestionError::CannotBlock)
+    );
+    assert_eq!(
+        written(Role::Reviewer, NoteScope::Project, true, Vec::new()),
+        Err(QuestionError::CannotBlock)
+    );
+}
+
+#[test]
+fn write_refuses_an_agent_without_a_session_and_the_human_with_one() {
+    for role in AGENTS {
+        let no_session = NoteAuthor {
+            role,
+            session: None,
+        };
+        let refused = Question::write(
+            qst(),
+            no_session,
+            Some(MissionId::new(7)),
+            THIS,
+            true,
+            Vec::new(),
+            "Which?",
+            Vec::new(),
+            at(ASKED),
+        );
+        assert_eq!(
+            refused,
+            Err(QuestionError::Note(NoteError::AgentWithoutSession { role }))
+        );
+    }
+    let with_session = NoteAuthor {
+        role: HUMAN,
+        session: Some(SessionId::new(3)),
+    };
+    let refused = Question::write(
+        qst(),
+        with_session,
+        None,
+        THIS,
+        false,
+        Vec::new(),
+        "Which?",
+        Vec::new(),
+        at(ASKED),
+    );
+    assert_eq!(
+        refused,
+        Err(QuestionError::Note(NoteError::HumanWithSession {
+            session: SessionId::new(3)
+        }))
+    );
+}
+
+#[test]
+fn write_refuses_a_malformed_or_repeated_link() {
+    let bad = NoteLink::Code {
+        path: "/etc/passwd".to_owned(),
+        commit: "abc1234".to_owned(),
+    };
+    assert!(matches!(
+        written(Role::Coder, THIS, true, vec![bad]),
+        Err(QuestionError::Note(NoteError::LinkPath { position: 1, .. }))
+    ));
+    let bad_commit = NoteLink::Code {
+        path: "a.rs".to_owned(),
+        commit: "XYZ".to_owned(),
+    };
+    assert!(matches!(
+        written(Role::Coder, THIS, true, vec![bad_commit]),
+        Err(QuestionError::Note(NoteError::LinkCommit {
+            position: 1,
+            ..
+        }))
+    ));
+    assert_eq!(
+        written(
+            Role::Coder,
+            THIS,
+            true,
+            vec![entity_link(), code_link(), entity_link()]
+        ),
+        Err(QuestionError::Note(NoteError::SameLinks {
+            first: 1,
+            second: 3
+        }))
+    );
+    let drive = NoteLink::Drive {
+        drive: DriveId::new(1),
+        path: "a/b.md".to_owned(),
+    };
+    assert!(written(Role::Coder, THIS, true, vec![drive]).is_ok());
+}
+
+#[test]
+fn write_applies_every_text_and_option_rule_of_check() {
+    let write = |text: &str, options: Vec<String>| {
+        Question::write(
+            qst(),
+            author(Role::Coder),
+            Some(MissionId::new(7)),
+            THIS,
+            true,
+            Vec::new(),
+            text,
+            options,
+            at(ASKED),
+        )
+    };
+    assert_eq!(write(" \n", Vec::new()), Err(QuestionError::BlankText));
+    let ten: Vec<String> = (1..=10).map(|n| n.to_string()).collect();
+    assert_eq!(
+        write("Which?", ten),
+        Err(QuestionError::TooManyOptions { count: 10 })
+    );
+    assert_eq!(
+        write("Which?", options(&["a", " "])),
+        Err(QuestionError::BlankOption { position: 2 })
+    );
+    assert_eq!(
+        write("Which?", options(&["a\nb"])),
+        Err(QuestionError::MultilineOption { position: 1 })
+    );
+    assert_eq!(
+        write("Which?", options(&["a", "a"])),
+        Err(QuestionError::SameOptions {
+            first: 1,
+            second: 2
+        })
+    );
+    // The human's text is checked as well.
+    let human = Question::write(
+        qst(),
+        author(HUMAN),
+        None,
+        NoteScope::Project,
+        false,
+        Vec::new(),
+        "",
+        Vec::new(),
+        at(ASKED),
+    );
+    assert_eq!(human, Err(QuestionError::BlankText));
+}
+
+#[test]
+fn ask_is_a_blocking_question_at_its_mission_with_no_links() {
+    let asked = open();
+    assert!(asked.blocking);
+    assert!(asked.links.is_empty());
+    assert_eq!(asked.scope(), NoteScope::Mission(MissionId::new(7)));
+    let written = Question::write(
+        qst(),
+        author(Role::Coder),
+        Some(MissionId::new(7)),
+        THIS,
+        true,
+        Vec::new(),
+        "Keep the old flag?",
+        options(&["yes", "no"]),
+        at(ASKED),
+    )
+    .unwrap();
+    assert_eq!(written, asked);
+}
+
+#[test]
+fn a_written_question_serializes_what_it_holds_and_reads_back_equal() {
+    let blocking = open();
+    let json = serde_json::to_value(&blocking).unwrap();
+    assert_eq!(json["blocking"], true);
+    assert_eq!(json["mission"], "MIS-0007");
+    assert_eq!(json["session"], "SES-0003");
+    assert!(json.get("links").is_none(), "{json}");
+
+    let project = written(
+        Role::Reviewer,
+        NoteScope::Project,
+        false,
+        vec![entity_link()],
+    )
+    .unwrap();
+    let json = serde_json::to_value(&project).unwrap();
+    assert_eq!(json["blocking"], false);
+    assert!(json.get("mission").is_none(), "{json}");
+    assert_eq!(json["session"], "SES-0003");
+    assert_eq!(json["links"].as_array().map(Vec::len), Some(1));
+
+    let human = written(HUMAN, NoteScope::Project, false, Vec::new()).unwrap();
+    let json = serde_json::to_value(&human).unwrap();
+    assert!(json.get("mission").is_none(), "{json}");
+    assert!(json.get("session").is_none(), "{json}");
+    assert!(json.get("links").is_none(), "{json}");
+    assert_eq!(json["blocking"], false);
+
+    for question in [blocking, project, human] {
+        let back: Question =
+            serde_json::from_str(&serde_json::to_string(&question).unwrap()).unwrap();
+        assert_eq!(back, question);
+    }
+}
+
+#[test]
+fn a_question_in_the_shape_before_the_base_reads_back_blocking_at_its_mission() {
+    let old = serde_json::json!({
+        "id": "QST-0001",
+        "mission": "MIS-0007",
+        "session": "SES-0003",
+        "role": "coder",
+        "text": "Keep the old flag?",
+        "options": ["yes", "no"],
+        "asked_at": ASKED,
+        "answer": null,
+    });
+    let read: Question = serde_json::from_value(old).unwrap();
+    assert_eq!(read.mission, Some(MissionId::new(7)));
+    assert_eq!(read.session, Some(SessionId::new(3)));
+    assert!(read.blocking);
+    assert!(read.links.is_empty());
+    assert_eq!(read.validate(), Ok(()));
+    assert_eq!(read, open());
+}
+
+#[test]
+fn validate_reports_a_stored_question_that_cannot_block() {
+    let question = qst();
+    let issue = |error| SnapshotIssue::Question { question, error };
+    let mut at_project = open();
+    at_project.mission = None;
+    assert_eq!(
+        at_project.validate(),
+        Err(issue(QuestionError::CannotBlock))
+    );
+    let mut by_human = written(HUMAN, THIS, false, Vec::new()).unwrap();
+    by_human.blocking = true;
+    assert_eq!(by_human.validate(), Err(issue(QuestionError::CannotBlock)));
+    let mut no_session = open();
+    no_session.session = None;
+    assert_eq!(
+        no_session.validate(),
+        Err(issue(QuestionError::Note(NoteError::AgentWithoutSession {
+            role: Role::Coder
+        })))
+    );
+    let mut repeated = open();
+    repeated.links = vec![entity_link(), entity_link()];
+    assert_eq!(
+        repeated.validate(),
+        Err(issue(QuestionError::Note(NoteError::SameLinks {
+            first: 1,
+            second: 2
+        })))
+    );
 }

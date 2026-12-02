@@ -192,7 +192,7 @@ pub fn list(
             listed_rows::<Session>(&store, filters, |snapshot| Some(snapshot.mission))?
         }
         EntityKind::Question => {
-            listed_rows::<Question>(&store, filters, |snapshot| Some(snapshot.mission))?
+            listed_rows::<Question>(&store, filters, |snapshot| snapshot.mission)?
         }
         EntityKind::Debt => {
             return Err(listed_by_notes(EntityKind::Debt, "cannot list debts".to_owned()).into());
@@ -695,10 +695,18 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             store,
             id,
             |store, snapshot| {
-                Ok(vec![
-                    link::<MissionSnapshot>(store, "mission", snapshot.mission),
-                    link::<Session>(store, "session", snapshot.session),
-                ])
+                let mission = snapshot
+                    .mission
+                    .map(|id| link::<MissionSnapshot>(store, "mission", id));
+                let session = snapshot
+                    .session
+                    .map(|id| link::<Session>(store, "session", id));
+                // What it is about, as the links of a note are.
+                let about = crate::notes::Noted::entry(snapshot)
+                    .entity_links()
+                    .into_iter()
+                    .map(|entity| entity_link(store, "about", entity));
+                Ok(mission.into_iter().chain(session).chain(about).collect())
             },
             |_, snapshot| {
                 let (_, fields) = shown::question_detail(snapshot);
@@ -958,7 +966,7 @@ fn questions_of(store: &Store, mission: MissionId) -> Result<Vec<Row>, Failure> 
     let mut rows = Vec::new();
     for id in listing.ids {
         if let Ok(Some(entry)) = store.read::<Question>(id)
-            && entry.snapshot.mission == mission
+            && entry.snapshot.mission == Some(mission)
         {
             rows.push(Row::of(&entry.snapshot));
         }
