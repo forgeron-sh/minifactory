@@ -440,7 +440,8 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
 }
 
 /// The missions that name an initiative, in identifier order, read from the missions (the
-/// initiative holds no list, DEC-0048), then the live notes of its scope. A mission that cannot be read is left out,
+/// initiative holds no list, DEC-0048), the notes it gathers (DEC-0051), its drives, then
+/// the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
 fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
@@ -461,18 +462,32 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
             row: Row::of(drive),
         })
         .collect::<Vec<_>>();
-    // Then its live notes and open questions, in the order of `notes` (DEC-0048).
+    // The notes it gathers, in the order given (DEC-0051), in any status.
+    let mut gathered = Vec::new();
+    for id in &snapshot.links {
+        if let Some(entry) = crate::notes::find(store, *id)? {
+            let (relation, row) = entry.row();
+            gathered.push(Link { relation, row });
+        }
+    }
+    // Then its live notes and open questions, in the order of `notes` (DEC-0048); one it
+    // also gathers is printed once, among the gathered.
     let notes = crate::notes::live_at(
         store,
         minifactory_model::note::NoteScope::Initiative(snapshot.id),
     )?
     .iter()
+    .filter(|entry| !snapshot.links.iter().any(|id| id.to_string() == entry.id))
     .map(|entry| {
         let (relation, row) = entry.row();
         Link { relation, row }
     })
     .collect::<Vec<_>>();
-    Ok(missions.chain(drives).chain(notes).collect())
+    Ok(missions
+        .chain(gathered)
+        .chain(drives)
+        .chain(notes)
+        .collect())
 }
 
 /// A session's mission, then each drive of scope `session` that names it, in identifier

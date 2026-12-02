@@ -3,8 +3,8 @@
 
 use anyhow::Result;
 use minifactory_model::{
-    Drive, DriveId, EntityKind, Initiative, InitiativeEvent, InitiativeId, MissionSnapshot,
-    MissionState, Snapshot,
+    Drive, DriveId, EntityId, EntityKind, Initiative, InitiativeEvent, InitiativeId,
+    InitiativeStatus, MissionSnapshot, MissionState, Role, Snapshot,
 };
 use minifactory_store::{Head, Record, Store};
 use serde_json::json;
@@ -35,39 +35,151 @@ fn written(initiative: &Initiative) -> Output {
     )
 }
 
-pub fn new(title: &str, goal: &str) -> Result<Output> {
+pub fn new(title: &str, goal: &str, links: &[String]) -> Result<Output> {
     let what = "cannot create an initiative";
+    let fix = "minifactory initiative new --title <one line> --goal <a few lines> --link <ID>...";
     // Checked before an identifier is allocated: the model refuses the same when the
     // initiative is written, which would burn the number.
-    Initiative::check(title, goal).map_err(|err| {
-        Failure::new(
-            what,
-            err,
-            Some("minifactory initiative new --title <one line> --goal <a few lines>".to_owned()),
-        )
-    })?;
+    Initiative::check(title, goal).map_err(|err| Failure::new(what, err, Some(fix.to_owned())))?;
     // Open to every role (DEC-0010): a draft waits on the human, which is the gate.
-    let actor = role_of(Actor::from_env()?);
+    let actor = Actor::from_env()?;
+    if actor == Actor::Agent(Role::Steward) && links.is_empty() {
+        return Err(Failure::new(
+            what,
+            "the steward gathers notes: an initiative of its own links at least one (DEC-0051)",
+            Some(fix.to_owned()),
+        )
+        .refused()
+        .into());
+    }
+    let ids = links
+        .iter()
+        .map(|input| {
+            input.parse::<EntityId>().map_err(|_| {
+                Failure::new(
+                    what,
+                    format!("link {input:?} is not an identifier such as DBT-0001"),
+                    Some(fix.to_owned()),
+                )
+                .usage_error()
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    // The kinds and the repeats, before the lock: the model's own rule.
+    Initiative::new(InitiativeId::new(u32::MAX), title, goal)
+        .and_then(|probe| probe.with_links(ids.clone()))
+        .map_err(|err| Failure::new(what, err, Some("minifactory notes".to_owned())))?;
+    let actor = role_of(actor);
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let initiative = retried(what, "minifactory list initiatives", || {
+        // Under the lock and before the counter moves: a refused link allocates nothing.
+        gatherable(writer.store(), &ids)?;
         let id = writer.allocate::<InitiativeId>(actor)?;
-        let initiative = Initiative::new(id, title, goal).map_err(|err| {
-            Failure::new(
-                what,
-                err,
-                Some("minifactory initiative new --help".to_owned()),
-            )
-        })?;
+        let initiative = Initiative::new(id, title, goal)
+            .and_then(|initiative| initiative.with_links(ids.clone()))
+            .map_err(|err| {
+                Failure::new(
+                    what,
+                    err,
+                    Some("minifactory initiative new --help".to_owned()),
+                )
+            })?;
         writer.append::<Initiative>(id, None, &Record::Created(initiative.clone()), actor)?;
         Ok(initiative)
     })?;
     let mut output = written(&initiative);
+    output.insert(
+        "links",
+        json!(
+            initiative
+                .links
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        ),
+    );
     output.push_line(format!(
         "next minifactory initiative activate {}",
         initiative.id
     ));
     Ok(output)
+}
+
+/// Refuses a link that names no note of this clone, a note that is no longer live, and a
+/// note that a draft or an active initiative already gathers: DEC-0051 gathers a note
+/// once. An initiative ref that cannot be read refuses too, naming the ref, as it may be
+/// the one that holds the link.
+fn gatherable(store: &Store, links: &[EntityId]) -> Result<(), Fault> {
+    let what = "cannot create an initiative";
+    for link in links {
+        let Some(entry) = crate::notes::find(store, *link)? else {
+            return Err(Failure::new(
+                what,
+                format!("{link} does not exist in this repository"),
+                Some("minifactory notes".to_owned()),
+            )
+            .into());
+        };
+        if !crate::notes::is_live(entry.status) {
+            return Err(Failure::new(
+                what,
+                format!(
+                    "{link} is {}, and an initiative gathers live notes",
+                    entry.status
+                ),
+                Some("minifactory notes".to_owned()),
+            )
+            .into());
+        }
+    }
+    let Listed { snapshots, strays } = crate::read::listed::<Initiative>(store)?;
+    if !strays.is_empty() {
+        let refs: Vec<String> = strays
+            .iter()
+            .map(|(reference, _)| reference.clone())
+            .collect();
+        return Err(Failure::new(
+            what,
+            format!(
+                "{} cannot be read, and may already gather one of the notes",
+                refs.join(", ")
+            ),
+            Some(
+                "minifactory list initiatives shows why; minifactory sync may fetch it again"
+                    .to_owned(),
+            ),
+        )
+        .into());
+    }
+    for link in links {
+        let gathered = snapshots.iter().find(|initiative| {
+            open_initiative(initiative.status) && initiative.links.contains(link)
+        });
+        if let Some(initiative) = gathered {
+            return Err(Failure::new(
+                what,
+                format!(
+                    "{link} is already gathered by {} ({})",
+                    initiative.id, initiative.status
+                ),
+                Some(format!(
+                    "minifactory show {}; abandon it first to regroup",
+                    initiative.id
+                )),
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether an initiative in `status` still holds its notes: a draft or an active one.
+const fn open_initiative(status: InitiativeStatus) -> bool {
+    match status {
+        InitiativeStatus::Draft | InitiativeStatus::Active => true,
+        InitiativeStatus::Done | InitiativeStatus::Abandoned => false,
+    }
 }
 
 /// An initiative read for a command, or the failure that names why it cannot be.

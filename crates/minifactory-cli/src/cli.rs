@@ -823,6 +823,11 @@ pub enum InitiativeCommand {
         /// What the initiative is for, in a few lines.
         #[arg(long, allow_hyphen_values = true)]
         goal: String,
+        /// A live note, debt, defect, risk, trap, question or alert it gathers, given
+        /// once for each; none is gathered by another draft or active initiative. The
+        /// steward gives at least one (DEC-0051).
+        #[arg(long = "link", value_name = "ID", allow_hyphen_values = true)]
+        links: Vec<String>,
     },
     /// Activate a draft initiative. A human gate.
     Activate {

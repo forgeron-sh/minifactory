@@ -1572,3 +1572,59 @@ fn an_initiative_ref_that_cannot_be_read_refuses_naming_the_ref() {
     assert!(line.contains(reference), "{line}");
     assert_eq!(state_of(&repo.path), before);
 }
+
+#[test]
+fn a_gathered_note_that_is_also_at_the_initiatives_scope_is_printed_once_among_the_gathered() {
+    // The CLI never makes this: a note at an initiative's scope is written after the
+    // initiative, whose links are written at its creation. The store can, so the rule of
+    // `show` is held here.
+    use minifactory_model::note::{NoteAuthor, NoteScope};
+    use minifactory_model::plain_note::Note;
+    use minifactory_model::{Initiative, InitiativeId, NoteId};
+    use minifactory_store::Record;
+
+    let repo = repo();
+    let store = repo.store();
+    let note_id = store.allocate::<NoteId>(HUMAN_ACTOR).unwrap();
+    let note = Note::write(
+        note_id,
+        "Gathered and local",
+        "",
+        NoteScope::Initiative(InitiativeId::new(1)),
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        Vec::new(),
+        at(1_000),
+    )
+    .unwrap();
+    store
+        .append::<Note>(note_id, None, &Record::Created(note), HUMAN_ACTOR)
+        .unwrap();
+    let id = store.allocate::<InitiativeId>(HUMAN_ACTOR).unwrap();
+    let initiative = Initiative::new(id, "Both", GOAL)
+        .unwrap()
+        .with_links(vec![minifactory_model::EntityId::Note(note_id)])
+        .unwrap();
+    store
+        .append::<Initiative>(id, None, &Record::Created(initiative), HUMAN_ACTOR)
+        .unwrap();
+    // Active, so its scope takes notes in the listing too.
+    step(&repo.path, &["initiative", "activate", "INI-0001"]);
+    let text = repo.run(&["show", "INI-0001"]).stdout;
+    assert_eq!(text.matches("NTE-0001").count(), 1, "{text}");
+    let json = repo.run(&["show", "INI-0001", "--json"]).json();
+    let ids: Vec<&str> = json["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|link| link["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids.iter().filter(|id| **id == "NTE-0001").count(),
+        1,
+        "{json}"
+    );
+}

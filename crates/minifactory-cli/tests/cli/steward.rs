@@ -299,10 +299,21 @@ fn the_read_commands_exit_0_under_the_steward() {
 #[test]
 fn the_steward_still_writes_an_initiative_and_a_question() {
     let (repo, session) = with_steward();
+    step(&repo.path, &LIVE_DEBT);
+    // With a link since milestone 3: the steward's initiative gathers a note.
     let run = steward(
         &repo,
         session,
-        &["initiative", "new", "--title", "T", "--goal", "G"],
+        &[
+            "initiative",
+            "new",
+            "--title",
+            "T",
+            "--goal",
+            "G",
+            "--link",
+            "DBT-0001",
+        ],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     let run = steward(

@@ -6,7 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{EntityId, InitiativeId};
+use crate::id::{EntityId, EntityKind, InitiativeId};
 use crate::note::{self, NoteError};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
@@ -71,6 +71,34 @@ fn check(title: &str, goal: &str) -> Result<(), NoteError> {
     note::check_body(goal)
 }
 
+/// What an initiative gathers: the seven kinds of note, each once.
+fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
+    for (index, link) in links.iter().enumerate() {
+        match link.kind() {
+            EntityKind::Note
+            | EntityKind::Debt
+            | EntityKind::Defect
+            | EntityKind::Risk
+            | EntityKind::Trap
+            | EntityKind::Question
+            | EntityKind::Alert => {}
+            EntityKind::Mission
+            | EntityKind::Milestone
+            | EntityKind::Fix
+            | EntityKind::Decision
+            | EntityKind::Drive
+            | EntityKind::Session
+            | EntityKind::Initiative => {
+                return Err(InitiativeError::LinkNotANote { link: *link });
+            }
+        }
+        if links.iter().take(index).any(|earlier| earlier == link) {
+            return Err(InitiativeError::LinkTwice { link: *link });
+        }
+    }
+    Ok(())
+}
+
 impl Initiative {
     /// The rules on the title and the goal, for a caller that checks them before it
     /// allocates an identifier.
@@ -97,6 +125,7 @@ impl Initiative {
 
     /// The same initiative gathering `links`, in the order given.
     pub fn with_links(self, links: Vec<EntityId>) -> Result<Self, InitiativeError> {
+        check_links(&links)?;
         Ok(Self { links, ..self })
     }
 }
@@ -171,6 +200,10 @@ impl Snapshot for Initiative {
     fn validate(&self) -> Result<(), SnapshotIssue> {
         check(&self.title, &self.goal).map_err(|error| SnapshotIssue::Note {
             note: EntityId::Initiative(self.id),
+            error,
+        })?;
+        check_links(&self.links).map_err(|error| SnapshotIssue::InitiativeLinks {
+            initiative: self.id,
             error,
         })
     }

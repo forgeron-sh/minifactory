@@ -184,7 +184,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
         },
         Command::Initiative(command) => match command {
-            InitiativeCommand::New { title, goal } => initiative::new(&title, &goal),
+            InitiativeCommand::New { title, goal, links } => initiative::new(&title, &goal, &links),
             InitiativeCommand::Activate { id } => initiative::activate(&id),
             InitiativeCommand::Done { id } => initiative::done(&id),
             InitiativeCommand::Abandon { id } => initiative::abandon(&id),
