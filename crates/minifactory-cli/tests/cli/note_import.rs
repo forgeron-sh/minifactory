@@ -815,3 +815,496 @@ fn an_empty_repository_with_no_drive_at_all_exits_one() {
     let line = run.assert_one_line_error();
     assert!(line.contains("no drive named notebook"), "{line}");
 }
+
+// A second run, a completed note and a dry run.
+
+#[test]
+fn a_second_run_prints_already_for_each_imported_file_and_writes_nothing() {
+    let repo = with_fixtures();
+    import(&repo, &[]);
+    let before = identity(&repo);
+    let run = import_without_writing(&repo, &[]);
+    let found = lines(&run);
+    assert_eq!(found.len(), 27 + 1, "{}", run.stdout);
+    for (name, _) in fixture_files() {
+        match before.get(&name) {
+            Some(who) => assert!(
+                found.contains(&format!("already {name} {who}")),
+                "{name}: {}",
+                run.stdout
+            ),
+            None => assert!(
+                found
+                    .iter()
+                    .any(|line| line.starts_with(&format!("skipped {name} "))),
+                "{name}"
+            ),
+        }
+    }
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 done imported 0 completed 0 already 25 skipped 2"
+    );
+    assert_eq!(identity(&repo), before);
+    assert_eq!(listed(&repo).len(), 25);
+}
+
+#[test]
+fn a_third_run_still_writes_nothing_and_the_json_counts_already() {
+    let repo = with_fixtures();
+    import(&repo, &[]);
+    import(&repo, &[]);
+    let run = import_without_writing(&repo, &["--json"]);
+    let json = run.json();
+    assert_eq!(json["imported"], 0);
+    assert_eq!(json["already"], 25);
+    let outcomes: Vec<&str> = json["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| text(file, "outcome"))
+        .collect();
+    assert_eq!(
+        outcomes.iter().filter(|word| **word == "already").count(),
+        25
+    );
+    assert_eq!(
+        outcomes.iter().filter(|word| **word == "skipped").count(),
+        2
+    );
+}
+
+/// A note written by hand at its first status, linking the drive file `name`.
+fn by_hand(repo: &Repo, kind: &str, name: &str) -> String {
+    let link = format!("{NOTEBOOK}:{name}");
+    let run = match kind {
+        "question" => step(
+            &repo.path,
+            &[
+                "question",
+                "ask",
+                "Hand made",
+                "--scope",
+                "project",
+                "--link",
+                &link,
+            ],
+        ),
+        "debt" => step(
+            &repo.path,
+            &[
+                "note",
+                "write",
+                "debt",
+                "--title",
+                "Hand made",
+                "--scope",
+                "project",
+                "--link",
+                &link,
+                "--priority",
+                "low",
+                "--effort",
+                "S",
+            ],
+        ),
+        other => step(
+            &repo.path,
+            &[
+                "note",
+                "write",
+                other,
+                "--title",
+                "Hand made",
+                "--scope",
+                "project",
+                "--link",
+                &link,
+            ],
+        ),
+    };
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+fn status_of(repo: &Repo, id: &str) -> String {
+    let shown = repo.run(&["show", id, "--json"]).json();
+    shown["state"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn a_note_left_in_its_first_status_is_completed_and_no_second_note_is_made() {
+    let repo = with_fixtures();
+    let name = name_of("0109");
+    let hand = by_hand(&repo, "debt", &name);
+    assert_eq!(status_of(&repo, &hand), "open");
+    let run = import(&repo, &[]);
+    let found = lines(&run);
+    assert!(
+        found.contains(&format!("completed {name} {hand} debt fixed")),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 done imported 24 completed 1 already 0 skipped 2"
+    );
+    assert_eq!(status_of(&repo, &hand), "fixed");
+    let listing = listed(&repo);
+    assert_eq!(listing.len(), 25);
+    let linking: Vec<&Value> = listing
+        .iter()
+        .filter(|note| {
+            note["links"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|link| *link == format!("{NOTEBOOK}:{name}"))
+        })
+        .collect();
+    assert_eq!(linking.len(), 1);
+    assert_eq!(text(linking[0], "id"), hand);
+    // The move is the human's, as the import's.
+    let log = repo.run(&["log", &hand, "--json"]).json();
+    assert_eq!(log.as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_note_of_each_type_left_in_its_first_status_is_completed_to_its_target() {
+    let repo = with_fixtures();
+    // Fixture, type word to write, target status.
+    let cases = [
+        ("0057", "defect", "fixed"),
+        ("0058", "risk", "mitigated"),
+        ("0001", "note", "archived"),
+        ("0055", "trap", "obsolete"),
+        ("0185", "question", "answered"),
+        ("0125", "debt", "obsolete"),
+    ];
+    let mut made = Vec::new();
+    for (number, kind, _) in cases {
+        let name = name_of(number);
+        let id = if kind == "defect" {
+            let link = format!("{NOTEBOOK}:{name}");
+            let run = step(
+                &repo.path,
+                &[
+                    "note",
+                    "write",
+                    "defect",
+                    "--title",
+                    "Hand made",
+                    "--scope",
+                    "project",
+                    "--link",
+                    &link,
+                    "--severity",
+                    "low",
+                    "--effort",
+                    "S",
+                    "--evidence",
+                    "reproduced",
+                    "--actor",
+                    "crafted",
+                ],
+            );
+            run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+        } else if kind == "risk" {
+            let link = format!("{NOTEBOOK}:{name}");
+            let run = step(
+                &repo.path,
+                &[
+                    "note",
+                    "write",
+                    "risk",
+                    "--title",
+                    "Hand made",
+                    "--scope",
+                    "project",
+                    "--link",
+                    &link,
+                    "--severity",
+                    "low",
+                    "--actor",
+                    "crafted",
+                ],
+            );
+            run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+        } else {
+            by_hand(&repo, kind, &name)
+        };
+        made.push((
+            name,
+            id,
+            kind,
+            cases.iter().find(|c| c.0 == number).unwrap().2,
+        ));
+    }
+    let run = import(&repo, &[]);
+    let found = lines(&run);
+    for (name, id, kind, status) in &made {
+        assert!(
+            found.contains(&format!("completed {name} {id} {kind} {status}")),
+            "{name}: {}",
+            run.stdout
+        );
+        assert_eq!(status_of(&repo, id), *status, "{name}");
+    }
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 done imported 19 completed 6 already 0 skipped 2"
+    );
+    assert_eq!(listed(&repo).len(), 25);
+    // A hand-made question is answered with the plan's answer.
+    let answer = repo.run(&["show", &made[4].1, "--json"]).json();
+    assert_eq!(
+        answer["snapshot"]["answer"]["text"],
+        "fixed by MIS-0063 (62a5dda)"
+    );
+}
+
+#[test]
+fn a_hand_made_note_already_past_its_first_status_or_with_nothing_to_move_is_already() {
+    let repo = with_fixtures();
+    // NB-0109 plans fixed, and the note is obsolete already: not in its first status.
+    let name = name_of("0109");
+    let past = by_hand(&repo, "debt", &name);
+    step(&repo.path, &["note", "obsolete", &past, "gone"]);
+    // NB-0025 plans open: nothing to move.
+    let open = name_of("0025");
+    let kept = by_hand(&repo, "note", &open);
+    let run = import(&repo, &[]);
+    let found = lines(&run);
+    assert!(
+        found.contains(&format!("already {name} {past} debt obsolete")),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        found.contains(&format!("already {open} {kept} note open")),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(status_of(&repo, &past), "obsolete");
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 done imported 23 completed 0 already 2 skipped 2"
+    );
+}
+
+#[test]
+fn when_several_notes_link_a_file_the_first_in_identifier_order_is_the_one() {
+    let repo = with_fixtures();
+    let name = name_of("0109");
+    let first = by_hand(&repo, "debt", &name);
+    let second = by_hand(&repo, "debt", &name);
+    assert!(first < second);
+    let run = import(&repo, &[]);
+    assert!(
+        lines(&run).contains(&format!("completed {name} {first} debt fixed")),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(status_of(&repo, &first), "fixed");
+    assert_eq!(status_of(&repo, &second), "open");
+}
+
+#[test]
+fn a_note_of_another_type_than_the_plan_is_reported_already_and_not_moved() {
+    let repo = with_fixtures();
+    // NB-0109 plans a debt; a note by hand is a trap, which has no fix.
+    let name = name_of("0109");
+    let trap = by_hand(&repo, "trap", &name);
+    let run = import(&repo, &[]);
+    assert!(
+        lines(&run).contains(&format!("already {name} {trap} trap active")),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(status_of(&repo, &trap), "active");
+}
+
+#[test]
+fn a_link_to_another_drive_path_or_a_code_link_is_not_the_idempotence_key() {
+    let repo = with_fixtures();
+    let name = name_of("0109");
+    // The same path in no drive link, and a drive link to another path.
+    step(
+        &repo.path,
+        &[
+            "note",
+            "write",
+            "debt",
+            "--title",
+            "By code",
+            "--scope",
+            "project",
+            "--link",
+            "crates/a.rs@abc1234",
+            "--priority",
+            "low",
+            "--effort",
+            "S",
+        ],
+    );
+    by_hand(&repo, "debt", &name_of("0134"));
+    let run = import(&repo, &[]);
+    let found = lines(&run);
+    assert!(
+        found
+            .iter()
+            .any(|line| line.starts_with(&format!("imported {name} "))),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 done imported 24 completed 1 already 0 skipped 2"
+    );
+}
+
+#[test]
+fn a_run_continues_after_the_crash_it_left_behind() {
+    // The state a crash leaves: the notes of a first run, each in its first status.
+    let repo = with_fixtures();
+    let mut made = Vec::new();
+    for number in ["0109", "0134", "0138"] {
+        made.push((number, by_hand(&repo, "debt", &name_of(number))));
+    }
+    let run = import(&repo, &[]);
+    for (number, id) in &made {
+        assert!(
+            lines(&run).contains(&format!("completed {} {id} debt fixed", name_of(number))),
+            "{}",
+            run.stdout
+        );
+    }
+    let again = import_without_writing(&repo, &[]);
+    assert!(
+        again
+            .stdout
+            .contains("imported 0 completed 0 already 25 skipped 2"),
+        "{}",
+        again.stdout
+    );
+}
+
+#[test]
+fn a_new_file_saved_after_a_run_is_imported_by_the_next_and_the_others_are_already() {
+    let repo = with_fixtures();
+    import(&repo, &[]);
+    save(&repo.path, &[open_note("0900", "later")]);
+    let run = import(&repo, &[]);
+    assert_eq!(
+        lines(&run).last().unwrap(),
+        "import DRV-0001 done imported 1 completed 0 already 25 skipped 2"
+    );
+    assert_eq!(by_path(&repo).len(), 26);
+}
+
+#[test]
+fn a_dry_run_before_any_run_lists_what_would_be_imported_and_writes_nothing() {
+    let repo = with_fixtures();
+    let run = import_without_writing(&repo, &["--dry-run"]);
+    let found = lines(&run);
+    assert_eq!(found.len(), 28, "{}", run.stdout);
+    for (number, kind, status, _) in PLANNED {
+        let want = format!("would-import {} - {kind} {status}", name_of(number));
+        assert!(found.contains(&want), "{want}: {}", run.stdout);
+    }
+    assert!(
+        found
+            .iter()
+            .filter(|line| line.starts_with("skipped "))
+            .count()
+            == 2
+    );
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 dry-run imported 25 completed 0 already 0 skipped 2"
+    );
+    assert!(listed(&repo).is_empty());
+    // And it did not move a counter: the first import makes the first note of each type.
+    import(&repo, &[]);
+    let notes = by_path(&repo);
+    assert_eq!(text(&notes[&name_of("0001")], "id"), "NTE-0001");
+}
+
+#[test]
+fn a_dry_run_after_a_run_prints_already_and_would_complete_for_a_note_left_behind() {
+    let repo = with_fixtures();
+    let name = name_of("0109");
+    let hand = by_hand(&repo, "debt", &name);
+    let run = import_without_writing(&repo, &["--dry-run"]);
+    let found = lines(&run);
+    assert!(
+        found.contains(&format!("would-complete {name} {hand} debt fixed")),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(status_of(&repo, &hand), "open");
+    import(&repo, &[]);
+    let after = import_without_writing(&repo, &["--dry-run"]);
+    let found = lines(&after);
+    assert_eq!(
+        found
+            .iter()
+            .filter(|line| line.starts_with("already "))
+            .count(),
+        25,
+        "{}",
+        after.stdout
+    );
+    assert!(
+        found.iter().all(|line| !line.starts_with("would-")),
+        "{}",
+        after.stdout
+    );
+    assert_eq!(
+        found.last().unwrap(),
+        "import DRV-0001 dry-run imported 0 completed 0 already 25 skipped 2"
+    );
+}
+
+#[test]
+fn the_json_of_a_dry_run_says_so_and_names_each_outcome() {
+    let repo = with_fixtures();
+    let hand = by_hand(&repo, "debt", &name_of("0109"));
+    let run = import_without_writing(&repo, &["--dry-run", "--json"]);
+    let json = run.json();
+    assert_eq!(json["dry_run"], true);
+    assert_eq!(json["imported"], 24);
+    assert_eq!(json["completed"], 1);
+    let files = json["files"].as_array().unwrap();
+    let outcome = |name: &str| {
+        files
+            .iter()
+            .find(|file| text(file, "path") == name)
+            .unwrap()
+            .clone()
+    };
+    let would = outcome(&name_of("0001"));
+    assert_eq!(text(&would, "outcome"), "would-import");
+    assert!(would["id"].is_null());
+    assert_eq!(text(&would, "type"), "note");
+    assert_eq!(text(&would, "status"), "archived");
+    let complete = outcome(&name_of("0109"));
+    assert_eq!(text(&complete, "outcome"), "would-complete");
+    assert_eq!(text(&complete, "id"), hand);
+}
+
+#[test]
+fn a_dry_run_prints_no_unsent_line_and_an_import_with_an_authority_does() {
+    let pair = Pair::new();
+    step(&pair.a, &["init"]);
+    std::fs::write(pair.a.join("README.md"), "code\n").unwrap();
+    git(&pair.a, &["add", "README.md"]);
+    git(&pair.a, &["commit", "-q", "-m", "code"]);
+    create_notebook(&pair.a);
+    save(&pair.a, &[open_note("0900", "first")]);
+    let before = state_of(&pair.a);
+    let run = step_unfiltered(&pair.a, &["note", "import", "--dry-run"]);
+    assert!(!run.stdout.contains("unsent"), "{}", run.stdout);
+    assert_eq!(state_of(&pair.a), before);
+    let json = run_in(&pair.a, &["note", "import", "--dry-run", "--json"]).json();
+    assert!(json.get("sent").is_none(), "{json}");
+}
