@@ -103,24 +103,69 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
     }
 }
 
+const SIDEBAR_WORDS: [&str; 11] = [
+    "Home",
+    "Inbox",
+    "Workshop",
+    "Initiatives",
+    "Missions",
+    "Sessions",
+    "Ledger",
+    "Drives",
+    "Notebooks",
+    "Decisions",
+    "Questions",
+];
+
 #[test]
-fn at_80_by_20_every_entry_shows_and_the_counts_that_would_cover_one_give_way() {
+fn at_20_rows_every_entry_the_selector_and_both_counts_show_at_every_width() {
     let f = ledger();
     let app = app_of(&f);
-    let short = screen_of(&render(&app, 80, 20, false));
-    let side = sidebar_of(&short, 22);
-    assert!(side.contains("Questions"), "{side}");
-    let row = side.lines().find(|l| l.contains("Questions")).expect("row");
-    assert!(!row.contains("running") && !row.contains("queued"), "{row}");
-    // With three rows to spare they are back, under the last entry.
-    let tall = screen_of(&render(&app, 80, 21, false));
-    let side = sidebar_of(&tall, 22);
-    assert!(
-        side.contains("running") && side.contains("queued"),
-        "{side}"
-    );
-    let at = |word: &str| side.lines().position(|l| l.contains(word)).expect(word);
-    assert!(at("Questions") < at("running"), "{side}");
+    for (width, nw) in [(80, 22), (120, 22), (140, 28), (170, 28), (200, 32)] {
+        let screen = screen_of(&render(&app, width, 20, false));
+        let side = sidebar_of(&screen, nw);
+        let at = |word: &str| {
+            side.lines()
+                .position(|line| line.contains(word))
+                .unwrap_or_else(|| panic!("{word} at {width}x20:\n{side}"))
+        };
+        for word in SIDEBAR_WORDS {
+            at(word);
+        }
+        at(app.project_name());
+        assert!(at("Questions") < at("running"), "{width}x20:\n{side}");
+        assert!(at("running") < at("queued"), "{width}x20:\n{side}");
+    }
+}
+
+#[test]
+fn at_24_and_40_rows_the_sidebar_keeps_its_blank_rows_and_the_counts_at_the_bottom() {
+    let f = ledger();
+    let app = app_of(&f);
+    for height in [24_u16, 40] {
+        let screen = screen_of(&render(&app, 80, height, false));
+        let side = sidebar_of(&screen, 22);
+        let lines: Vec<&str> = side.lines().collect();
+        let at = |word: &str| {
+            lines
+                .iter()
+                .position(|line| line.contains(word))
+                .unwrap_or_else(|| panic!("{word} at 80x{height}:\n{side}"))
+        };
+        let blank = |row: usize| lines[row].trim_matches(|c| c == ' ' || c == '│').is_empty();
+        // A blank row after the name, after the project, and before each section's name.
+        assert!(blank(at("Minifactory") + 1), "80x{height}:\n{side}");
+        assert!(blank(at(app.project_name()) + 1), "80x{height}:\n{side}");
+        assert!(blank(at("Workshop") - 1), "80x{height}:\n{side}");
+        assert!(blank(at("Ledger") - 1), "80x{height}:\n{side}");
+        assert_eq!(at("Home"), at(app.project_name()) + 2, "80x{height}");
+        assert_eq!(at("Workshop"), at("Inbox") + 2, "80x{height}");
+        assert_eq!(at("Ledger"), at("Sessions") + 2, "80x{height}");
+        // The counts at the bottom, three and two rows above the last.
+        let last = usize::from(height) - 1;
+        assert_eq!(at("running"), last - 2, "80x{height}:\n{side}");
+        assert_eq!(at("queued"), last - 1, "80x{height}:\n{side}");
+    }
 }
 
 #[test]
