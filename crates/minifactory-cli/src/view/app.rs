@@ -4,13 +4,12 @@ use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use minifactory_model::{DecisionStatus, MissionState, Resolution, Timestamp};
 
 use super::Context;
-use super::act::{Act, release_command};
+use super::act::Act;
 use super::ledger::{decisions, drives, initiatives, notes, questions};
 use super::model::Snapshot;
-use super::model::detail;
 use super::pages::{Layout, Page, inbox, missions, sessions};
 use super::selector::{Choice, ProjectList};
-use super::ticket::Ticket;
+use super::ticket::{Kind as TicketKind, Ticket};
 
 /// What a key asks for (DEC-0060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +19,7 @@ pub enum Action {
     Left,
     Right,
     Tab,
+    BackTab,
     Enter,
     Esc,
     Refresh,
@@ -42,6 +42,7 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Left => Some(Action::Left),
         KeyCode::Right => Some(Action::Right),
         KeyCode::Tab => Some(Action::Tab),
+        KeyCode::BackTab => Some(Action::BackTab),
         KeyCode::Enter => Some(Action::Enter),
         KeyCode::Esc => Some(Action::Esc),
         KeyCode::Char('r') if !ctrl => Some(Action::Refresh),
@@ -170,15 +171,6 @@ pub enum Origin {
     Record,
 }
 
-/// An open detail: the text of `show` for one item, inside the content frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Detail {
-    pub id: String,
-    pub origin: Origin,
-    pub text: String,
-    pub scroll: u16,
-}
-
 /// The selection of a page: the column and a row in each column of a board, and the row of
 /// a list.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -215,7 +207,6 @@ pub struct App {
     pub questions: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
-    pub detail: Option<Detail>,
     /// The open tickets, the one on top last (DEC-0060).
     pub tickets: Vec<Ticket>,
     pub mode: Mode,
@@ -233,6 +224,19 @@ pub struct App {
     pub viewing: Option<String>,
     /// Whether the view was started with `--read-only`, which a return home restores.
     own_read_only: bool,
+}
+
+/// Where a record opened as a ticket stands for the acts: what a page would say of it.
+const fn origin_of(kind: TicketKind) -> Origin {
+    match kind {
+        TicketKind::Mission => Origin::Mission,
+        TicketKind::Session => Origin::Session,
+        TicketKind::Decision => Origin::Decision,
+        TicketKind::Question => Origin::Question,
+        TicketKind::Drive | TicketKind::Initiative | TicketKind::Note | TicketKind::Other => {
+            Origin::Record
+        }
+    }
 }
 
 fn picked(id: &str, origin: Origin) -> Picked {
@@ -269,7 +273,6 @@ impl App {
             questions: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
-            detail: None,
             tickets: Vec::new(),
             mode: Mode::Browse,
             help: false,
@@ -324,7 +327,7 @@ impl App {
         self.viewing = (!to.home).then(|| to.name.clone());
         self.read_only = self.own_read_only || self.viewing.is_some();
         self.chooser = None;
-        self.detail = None;
+        self.tickets.clear();
         self.mode = Mode::Browse;
         self.page = Page::Home;
         self.focus = Focus::Content;
@@ -553,7 +556,7 @@ impl App {
         if !c.is_ascii_digit() || !key.modifiers.is_empty() {
             return false;
         }
-        if self.detail.is_none()
+        if self.tickets.is_empty()
             && let Some(page) = Page::from_digit(c)
         {
             self.page = page;
@@ -661,11 +664,11 @@ impl App {
         }
     }
 
-    /// The item the acts are for, and what it is: the one the detail shows, else the
+    /// The item the acts are for, and what it is: the one the open ticket shows, else the
     /// selected one of the content.
     fn target(&self) -> Option<(String, Kind)> {
-        let (id, origin) = match &self.detail {
-            Some(open) => (open.id.clone(), open.origin),
+        let (id, origin) = match self.tickets.last() {
+            Some(open) => (open.id.clone(), origin_of(open.kind)),
             None if self.focus == Focus::Content => {
                 let picked = self.picked()?;
                 (picked.id, picked.origin)
@@ -739,24 +742,13 @@ impl App {
             | Action::Left
             | Action::Right
             | Action::Tab
+            | Action::BackTab
             | Action::Enter
             | Action::Esc
             | Action::Layout => {}
         }
-        if let Some(open) = &mut self.detail {
-            match action {
-                Action::Up => open.scroll = open.scroll.saturating_sub(1),
-                Action::Down => open.scroll = open.scroll.saturating_add(1),
-                Action::Esc => self.detail = None,
-                Action::Left
-                | Action::Right
-                | Action::Tab
-                | Action::Enter
-                | Action::Layout
-                | Action::Quit
-                | Action::Refresh
-                | Action::Help => {}
-            }
+        if !self.tickets.is_empty() {
+            self.handle_ticket(action);
             return Flow::Continue;
         }
         match self.focus {
@@ -780,6 +772,7 @@ impl App {
             Action::Up
             | Action::Left
             | Action::Right
+            | Action::BackTab
             | Action::Esc
             | Action::Layout
             | Action::Quit
@@ -799,6 +792,7 @@ impl App {
             Action::Down => self.page = shown(at + 1),
             Action::Tab | Action::Enter | Action::Right => self.focus = Focus::Content,
             Action::Left
+            | Action::BackTab
             | Action::Esc
             | Action::Layout
             | Action::Quit
@@ -826,7 +820,7 @@ impl App {
                 | Page::Decisions
                 | Page::Questions => {}
             },
-            Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
+            Action::BackTab | Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
         }
         self.clamp();
     }
@@ -876,71 +870,47 @@ impl App {
         }
     }
 
+    /// Opens the ticket of the selected record over the page.
     fn open(&mut self) {
-        if let Some(picked) = self.picked() {
-            self.detail = Some(Detail {
-                text: detail(&self.snapshot, &picked.id),
-                origin: picked.origin,
-                id: picked.id,
-                scroll: 0,
-            });
+        if let Some(picked) = self.picked()
+            && let Some(ticket) = Ticket::open(&self.snapshot, &picked.id)
+        {
+            self.tickets.push(ticket);
         }
     }
 
-    /// Takes a new reading, keeping the place and refreshing an open detail.
+    /// What a key does inside the open ticket (DEC-0060).
+    fn handle_ticket(&mut self, action: Action) {
+        let Some(ticket) = self.tickets.last_mut() else {
+            return;
+        };
+        match action {
+            // A file shown from a tree goes back to the tree first.
+            Action::Esc => {
+                if ticket.file.take().is_none() {
+                    self.tickets.pop();
+                }
+            }
+            Action::Tab => ticket.next_tab(),
+            Action::BackTab => ticket.previous_tab(),
+            Action::Up
+            | Action::Down
+            | Action::Left
+            | Action::Right
+            | Action::Enter
+            | Action::Layout
+            | Action::Quit
+            | Action::Refresh
+            | Action::Help => {}
+        }
+    }
+
+    /// Takes a new reading, keeping the place and refreshing every open ticket.
     pub fn refresh(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
         self.clamp();
-        if let Some(open) = &mut self.detail {
-            open.text = detail(&self.snapshot, &open.id);
-        }
-    }
-
-    /// The acts of the item the detail shows, as the commands they equal, with the key of
-    /// each. The text of an act that takes one is a placeholder.
-    pub fn commands(&self) -> Vec<(char, String)> {
-        let Some(open) = &self.detail else {
-            return Vec::new();
-        };
-        let Some((id, kind)) = self.target() else {
-            return Vec::new();
-        };
-        debug_assert_eq!(id, open.id);
-        let id = &id;
-        match kind {
-            Kind::Question => vec![('a', format!("minifactory answer {id} \"<answer>\""))],
-            Kind::Draft => vec![('v', format!("minifactory mission ready {id}"))],
-            Kind::Proposed => vec![
-                ('v', format!("minifactory decision accept {id}")),
-                ('x', format!("minifactory decision reject {id}")),
-            ],
-            Kind::Held => vec![('u', release_command(id))],
-            Kind::Problem => vec![
-                ('d', format!("minifactory mission resolve {id} done")),
-                ('x', format!("minifactory mission resolve {id} abandoned")),
-            ],
-            Kind::Queued => vec![(
-                'h',
-                format!(
-                    "minifactory mission hold {id} \"<reason>\" --next \"{}\"",
-                    release_command(id)
-                ),
-            )],
-        }
-    }
-
-    /// The commands DEC-0028 keeps outside the view that fit the item the detail shows.
-    pub fn outside(&self) -> Vec<String> {
-        if self.detail.is_none() {
-            return Vec::new();
-        }
-        match self.target() {
-            Some((id, Kind::Queued)) => vec![
-                format!("minifactory run {id}"),
-                format!("minifactory run {id} --step"),
-            ],
-            // What waits on the human has no long-running command to name.
-            Some(_) | None => Vec::new(),
+        for ticket in &mut self.tickets {
+            ticket.reread(&self.snapshot);
         }
     }
 }

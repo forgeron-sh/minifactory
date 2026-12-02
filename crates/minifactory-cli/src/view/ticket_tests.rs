@@ -94,7 +94,7 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
     // (page, row, kind, state glyph, title)
     let cases = [
         ('4', "MIS-0001", Kind::Mission, "○", "Running one"),
-        ('4', "MIS-0005", Kind::Mission, "◌", "a mission"),
+        ('4', "MIS-0005", Kind::Mission, "◌", "Draft one"),
         ('5', "SES-0001", Kind::Session, "◍", "Coder of Running one"),
         ('5', "SES-0003", Kind::Session, "✓", "Fixer of In review"),
         ('6', "project drive", Kind::Drive, "▣", "project drive"),

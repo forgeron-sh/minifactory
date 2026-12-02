@@ -360,13 +360,15 @@ fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_row
             keys.push(key(KeyCode::Enter));
             press_all(&mut app, keys);
             let open = app
-                .detail
-                .as_ref()
+                .tickets
+                .last()
                 .unwrap_or_else(|| panic!("{digit} row {row}"));
             assert_eq!(&open.id, id, "{digit} row {row}");
-            assert!(open.text.contains(id.as_str()), "{id}: {}", open.text);
+            // The ticket names its record: the old detail's text did.
+            let screen = screen_of(&render(&app, 170, 40, false));
+            assert!(screen.contains(id.as_str()), "{id}: {screen}");
             press_all(&mut app, vec![key(KeyCode::Esc)]);
-            assert!(app.detail.is_none());
+            assert!(app.tickets.is_empty());
         }
         // Down past the last row stays on it.
         let mut app = app_of(&f);
@@ -375,7 +377,7 @@ fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_row
         keys.push(key(KeyCode::Enter));
         press_all(&mut app, keys);
         assert_eq!(
-            app.detail.map(|d| d.id).as_deref(),
+            app.tickets.last().map(|t| t.id.as_str()),
             ids.last().map(String::as_str)
         );
     }

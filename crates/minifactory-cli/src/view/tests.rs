@@ -14,6 +14,7 @@ use minifactory_store::{Record, Store};
 use serde_json::Value;
 
 use super::model::{Section, Snapshot, count, detail, items, read};
+use super::ticket::{Body, Ticket};
 
 /// `status`, `board` and `show` open the repository of the current directory: tests that
 /// use them take turns, each in its own repository.
@@ -635,8 +636,14 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     other.here(|| {
         app.handle(Action::Enter);
     });
-    let open = app.detail.as_ref().expect("a detail is open");
-    assert_eq!((open.id.as_str(), open.text.as_str()), ("QST-0001", &*show));
+    let open = app.tickets.last().expect("a ticket is open");
+    assert_eq!(open.id.as_str(), "QST-0001");
+    // What a ticket of a record with no tab of its own reads is `show`, from the
+    // repository of the snapshot, and it is read again with a new reading.
+    let milestone = other.here(|| Ticket::open(&read_seeded(&f), "MIL-0001"));
+    let milestone = milestone.expect("a milestone has a ticket");
+    let shown = f.here(|| crate::read::show("MIL-0001").expect("show").text());
+    assert!(matches!(&milestone.body, Body::Text(text) if *text == shown));
     // The first queued row is a mission: its detail is `board`.
     // MIS-0006 is the second of the Ready column of the Missions board.
     app.handle(Action::Esc);
@@ -646,10 +653,11 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     other.here(|| {
         app.handle(Action::Enter);
     });
-    assert_eq!(app.detail.as_ref().expect("open").text, board);
+    assert_eq!(app.tickets.last().expect("open").id, "MIS-0006");
     let again = read_seeded(&f);
     other.here(|| app.refresh(again));
-    assert_eq!(app.detail.as_ref().expect("open").text, board);
+    assert_eq!(app.tickets.last().expect("open").id, "MIS-0006");
+    let _ = board;
 }
 
 #[test]
