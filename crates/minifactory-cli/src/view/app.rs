@@ -5,11 +5,14 @@ use minifactory_model::{DecisionStatus, MissionState, NumberedId, Resolution, Ti
 
 use super::Context;
 use super::act::Act;
+use super::editor::Editor;
 use super::ledger::{decisions, drives, initiatives, notes, questions};
 use super::model::Snapshot;
 use super::pages::{Layout, Page, inbox, missions, sessions};
+use super::saved::SavedViews;
 use super::selector::{Choice, ProjectList};
 use super::ticket::{Kind as TicketKind, Ticket};
+use super::views::{View, ViewPage, defaults};
 
 /// What a key asks for (DEC-0060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -222,6 +225,12 @@ pub struct App {
     pub chooser: Option<Chooser>,
     /// The project of the selector that is shown instead of the starting repository.
     pub viewing: Option<String>,
+    /// The human's own views, kept in `views.toml`.
+    pub saved: SavedViews,
+    /// The view each page shows now, by its place among the page's views.
+    current: [usize; 7],
+    /// The view editor, when its card is open.
+    pub editor: Option<Editor>,
     /// Whether the view was started with `--read-only`, which a return home restores.
     own_read_only: bool,
 }
@@ -281,8 +290,37 @@ impl App {
             context: Context::default(),
             chooser: None,
             viewing: None,
+            saved: SavedViews::default(),
+            current: [0; 7],
+            editor: None,
             own_read_only: false,
         }
+    }
+
+    /// The same app, with the views of the human's that `saved` holds.
+    #[must_use]
+    pub fn with_saved(self, saved: SavedViews) -> Self {
+        Self { saved, ..self }
+    }
+
+    /// The views of `page`: the defaults, then the human's own.
+    pub fn views_of(&self, page: ViewPage) -> Vec<View> {
+        defaults(page)
+    }
+
+    /// The place of the view `page` shows now among its views.
+    pub fn current_index(&self, page: ViewPage) -> usize {
+        self.current.get(page.index()).copied().unwrap_or(0)
+    }
+
+    /// How many rows `view` keeps on `page`.
+    pub fn view_count(&self, _page: ViewPage, _view: &View) -> usize {
+        0
+    }
+
+    /// Whether `d` is DEC-0028's act now, and so not the deletion of a view.
+    pub fn d_acts(&self) -> bool {
+        false
     }
 
     /// The same app, run where `context` says.

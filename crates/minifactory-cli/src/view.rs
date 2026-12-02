@@ -4,9 +4,11 @@
 pub(crate) mod act;
 mod app;
 mod draw;
+mod editor;
 pub(crate) mod ledger;
 pub(crate) mod model;
 pub(crate) mod pages;
+pub(crate) mod saved;
 pub(crate) mod selector;
 pub(crate) mod ticket;
 mod ticket_draw;
@@ -30,6 +32,8 @@ mod selector_tests;
 mod shell_tests;
 #[cfg(test)]
 mod signal_tests;
+#[cfg(test)]
+mod tabs_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
