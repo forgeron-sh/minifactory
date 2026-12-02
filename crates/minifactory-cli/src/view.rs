@@ -39,9 +39,9 @@ mod signal_tests;
 #[cfg(test)]
 mod tabs_tests;
 #[cfg(test)]
-mod theme_tests;
-#[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod theme_tests;
 #[cfg(test)]
 mod ticket_draw_tests;
 #[cfg(test)]

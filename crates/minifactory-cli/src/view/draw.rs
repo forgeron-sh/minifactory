@@ -1,7 +1,6 @@
 //! Draws the shell of DEC-0060 with ratatui: a sidebar of pages, the content in a rounded
-//! frame under a title bar, and a key line. The accent is fixed at colour 208, the Ember
-//! theme's, until themes exist; without colour the layout is the same and the glyphs carry
-//! the state.
+//! frame under a title bar, and a key line. The accent is the theme's seventh step
+//! (DEC-0062); without colour the layout is the same and the glyphs carry the state.
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -14,6 +13,7 @@ use super::pages::{
     InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
     mission_glyph, running_now, sidebar,
 };
+use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
 use super::views_draw::{draw_editor, draw_tabs, has_tabs};
 use minifactory_model::{DecisionStatus, InitiativeStatus, MissionState};
@@ -37,16 +37,25 @@ pub const fn sidebar_width(terminal: u16) -> u16 {
 /// The styles of the shell, none of them when colour is off.
 #[derive(Clone, Copy)]
 pub(super) struct Pal {
-    pub(super) colour: bool,
+    pub(super) depth: Depth,
+    pub(super) theme: Theme,
 }
 
 impl Pal {
-    pub(super) fn of(&self, code: u8) -> Style {
-        if self.colour {
-            Style::new().fg(Color::Indexed(code))
-        } else {
-            Style::new()
-        }
+    pub(super) const fn new(depth: Depth, theme: Theme) -> Self {
+        Self { depth, theme }
+    }
+
+    pub(super) fn colour(&self) -> bool {
+        self.depth != Depth::Off
+    }
+
+    fn painted(colour: Option<Color>) -> Style {
+        colour.map_or_else(Style::new, |colour| Style::new().fg(colour))
+    }
+
+    fn means(&self, what: Meaning) -> Style {
+        Self::painted(meaning(self.depth, what))
     }
 
     pub(super) fn fg(&self) -> Style {
@@ -58,49 +67,49 @@ impl Pal {
     }
 
     pub(super) fn dim(&self) -> Style {
-        self.of(245)
+        self.means(Meaning::Secondary)
     }
 
     pub(super) fn faint(&self) -> Style {
-        self.of(239)
+        self.means(Meaning::Faint)
     }
 
+    /// The theme's seventh step.
     pub(super) fn accent(&self) -> Style {
-        self.of(208)
+        Self::painted(self.theme.accent(self.depth))
     }
 
     pub(super) fn yellow(&self) -> Style {
-        self.of(214)
+        self.means(Meaning::Running)
     }
 
     pub(super) fn green(&self) -> Style {
-        self.of(78)
+        self.means(Meaning::Done)
     }
 
     pub(super) fn red(&self) -> Style {
-        self.of(203)
+        self.means(Meaning::Problem)
     }
 
     pub(super) fn violet(&self) -> Style {
-        self.of(141)
+        self.means(Meaning::Review)
     }
 
     pub(super) fn orange(&self) -> Style {
-        self.of(209)
+        self.means(Meaning::Held)
     }
 
-    /// The selection: a grey background, or reverse video without colour.
+    /// The selection: its own colours, or reverse video without colour.
     pub(super) fn sel(&self) -> Style {
-        if self.colour {
-            Style::new().fg(Color::Indexed(255)).bg(Color::Indexed(237))
-        } else {
-            Style::new().add_modifier(Modifier::REVERSED)
+        match selection(self.depth) {
+            Some((fg, bg)) => Style::new().fg(fg).bg(bg),
+            None => Style::new().add_modifier(Modifier::REVERSED),
         }
     }
 
     /// The colour of the page behind a ticket: the faint one, or dim without colour.
     pub(super) fn backdrop(&self) -> Style {
-        if self.colour {
+        if self.colour() {
             self.faint()
         } else {
             Style::new().add_modifier(Modifier::DIM)
@@ -110,10 +119,9 @@ impl Pal {
     /// The grey cell behind a pill; none without colour.
     pub(super) fn pill(&self, tone: Tone) -> Style {
         let style = self.tone(tone);
-        if self.colour {
-            style.bg(Color::Indexed(236))
-        } else {
-            style
+        match pill_background(self.depth) {
+            Some(bg) => style.bg(bg),
+            None => style,
         }
     }
 
@@ -224,18 +232,25 @@ fn within(area: Rect, rect: Rect) -> Rect {
     area.intersection(rect)
 }
 
+/// Draws the screen at the terminal's depth, or without colour when `NO_COLOR` or the
+/// terminal says so (DEC-0041's reader).
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
-    draw_with(frame, app, crate::form::reader().colour);
+    let depth = if crate::form::reader().colour {
+        app.depth
+    } else {
+        Depth::Off
+    };
+    draw_at(frame, app, depth);
 }
 
-/// Draws the screen at a colour depth.
-pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: super::theme::Depth) {
-    draw_with(frame, app, depth != super::theme::Depth::Off);
-}
-
-/// Draws the screen, with colour when `colour` is on.
+/// Draws the screen, with the app's depth when `colour` is on and none otherwise.
 pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
-    let pal = Pal { colour };
+    draw_at(frame, app, if colour { app.depth } else { Depth::Off });
+}
+
+/// Draws the screen at `depth`.
+pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
+    let pal = Pal::new(depth, app.theme());
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         put(

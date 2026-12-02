@@ -14,6 +14,7 @@ use super::model::Snapshot;
 use super::pages::{Layout, MissionCard, Page, SessionCard, inbox, missions, sessions};
 use super::saved::SavedViews;
 use super::selector::{Choice, ProjectList};
+use super::theme::{Depth, Theme};
 use super::ticket::{Kind as TicketKind, Ticket};
 use super::views::{
     View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives, filter_missions,
@@ -239,6 +240,8 @@ pub struct App {
     pub editor: Option<Editor>,
     /// Whether the view was started with `--read-only`, which a return home restores.
     own_read_only: bool,
+    /// How many colours the terminal shows.
+    pub depth: Depth,
 }
 
 /// Where a record opened as a ticket stands for the acts: what a page would say of it.
@@ -300,7 +303,19 @@ impl App {
             current: [0; 7],
             editor: None,
             own_read_only: false,
+            depth: Depth::Rich,
         }
+    }
+
+    /// The theme the screen is drawn in.
+    pub const fn theme(&self) -> Theme {
+        Theme::Ember
+    }
+
+    /// The same app, on a terminal with `depth` colours.
+    #[must_use]
+    pub fn with_depth(self, depth: Depth) -> Self {
+        Self { depth, ..self }
     }
 
     /// The same app, with the views of the human's that `saved` holds.

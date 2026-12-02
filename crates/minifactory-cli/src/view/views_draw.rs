@@ -15,10 +15,7 @@ pub(super) const TABS_ROW: u16 = 3;
 /// The style of a tab: the current one highlighted, the human's in the accent colour.
 fn tab_style(pal: Pal, current: bool, own: bool) -> Style {
     match (current, own) {
-        (true, true) if pal.colour => pal
-            .sel()
-            .fg(Color::Indexed(208))
-            .add_modifier(Modifier::BOLD),
+        (true, true) if pal.colour() => pal.sel().patch(pal.accent()).add_modifier(Modifier::BOLD),
         (true, _) => pal.sel().add_modifier(Modifier::BOLD),
         (false, true) => pal.accent(),
         (false, false) => pal.dim(),
