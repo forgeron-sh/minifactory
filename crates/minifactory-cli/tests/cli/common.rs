@@ -471,11 +471,14 @@ fn is_note(line: &str) -> bool {
 /// notes of [`is_note`] are not counted.
 pub fn assert_one_line(run: &Run, args: &[&str]) {
     assert_eq!(run.code, 0, "{args:?}: {}\n{}", run.stderr, run.stdout);
+    // `init` also says what it did with the project drive (MIS-0090): the line is
+    // `drive create`'s own, which is not a note there.
+    let init = args.first() == Some(&"init");
     assert_eq!(
         run.stdout
             .trim_end()
             .lines()
-            .filter(|line| !is_note(line))
+            .filter(|line| !is_note(line) && !(init && line.starts_with("drive ")))
             .count(),
         1,
         "{args:?} printed more than one line: {}",

@@ -239,7 +239,12 @@ fn init_in_the_plain_form_gives_the_authority_and_where_it_writes() {
     let git_dir = std::fs::canonicalize(pair.a.join(".git")).unwrap();
     assert_eq!(lines(&run)[0], format!("init origin {}", git_dir.display()));
     assert!(
-        lines(&run)[1].starts_with("note merge reads .minifactory/checks.toml"),
+        lines(&run)[1].starts_with("drive DRV-0001 created project "),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        lines(&run)[2].starts_with("note merge reads .minifactory/checks.toml"),
         "{}",
         run.stdout
     );

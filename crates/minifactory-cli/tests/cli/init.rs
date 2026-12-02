@@ -11,9 +11,9 @@ fn init_records_origin_when_it_exists_and_says_where_it_writes() {
         git(&pair.a, &["config", "--get", "minifactory.authority"]),
         "origin"
     );
-    // The second line is the checks file, not tracked yet; then the rules file, written
-    // and not tracked either (MIS-0088).
-    assert_eq!(run.stdout.trim_end().lines().count(), 4, "{}", run.stdout);
+    // The project drive (MIS-0090); then the checks file, not tracked yet; then the rules
+    // file, written and not tracked either (MIS-0088).
+    assert_eq!(run.stdout.trim_end().lines().count(), 5, "{}", run.stdout);
     assert!(run.stdout.starts_with("init origin "), "{}", run.stdout);
     assert!(run.stdout.contains("origin"), "{}", run.stdout);
     let git_dir = std::fs::canonicalize(pair.a.join(".git")).unwrap();
@@ -31,9 +31,16 @@ fn init_is_idempotent() {
     let config = std::fs::read(pair.a.join(".git/config")).unwrap();
     let second = run(&pair.a, &["init"]);
     assert_eq!(second.code, 0, "{}", second.stderr);
-    // The rules file is written once, then kept (MIS-0088): the only line that differs.
+    // The rules file is written once, then kept (MIS-0088), and the project drive is
+    // created once, then kept (MIS-0090): the only lines that differ.
     assert_eq!(
-        first.stdout.replace("rules written ", "rules kept "),
+        first
+            .stdout
+            .replace("rules written ", "rules kept ")
+            .replace(
+                "drive DRV-0001 created project permanent free reviewer everyone project",
+                "drive DRV-0001 kept project project"
+            ),
         second.stdout
     );
     assert_eq!(std::fs::read(pair.a.join(".git/config")).unwrap(), config);
@@ -50,7 +57,7 @@ fn init_without_origin_records_no_authority_and_says_so() {
     let repo = Repo::new();
     let run = repo.run(&["init"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(run.stdout.trim_end().lines().count(), 4, "{}", run.stdout);
+    assert_eq!(run.stdout.trim_end().lines().count(), 5, "{}", run.stdout);
     assert!(run.stdout.starts_with("init none "), "{}", run.stdout);
     let config = std::fs::read_to_string(repo.path.join(".git/config")).unwrap();
     assert!(!config.contains("minifactory"), "{config}");
@@ -220,7 +227,8 @@ fn a_tracked_checks_file_adds_no_line_and_the_json_says_true() {
     write_file(&repo.path, ".minifactory/checks.toml", "");
     repo.git(&["add", "-f", ".minifactory/checks.toml"]);
     let run = repo.run(&["init"]);
-    // No line about the checks file: the first is `init`, the others are the rules file's.
+    // No line about the checks file: the first is `init`, then the drive's, the others are
+    // the rules file's.
     assert!(
         !run.stdout.lines().any(|line| line == HIDES),
         "{}",
@@ -239,7 +247,8 @@ fn a_repository_with_no_working_tree_gets_no_line_and_null() {
     let json = run.json();
     assert!(json["checks_tracked"].is_null(), "{json}");
     let text = crate::common::run(&pair.authority, &["init"]);
-    assert_eq!(text.stdout.lines().count(), 1, "{}", text.stdout);
+    // The `init` line and the project drive's.
+    assert_eq!(text.stdout.lines().count(), 2, "{}", text.stdout);
 }
 
 // MIS-0088 milestone 4: `init` writes the example rules, commented out.
@@ -385,4 +394,387 @@ fn a_bare_repository_gets_no_rules_file_and_the_json_says_null() {
     assert!(!pair.authority.join(".minifactory").exists());
     let text = crate::common::run(&pair.authority, &["init"]);
     assert!(!text.stdout.contains("rules"), "{}", text.stdout);
+}
+
+// MIS-0090 milestone 2: `init` creates the project drive once, or keeps the one there
+// (DEC-0052).
+
+const CREATED: &str = "drive DRV-0001 created project permanent free reviewer everyone project";
+
+fn drive_lines(run: &Run) -> Vec<&str> {
+    run.stdout
+        .lines()
+        .filter(|line| line.starts_with("drive "))
+        .collect()
+}
+
+/// The ids `list drives` gives.
+fn drives_listed(dir: &std::path::Path) -> Vec<String> {
+    run(dir, &["--json", "list", "drives"])
+        .json_lines()
+        .iter()
+        .map(|row| row["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Writes `reference` in the repository at `dir` as one commit holding `event.json` and
+/// `state.json`, with plumbing, as another writer would.
+fn write_ref(dir: &std::path::Path, reference: &str, event: &str, state: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let blob = |text: &str| {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["hash-object", "-w", "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let (event, state) = (blob(event), blob(state));
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .arg("mktree")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            format!("100644 blob {event}\tevent.json\n100644 blob {state}\tstate.json\n")
+                .as_bytes(),
+        )
+        .unwrap();
+    let tree = String::from_utf8(child.wait_with_output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    let commit = git(dir, &["commit-tree", &tree, "-m", "written by a test"]);
+    git(dir, &["update-ref", reference, &commit]);
+}
+
+#[test]
+fn init_creates_the_project_drive_right_after_its_own_line() {
+    let repo = Repo::new();
+    let run = repo.run(&["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert!(lines[0].starts_with("init none "), "{}", run.stdout);
+    assert_eq!(lines[1], CREATED, "{}", run.stdout);
+    assert_eq!(drive_lines(&run), [CREATED]);
+    assert_eq!(drives_listed(&repo.path).len(), 1);
+    let drive = &repo
+        .store()
+        .read::<minifactory_model::Drive>(minifactory_model::DriveId::new(1))
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    assert_eq!(drive.scope, minifactory_model::Scope::Project);
+    assert_eq!(drive.name, "project");
+    assert_eq!(drive.writers, vec![minifactory_model::Role::Reviewer]);
+    assert_eq!(drive.layout, minifactory_model::Layout::Free);
+}
+
+#[test]
+fn init_json_gives_the_drive_and_a_null_drive_error() {
+    let repo = Repo::new();
+    let json = repo.run(&["init", "--json"]).json();
+    assert_eq!(
+        json["drive"],
+        serde_json::json!({ "id": "DRV-0001", "state": "created", "sent": null }),
+        "{json}"
+    );
+    assert!(json["drive_error"].is_null(), "{json}");
+    assert!(json.as_object().unwrap().contains_key("drive_error"));
+}
+
+#[test]
+fn init_in_the_human_form_says_the_drive_was_created_then_kept() {
+    let repo = Repo::new();
+    let human = run_form(&repo.path, "human", &["init"]);
+    let out: Vec<&str> = human.stdout.lines().collect();
+    assert!(out[0].starts_with("✓ initialised "), "{}", human.stdout);
+    assert!(
+        out.contains(&"✓ project drive DRV-0001 created"),
+        "{}",
+        human.stdout
+    );
+    let again = run_form(&repo.path, "human", &["init"]);
+    assert!(
+        again
+            .stdout
+            .lines()
+            .any(|line| line == "  project drive DRV-0001 kept"),
+        "{}",
+        again.stdout
+    );
+    assert!(!again.stdout.contains("created"), "{}", again.stdout);
+}
+
+#[test]
+fn init_run_again_keeps_the_drive_and_creates_no_other() {
+    let repo = Repo::new();
+    repo.run(&["init"]);
+    let before = Pair::refs(&repo.path);
+    let run = repo.run(&["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 kept project project"]);
+    assert_eq!(run.stdout.lines().nth(1), Some(drive_lines(&run)[0]));
+    let json = repo.run(&["init", "--json"]).json();
+    assert_eq!(
+        json["drive"],
+        serde_json::json!({ "id": "DRV-0001", "state": "kept", "sent": null }),
+        "{json}"
+    );
+    assert!(json["drive_error"].is_null(), "{json}");
+    assert_eq!(drives_listed(&repo.path).len(), 1);
+    assert_eq!(Pair::refs(&repo.path), before, "nothing was written");
+}
+
+#[test]
+fn init_keeps_a_drive_stored_as_shared_and_a_project_drive_of_another_name() {
+    // Stored as `shared`, the scope of before the four scopes.
+    let old = Repo::new();
+    let created = old.run(&["drive", "create", "--name", "old", "--scope", "project"]);
+    assert_eq!(created.code, 0, "{}", created.stderr);
+    let reference = "refs/minifactory/drives/DRV-0001";
+    let state = old.git(&["show", &format!("{reference}:state.json")]);
+    let event = old.git(&["show", &format!("{reference}:event.json")]);
+    assert!(state.contains("\"scope\":\"project\""), "{state}");
+    write_ref(
+        &old.path,
+        reference,
+        &event.replace("\"scope\":\"project\"", "\"scope\":\"shared\""),
+        &state.replace("\"scope\":\"project\"", "\"scope\":\"shared\""),
+    );
+    let run = old.run(&["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 kept project old"]);
+    assert_eq!(drives_listed(&old.path).len(), 1);
+
+    // A project drive of another name.
+    let notebook = Repo::new();
+    notebook.run(&[
+        "drive", "create", "--name", "notebook", "--scope", "project",
+    ]);
+    let run = notebook.run(&["init"]);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 kept project notebook"]);
+    let json = notebook.run(&["init", "--json"]).json();
+    assert_eq!(json["drive"]["state"], "kept", "{json}");
+    assert_eq!(json["drive"]["id"], "DRV-0001", "{json}");
+    assert_eq!(drives_listed(&notebook.path).len(), 1);
+}
+
+#[test]
+fn a_bare_repository_gets_its_project_drive() {
+    let pair = Pair::new();
+    let run = run(&pair.authority, &["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), [CREATED]);
+    assert_eq!(
+        crate::common::run(&pair.authority, &["--json", "list", "drives"])
+            .json_lines()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn init_creates_nothing_when_a_drive_ref_cannot_be_read() {
+    let repo = Repo::new();
+    // DRV-0001 is listed, being a drive's state, but the model refuses it: a project
+    // drive that names a session.
+    let mut damaged = minifactory_model::Drive::new(
+        minifactory_model::DriveId::new(1),
+        "project",
+        minifactory_model::Scope::Project,
+        minifactory_model::Layout::Free,
+    );
+    damaged.session = Some(minifactory_model::SessionId::new(1));
+    let state = serde_json::to_string(&damaged).unwrap();
+    let event = serde_json::to_string(&minifactory_store::Record::<
+        minifactory_model::Drive,
+        minifactory_model::DriveEvent,
+    >::Created(damaged))
+    .unwrap();
+    write_ref(
+        &repo.path,
+        "refs/minifactory/drives/DRV-0001",
+        &event,
+        &state,
+    );
+    let before = Pair::refs(&repo.path);
+    let run = repo.run(&["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line.starts_with("note project drive not created: ")),
+        "{}",
+        run.stdout
+    );
+    assert!(drive_lines(&run).is_empty(), "{}", run.stdout);
+    assert_eq!(Pair::refs(&repo.path), before, "nothing was written");
+    let json = repo.run(&["init", "--json"]).json();
+    assert!(json["drive"].is_null(), "{json}");
+    assert!(json["drive_error"].is_string(), "{json}");
+}
+
+// With an authority.
+
+#[test]
+fn init_sends_the_drive_and_a_second_clone_keeps_it() {
+    let pair = Pair::new();
+    let json = run(&pair.a, &["init", "--json"]).json();
+    assert_eq!(
+        json["drive"],
+        serde_json::json!({ "id": "DRV-0001", "state": "created", "sent": true }),
+        "{json}"
+    );
+    let held = Pair::refs(&pair.authority);
+    assert!(
+        held.iter()
+            .any(|line| line.starts_with("refs/minifactory/drives/DRV-0001 ")),
+        "{held:?}"
+    );
+    assert!(
+        held.iter()
+            .any(|line| line.starts_with("refs/minifactory/counters/drives ")),
+        "{held:?}"
+    );
+    assert_eq!(
+        held.len(),
+        2,
+        "the drive and its counter, nothing else: {held:?}"
+    );
+
+    let run = run(&pair.b, &["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 kept project project"]);
+    assert_eq!(drives_listed(&pair.b).len(), 1);
+    let json = crate::common::run(&pair.b, &["init", "--json"]).json();
+    assert!(
+        json["drive"]["sent"].is_null(),
+        "kept sends nothing: {json}"
+    );
+
+    for clone in [&pair.a, &pair.b, &pair.a] {
+        let sync = crate::common::run(clone, &["sync"]);
+        assert_eq!(sync.code, 0, "{}{}", sync.stdout, sync.stderr);
+    }
+    assert_eq!(Pair::refs(&pair.a), Pair::refs(&pair.b));
+}
+
+#[test]
+fn an_unreachable_authority_creates_no_drive_and_init_still_exits_0() {
+    let repo = Repo::new();
+    let missing = repo.outside().join("nowhere.git");
+    git(
+        &repo.path,
+        &["remote", "add", "origin", missing.to_str().unwrap()],
+    );
+    let run = repo.run(&["init"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let note = run
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("note project drive not created: cannot fetch from origin: "))
+        .unwrap_or_else(|| panic!("{}", run.stdout));
+    assert!(!note.contains('\n'));
+    assert!(drive_lines(&run).is_empty(), "{}", run.stdout);
+    let refs = git(&repo.path, &["for-each-ref", "refs/minifactory/"]);
+    assert_eq!(refs, "", "no drive, no counter");
+    let json = repo.run(&["init", "--json"]).json();
+    assert!(json["drive"].is_null(), "{json}");
+    assert!(
+        json["drive_error"]
+            .as_str()
+            .unwrap()
+            .starts_with("cannot fetch from origin: "),
+        "{json}"
+    );
+    assert_eq!(drives_listed(&repo.path).len(), 0);
+    // The next `init`, with the authority back, creates it.
+    let pair = Pair::new();
+    git(
+        &repo.path,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            pair.authority.to_str().unwrap(),
+        ],
+    );
+    let again = repo.run(&["init"]);
+    assert_eq!(drive_lines(&again), [CREATED], "{}", again.stdout);
+}
+
+#[test]
+fn a_refused_push_leaves_the_drive_here_and_names_the_sync_that_sends_it() {
+    let pair = Pair::new();
+    let hook = pair.authority.join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\necho refused by the test >&2\nexit 1\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let run = run(&pair.a, &["init"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(drive_lines(&run), [CREATED]);
+    let note = run
+        .stdout
+        .lines()
+        .find(|line| line.starts_with("note DRV-0001 not sent to origin: "))
+        .unwrap_or_else(|| panic!("{}", run.stdout));
+    assert!(note.ends_with("; minifactory sync sends it"), "{note}");
+    assert_eq!(note.lines().count(), 1);
+    assert_eq!(drives_listed(&pair.a).len(), 1, "the drive exists here");
+    assert_eq!(Pair::refs(&pair.authority), Vec::<String>::new());
+    let human = run_form(&pair.a, "human", &["init"]);
+    assert!(
+        human
+            .stdout
+            .lines()
+            .any(|line| line == "  project drive DRV-0001 kept"),
+        "{}",
+        human.stdout
+    );
+
+    // The same, as JSON, on a clone that starts again.
+    let other = Pair::new();
+    let hook = other.authority.join("hooks/pre-receive");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let json = crate::common::run(&other.a, &["init", "--json"]).json();
+    assert_eq!(json["drive"]["sent"], false, "{json}");
+    assert_eq!(json["drive"]["state"], "created", "{json}");
+    assert!(json["drive_error"].is_string(), "{json}");
+
+    // Once the authority takes pushes again, `sync` sends it.
+    std::fs::remove_file(&hook).unwrap();
+    let sync = crate::common::run(&other.a, &["sync"]);
+    assert_eq!(sync.code, 0, "{}{}", sync.stdout, sync.stderr);
+    assert!(
+        Pair::refs(&other.authority)
+            .iter()
+            .any(|line| line.starts_with("refs/minifactory/drives/DRV-0001 ")),
+    );
 }
