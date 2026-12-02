@@ -717,3 +717,84 @@ fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_p
     assert!(line.ends_with("; fix: minifactory --help"), "{line}");
     assert!(!line.contains("notes --type"), "{line}");
 }
+
+// MIS-0095 milestone 4 (NB-0165): `show` of a mission names a listed fix item the store
+// lacks.
+
+/// MIS-0001 at round 1 with two listed fix items, FIX-0001 and FIX-0002.
+fn two_listed_items() -> Repo {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (id, milestones) = mission(&store, "Fixing", 1);
+    to_review(&store, id, &milestones);
+    let items: Vec<_> = ["first", "second"]
+        .into_iter()
+        .map(|title| {
+            let item = store
+                .allocate::<minifactory_model::FixId>(HUMAN_ACTOR)
+                .unwrap();
+            minifactory_model::FixItem::new(item, id, 1, title).with_body(BODY)
+        })
+        .collect();
+    declare(&store, id, vec![not_valid(items)]);
+    repo
+}
+
+/// The links of `show MIS-0001`, as `(relation, id, state)`, and the plain lines.
+fn fix_links(repo: &Repo) -> (Vec<(String, String, String)>, Vec<String>) {
+    let json = ok(repo, &["show", "MIS-0001", "--json"]).json();
+    let links = json["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|link| link["relation"] == "fix item")
+        .map(|link| {
+            (
+                link["relation"].as_str().unwrap().to_owned(),
+                link["id"].as_str().unwrap().to_owned(),
+                link["state"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let plain = ok(repo, &["show", "MIS-0001"])
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with("link fix-item"))
+        .map(str::to_owned)
+        .collect();
+    (links, plain)
+}
+
+#[test]
+fn show_names_a_listed_fix_item_whose_ref_is_gone() {
+    let repo = two_listed_items();
+    repo.git(&["update-ref", "-d", "refs/minifactory/fixes/FIX-0002"]);
+    let (links, plain) = fix_links(&repo);
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert_eq!(links[0].1, "FIX-0001");
+    assert_ne!(links[0].2, "missing");
+    assert_eq!(
+        links[1],
+        ("fix item".into(), "FIX-0002".into(), "missing".into())
+    );
+    assert_eq!(plain.len(), 2, "{plain:?}");
+    assert!(plain[0].starts_with("link fix-item FIX-0001 "), "{plain:?}");
+    assert!(plain[0].contains("first"), "{plain:?}");
+    assert_eq!(plain[1].trim_end(), "link fix-item FIX-0002 missing");
+}
+
+#[test]
+fn show_names_a_listed_fix_item_whose_ref_holds_no_entity() {
+    let repo = two_listed_items();
+    let tree = repo.git(&["mktree"]);
+    let commit = repo.git(&["commit-tree", &tree, "-m", "not an entity"]);
+    repo.git(&["update-ref", "refs/minifactory/fixes/FIX-0002", &commit]);
+    let (links, plain) = fix_links(&repo);
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert_eq!(
+        links[1],
+        ("fix item".into(), "FIX-0002".into(), "unreadable".into())
+    );
+    assert_eq!(plain[1].trim_end(), "link fix-item FIX-0002 unreadable");
+    assert!(plain[0].contains("first"), "{plain:?}");
+}

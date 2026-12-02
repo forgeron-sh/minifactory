@@ -736,3 +736,65 @@ mod signals {
         assert!(lock.exists());
     }
 }
+
+// MIS-0095 milestone 3 (NB-0206): a diverged log gets a fix of its own.
+
+const LOG: &str = "refs/minifactory/logs/SES-0001";
+
+/// A and B each keep a log for SES-0001, and A is synced: in B the log ref diverged.
+fn diverged_log() -> Pair {
+    let pair = Pair::new();
+    ok(&pair.a, &["init"]);
+    ok(&pair.b, &["init"]);
+    for (path, bytes) in [(&pair.a, &b"from a\n"[..]), (&pair.b, &b"from b\n"[..])] {
+        store(path)
+            .write_log(
+                minifactory_model::SessionId::new(1),
+                bytes,
+                minifactory_model::Role::Coder,
+            )
+            .unwrap();
+    }
+    ok(&pair.a, &["sync"]);
+    pair
+}
+
+#[test]
+fn a_diverged_log_gets_the_update_ref_that_takes_the_authoritys_log() {
+    let pair = diverged_log();
+    let line = run(&pair.b, &["sync"]).stderr;
+    assert_eq!(line.trim_end().lines().count(), 1, "{line}");
+    assert!(
+        line.contains(&format!(
+            "git update-ref {LOG} refs/remotes/origin/minifactory/logs/SES-0001 takes the authority's log of SES-0001 and drops the one written here"
+        )),
+        "{line}"
+    );
+    // The fix it names makes the next sync go through.
+    git(
+        &pair.b,
+        &[
+            "update-ref",
+            LOG,
+            "refs/remotes/origin/minifactory/logs/SES-0001",
+        ],
+    );
+    ok(&pair.b, &["sync"]);
+}
+
+#[test]
+fn a_diverged_log_is_named_beside_an_entity_that_diverged_too() {
+    let pair = diverged_log();
+    decision(&store(&pair.b), "From B");
+    decision(&store(&pair.a), "From A");
+    ok(&pair.a, &["sync"]);
+    let refused = run(&pair.b, &["sync"]);
+    let line = refused.assert_one_line_error();
+    assert!(line.contains("minifactory log DEC-0001"), "{line}");
+    assert!(
+        line.contains(&format!(
+            "git update-ref {LOG} refs/remotes/origin/minifactory/logs/SES-0001 takes the authority's log of SES-0001"
+        )),
+        "{line}"
+    );
+}

@@ -453,3 +453,55 @@ fn log_ends_each_event_line_with_its_actor() {
         }
     }
 }
+
+// MIS-0095 milestone 3: `sync` is the human's, the author's and the reviewer's; the
+// coder's and the fixer's records are sent when their session ends (DEC-0053).
+
+/// A pair where clone `a` has a decision the authority lacks and the authority has one
+/// that `a` lacks, so a `sync` of `a` would both fetch and push. The two are of different kinds,
+/// so no counter diverges.
+fn pair_with_work_on_both_sides() -> Pair {
+    let pair = Pair::new();
+    for clone in [&pair.a, &pair.b] {
+        let init = run(clone, &["init"]);
+        assert_eq!(init.code, 0, "{}", init.stderr);
+    }
+    decision(&minifactory_store::Store::open(&pair.b).unwrap(), "From B");
+    let sent = run(&pair.b, &["sync"]);
+    assert_eq!(sent.code, 0, "{}", sent.stderr);
+    mission(&minifactory_store::Store::open(&pair.a).unwrap(), "From A", 1);
+    pair
+}
+
+#[test]
+fn sync_is_refused_to_the_coder_and_the_fixer_with_and_without_an_authority() {
+    for role in ["coder", "fixer"] {
+        for args in [&["sync"][..], &["sync", "--json"][..]] {
+            // With no authority configured the refusal is the same.
+            refused_to(&Repo::new(), role, args, "sync");
+
+            let pair = pair_with_work_on_both_sides();
+            let (here, there) = (refs(&pair.a), refs(&pair.authority));
+            let run = run_as(&pair.a, role, args);
+            let line = run.assert_one_line_refusal();
+            assert!(line.contains("minifactory sync"), "{role} {args:?}: {line}");
+            assert!(line.contains(&format!("agent:{role}")), "{line}");
+            assert!(line.contains("the human runs minifactory sync"), "{line}");
+            assert_eq!(refs(&pair.a), here, "{role} {args:?} fetched");
+            assert_eq!(refs(&pair.authority), there, "{role} {args:?} pushed");
+        }
+    }
+}
+
+#[test]
+fn sync_is_open_to_the_author_the_reviewer_and_the_human() {
+    for role in [Some("author"), Some("reviewer"), None] {
+        let pair = pair_with_work_on_both_sides();
+        let run = match role {
+            Some(role) => run_as(&pair.a, role, &["sync"]),
+            None => crate::common::run(&pair.a, &["sync"]),
+        };
+        assert_eq!(run.code, 0, "{role:?}: {}", run.stderr);
+        assert_eq!(refs(&pair.authority), refs(&pair.a), "{role:?}");
+    }
+}
