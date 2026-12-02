@@ -1,13 +1,13 @@
 +++
 id = "NB-0165"
-status = "fixed"
+status = "open"
 source = "MIS-0050 review 1, note 1"
 file = "crates/minifactory-cli/src/read.rs"
 commit = "422c241"
 kind = "question"
 actor = "plausible misuse"
 evidence = "reproduced"
-disposition = "MIS-0095, DEC-0053"
+disposition = "none"
 +++
 
 With a listed fix item's ref deleted, `minifactory show MIS-0001` exits 0 and prints the mission at round 1 with no word of the missing item, while `board` and every advancing write refuse naming it (scratch test, clone with FIX-0002 deleted). The human sent to `show` by the `fix:` hint of the `board` error sees nothing wrong there. Out of this mission's scope (`show` is not touched).

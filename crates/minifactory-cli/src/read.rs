@@ -14,7 +14,7 @@ use minifactory_model::{
     MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
     TrapId, parse_state,
 };
-use minifactory_store::{Entry, Logged, RecordOf, Store, StoreError};
+use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -398,16 +398,6 @@ fn link<S: Shown>(store: &Store, relation: &'static str, id: S::Id) -> Link {
     Link { relation, row }
 }
 
-/// The items of the mission's current round that `fixes` does not hold.
-fn absent_items(mission: &MissionSnapshot, fixes: &[Entry<FixSnapshot>]) -> Vec<FixId> {
-    mission
-        .round_fixes
-        .iter()
-        .copied()
-        .filter(|id| !fixes.iter().any(|fix| fix.snapshot.item.id == *id))
-        .collect()
-}
-
 fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Link>, Failure> {
     let mission = &snapshot.mission;
     let mut links: Vec<Link> = mission
@@ -422,13 +412,6 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
         relation: "fix item",
         row: Row::of(&fix.snapshot),
     }));
-    // An item the round lists and the store lacks, or cannot read, is named: the board
-    // refuses it, and a show that said nothing would leave its reader looking elsewhere.
-    links.extend(
-        absent_items(snapshot, &fixes)
-            .into_iter()
-            .map(|id| link::<FixSnapshot>(store, "fix item", id)),
-    );
     links.extend(
         mission
             .decided
@@ -777,15 +760,6 @@ pub fn show(input: &str) -> Result<Output> {
     show_in(&store, input)
 }
 
-/// Whether the mission lists a fix item of its round that the store does not give.
-fn has_absent_items(store: &Store, id: MissionId) -> bool {
-    let (Ok(Some(mission)), Ok(fixes)) = (store.read::<MissionSnapshot>(id), store.fixes_of(id))
-    else {
-        return false;
-    };
-    !absent_items(&mission.snapshot, &fixes).is_empty()
-}
-
 /// `show`, over `store`.
 pub fn show_in(store: &Store, input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
@@ -803,13 +777,7 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 }
                 Some((line, fields))
             })?;
-            let board = match board_in(store, &id.to_string()) {
-                Ok(board) => board,
-                // The board cannot be drawn with an item missing, and `show` never fails
-                // on what it links to: the entity alone names the item.
-                Err(_) if has_absent_items(store, id) => return Ok(entity),
-                Err(err) => return Err(err),
-            };
+            let board = board_in(store, &id.to_string())?;
             Ok(board_then_entity(board, &entity))
         }
         EntityId::Milestone(id) => shown::<MilestoneSnapshot>(
