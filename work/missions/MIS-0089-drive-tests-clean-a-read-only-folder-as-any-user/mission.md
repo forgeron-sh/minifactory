@@ -1,7 +1,7 @@
 +++
 id = "MIS-0089"
 title = "Tests: the drive tests of MIS-0085 clean a read-only drive folder as any user"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
