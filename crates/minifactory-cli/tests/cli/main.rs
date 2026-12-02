@@ -89,6 +89,8 @@ mod review;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod rules;
+#[cfg(test)]
 #[cfg(unix)]
 mod run_missions;
 // The fake agent is a shell script.

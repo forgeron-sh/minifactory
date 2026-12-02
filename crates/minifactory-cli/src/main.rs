@@ -30,6 +30,7 @@ mod plan;
 mod question;
 mod read;
 mod review;
+mod rules;
 mod run;
 mod search;
 mod session;
@@ -51,7 +52,7 @@ use clap::error::ErrorKind;
 use crate::actor::Actor;
 use crate::cli::{
     Cli, Command, DecisionCommand, DriveCommand, FixCommand, InitiativeCommand, MilestoneCommand,
-    MissionCommand, NoteCommand, QuestionCommand, ReviewCommand,
+    MissionCommand, NoteCommand, QuestionCommand, ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -243,6 +244,9 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 links,
                 blocking,
             }),
+        },
+        Command::Rules(command) => match command {
+            RulesCommand::Check => rules::check(),
         },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),

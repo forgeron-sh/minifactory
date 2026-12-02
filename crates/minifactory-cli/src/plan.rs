@@ -4,9 +4,10 @@
 use std::num::NonZeroU32;
 use std::path::Path;
 
+use minifactory_model::rule::{Proposal, RuleName};
 use minifactory_model::{
-    DecisionId, Difficulty, InitiativeId, Lane, Milestone, MilestoneId, Mission, MissionId,
-    ModelName, PlanIssue,
+    DecisionId, Difficulty, EntityId, InitiativeId, Lane, Milestone, MilestoneId, Mission,
+    MissionId, ModelName, PlanIssue,
 };
 use serde::Deserialize;
 
@@ -78,9 +79,57 @@ pub struct Plan {
     pub difficulty: Difficulty,
     pub model: ModelName,
     pub milestones: Vec<Planned>,
+    /// The rule that proposed the mission and the notes it is for (DEC-0050). A plan file
+    /// cannot set them: only [`Plan::of_proposal`] does.
+    pub rule: Option<RuleName>,
+    pub links: Vec<EntityId>,
 }
 
 impl Plan {
+    /// The plan a rule's proposal becomes: one mission and its one milestone, as the
+    /// model builds them, so `mission::create` writes it as it writes any plan.
+    pub fn of_proposal(proposal: &Proposal) -> Result<Self, Failure> {
+        let what = format!("cannot plan the mission rule {} proposed", proposal.rule);
+        let refused = |err: minifactory_model::rule::ProposalError| Failure::new(&what, err, None);
+        // The identifiers are replaced when the plan is written.
+        let mission = proposal
+            .mission(MissionId::new(1), vec![MilestoneId::new(1)])
+            .map_err(refused)?;
+        let milestone = proposal
+            .milestone(MilestoneId::new(1), MissionId::new(1))
+            .map_err(refused)?;
+        // A mission the model builds from a `propose` action holds all three.
+        let (Some(lane), Some(difficulty), Some(model)) =
+            (mission.lane, mission.difficulty, mission.model.clone())
+        else {
+            return Err(Failure::new(
+                &what,
+                format!(
+                    "its {} action gives no lane, difficulty and model",
+                    proposal.action.as_str()
+                ),
+                None,
+            ));
+        };
+        Ok(Self {
+            title: mission.title,
+            body: mission.body,
+            decided: mission.decided,
+            touches: mission.touches,
+            initiative: mission.initiative,
+            lane,
+            difficulty,
+            model,
+            milestones: vec![Planned {
+                position: milestone.position,
+                title: milestone.title,
+                body: milestone.body,
+            }],
+            rule: mission.rule,
+            links: mission.links,
+        })
+    }
+
     /// The mission this plan becomes under `id`, listing `milestones`.
     pub fn mission(&self, id: MissionId, milestones: Vec<MilestoneId>) -> Mission {
         let mut mission = Mission::new(id, self.title.clone()).with_body(self.body.clone());
@@ -90,6 +139,8 @@ impl Plan {
         mission.lane = Some(self.lane);
         mission.difficulty = Some(self.difficulty);
         mission.model = Some(self.model.clone());
+        mission.rule.clone_from(&self.rule);
+        mission.links.clone_from(&self.links);
         mission.milestones = milestones;
         mission
     }
@@ -199,6 +250,8 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         difficulty,
         model,
         milestones,
+        rule: None,
+        links: Vec::new(),
     };
     // The model checks the plan on provisional identifiers, one per entry, the mission
     // listing them in the file's order.

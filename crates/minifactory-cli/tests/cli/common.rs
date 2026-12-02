@@ -450,8 +450,8 @@ pub fn run_as(dir: &Path, role: &str, args: &[&str]) -> Run {
 }
 
 /// A line that tells the human what to do next after a command (MIS-0056): a human gate
-/// that sent nothing to the authority, `init` with the checks file untracked, `agents`
-/// with the file uncommitted. It is no part of what a write prints.
+/// that sent nothing to the authority, `init` with the checks file untracked or the rules
+/// file written, `agents` with the file uncommitted. It is no part of what a write prints.
 fn is_note(line: &str) -> bool {
     // `initiative activate` names the initiative's drive: `drive DRV-0001 INI-0001`.
     let is_initiative_drive = line.starts_with("drive ")
@@ -463,6 +463,8 @@ fn is_note(line: &str) -> bool {
         || is_initiative_drive
         || line.starts_with("unsent ")
         || (line.starts_with("note ") && !line.starts_with("note NTE-"))
+        // What `init` says of the rules file.
+        || line.starts_with("rules ")
 }
 
 /// Asserts a write succeeded and printed one line, or one JSON value with `--json`. The

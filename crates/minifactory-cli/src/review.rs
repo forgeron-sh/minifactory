@@ -1,14 +1,19 @@
 //! `minifactory review`: the reviewer's verdict on a mission in review (DEC-0002).
 
 use anyhow::Result;
-use minifactory_model::{Declaration, EntityKind, Finding, FixId, MissionId, Role};
+use minifactory_model::debt::{Debt, DebtStatus};
+use minifactory_model::defect::{Defect, DefectStatus};
+use minifactory_model::{Declaration, EntityId, EntityKind, Finding, FixId, MissionId, Role};
+use minifactory_store::{Store, Writer};
 use serde_json::json;
 
-use crate::actor::owned_by;
+use crate::actor::{Actor, owned_by};
 use crate::drive::{at_boundary, role_of};
 use crate::failure::Failure;
 use crate::mission::{board, declare, moved};
 use crate::output::Output;
+use crate::question::FromSession;
+use crate::rules;
 use crate::shown;
 use crate::write::{Fault, retried, writer};
 
@@ -26,12 +31,102 @@ pub fn valid(input: &str) -> Result<Output> {
         actor,
     )?;
     let state = read.board().mission().state;
-    Ok(moved(
+    let links = read.board().mission().mission.links.clone();
+    let mut output = moved(
         &read,
         &group,
         format!("review {id} valid {state}"),
         json!({ "id": id.to_string(), "verdict": "valid" }),
-    ))
+    );
+    // A rule's mission is valid: the notes it was proposed for are fixed (DEC-0050), then
+    // the rules run once on what is left.
+    fix_linked(&writer, actor, &links).add_to(&mut output);
+    rules::run_after(&writer, actor, None, &FromSession::rules()).add_to(&mut output, false);
+    Ok(output)
+}
+
+/// What setting a valid mission's linked notes fixed did.
+struct Fixed {
+    /// Whether the mission links anything: a mission with no link prints nothing.
+    linked: bool,
+    moved: Vec<String>,
+    failed: Vec<(String, String)>,
+}
+
+/// Sets each linked debt and defect that is `open` fixed, by the reviewer role, one after
+/// the other: a note already fixed or obsolete, and an entity of another type, are left
+/// as they are. A move that fails is told and the next one is tried.
+fn fix_linked(writer: &Writer<'_>, actor: Actor, links: &[EntityId]) -> Fixed {
+    let mut fixed = Fixed {
+        linked: !links.is_empty(),
+        moved: Vec::new(),
+        failed: Vec::new(),
+    };
+    for link in links {
+        match is_open(writer.store(), *link) {
+            Ok(false) => {}
+            Ok(true) => match crate::note::fix_in(writer, actor, *link) {
+                Ok(()) => fixed.moved.push(link.to_string()),
+                Err(failure) => fixed.failed.push((link.to_string(), failure.to_string())),
+            },
+            Err(failure) => fixed.failed.push((link.to_string(), failure.to_string())),
+        }
+    }
+    fixed
+}
+
+/// Whether `link` is a debt or a defect whose status is `open`.
+fn is_open(store: &Store, link: EntityId) -> Result<bool, Failure> {
+    let unreadable = |err| shown::unreadable(&link, &err);
+    match link {
+        EntityId::Debt(id) => Ok(store
+            .read::<Debt>(id)
+            .map_err(unreadable)?
+            .is_none_or(|entry| entry.snapshot.status == DebtStatus::Open)),
+        EntityId::Defect(id) => Ok(store
+            .read::<Defect>(id)
+            .map_err(unreadable)?
+            .is_none_or(|entry| entry.snapshot.status == DefectStatus::Open)),
+        // Only these two types have `fixed`.
+        EntityId::Mission(_)
+        | EntityId::Milestone(_)
+        | EntityId::Fix(_)
+        | EntityId::Decision(_)
+        | EntityId::Drive(_)
+        | EntityId::Session(_)
+        | EntityId::Question(_)
+        | EntityId::Risk(_)
+        | EntityId::Note(_)
+        | EntityId::Trap(_)
+        | EntityId::Alert(_)
+        | EntityId::Initiative(_) => Ok(false),
+    }
+}
+
+impl Fixed {
+    fn add_to(self, output: &mut Output) {
+        if !self.linked {
+            return;
+        }
+        for id in &self.moved {
+            output.push_line(format!("fixed {id}"));
+        }
+        for (id, cause) in &self.failed {
+            output.push_line(format!("note {id} not fixed: {cause}"));
+        }
+        output.insert("fixed", json!(self.moved));
+        if !self.failed.is_empty() {
+            output.insert(
+                "not_fixed",
+                json!(
+                    self.failed
+                        .iter()
+                        .map(|(id, cause)| json!({ "id": id, "cause": cause }))
+                        .collect::<Vec<_>>()
+                ),
+            );
+        }
+    }
 }
 
 /// A finding: its first line is the title, the whole text the body.
@@ -132,5 +227,6 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
         &format!("{id} not valid"),
         &mut output,
     );
+    rules::run_after(&writer, actor, None, &FromSession::rules()).add_to(&mut output, false);
     Ok(output)
 }

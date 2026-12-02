@@ -241,6 +241,15 @@ pub enum Command {
     /// Write a note, or move its status (DEC-0046).
     #[command(subcommand)]
     Note(NoteCommand),
+    /// The rules of .minifactory/rules.toml (DEC-0050).
+    #[command(subcommand)]
+    Rules(RulesCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum RulesCommand {
+    /// What each rule would do now, one line for each proposal; writes nothing.
+    Check,
 }
 
 impl Command {
@@ -312,6 +321,9 @@ impl Command {
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
+            },
+            Command::Rules(command) => match command {
+                RulesCommand::Check => false,
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
