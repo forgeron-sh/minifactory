@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::common::*;
-use crate::drive::{code_commit, folder};
+use crate::drive::{PNG_BYTES, code_commit, folder, write_images};
 
 const DRV: &str = "DRV-0001";
 
@@ -492,5 +492,28 @@ fn a_save_holding_a_file_that_is_not_utf8_is_refused_and_its_bytes_never_printed
     assert!(
         line.contains("raw.bin") && line.contains("not valid UTF-8"),
         "{line}"
+    );
+}
+
+#[test]
+fn a_changed_image_is_listed_as_binary_with_no_hunk() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    create(&repo.path, &[]);
+    write_images(&repo.path, DRV);
+    step(&repo.path, &["drive", "save", DRV, "--message", "first"]);
+    let mut changed = PNG_BYTES.to_vec();
+    changed.extend_from_slice(b"\x01more");
+    std::fs::write(folder(&repo.path, DRV).join("shots/a.png"), changed).unwrap();
+    step(&repo.path, &["drive", "save", DRV, "--message", "second"]);
+    let run = diff(&repo, &["diff", DRV]);
+    let found = lines(&run);
+    assert_eq!(file_lines(&found), ["file binary shots/a.png"], "{found:?}");
+    assert!(
+        !found
+            .iter()
+            .any(|line| line.starts_with("hunk") || line.starts_with("@@")),
+        "{found:?}"
     );
 }

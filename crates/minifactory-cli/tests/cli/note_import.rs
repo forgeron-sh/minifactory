@@ -1288,3 +1288,23 @@ fn a_dry_run_prints_no_unsent_line_and_an_import_with_an_authority_does() {
     let json = run_in(&pair.a, &["note", "import", "--dry-run", "--json"]).json();
     assert!(json.get("sent").is_none(), "{json}");
 }
+
+#[test]
+fn an_image_beside_a_note_is_skipped_as_not_utf8_text() {
+    let png = ("shot.png".to_owned(), crate::drive::PNG_BYTES.to_vec());
+    let repo = notebook_with(&[open_note("0900", "kept"), png]);
+    let run = import(&repo, &[]);
+    let found = lines(&run);
+    assert!(
+        found
+            .iter()
+            .any(|line| line.starts_with("imported NB-0900-kept.md ")),
+        "{}",
+        run.stdout
+    );
+    let skipped = found
+        .iter()
+        .find(|line| line.starts_with("skipped shot.png "))
+        .unwrap_or_else(|| panic!("no skipped line: {}", run.stdout));
+    assert!(skipped.contains("it is not UTF-8 text"), "{skipped}");
+}
