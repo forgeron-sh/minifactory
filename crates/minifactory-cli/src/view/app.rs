@@ -10,6 +10,7 @@ use super::model::Snapshot;
 use super::model::detail;
 use super::pages::{Layout, Page, inbox, missions, sessions};
 use super::selector::{Choice, ProjectList};
+use super::ticket::Ticket;
 
 /// What a key asks for (DEC-0060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +216,8 @@ pub struct App {
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     pub detail: Option<Detail>,
+    /// The open tickets, the one on top last (DEC-0060).
+    pub tickets: Vec<Ticket>,
     pub mode: Mode,
     /// The help is shown until the next key.
     pub help: bool,
@@ -267,6 +270,7 @@ impl App {
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             detail: None,
+            tickets: Vec::new(),
             mode: Mode::Browse,
             help: false,
             read_only: false,
