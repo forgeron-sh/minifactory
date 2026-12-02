@@ -165,7 +165,7 @@ impl SavedViews {
 
 /// `text` in the file at `file`, through a temporary file of the same folder renamed
 /// over it: the rename is atomic on Linux, macOS and Windows.
-fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
+pub(super) fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)?;
     }

@@ -9,6 +9,7 @@ use minifactory_model::{
 };
 use minifactory_store::Store;
 
+use super::icons::Icon;
 use super::model::{Snapshot, span};
 use crate::failure::Failure;
 use crate::read::{Listed, listed, missions_of};
@@ -53,7 +54,7 @@ pub struct InitiativeRow {
     pub id: String,
     pub title: String,
     pub status: InitiativeStatus,
-    pub glyph: &'static str,
+    pub glyph: Icon,
     pub done: usize,
     pub total: usize,
     /// Ten cells, filled for the missions done.
@@ -191,12 +192,12 @@ pub fn bar(done: usize, total: usize) -> String {
 }
 
 /// The glyph of an initiative's status (DEC-0060): `draft` is the prototype's `planned`.
-pub const fn initiative_glyph(status: InitiativeStatus) -> &'static str {
+pub const fn initiative_glyph(status: InitiativeStatus) -> Icon {
     match status {
-        InitiativeStatus::Draft => "○",
-        InitiativeStatus::Active => "◍",
-        InitiativeStatus::Done => "●",
-        InitiativeStatus::Abandoned => "⊘",
+        InitiativeStatus::Draft => Icon::Ready,
+        InitiativeStatus::Active => Icon::Running,
+        InitiativeStatus::Done => Icon::Done,
+        InitiativeStatus::Abandoned => Icon::Abandoned,
     }
 }
 

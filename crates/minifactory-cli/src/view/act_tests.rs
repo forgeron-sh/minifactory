@@ -17,6 +17,7 @@ use ratatui::backend::TestBackend;
 
 use super::act::Act;
 use super::app::{App, Flow};
+use super::look::Look;
 use super::model::{Section, Snapshot, items, read};
 use super::pages::{inbox, missions};
 use super::screen_tests::{Script, ctrl_c, key, refs, screen_of};
@@ -108,6 +109,11 @@ impl World for Seen<'_> {
 
     fn raised(&self) -> Raised {
         self.raised
+    }
+
+    /// Never the real `view.toml` of whoever runs the tests.
+    fn settings(&mut self, _snapshot: &Snapshot) -> super::settings::Settings {
+        super::settings::Settings::in_memory()
     }
 }
 
@@ -648,7 +654,7 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
 #[test]
 fn y_carries_the_act_the_confirmation_showed_even_after_a_new_reading() {
     let f = acting();
-    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
     for event in goto(&f, Section::Waiting, "DEC-0001") {
         app.press(event);
     }
@@ -669,7 +675,7 @@ fn y_carries_the_act_the_confirmation_showed_even_after_a_new_reading() {
 #[test]
 fn act_keys_work_from_the_detail_on_the_item_it_shows() {
     let f = acting();
-    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
     for event in goto(&f, Section::Waiting, "DEC-0001") {
         app.press(event);
     }
@@ -702,7 +708,7 @@ fn a_done_mission_in_queued_is_held_from_the_view_and_released_back_to_done() {
     };
     assert_eq!(state_of(&f, 4), MissionState::Done);
 
-    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
     for event in goto(&f, Section::Queued, "MIS-0004") {
         app.press(event);
     }
@@ -768,7 +774,7 @@ fn a_raised_alert_is_listed_in_waiting_and_the_act_keys_offer_nothing_for_it() {
     assert!(row.text.contains("raised"), "{}", row.text);
     assert!(row.text.contains("Disk almost full"), "{}", row.text);
 
-    let mut app = App::new(snapshot);
+    let mut app = App::new(snapshot).with_look(Look::still());
     for event in goto(&f, Section::Waiting, "ALR-0001") {
         app.press(event);
     }
@@ -800,7 +806,7 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
     f.initiative("Typed notes", vec![]);
     let before = refs(&f);
     let snapshot = read(&f.store, f.now).expect("reads");
-    let mut app = App::new(snapshot);
+    let mut app = App::new(snapshot).with_look(Look::still());
     for event in goto(&f, Section::Waiting, "INI-0001") {
         app.press(event);
     }
@@ -826,7 +832,7 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
     assert_eq!(state_of(&f, 5), MissionState::Draft);
 
     // A draft mission selected the same way still offers `v`.
-    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
     for event in goto(&f, Section::Waiting, "MIS-0005") {
         app.press(event);
     }

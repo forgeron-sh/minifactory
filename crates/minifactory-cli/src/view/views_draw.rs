@@ -2,11 +2,12 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 
 use super::app::App;
 use super::draw::{Pal, boxed, put, width_of};
 use super::editor::Editor;
+use super::icons::Icon;
 use super::views::ViewPage;
 
 /// The row of the tabs, in the window under the title bar and its blank row.
@@ -15,10 +16,7 @@ pub(super) const TABS_ROW: u16 = 3;
 /// The style of a tab: the current one highlighted, the human's in the accent colour.
 fn tab_style(pal: Pal, current: bool, own: bool) -> Style {
     match (current, own) {
-        (true, true) if pal.colour => pal
-            .sel()
-            .fg(Color::Indexed(208))
-            .add_modifier(Modifier::BOLD),
+        (true, true) if pal.colour() => pal.sel().patch(pal.accent()).add_modifier(Modifier::BOLD),
         (true, _) => pal.sel().add_modifier(Modifier::BOLD),
         (false, true) => pal.accent(),
         (false, false) => pal.dim(),
@@ -118,12 +116,12 @@ pub(super) fn draw_editor(frame: &mut Frame<'_>, area: Rect, editor: &Editor, pa
         },
         editor.page.key()
     );
-    boxed(frame, rect, pal.accent(), Some(&title));
+    boxed(frame, rect, pal, pal.accent(), Some(&title));
     let on_name = editor.at == 0;
     put(frame, rect, 3, 2, "Name", pal.dim());
     let inner = usize::from(width.saturating_sub(15));
     let shown: String = editor.name.chars().take(inner.saturating_sub(1)).collect();
-    let cursor = if on_name { "▏" } else { "" };
+    let cursor = if on_name { pal.icon(Icon::Caret) } else { "" };
     put(
         frame,
         rect,

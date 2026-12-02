@@ -8,6 +8,7 @@ use super::act::Act;
 use super::act_tests::{acting, k, typed};
 use super::app::{App, Flow, Mode};
 use super::ledger_tests::ledger;
+use super::look::Look;
 use super::model::read;
 use super::pages::Page;
 use super::saved::SavedViews;
@@ -18,7 +19,9 @@ use super::views::{Field, Filter, ViewPage, defaults};
 
 /// An app over `f` whose views are kept in memory: milestone 3 tests the file.
 fn app_of(f: &Fixture) -> App {
-    App::new(read(&f.store, f.now).expect("reads")).with_saved(SavedViews::in_memory())
+    App::new(read(&f.store, f.now).expect("reads"))
+        .with_look(Look::still())
+        .with_saved(SavedViews::in_memory())
 }
 
 fn press(app: &mut App, keys: Vec<crossterm::event::KeyEvent>) {

@@ -13,6 +13,7 @@ use ratatui::backend::TestBackend;
 
 use super::app::{Action, App, Flow, action};
 use super::draw::draw;
+use super::look::Look;
 use super::model::read;
 use super::tests::{Fixture, seeded};
 use super::{Input, Next, World, event_loop, leave, scoped};
@@ -47,7 +48,7 @@ fn drawn(app: &App) -> String {
 }
 
 fn app_of(f: &Fixture) -> App {
-    App::new(read(&f.store, f.now).expect("reads"))
+    App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still())
 }
 
 #[test]

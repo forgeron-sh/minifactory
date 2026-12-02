@@ -5,11 +5,16 @@ pub(crate) mod act;
 mod app;
 mod draw;
 mod editor;
+pub(crate) mod icons;
 pub(crate) mod ledger;
+pub(crate) mod look;
 pub(crate) mod model;
 pub(crate) mod pages;
 pub(crate) mod saved;
 pub(crate) mod selector;
+pub(crate) mod settings;
+mod settings_draw;
+pub(crate) mod theme;
 pub(crate) mod ticket;
 mod ticket_draw;
 pub(crate) mod views;
@@ -17,6 +22,8 @@ mod views_draw;
 
 #[cfg(test)]
 mod act_tests;
+#[cfg(test)]
+mod icons_tests;
 #[cfg(test)]
 mod ledger_draw_tests;
 #[cfg(test)]
@@ -32,6 +39,8 @@ mod screen_tests;
 #[cfg(test)]
 mod selector_tests;
 #[cfg(test)]
+mod settings_tests;
+#[cfg(test)]
 mod shell_tests;
 #[cfg(test)]
 mod signal_tests;
@@ -39,6 +48,8 @@ mod signal_tests;
 mod tabs_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod theme_tests;
 #[cfg(test)]
 mod ticket_draw_tests;
 #[cfg(test)]
@@ -70,6 +81,8 @@ use self::draw::draw;
 use self::model::Snapshot;
 use self::saved::SavedViews;
 use self::selector::{Choice, ProjectList, Switcher};
+use self::settings::Settings;
+use self::theme::Depth;
 
 /// How often the store is read again (DEC-0027).
 pub const REFRESH: Duration = Duration::from_secs(2);
@@ -257,6 +270,23 @@ pub trait World {
         )
     }
 
+    /// The human's choices about the look, read once at the start from `view.toml`
+    /// (DEC-0062), unless the file is where a session could write it: then the defaults,
+    /// and nothing is written.
+    fn settings(&mut self, snapshot: &Snapshot) -> Settings {
+        Settings::open(
+            settings::path(),
+            minifactory_store::Store::discover(&snapshot.repository)
+                .ok()
+                .as_ref(),
+        )
+    }
+
+    /// How many colours the terminal shows, read once at the start.
+    fn depth(&self) -> Depth {
+        Depth::Rich
+    }
+
     /// Opens `choice` and reads it, or returns to the starting repository.
     fn switch(&mut self, _choice: &Choice, _now: Timestamp) -> Result<Snapshot, Failure> {
         Err(Failure::new(
@@ -333,16 +363,22 @@ pub fn event_loop<B: Backend>(
 ) -> Result<Exit> {
     let snapshot = world.read(crate::write::now())?;
     let saved = world.saved_views(&snapshot);
+    let settings = world.settings(&snapshot);
     let app = App::new(snapshot)
         .with_context(world.context())
-        .with_saved(saved);
+        .with_saved(saved)
+        .with_settings(settings)
+        .with_depth(world.depth());
     let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
+    let started = last;
     loop {
         // Once a signal is caught nothing new starts: an act that was writing has finished.
         if let Some(code) = world.raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
+        // Every motion follows this clock, never the number of frames.
+        app.clock = started.elapsed();
         terminal
             .draw(|frame| draw(frame, &app))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
@@ -434,6 +470,23 @@ impl World for Live<'_> {
             selector: true,
             back: false,
         }
+    }
+
+    /// `view.toml` sits beside `projects.toml`, and so beside `agent.toml`.
+    fn settings(&mut self, snapshot: &Snapshot) -> Settings {
+        Settings::open(
+            self.switcher
+                .file()
+                .clone()
+                .map(|file| file.with_file_name(settings::FILE)),
+            minifactory_store::Store::discover(&snapshot.repository)
+                .ok()
+                .as_ref(),
+        )
+    }
+
+    fn depth(&self) -> Depth {
+        Depth::detect()
     }
 
     fn projects(&mut self, now: Timestamp) -> ProjectList {

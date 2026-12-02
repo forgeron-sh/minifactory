@@ -9,9 +9,10 @@ use ratatui::style::{Color, Modifier, Style};
 
 use super::app::{App, Mode};
 use super::draw::{
-    Pal, Tone, boxed, capitalised, clip, decision_tone, initiative_tone, keys_of, mission_tone,
-    put, put_hints, session_tone, width_of,
+    Mark, Pal, Tone, boxed, capitalised, clip, column_mark, decision_tone, initiative_tone,
+    keys_of, mission_tone, put, put_hints, rule_of, session_tone, width_of,
 };
+use super::icons::Icon;
 use super::ledger::{bar, initiative_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
@@ -42,15 +43,15 @@ pub(super) fn card_of(area: Rect) -> Rect {
 
 /// One row of the properties card: a glyph, then the text in a column every row shares.
 pub(super) struct Prop {
-    glyph: String,
+    glyph: Mark,
     glyph_tone: Tone,
     text: String,
     text_tone: Tone,
 }
 
-fn prop(glyph: &str, glyph_tone: Tone, text: impl Into<String>) -> Prop {
+fn prop(glyph: impl Into<Mark>, glyph_tone: Tone, text: impl Into<String>) -> Prop {
     Prop {
-        glyph: glyph.to_owned(),
+        glyph: glyph.into(),
         glyph_tone,
         text: text.into(),
         text_tone: Tone::Fg,
@@ -59,7 +60,7 @@ fn prop(glyph: &str, glyph_tone: Tone, text: impl Into<String>) -> Prop {
 
 /// What the header of a ticket says about its record.
 struct Head {
-    glyph: &'static str,
+    glyph: Mark,
     tone: Tone,
     title: String,
     props: Vec<Prop>,
@@ -69,7 +70,7 @@ struct Head {
 
 fn gone(ticket: &Ticket) -> Head {
     Head {
-        glyph: "·",
+        glyph: Icon::Dot.into(),
         tone: Tone::Faint,
         title: ticket.id.clone(),
         props: Vec::new(),
@@ -108,12 +109,16 @@ fn mission_props(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Prop> {
             mission.state.as_str(),
         ),
         prop(
-            "≡",
+            Icon::Lane,
             Tone::Dim,
             word(definition.lane.map(|lane| format!("{lane} lane"))),
         ),
         prop(
-            if bars.is_empty() { "▯▯▯" } else { &bars },
+            Mark::Bars(if bars.is_empty() {
+                "▯▯▯".to_owned()
+            } else {
+                bars
+            }),
             Tone::Dim,
             word(
                 definition
@@ -122,15 +127,19 @@ fn mission_props(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Prop> {
             ),
         ),
         prop(
-            "◎",
+            Icon::Model,
             Tone::Violet,
             word(definition.model.as_ref().map(ToString::to_string)),
         ),
-        prop("·", Tone::Violet, round),
-        prop("▲", Tone::Dim, word(initiative)),
-        prop("·", Tone::Dim, format!("minifactory/{}", definition.id)),
+        prop(Icon::Dot, Tone::Violet, round),
+        prop(Icon::Initiative, Tone::Dim, word(initiative)),
         prop(
-            "▣",
+            Icon::Branch,
+            Tone::Dim,
+            format!("minifactory/{}", definition.id),
+        ),
+        prop(
+            Icon::Drive,
             Tone::Dim,
             word(definition.drive.map(|drive| drive.to_string())),
         ),
@@ -144,27 +153,31 @@ fn session_props(session: &Session, now: Timestamp) -> Vec<Prop> {
     let (glyph, tone) = session_glyph(session, now);
     let mut props = vec![
         prop(glyph, tone, state.as_str()),
-        prop("▸", Tone::Dim, session.role.to_string()),
-        prop("◍", Tone::Dim, crate::shown::mission_word(session.mission)),
-        prop("·", Tone::Dim, session.host.clone()),
-        prop("·", Tone::Dim, utc(session.started_at)),
+        prop(Icon::Session, Tone::Dim, session.role.to_string()),
         prop(
-            "·",
+            Icon::Running,
+            Tone::Dim,
+            crate::shown::mission_word(session.mission),
+        ),
+        prop(Icon::Host, Tone::Dim, session.host.clone()),
+        prop(Icon::Clock, Tone::Dim, utc(session.started_at)),
+        prop(
+            Icon::Clock,
             Tone::Dim,
             span(ended.saturating_sub(session.started_at.as_unix_seconds())),
         ),
     ];
     // How it ended, only once it did.
     if session.end.is_some() {
-        props.push(prop("·", Tone::Dim, how_text(session, state)));
+        props.push(prop(Icon::Dot, Tone::Dim, how_text(session, state)));
     }
     props
 }
 
 /// The glyph of a session's column and its tone.
-fn session_glyph(session: &Session, now: Timestamp) -> (&'static str, Tone) {
+fn session_glyph(session: &Session, now: Timestamp) -> (Mark, Tone) {
     let column = session_column(session, now);
-    (column.glyph(), session_tone(column))
+    (column_mark(column), session_tone(column))
 }
 
 fn head_of(app: &App, ticket: &Ticket) -> Head {
@@ -176,7 +189,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
         Kind::Mission => snapshot.missions.get(id).map_or_else(
             || gone(ticket),
             |mission| Head {
-                glyph: mission_glyph(mission.state),
+                glyph: mission_glyph(mission.state).into(),
                 tone: mission_tone(mission.state),
                 title: mission.mission.title.clone(),
                 props: mission_props(snapshot, mission),
@@ -225,9 +238,13 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                             .join(", ")
                     };
                     let mut props = vec![
-                        prop("▣", tone, if cleaned { "cleaned" } else { "active" }),
                         prop(
-                            "·",
+                            Icon::Drive,
+                            tone,
+                            if cleaned { "cleaned" } else { "active" },
+                        ),
+                        prop(
+                            Icon::Dot,
                             if drive.scope.as_str() == "project" {
                                 Tone::Violet
                             } else {
@@ -235,19 +252,21 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                             },
                             format!("{} scope", drive.scope),
                         ),
-                        prop("·", Tone::Dim, format!("{} lifetime", drive.lifetime)),
-                        prop("·", Tone::Dim, format!("{} layout", drive.layout)),
-                        prop("▸", Tone::Dim, format!("writers: {writers}")),
+                        prop(Icon::Dot, Tone::Dim, format!("{} lifetime", drive.lifetime)),
+                        prop(Icon::Dot, Tone::Dim, format!("{} layout", drive.layout)),
+                        prop(Icon::User, Tone::Dim, format!("writers: {writers}")),
                     ];
                     if let Body::Drive(body) = &ticket.body {
                         props.push(match body.saves.last() {
-                            Some(save) => {
-                                prop("✓", Tone::Green, format!("head {}", short(&save.head)))
-                            }
-                            None => prop("·", Tone::Dim, "never saved"),
+                            Some(save) => prop(
+                                Icon::Commit,
+                                Tone::Green,
+                                format!("head {}", short(&save.head)),
+                            ),
+                            None => prop(Icon::Dot, Tone::Dim, "never saved"),
                         });
                         props.push(prop(
-                            "·",
+                            Icon::Dot,
                             Tone::Dim,
                             format!(
                                 "{} save{}",
@@ -257,7 +276,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         ));
                     }
                     Head {
-                        glyph: "▣",
+                        glyph: Icon::Drive.into(),
                         tone,
                         title: drive.name.clone(),
                         props,
@@ -274,10 +293,10 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                 |decision| {
                     let tone = decision_tone(decision.status);
                     Head {
-                        glyph: "◇",
+                        glyph: Icon::Decision.into(),
                         tone,
                         title: decision.title.clone(),
-                        props: vec![prop("◇", tone, decision.status.as_str())],
+                        props: vec![prop(Icon::Decision, tone, decision.status.as_str())],
                         gone: false,
                     }
                 },
@@ -316,11 +335,11 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                             initiative.status.as_str(),
                         ),
                         prop(
-                            "✓",
+                            Icon::Merge,
                             Tone::Green,
                             format!("{done}/{} merged", missions.len()),
                         ),
-                        prop("◍", Tone::Yellow, format!("{running} running")),
+                        prop(Icon::Running, Tone::Yellow, format!("{running} running")),
                     ];
                     let asked = missions
                         .iter()
@@ -334,11 +353,11 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                     if asked > 0 {
                         props.push(Prop {
                             text_tone: Tone::Accent,
-                            ..prop("◆", Tone::Accent, format!("{asked} need you"))
+                            ..prop(Icon::Needs, Tone::Accent, format!("{asked} need you"))
                         });
                     }
                     Head {
-                        glyph: initiative_glyph(initiative.status),
+                        glyph: initiative_glyph(initiative.status).into(),
                         tone,
                         title: initiative.title.clone(),
                         props,
@@ -350,21 +369,19 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             || gone(ticket),
             |note| {
                 let mut props = vec![
-                    prop("✎", Tone::Dim, note.word),
-                    prop("·", Tone::Dim, note.status),
-                    prop("·", Tone::Dim, format!("{} scope", note.scope)),
+                    prop(Icon::Note, Tone::Dim, note.word),
+                    prop(Icon::Dot, Tone::Dim, note.status),
+                    prop(Icon::Dot, Tone::Dim, format!("{} scope", note.scope)),
                 ];
                 if let Body::Note(view) = &ticket.body {
-                    props.push(prop("▸", Tone::Dim, format!("by {}", view.author)));
-                    props.extend(
-                        view.properties
-                            .iter()
-                            .map(|(name, value)| prop("·", Tone::Dim, format!("{name} {value}"))),
-                    );
+                    props.push(prop(Icon::User, Tone::Dim, format!("by {}", view.author)));
+                    props.extend(view.properties.iter().map(|(name, value)| {
+                        prop(Icon::Dot, Tone::Dim, format!("{name} {value}"))
+                    }));
                 }
-                props.push(prop("·", Tone::Dim, utc(note.written_at)));
+                props.push(prop(Icon::Clock, Tone::Dim, utc(note.written_at)));
                 Head {
-                    glyph: "✎",
+                    glyph: Icon::Note.into(),
                     tone: if note.live { Tone::Fg } else { Tone::Dim },
                     title: note.title.clone(),
                     props,
@@ -373,7 +390,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             },
         ),
         Kind::Other => Head {
-            glyph: "·",
+            glyph: Icon::Dot.into(),
             tone: Tone::Dim,
             title: ticket.id.clone(),
             props: Vec::new(),
@@ -385,29 +402,29 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
 fn question_head(question: &Question, now: Timestamp) -> Head {
     let open = question.answer.is_none();
     let (glyph, tone) = if open {
-        ("◆", Tone::Accent)
+        (Icon::Wait, Tone::Accent)
     } else {
-        ("✓", Tone::Green)
+        (Icon::Check, Tone::Green)
     };
     let mut props = vec![prop(glyph, tone, if open { "open" } else { "answered" })];
     if question.blocking {
-        props.push(prop("·", Tone::Accent, "blocking"));
+        props.push(prop(Icon::Dot, Tone::Accent, "blocking"));
     }
     props.push(prop(
-        "·",
+        Icon::Dot,
         Tone::Dim,
         crate::note::scope_text(question.scope()),
     ));
     props.push(prop(
-        "▸",
+        Icon::User,
         Tone::Dim,
         format!("asked by the {}", question.role),
     ));
     if let Some(session) = question.session {
-        props.push(prop("·", Tone::Dim, session.to_string()));
+        props.push(prop(Icon::Session, Tone::Dim, session.to_string()));
     }
     props.push(prop(
-        "·",
+        Icon::Clock,
         Tone::Dim,
         format!(
             "{} ago",
@@ -418,7 +435,7 @@ fn question_head(question: &Question, now: Timestamp) -> Head {
         ),
     ));
     Head {
-        glyph,
+        glyph: glyph.into(),
         tone,
         title: question.first_line().to_owned(),
         props,
@@ -495,10 +512,11 @@ fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], pal: Pal) {
     if rect.height < 3 {
         return;
     }
-    boxed(frame, rect, pal.faint(), Some("Properties"));
-    let gw = props
+    boxed(frame, rect, pal, pal.faint(), Some("Properties"));
+    let glyphs: Vec<String> = props.iter().map(|prop| prop.glyph.show(&pal)).collect();
+    let gw = glyphs
         .iter()
-        .map(|prop| width_of(&prop.glyph))
+        .map(|glyph| width_of(glyph))
         .max()
         .unwrap_or(1)
         + 2;
@@ -508,7 +526,8 @@ fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], pal: Pal) {
         if y + 1 >= rect.height {
             break;
         }
-        put(frame, rect, 2, y, &row.glyph, pal.tone(row.glyph_tone));
+        let glyph = glyphs.get(i).map_or("", String::as_str);
+        put(frame, rect, 2, y, glyph, pal.tone(row.glyph_tone));
         put(
             frame,
             rect,
@@ -543,12 +562,9 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
     };
     let card = card_of(area);
     fade(frame, area, card, pal);
-    boxed(frame, card, pal.accent(), None);
+    boxed(frame, card, pal, pal.accent(), None);
     // The rule under the breadcrumb joins the card's two sides.
-    let rule = format!(
-        "├{}┤",
-        "─".repeat(usize::from(card.width.saturating_sub(2)))
-    );
+    let rule = rule_of(pal, card.width);
     put(frame, card, 0, 2, &rule, pal.accent());
     let inner = Rect::new(
         card.x + 2,
@@ -558,7 +574,14 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
     );
     let head = head_of(app, ticket);
     draw_crumb(frame, inner, app, ticket, &head, pal);
-    put(frame, inner, 0, 3, head.glyph, pal.tone(head.tone));
+    put(
+        frame,
+        inner,
+        0,
+        3,
+        &head.glyph.show(&pal),
+        pal.tone(head.tone),
+    );
     put(
         frame,
         inner,
@@ -622,14 +645,21 @@ fn draw_crumb(
     let mut x = 0;
     for (text, style) in [
         (app.project_name().to_owned(), pal.dim()),
-        (" › ".to_owned(), pal.faint()),
+        (format!(" {} ", pal.icon(Icon::Arrow)), pal.faint()),
         (ticket.kind.page().to_owned(), pal.dim()),
-        (" › ".to_owned(), pal.faint()),
+        (format!(" {} ", pal.icon(Icon::Arrow)), pal.faint()),
     ] {
         put(frame, inner, x, 0, &text, style);
         x += width_of(&text);
     }
-    put(frame, inner, x, 0, head.glyph, pal.tone(head.tone));
+    put(
+        frame,
+        inner,
+        x,
+        0,
+        &head.glyph.show(&pal),
+        pal.tone(head.tone),
+    );
     let label = format!("{}  {}", ticket.id, head.title);
     let room = usize::from(leave_x.saturating_sub(x + 4));
     put(frame, inner, x + 2, 0, &clip(&label, room), pal.fg());
@@ -676,11 +706,11 @@ fn wrapped(text: &str, width: u16, tone: Tone) -> Vec<Line> {
 }
 
 /// A milestone or a fix item with its box, its title and its identifier.
-fn checked_line(item: &Checked, width: u16) -> Line {
+fn checked_line(item: &Checked, width: u16, pal: Pal) -> Line {
     let (mark, mark_tone, title_tone) = if item.done {
-        ("☑", Tone::Green, Tone::Dim)
+        (pal.icon(Icon::Boxed), Tone::Green, Tone::Dim)
     } else {
-        ("☐", Tone::Dim, Tone::Fg)
+        (pal.icon(Icon::Box), Tone::Dim, Tone::Fg)
     };
     let room = usize::from(width).saturating_sub(item.id.chars().count() + 4);
     vec![
@@ -690,15 +720,29 @@ fn checked_line(item: &Checked, width: u16) -> Line {
     ]
 }
 
-fn overview_lines(mission: &MissionSnapshot, body: &MissionBody, width: u16) -> Vec<Line> {
+fn overview_lines(
+    mission: &MissionSnapshot,
+    body: &MissionBody,
+    width: u16,
+    pal: Pal,
+) -> Vec<Line> {
     let mut lines = wrapped(&mission.mission.body, width, Tone::Fg);
     lines.push(Vec::new());
     lines.push(heading("Done when"));
-    lines.extend(body.milestones.iter().map(|item| checked_line(item, width)));
+    lines.extend(
+        body.milestones
+            .iter()
+            .map(|item| checked_line(item, width, pal)),
+    );
     for round in &body.rounds {
         lines.push(Vec::new());
         lines.push(heading(&round.name));
-        lines.extend(round.items.iter().map(|item| checked_line(item, width)));
+        lines.extend(
+            round
+                .items
+                .iter()
+                .map(|item| checked_line(item, width, pal)),
+        );
     }
     if let Some(problem) = &body.problem {
         lines.push(Vec::new());
@@ -707,7 +751,7 @@ fn overview_lines(mission: &MissionSnapshot, body: &MissionBody, width: u16) -> 
     lines
 }
 
-fn activity_lines(body: &MissionBody) -> Vec<Line> {
+fn activity_lines(body: &MissionBody, pal: Pal) -> Vec<Line> {
     if body.events.is_empty() {
         return vec![text_line(
             body.problem
@@ -720,7 +764,7 @@ fn activity_lines(body: &MissionBody) -> Vec<Line> {
         .iter()
         .map(|event| {
             vec![
-                ("◦ ".to_owned(), Tone::Faint, false),
+                (format!("{} ", pal.icon(Icon::Bullet)), Tone::Faint, false),
                 (format!("{:<22}", event.name), Tone::Fg, false),
                 (format!("{:<10}", event.actor), Tone::Dim, false),
                 (utc(event.at), Tone::Faint, false),
@@ -785,7 +829,14 @@ fn draw_sessions(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, 
         };
         let x = at * width;
         let tone = session_tone(*column);
-        put(frame, main, x, 0, column.glyph(), pal.tone(tone));
+        put(
+            frame,
+            main,
+            x,
+            0,
+            &column_mark(*column).show(&pal),
+            pal.tone(tone),
+        );
         // A column too narrow for its name shows its count only.
         let heading = if width >= 15 {
             format!("{} {}", column.title(), cards.len())
@@ -813,7 +864,14 @@ fn draw_sessions(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, 
                 }
             }
             let sel = |style: Style| if on { pal.sel() } else { style };
-            put(frame, main, x, y, column.glyph(), sel(pal.tone(tone)));
+            put(
+                frame,
+                main,
+                x,
+                y,
+                &column_mark(*column).show(&pal),
+                sel(pal.tone(tone)),
+            );
             put(frame, main, x + 2, y, &clip(&card.id, room), sel(pal.fg()));
             let how = format!("{} · {}", card.role, card.corner);
             put(
@@ -871,7 +929,7 @@ fn draw_live(
             )
         });
     let header = vec![
-        ("◍ ".to_owned(), Tone::Yellow, false),
+        (format!("{} ", pal.spin()), Tone::Yellow, false),
         (format!("{}{facts}", live.session), Tone::Dim, false),
     ];
     draw_log(frame, main, Some(header), &live.lines, ticket, pal);
@@ -924,7 +982,7 @@ fn progress(snapshot: &Snapshot, initiative: &str) -> (usize, usize) {
     (done, ids.len())
 }
 
-fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16) -> Vec<Line> {
+fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line> {
     let goal = snapshot
         .ledger
         .initiatives
@@ -941,7 +999,7 @@ fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16) -> Vec<
     lines.push(Vec::new());
     lines.push(heading("Progress"));
     lines.push(vec![
-        (bar(done, total), tone, false),
+        (pal.bars(&bar(done, total)), tone, false),
         (
             format!("  {done} of {total} missions merged"),
             Tone::Dim,
@@ -992,7 +1050,7 @@ fn draw_initiative_missions(
             main,
             1,
             y,
-            mission_glyph(mission.state),
+            pal.icon(mission_glyph(mission.state)),
             sel(pal.tone(mission_tone(mission.state))),
         );
         put(frame, main, 3, y, id, sel(pal.dim()));
@@ -1150,13 +1208,13 @@ fn draw_browser(
         let x = u16::try_from(1 + node.depth * 2).unwrap_or(1);
         let (glyph, name, style) = if node.dir {
             let glyph = if ticket.open.contains(&node.path) {
-                "▾"
+                pal.icon(Icon::DirOpen)
             } else {
-                "▸"
+                pal.icon(Icon::DirShut)
             };
             (glyph, format!("{}/", node.name), pal.bold())
         } else {
-            ("▤", node.name.clone(), pal.fg())
+            (pal.icon(Icon::File), node.name.clone(), pal.fg())
         };
         put(frame, main, x, y, glyph, sel(pal.dim()));
         let room = usize::from(main.width.saturating_sub(x + 2));
@@ -1166,7 +1224,7 @@ fn draw_browser(
 
 /// The saves of a drive, newest first, each with its commit, the role, its moment and its
 /// message.
-fn history_lines(body: &DriveBody, cleaned: bool) -> Vec<Line> {
+fn history_lines(body: &DriveBody, cleaned: bool, pal: Pal) -> Vec<Line> {
     if let Some(problem) = &body.problem {
         return vec![text_line(problem.clone(), Tone::Red)];
     }
@@ -1183,7 +1241,7 @@ fn history_lines(body: &DriveBody, cleaned: bool) -> Vec<Line> {
         .rev()
         .map(|save| {
             vec![
-                ("✓ ".to_owned(), Tone::Green, false),
+                (format!("{} ", pal.icon(Icon::Check)), Tone::Green, false),
                 (short(&save.head), Tone::Dim, false),
                 (format!("  {:<9}", saved_by(save)), Tone::Dim, false),
                 (format!("{}  ", utc(save.at)), Tone::Faint, false),
@@ -1193,7 +1251,7 @@ fn history_lines(body: &DriveBody, cleaned: bool) -> Vec<Line> {
         .collect()
 }
 
-fn question_lines(app: &App, ticket: &Ticket, width: u16) -> Vec<Line> {
+fn question_lines(app: &App, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line> {
     let Some(question) = app
         .snapshot
         .ledger
@@ -1232,7 +1290,10 @@ fn question_lines(app: &App, ticket: &Ticket, width: u16) -> Vec<Line> {
                 Mode::Typing(_) | Mode::Browse | Mode::Confirm(_) => None,
             };
             lines.push(match typing {
-                Some(typing) => text_line(format!("{}▏", typing.text), Tone::Fg),
+                Some(typing) => text_line(
+                    format!("{}{}", typing.text, pal.icon(Icon::Caret)),
+                    Tone::Fg,
+                ),
                 None => text_line(format!("Answer {}…   (a)", question.id), Tone::Faint),
             });
         }
@@ -1240,7 +1301,7 @@ fn question_lines(app: &App, ticket: &Ticket, width: u16) -> Vec<Line> {
     lines
 }
 
-fn note_lines(ticket: &Ticket, view: &NoteView, width: u16) -> Vec<Line> {
+fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Line> {
     let mut lines = wrapped(&view.body, width, Tone::Fg);
     if view.links.is_empty() {
         return lines;
@@ -1255,12 +1316,12 @@ fn note_lines(ticket: &Ticket, view: &NoteView, width: u16) -> Vec<Line> {
             openable - 1 == ticket.sel
         };
         let (mark, tone) = if on {
-            ("› ", Tone::Fg)
+            (format!("{} ", pal.icon(Icon::Arrow)), Tone::Fg)
         } else {
-            ("  ", Tone::Dim)
+            ("  ".to_owned(), Tone::Dim)
         };
         lines.push(vec![
-            (mark.to_owned(), Tone::Accent, false),
+            (mark, Tone::Accent, false),
             (
                 clip(&link.text, usize::from(width).saturating_sub(2)),
                 tone,
@@ -1298,12 +1359,12 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                     draw_lines(
                         frame,
                         main,
-                        &overview_lines(mission, body, main.width),
+                        &overview_lines(mission, body, main.width, pal),
                         ticket,
                         pal,
                     );
                 }
-                "Activity" => draw_lines(frame, main, &activity_lines(body), ticket, pal),
+                "Activity" => draw_lines(frame, main, &activity_lines(body, pal), ticket, pal),
                 "Sessions" => draw_sessions(frame, main, app, ticket, pal),
                 "Live" => draw_live(frame, main, app, ticket, body, pal),
                 "Drive" => {
@@ -1321,7 +1382,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 snapshot.ledger.drives.iter().any(|info| {
                     info.drive.id.to_string() == ticket.id && info.drive.cleaned.is_some()
                 });
-            draw_lines(frame, main, &history_lines(body, cleaned), ticket, pal);
+            draw_lines(frame, main, &history_lines(body, cleaned, pal), ticket, pal);
         }
         (Body::Drive(_), Kind::Drive, _) => {
             draw_browser(frame, main, app, ticket, ticket.id.parse().ok(), pal);
@@ -1330,7 +1391,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
             draw_lines(
                 frame,
                 main,
-                &note_lines(ticket, view, main.width),
+                &note_lines(ticket, view, main.width, pal),
                 ticket,
                 pal,
             );
@@ -1353,7 +1414,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
             draw_lines(
                 frame,
                 main,
-                &question_lines(app, ticket, main.width),
+                &question_lines(app, ticket, main.width, pal),
                 ticket,
                 pal,
             );
@@ -1362,7 +1423,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
             draw_session_log(frame, main, ticket, body, pal);
         }
         (_, Kind::Initiative, "Overview") => {
-            let lines = initiative_overview(snapshot, ticket, main.width);
+            let lines = initiative_overview(snapshot, ticket, main.width, pal);
             draw_lines(frame, main, &lines, ticket, pal);
         }
         (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),

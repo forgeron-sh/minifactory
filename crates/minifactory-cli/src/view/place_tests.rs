@@ -11,6 +11,7 @@ use ratatui::backend::TestBackend;
 
 use super::app::App;
 use super::draw::draw_with;
+use super::look::Look;
 use super::model::{Facts, Section, count, items, place, read};
 use super::screen_tests::screen_of;
 use super::tests::Fixture;
@@ -267,7 +268,7 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
 
     // `view`: Home's counts line, and the sidebar's Inbox count and its two counts.
     let snapshot = read(&f.store, f.now).expect("reads");
-    let screen = rendered(&App::new(snapshot));
+    let screen = rendered(&App::new(snapshot).with_look(Look::still()));
     let header = format!(
         "◆ {waiting} need you    ◍ {running} running    ○ {queued} queued    ● {done} done"
     );

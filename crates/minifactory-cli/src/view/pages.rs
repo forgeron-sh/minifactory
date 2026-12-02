@@ -6,6 +6,7 @@ use minifactory_model::{
     Ending, MissionSnapshot, MissionState, Session, SessionEnd, SessionState, Timestamp,
 };
 
+use super::icons::Icon;
 use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 
 /// The pages this mission builds, in the order of the sidebar.
@@ -20,10 +21,11 @@ pub enum Page {
     Notebooks,
     Decisions,
     Questions,
+    Settings,
 }
 
 impl Page {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Home,
         Self::Inbox,
         Self::Initiatives,
@@ -33,6 +35,7 @@ impl Page {
         Self::Notebooks,
         Self::Decisions,
         Self::Questions,
+        Self::Settings,
     ];
 
     pub const fn title(self) -> &'static str {
@@ -46,26 +49,27 @@ impl Page {
             Self::Notebooks => "Notebooks",
             Self::Decisions => "Decisions",
             Self::Questions => "Questions",
+            Self::Settings => "Settings",
         }
     }
 
-    /// The glyph of the sidebar's entry.
-    pub const fn glyph(self) -> &'static str {
+    /// The mark of the sidebar's entry.
+    pub const fn glyph(self) -> Icon {
         match self {
-            Self::Home => "⌂",
-            Self::Inbox => "◆",
-            Self::Initiatives => "▲",
-            Self::Missions => "◍",
-            Self::Sessions => "▸",
-            Self::Drives => "▣",
-            Self::Notebooks => "✎",
-            Self::Decisions => "◇",
-            Self::Questions => "◆",
+            Self::Home => Icon::Home,
+            Self::Inbox => Icon::Needs,
+            Self::Initiatives => Icon::Initiative,
+            Self::Missions => Icon::Running,
+            Self::Sessions => Icon::Session,
+            Self::Drives => Icon::Drive,
+            Self::Notebooks => Icon::Note,
+            Self::Decisions => Icon::Decision,
+            Self::Questions => Icon::Wait,
+            Self::Settings => Icon::Settings,
         }
     }
 
-    /// The key that shows the page, with DEC-0060's numbers; `0` is Settings, which
-    /// waits for a later mission.
+    /// The key that shows the page, with DEC-0060's numbers; `0` is Settings.
     pub const fn digit(self) -> char {
         match self {
             Self::Home => '1',
@@ -77,6 +81,7 @@ impl Page {
             Self::Notebooks => '7',
             Self::Decisions => '8',
             Self::Questions => '9',
+            Self::Settings => '0',
         }
     }
 
@@ -94,7 +99,8 @@ impl Page {
             | Self::Drives
             | Self::Notebooks
             | Self::Decisions
-            | Self::Questions => false,
+            | Self::Questions
+            | Self::Settings => false,
         }
     }
 
@@ -111,6 +117,20 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// The word `view.toml` keeps.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Board => "board",
+            Self::List => "list",
+        }
+    }
+
+    pub fn parse(key: &str) -> Option<Self> {
+        [Self::Board, Self::List]
+            .into_iter()
+            .find(|layout| layout.key() == key)
+    }
+
     pub const fn other(self) -> Self {
         match self {
             Self::Board => Self::List,
@@ -264,16 +284,16 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
 }
 
 /// The glyph of a mission's own state, in every column, row, card and ticket (DEC-0060).
-pub const fn mission_glyph(state: MissionState) -> &'static str {
+pub const fn mission_glyph(state: MissionState) -> Icon {
     match state {
-        MissionState::Draft => "◌",
-        MissionState::Ready => "○",
-        MissionState::Running => "◍",
-        MissionState::Review => "◉",
-        MissionState::Done => "●",
-        MissionState::Problem => "✕",
-        MissionState::Held => "‖",
-        MissionState::Abandoned => "⊘",
+        MissionState::Draft => Icon::Draft,
+        MissionState::Ready => Icon::Ready,
+        MissionState::Running => Icon::Running,
+        MissionState::Review => Icon::Review,
+        MissionState::Done => Icon::Done,
+        MissionState::Problem => Icon::Problem,
+        MissionState::Held => Icon::Held,
+        MissionState::Abandoned => Icon::Abandoned,
     }
 }
 
@@ -306,7 +326,7 @@ impl MissionColumn {
         }
     }
 
-    pub const fn glyph(self) -> &'static str {
+    pub const fn glyph(self) -> Icon {
         match self {
             Self::Draft => mission_glyph(MissionState::Draft),
             Self::Ready => mission_glyph(MissionState::Ready),
@@ -518,12 +538,13 @@ impl SessionColumn {
         }
     }
 
-    pub const fn glyph(self) -> &'static str {
+    /// The mark of the column. A running session spins where it is drawn.
+    pub const fn glyph(self) -> Icon {
         match self {
-            Self::Running => "◍",
-            Self::Waiting => "◆",
-            Self::Ended => "✓",
-            Self::Failed => "✗",
+            Self::Running => Icon::Running,
+            Self::Waiting => Icon::Wait,
+            Self::Ended => Icon::Check,
+            Self::Failed => Icon::Fail,
         }
     }
 }

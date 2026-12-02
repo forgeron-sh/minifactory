@@ -14,6 +14,7 @@ use super::act::Act;
 use super::act_tests::{Seen, k, typed};
 use super::app::App;
 use super::ledger_tests::ledger;
+use super::look::Look;
 use super::model::{Snapshot, read};
 use super::saved::{FILE, SavedViews, parse, render};
 use super::screen_tests::{Script, key, screen_of};
@@ -65,7 +66,9 @@ impl Config {
 }
 
 fn app_with(f: &Fixture, saved: SavedViews) -> App {
-    App::new(read(&f.store, f.now).expect("reads")).with_saved(saved)
+    App::new(read(&f.store, f.now).expect("reads"))
+        .with_look(Look::still())
+        .with_saved(saved)
 }
 
 fn press(app: &mut App, keys: Vec<KeyEvent>) {
@@ -571,6 +574,10 @@ impl World for Viewing<'_> {
 
     fn saved_views(&mut self, _snapshot: &Snapshot) -> SavedViews {
         self.saved.take().expect("asked once, at the start")
+    }
+
+    fn settings(&mut self, snapshot: &Snapshot) -> super::settings::Settings {
+        self.seen.settings(snapshot)
     }
 }
 

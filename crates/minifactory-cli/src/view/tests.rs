@@ -13,6 +13,7 @@ use minifactory_model::{
 use minifactory_store::{Record, Store};
 use serde_json::Value;
 
+use super::look::Look;
 use super::model::{Section, Snapshot, count, detail, items, read};
 use super::ticket::{Body, Ticket};
 
@@ -629,7 +630,7 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
             .text()
     });
     let other = elsewhere();
-    let mut app = App::new(read_seeded(&f));
+    let mut app = App::new(read_seeded(&f)).with_look(Look::still());
     other.here(|| {
         app.handle(Action::Enter);
     });
