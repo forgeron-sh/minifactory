@@ -1,6 +1,6 @@
 +++
 id = "MIS-0096"
-title = "Hardening: `run`, sessions, logs, the live screen, `view` and `view --all` close twenty-two notebook notes"
+title = "Hardening: `run`, sessions, logs, the live screen, `view` and `view --all` close twenty notebook notes"
 status = "draft"
 lane = "full"
 difficulty = "high"
@@ -33,13 +33,6 @@ touches = [
   "crates/minifactory-cli/src/drive.rs",
   "crates/minifactory-cli/src/milestone.rs",
   "crates/minifactory-cli/src/view.rs",
-  "crates/minifactory-cli/src/view/app.rs",
-  "crates/minifactory-cli/src/view/draw.rs",
-  "crates/minifactory-cli/src/view/draw_tests.rs",
-  "crates/minifactory-cli/src/view/model.rs",
-  "crates/minifactory-cli/src/overview.rs",
-  "crates/minifactory-cli/src/overview/screen.rs",
-  "crates/minifactory-cli/src/overview/screen_tests.rs",
   "crates/minifactory-cli/src/instructions.rs",
   "crates/minifactory-cli/instructions/coder.md",
   "crates/minifactory-cli/Cargo.toml",
@@ -54,8 +47,6 @@ touches = [
   "instructions/CHANGELOG.md",
   "work/notebook/NB-0095-save-warnings-are-shown-only-when-run-ends.md",
   "work/notebook/NB-0146-four-signal-tests-failed-once-under-load.md",
-  "work/notebook/NB-0150-the-overview-terminal-wiring-has-no-pty-test.md",
-  "work/notebook/NB-0151-an-opened-project-footer-says-q-quit.md",
   "work/notebook/NB-0167-the-sweep-s-quiet-grace-has-no-test.md",
   "work/notebook/NB-0183-signal-tests-failed-once-under-load.md",
   "work/notebook/NB-0184-tests-written-is-accepted-with-no-commit.md",
@@ -80,7 +71,7 @@ drives = []
 
 ## Objective
 
-Twenty-two notes of `work/notebook/` describe weak spots around `run`, its sessions and logs, the live screen, `view`, `view --all` and the command line: tests that wait without a deadline and fail under load, behaviours with no test (the sweep's quiet grace, the end that falls back without its log, the overview's terminal wiring), small output defects, and the questions DEC-0053 answered (NB-0184, NB-0189, NB-0191, NB-0199, NB-0203 and the signal tests). After this mission each of them is fixed, proven by a test, or closed as obsolete with its reason, and its note says so. The reviewer observes it through the commands' output in each form, the pseudo-terminal tests, and the note files. This mission runs after MIS-0090, MIS-0091 and MIS-0092, which change `run.rs` and `orchestrate.rs`: the coder starts from the base once they are merged and rebases on them, not on the commit this mission was written at.
+Twenty notes of `work/notebook/` describe weak spots around `run`, its sessions and logs, the live screen, `view`, `view --all` and the command line: tests that wait without a deadline and fail under load, behaviours with no test (the sweep's quiet grace, the end that falls back without its log, the overview's terminal wiring), small output defects, and the questions DEC-0053 answered (NB-0184, NB-0189, NB-0191, NB-0199, NB-0203 and the signal tests). After this mission each of them is fixed, proven by a test, or closed as obsolete with its reason, and its note says so. The reviewer observes it through the commands' output in each form, the pseudo-terminal tests, and the note files. This mission runs after MIS-0090, MIS-0091 and MIS-0092, which change `run.rs` and `orchestrate.rs`: the coder starts from the base once they are merged and rebases on them, not on the commit this mission was written at.
 
 ## Scope
 
@@ -116,7 +107,7 @@ Twenty-two notes of `work/notebook/` describe weak spots around `run`, its sessi
 
 4. **The live screen draws only what changed, fits wide characters, and tells a stop, tests first.** In `live.rs`, a frame equal to the last one drawn is not written again, and a line is cut by display columns (`unicode-width` 0.2 as a direct dependency, the version already in `Cargo.lock`), so a line of double-width characters never passes the terminal's width (NB-0201). In `orchestrate.rs`, a phase is drawn `● <role> running` only once its session is recorded, so a refused launch never shows it; a stop decided before any launch (a waiting question, a draft) draws the screen with the mission's history and the stop; and a stop in the human form has one blank line before its `✗` line, as a success has before its `✓` line (NB-0228, its first two points; NB-0227, its first). A pseudo-terminal test in `run_screen.rs` runs `run MIS-0001 MIS-0002` and checks each title line appears once in the frames of its mission; if it fails, the cause is fixed and NB-0221 closes `fixed`, else it closes `obsolete` naming the test (NB-0221). Unit tests of `render` and `Screen` in `live.rs`; pseudo-terminal tests in `run_screen.rs` for the refused launch, the stop before launch with history, and the blank line. Closes NB-0201, NB-0221, NB-0227, NB-0228.
 
-5. **`view --all` is tested on a terminal, an opened project's footer says `q back`, and human `show` aligns its fields, tests first.** A pseudo-terminal test in `tests/cli/overview.rs` of `view --all` with one project, reusing the harness of `tests/cli/view.rs`'s `pty` module (exists; shared within the test crate if needed): Enter opens the project, Ctrl-C there returns to the overview with its confirmation shown, `y` exits 0; Ctrl-C twice exits 0; TERM exits 143; each leaves the terminal in canonical mode with echo, the alternate screen left once (NB-0150). In an opened project the footer reads `q back`; `view` alone still reads `q quit` (NB-0151). The human form of `show <MIS-ID>` prints `touches`, `lane`, `difficulty` and `model` as one row each, the name dimmed in a column as wide as `difficulty` plus two spaces, the value in normal text, touches separated by two spaces, as the prototype of DEC-0041 shows; the plain and JSON forms are unchanged byte for byte (NB-0197). NB-0203 closes `obsolete`: MIS-0068 made `view --all` count `view`'s NEEDS YOU (`status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place` in `view/place_tests.rs`). NB-0212 closes `obsolete` with the line given in Notes. Draw tests in `view/draw_tests.rs`, a test in `tests/cli/read.rs` through `run_form`.
+5. **Human `show` aligns its fields, tests first.** The human form of `show <MIS-ID>` prints `touches`, `lane`, `difficulty` and `model` as one row each, the name dimmed in a column as wide as `difficulty` plus two spaces, the value in normal text, touches separated by two spaces, as the prototype of DEC-0041 shows; the plain and JSON forms are unchanged byte for byte (NB-0197). NB-0203 closes `obsolete`: MIS-0068 made `view --all` count `view`'s NEEDS YOU (`status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place` in `view/place_tests.rs`). NB-0212 closes `obsolete` with the line given in Notes. A test in `tests/cli/read.rs` through `run_form`. `view`, `view --all` and `src/view/**`, `src/overview/**` are not touched: the view redesign (MIS-0100, MIS-0101, in another session) rewrites them and takes NB-0150 and NB-0151.
 
 ## Checklist
 
@@ -136,10 +127,8 @@ Twenty-two notes of `work/notebook/` describe weak spots around `run`, its sessi
 - [ ] After a reviewer session in a mission's worktree, its drive folder is writable once `run` has ended; a fixer launched after a reviewer gets the folder writable and saves it. Shown by end-to-end tests.
 - [ ] On the live screen, two redraws of an unchanged frame write the frame once; a log line of double-width characters drawn at 40 columns takes at most 40 columns. Shown by unit tests in `live.rs`.
 - [ ] On a pseudo-terminal: a launch refused after the plan never shows `● coder running`; `run` on a mission whose coder waits for an answer draws the coder's ended phase and the stop; a stop has a blank line before its `✗` line; `run MIS-0001 MIS-0002` shows each mission's title line once in its frames. Shown by tests in `run_screen.rs`.
-- [ ] On a pseudo-terminal, `view --all`: Enter, Ctrl-C, then `y` exits 0; Ctrl-C twice exits 0; TERM exits 143; each leaves the terminal canonical with echo and the alternate screen left once. Shown by tests in `tests/cli/overview.rs`.
-- [ ] The footer of a project opened from `view --all` reads `q back` and not `q quit`; the footer of `view` reads `q quit`, in the list and in a detail. Shown by draw tests.
 - [ ] Human `show MIS-0001` prints `touches`, `lane`, `difficulty`, `model` rows with their values starting in one column; plain and JSON `show` are byte for byte what they were. Shown by a test through `run_form` and the existing read tests.
-- [ ] Each of the twenty-two notes in `touches` has `status` `fixed` or `obsolete` and `disposition` naming MIS-0096, and DEC-0053 for NB-0146, NB-0183, NB-0184, NB-0189, NB-0191, NB-0193, NB-0199 and NB-0203; NB-0186, NB-0187 and NB-0226 are unchanged. Shown by `grep -H '^status\|^disposition'` over those files.
+- [ ] Each of the twenty notes in `touches` has `status` `fixed` or `obsolete` and `disposition` naming MIS-0096, and DEC-0053 for NB-0146, NB-0183, NB-0184, NB-0189, NB-0191, NB-0193, NB-0199 and NB-0203; NB-0186, NB-0187 and NB-0226 are unchanged. Shown by `grep -H '^status\|^disposition'` over those files.
 - [ ] Preserved behaviour: every existing test passes with its assertions unchanged, apart from those of the behaviours this mission changes (exit 2 for a malformed identifier, committed tests before `tests-written`, the launch variable, the waits of milestone 1, the human `show` layout), each change named in the report. `git diff --stat` against the starting commit lists only files in `touches` and this mission's folder.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
