@@ -931,3 +931,72 @@ fn a_steward_session_is_never_resumed() {
         "{all:?}"
     );
 }
+
+// A steward session's drive is cleaned by the human with `drive clean` (DEC-0052).
+
+/// `run --steward` with an agent that exits 7, then the identifier of the drive it made.
+fn ended_steward_drive(setup: &Setup) -> String {
+    let run = steward_run(setup, &[("AGENT_EXIT", "7")], &[]);
+    assert_eq!(run.code, 7, "{}", run.stderr);
+    let store = setup.repo.store();
+    let drives: Vec<String> = store
+        .list::<DriveId>()
+        .unwrap()
+        .ids
+        .into_iter()
+        .filter(|id| store.read::<Drive>(*id).unwrap().unwrap().snapshot.scope == Scope::Session)
+        .map(|id| id.to_string())
+        .collect();
+    assert_eq!(drives.len(), 1, "{drives:?}");
+    drives[0].clone()
+}
+
+#[test]
+fn drive_clean_of_an_ended_steward_sessions_drive_cleans_it() {
+    let (setup, _) = setup();
+    let drive = ended_steward_drive(&setup);
+    let run = setup.repo.run(&["drive", "clean", &drive]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let shown = setup.repo.run(&["show", &drive, "--json"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        !shown.json()["snapshot"]["cleaned"].is_null(),
+        "{}",
+        shown.stdout
+    );
+}
+
+#[test]
+fn drive_clean_with_no_identifier_cleans_a_steward_sessions_drive() {
+    let (setup, _) = setup();
+    let drive = ended_steward_drive(&setup);
+    let run = setup.repo.run(&["drive", "clean"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains(&format!("cleaned {drive} ")),
+        "{}",
+        run.stdout
+    );
+    let shown = setup.repo.run(&["show", &drive, "--json"]);
+    assert!(
+        !shown.json()["snapshot"]["cleaned"].is_null(),
+        "{}",
+        shown.stdout
+    );
+}
+
+#[test]
+fn drive_clean_of_a_steward_sessions_drive_under_the_steward_marker_exits_3() {
+    let (setup, _) = setup();
+    let drive = ended_steward_drive(&setup);
+    let before = state_of(&setup.repo.path);
+    let run = setup.run_with(
+        &setup.repo.path,
+        Some("steward"),
+        &[],
+        &["drive", "clean", &drive],
+    );
+    run.assert_one_line_refusal();
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert_eq!(state_of(&setup.repo.path), before);
+}
