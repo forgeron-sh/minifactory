@@ -342,6 +342,98 @@ impl Command {
     }
 }
 
+impl Command {
+    /// Whether the steward may run this command (DEC-0051): every command that does not
+    /// write, `initiative new` and `question ask`. One exhaustive match beside
+    /// [`Command::writes`]: a new writing command is refused to the steward until it is
+    /// classed here.
+    pub fn steward_may(&self) -> bool {
+        match self {
+            Command::Init { .. }
+            | Command::Checks
+            | Command::Sync
+            | Command::Run { .. }
+            | Command::Worktree { .. }
+            | Command::Merge { .. }
+            | Command::Orchestrate { .. }
+            | Command::Answer { .. } => false,
+            Command::Agents { check } => *check,
+            Command::List { .. }
+            | Command::Show { .. }
+            | Command::Search { .. }
+            | Command::Diff { .. }
+            | Command::Notebook { .. }
+            | Command::Notes(_)
+            | Command::Log { .. }
+            | Command::Logs { .. }
+            | Command::Status
+            | Command::Instructions { .. }
+            | Command::View { .. } => true,
+            Command::Decision(command) => match command {
+                DecisionCommand::Propose { .. }
+                | DecisionCommand::Accept { .. }
+                | DecisionCommand::Reject { .. }
+                | DecisionCommand::Supersede { .. } => false,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::New { .. }
+                | InitiativeCommand::Show { .. }
+                | InitiativeCommand::List => true,
+                InitiativeCommand::Activate { .. }
+                | InitiativeCommand::Done { .. }
+                | InitiativeCommand::Abandon { .. } => false,
+            },
+            Command::Mission(command) => match command {
+                MissionCommand::New { .. }
+                | MissionCommand::Ready { .. }
+                | MissionCommand::Resolve { .. }
+                | MissionCommand::Hold { .. }
+                | MissionCommand::Release { .. }
+                | MissionCommand::Abandon { .. } => false,
+            },
+            Command::Milestone(command) => match command {
+                MilestoneCommand::Start { .. }
+                | MilestoneCommand::TestsWritten { .. }
+                | MilestoneCommand::ImplementationDone { .. }
+                | MilestoneCommand::Done { .. } => false,
+            },
+            Command::Review(command) => match command {
+                ReviewCommand::Valid { .. } | ReviewCommand::NotValid { .. } => false,
+            },
+            Command::Fix(command) => match command {
+                FixCommand::Start { .. } | FixCommand::Done { .. } => false,
+            },
+            Command::Drive(command) => match command {
+                DriveCommand::Create { .. }
+                | DriveCommand::Save { .. }
+                | DriveCommand::Restore { .. }
+                | DriveCommand::Clean { .. }
+                | DriveCommand::Caps { .. } => false,
+                DriveCommand::Status { .. } => true,
+            },
+            Command::Question(command) => match command {
+                QuestionCommand::Ask { .. } => true,
+            },
+            Command::Rules(command) => match command {
+                RulesCommand::Check => true,
+            },
+            Command::Note(command) => match command {
+                NoteCommand::Write(_)
+                | NoteCommand::Claim { .. }
+                | NoteCommand::Fix { .. }
+                | NoteCommand::Mitigate { .. }
+                | NoteCommand::Obsolete { .. }
+                | NoteCommand::Archive { .. }
+                | NoteCommand::MoveToProject { .. }
+                | NoteCommand::Accept { .. }
+                | NoteCommand::Acknowledge { .. }
+                | NoteCommand::Close { .. }
+                | NoteCommand::Import { .. } => false,
+            },
+        }
+    }
+}
+
 /// The six note types of DEC-0046 that `note write` takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum NoteType {

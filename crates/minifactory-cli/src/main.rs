@@ -48,6 +48,7 @@ use std::process::ExitCode;
 
 use clap::FromArgMatches;
 use clap::error::ErrorKind;
+use minifactory_model::Role;
 
 use crate::actor::Actor;
 use crate::cli::{
@@ -106,7 +107,12 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
 fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     // DEC-0035: a malformed role marker is refused before any command that writes.
     if command.writes() {
-        Actor::from_env()?;
+        let actor = Actor::from_env()?;
+        // Before the store is opened: the closed list of what the steward writes is
+        // `Command::steward_may` (DEC-0051).
+        if actor == Actor::Agent(Role::Steward) && !command.steward_may() {
+            return Err(steward_refusal(&command_words()).into());
+        }
     }
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
@@ -269,6 +275,38 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             NoteCommand::Import { dry_run } => note::import(dry_run),
         },
     }
+}
+
+/// The words of the command line that name the command, as the user typed them: the
+/// subcommand path, read from the parser's own tree.
+fn command_words() -> String {
+    let root = help::command();
+    let mut current = &root;
+    let mut words = Vec::new();
+    for arg in std::env::args_os().skip(1) {
+        let Some(arg) = arg.to_str() else { continue };
+        if arg.starts_with('-') {
+            continue;
+        }
+        let Some(next) = current.find_subcommand(arg) else {
+            break;
+        };
+        words.push(arg.to_owned());
+        current = next;
+    }
+    words.join(" ")
+}
+
+/// The refusal of a command the steward may not run: the steward's writes are closed.
+fn steward_refusal(command: &str) -> Failure {
+    Failure::new(
+        format!("cannot run minifactory {command} as agent:steward"),
+        "the steward writes only draft initiatives and non-blocking questions at the project (DEC-0051)",
+        Some(format!(
+            "the human runs minifactory {command}, or the role that owns it does"
+        )),
+    )
+    .refused()
 }
 
 /// The refusal of a note type given to `list` or `search --type`, which read the other

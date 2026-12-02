@@ -230,7 +230,7 @@ fn every_writing_command_but_two_exits_3_under_the_steward_and_writes_nothing() 
     let mut commands: Vec<&[&str]> = WRITING.to_vec();
     commands.push(&["mission", "abandon", "MIS-0001"]);
     for args in commands {
-        if matches!(args[..2], ["initiative", "new"] | ["question", "ask"]) {
+        if matches!(words(args).as_str(), "initiative new" | "question ask") {
             continue;
         }
         let before = state_of(&repo.path);
