@@ -526,3 +526,407 @@ fn the_stewards_refused_link_still_writes_nothing() {
     run.assert_one_line_error();
     assert_eq!(state_of(&repo.path), before);
 }
+
+// Milestone 4: `minifactory run --steward`.
+
+use std::path::{Path, PathBuf};
+
+use crate::run::Setup;
+use minifactory_model::{Drive, DriveId, Scope, SessionEnd};
+
+/// A fake agent: writes its environment, its directory and its arguments to the files
+/// the variables name, waits for `AGENT_HOLD` to exist when it is set, and exits with
+/// `AGENT_EXIT`.
+const AGENT: &str = r#"#!/bin/sh
+if [ -n "$AGENT_ENV" ]; then env > "$AGENT_ENV"; fi
+if [ -n "$AGENT_PWD" ]; then pwd -P > "$AGENT_PWD"; fi
+if [ -n "$AGENT_ARGS" ]; then for arg in "$@"; do printf '%s\n' "$arg"; done > "$AGENT_ARGS"; fi
+if [ -n "$AGENT_STARTED" ]; then : > "$AGENT_STARTED"; fi
+if [ -n "$AGENT_HOLD" ]; then
+    tries=0
+    while [ ! -e "$AGENT_HOLD" ] && [ "$tries" -lt 300 ]; do tries=$((tries + 1)); sleep 0.1; done
+fi
+exit "${AGENT_EXIT:-0}"
+"#;
+
+const STEWARD_PROMPT: &str = "You are the {role} of {mission} on {model}.";
+
+/// A repository with a ready MIS-0001 and the agent above, configured with a model for
+/// the steward and a heartbeat every second.
+fn setup() -> (Setup, PathBuf) {
+    let setup = Setup::new();
+    let agent = setup.repo.outside().join("steward-agent.sh");
+    std::fs::write(&agent, AGENT).unwrap();
+    configure(
+        &setup,
+        &agent,
+        STEWARD_PROMPT,
+        "[models]\nsteward = \"haiku\"\n",
+    );
+    (setup, agent)
+}
+
+fn configure(setup: &Setup, agent: &Path, prompt: &str, models: &str) {
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {:?}]\nprompt = {prompt:?}\nheartbeat_seconds = 1\n{models}",
+        agent.to_str().unwrap()
+    ));
+}
+
+fn path(path: &Path) -> &str {
+    path.to_str().unwrap()
+}
+
+fn sessions(setup: &Setup) -> Vec<Session> {
+    let store = setup.repo.store();
+    store
+        .list::<SessionId>()
+        .unwrap()
+        .ids
+        .into_iter()
+        .map(|id| store.read::<Session>(id).unwrap().unwrap().snapshot)
+        .collect()
+}
+
+fn steward_run(setup: &Setup, envs: &[(&str, &str)], args: &[&str]) -> Run {
+    let mut all = vec!["run", "--steward"];
+    all.extend_from_slice(args);
+    setup.run_with(&setup.repo.path, None, envs, &all)
+}
+
+/// `run`'s own JSON value: the last line, after whatever the agent printed.
+fn last_json(run: &Run) -> Value {
+    serde_json::from_str(run.stdout.lines().last().unwrap()).unwrap()
+}
+
+#[test]
+fn run_steward_records_one_session_bound_to_the_project_and_launches_the_agent_at_the_root() {
+    let (setup, _) = setup();
+    let out = setup.repo.outside();
+    let (env, pwd, args) = (out.join("env"), out.join("pwd"), out.join("args"));
+    // From a folder inside the tree: the agent still starts at the root.
+    let inside = setup.repo.path.join("sub");
+    std::fs::create_dir(&inside).unwrap();
+    let run = setup.run_with(
+        &inside,
+        None,
+        &[
+            ("AGENT_ENV", path(&env)),
+            ("AGENT_PWD", path(&pwd)),
+            ("AGENT_ARGS", path(&args)),
+            ("AGENT_EXIT", "3"),
+            ("MINIFACTORY_ANSWERS", "QST-0009"),
+            ("MINIFACTORY_SESSION", "SES-0099"),
+        ],
+        &["run", "--steward", "--json"],
+    );
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    let value = last_json(&run);
+    assert_eq!(value["mission"], Value::Null, "{value}");
+    assert_eq!(value["role"], "steward", "{value}");
+    assert_eq!(value["session"], "SES-0001", "{value}");
+    assert_eq!(value["status"], 3, "{value}");
+
+    let all = sessions(&setup);
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(all[0].role, Role::Steward);
+    assert_eq!(all[0].mission, None);
+    assert!(matches!(
+        all[0].end,
+        Some(SessionEnd::Ended {
+            how: Ending::Exited { code: 3 },
+            ..
+        })
+    ));
+    let store = setup.repo.store();
+    let history = store.history::<Session>(SessionId::new(1)).unwrap();
+    assert!(matches!(history.first(), Some(Record::Created(_))));
+    assert!(matches!(
+        history.last(),
+        Some(Record::Event(SessionEvent::Ended { .. }))
+    ));
+
+    // One drive of scope session bound to it, never saved.
+    let drives: Vec<Drive> = store
+        .list::<DriveId>()
+        .unwrap()
+        .ids
+        .into_iter()
+        .map(|id| store.read::<Drive>(id).unwrap().unwrap().snapshot)
+        .filter(|drive| drive.scope == Scope::Session)
+        .collect();
+    assert_eq!(drives.len(), 1, "{drives:?}");
+    assert_eq!(drives[0].session, Some(SessionId::new(1)));
+    assert_eq!(drives[0].writers, vec![Role::Steward]);
+    assert_eq!(
+        setup.repo.git(&[
+            "for-each-ref",
+            "--format=%(refname)",
+            &format!("refs/minifactory/drive-content/{}", drives[0].id)
+        ]),
+        ""
+    );
+    let shown = setup.repo.run(&["show", "SES-0001"]).stdout;
+    assert!(
+        shown.contains(&format!("link drive {}", drives[0].id)),
+        "{shown}"
+    );
+    assert!(!shown.contains("link mission"), "{shown}");
+
+    // What the agent saw.
+    let seen = std::fs::read_to_string(&env).unwrap();
+    let lines: Vec<&str> = seen.lines().collect();
+    assert!(lines.contains(&"MINIFACTORY_ROLE=steward"), "{seen}");
+    assert!(lines.contains(&"MINIFACTORY_SESSION=SES-0001"), "{seen}");
+    assert!(
+        !lines.iter().any(|l| l.starts_with("MINIFACTORY_ANSWERS=")),
+        "{seen}"
+    );
+    let root = setup.repo.path.canonicalize().unwrap();
+    assert_eq!(std::fs::read_to_string(&pwd).unwrap().trim(), path(&root));
+    let given = std::fs::read_to_string(&args).unwrap();
+    assert_eq!(
+        given.lines().last(),
+        Some("You are the steward of project on haiku."),
+        "{given}"
+    );
+}
+
+#[test]
+fn run_steward_from_a_linked_worktree_still_starts_the_agent_at_the_main_root() {
+    let (setup, _) = setup();
+    let linked = setup.repo.outside().join("linked");
+    setup
+        .repo
+        .git(&["worktree", "add", "-q", path(&linked), "-b", "side"]);
+    let pwd = setup.repo.outside().join("pwd");
+    let run = setup.run_with(
+        &linked,
+        None,
+        &[("AGENT_PWD", path(&pwd))],
+        &["run", "--steward"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let root = setup.repo.path.canonicalize().unwrap();
+    assert_eq!(std::fs::read_to_string(&pwd).unwrap().trim(), path(&root));
+}
+
+#[test]
+fn run_steward_under_any_agent_marker_exits_3_and_records_nothing() {
+    let (setup, _) = setup();
+    let before = state_of(&setup.repo.path);
+    for marker in ["author", "coder", "reviewer", "fixer", "steward"] {
+        let run = setup.run_with(&setup.repo.path, Some(marker), &[], &["run", "--steward"]);
+        let line = run.assert_one_line_refusal();
+        assert!(
+            line.contains(&format!("agent:{marker}")),
+            "{marker}: {line}"
+        );
+        assert_eq!(state_of(&setup.repo.path), before, "{marker}");
+    }
+    assert!(!setup.ran());
+}
+
+#[test]
+fn run_steward_conflicts_with_a_mission_step_launch_and_lane() {
+    let (setup, _) = setup();
+    let before = state_of(&setup.repo.path);
+    for extra in [
+        &["MIS-0001"][..],
+        &["--step"],
+        &["--launch", "coder"],
+        &["--lane", "full"],
+        &["--launch", "steward"],
+    ] {
+        let run = steward_run(&setup, &[], extra);
+        assert_eq!(run.code, 2, "{extra:?}: {}", run.stderr);
+    }
+    assert_eq!(state_of(&setup.repo.path), before);
+}
+
+#[test]
+fn run_steward_refuses_lane_and_difficulty_in_the_prompt_and_a_models_table() {
+    let (setup, agent) = setup();
+    let before = state_of(&setup.repo.path);
+    for placeholder in ["{lane}", "{difficulty}"] {
+        configure(
+            &setup,
+            &agent,
+            &format!("The {placeholder} of {{mission}}"),
+            "[models]\nsteward = \"haiku\"\n",
+        );
+        let run = steward_run(&setup, &[], &[]);
+        let line = run.assert_one_line_error();
+        assert!(line.contains(placeholder), "{line}");
+        assert!(line.contains("prompt"), "{line}");
+        assert!(line.contains("no mission"), "{line}");
+        assert_eq!(state_of(&setup.repo.path), before, "{placeholder}");
+    }
+    configure(
+        &setup,
+        &agent,
+        STEWARD_PROMPT,
+        "[models.steward]\nlow = \"haiku\"\nmedium = \"haiku\"\nhigh = \"haiku\"\n",
+    );
+    let run = steward_run(&setup, &[], &[]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("models.steward"), "{line}");
+    assert!(line.contains("no mission"), "{line}");
+    assert!(line.contains("difficulty"), "{line}");
+    assert_eq!(state_of(&setup.repo.path), before);
+    assert!(!setup.ran());
+}
+
+#[test]
+fn run_steward_needs_a_model_for_a_prompt_that_uses_it() {
+    let (setup, agent) = setup();
+    configure(&setup, &agent, STEWARD_PROMPT, "");
+    let run = steward_run(&setup, &[], &[]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("steward"), "{line}");
+    assert!(line.contains("[models]"), "{line}");
+    assert!(sessions(&setup).is_empty());
+}
+
+#[test]
+fn run_steward_dry_run_prints_the_command_and_records_nothing() {
+    let (setup, agent) = setup();
+    let before = state_of(&setup.repo.path);
+    let run = steward_run(&setup, &[], &["--dry-run"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "command: /bin/sh".to_owned(),
+            format!(
+                "arguments: {:?} {:?}",
+                path(&agent),
+                "You are the steward of project on haiku."
+            ),
+            "environment: MINIFACTORY_ROLE=steward".to_owned(),
+        ],
+        "{}",
+        run.stdout
+    );
+    let json = steward_run(&setup, &[], &["--dry-run", "--json"]).json();
+    assert_eq!(json["mission"], Value::Null, "{json}");
+    assert_eq!(json["role"], "steward", "{json}");
+    assert_eq!(state_of(&setup.repo.path), before);
+    assert!(!setup.ran());
+}
+
+#[test]
+fn a_mission_run_cannot_launch_the_steward_and_names_run_steward() {
+    let (setup, _) = setup();
+    let before = state_of(&setup.repo.path);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[],
+        &["run", "MIS-0001", "--launch", "steward"],
+    );
+    let line = run.assert_one_line_refusal();
+    assert!(line.contains("minifactory run --steward"), "{line}");
+    assert_eq!(state_of(&setup.repo.path), before);
+}
+
+#[test]
+fn run_steward_in_a_repository_with_no_working_tree_exits_1() {
+    let (setup, _) = setup();
+    let pair = Pair::new();
+    run(&pair.authority, &["init"]);
+    let before = state_of(&pair.authority);
+    let run = setup.run_with(&pair.authority, None, &[], &["run", "--steward"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("working tree"), "{line}");
+    assert_eq!(state_of(&pair.authority), before);
+}
+
+#[test]
+fn a_second_run_steward_exits_1_naming_the_running_session_and_records_none() {
+    let (setup, _) = setup();
+    let out = setup.repo.outside();
+    let (started, hold) = (out.join("started"), out.join("hold"));
+    let first = setup.spawn_run(
+        &[
+            ("AGENT_STARTED", path(&started)),
+            ("AGENT_HOLD", path(&hold)),
+        ],
+        &["run", "--steward"],
+    );
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
+    while !started.exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(started.exists(), "the first steward never started");
+    let before = sessions(&setup);
+    let second = steward_run(&setup, &[], &[]);
+    let line = second.assert_one_line_error();
+    assert!(line.contains("SES-0001"), "{line}");
+    assert!(line.contains("running"), "{line}");
+    assert!(line.contains("since"), "{line}");
+    assert_eq!(sessions(&setup), before);
+    std::fs::write(&hold, "").unwrap();
+    // Let the first one end, and wait until its session says so.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(25);
+    while sessions(&setup)
+        .first()
+        .is_some_and(|session| session.end.is_none())
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(sessions(&setup)[0].end.is_some());
+    drop(first);
+}
+
+#[test]
+fn a_stale_steward_session_is_recorded_lost_and_the_launch_goes_on() {
+    let (setup, _) = setup();
+    let store = setup.repo.store();
+    // Started long ago with no heartbeat since: stale.
+    steward_session(&store, "elsewhere", now() - 100_000, &[]);
+    let run = steward_run(&setup, &[], &["--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(last_json(&run)["session"], "SES-0002");
+    let all = sessions(&setup);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(
+        matches!(all[0].end, Some(SessionEnd::Lost { .. })),
+        "{all:?}"
+    );
+    assert!(
+        matches!(all[1].end, Some(SessionEnd::Ended { .. })),
+        "{all:?}"
+    );
+    assert_eq!(all[1].mission, None);
+}
+
+#[test]
+fn a_steward_session_is_never_resumed() {
+    // The configuration offers a resume; the steward still starts fresh, twice.
+    let (setup, agent) = setup();
+    setup.config(&format!(
+        "command = [\"/bin/sh\", {a:?}]\nresume = [\"/bin/sh\", {a:?}, \"resumed\", \"{{agent_session}}\"]\nprompt = {p:?}\nheartbeat_seconds = 1\n[models]\nsteward = \"haiku\"\n",
+        a = path(&agent),
+        p = STEWARD_PROMPT,
+    ));
+    for _ in 0..2 {
+        let args = setup.repo.outside().join("args");
+        let run = setup.run_with(
+            &setup.repo.path,
+            None,
+            &[("AGENT_ARGS", path(&args))],
+            &["run", "--steward"],
+        );
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        let given = std::fs::read_to_string(&args).unwrap();
+        assert!(!given.contains("resumed"), "{given}");
+    }
+    let all = sessions(&setup);
+    assert!(
+        all.iter().all(|session| session.resumed.is_none()),
+        "{all:?}"
+    );
+}
