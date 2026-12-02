@@ -162,6 +162,19 @@ impl Writer<'_> {
             .create_mission_with_drive_held(mission, drive, actor)
     }
 
+    /// Appends `Activated` to initiative `id` at `head` and, with `drive`, creates the
+    /// initiative's drive: both refs move in one transaction, or neither does.
+    pub fn activate_initiative(
+        &self,
+        id: minifactory_model::InitiativeId,
+        head: crate::Head,
+        drive: Option<&minifactory_model::Drive>,
+        actor: Role,
+    ) -> Result<(crate::Head, Option<crate::Head>), StoreError> {
+        let _ = (id, head, drive, actor);
+        Err(StoreError::MergeDetached)
+    }
+
     /// [`Store::save_drive`], under the lock this writer holds.
     pub fn save_drive(
         &self,

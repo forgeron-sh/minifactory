@@ -1039,3 +1039,122 @@ fn fitting_a_writable_folder_for_a_reader_takes_every_write_bit_away() {
     assert!(state.iter().all(|(_, ro)| *ro), "{state:?}");
     assert_eq!(files_of(&destination), files_of(&folder.path));
 }
+
+// MIS-0085 milestone 2: a drive stored before the four scopes reads, verifies and syncs
+// as it did (DEC-0047).
+
+/// The ref of drive `n` as a store of before this mission wrote it: the bytes of a drive
+/// of `scope` and `lifetime` with no initiative or session field, `shared` where the
+/// scope is `project`.
+pub fn write_old_drive(path: &Path, n: u32, scope: &str, lifetime: &str, name: &str) -> String {
+    let drive = Drive::new(drv(n), name, Scope::Project, Layout::Free);
+    let old = |record: serde_json::Value| {
+        let mut text = serde_json::to_string(&record).unwrap();
+        for (new, old) in [
+            ("\"scope\":\"project\"", format!("\"scope\":\"{scope}\"")),
+            (
+                "\"lifetime\":\"permanent\"",
+                format!("\"lifetime\":\"{lifetime}\""),
+            ),
+        ] {
+            assert!(text.contains(new), "{text}");
+            text = text.replace(new, &old);
+        }
+        text
+    };
+    let record = serde_json::to_value(Record::<Drive, minifactory_model::DriveEvent>::Created(
+        drive.clone(),
+    ))
+    .unwrap();
+    let state = serde_json::to_value(&drive).unwrap();
+    // Counters are the store's: allocate up to the drive's number first.
+    allocated_up_to(&Store::open(path).unwrap(), drv(n));
+    write_commit_at(
+        path,
+        &ref_of(drv(n)),
+        None,
+        &old(record),
+        &old(state),
+        "created",
+    )
+}
+
+pub const OLD: [(&str, &str, Scope, minifactory_model::Lifetime); 3] = [
+    (
+        "shared",
+        "permanent",
+        Scope::Project,
+        minifactory_model::Lifetime::Permanent,
+    ),
+    (
+        "shared",
+        "mission",
+        Scope::Project,
+        minifactory_model::Lifetime::Mission,
+    ),
+    (
+        "mission",
+        "mission",
+        Scope::Mission,
+        minifactory_model::Lifetime::Mission,
+    ),
+];
+
+#[test]
+fn drives_stored_before_the_four_scopes_read_back_under_their_new_names() {
+    let repo = Repo::new();
+    for (index, (scope, lifetime, now, kept)) in OLD.into_iter().enumerate() {
+        let n = u32::try_from(index).unwrap() + 1;
+        write_old_drive(&repo.path, n, scope, lifetime, &format!("old-{n}"));
+        let store = repo.store();
+        let read = store.read::<Drive>(drv(n)).unwrap().unwrap().snapshot;
+        assert_eq!(read.scope, now, "{scope}/{lifetime}");
+        assert_eq!(read.lifetime, kept, "{scope}/{lifetime}");
+        assert_eq!((read.initiative, read.session), (None, None));
+        assert_eq!(
+            store.verify::<Drive>(drv(n)).unwrap(),
+            None,
+            "{scope}/{lifetime}"
+        );
+    }
+    assert!(repo.store().list::<DriveId>().unwrap().strays.is_empty());
+}
+
+#[test]
+fn a_second_clone_syncs_drives_stored_before_the_four_scopes_without_flagging_them() {
+    let pair = Pair::new();
+    for (index, (scope, lifetime, _, _)) in OLD.into_iter().enumerate() {
+        let n = u32::try_from(index).unwrap() + 1;
+        write_old_drive(&pair.clone, n, scope, lifetime, &format!("old-{n}"));
+    }
+    let store = Store::open(&pair.clone).unwrap();
+    store.push("origin").unwrap();
+    let other_path = pair.second_clone();
+    let other = Store::open(&other_path).unwrap();
+    let fetched = other.sync("origin").unwrap();
+    assert_eq!(fetched.tampered, []);
+    for n in 1..=3 {
+        assert!(other.read::<Drive>(drv(n)).unwrap().is_some());
+        assert_eq!(other.verify::<Drive>(drv(n)).unwrap(), None);
+    }
+}
+
+#[test]
+fn a_drive_written_back_after_an_event_names_project() {
+    let repo = Repo::new();
+    write_old_drive(&repo.path, 1, "shared", "permanent", "old");
+    let store = repo.store();
+    let head = store.head(drv(1)).unwrap();
+    store
+        .append::<Drive>(
+            drv(1),
+            head,
+            &Record::Event(minifactory_model::DriveEvent::CapsChanged { bytes: 9, files: 9 }),
+            HUMAN,
+        )
+        .unwrap();
+    let text = repo.git(&["show", &format!("{}:state.json", ref_of(drv(1)))]);
+    let state: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(state["scope"], "project", "{text}");
+    assert!(!text.contains("shared"), "{text}");
+}

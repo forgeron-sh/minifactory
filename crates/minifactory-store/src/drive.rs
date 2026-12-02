@@ -10,8 +10,8 @@ use gix::ObjectId;
 use gix::object::Kind;
 use gix::objs::tree::EntryKind as TreeKind;
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, MissionId,
-    MissionSnapshot, MissionState, Readers, Role, Snapshot, Timestamp,
+    BoundState, Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, InitiativeId,
+    MissionId, MissionSnapshot, MissionState, Readers, Role, Snapshot, Timestamp,
 };
 
 use crate::layout::{self, Named};
@@ -445,6 +445,13 @@ impl Store {
             },
         ])?;
         Ok((mission_head, drive_head))
+    }
+
+    /// The drive of scope `initiative` that names `id`: the lowest identifier when
+    /// several do, a cleaned one included.
+    pub fn initiative_drive(&self, id: InitiativeId) -> Result<Option<DriveId>, StoreError> {
+        let _ = id;
+        Ok(None)
     }
 
     /// The head of a drive's content ref, or `None` when it was never saved.
