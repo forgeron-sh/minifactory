@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use crossterm::event::KeyEvent;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::views::{Field, Filter, View, ViewPage};
 
@@ -84,7 +84,36 @@ impl Editor {
 
     /// One key into the card: up and down move, space checks a value, typing on the name
     /// line edits the name, Enter saves and Esc cancels.
-    pub fn key(&mut self, _key: KeyEvent) -> Done {
+    pub fn key(&mut self, key: KeyEvent) -> Done {
+        let values = self.values();
+        match key.code {
+            KeyCode::Esc => return Done::Cancel,
+            KeyCode::Enter => return Done::Save,
+            KeyCode::Up => self.at = self.at.saturating_sub(1),
+            KeyCode::Down => self.at = (self.at + 1).min(values.len()),
+            KeyCode::Backspace if self.at == 0 => {
+                self.name.pop();
+                self.error = None;
+            }
+            KeyCode::Char(c)
+                if self.at == 0
+                    && !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+            {
+                self.name.push(c);
+                self.error = None;
+            }
+            KeyCode::Char(' ') => {
+                if let Some(value) = self.at.checked_sub(1).and_then(|at| values.get(at))
+                    && !self.ticked.remove(value)
+                {
+                    self.ticked.insert(*value);
+                }
+            }
+            // Any other key does nothing to the card.
+            _ => {}
+        }
         Done::Open
     }
 }

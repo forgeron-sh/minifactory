@@ -9,14 +9,13 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
 use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
-use super::ledger::{
-    DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow, decisions, drives, initiatives,
-    notes, questions,
-};
+use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
 use super::pages::{
     InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
-    mission_glyph, missions, running_now, sessions, sidebar,
+    mission_glyph, running_now, sidebar,
 };
+use super::views::ViewPage;
+use super::views_draw::{draw_editor, draw_tabs, has_tabs};
 use minifactory_model::{DecisionStatus, InitiativeStatus, MissionState};
 
 /// The smallest terminal the shell draws in.
@@ -277,6 +276,9 @@ pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
     if let Some(chooser) = &app.chooser {
         draw_chooser(frame, area, chooser, app, pal);
     }
+    if let Some(editor) = &app.editor {
+        draw_editor(frame, area, editor, pal);
+    }
     if app.help {
         draw_help(frame, area, pal);
     }
@@ -424,6 +426,9 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
 }
 
 fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
+    if let Some(page) = ViewPage::of(app.page) {
+        draw_tabs(frame, win, app, page, pal);
+    }
     match app.page {
         Page::Home => draw_home(frame, win, app, pal),
         Page::Inbox => {
@@ -433,7 +438,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         Page::Missions => {
             let layout = app.missions_layout;
             topbar(frame, win, "Missions", Some(layout), pal);
-            let columns = missions(&app.snapshot, app.now());
+            let columns = app.missions_shown();
             match layout {
                 Layout::Board => {
                     let cols: Vec<BoardColumn> = MissionColumn::ALL
@@ -455,45 +460,33 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         }
         Page::Initiatives => {
             topbar(frame, win, "Initiatives", None, pal);
-            let rows: Vec<ListRow> = initiatives(&app.snapshot)
-                .iter()
-                .map(initiative_row)
-                .collect();
+            let rows: Vec<ListRow> = app.initiatives_shown().iter().map(initiative_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Drives => {
             topbar(frame, win, "Drives", None, pal);
-            let rows: Vec<ListRow> = drives(&app.snapshot, app.now())
-                .iter()
-                .map(drive_row)
-                .collect();
+            let rows: Vec<ListRow> = app.drives_shown().iter().map(drive_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Notebooks => {
             topbar(frame, win, "Notebooks", None, pal);
-            let rows: Vec<ListRow> = notes(&app.snapshot, app.now())
-                .iter()
-                .map(note_row)
-                .collect();
+            let rows: Vec<ListRow> = app.notes_shown().iter().map(note_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Decisions => {
             topbar(frame, win, "Decisions", None, pal);
-            let rows: Vec<ListRow> = decisions(&app.snapshot).iter().map(decision_row).collect();
+            let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Questions => {
             topbar(frame, win, "Questions", None, pal);
-            let rows: Vec<ListRow> = questions(&app.snapshot, app.now())
-                .iter()
-                .map(question_row)
-                .collect();
+            let rows: Vec<ListRow> = app.questions_shown().iter().map(question_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Sessions => {
             let layout = app.sessions_layout;
             topbar(frame, win, "Sessions", Some(layout), pal);
-            let columns = sessions(&app.snapshot, app.now());
+            let columns = app.sessions_shown();
             match layout {
                 Layout::Board => {
                     let cols: Vec<BoardColumn> = SessionColumn::ALL
@@ -546,6 +539,12 @@ fn topbar(frame: &mut Frame<'_>, win: Rect, title: &str, layout: Option<Layout>,
 /// The first row under the rule and its blank row: where the rows and the heads of a page
 /// start (the prototype's).
 const TOP: u16 = 3;
+
+/// Where the rows of the current page start: two lines lower under the tabs of a page
+/// that has views.
+fn rows_top(app: &App) -> u16 {
+    if has_tabs(app.page) { TOP + 2 } else { TOP }
+}
 
 /// The first row of a window of `rows` rows that keeps `selected` in sight.
 const fn first_of(selected: usize, rows: usize) -> usize {
@@ -851,11 +850,12 @@ fn session_view(card: &SessionCard) -> CardView {
 const CARD_H: u16 = 6;
 
 fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColumn], pal: Pal) {
+    let top = rows_top(app);
     let n = u16::try_from(columns.len()).unwrap_or(1).max(1);
     let cw = win.width.saturating_sub(2) / n;
     let cursor = app.cursor();
     let focus_content = app.focus == Focus::Content;
-    let visible = usize::from(win.height.saturating_sub(TOP + 2) / CARD_H);
+    let visible = usize::from(win.height.saturating_sub(top + 2) / CARD_H);
     for (ci, column) in columns.iter().enumerate() {
         let x = 1 + u16::try_from(ci).unwrap_or(0) * cw;
         let focus = ci == cursor.col && focus_content;
@@ -864,7 +864,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             frame,
             win,
             x + 1,
-            TOP,
+            top,
             &head,
             if focus { pal.bold() } else { pal.dim() },
         );
@@ -872,7 +872,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             frame,
             win,
             x + 2 + width_of(&head),
-            TOP,
+            top,
             &column.cards.len().to_string(),
             pal.faint(),
         );
@@ -883,7 +883,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             0
         };
         for (ri, card) in column.cards.iter().enumerate().skip(first).take(visible) {
-            let y = TOP + 2 + u16::try_from(ri - first).unwrap_or(0) * CARD_H;
+            let y = top + 2 + u16::try_from(ri - first).unwrap_or(0) * CARD_H;
             let rect = within(
                 win,
                 Rect::new(win.x + x, win.y + y, cw.saturating_sub(1), CARD_H),
@@ -903,7 +903,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
         let shown = column.cards.len().saturating_sub(first).min(visible);
         let hidden = column.cards.len().saturating_sub(first + shown);
         if hidden > 0 {
-            let y = TOP + 2 + u16::try_from(shown).unwrap_or(0) * CARD_H;
+            let y = top + 2 + u16::try_from(shown).unwrap_or(0) * CARD_H;
             put(
                 frame,
                 win,
@@ -1165,11 +1165,12 @@ pub(super) fn capitalised(word: &str) -> String {
 }
 
 fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
+    let top = rows_top(app);
     if rows.is_empty() {
-        put(frame, win, 2, TOP, "Nothing here yet.", pal.dim());
+        put(frame, win, 2, top, "Nothing here yet.", pal.dim());
         return;
     }
-    let room = usize::from(win.height).saturating_sub(usize::from(TOP));
+    let room = usize::from(win.height).saturating_sub(usize::from(top));
     let selected = app.cursor().list;
     let first = first_of(selected, room);
     let id_w = u16::try_from(
@@ -1182,7 +1183,7 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
     .max(8);
     let title_x = 4 + id_w + 2;
     for (i, row) in rows.iter().skip(first).take(room).enumerate() {
-        let y = TOP + u16::try_from(i).unwrap_or(0);
+        let y = top + u16::try_from(i).unwrap_or(0);
         let on = first + i == selected && app.focus == Focus::Content;
         if on {
             fill(
@@ -1343,6 +1344,9 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     } else if app.read_only {
         notes.push("read-only".to_owned());
     }
+    if let Some(note) = app.saved.note() {
+        notes.push(one_line(note));
+    }
     let strays = app.snapshot.strays.len();
     if strays > 0 {
         let s = if strays == 1 { "" } else { "s" };
@@ -1480,6 +1484,8 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "⏎         open the ticket        Esc  close it",
         "Tab ⇧Tab  next / previous tab of a ticket",
         "t         board / list, on Missions and Sessions",
+        "[ ] f     previous / next saved view, on the pages with tabs",
+        "n e d     new view, edit it (a default is copied), delete it",
         "a v x u d h   the acts of the selected item, each asks first",
         "r         read now       q  quit",
     ];

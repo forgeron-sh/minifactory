@@ -13,6 +13,7 @@ pub(crate) mod selector;
 pub(crate) mod ticket;
 mod ticket_draw;
 pub(crate) mod views;
+mod views_draw;
 
 #[cfg(test)]
 mod act_tests;

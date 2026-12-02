@@ -75,12 +75,12 @@ fn the_decisions_page_has_its_five_tabs_with_their_counts_and_pending_keeps_prop
         .iter()
         .position(|line| line.contains(" Accepted 2 "))
         .expect("row");
-    assert!(
-        lines[at - 1]
-            .trim_matches(|c| c == ' ' || c == '│')
-            .is_empty(),
-        "{shown}"
-    );
+    // The content of the page, right of the sidebar, is blank on the row above the tabs
+    // and the title bar is two rows above that, with the rule between.
+    let content = |line: &str| line.split('│').nth(1).unwrap_or("").trim().to_owned();
+    assert!(content(lines[at - 1]).is_empty(), "{shown}");
+    assert!(content(lines[at - 3]).starts_with("Decisions"), "{shown}");
+    assert!(lines[at - 2].contains("├"), "{shown}");
     // All shows the five, Pending only the proposed one.
     assert!(
         shown.contains("Accepted one") && shown.contains("Proposed one"),
@@ -181,9 +181,12 @@ fn a_view_moves_the_selection_to_the_first_row_and_the_keys_wrap_around() {
     press(&mut app, typed("]4"));
     assert_eq!(app.current_index(ViewPage::Missions), 0);
     // The selected row is the first of the view, on a board too.
-    press(&mut app, typed("]"));
+    press(&mut app, typed("t]"));
     let first = app.selected().expect("a row");
     assert!(first.starts_with("MIS-"), "{first}");
+    press(&mut app, vec![key(KeyCode::Down)]);
+    press(&mut app, typed("]"));
+    assert_eq!(app.cursor().list, 0);
 }
 
 #[test]
@@ -206,7 +209,7 @@ fn the_view_keys_do_nothing_on_a_page_without_views_and_with_a_ticket_open() {
 }
 
 #[test]
-fn n_a_name_one_value_checked_and_enter_adds_a_tab_in_the_accent_colour_and_writes_the_file() {
+fn n_a_name_one_value_checked_and_enter_adds_a_tab_in_the_accent_colour() {
     let f = ledger();
     let mut app = app_of(&f);
     press(&mut app, typed("8"));
@@ -309,7 +312,7 @@ fn e_on_a_default_view_makes_a_copy_and_leaves_the_default_as_it_was() {
 }
 
 #[test]
-fn d_removes_one_of_the_humans_views_from_the_tabs_and_from_the_file() {
+fn d_removes_one_of_the_humans_views_from_the_tabs() {
     let f = ledger();
     let mut app = app_of(&f);
     press(&mut app, typed("8"));
@@ -365,7 +368,7 @@ fn d_on_a_default_view_writes_nothing_and_says_what_to_do() {
 }
 
 #[test]
-fn an_empty_name_and_the_name_of_another_view_are_refused_on_the_card_and_nothing_is_written() {
+fn an_empty_name_and_the_name_of_another_view_are_refused_on_the_card_and_nothing_is_kept() {
     let f = ledger();
     let mut app = app_of(&f);
     press(&mut app, typed("8"));
@@ -439,7 +442,7 @@ fn with_a_mission_in_problem_selected_d_is_the_act_and_the_hint_says_done() {
     };
     assert_eq!(app.mode, Mode::Confirm(expected.clone()));
     let shown = screen(&app);
-    assert!(shown.contains("mission resolve done MIS-0007"), "{shown}");
+    assert!(shown.contains("mission resolve MIS-0007 done"), "{shown}");
     // No view was deleted, and `y` carries the act out, not a deletion.
     assert_eq!(app.saved.own(ViewPage::Missions).len(), 1);
     assert_eq!(app.press(k('y')), Flow::Carry(expected));

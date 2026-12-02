@@ -286,8 +286,9 @@ fn a_session_card_in_the_running_column_does_not_say_running_and_holds_its_durat
     let left = nw + 2 + 1;
     let card: Vec<String> = lines
         .iter()
-        // Under the title bar, the rule, a blank row and the head of the columns.
-        .skip(5)
+        // Under the title bar, the rule, a blank row, the tabs, a blank row and the head
+        // of the columns (DEC-0061 put the tabs and a blank row before them).
+        .skip(7)
         .map(|line| line.iter().skip(left).take(cw - 1).collect::<String>())
         .collect();
     let text = card.join("\n");
@@ -782,37 +783,41 @@ fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts()
 #[test]
 fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
     let f = acting();
-    for (name, keys, first) in [
-        ("Inbox", page_keys('2', false), '◆'),
-        ("Missions", page_keys('4', false), '◌'),
-        ("Missions", page_keys('4', true), '◌'),
-        ("Sessions", page_keys('5', false), '◍'),
-        ("Sessions", page_keys('5', true), '✗'),
+    for (name, keys, tabs) in [
+        ("Inbox", page_keys('2', false), false),
+        ("Missions", page_keys('4', false), true),
+        ("Missions", page_keys('4', true), true),
+        ("Sessions", page_keys('5', false), true),
+        ("Sessions", page_keys('5', true), true),
     ] {
         let mut app = app_of(&f);
         press_all(&mut app, keys);
         let lines = lines_at(&app, 140, 40);
         let at = |line: &str, word: &str| line.find(word).map(|byte| line[..byte].chars().count());
         let title = at(&lines[1], name).expect("the title bar");
-        // The rule is on row 2, a blank row under it, and the first row or head under that.
+        // The rule is on row 2, a blank row under it, and under that the first row or head;
+        // a page with views has its tabs there, then a blank row, then the first row or head.
         assert!(lines[2].contains('├'), "{name}");
-        assert!(
-            lines[3]
-                .chars()
+        let blank = |line: &str| {
+            line.chars()
                 .skip(23)
                 .collect::<String>()
                 .trim_matches(|c| c == '│' || c == ' ')
-                .is_empty(),
-            "{name}: {}",
-            lines[3]
-        );
-        let row = &lines[4];
+                .is_empty()
+        };
+        assert!(blank(&lines[3]), "{name}: {}", lines[3]);
+        let row = if tabs {
+            assert!(lines[4].contains(" All "), "{name}: {}", lines[4]);
+            assert!(blank(&lines[5]), "{name}: {}", lines[5]);
+            &lines[6]
+        } else {
+            &lines[4]
+        };
         assert!(
             row.chars().skip(23).any(|c| c != ' ' && c != '│'),
             "{name}: {row}"
         );
         // Rows and heads start two cells in, as the title does.
-        let _ = first;
         let content = row
             .chars()
             .skip(usize::from(sidebar_width(140)) + 1)

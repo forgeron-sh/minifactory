@@ -80,10 +80,6 @@ fn view_of(page: ViewPage, name: &str) -> View {
         .unwrap_or_else(|| panic!("{page:?} has no view {name}"))
 }
 
-fn set(ids: &[&str]) -> BTreeSet<String> {
-    ids.iter().map(|id| (*id).to_owned()).collect()
-}
-
 #[test]
 fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans() {
     for (page, names) in DEFAULT_NAMES {
@@ -107,7 +103,8 @@ fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans()
 
 #[test]
 fn each_page_has_the_fields_and_values_of_dec_0061() {
-    let table: [(ViewPage, &[(&str, &[&str])]); 7] = [
+    type Fields = &'static [(&'static str, &'static [&'static str])];
+    let table: [(ViewPage, Fields); 7] = [
         (
             ViewPage::Initiatives,
             &[("state", &["draft", "active", "done", "abandoned"])],
