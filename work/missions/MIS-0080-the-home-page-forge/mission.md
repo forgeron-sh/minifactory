@@ -59,7 +59,7 @@ The view also starts drawing frames on the clock: 30 a second on Home, 12 elsewh
      - the band at a known moment;
      - the three faces.
 2. **Home drawn.**
-   - In order, centred: the banner, the line, the counts (`✓ N done` with DEC-0041's glyph), the Needs you card (width `min(72, content − 8)`), the Running now card.
+   - In order, centred: the banner, the line, the counts (`◆ N need you`, `◍ N running`, `○ N queued`, `● N done`), the Needs you card (width `min(72, content − 8)`), the Running now card.
    - The line and the blank rows go when the block does not fit.
    - The forge fills the content frame behind them, cards and text covering it, with two clear cells either side of each text line.
    - Motion off freezes it at a fixed moment. Forge background off removes it.

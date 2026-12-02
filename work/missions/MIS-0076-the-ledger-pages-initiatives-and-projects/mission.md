@@ -59,7 +59,7 @@ Each page lists every record of its kind in the Linear row form of DEC-0046, wit
    - Rows, from the store, for:
      - initiatives: state glyph, id, title, a ten-cell progress bar and `done/total` (DEC-0047's derived state, MIS-0074, exists, reuse);
      - drives: id, name, scope, state active or cleaned, last save;
-     - notebook notes: id, status, file, title, read as `minifactory notebook` reads them;
+     - notebook notes: id, status, kind, file, title, read as `minifactory notebook` reads them, with the `kind` of each note's front matter;
      - decisions: id, state, title;
      - questions: id, open or answered, its mission, the question.
    - The sidebar counts:
@@ -87,7 +87,7 @@ Each page lists every record of its kind in the Linear row form of DEC-0046, wit
 
 - [ ] Decisions in each state (proposed, accepted, superseded, rejected) are listed with their glyph and state, and the sidebar counts all four. Shown by a model test and a TestBackend test.
 - [ ] Questions open and answered are both listed. The sidebar counts only the open ones. Shown by a model test.
-- [ ] Notebook notes with status open, fixed and obsolete are listed with their status. The sidebar counts the open ones. Shown by a model test.
+- [ ] Notebook notes with status open, fixed and obsolete are listed with their status and kind. The sidebar counts the open ones. Shown by a model test.
 - [ ] Drives of scope mission and shared, active and cleaned, are listed with scope and state, shown by a model test.
 - [ ] An initiative with two of four missions `Done` shows the progress bar half filled and `2/4`, shown by a TestBackend test.
 - [ ] Keys `3`, `6`, `7`, `8` and `9` show Initiatives, Drives, Notebooks, Decisions and Questions, shown by a scripted-key test.

@@ -53,7 +53,7 @@ After MIS-0078 the view draws with a fixed accent (208) and the Unicode glyphs. 
    - Fewer than 256 colours uses the 16-colour steps. `NO_COLOR`, or no colour, draws no colour at all (`form.rs`'s reader, exists, reuse).
    - Unit tests on the colour chosen for the accent for each theme at 256 and 16 colours. A TestBackend test with colour off reads no colour in any cell.
 2. **Icon sets.**
-   - The three sets, from the prototype's `G` map and its Nerd Font overrides. The state glyphs stay DEC-0041's in the Nerd Font and Unicode sets, and become the prototype's ASCII marks in ASCII:
+   - The three sets, from the prototype's `G` map and its Nerd Font overrides. State glyphs included, as the prototype draws them, with `⊘` (`x` in ASCII) for abandoned:
      - every glyph the view draws is looked up in the current set;
      - the Powerline caps around pills are drawn only with Nerd Font;
      - ASCII frames use `+`, `-` and `|`.

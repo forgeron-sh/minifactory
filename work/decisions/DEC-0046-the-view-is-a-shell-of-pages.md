@@ -11,7 +11,7 @@ kind = "architecture"
 
 From 2026-11-30 to 2026-12-01 the human and the supervising agent iterated on a prototype of a Linear-style shell for the view. It is a Python curses script on fake data, kept in the repository as `docs/prototypes/view-shell.py`; `python3 docs/prototypes/view-shell.py` runs it. The human then asked for it to become the view, and delegated the decisions and their acceptance to the supervising agent on 2026-12-01.
 
-The prototype is the reference for layout, words, keys and look. Where this decision and the prototype differ, this decision wins. The prototype's data is invented and proves nothing about the store.
+The prototype is the source of truth for everything the view shows: layout, words, glyphs, keys and look. This decision and DEC-0047 to DEC-0049 settle what it cannot: what is read from the store, the record kinds, what may be written and where, and how DEC-0028's acts carry over. On what is shown, where a decision and the prototype differ, the prototype wins. The prototype's data is invented and proves nothing about the store.
 
 This decision settles the structure: the shell, the pages, the tickets and the keys. The other parts have their own decisions:
 - initiatives: DEC-0047;
@@ -62,7 +62,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 | In review | Review |
 | Done | Done, Abandoned |
 
-- In a column, a mission keeps the glyph of its own state (DEC-0041's glyphs), so Held, Problem and Abandoned stay visible.
+- In a column, a mission keeps the glyph of its own state, the prototype's (`G`), so Held, Problem and Abandoned stay visible.
 - The list shows the same missions in the same order.
 
 **Sessions board.** Four columns:
@@ -118,7 +118,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 
 | Tab | Content |
 | --- | --- |
-| Overview | the body, the milestones, the fix items, the open questions as selectable rows, and at the end the commands that act on the mission outside the view (`run`, `orchestrate`, `merge`...), as DEC-0028's detail screen names them |
+| Overview | the body, the milestones under "Done when", and the fix items under the round's name, as the prototype's `mtab_overview` draws them |
 | Activity | the events of `minifactory log`, newest first |
 | Sessions | the mission's sessions as a small board of the same four columns |
 | Live | the live session's log, followed as `logs --follow` does |
@@ -134,7 +134,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 - **Records:** Enter opens a ticket. Esc closes it. `t` switches a page between board and list, on the pages that have both. `?` shows the help.
 - **Quitting:** `q` quits. Ctrl-C keeps DEC-0027's behaviour.
 - **Acts:** the acts of DEC-0028 keep their keys, items, confirmation line and code. They apply to the selected row, card or ticket when it is an item DEC-0028 names, wherever the shell shows it. DEC-0028's sections become these places:
-  - an open question: its row on Inbox and on Questions, its ticket, and its row in the Overview of its mission's ticket. With several open questions, `a` answers the one selected;
+  - an open question: its row on Inbox and on Questions, its ticket, and its mission's ticket, where `a` answers the mission's oldest open question;
   - a draft, held or problem mission, and a proposed decision: their rows, cards and tickets;
   - a queued mission (DEC-0028's `h`): a mission in `orchestrate`'s queue, on its row, card or ticket.
   
@@ -153,7 +153,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 - For `minifactory view` only, the look described here and in DEC-0049 replaces DEC-0041's Forgeron look:
   - rounded frames;
   - an accent colour from the theme;
-  - the icons of the icon set for navigation and metadata. The state glyphs stay DEC-0041's (`● running`, `◎ review`, `✓ done`, `✗ problem`, `○ ready`, `◌ draft`, `‖ held`, `⊘ abandoned`, `◆` waiting on the human) in the Nerd Font and Unicode sets. The ASCII set gives each an ASCII mark (DEC-0049);
+  - the glyphs of the prototype's `G` map, state glyphs included (`◍` running, `◉` review, `●` done, `✕` problem, `○` ready, `◌` draft, `‖` held, `◆` waiting on the human), with `⊘` for abandoned, which the prototype has no record of;
   - the selection on a grey background rather than in reverse video.
 - `NO_COLOR` and a terminal without colour still give the same layout without colour, the glyphs carrying the state.
 - Every other command keeps DEC-0041.
@@ -161,7 +161,7 @@ The keys `1` to `9` give the pages in this order, and `0` gives Settings.
 ## Consequences
 
 - DEC-0027's four-section screen is replaced by the shell. Its command, its refresh and its terminal handling stand.
-- DEC-0028 stands whole. Its acts are placed as above, and its detail screen's list of commands moves to the mission ticket.
+- DEC-0028 stands, apart from what the view shows: its acts are placed as above, and the tickets show what the prototype shows, so the detail screen's list of commands goes with the detail screen.
 - No new dependency: ratatui and crossterm draw everything (DEC-0027).
 - DEC-0030 stands. The view's selector adds a second way to reach the same read-only project screen.
 - The view's code grows by pages and tickets. Each page's model stays a pure function from the store's data to rows.

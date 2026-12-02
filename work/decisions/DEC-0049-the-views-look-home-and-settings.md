@@ -33,7 +33,7 @@ The page of key `1`, and the page the view opens on, centred in the content fram
    - It is drawn in the theme's gradient, darker on lower rows.
    - A band of heat sweeps across it from left to right, once every five seconds.
 2. **The line** `software built by agents, decided by you`, secondary, when there is room.
-3. **The counts.** One line: `◆ N need you`, `● N running`, `○ N queued`, `✓ N done`, with DEC-0041's glyphs, in the colours of their states. The first three are those of the sidebar and of `status`; done is the number of missions in `Done`.
+3. **The counts.** One line, as the prototype draws it: `◆ N need you`, `◍ N running`, `○ N queued`, `● N done`, in the colours of their states. The first three are those of the sidebar and of `status`; done is the number of missions in `Done`.
 4. **"Needs you"**, a card of the width `min(72, content − 8)`: the rows of the Inbox page, selectable, Enter opening their ticket.
 5. **"Running now"**, a card of the same width under it: the live sessions, with their spinner, mission, role, title, id and duration.
 
@@ -88,7 +88,7 @@ Three sets, chosen in Settings:
 | Unicode | the prototype's Unicode marks; no caps |
 | ASCII | one ASCII character or two per mark (the prototype's `--ascii` map); `+-|` frames |
 
-- The prototype's `G` map gives every glyph of the three sets, except the state glyphs. Those stay DEC-0041's in the Nerd Font and Unicode sets (DEC-0046): where the prototype differs, as `◍` for running, DEC-0041 wins. The ASCII set maps each state glyph to the prototype's ASCII mark.
+- The prototype's `G` map gives every glyph of the three sets, state glyphs included, with its Nerd Font overrides and its `--ascii` map. Abandoned, which the prototype never shows, is `⊘`, and `x` in ASCII.
 - A glyph must be one cell wide in the set it belongs to. The prototype dropped `◐` for this reason.
 - Running sessions show a spinner, `⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, ten frames a second. In ASCII the glyph does not move.
 

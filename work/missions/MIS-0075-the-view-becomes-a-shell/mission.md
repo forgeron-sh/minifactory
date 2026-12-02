@@ -46,7 +46,7 @@ The acts of DEC-0028 keep their keys, confirmation lines and code, so the human 
 - The pages Initiatives, Drives, Notebooks, Decisions, Questions and Settings, and the project selector: MIS-0076 and MIS-0079. The sidebar lists only the pages this mission builds, so no entry leads nowhere.
 - Tickets: Enter shows today's detail screen (`model::detail`, exists), drawn inside the content frame. MIS-0077 replaces it.
 - Tabs of saved views: MIS-0078.
-- Themes, icon sets, `view.toml`: MIS-0079. The accent here is fixed at colour 208, the Ember theme's, and the glyphs are the Unicode ones of DEC-0041 and the prototype.
+- Themes, icon sets, `view.toml`: MIS-0079. The accent here is fixed at colour 208, the Ember theme's, and the glyphs are the Unicode set of the prototype's `G` map.
 - The home page's banner, background and animation: MIS-0080. Home here is its two cards and its counts line.
 - `view --all`'s own screen: unchanged (DEC-0030). Only what it opens, a project's view read-only, now shows the shell.
 
@@ -104,7 +104,7 @@ The acts of DEC-0028 keep their keys, confirmation lines and code, so the human 
 - [ ] `1`, `2`, `4` and `5` show Home, Inbox, Missions and Sessions. `3`, `6` to `9` and `0` change nothing. Shown by a scripted-key test.
 - [ ] On Missions and Sessions, `t` switches between board and list. The title bar shows `Board  List` with the current one highlighted. On Home and Inbox it shows neither. Shown by TestBackend tests.
 - [ ] A session card in the Running column does not contain the word "running". Its corner holds its duration. Shown by a TestBackend test.
-- [ ] A running mission shows DEC-0041's `●`, a review `◎`, a done `✓`, a problem `✗`, a held `‖`, an abandoned `⊘`, a ready `○` and a draft `◌`, on rows and cards. The prototype's `◍` appears nowhere. Shown by a TestBackend test.
+- [ ] Rows and cards show the prototype's state glyphs: `◍` running, `◉` review, `●` done, `✕` problem, `‖` held, `○` ready, `◌` draft, and `⊘` abandoned (DEC-0046). Shown by a TestBackend test.
 - [ ] With DEC-0028's answer line open, the digits `1` to `9` fill the proposed answer and do not change page, shown by a scripted-key test.
 - [ ] Each act of DEC-0028 (answer, ready, accept, reject, release, resolve done, resolve abandoned, hold) shows the same confirmation line as before this mission and writes the same record. It works from Inbox, and, for the mission acts, also from Missions in both layouts. Shown by scripted-key tests on a seeded store.
 - [ ] With `--read-only`, none of the act keys `a`, `v`, `x`, `u`, `d` and `h` writes anything, on any of the four pages, and the key line says read-only. Shown by a scripted-key test.
@@ -115,7 +115,7 @@ The acts of DEC-0028 keep their keys, confirmation lines and code, so the human 
 
 ## Notes for the coder
 
-- **The prototype.** `docs/prototypes/view-shell.py` is the reference for layout and words. Run it with `python3 docs/prototypes/view-shell.py --plain`. Its data is invented. Read the store as the view does today, never the prototype's lists. Where DEC-0046 and the prototype differ, the decision wins: the prototype's Missions board has no Problem, Held or Abandoned column of its own.
+- **The prototype.** `docs/prototypes/view-shell.py` is the source of truth for what the view shows: layout, words, glyphs, keys. Run it with `python3 docs/prototypes/view-shell.py --plain`. Its data is invented: read the store as the view does today, never the prototype's lists. The decisions settle what the prototype cannot: what is read, what is written, and where DEC-0028's acts apply.
 - **Exists, reuse.**
   - `model::read`, `place` and `count` (the placement of MIS-0068);
   - `act.rs` whole;
