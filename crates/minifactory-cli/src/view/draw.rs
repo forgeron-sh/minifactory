@@ -228,6 +228,11 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_with(frame, app, crate::form::reader().colour);
 }
 
+/// Draws the screen at a colour depth.
+pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: super::theme::Depth) {
+    draw_with(frame, app, depth != super::theme::Depth::Off);
+}
+
 /// Draws the screen, with colour when `colour` is on.
 pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
     let pal = Pal { colour };

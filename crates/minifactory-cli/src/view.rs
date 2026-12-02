@@ -10,6 +10,7 @@ pub(crate) mod model;
 pub(crate) mod pages;
 pub(crate) mod saved;
 pub(crate) mod selector;
+pub(crate) mod theme;
 pub(crate) mod ticket;
 mod ticket_draw;
 pub(crate) mod views;
@@ -37,6 +38,8 @@ mod shell_tests;
 mod signal_tests;
 #[cfg(test)]
 mod tabs_tests;
+#[cfg(test)]
+mod theme_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
