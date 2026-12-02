@@ -105,6 +105,8 @@ No assertion was weakened.
 
 ## What the human decides
 
+Decided on 2026-12-02 by the supervising agent under the human's delegation: option (a). The fix is in `fix-brief-1.md`.
+
 Finding 1. Choose (a), (b) or (c) from the finding above. With (a) or (b), the brief for the fix is small. It touches `init.rs`, plus `transport.rs` for (b), and one end-to-end test: in the original order of `sync_reports_content_that_cannot_be_restored`, the joining clone is told about the bad content. The three moved `init` calls could then stay as they are or go back.
 
 ## Notebook candidates
