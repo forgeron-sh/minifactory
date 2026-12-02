@@ -1,7 +1,7 @@
 +++
 id = "MIS-0107"
 title = "Store: the lock wait is a store setting, ten seconds by default, which the store tests of a held or stale lock set short"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
