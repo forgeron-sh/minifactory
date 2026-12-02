@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use minifactory_model::{
-    Board, Decision, Drive, EntityId, FixId, FixSnapshot, MilestoneSnapshot, MissionId,
+    Board, Decision, Drive, EntityId, FixId, FixSnapshot, Initiative, MilestoneSnapshot, MissionId,
     MissionSnapshot, NumberedId, Question, Role, Session, Timestamp,
 };
 use serde::de::DeserializeOwned;
@@ -147,6 +147,7 @@ fn identity(state: &[u8]) -> Option<EntityId> {
         .or_else(|| read::<Drive>(state, EntityId::Drive))
         .or_else(|| read::<Session>(state, EntityId::Session))
         .or_else(|| read::<Question>(state, EntityId::Question))
+        .or_else(|| read::<Initiative>(state, EntityId::Initiative))
 }
 
 fn parse<T: DeserializeOwned>(reference: &str, file: &str, bytes: &[u8]) -> Result<T, StoreError> {

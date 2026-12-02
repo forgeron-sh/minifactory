@@ -15,9 +15,10 @@ use thiserror::Error;
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
-    DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId,
-    WorkItemId,
+    DecisionId, DriveId, EntityId, FixId, IdError, InitiativeId, MilestoneId, MissionId,
+    QuestionId, SessionId, WorkItemId,
 };
+use crate::initiative::InitiativeError;
 use crate::question::QuestionError;
 use crate::role::Role;
 
@@ -342,6 +343,16 @@ pub enum Refusal {
     /// since the Unix epoch.
     #[error("{session} still runs at {} (Unix seconds): it cannot be recorded as lost", .at.as_unix_seconds())]
     SessionRunning { session: SessionId, at: Timestamp },
+    #[error("{initiative} already holds {mission}")]
+    InitiativeHoldsMission {
+        initiative: InitiativeId,
+        mission: MissionId,
+    },
+    #[error("{initiative} does not hold {mission}")]
+    InitiativeLacksMission {
+        initiative: InitiativeId,
+        mission: MissionId,
+    },
 }
 
 /// Refuses `text` when it holds a control character (`char::is_control`: a line break, a
@@ -421,6 +432,16 @@ pub enum SnapshotIssue {
     QuestionBlankAnswer { question: QuestionId },
     #[error("{question} is answered before it was asked")]
     QuestionAnsweredBefore { question: QuestionId },
+    #[error("{initiative}: {error}")]
+    Initiative {
+        initiative: InitiativeId,
+        error: InitiativeError,
+    },
+    #[error("{initiative} holds {mission} twice")]
+    InitiativeMissionTwice {
+        initiative: InitiativeId,
+        mission: MissionId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

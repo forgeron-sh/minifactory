@@ -3,8 +3,8 @@
 use std::borrow::Cow;
 
 use minifactory_model::{
-    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot,
-    NumberedId, Question, Session, SessionEnd,
+    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
+    MissionSnapshot, NumberedId, Question, Session, SessionEnd,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -106,6 +106,19 @@ impl Shown for Question {
     }
     fn body(&self) -> Option<&str> {
         Some(&self.text)
+    }
+}
+
+impl Shown for Initiative {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    /// None: the state is derived from the missions, which a snapshot does not hold.
+    fn state(&self) -> Option<&'static str> {
+        None
+    }
+    fn body(&self) -> Option<&str> {
+        Some(&self.body)
     }
 }
 

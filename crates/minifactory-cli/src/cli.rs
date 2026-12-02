@@ -539,6 +539,7 @@ pub enum Kind {
     Drives,
     Sessions,
     Questions,
+    Initiatives,
 }
 
 impl Kind {
@@ -551,6 +552,7 @@ impl Kind {
             Kind::Drives => EntityKind::Drive,
             Kind::Sessions => EntityKind::Session,
             Kind::Questions => EntityKind::Question,
+            Kind::Initiatives => EntityKind::Initiative,
         }
     }
 }

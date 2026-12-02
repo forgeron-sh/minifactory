@@ -7,9 +7,9 @@ use std::path::Path;
 use std::process::Command;
 
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Session,
-    SessionId,
+    Decision, DecisionId, Drive, DriveId, EntityId, EntityKind, FixId, FixSnapshot, Initiative,
+    InitiativeId, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question,
+    QuestionId, Session, SessionId,
 };
 
 use crate::layout::{self, Named};
@@ -570,6 +570,7 @@ impl Store {
             Named::Entity(EntityId::Drive(id)) => self.mismatch::<Drive>(id),
             Named::Entity(EntityId::Session(id)) => self.mismatch::<Session>(id),
             Named::Entity(EntityId::Question(id)) => self.mismatch::<Question>(id),
+            Named::Entity(EntityId::Initiative(id)) => self.mismatch::<Initiative>(id),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -577,6 +578,7 @@ impl Store {
             Named::Counter(EntityKind::Drive) => self.counter_moved_back::<DriveId>(),
             Named::Counter(EntityKind::Session) => self.counter_moved_back::<SessionId>(),
             Named::Counter(EntityKind::Question) => self.counter_moved_back::<QuestionId>(),
+            Named::Counter(EntityKind::Initiative) => self.counter_moved_back::<InitiativeId>(),
             Named::Content(_) => Ok(None),
         }
     }
@@ -608,11 +610,13 @@ impl Store {
             EntityId::Fix(id) => self
                 .read::<FixSnapshot>(id)?
                 .map(|entry| entry.snapshot.item.mission),
-            // A session or a question names its mission but is no part of its board.
+            // A session or a question names its mission but is no part of its board, and
+            // an initiative holds missions without being part of any board.
             EntityId::Decision(_)
             | EntityId::Drive(_)
             | EntityId::Session(_)
-            | EntityId::Question(_) => None,
+            | EntityId::Question(_)
+            | EntityId::Initiative(_) => None,
         })
     }
 

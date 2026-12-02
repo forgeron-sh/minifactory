@@ -2,8 +2,8 @@
 
 use anyhow::Result;
 use minifactory_model::{
-    Decision, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot, NumberedId,
-    Question, Session,
+    Decision, Drive, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot, MissionSnapshot,
+    NumberedId, Question, Session,
 };
 use minifactory_store::Store;
 use serde_json::{Value, json};
@@ -14,12 +14,13 @@ use crate::read;
 use crate::shown::{Row, Shown, plural};
 
 /// The kinds a search without `--type` reads, in the order it prints them.
-const KINDS: [EntityKind; 6] = [
+const KINDS: [EntityKind; 7] = [
     EntityKind::Mission,
     EntityKind::Milestone,
     EntityKind::Fix,
     EntityKind::Decision,
     EntityKind::Question,
+    EntityKind::Initiative,
     EntityKind::Drive,
 ];
 
@@ -66,7 +67,8 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Fix
         | EntityKind::Decision
         | EntityKind::Session
-        | EntityKind::Question => "title",
+        | EntityKind::Question
+        | EntityKind::Initiative => "title",
     }
 }
 
@@ -126,6 +128,9 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Session => searched::<Session>(&store, query, &mut found, &mut strays)?,
             EntityKind::Question => {
                 searched::<Question>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::Initiative => {
+                searched::<Initiative>(&store, query, &mut found, &mut strays)?;
             }
         }
     }

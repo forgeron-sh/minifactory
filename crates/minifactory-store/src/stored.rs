@@ -1,9 +1,9 @@
 //! What an entity's ref holds: a record per commit and the snapshot after it.
 
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Milestone,
-    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Question,
-    QuestionId, Session, SessionId, Snapshot,
+    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
+    InitiativeId, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot,
+    NumberedId, Question, QuestionId, Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 
 /// A snapshot of the model that lives in a ref of its own.
 ///
-/// Only the store's seven types implement it. `append` trusts `written_alone`, `create`
+/// Only the store's eight types implement it. `append` trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
@@ -126,6 +126,7 @@ mod sealed {
     impl Sealed for minifactory_model::Drive {}
     impl Sealed for minifactory_model::Session {}
     impl Sealed for minifactory_model::Question {}
+    impl Sealed for minifactory_model::Initiative {}
 }
 
 impl Stored for MissionSnapshot {
@@ -319,6 +320,35 @@ impl Stored for Question {
     }
 
     /// A question belongs to no board: it waits on the human, not on a step of the flow.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Initiative {
+    type Id = InitiativeId;
+    type Definition = Initiative;
+
+    fn id(&self) -> InitiativeId {
+        self.id
+    }
+
+    fn definition_id(definition: &Initiative) -> InitiativeId {
+        definition.id
+    }
+
+    /// An initiative is created with no mission, whatever its definition says: only the
+    /// events add missions (DEC-0047).
+    fn create(definition: Initiative) -> Self {
+        Initiative {
+            missions: Vec::new(),
+            ..definition
+        }
+    }
+
+    /// An initiative belongs to no board: grouping missions changes none of their rules.
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,

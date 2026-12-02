@@ -8,6 +8,7 @@ pub mod entity;
 pub mod flow;
 pub mod glob;
 pub mod id;
+pub mod initiative;
 pub mod progress;
 pub mod question;
 pub mod role;
@@ -27,8 +28,11 @@ pub use flow::{
     state_names,
 };
 pub use id::{
-    DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, MilestoneId,
-    MissionId, NumberedId, QuestionId, SessionId, WorkItemId, next,
+    DecisionId, DriveId, EntityId, EntityKind, FixId, IdError, IdsExhausted, InitiativeId,
+    MilestoneId, MissionId, NumberedId, QuestionId, SessionId, WorkItemId, next,
+};
+pub use initiative::{
+    Initiative, InitiativeError, InitiativeEvent, InitiativeProgress, InitiativeState,
 };
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
