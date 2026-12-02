@@ -1711,10 +1711,25 @@ impl<'a> Recorder<'a> {
                 launching.agent_session().clone(),
                 launching.resumed().cloned(),
             );
-        let head = writer
-            .append::<Session>(id, None, &Record::Created(session), role_of(Actor::Human))
+        // The session's drive is created with it, in the same ref transaction: a session
+        // that exists has exactly one (DEC-0052).
+        let drive_id = writer
+            .allocate::<DriveId>(role_of(Actor::Human))
+            .map_err(stored)?;
+        let drive = Drive::for_session(drive_id, id.to_string(), id, role);
+        let (head, _) = writer
+            .create_session_with_drive(&session, &drive, role_of(Actor::Human))
             .map_err(stored)?;
         drop(writer);
+        // Restored empty and writable, here and not by `worktree`, which runs before the
+        // session exists: the agent finds the folder, and the end save compares against it.
+        if let Err(failure) = crate::drive::restore_folder(store, &drive, role, false, |err| {
+            Failure::store(what, &err)
+        }) {
+            warn_now(&one_line(&format!(
+                "the drive {drive_id} of {id} is not restored: {failure}"
+            )));
+        }
         let authority = store.authority();
         let mut recorder = Self {
             store,
@@ -1828,6 +1843,22 @@ impl<'a> Recorder<'a> {
                     self.id
                 ))),
             }
+        }
+        // The drives of the sessions of this mission, after the initiative's: the
+        // session's own is writable and watched, an earlier session's is read-only and
+        // not (DEC-0047).
+        match self.store.session_drives(mission.id) {
+            Ok(found) => {
+                for id in found {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+            Err(err) => warn_now(&one_line(&format!(
+                "the drives of the sessions of {} are not watched by {}: cannot find them: {err}",
+                mission.id, self.id
+            ))),
         }
         for id in ids {
             let drive = match self.store.read::<Drive>(id) {
@@ -1959,12 +1990,29 @@ impl<'a> Recorder<'a> {
         };
         let mut written = false;
         for id in ids {
+            if self.has_nothing_to_save(*id) {
+                continue;
+            }
             match crate::drive::save_folder(&writer, *id, Actor::Agent(self.role), message) {
                 Ok(saved) => written |= saved.written,
                 Err(failure) => self.save_warning(*id, &failure.to_string()),
             }
         }
         written
+    }
+
+    /// Whether `id` was never saved and its folder holds nothing: the session that writes
+    /// nothing leaves the drive it was created with, with no content ref (DEC-0052). A
+    /// drive that cannot be told is left to the save, which says why it fails.
+    fn has_nothing_to_save(&self, id: DriveId) -> bool {
+        let store = self.store;
+        let Ok(None) = crate::drive::restored_at(store, id) else {
+            return false;
+        };
+        let Ok(folder) = crate::drive::folder(store, id) else {
+            return false;
+        };
+        crate::drive::unsaved(store, &folder, None).is_ok_and(|paths| paths.is_empty())
     }
 
     /// One warning per drive and cause.
