@@ -32,6 +32,7 @@ use gix::ObjectId;
 pub use config::AUTHORITY_KEY;
 pub use drive::{Changes, DriveRead, DriveSave, DriveSize, Saved, fit_folder};
 pub use error::StoreError;
+use lock::LOCK_WAIT;
 pub use lock::{Writer, set_lock_hook};
 pub use log::LogKept;
 pub use merge::{Prepared, PreparedMerge};
@@ -72,6 +73,8 @@ pub struct Store {
     /// cell is enough: a method that takes the lock while it is held would wait for its
     /// own holder (NB-0036).
     holds_lock: Cell<bool>,
+    /// How long a writer waits for another writer's lock before it reports it.
+    lock_wait: Duration,
 }
 
 impl Store {
@@ -82,17 +85,19 @@ impl Store {
         Ok(Self {
             repo,
             holds_lock: Cell::new(false),
+            lock_wait: LOCK_WAIT,
         })
     }
 
     /// This store with `wait` as its lock wait in place of the default.
     #[must_use]
-    pub const fn with_lock_wait(self, _wait: Duration) -> Self {
+    pub const fn with_lock_wait(mut self, wait: Duration) -> Self {
+        self.lock_wait = wait;
         self
     }
 
     /// How long a writer waits for a held lock before it reports it.
     pub const fn lock_wait(&self) -> Duration {
-        crate::lock::LOCK_WAIT
+        self.lock_wait
     }
 }

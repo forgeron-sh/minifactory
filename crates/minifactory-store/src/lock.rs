@@ -90,7 +90,7 @@ impl Store {
             });
         }
         let resource = self.repo.common_dir().join(RESOURCE);
-        let deadline = Instant::now() + LOCK_WAIT;
+        let deadline = Instant::now() + self.lock_wait;
         loop {
             match Marker::acquire_to_hold_resource(&resource, Fail::Immediately, None, 0) {
                 Ok(marker) => {

@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::path::Path;
 
+use crate::lock::LOCK_WAIT;
 use crate::{Store, StoreError};
 
 /// The git config key that names the authority remote.
@@ -18,6 +19,7 @@ impl Store {
         Ok(Self {
             repo,
             holds_lock: Cell::new(false),
+            lock_wait: LOCK_WAIT,
         })
     }
 
