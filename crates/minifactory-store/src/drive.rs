@@ -10,8 +10,8 @@ use gix::ObjectId;
 use gix::object::Kind;
 use gix::objs::tree::EntryKind as TreeKind;
 use minifactory_model::{
-    Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, MissionId, MissionSnapshot,
-    MissionState, Readers, Role, Snapshot, Timestamp,
+    BoundState, Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, MissionId,
+    MissionSnapshot, MissionState, Readers, Role, Snapshot, Timestamp,
 };
 
 use crate::layout::{self, Named};
@@ -768,7 +768,7 @@ impl Store {
         actor: Role,
     ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
-        drive.may_clean(&self.owners_of(id)?)?;
+        drive.may_clean(&self.owners_of(id)?, BoundState::None)?;
         let head = self.head(id)?;
         self.append_unchecked::<Drive>(
             id,

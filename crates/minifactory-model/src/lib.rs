@@ -24,7 +24,10 @@ pub mod trap;
 pub use drive::content::{
     ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, PathIssue, check_path,
 };
-pub use drive::{Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime, Readers, Scope};
+pub use drive::{
+    BoundState, CleanRefusal, Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime,
+    Readers, Scope,
+};
 pub use entity::{
     Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem, Lane, LaneError,
     Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,

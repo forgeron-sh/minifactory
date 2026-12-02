@@ -11,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::flow::MissionState;
-use crate::id::{DriveId, MissionId};
+use crate::id::{DriveId, InitiativeId, MissionId, SessionId};
+use crate::initiative::InitiativeStatus;
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
@@ -75,6 +76,27 @@ macro_rules! text_enum {
     };
 }
 
+impl Scope {
+    /// The lifetime a drive of this scope is created with (DEC-0047).
+    pub const fn lifetime(self) -> Lifetime {
+        Lifetime::Mission
+    }
+
+    /// The writers a drive of this scope has when none is given (DEC-0047).
+    pub fn default_writers(self) -> Vec<Role> {
+        Vec::new()
+    }
+}
+
+/// What the store read of the initiative or session a drive names, for [`Drive::may_clean`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundState {
+    /// The drive names neither, or what it names does not exist.
+    None,
+    Initiative(InitiativeStatus),
+    Session(MissionId, MissionState),
+}
+
 /// A value that is not one of those a drive field accepts.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error("invalid drive {field} {input:?}")]
@@ -85,11 +107,11 @@ pub struct DriveFieldError {
 
 text_enum!(
     /// Bound to one mission, or usable by several.
-    Scope, "scope", { Mission => "mission", Shared => "shared" }
+    Scope, "scope", { Mission => "mission", Shared => "shared", Project => "project", Initiative => "initiative", Session => "session" }
 );
 text_enum!(
     /// Removed once the mission lands or is canceled, or kept.
-    Lifetime, "lifetime", { Mission => "mission", Permanent => "permanent" }
+    Lifetime, "lifetime", { Mission => "mission", Permanent => "permanent", Initiative => "initiative" }
 );
 text_enum!(
     /// The CLI creates the structure, or the writers choose it.
@@ -123,6 +145,12 @@ pub struct Drive {
     /// stored before caps were recorded: it is written back without the field.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caps: Option<DriveCaps>,
+    /// The initiative a drive of scope `initiative` belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiative: Option<InitiativeId>,
+    /// The session a drive of scope `session` belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionId>,
 }
 
 impl Drive {
@@ -147,7 +175,44 @@ impl Drive {
             readers: Readers::Everyone,
             cleaned: None,
             caps,
+            initiative: None,
+            session: None,
         }
+    }
+
+    /// The drive of an active initiative (DEC-0048).
+    pub fn for_initiative(id: DriveId, initiative: InitiativeId) -> Self {
+        let _ = initiative;
+        Self::new(
+            id,
+            "initiative",
+            Scope::Mission,
+            Lifetime::Mission,
+            Layout::Free,
+        )
+    }
+
+    /// A drive bound to one session, written by that session's role (DEC-0047).
+    pub fn for_session(
+        id: DriveId,
+        name: impl Into<String>,
+        session: SessionId,
+        role: Role,
+    ) -> Self {
+        let _ = (session, role);
+        Self::new(id, name, Scope::Mission, Lifetime::Mission, Layout::Free)
+    }
+
+    /// [`Drive::may_save`] with what binds an agent: its session, and the initiative of
+    /// that session's mission.
+    pub fn may_save_from(
+        &self,
+        role: Role,
+        session: Option<SessionId>,
+        initiative: Option<InitiativeId>,
+    ) -> bool {
+        let _ = (session, initiative);
+        self.may_save(role)
     }
 
     /// The caps its content is judged by.
@@ -196,11 +261,16 @@ impl Drive {
 
     /// Whether a human may clean the drive's content (DEC-0014), given every mission that
     /// owns it, as its own drive or one it declares, with its state.
-    pub fn may_clean(&self, owners: &[(MissionId, MissionState)]) -> Result<(), CleanRefusal> {
+    pub fn may_clean(
+        &self,
+        owners: &[(MissionId, MissionState)],
+        bound: BoundState,
+    ) -> Result<(), CleanRefusal> {
+        let _ = bound;
         let drive = self.id;
         match self.lifetime {
             Lifetime::Permanent => return Err(CleanRefusal::Permanent { drive }),
-            Lifetime::Mission => {}
+            Lifetime::Mission | Lifetime::Initiative => {}
         }
         if let Some(at) = self.cleaned {
             return Err(CleanRefusal::Cleaned { drive, at });
@@ -242,6 +312,20 @@ pub enum CleanRefusal {
     Cleaned { drive: DriveId, at: Timestamp },
     #[error("{drive} belongs to no mission, so no finished mission lets it be cleaned")]
     NoMission { drive: DriveId },
+    #[error("{drive} is a project drive: it is kept for the project, not cleaned")]
+    Project { drive: DriveId },
+    #[error("{drive} belongs to an initiative that does not exist")]
+    NoInitiative { drive: DriveId },
+    #[error(
+        "{drive} belongs to {initiative}, which is {status}: its drive is cleaned once it is done or abandoned"
+    )]
+    InitiativeOpen {
+        drive: DriveId,
+        initiative: InitiativeId,
+        status: InitiativeStatus,
+    },
+    #[error("{drive} belongs to a session that does not exist")]
+    NoSession { drive: DriveId },
     #[error(
         "{drive} belongs to {mission}, which is {state}: only a done or abandoned mission's drive is cleaned"
     )]

@@ -693,6 +693,10 @@ fn refusal_text(refusal: &CleanRefusal) -> String {
             format!("{drive} was already cleaned on {}", crate::time::utc(*at))
         }
         CleanRefusal::Permanent { .. }
+        | CleanRefusal::Project { .. }
+        | CleanRefusal::NoInitiative { .. }
+        | CleanRefusal::InitiativeOpen { .. }
+        | CleanRefusal::NoSession { .. }
         | CleanRefusal::NoMission { .. }
         | CleanRefusal::Unfinished { .. } => refusal.to_string(),
     }
@@ -703,7 +707,13 @@ fn refusal_fix(refusal: &CleanRefusal) -> Option<String> {
         CleanRefusal::Unfinished { mission, .. } => Some(format!(
             "minifactory show {mission}; its drive is cleaned once it is done or abandoned"
         )),
+        CleanRefusal::InitiativeOpen { initiative, .. } => Some(format!(
+            "minifactory show {initiative}; its drive is cleaned once it is done or abandoned"
+        )),
         CleanRefusal::Permanent { .. }
+        | CleanRefusal::Project { .. }
+        | CleanRefusal::NoInitiative { .. }
+        | CleanRefusal::NoSession { .. }
         | CleanRefusal::NoMission { .. }
         | CleanRefusal::Cleaned { .. } => None,
     }

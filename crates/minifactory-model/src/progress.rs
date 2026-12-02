@@ -475,6 +475,14 @@ pub enum SnapshotIssue {
     /// `cap` is `bytes` or `files`, as [`Refusal::ZeroCap`] names it.
     #[error("{drive} is stored with a cap of zero {cap}, since a drive's caps are positive")]
     DriveZeroCap { drive: DriveId, cap: &'static str },
+    #[error("{drive} is of scope initiative and names no initiative")]
+    DriveWithoutInitiative { drive: DriveId },
+    #[error("{drive} is of scope session and names no session")]
+    DriveWithoutSession { drive: DriveId },
+    #[error("{drive} names an initiative, which only a drive of scope initiative takes")]
+    DriveForeignInitiative { drive: DriveId },
+    #[error("{drive} names a session, which only a drive of scope session takes")]
+    DriveForeignSession { drive: DriveId },
     #[error("{mission}: its held state and its hold disagree")]
     HoldMismatch { mission: MissionId },
     #[error("{question}: {error}")]
