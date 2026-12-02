@@ -22,6 +22,7 @@ touches = [
   "crates/minifactory-model/src/role.rs",
   "crates/minifactory-model/src/role/**",
   "crates/minifactory-model/src/session.rs",
+  "crates/minifactory-model/src/drive.rs",
   "crates/minifactory-model/src/session/**",
   "crates/minifactory-model/src/note.rs",
   "crates/minifactory-model/src/note/**",
