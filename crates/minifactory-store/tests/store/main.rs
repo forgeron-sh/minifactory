@@ -25,6 +25,8 @@ mod group;
 #[cfg(test)]
 mod hash;
 #[cfg(test)]
+mod initiatives;
+#[cfg(test)]
 mod lock;
 #[cfg(test)]
 mod logs;
