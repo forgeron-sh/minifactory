@@ -17,7 +17,8 @@ use ratatui::backend::TestBackend;
 
 use super::act::Act;
 use super::app::{App, Flow};
-use super::model::{Section, Selection, Snapshot, items, read};
+use super::model::{Section, Snapshot, items, read};
+use super::pages::{inbox, missions};
 use super::screen_tests::{Script, ctrl_c, key, refs, screen_of};
 use super::tests::{Fixture, seeded};
 use super::{Input, Next, World, event_loop};
@@ -118,25 +119,38 @@ pub(super) fn typed(text: &str) -> Vec<KeyEvent> {
     text.chars().map(k).collect()
 }
 
-/// The keys that put the selection on `id` in `section`.
+/// The keys that put the selection on `id`, from the start of the view: on Inbox for what
+/// waits (`Section::Waiting`), on the board of Missions for every other section.
 pub(super) fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
     let snapshot = read(&f.store, f.now).expect("reads");
-    let mut selection = Selection::first();
-    let mut keys = Vec::new();
-    for _ in 0..4 {
-        if selection.section == section {
-            let rows = items(&snapshot, section, f.now);
-            let row = rows
+    match section {
+        Section::Waiting => {
+            let row = inbox(&snapshot, f.now)
                 .iter()
-                .position(|item| item.id == id)
-                .unwrap_or_else(|| panic!("{id} is not in {section:?}"));
+                .position(|row| row.id == id)
+                .unwrap_or_else(|| panic!("{id} is not in the Inbox"));
+            let mut keys = typed("2");
             keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
-            return keys;
+            keys
         }
-        selection = selection.tab(&snapshot);
-        keys.push(key(KeyCode::Tab));
+        Section::Running | Section::Queued | Section::Done => {
+            let columns = missions(&snapshot, f.now);
+            let (col, row) = columns
+                .iter()
+                .enumerate()
+                .find_map(|(col, cards)| {
+                    cards
+                        .iter()
+                        .position(|card| card.id == id)
+                        .map(|row| (col, row))
+                })
+                .unwrap_or_else(|| panic!("{id} is not on the Missions board"));
+            let mut keys = typed("4");
+            keys.extend(std::iter::repeat_n(key(KeyCode::Right), col));
+            keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
+            keys
+        }
     }
-    panic!("{section:?} is not reachable");
 }
 
 /// Plays `keys` in the loop as `actor` and returns the last screen drawn.
@@ -378,26 +392,60 @@ pub(super) fn prompt_shown(screen: &str) -> bool {
     screen.contains("(Enter submits, Esc cancels)") || screen.contains("[y] run")
 }
 
+/// What the table of DEC-0028 binds to a mission on the board of Missions, by what it is.
+fn bound_mission(state: MissionState, queued: bool) -> &'static str {
+    match (state, queued) {
+        (MissionState::Draft, _) => "v",
+        (MissionState::Held, _) => "u",
+        (MissionState::Problem, _) => "dx",
+        (_, true) => "h",
+        _ => "",
+    }
+}
+
 #[test]
-fn a_key_acts_only_on_the_item_kind_and_section_it_names() {
+fn a_key_acts_only_on_the_item_kind_and_page_it_names() {
     let f = acting();
     let before = refs(&f);
     let snapshot = read(&f.store, f.now).expect("reads");
     let mut seen = 0;
-    for section in Section::ALL {
-        for item in items(&snapshot, section, f.now) {
-            for c in ACT_KEYS.chars() {
-                let keys = cat(vec![goto(&f, section, &item.id), typed(&c.to_string())]);
-                let screen = play(&f, keys);
-                let expected = bound(section, &item.id).contains(c);
-                assert_eq!(
-                    prompt_shown(&screen),
-                    expected,
-                    "{section:?} {} key {c}:\n{screen}",
-                    item.id
-                );
-                seen += 1;
-            }
+    for item in items(&snapshot, Section::Waiting, f.now) {
+        for c in ACT_KEYS.chars() {
+            let keys = cat(vec![
+                goto(&f, Section::Waiting, &item.id),
+                typed(&c.to_string()),
+            ]);
+            let screen = play(&f, keys);
+            let expected = bound(Section::Waiting, &item.id).contains(c);
+            assert_eq!(
+                prompt_shown(&screen),
+                expected,
+                "Inbox {} key {c}:\n{screen}",
+                item.id
+            );
+            seen += 1;
+        }
+    }
+    // The mission acts of DEC-0028, from the board of Missions: every mission, every key.
+    for card in missions(&snapshot, f.now).iter().flatten() {
+        let queued = snapshot
+            .queued
+            .iter()
+            .any(|mission| mission.mission.id.to_string() == card.id);
+        for c in ACT_KEYS.chars() {
+            let keys = cat(vec![
+                goto(&f, Section::Queued, &card.id),
+                typed(&c.to_string()),
+            ]);
+            let screen = play(&f, keys);
+            let expected = bound_mission(card.state, queued).contains(c);
+            assert_eq!(
+                prompt_shown(&screen),
+                expected,
+                "Missions {} key {c}:\n{screen}",
+                card.id
+            );
+            seen += 1;
         }
     }
     assert!(seen >= 60, "{seen}");
@@ -526,17 +574,24 @@ impl Input for Steps<'_> {
     }
 }
 
-/// The count shown in the title of the section that waits on the human.
+/// The count the sidebar shows beside Inbox.
 pub(super) fn waiting_count(screen: &str) -> String {
     screen
         .lines()
         .find_map(|line| {
-            let at = line.find("NEEDS YOU · ")?;
-            let count: String = line[at + "NEEDS YOU · ".len()..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            Some(format!("NEEDS YOU · {count}"))
+            let side = line.split('│').next()?;
+            side.contains("Inbox").then(|| {
+                let digits: String = side
+                    .trim_end()
+                    .chars()
+                    .rev()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                format!("Inbox {digits}")
+            })
         })
         .unwrap_or_default()
 }
@@ -544,7 +599,7 @@ pub(super) fn waiting_count(screen: &str) -> String {
 #[test]
 fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     let f = seeded();
-    assert_eq!(waiting_count(&play(&f, Vec::new())), "NEEDS YOU · 2");
+    assert_eq!(waiting_count(&play(&f, Vec::new())), "Inbox 2");
     let mut steps: VecDeque<Step<'_>> = cat(vec![
         goto(&f, Section::Waiting, "QST-0001"),
         typed("a"),
@@ -574,7 +629,7 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
         "the command's own error:\n{screen}"
     );
     // The store was read again at once: the question no longer waits.
-    assert_eq!(waiting_count(&screen), "NEEDS YOU · 2");
+    assert_eq!(waiting_count(&screen), "Inbox 2");
     // The count is of missions: the question was on the held mission, which still waits, so
     // the row is what shows that the question is gone.
     assert!(
@@ -766,7 +821,7 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
             typed("v"),
         ])),
     );
-    assert!(!screen.contains("ready"), "{screen}");
+    assert!(!screen.contains("mission MIS-0005 ready"), "{screen}");
     assert_eq!(refs(&f), before, "the store changed");
     assert_eq!(state_of(&f, 5), MissionState::Draft);
 

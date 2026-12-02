@@ -1,22 +1,26 @@
-//! The state of the screen and what each key does to it. No terminal here.
+//! The state of the shell and what each key does to it. No terminal here.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use minifactory_model::Timestamp;
-
-use minifactory_model::Resolution;
+use minifactory_model::{MissionState, Resolution, Timestamp};
 
 use super::act::{Act, release_command};
-use super::model::{Panel, Section, Selection, Snapshot, detail, items, panel};
+use super::model::Snapshot;
+use super::model::detail;
+use super::pages::{Layout, Page, inbox, missions, sessions};
 
-/// What a key asks for (DEC-0027). Nothing else is bound in this first version.
+/// What a key asks for (DEC-0060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Up,
     Down,
+    Left,
+    Right,
     Tab,
     Enter,
     Esc,
     Refresh,
+    Layout,
+    Help,
     Quit,
 }
 
@@ -29,15 +33,19 @@ pub fn action(key: KeyEvent) -> Option<Action> {
     // Raw mode turns Ctrl-C into a key, so it is read here and not as a signal.
     let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
     match key.code {
-        KeyCode::Up => Some(Action::Up),
-        KeyCode::Down => Some(Action::Down),
+        KeyCode::Up | KeyCode::Char('k') if !ctrl => Some(Action::Up),
+        KeyCode::Down | KeyCode::Char('j') if !ctrl => Some(Action::Down),
+        KeyCode::Left => Some(Action::Left),
+        KeyCode::Right => Some(Action::Right),
         KeyCode::Tab => Some(Action::Tab),
         KeyCode::Enter => Some(Action::Enter),
         KeyCode::Esc => Some(Action::Esc),
-        KeyCode::Char('r') => Some(Action::Refresh),
-        KeyCode::Char('q') => Some(Action::Quit),
+        KeyCode::Char('r') if !ctrl => Some(Action::Refresh),
+        KeyCode::Char('t') if !ctrl => Some(Action::Layout),
+        KeyCode::Char('?') => Some(Action::Help),
+        KeyCode::Char('q') if !ctrl => Some(Action::Quit),
         KeyCode::Char('c') if ctrl => Some(Action::Quit),
-        // Nothing else is bound in this first version: every other key does nothing.
+        // Every other key does nothing: the act keys are read before this.
         _ => None,
     }
 }
@@ -53,7 +61,7 @@ pub enum Flow {
     Quit,
 }
 
-/// What an item is, for the acts its section offers (DEC-0028).
+/// What an item is, for the acts DEC-0028 offers it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Question,
@@ -121,51 +129,96 @@ pub enum Mode {
     Confirm(Act),
 }
 
-/// An open detail: the text of `show` for one item.
+/// Where the sidebar and the content take their keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Sidebar,
+    Content,
+}
+
+/// The place a record was picked from, which decides the acts it offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// A row of the Inbox or of Home's card: what `status` lists.
+    Inbox,
+    /// A row or a card of Missions.
+    Mission,
+    /// A row or a card of Sessions: nothing there is an item of DEC-0028.
+    Session,
+}
+
+/// An open detail: the text of `show` for one item, inside the content frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub id: String,
-    /// The section the item was opened from.
-    pub section: Section,
+    pub origin: Origin,
     pub text: String,
     pub scroll: u16,
 }
 
+/// The selection of a page: the column and a row in each column of a board, and the row of
+/// a list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cursor {
+    pub col: usize,
+    pub rows: [usize; 5],
+    pub list: usize,
+}
+
+/// The shape of what a page shows now, to move in it.
+enum Shape {
+    List(usize),
+    Board(Vec<usize>),
+}
+
+/// The selected record.
+struct Picked {
+    id: String,
+    origin: Origin,
+}
+
 pub struct App {
     pub snapshot: Snapshot,
-    pub selection: Selection,
+    pub page: Page,
+    pub focus: Focus,
+    pub cursors: [Cursor; 4],
+    pub missions_layout: Layout,
+    pub sessions_layout: Layout,
     pub detail: Option<Detail>,
     pub mode: Mode,
+    /// The help is shown until the next key.
+    pub help: bool,
     /// With it no act key is bound.
     pub read_only: bool,
     /// The line of the last act's result, until the next key.
     pub result: Option<String>,
-    /// What the right panel shows about the selected item.
-    pub panel: Option<Panel>,
+}
+
+fn step(at: usize, len: usize, down: bool) -> usize {
+    if len == 0 {
+        0
+    } else if down {
+        (at + 1).min(len - 1)
+    } else {
+        at.saturating_sub(1)
+    }
 }
 
 impl App {
     pub fn new(snapshot: Snapshot) -> Self {
-        let selection = Selection::opening(&snapshot);
-        let mut app = Self {
+        Self {
             snapshot,
-            selection,
+            page: Page::Home,
+            focus: Focus::Content,
+            cursors: [Cursor::default(); 4],
+            missions_layout: Layout::Board,
+            sessions_layout: Layout::Board,
             detail: None,
             mode: Mode::Browse,
+            help: false,
             read_only: false,
             result: None,
-            panel: None,
-        };
-        app.sync_panel();
-        app
-    }
-
-    /// Reads what the right panel shows about the selected item, again.
-    fn sync_panel(&mut self) {
-        let now = self.now();
-        self.panel = items(&self.snapshot, self.selection.section, now)
-            .get(self.selection.row)
-            .and_then(|item| panel(&self.snapshot, item, now));
+        }
     }
 
     /// The same app with no act key bound.
@@ -175,6 +228,85 @@ impl App {
             read_only: true,
             ..self
         }
+    }
+
+    /// The clock the rows are drawn at: the time of the last reading.
+    pub const fn now(&self) -> Timestamp {
+        self.snapshot.read_at
+    }
+
+    pub fn cursor(&self) -> &Cursor {
+        &self.cursors[self.page.index()]
+    }
+
+    fn shape(&self, page: Page) -> Shape {
+        let now = self.now();
+        let columns = |lens: Vec<usize>, layout: Layout| match layout {
+            Layout::Board => Shape::Board(lens),
+            Layout::List => Shape::List(lens.iter().sum()),
+        };
+        match page {
+            Page::Home | Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
+            Page::Missions => columns(
+                missions(&self.snapshot, now).iter().map(Vec::len).collect(),
+                self.missions_layout,
+            ),
+            Page::Sessions => columns(
+                sessions(&self.snapshot, now).iter().map(Vec::len).collect(),
+                self.sessions_layout,
+            ),
+        }
+    }
+
+    /// The record under the selection of the current page.
+    fn picked(&self) -> Option<Picked> {
+        let now = self.now();
+        let cursor = self.cursor();
+        let at = |lens: &[usize]| -> Option<usize> {
+            // The position in the flattened order: the columns one after the other.
+            let row = *cursor.rows.get(cursor.col)?;
+            (row < *lens.get(cursor.col)?)
+                .then(|| lens.iter().take(cursor.col).sum::<usize>() + row)
+        };
+        match self.page {
+            Page::Home | Page::Inbox => {
+                let rows = inbox(&self.snapshot, now);
+                rows.get(cursor.list).map(|row| Picked {
+                    id: row.id.clone(),
+                    origin: Origin::Inbox,
+                })
+            }
+            Page::Missions => {
+                let columns = missions(&self.snapshot, now);
+                let flat: Vec<_> = columns.iter().flatten().collect();
+                let index = match self.missions_layout {
+                    Layout::Board => at(&columns.iter().map(Vec::len).collect::<Vec<_>>())?,
+                    Layout::List => cursor.list,
+                };
+                flat.get(index).map(|card| Picked {
+                    id: card.id.clone(),
+                    origin: Origin::Mission,
+                })
+            }
+            Page::Sessions => {
+                let columns = sessions(&self.snapshot, now);
+                let flat: Vec<_> = columns.iter().flatten().collect();
+                let index = match self.sessions_layout {
+                    Layout::Board => at(&columns.iter().map(Vec::len).collect::<Vec<_>>())?,
+                    Layout::List => cursor.list,
+                };
+                flat.get(index).map(|card| Picked {
+                    id: card.id.clone(),
+                    origin: Origin::Session,
+                })
+            }
+        }
+    }
+
+    /// The id of the selected record.
+    #[cfg(test)]
+    pub fn selected(&self) -> Option<String> {
+        self.picked().map(|picked| picked.id)
     }
 
     /// What a key does: moves, opens, starts an act, or answers the line it asked.
@@ -201,14 +333,39 @@ impl App {
                 self.type_into(typing, key);
                 Flow::Continue
             }
-            Mode::Browse => match self.begin(key) {
-                Some(mode) => {
-                    self.mode = mode;
-                    Flow::Continue
+            Mode::Browse => {
+                if std::mem::take(&mut self.help) {
+                    // The help closes on any key, which does nothing else.
+                    return Flow::Continue;
                 }
-                None => action(key).map_or(Flow::Continue, |action| self.handle(action)),
-            },
+                if let Some(mode) = self.begin(key) {
+                    self.mode = mode;
+                    return Flow::Continue;
+                }
+                if self.digit(key) {
+                    return Flow::Continue;
+                }
+                action(key).map_or(Flow::Continue, |action| self.handle(action))
+            }
         }
+    }
+
+    /// A digit in browsing: it shows the page it numbers. The numbers of the pages that
+    /// do not exist yet do nothing. With a record open, no digit does anything.
+    fn digit(&mut self, key: KeyEvent) -> bool {
+        let KeyCode::Char(c) = key.code else {
+            return false;
+        };
+        if !c.is_ascii_digit() || !key.modifiers.is_empty() {
+            return false;
+        }
+        if self.detail.is_none()
+            && let Some(page) = Page::from_digit(c)
+        {
+            self.page = page;
+            self.focus = Focus::Content;
+        }
+        true
     }
 
     /// One key into the input line: Enter asks for the confirmation, Esc drops the line.
@@ -289,15 +446,40 @@ impl App {
         }
     }
 
+    /// The kind a mission is for the acts, from where Missions shows it.
+    fn mission_kind(&self, id: &str) -> Option<Kind> {
+        let mission = self.snapshot.missions.get(id)?;
+        match mission.state {
+            MissionState::Draft => Some(Kind::Draft),
+            MissionState::Held => Some(Kind::Held),
+            MissionState::Problem => Some(Kind::Problem),
+            // Only a mission the queue of `orchestrate` takes can be held.
+            MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Done
+            | MissionState::Abandoned => self
+                .snapshot
+                .queued
+                .iter()
+                .any(|queued| queued.mission.id.to_string() == id)
+                .then_some(Kind::Queued),
+        }
+    }
+
     /// The item the acts are for, and what it is: the one the detail shows, else the
-    /// selected one, in the section it is shown in.
+    /// selected one of the content.
     fn target(&self) -> Option<(String, Kind)> {
-        let (id, section) = match &self.detail {
-            Some(open) => (open.id.clone(), open.section),
-            None => (self.selected()?, self.selection.section),
+        let (id, origin) = match &self.detail {
+            Some(open) => (open.id.clone(), open.origin),
+            None if self.focus == Focus::Content => {
+                let picked = self.picked()?;
+                (picked.id, picked.origin)
+            }
+            None => return None,
         };
-        let kind = match section {
-            Section::Waiting => self
+        let kind = match origin {
+            Origin::Inbox => self
                 .snapshot
                 .waiting
                 .iter()
@@ -314,14 +496,8 @@ impl App {
                     // Anything else waits on nobody: there is no act.
                     _ => None,
                 })?,
-            Section::Queued => self
-                .snapshot
-                .queued
-                .iter()
-                .any(|mission| mission.mission.id.to_string() == id)
-                .then_some(Kind::Queued)?,
-            // Nothing running or done waits on the human.
-            Section::Running | Section::Done => return None,
+            Origin::Mission => self.mission_kind(&id)?,
+            Origin::Session => return None,
         };
         Some((id, kind))
     }
@@ -344,42 +520,129 @@ impl App {
         match action {
             Action::Quit => return Flow::Quit,
             Action::Refresh => return Flow::Reread,
-            Action::Up | Action::Down | Action::Tab | Action::Enter | Action::Esc => {}
+            Action::Help => {
+                self.help = true;
+                return Flow::Continue;
+            }
+            Action::Up
+            | Action::Down
+            | Action::Left
+            | Action::Right
+            | Action::Tab
+            | Action::Enter
+            | Action::Esc
+            | Action::Layout => {}
         }
         if let Some(open) = &mut self.detail {
             match action {
                 Action::Up => open.scroll = open.scroll.saturating_sub(1),
                 Action::Down => open.scroll = open.scroll.saturating_add(1),
                 Action::Esc => self.detail = None,
-                Action::Tab | Action::Enter | Action::Quit | Action::Refresh => {}
+                Action::Left
+                | Action::Right
+                | Action::Tab
+                | Action::Enter
+                | Action::Layout
+                | Action::Quit
+                | Action::Refresh
+                | Action::Help => {}
             }
             return Flow::Continue;
         }
-        match action {
-            Action::Up => self.selection = self.selection.up(&self.snapshot),
-            Action::Down => self.selection = self.selection.down(&self.snapshot),
-            Action::Tab => self.selection = self.selection.tab(&self.snapshot),
-            Action::Enter => self.open(),
-            Action::Esc | Action::Quit | Action::Refresh => {}
+        match self.focus {
+            Focus::Sidebar => self.handle_sidebar(action),
+            Focus::Content => self.handle_content(action),
         }
-        self.sync_panel();
         Flow::Continue
     }
 
-    /// The id of the selected item, if the selected section has one.
-    fn selected(&self) -> Option<String> {
-        items(&self.snapshot, self.selection.section, self.now())
-            .into_iter()
-            .nth(self.selection.row)
-            .map(|item| item.id)
+    fn handle_sidebar(&mut self, action: Action) {
+        let at = self.page.index();
+        match action {
+            Action::Up => self.page = Page::ALL[at.saturating_sub(1)],
+            Action::Down => self.page = Page::ALL[(at + 1).min(Page::ALL.len() - 1)],
+            Action::Tab | Action::Enter | Action::Right => self.focus = Focus::Content,
+            Action::Left
+            | Action::Esc
+            | Action::Layout
+            | Action::Quit
+            | Action::Refresh
+            | Action::Help => {}
+        }
+    }
+
+    fn handle_content(&mut self, action: Action) {
+        match action {
+            Action::Up => self.move_row(false),
+            Action::Down => self.move_row(true),
+            Action::Left => self.move_col(false),
+            Action::Right => self.move_col(true),
+            Action::Tab => self.focus = Focus::Sidebar,
+            Action::Enter => self.open(),
+            Action::Layout => match self.page {
+                Page::Missions => self.missions_layout = self.missions_layout.other(),
+                Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
+                Page::Home | Page::Inbox => {}
+            },
+            Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
+        }
+        self.clamp();
+    }
+
+    fn move_row(&mut self, down: bool) {
+        let index = self.page.index();
+        match self.shape(self.page) {
+            Shape::List(len) => {
+                self.cursors[index].list = step(self.cursors[index].list, len, down)
+            }
+            Shape::Board(lens) => {
+                let cursor = &mut self.cursors[index];
+                if let (Some(row), Some(len)) =
+                    (cursor.rows.get_mut(cursor.col), lens.get(cursor.col))
+                {
+                    *row = step(*row, *len, down);
+                }
+            }
+        }
+    }
+
+    fn move_col(&mut self, right: bool) {
+        let index = self.page.index();
+        if let Shape::Board(lens) = self.shape(self.page) {
+            let cursor = &mut self.cursors[index];
+            cursor.col = if right {
+                (cursor.col + 1).min(lens.len().saturating_sub(1))
+            } else {
+                cursor.col.saturating_sub(1)
+            };
+        }
+    }
+
+    /// Keeps every selection on a row that exists.
+    fn clamp(&mut self) {
+        for page in Page::ALL {
+            let index = page.index();
+            match self.shape(page) {
+                Shape::List(len) => {
+                    self.cursors[index].list = self.cursors[index].list.min(len.saturating_sub(1));
+                }
+                Shape::Board(lens) => {
+                    let cursor = &mut self.cursors[index];
+                    cursor.col = cursor.col.min(lens.len().saturating_sub(1));
+                    for (row, len) in cursor.rows.iter_mut().zip(&lens) {
+                        *row = (*row).min(len.saturating_sub(1));
+                    }
+                }
+            }
+        }
     }
 
     fn open(&mut self) {
-        if let Some(id) = self.selected() {
+        if let Some(picked) = self.picked() {
             self.detail = Some(Detail {
-                text: detail(&self.snapshot, &id),
-                section: self.selection.section,
-                id,
+                text: detail(&self.snapshot, &picked.id),
+                origin: picked.origin,
+                id: picked.id,
                 scroll: 0,
             });
         }
@@ -388,8 +651,7 @@ impl App {
     /// Takes a new reading, keeping the place and refreshing an open detail.
     pub fn refresh(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
-        self.selection = self.selection.settle(&self.snapshot);
-        self.sync_panel();
+        self.clamp();
         if let Some(open) = &mut self.detail {
             open.text = detail(&self.snapshot, &open.id);
         }
@@ -441,10 +703,5 @@ impl App {
             // What waits on the human has no long-running command to name.
             Some(_) | None => Vec::new(),
         }
-    }
-
-    /// The clock the rows are drawn at: the time of the last reading.
-    pub const fn now(&self) -> Timestamp {
-        self.snapshot.read_at
     }
 }

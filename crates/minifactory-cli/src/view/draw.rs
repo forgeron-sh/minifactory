@@ -1,420 +1,974 @@
-//! Draws the screen with ratatui in the Forgeron look of DEC-0041: a top line, a left panel
-//! of sections, a right panel about the selected item, a status line and the key hints.
-//! Monochrome, with colour only for a state and only when `colour` is on; the selection is
-//! reverse video, which needs no colour.
+//! Draws the shell of DEC-0060 with ratatui: a sidebar of pages, the content in a rounded
+//! frame under a title bar, and a key line. The accent is fixed at colour 208, the Ember
+//! theme's, until themes exist; without colour the layout is the same and the glyphs carry
+//! the state.
 
 use ratatui::Frame;
-use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Wrap};
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
-use super::app::{App, Ask, Mode, Typing};
-use super::model::{Item, Panel, Section, items, split_log};
-use crate::ui;
+use super::app::{App, Ask, Focus, Mode, Typing};
+use super::model::split_log;
+use super::pages::{
+    InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
+    mission_glyph, missions, running_now, sessions, sidebar,
+};
+use minifactory_model::MissionState;
 
-const DETAIL_KEYS: [(&str, &str); 4] = [
-    ("↑↓", "scroll"),
-    ("Esc", "back"),
-    ("r", "read now"),
-    ("q", "quit"),
-];
-const KEYS: [(&str, &str); 6] = [
-    ("↑↓", "move"),
-    ("Tab", "section"),
-    ("⏎", "open"),
-    ("Esc", "back"),
-    ("r", "read now"),
-    ("q", "quit"),
-];
+/// The smallest terminal the shell draws in.
+pub const MIN_WIDTH: u16 = 80;
+pub const MIN_HEIGHT: u16 = 20;
 
-fn dim(colour: bool) -> Style {
-    ui::dim(colour)
-}
-
-fn mark_span(colour: bool, state: &str) -> Span<'static> {
-    ui::mark_span(colour, state)
-}
-
-/// `text` on exactly `width` columns: cut with `…` when it is longer, else padded.
-fn fit(text: &str, width: usize) -> String {
-    let count = text.chars().count();
-    if count > width {
-        let kept: String = text.chars().take(width.saturating_sub(1)).collect();
-        format!("{kept}…").chars().take(width).collect::<String>()
+/// The width of the sidebar: 22 columns below 140 columns of terminal, 28 below 190, 32
+/// above.
+pub const fn sidebar_width(terminal: u16) -> u16 {
+    if terminal < 140 {
+        22
+    } else if terminal < 190 {
+        28
     } else {
-        format!("{text}{}", " ".repeat(width - count))
+        32
     }
+}
+
+/// The styles of the shell, none of them when colour is off.
+#[derive(Clone, Copy)]
+struct Pal {
+    colour: bool,
+}
+
+impl Pal {
+    fn of(&self, code: u8) -> Style {
+        if self.colour {
+            Style::new().fg(Color::Indexed(code))
+        } else {
+            Style::new()
+        }
+    }
+
+    fn fg(&self) -> Style {
+        Style::new()
+    }
+
+    fn bold(&self) -> Style {
+        Style::new().add_modifier(Modifier::BOLD)
+    }
+
+    fn dim(&self) -> Style {
+        self.of(245)
+    }
+
+    fn faint(&self) -> Style {
+        self.of(239)
+    }
+
+    fn accent(&self) -> Style {
+        self.of(208)
+    }
+
+    fn yellow(&self) -> Style {
+        self.of(214)
+    }
+
+    fn green(&self) -> Style {
+        self.of(78)
+    }
+
+    fn red(&self) -> Style {
+        self.of(203)
+    }
+
+    fn violet(&self) -> Style {
+        self.of(141)
+    }
+
+    fn orange(&self) -> Style {
+        self.of(209)
+    }
+
+    /// The selection: a grey background, or reverse video without colour.
+    fn sel(&self) -> Style {
+        if self.colour {
+            Style::new().fg(Color::Indexed(255)).bg(Color::Indexed(237))
+        } else {
+            Style::new().add_modifier(Modifier::REVERSED)
+        }
+    }
+
+    fn tone(&self, tone: Tone) -> Style {
+        match tone {
+            Tone::Dim => self.dim(),
+            Tone::Faint => self.faint(),
+            Tone::Accent => self.accent(),
+            Tone::Yellow => self.yellow(),
+            Tone::Green => self.green(),
+            Tone::Red => self.red(),
+            Tone::Violet => self.violet(),
+            Tone::Orange => self.orange(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Tone {
+    Dim,
+    Faint,
+    Accent,
+    Yellow,
+    Green,
+    Red,
+    Violet,
+    Orange,
+}
+
+const fn mission_tone(state: MissionState) -> Tone {
+    match state {
+        MissionState::Draft | MissionState::Ready => Tone::Dim,
+        MissionState::Running => Tone::Yellow,
+        MissionState::Review => Tone::Violet,
+        MissionState::Done => Tone::Green,
+        MissionState::Problem => Tone::Red,
+        MissionState::Held => Tone::Orange,
+        MissionState::Abandoned => Tone::Faint,
+    }
+}
+
+const fn session_tone(column: SessionColumn) -> Tone {
+    match column {
+        SessionColumn::Running => Tone::Yellow,
+        SessionColumn::Waiting => Tone::Accent,
+        SessionColumn::Ended => Tone::Green,
+        SessionColumn::Failed => Tone::Red,
+    }
+}
+
+/// `text` cut to `n` characters, with `…` where it was cut.
+fn clip(text: &str, n: usize) -> String {
+    if text.chars().count() <= n {
+        text.to_owned()
+    } else {
+        let kept: String = text.chars().take(n.saturating_sub(1)).collect();
+        format!("{kept}…").chars().take(n).collect()
+    }
+}
+
+/// Writes `text` at (`x`, `y`) of `area`, cut at its edge.
+fn put(frame: &mut Frame<'_>, area: Rect, x: u16, y: u16, text: &str, style: Style) {
+    if x >= area.width || y >= area.height {
+        return;
+    }
+    frame.buffer_mut().set_stringn(
+        area.x + x,
+        area.y + y,
+        text,
+        usize::from(area.width - x),
+        style,
+    );
+}
+
+/// A row of `area` in one style, for a selection.
+fn fill(frame: &mut Frame<'_>, area: Rect, y: u16, style: Style) {
+    put(
+        frame,
+        area,
+        0,
+        y,
+        &" ".repeat(usize::from(area.width)),
+        style,
+    );
+}
+
+fn width_of(text: &str) -> u16 {
+    u16::try_from(text.chars().count()).unwrap_or(u16::MAX)
+}
+
+/// A rounded frame over `area`, cleared first.
+fn boxed(frame: &mut Frame<'_>, area: Rect, style: Style, title: Option<&str>) {
+    frame.render_widget(Clear, area);
+    let mut block = Block::new()
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(style);
+    if let Some(title) = title {
+        block = block.title(format!(" {title} "));
+    }
+    frame.render_widget(block, area);
+}
+
+/// What `area` has left of `rect`, when `rect` sticks out.
+fn within(area: Rect, rect: Rect) -> Rect {
+    area.intersection(rect)
 }
 
 pub fn draw(frame: &mut Frame<'_>, app: &App) {
     draw_with(frame, app, crate::form::reader().colour);
 }
 
-/// Draws the screen, with colour for the states when `colour` is on.
+/// Draws the screen, with colour when `colour` is on.
 pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
-    let [top, body, status, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Fill(1),
-        Constraint::Length(1),
-        Constraint::Length(1),
-    ])
-    .areas(frame.area());
-    draw_top(frame, app, top, colour);
-    match &app.detail {
-        Some(_) => draw_detail(frame, app, body),
-        None => draw_panels(frame, app, body, colour),
+    let pal = Pal { colour };
+    let area = frame.area();
+    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+        put(
+            frame,
+            area,
+            0,
+            0,
+            "Make the terminal at least 80x20.",
+            pal.red(),
+        );
+        return;
     }
-    frame.render_widget(Paragraph::new(status_text(app)), status);
-    frame.render_widget(Paragraph::new(footer_line(app, colour)), footer);
+    let nw = sidebar_width(area.width);
+    draw_sidebar(frame, area, nw, app, pal);
+    let shell = Rect::new(
+        area.x + nw,
+        area.y,
+        area.width - nw - 1,
+        area.height.saturating_sub(1),
+    );
+    boxed(frame, shell, pal.faint(), None);
+    let win = Rect::new(
+        shell.x + 2,
+        shell.y + 1,
+        shell.width.saturating_sub(4),
+        shell.height.saturating_sub(2),
+    );
+    draw_content(frame, win, app, pal);
+    if app.page != Page::Home || app.detail.is_some() {
+        // The rule touches the frame on both sides.
+        let rule = format!(
+            "├{}┤",
+            "─".repeat(usize::from(shell.width.saturating_sub(2)))
+        );
+        put(frame, shell, 0, 2, &rule, pal.faint());
+    }
+    draw_bottom(frame, area, nw, app, pal);
+    if app.help {
+        draw_help(frame, area, pal);
+    }
 }
 
-/// The top line: the project and its branch on the left, the counts on the right.
-fn draw_top(frame: &mut Frame<'_>, app: &App, area: Rect, colour: bool) {
-    let snapshot = &app.snapshot;
-    let count = |section| crate::view::model::count(snapshot, section);
-    let cells = [
-        (ui::mark("running"), count(Section::Running), "running"),
-        (("◆", None), count(Section::Waiting), "need you"),
-        (ui::mark("ready"), count(Section::Queued), "queued"),
-        (ui::mark("done"), count(Section::Done), "done"),
-    ];
-    let mut spans = Vec::new();
-    let mut width = 0;
-    for ((glyph, tone), n, word) in cells {
-        let text = format!("{glyph} {n} {word}");
-        if !spans.is_empty() {
-            spans.push(Span::raw("  "));
-            width += 2;
+fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
+    let bar = Rect::new(area.x, area.y, nw, area.height);
+    let side = sidebar(&app.snapshot);
+    put(
+        frame,
+        bar,
+        2,
+        1,
+        "▟",
+        pal.accent().add_modifier(Modifier::BOLD),
+    );
+    put(frame, bar, 4, 1, "Minifactory", pal.bold());
+    put(frame, bar, 2, 3, "▣", pal.faint());
+    put(
+        frame,
+        bar,
+        4,
+        3,
+        &clip(&side.project, usize::from(nw).saturating_sub(9)),
+        pal.dim(),
+    );
+    let mut y = 5;
+    let entry = |frame: &mut Frame<'_>, y: u16, page: Page, count: Option<usize>| {
+        let on = page == app.page;
+        let hl = on && app.focus == Focus::Sidebar;
+        let attr = if hl {
+            pal.sel()
+        } else if on {
+            pal.bold()
+        } else {
+            pal.dim()
+        };
+        if hl {
+            put(
+                frame,
+                bar,
+                1,
+                y,
+                &" ".repeat(usize::from(nw).saturating_sub(2)),
+                pal.sel(),
+            );
         }
-        width += text.chars().count();
-        spans.push(Span::styled(
-            text,
-            tone.map_or_else(Style::new, |tone| ui::style(colour, tone)),
-        ));
+        let glyph = if page == Page::Inbox && count.is_some_and(|n| n > 0) && !hl {
+            pal.accent()
+        } else {
+            attr
+        };
+        put(frame, bar, 2, y, page.glyph(), glyph);
+        put(frame, bar, 4, y, page.title(), attr);
+        if let Some(n) = count.filter(|n| *n > 0) {
+            let text = n.to_string();
+            let style = if hl {
+                pal.sel()
+            } else if page == Page::Inbox {
+                pal.accent()
+            } else {
+                pal.faint()
+            };
+            put(
+                frame,
+                bar,
+                nw.saturating_sub(2 + width_of(&text)),
+                y,
+                &text,
+                style,
+            );
+        }
+    };
+    for e in &side.top {
+        entry(frame, y, e.page, e.count);
+        y += 1;
     }
-    let [left, right] = Layout::horizontal([
-        Constraint::Fill(1),
-        Constraint::Length(u16::try_from(width).unwrap_or(u16::MAX)),
-    ])
-    .areas(area);
-    frame.render_widget(
-        Paragraph::new(format!("{} · {}", snapshot.repo, snapshot.base))
-            .style(Style::new().add_modifier(Modifier::BOLD)),
-        left,
+    y += 1;
+    put(frame, bar, 2, y, "Workshop", pal.faint());
+    y += 1;
+    for e in &side.workshop {
+        entry(frame, y, e.page, e.count);
+        y += 1;
+    }
+    let low = area.height;
+    put(
+        frame,
+        bar,
+        2,
+        low.saturating_sub(3),
+        &format!("◍ {} running", side.running),
+        pal.yellow(),
     );
-    frame.render_widget(Paragraph::new(Line::from(spans)), right);
+    put(
+        frame,
+        bar,
+        2,
+        low.saturating_sub(2),
+        &format!("○ {} queued", side.queued),
+        pal.dim(),
+    );
 }
 
-/// The key hints: each key in normal text and its word secondary. The keys of the
-/// selected item first, then what is worth knowing at any width, then the keys of the
-/// screen.
-fn footer_line(app: &App, colour: bool) -> Line<'static> {
-    let mut hints: Vec<(String, String)> = app
-        .keys()
-        .into_iter()
-        .map(|(key, what)| (key.to_string(), what.to_owned()))
-        .collect();
-    let screen: &[(&str, &str)] = if app.detail.is_some() {
-        &DETAIL_KEYS
+fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
+    if let Some(open) = &app.detail {
+        topbar(
+            frame,
+            win,
+            &format!("{} › {}", app.page.title(), open.id),
+            None,
+            pal,
+        );
+        draw_detail(frame, win, app);
+        return;
+    }
+    match app.page {
+        Page::Home => draw_home(frame, win, app, pal),
+        Page::Inbox => {
+            topbar(frame, win, "Inbox", None, pal);
+            draw_inbox(frame, win, app, pal);
+        }
+        Page::Missions => {
+            let layout = app.missions_layout;
+            topbar(frame, win, "Missions", Some(layout), pal);
+            let columns = missions(&app.snapshot, app.now());
+            match layout {
+                Layout::Board => {
+                    let cols: Vec<BoardColumn> = MissionColumn::ALL
+                        .iter()
+                        .zip(&columns)
+                        .map(|(column, cards)| BoardColumn {
+                            glyph: column.glyph(),
+                            title: column.title(),
+                            cards: cards.iter().map(mission_view).collect(),
+                        })
+                        .collect();
+                    draw_board(frame, win, app, &cols, pal);
+                }
+                Layout::List => {
+                    let rows: Vec<ListRow> = columns.iter().flatten().map(mission_row).collect();
+                    draw_list(frame, win, app, &rows, pal);
+                }
+            }
+        }
+        Page::Sessions => {
+            let layout = app.sessions_layout;
+            topbar(frame, win, "Sessions", Some(layout), pal);
+            let columns = sessions(&app.snapshot, app.now());
+            match layout {
+                Layout::Board => {
+                    let cols: Vec<BoardColumn> = SessionColumn::ALL
+                        .iter()
+                        .zip(&columns)
+                        .map(|(column, cards)| BoardColumn {
+                            glyph: column.glyph(),
+                            title: column.title(),
+                            cards: cards.iter().map(session_view).collect(),
+                        })
+                        .collect();
+                    draw_board(frame, win, app, &cols, pal);
+                }
+                Layout::List => {
+                    let rows: Vec<ListRow> = columns.iter().flatten().map(session_row).collect();
+                    draw_list(frame, win, app, &rows, pal);
+                }
+            }
+        }
+    }
+}
+
+/// The title on the left, and on the right the layouts the page has, the current one
+/// highlighted, then the key that switches them.
+fn topbar(frame: &mut Frame<'_>, win: Rect, title: &str, layout: Option<Layout>, pal: Pal) {
+    put(frame, win, 0, 0, title, pal.bold());
+    let Some(layout) = layout else {
+        return;
+    };
+    let parts = [
+        (" Board ", layout == Layout::Board),
+        (" List ", layout == Layout::List),
+        (" t", false),
+    ];
+    let total: u16 = parts.iter().map(|(text, _)| width_of(text)).sum();
+    let mut x = win.width.saturating_sub(total + 1);
+    for (text, on) in parts {
+        let style = if on {
+            pal.sel().add_modifier(Modifier::BOLD)
+        } else if text == " t" {
+            pal.faint()
+        } else {
+            pal.dim()
+        };
+        put(frame, win, x, 0, text, style);
+        x += width_of(text);
+    }
+}
+
+/// The first row of a window of `rows` rows that keeps `selected` in sight.
+const fn first_of(selected: usize, rows: usize) -> usize {
+    if rows == 0 {
+        0
     } else {
-        &KEYS
-    };
-    let mut notes = Vec::new();
-    if app.read_only {
-        notes.push("read-only".to_owned());
+        (selected + 1).saturating_sub(rows)
     }
-    let strays = app.snapshot.strays.len();
-    if strays > 0 {
-        let s = if strays == 1 { "" } else { "s" };
-        notes.push(format!("{strays} stray{s} (minifactory status)"));
+}
+
+fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
+    let snapshot = &app.snapshot;
+    let n = counts(snapshot);
+    let stats = [
+        (format!("◆ {} need you", n.need), pal.accent()),
+        (format!("◍ {} running", n.running), pal.yellow()),
+        (format!("○ {} queued", n.queued), pal.dim()),
+        (format!("● {} done", n.done), pal.green()),
+    ];
+    let total: u16 = stats.iter().map(|(text, _)| width_of(text)).sum::<u16>() + 4 * 3;
+    let mut x = win.width.saturating_sub(total) / 2;
+    for (text, style) in &stats {
+        put(frame, win, x, 1, text, *style);
+        x += width_of(text) + 4;
     }
-    hints.extend(
-        screen
-            .iter()
-            .map(|(key, what)| ((*key).to_owned(), (*what).to_owned())),
+    let cw = win.width.saturating_sub(8).min(72);
+    let cx = win.width.saturating_sub(cw) / 2;
+    let rows = inbox(snapshot, app.now());
+    let live = running_now(snapshot, app.now());
+    let avail = usize::from(win.height).saturating_sub(3);
+    // Each card takes its rows and four more; when both do not fit, the running card
+    // keeps up to two rows and the first one the rest.
+    let live_shown = live.len().min(2.max(avail.saturating_sub(rows.len() + 8)));
+    let needs_shown = rows.len().min(avail.saturating_sub(live_shown + 8).max(1));
+    let needs_h = u16::try_from(needs_shown.max(1) + 4).unwrap_or(5);
+    let card = within(win, Rect::new(win.x + cx, win.y + 3, cw, needs_h));
+    let focus = app.focus == Focus::Content;
+    boxed(
+        frame,
+        card,
+        if focus { pal.accent() } else { pal.faint() },
+        Some("Needs you"),
     );
-    let mut spans: Vec<Span<'static>> = Vec::new();
-    for note in notes {
-        spans.push(Span::styled(note, dim(colour)));
-        spans.push(Span::raw("  "));
+    let selected = app.cursors[Page::Home.index()].list;
+    let first = first_of(selected, needs_shown);
+    if rows.is_empty() {
+        put(frame, card, 2, 2, "Nothing waits on you.", pal.dim());
     }
-    spans.extend(ui::hints(colour, &hints));
-    Line::from(spans)
-}
-
-/// A text on one line, whatever it holds.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-/// The line above the footer: the input line, the confirmation, or the last result.
-fn status_text(app: &App) -> String {
-    match &app.mode {
-        Mode::Typing(typing) => typing_text(typing),
-        Mode::Confirm(act) => format!(
-            "{}  [y] run, any other key cancels",
-            one_line(&act.command())
-        ),
-        Mode::Browse => app.result.as_deref().map(one_line).unwrap_or_default(),
+    let id_w = rows
+        .iter()
+        .map(|row| row.id.chars().count())
+        .max()
+        .unwrap_or(8)
+        .max(8);
+    for (i, row) in rows.iter().skip(first).take(needs_shown).enumerate() {
+        let y = u16::try_from(2 + i).unwrap_or(2);
+        let on = first + i == selected && focus;
+        if on {
+            put(
+                frame,
+                card,
+                1,
+                y,
+                &" ".repeat(usize::from(card.width).saturating_sub(2)),
+                pal.sel(),
+            );
+        }
+        let (glyph, id, title, sub) = if on {
+            (pal.sel(), pal.sel(), pal.sel(), pal.sel())
+        } else {
+            (pal.accent(), pal.dim(), pal.fg(), pal.faint())
+        };
+        put(frame, card, 2, y, "◆", glyph);
+        put(frame, card, 4, y, &row.id, id);
+        let title_x = 4 + u16::try_from(id_w).unwrap_or(8) + 2;
+        let sub_text = clip(&row.reason, 18);
+        let sub_x = card.width.saturating_sub(2 + width_of(&sub_text));
+        let room = usize::from(sub_x.saturating_sub(title_x + 2));
+        put(frame, card, title_x, y, &clip(&row.title, room), title);
+        put(frame, card, sub_x, y, &sub_text, sub);
+    }
+    if rows.len() > needs_shown + first {
+        let y = u16::try_from(2 + needs_shown).unwrap_or(2);
+        put(
+            frame,
+            card,
+            4,
+            y,
+            &format!("+{} more", rows.len() - needs_shown - first),
+            pal.faint(),
+        );
+    }
+    let top = 3 + needs_h + 1;
+    if top + 4 > win.height {
+        return;
+    }
+    let live_h = u16::try_from(live_shown.max(1) + 4).unwrap_or(5);
+    let card2 = within(win, Rect::new(win.x + cx, win.y + top, cw, live_h));
+    boxed(frame, card2, pal.faint(), Some("Running now"));
+    if live.is_empty() {
+        put(frame, card2, 2, 2, "Nothing runs.", pal.dim());
+    }
+    for (i, session) in live.iter().take(live_shown).enumerate() {
+        let y = u16::try_from(2 + i).unwrap_or(2);
+        put(frame, card2, 2, y, "◍", pal.yellow());
+        put(frame, card2, 4, y, &session.mission, pal.dim());
+        let right = format!("{}  {:>5}", session.id, session.duration);
+        let right_x = card2.width.saturating_sub(2 + width_of(&right));
+        let text = format!("{} · {}", session.role, session.title);
+        put(
+            frame,
+            card2,
+            14,
+            y,
+            &clip(&text, usize::from(right_x.saturating_sub(16))),
+            pal.fg(),
+        );
+        put(frame, card2, right_x, y, &right, pal.faint());
     }
 }
 
-fn typing_text(typing: &Typing) -> String {
-    let (verb, proposed) = match typing.ask {
-        Ask::Answer => ("answer", &typing.proposed[..]),
-        Ask::Hold => ("hold, reason", &[][..]),
+fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
+    let rows: Vec<InboxRow> = inbox(&app.snapshot, app.now());
+    if rows.is_empty() {
+        put(frame, win, 2, 3, "Nothing waits on you.", pal.dim());
+        return;
+    }
+    let room = usize::from(win.height).saturating_sub(2);
+    let selected = app.cursors[Page::Inbox.index()].list;
+    let first = first_of(selected, room);
+    let id_w = rows
+        .iter()
+        .map(|row| row.id.chars().count())
+        .max()
+        .unwrap_or(8)
+        .max(8);
+    let title_x = 4 + u16::try_from(id_w).unwrap_or(8) + 2;
+    for (i, row) in rows.iter().skip(first).take(room).enumerate() {
+        let y = u16::try_from(2 + i).unwrap_or(2);
+        let on = first + i == selected && app.focus == Focus::Content;
+        if on {
+            fill(
+                frame,
+                Rect::new(win.x, win.y + y, win.width, 1),
+                0,
+                pal.sel(),
+            );
+        }
+        let sel = |style: Style| if on { pal.sel() } else { style };
+        put(frame, win, 2, y, "◆", sel(pal.accent()));
+        put(frame, win, 4, y, &row.id, sel(pal.dim()));
+        let age_w = 6;
+        let age = format!("{:>age_w$}", row.age);
+        let age_x = win.width.saturating_sub(2 + width_of(&age));
+        put(frame, win, age_x, y, &age, sel(pal.faint()));
+        let reason = clip(&row.reason, usize::from(win.width / 3));
+        let reason_x = age_x.saturating_sub(2 + width_of(&reason));
+        let title_room = usize::from(reason_x.saturating_sub(title_x + 2));
+        if title_room >= 12 {
+            put(frame, win, reason_x, y, &reason, sel(pal.faint()));
+            put(
+                frame,
+                win,
+                title_x,
+                y,
+                &clip(&row.title, title_room),
+                sel(pal.fg()),
+            );
+        } else {
+            let all = usize::from(age_x.saturating_sub(title_x + 2));
+            put(
+                frame,
+                win,
+                title_x,
+                y,
+                &clip(&row.title, all),
+                sel(pal.fg()),
+            );
+        }
+    }
+    if rows.len() > first + room {
+        let y = u16::try_from(2 + room).unwrap_or(2);
+        put(
+            frame,
+            win,
+            4,
+            y.saturating_sub(1),
+            &format!("+{} more", rows.len() - first - room),
+            pal.faint(),
+        );
+    }
+}
+
+/// A card of a board, as text and tones.
+struct CardView {
+    id: String,
+    corner: String,
+    corner_tone: Tone,
+    glyph: &'static str,
+    glyph_tone: Tone,
+    title: String,
+    line: String,
+    line_tone: Tone,
+    foot: String,
+}
+
+struct BoardColumn {
+    glyph: &'static str,
+    title: &'static str,
+    cards: Vec<CardView>,
+}
+
+/// `▮▮▯` for a difficulty.
+fn bars(difficulty: &str) -> String {
+    let n = match difficulty {
+        "low" => 1,
+        "medium" => 2,
+        "high" => 3,
+        _ => 0,
     };
-    let options = if proposed.is_empty() {
+    if n == 0 {
         String::new()
     } else {
-        let numbered: Vec<String> = proposed
-            .iter()
-            .take(9)
-            .enumerate()
-            .map(|(at, option)| format!("{} {}", at + 1, one_line(option)))
-            .collect();
-        format!(" [{}]", numbered.join(" | "))
-    };
-    format!(
-        "{verb} {}{options}: {}_  (Enter submits, Esc cancels)",
-        typing.id,
-        one_line(&typing.text)
-    )
-}
-
-fn panel_block(colour: bool) -> Block<'static> {
-    Block::new()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Plain)
-        .border_style(dim(colour))
-}
-
-fn draw_panels(frame: &mut Frame<'_>, app: &App, body: Rect, colour: bool) {
-    let [left, right] =
-        Layout::horizontal([Constraint::Percentage(40), Constraint::Fill(1)]).areas(body);
-    let block = panel_block(colour);
-    let inner = block.inner(left);
-    frame.render_widget(block, left);
-    let (lines, selected) = left_lines(app, usize::from(inner.width), colour);
-    let height = usize::from(inner.height);
-    let offset = selected.map_or(0, |at| (at + 1).saturating_sub(height));
-    frame.render_widget(
-        Paragraph::new(lines).scroll((u16::try_from(offset).unwrap_or(0), 0)),
-        inner,
-    );
-    let block = panel_block(colour);
-    let inner = block.inner(right);
-    frame.render_widget(block, right);
-    if let Some(panel) = &app.panel {
-        draw_panel(frame, panel, inner, colour);
+        format!("{}{}", "▮".repeat(n), "▯".repeat(3 - n))
     }
 }
 
-/// The lines of the left panel, and the one of the selected row.
-fn left_lines(app: &App, width: usize, colour: bool) -> (Vec<Line<'static>>, Option<usize>) {
-    let sections: Vec<(Section, Vec<Item>)> = Section::ALL
+fn mission_view(card: &MissionCard) -> CardView {
+    let line_tone = if card.state == MissionState::Held {
+        Tone::Orange
+    } else if card.asked || card.state == MissionState::Draft {
+        Tone::Accent
+    } else if card.state == MissionState::Problem {
+        Tone::Red
+    } else {
+        Tone::Dim
+    };
+    let foot: Vec<String> = [bars(&card.difficulty), card.lane.clone()]
         .into_iter()
-        .map(|section| (section, items(&app.snapshot, section, app.now())))
+        .filter(|part| !part.is_empty())
         .collect();
-    let id_width = sections
-        .iter()
-        .flat_map(|(_, rows)| rows)
-        .map(|item| item.label.chars().count())
-        .max()
-        .unwrap_or(0)
-        .max(8);
-    let right_width = sections
-        .iter()
-        .flat_map(|(_, rows)| rows)
-        .map(|item| item.right.chars().count())
-        .max()
-        .unwrap_or(0)
-        .min(width / 3);
-    let mut lines = Vec::new();
-    let mut at = None;
-    for (section, rows) in &sections {
-        lines.push(Line::from(Span::styled(
-            format!(
-                "{} · {}",
-                section.title(),
-                crate::view::model::count(&app.snapshot, *section)
-            ),
-            dim(colour),
-        )));
-        for (index, item) in rows.iter().enumerate() {
-            let selected = app.selection.section == *section && app.selection.row == index;
-            if selected {
-                at = Some(lines.len());
+    CardView {
+        id: card.id.clone(),
+        corner: card.corner.clone(),
+        corner_tone: if card.live { Tone::Yellow } else { Tone::Faint },
+        glyph: mission_glyph(card.state),
+        glyph_tone: mission_tone(card.state),
+        title: card.title.clone(),
+        line: card.line.clone(),
+        line_tone,
+        foot: foot.join(" "),
+    }
+}
+
+fn session_view(card: &SessionCard) -> CardView {
+    CardView {
+        id: card.id.clone(),
+        corner: card.corner.clone(),
+        corner_tone: if card.column == SessionColumn::Running {
+            Tone::Yellow
+        } else {
+            Tone::Faint
+        },
+        glyph: card.column.glyph(),
+        glyph_tone: session_tone(card.column),
+        title: format!("{} · {}", card.role, card.mission),
+        line: card.line.clone(),
+        line_tone: if card.column == SessionColumn::Failed {
+            Tone::Red
+        } else {
+            Tone::Dim
+        },
+        foot: card.host.clone(),
+    }
+}
+
+/// The height of a card: its frame and four rows.
+const CARD_H: u16 = 6;
+
+fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColumn], pal: Pal) {
+    let n = u16::try_from(columns.len()).unwrap_or(1).max(1);
+    let cw = win.width.saturating_sub(2) / n;
+    let cursor = app.cursor();
+    let focus_content = app.focus == Focus::Content;
+    let visible = usize::from(win.height.saturating_sub(4) / CARD_H);
+    for (ci, column) in columns.iter().enumerate() {
+        let x = 1 + u16::try_from(ci).unwrap_or(0) * cw;
+        let focus = ci == cursor.col && focus_content;
+        let head = format!("{} {}", column.glyph, column.title);
+        put(
+            frame,
+            win,
+            x + 1,
+            2,
+            &head,
+            if focus { pal.bold() } else { pal.dim() },
+        );
+        put(
+            frame,
+            win,
+            x + 2 + width_of(&head),
+            2,
+            &column.cards.len().to_string(),
+            pal.faint(),
+        );
+        let selected = cursor.rows.get(ci).copied().unwrap_or(0);
+        let first = if focus {
+            first_of(selected, visible)
+        } else {
+            0
+        };
+        for (ri, card) in column.cards.iter().enumerate().skip(first).take(visible) {
+            let y = 4 + u16::try_from(ri - first).unwrap_or(0) * CARD_H;
+            let rect = within(
+                win,
+                Rect::new(win.x + x, win.y + y, cw.saturating_sub(1), CARD_H),
+            );
+            if rect.width < 6 || rect.height < 3 {
+                continue;
             }
-            lines.push(row_line(
-                item,
-                *section,
-                selected,
-                (width, id_width, right_width),
-                colour,
-            ));
+            let on = focus && ri == selected;
+            boxed(
+                frame,
+                rect,
+                if on { pal.accent() } else { pal.faint() },
+                None,
+            );
+            draw_card(frame, rect, card, on, pal);
+        }
+        let shown = column.cards.len().saturating_sub(first).min(visible);
+        let hidden = column.cards.len().saturating_sub(first + shown);
+        if hidden > 0 {
+            let y = 4 + u16::try_from(shown).unwrap_or(0) * CARD_H;
+            put(
+                frame,
+                win,
+                x + 2,
+                y,
+                &format!("+{hidden} more"),
+                pal.faint(),
+            );
         }
     }
-    (lines, at)
 }
 
-/// One row: a mark, the identifier, the title and the right column.
-fn row_line(
-    item: &Item,
-    section: Section,
-    selected: bool,
-    (width, id_width, right_width): (usize, usize, usize),
-    colour: bool,
-) -> Line<'static> {
-    let mark = match section {
-        Section::Waiting => Span::styled("◆", Style::new().add_modifier(Modifier::REVERSED)),
-        Section::Running | Section::Queued | Section::Done => mark_span(colour, item.state),
-    };
-    let fixed = 2 + id_width + 1;
-    let right_room = if right_width > 0 { right_width + 1 } else { 0 };
-    let title_width = width.saturating_sub(fixed + right_room);
-    let mut spans = vec![
-        mark,
-        Span::raw(" "),
-        Span::raw(fit(&item.label, id_width)),
-        Span::raw(" "),
-        Span::raw(fit(&item.title, title_width)),
-    ];
-    if right_room > 0 && title_width > 0 {
-        let right = fit(&item.right, right_width);
-        spans.push(Span::raw(" "));
-        spans.push(Span::styled(
-            format!("{right:>right_width$}")
-                .chars()
-                .take(right_width)
-                .collect::<String>(),
-            dim(colour),
+fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: Pal) {
+    let iw = usize::from(card.width.saturating_sub(5));
+    put(frame, card, 2, 1, &clip(&view.id, iw), pal.dim());
+    let corner_w = width_of(&view.corner);
+    // The corner is a short fact: with no room beside the identifier it is left out.
+    if corner_w > 0 && usize::from(corner_w) + view.id.chars().count() < iw {
+        put(
+            frame,
+            card,
+            card.width.saturating_sub(2 + corner_w),
+            1,
+            &view.corner,
+            pal.tone(view.corner_tone),
+        );
+    }
+    put(frame, card, 2, 2, view.glyph, pal.tone(view.glyph_tone));
+    let title = if on { pal.bold() } else { pal.fg() };
+    put(
+        frame,
+        card,
+        4,
+        2,
+        &clip(&view.title, iw.saturating_sub(2)),
+        title,
+    );
+    put(
+        frame,
+        card,
+        2,
+        3,
+        &clip(&view.line, iw),
+        pal.tone(view.line_tone),
+    );
+    put(frame, card, 2, 4, &clip(&view.foot, iw), pal.faint());
+}
+
+/// A row of a list: its glyph, identifier and title, the pills on the right and the age.
+struct ListRow {
+    glyph: &'static str,
+    glyph_tone: Tone,
+    id: String,
+    title: String,
+    pills: Vec<(String, Tone, String)>,
+    age: String,
+}
+
+fn mission_row(card: &MissionCard) -> ListRow {
+    let mut pills = Vec::new();
+    if card.asked {
+        pills.push(("◆".to_owned(), Tone::Accent, "needs you".to_owned()));
+    }
+    if card.state == MissionState::Held {
+        pills.push(("‖".to_owned(), Tone::Orange, "held".to_owned()));
+    }
+    if card.round > 0 {
+        pills.push((
+            "·".to_owned(),
+            Tone::Violet,
+            format!("round {}", card.round),
         ));
     }
-    if selected {
-        // Plain reverse video: colours would turn into backgrounds.
-        let spans: Vec<Span<'static>> = spans
-            .into_iter()
-            .map(|span| Span::raw(span.content.into_owned()))
-            .collect();
-        return Line::from(spans).style(Style::new().add_modifier(Modifier::REVERSED));
+    if !card.lane.is_empty() {
+        let tone = if card.lane == "light" {
+            Tone::Green
+        } else {
+            Tone::Violet
+        };
+        pills.push(("·".to_owned(), tone, card.lane.clone()));
     }
-    Line::from(spans)
+    if !card.difficulty.is_empty() {
+        pills.push((bars(&card.difficulty), Tone::Dim, card.difficulty.clone()));
+    }
+    ListRow {
+        glyph: mission_glyph(card.state),
+        glyph_tone: mission_tone(card.state),
+        id: card.id.clone(),
+        title: card.title.clone(),
+        pills,
+        age: card.age.clone(),
+    }
 }
 
-/// The right panel: the item, its milestones and sessions, and the end of its log.
-fn draw_panel(frame: &mut Frame<'_>, panel: &Panel, area: Rect, colour: bool) {
-    let width = usize::from(area.width);
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    lines.push(Line::from(Span::styled(
-        fit(&format!("{}  {}", panel.id, panel.title), width)
-            .trim_end()
-            .to_owned(),
-        Style::new().add_modifier(Modifier::BOLD),
-    )));
-    let mut state = vec![
-        mark_span(colour, panel.state),
-        Span::styled(
-            format!(" {}", panel.state),
-            ui::mark(panel.state)
-                .1
-                .map_or_else(Style::new, |tone| ui::style(colour, tone)),
-        ),
-    ];
-    for fact in &panel.facts {
-        state.push(Span::raw(format!(" · {fact}")));
-    }
-    lines.push(Line::from(state));
-    if let Some(note) = &panel.note {
-        lines.push(Line::from(note.clone()));
-    }
-    if let Some(command) = &panel.command {
-        lines.push(Line::from(Span::styled(
-            format!("→ {command}"),
-            dim(colour),
-        )));
-    }
-    if !panel.milestones.is_empty() {
-        let done = panel
-            .milestones
-            .iter()
-            .filter(|milestone| milestone.state == "done")
-            .count();
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled(
-            format!("MILESTONES {done}/{}", panel.milestones.len()),
-            dim(colour),
-        )));
-        for milestone in &panel.milestones {
-            lines.push(Line::from(vec![
-                mark_span(colour, milestone.state),
-                Span::raw(format!(" {} {}", milestone.id, milestone.title)),
-            ]));
-        }
-    }
-    if !panel.sessions.is_empty() {
-        lines.push(Line::default());
-        lines.push(Line::from(Span::styled("SESSIONS", dim(colour))));
-        for session in &panel.sessions {
-            lines.push(Line::from(vec![
-                mark_span(colour, session.state),
-                Span::raw(format!(
-                    " {} {:<9} {:<11} {}",
-                    session.id, session.role, session.how, session.span
-                )),
-            ]));
-        }
-    }
-    let height = usize::from(area.height);
-    lines.truncate(height);
-    let used = lines.len();
-    let live = panel.live.as_ref().filter(|live| !live.lines.is_empty());
-    frame.render_widget(Paragraph::new(lines), area);
-    let Some(live) = live else {
-        return;
+fn session_row(card: &SessionCard) -> ListRow {
+    let (glyph, tone) = card.mission_state.map_or(("·", Tone::Dim), |state| {
+        (mission_glyph(state), mission_tone(state))
+    });
+    let how = if card.line == card.mission_title {
+        String::new()
+    } else {
+        format!(" · {}", card.line)
     };
-    // The heading, then the box: it needs its two borders and one line.
-    let room = height.saturating_sub(used + 1);
-    if room < 3 {
-        return;
+    ListRow {
+        glyph: card.column.glyph(),
+        glyph_tone: session_tone(card.column),
+        id: card.id.clone(),
+        title: format!("{} of {}{how}", capitalised(&card.role), card.mission_title),
+        pills: vec![
+            (glyph.to_owned(), tone, card.mission.clone()),
+            ("▸".to_owned(), Tone::Dim, card.role.clone()),
+            ("·".to_owned(), Tone::Dim, card.host.clone()),
+        ],
+        age: card.corner.clone(),
     }
-    let rows = room.min(live.lines.len() + 2);
-    let top = area.y + u16::try_from(used + 1).unwrap_or(0);
-    let heading = Rect::new(area.x, top.saturating_sub(1), area.width, 1);
-    frame.render_widget(
-        Paragraph::new(Span::styled(
-            format!("LIVE · {} {}", live.session, live.role.to_uppercase()),
-            dim(colour),
-        )),
-        heading,
-    );
-    let panel_area = Rect::new(area.x, top, area.width, u16::try_from(rows).unwrap_or(0));
-    let block = panel_block(colour);
-    let inner = block.inner(panel_area);
-    frame.render_widget(block, panel_area);
-    // One row per line, cut to the panel's width, the newest last.
-    let fits = usize::from(inner.height);
-    let first = live.lines.len().saturating_sub(fits);
-    let shown: Vec<Line<'static>> = live
-        .lines
-        .iter()
-        .skip(first)
-        .map(|line| {
-            Line::raw(
-                line.chars()
-                    .take(usize::from(inner.width))
-                    .collect::<String>(),
-            )
-        })
-        .collect();
-    frame.render_widget(Paragraph::new(shown), inner);
 }
 
-fn draw_detail(frame: &mut Frame<'_>, app: &App, body: Rect) {
+fn capitalised(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
+    if rows.is_empty() {
+        put(frame, win, 2, 3, "Nothing here yet.", pal.dim());
+        return;
+    }
+    let room = usize::from(win.height).saturating_sub(2);
+    let selected = app.cursor().list;
+    let first = first_of(selected, room);
+    let id_w = u16::try_from(
+        rows.iter()
+            .map(|row| row.id.chars().count())
+            .max()
+            .unwrap_or(8),
+    )
+    .unwrap_or(8)
+    .max(8);
+    let title_x = 4 + id_w + 2;
+    for (i, row) in rows.iter().skip(first).take(room).enumerate() {
+        let y = u16::try_from(2 + i).unwrap_or(2);
+        let on = first + i == selected && app.focus == Focus::Content;
+        if on {
+            fill(
+                frame,
+                Rect::new(win.x, win.y + y, win.width, 1),
+                0,
+                pal.sel(),
+            );
+        }
+        let sel = |style: Style| if on { pal.sel() } else { style };
+        put(frame, win, 2, y, row.glyph, sel(pal.tone(row.glyph_tone)));
+        put(frame, win, 4, y, &row.id, sel(pal.dim()));
+        let age = format!("{:>7}", row.age);
+        let mut x = win.width.saturating_sub(2 + width_of(&age));
+        put(frame, win, x, y, &age, sel(pal.faint()));
+        x = x.saturating_sub(2);
+        // Pills from the right edge leftwards, while the title keeps room.
+        for (dot, tone, text) in row.pills.iter().rev() {
+            let width = width_of(dot) + width_of(text) + 3;
+            if x.saturating_sub(width) < title_x + 20 {
+                break;
+            }
+            x -= width;
+            put(frame, win, x + 1, y, dot, sel(pal.tone(*tone)));
+            put(frame, win, x + 2 + width_of(dot), y, text, sel(pal.dim()));
+        }
+        put(
+            frame,
+            win,
+            title_x,
+            y,
+            &clip(&row.title, usize::from(x.saturating_sub(title_x + 1))),
+            sel(pal.fg()),
+        );
+    }
+    if rows.len() > first + room {
+        put(
+            frame,
+            win,
+            4,
+            win.height.saturating_sub(1),
+            &format!("+{} more", rows.len() - first - room),
+            pal.faint(),
+        );
+    }
+}
+
+fn draw_detail(frame: &mut Frame<'_>, win: Rect, app: &App) {
     let Some(open) = &app.detail else {
         return;
     };
+    let body = Rect::new(win.x, win.y + 2, win.width, win.height.saturating_sub(2));
     let (shown, log) = split_log(&open.text);
     let mut text = shown.to_owned();
     let commands = app.commands();
@@ -452,9 +1006,155 @@ fn draw_detail(frame: &mut Frame<'_>, app: &App, body: Rect) {
     }
     frame.render_widget(
         Paragraph::new(text)
-            .block(Block::new().borders(Borders::TOP).title(open.id.as_str()))
             .wrap(Wrap { trim: false })
             .scroll((open.scroll, 0)),
         body,
     );
+}
+
+/// A text on one line, whatever it holds.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The line the confirmation, the input and the last result take: it replaces the key
+/// line, over the full width, so the command shown is whole.
+fn status_text(app: &App) -> String {
+    match &app.mode {
+        Mode::Typing(typing) => typing_text(typing),
+        Mode::Confirm(act) => format!(
+            "{}  [y] run, any other key cancels",
+            one_line(&act.command())
+        ),
+        Mode::Browse => app.result.as_deref().map(one_line).unwrap_or_default(),
+    }
+}
+
+fn typing_text(typing: &Typing) -> String {
+    let (verb, proposed) = match typing.ask {
+        Ask::Answer => ("answer", &typing.proposed[..]),
+        Ask::Hold => ("hold, reason", &[][..]),
+    };
+    let options = if proposed.is_empty() {
+        String::new()
+    } else {
+        let numbered: Vec<String> = proposed
+            .iter()
+            .take(9)
+            .enumerate()
+            .map(|(at, option)| format!("{} {}", at + 1, one_line(option)))
+            .collect();
+        format!(" [{}]", numbered.join(" | "))
+    };
+    format!(
+        "{verb} {}{options}: {}_  (Enter submits, Esc cancels)",
+        typing.id,
+        one_line(&typing.text)
+    )
+}
+
+/// The key line of the screen: the keys of the selected item first, then those of the
+/// screen, under the frame.
+fn keys_of(app: &App) -> Vec<(String, String)> {
+    let mut hints: Vec<(String, String)> = app
+        .keys()
+        .into_iter()
+        .map(|(key, what)| (key.to_string(), what.to_owned()))
+        .collect();
+    let screen: Vec<(&str, &str)> = if app.detail.is_some() {
+        vec![
+            ("↑↓", "scroll"),
+            ("Esc", "back"),
+            ("r", "read now"),
+            ("q", "quit"),
+        ]
+    } else {
+        let mut keys = vec![
+            ("1 2 4 5", "pages"),
+            ("Tab", "sidebar"),
+            ("↑↓←→", "move"),
+            ("⏎", "open"),
+        ];
+        if app.page.has_layouts() {
+            keys.push(("t", "board/list"));
+        }
+        keys.extend([("?", "help"), ("q", "quit")]);
+        keys
+    };
+    hints.extend(
+        screen
+            .into_iter()
+            .map(|(key, what)| (key.to_owned(), what.to_owned())),
+    );
+    hints
+}
+
+fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
+    let y = area.height.saturating_sub(1);
+    let line = status_text(app);
+    if !line.is_empty() {
+        put(frame, area, 0, y, &line, pal.fg());
+        return;
+    }
+    let mut x = nw + 2;
+    let mut notes = Vec::new();
+    if app.read_only {
+        notes.push("read-only".to_owned());
+    }
+    let strays = app.snapshot.strays.len();
+    if strays > 0 {
+        let s = if strays == 1 { "" } else { "s" };
+        notes.push(format!("{strays} stray{s} (minifactory status)"));
+    }
+    for note in notes {
+        put(frame, area, x, y, &note, pal.dim());
+        x += width_of(&note) + 2;
+    }
+    for (key, what) in keys_of(app) {
+        put(frame, area, x, y, &key, pal.fg());
+        put(frame, area, x + width_of(&key) + 1, y, &what, pal.dim());
+        x += width_of(&key) + width_of(&what) + 3;
+    }
+}
+
+fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
+    let lines = [
+        "Minifactory view",
+        "",
+        "1 2 4 5   Home, Inbox, Missions, Sessions",
+        "Tab       sidebar / content",
+        "↑↓ j k    move          ←→  columns of a board",
+        "⏎         open the detail        Esc  close it",
+        "t         board / list, on Missions and Sessions",
+        "a v x u d h   the acts of the selected item, each asks first",
+        "r         read now       q  quit",
+    ];
+    let width = lines
+        .iter()
+        .map(|line| width_of(line))
+        .max()
+        .unwrap_or(0)
+        .saturating_add(6)
+        .min(area.width);
+    let height = u16::try_from(lines.len() + 4)
+        .unwrap_or(13)
+        .min(area.height);
+    let rect = Rect::new(
+        area.x + area.width.saturating_sub(width) / 2,
+        area.y + area.height.saturating_sub(height) / 2,
+        width,
+        height,
+    );
+    boxed(frame, rect, pal.accent(), None);
+    for (i, line) in lines.iter().enumerate() {
+        let style = if i == 0 { pal.fg() } else { pal.dim() };
+        put(
+            frame,
+            rect,
+            3,
+            u16::try_from(2 + i).unwrap_or(2),
+            line,
+            style,
+        );
+    }
 }

@@ -13,7 +13,7 @@ use minifactory_model::{
 use minifactory_store::{Record, Store};
 use serde_json::Value;
 
-use super::model::{Section, Selection, Snapshot, count, detail, items, read};
+use super::model::{Section, Snapshot, count, detail, items, read};
 
 /// `status`, `board` and `show` open the repository of the current directory: tests that
 /// use them take turns, each in its own repository.
@@ -564,66 +564,6 @@ fn recently_done_has_the_done_mission_and_at_most_ten_newest_first() {
 }
 
 #[test]
-fn the_selection_moves_within_a_section_and_wraps() {
-    let f = seeded();
-    let snapshot = read_seeded(&f);
-    // The first section is the one that waits on the human, with three rows.
-    let first = Selection::first();
-    let down = first.down(&snapshot);
-    assert_eq!((down.section, down.row), (Section::Waiting, 1));
-    let last = down.down(&snapshot);
-    assert_eq!((last.section, last.row), (Section::Waiting, 2));
-    let wrapped = last.down(&snapshot);
-    assert_eq!((wrapped.section, wrapped.row), (Section::Waiting, 0));
-    let up = first.up(&snapshot);
-    assert_eq!((up.section, up.row), (Section::Waiting, 2));
-}
-
-#[test]
-fn tab_moves_to_the_next_section_and_wraps_past_the_last() {
-    let f = seeded();
-    let snapshot = read_seeded(&f);
-    let mut selection = Selection::first();
-    let mut seen = Vec::new();
-    for _ in 0..5 {
-        selection = selection.tab(&snapshot);
-        seen.push(selection.section);
-    }
-    assert_eq!(
-        seen,
-        [
-            Section::Running,
-            Section::Queued,
-            Section::Done,
-            Section::Waiting,
-            Section::Running
-        ]
-    );
-    assert_eq!(selection.row, 0);
-}
-
-#[test]
-fn tab_skips_empty_sections_and_settle_keeps_the_selection_inside() {
-    // Only a draft: nothing runs, nothing is queued or done, one item waits.
-    let f = Fixture::empty();
-    f.mission("Only a draft", 1);
-    let snapshot = read_seeded(&f);
-    let tabbed = Selection::first().tab(&snapshot);
-    assert_eq!(tabbed.section, Section::Waiting);
-    assert_eq!(tabbed.tab(&snapshot).section, Section::Waiting);
-    let lost = Selection {
-        section: Section::Waiting,
-        row: 7,
-    };
-    assert_eq!(lost.settle(&snapshot).row, 0);
-    let emptied = Selection {
-        section: Section::Done,
-        row: 3,
-    };
-    assert_eq!(emptied.settle(&snapshot).section, Section::Waiting);
-}
-
-#[test]
 fn the_detail_of_a_mission_is_the_text_of_board_and_of_a_question_the_text_of_show() {
     let f = seeded();
     let board = crate::read::board_in(&f.store, "MIS-0001")
@@ -698,9 +638,11 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     let open = app.detail.as_ref().expect("a detail is open");
     assert_eq!((open.id.as_str(), open.text.as_str()), ("QST-0001", &*show));
     // The first queued row is a mission: its detail is `board`.
+    // MIS-0006 is the second of the Ready column of the Missions board.
     app.handle(Action::Esc);
-    app.handle(Action::Tab);
-    app.handle(Action::Tab);
+    app.press(super::act_tests::k('4'));
+    app.handle(Action::Right);
+    app.handle(Action::Down);
     other.here(|| {
         app.handle(Action::Enter);
     });
@@ -1059,77 +1001,6 @@ fn what_is_not_running_is_never_taken_for_an_orphan() {
 /// [`running_mission`] with an ended coder, for the tests of the drawing.
 pub fn stopped_for_screen() -> Fixture {
     running_mission(Some("ended"))
-}
-
-#[test]
-fn the_view_opens_on_the_first_row_of_the_first_section_that_has_one() {
-    use super::app::App;
-    // NEEDS YOU first when it has a row.
-    let f = seeded();
-    let app = App::new(read_seeded(&f));
-    assert_eq!(
-        (app.selection.section, app.selection.row),
-        (Section::Waiting, 0)
-    );
-    // Nothing waits: the first running row.
-    let f = Fixture::empty();
-    let (mission, milestones) = f.mission("Reviewed", 1);
-    f.to_review(mission, &milestones);
-    let app = App::new(read_seeded(&f));
-    assert_eq!(
-        (app.selection.section, app.selection.row),
-        (Section::Running, 0)
-    );
-    assert!(app.panel.is_some(), "the right panel is not empty");
-    // Only a queued mission.
-    let f = Fixture::empty();
-    let (mission, _) = f.mission("Next", 1);
-    f.declare(mission, vec![Declaration::Validate]);
-    let app = App::new(read_seeded(&f));
-    assert_eq!(
-        (app.selection.section, app.selection.row),
-        (Section::Queued, 0)
-    );
-    assert!(app.panel.is_some());
-    // Nothing at all: the first section, no row.
-    let app = App::new(read_seeded(&Fixture::empty()));
-    assert_eq!(
-        (app.selection.section, app.selection.row),
-        (Section::Waiting, 0)
-    );
-    assert!(app.panel.is_none());
-}
-
-#[test]
-fn a_selection_whose_row_left_its_section_moves_to_a_row_that_exists() {
-    use super::app::App;
-    // The queued mission starts: it leaves QUEUED for RUNNING, and the selection follows
-    // to a section that has a row instead of staying on an empty one.
-    let f = Fixture::empty();
-    let (mission, milestones) = f.mission("Next", 1);
-    f.declare(mission, vec![Declaration::Validate]);
-    let mut app = App::new(read_seeded(&f));
-    assert_eq!(app.selection.section, Section::Queued);
-    f.declare(
-        mission,
-        vec![Declaration::Milestone(MilestoneEvent::Started {
-            milestone: milestones[0],
-        })],
-    );
-    let now = f.now.as_unix_seconds();
-    f.session(
-        mission,
-        Role::Coder,
-        "laptop",
-        now - 5,
-        &[SessionEvent::Heartbeat { at: at(now - 1) }],
-    );
-    app.refresh(read_seeded(&f));
-    assert_eq!(
-        (app.selection.section, app.selection.row),
-        (Section::Running, 0)
-    );
-    assert!(app.panel.is_some());
 }
 
 #[test]
