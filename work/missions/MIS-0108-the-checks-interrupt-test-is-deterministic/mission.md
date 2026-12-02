@@ -1,7 +1,7 @@
 +++
 id = "MIS-0108"
 title = "CLI tests: the test of an interrupt just after a check ends gives the same answer under load (NB-0304)"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
