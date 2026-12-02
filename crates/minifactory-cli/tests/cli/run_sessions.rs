@@ -1505,10 +1505,10 @@ fn a_coder_launched_after_a_reviewer_gets_the_drive_writable_and_its_files_are_s
 // MIS-0085 milestone 5: `run` watches the drive of the mission's initiative for the roles
 // that may write it (DEC-0020, DEC-0047, DEC-0048).
 
-/// INI-0001 active with its drive DRV-0002 (DRV-0001 is MIS-0001's), and MIS-0002, ready
-/// with one milestone, naming the initiative. Returns the initiative's drive folder,
-/// restored by the human.
-fn initiative_drive(setup: &Setup) -> PathBuf {
+/// INI-0001 active with its drive DRV-0002 (DRV-0001 is MIS-0001's), and MIS-0002 naming
+/// the initiative, in the state whose turn is `role`'s. Returns the initiative's drive
+/// folder, restored by the human.
+fn initiative_drive(setup: &Setup, role: &str) -> PathBuf {
     let initiative = crate::drive::bare_initiative(&setup.repo);
     step(
         &setup.repo.path,
@@ -1526,28 +1526,36 @@ fn initiative_drive(setup: &Setup) -> PathBuf {
         ],
     );
     let store = setup.repo.store();
-    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
-    let milestone = store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap();
-    store
-        .append::<MilestoneSnapshot>(
-            milestone,
-            None,
-            &Record::Created(Milestone::new(
-                milestone,
+    let (id, milestones) = mission_of(
+        &store,
+        "Of an initiative",
+        1,
+        Some(initiative.parse().unwrap()),
+    );
+    match role {
+        "author" => {}
+        "coder" => declare(&store, id, vec![minifactory_model::Declaration::Validate]),
+        "reviewer" => to_review(&store, id, &milestones),
+        "fixer" => {
+            // A refused review and the fix started: back to running, in round 1.
+            to_review(&store, id, &milestones);
+            let item = store
+                .allocate::<minifactory_model::FixId>(HUMAN_ACTOR)
+                .unwrap();
+            let finding = minifactory_model::FixItem::new(item, id, 1, "a finding").with_body(BODY);
+            declare(
+                &store,
                 id,
-                NonZeroU32::MIN,
-                "Only".to_owned(),
-            )),
-            HUMAN_ACTOR,
-        )
-        .unwrap();
-    let mut mission = Mission::new(id, "Of an initiative");
-    mission.milestones = vec![milestone];
-    mission.initiative = Some(initiative.parse().unwrap());
-    store
-        .append::<MissionSnapshot>(id, None, &Record::Created(mission), HUMAN_ACTOR)
-        .unwrap();
-    step(&setup.repo.path, &["mission", "ready", &id.to_string()]);
+                vec![
+                    not_valid(vec![finding]),
+                    minifactory_model::Declaration::Fix(minifactory_model::FixEvent::Started {
+                        item,
+                    }),
+                ],
+            );
+        }
+        other => panic!("no turn of {other}"),
+    }
     restored(setup, "DRV-0002")
 }
 
@@ -1561,7 +1569,7 @@ fn launch(role: &'static str) -> [&'static str; 6] {
 fn a_reviewer_or_an_author_session_saves_the_initiatives_drive_under_its_role() {
     for role in ["reviewer", "author"] {
         let setup = sessioned();
-        let folder = initiative_drive(&setup);
+        let folder = initiative_drive(&setup, role);
         let run = setup.run_with(
             &setup.repo.path,
             None,
@@ -1594,7 +1602,7 @@ fn a_reviewer_or_an_author_session_saves_the_initiatives_drive_under_its_role() 
 fn a_coder_or_a_fixer_session_finds_the_initiatives_drive_read_only_and_saves_nothing() {
     for role in ["coder", "fixer"] {
         let setup = sessioned();
-        let folder = initiative_drive(&setup);
+        let folder = initiative_drive(&setup, role);
         // A file saved first, so the head exists and must stay as it is.
         write_file(&folder, "kept.md", "kept\n");
         step(&setup.repo.path, &["drive", "save", "DRV-0002"]);
