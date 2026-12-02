@@ -7,6 +7,7 @@ mod draw;
 pub(crate) mod ledger;
 pub(crate) mod model;
 pub(crate) mod pages;
+pub(crate) mod selector;
 
 #[cfg(test)]
 mod act_tests;
@@ -20,6 +21,8 @@ mod pages_tests;
 mod place_tests;
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod selector_tests;
 #[cfg(test)]
 mod shell_tests;
 #[cfg(test)]
@@ -49,6 +52,7 @@ use self::act::{Act, result_line};
 use self::app::{App, Flow};
 use self::draw::draw;
 use self::model::Snapshot;
+use self::selector::{Choice, ProjectList, Switcher};
 
 /// How often the store is read again (DEC-0027).
 pub const REFRESH: Duration = Duration::from_secs(2);
@@ -141,6 +145,31 @@ pub trait World {
     fn carry(&mut self, act: &Act) -> Result<Output>;
     /// The signals the process has caught: the loop starts nothing new once one is.
     fn raised(&self) -> Raised;
+    /// Where the view runs: with a project selector, or inside the overview.
+    fn context(&self) -> Context {
+        Context::default()
+    }
+    /// What the project selector lists.
+    fn projects(&mut self, _now: Timestamp) -> ProjectList {
+        ProjectList::default()
+    }
+    /// Opens `choice` and reads it, or returns to the starting repository.
+    fn switch(&mut self, _choice: &Choice, _now: Timestamp) -> Result<Snapshot, Failure> {
+        Err(Failure::new(
+            "cannot open the project",
+            "this view has no selector",
+            None,
+        ))
+    }
+}
+
+/// Where the view runs, for what it offers and how it says quit (DEC-0060).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Context {
+    /// The project selector is bound: `view` alone has it, a project of `view --all` not.
+    pub selector: bool,
+    /// `q` goes back to the overview instead of quitting.
+    pub back: bool,
 }
 
 /// Whether `key` is Ctrl-C pressed, in the raw mode that makes it a key.
@@ -225,23 +254,38 @@ pub fn event_loop<B: Backend>(
 }
 
 /// The store of the repository, and the actor the acts run as.
-struct Live<'a> {
-    store: &'a minifactory_store::Store,
+pub(crate) struct Live<'a> {
+    switcher: Switcher<'a>,
     actor: crate::actor::Actor,
-    watch: &'a Watch,
+    raised: &'a dyn Fn() -> Raised,
+}
+
+impl<'a> Live<'a> {
+    pub(crate) fn new(
+        store: &'a minifactory_store::Store,
+        actor: crate::actor::Actor,
+        file: Result<std::path::PathBuf, String>,
+        raised: &'a dyn Fn() -> Raised,
+    ) -> Self {
+        Self {
+            switcher: Switcher::new(store, file),
+            actor,
+            raised,
+        }
+    }
 }
 
 impl World for Live<'_> {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
-        model::read(self.store, now)
+        model::read(self.switcher.store(), now)
     }
 
     fn carry(&mut self, act: &Act) -> Result<Output> {
-        act.run(self.store, self.actor)
+        act.run(self.switcher.store(), self.actor)
     }
 
     fn raised(&self) -> Raised {
-        self.watch.pending()
+        (self.raised)()
     }
 }
 
@@ -273,11 +317,13 @@ pub fn run(read_only: bool) -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        let mut world = Live {
-            store: &store,
+        let raised = || watch.pending();
+        let mut world = Live::new(
+            &store,
             actor,
-            watch: &watch,
-        };
+            crate::overview::projects::path().map_err(|why| why.to_string()),
+            &raised,
+        );
         event_loop(
             &mut terminal,
             &mut Keys::new(&|| watch.raised()),

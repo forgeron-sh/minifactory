@@ -409,6 +409,37 @@ fn enter_opens_the_project_read_only_q_comes_back_and_q_quits() {
 }
 
 #[test]
+fn an_opened_project_draws_no_selector_and_its_key_line_says_q_back() {
+    // NB-0151: `q` goes back to the overview, and the key line says so; the project
+    // selector is the view's own, and moving between projects stays the overview's.
+    let three = Three::new();
+    let projects = three.projects();
+    let opened = play(&projects, vec![key(KeyCode::Enter)]);
+    let keys = opened.screen.lines().last().unwrap_or_default().to_owned();
+    assert!(keys.contains("q back"), "{keys}");
+    assert!(!keys.contains("q quit"), "{keys}");
+    let moved = play(
+        &projects,
+        vec![
+            key(KeyCode::Enter),
+            key(KeyCode::Tab),
+            key(KeyCode::Up),
+            key(KeyCode::Up),
+        ],
+    );
+    assert!(!moved.screen.contains('⌄'), "{}", moved.screen);
+    // The overview's own key line still says quit.
+    let overview = play(&projects, Vec::new());
+    let keys = overview
+        .screen
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(keys.contains("quit"), "{keys}");
+}
+
+#[test]
 fn the_second_project_opens_over_its_own_store() {
     let three = Three::new();
     let projects = three.projects();

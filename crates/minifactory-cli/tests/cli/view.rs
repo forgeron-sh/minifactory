@@ -71,12 +71,38 @@ mod pty {
         output: Arc<Mutex<Vec<u8>>>,
         drain: JoinHandle<()>,
         _repo: Repo,
+        _config: Option<tempfile::TempDir>,
     }
 
     impl Viewer {
         fn start() -> Self {
+            Self::start_with(&["view"], false, "Minifactory")
+        }
+
+        /// `minifactory view --all` over a `projects.toml` that lists the repository.
+        fn start_overview() -> Self {
+            Self::start_with(&["view", "--all"], true, "view --all")
+        }
+
+        /// `args` on the pseudo-terminal. With `overview`, a configuration directory of
+        /// its own holds a `projects.toml` listing the repository. `word` is what the first
+        /// drawing contains.
+        fn start_with(args: &[&str], overview: bool, word: &'static str) -> Self {
             let repo = Repo::new();
             assert_eq!(repo.run(&["init"]).code, 0);
+            let config = overview.then(|| {
+                let dir = tempfile::tempdir().unwrap();
+                std::fs::create_dir_all(dir.path().join("minifactory")).unwrap();
+                std::fs::write(
+                    dir.path().join("minifactory").join("projects.toml"),
+                    format!(
+                        "[[projects]]\nname = \"one\"\npath = \"{}\"\n",
+                        repo.path.display()
+                    ),
+                )
+                .unwrap();
+                dir
+            });
             let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC)
                 .expect("a pseudo-terminal opens");
             grantpt(&master).expect("grantpt");
@@ -98,8 +124,14 @@ mod pty {
                 .open(Path::new(std::ffi::OsStr::from_bytes(name.to_bytes())))
                 .expect("the slave opens");
             let stdio = || Stdio::from(slave.try_clone().expect("dup"));
-            let child = std::process::Command::new(env!("CARGO_BIN_EXE_minifactory"))
-                .arg("view")
+            let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_minifactory"));
+            command.args(args);
+            if let Some(config) = &config {
+                command
+                    .env("XDG_CONFIG_HOME", config.path())
+                    .env("HOME", config.path());
+            }
+            let child = command
                 .current_dir(&repo.path)
                 .env_remove("MINIFACTORY_ROLE")
                 .env_remove("MINIFACTORY_SESSION")
@@ -130,8 +162,9 @@ mod pty {
                 output,
                 drain,
                 _repo: repo,
+                _config: config,
             };
-            viewer.wait_for_the_first_drawing();
+            viewer.wait_for_the_first_drawing(word);
             viewer
         }
 
@@ -140,19 +173,35 @@ mod pty {
         }
 
         /// The alternate screen is entered, then a word of the screen is drawn: not a sleep.
-        fn wait_for_the_first_drawing(&self) {
+        fn wait_for_the_first_drawing(&self, word: &str) {
             let start = Instant::now();
             while start.elapsed() < Duration::from_secs(10) {
                 let text = self.text();
                 if text
                     .split_once(ENTER_SCREEN)
-                    .is_some_and(|(_, screen)| screen.contains("Minifactory"))
+                    .is_some_and(|(_, screen)| screen.contains(word))
                 {
                     return;
                 }
                 thread::sleep(Duration::from_millis(20));
             }
             panic!("no first drawing in 10 s: {:?}", self.text());
+        }
+
+        /// Waits until `word` has been drawn since the byte offset `from`.
+        fn wait_for(&self, word: &str, from: usize) {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(10) {
+                if self
+                    .text()
+                    .get(from..)
+                    .is_some_and(|new| new.contains(word))
+                {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            panic!("{word:?} not drawn in 10 s: {:?}", self.text());
         }
 
         fn signal(&self, signal: Signal) {
@@ -214,5 +263,39 @@ mod pty {
         let viewer = Viewer::start();
         viewer.signal(Signal::INT);
         assert_eq!(viewer.finish(), 130);
+    }
+
+    /// NB-0150: the overview's confirmation and its exit, through a real terminal.
+    #[test]
+    fn view_all_answers_ctrl_c_with_its_confirmation_and_a_second_one_ends_it_with_0() {
+        let mut viewer = Viewer::start_overview();
+        let before = viewer.text().len();
+        // In raw mode Ctrl-C is the byte 3: a key, not a signal.
+        viewer.master.write_all(&[3]).unwrap();
+        // The terminal gets the line word by word: its last word says it is drawn.
+        viewer.wait_for("stay.", before);
+        // Still running: the confirmation waits for the second one.
+        thread::sleep(Duration::from_millis(200));
+        assert!(
+            viewer.child.try_wait().unwrap().is_none(),
+            "it asked, it did not quit"
+        );
+        viewer.master.write_all(&[3]).unwrap();
+        assert_eq!(viewer.finish(), 0);
+    }
+
+    /// Any other key cancels the confirmation, and `q` then ends the overview.
+    #[test]
+    fn view_all_stays_after_ctrl_c_and_another_key_and_q_ends_it() {
+        let mut viewer = Viewer::start_overview();
+        let before = viewer.text().len();
+        viewer.master.write_all(&[3]).unwrap();
+        // The terminal gets the line word by word: its last word says it is drawn.
+        viewer.wait_for("stay.", before);
+        viewer.master.write_all(b"x").unwrap();
+        thread::sleep(Duration::from_millis(200));
+        assert!(viewer.child.try_wait().unwrap().is_none());
+        viewer.master.write_all(b"q").unwrap();
+        assert_eq!(viewer.finish(), 0);
     }
 }

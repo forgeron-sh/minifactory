@@ -3,6 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use minifactory_model::{DecisionStatus, MissionState, Resolution, Timestamp};
 
+use super::Context;
 use super::act::{Act, release_command};
 use super::ledger::{decisions, drives, initiatives, notes, questions};
 use super::model::Snapshot;
@@ -133,6 +134,8 @@ pub enum Mode {
 /// Where the sidebar and the content take their keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
+    /// The project's name at the top of the sidebar: the selector's row.
+    Project,
     Sidebar,
     Content,
 }
@@ -207,6 +210,8 @@ pub struct App {
     pub read_only: bool,
     /// The line of the last act's result, until the next key.
     pub result: Option<String>,
+    /// Where the view runs: with a selector, or inside the overview.
+    pub context: Context,
 }
 
 fn picked(id: &str, origin: Origin) -> Picked {
@@ -248,7 +253,14 @@ impl App {
             help: false,
             read_only: false,
             result: None,
+            context: Context::default(),
         }
+    }
+
+    /// The same app, run where `context` says.
+    #[must_use]
+    pub fn with_context(self, context: Context) -> Self {
+        Self { context, ..self }
     }
 
     /// The same app with no act key bound.
@@ -644,6 +656,7 @@ impl App {
             return Flow::Continue;
         }
         match self.focus {
+            Focus::Project => {}
             Focus::Sidebar => self.handle_sidebar(action),
             Focus::Content => self.handle_content(action),
         }
