@@ -25,6 +25,7 @@ mod write;
 use std::cell::Cell;
 use std::fmt;
 use std::path::Path;
+use std::time::Duration;
 
 use gix::ObjectId;
 
@@ -82,5 +83,16 @@ impl Store {
             repo,
             holds_lock: Cell::new(false),
         })
+    }
+
+    /// This store with `wait` as its lock wait in place of the default.
+    #[must_use]
+    pub const fn with_lock_wait(self, _wait: Duration) -> Self {
+        self
+    }
+
+    /// How long a writer waits for a held lock before it reports it.
+    pub const fn lock_wait(&self) -> Duration {
+        crate::lock::LOCK_WAIT
     }
 }

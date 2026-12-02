@@ -20,6 +20,10 @@ use tempfile::TempDir;
 /// The actor of every write whose test is about something else than who acted.
 pub const HUMAN_ACTOR: Role = Role::Human(HumanForm::Terminal);
 
+/// A lock wait short enough to wait out in a test (DEC-0066): a store that must refuse a
+/// held lock sets it, and the default of 10 s stays for the rest.
+pub const SHORT_LOCK_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+
 /// Runs git in `dir` and returns its trimmed output. Fails the test when git fails.
 pub fn git(dir: &Path, args: &[&str]) -> String {
     git_with_input(dir, args, &[])
