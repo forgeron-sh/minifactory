@@ -484,7 +484,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         if focus { pal.accent() } else { pal.faint() },
         Some("Needs you"),
     );
-    let selected = app.cursors[Page::Home.index()].list;
+    let selected = app.cursor_of(Page::Home).list;
     let first = first_of(selected, needs_shown);
     if rows.is_empty() {
         put(frame, card, 2, 2, "Nothing waits on you.", pal.dim());
@@ -569,7 +569,7 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         return;
     }
     let room = usize::from(win.height).saturating_sub(2);
-    let selected = app.cursors[Page::Inbox.index()].list;
+    let selected = app.cursor_of(Page::Inbox).list;
     let first = first_of(selected, room);
     let id_w = rows
         .iter()
@@ -1069,16 +1069,16 @@ fn keys_of(app: &App) -> Vec<(String, String)> {
             ("q", "quit"),
         ]
     } else {
-        let mut keys = vec![
-            ("1 2 4 5", "pages"),
-            ("Tab", "sidebar"),
-            ("↑↓←→", "move"),
-            ("⏎", "open"),
-        ];
+        let mut keys = vec![("↑↓←→", "move"), ("⏎", "open")];
         if app.page.has_layouts() {
             keys.push(("t", "board/list"));
         }
-        keys.extend([("?", "help"), ("q", "quit")]);
+        keys.extend([
+            ("1 2 4 5", "pages"),
+            ("?", "help"),
+            ("Tab", "sidebar"),
+            ("q", "quit"),
+        ]);
         keys
     };
     hints.extend(
@@ -1110,10 +1110,24 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
         put(frame, area, x, y, &note, pal.dim());
         x += width_of(&note) + 2;
     }
-    for (key, what) in keys_of(app) {
-        put(frame, area, x, y, &key, pal.fg());
-        put(frame, area, x + width_of(&key) + 1, y, &what, pal.dim());
-        x += width_of(&key) + width_of(&what) + 3;
+    // The last hint is the way out: it is kept, and the others give way to it.
+    let hints = keys_of(app);
+    let (quit, rest) = hints
+        .split_last()
+        .map_or((None, &[][..]), |(last, rest)| (Some(last), rest));
+    let hint_w = |key: &str, what: &str| width_of(key) + width_of(what) + 3;
+    let reserved = quit.map_or(0, |(key, what)| hint_w(key, what));
+    for (key, what) in rest {
+        if x + hint_w(key, what) + reserved > area.width {
+            continue;
+        }
+        put(frame, area, x, y, key, pal.fg());
+        put(frame, area, x + width_of(key) + 1, y, what, pal.dim());
+        x += hint_w(key, what);
+    }
+    if let Some((key, what)) = quit {
+        put(frame, area, x, y, key, pal.fg());
+        put(frame, area, x + width_of(key) + 1, y, what, pal.dim());
     }
 }
 

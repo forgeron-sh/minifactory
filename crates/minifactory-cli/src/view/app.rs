@@ -181,7 +181,10 @@ pub struct App {
     pub snapshot: Snapshot,
     pub page: Page,
     pub focus: Focus,
-    pub cursors: [Cursor; 4],
+    pub home: Cursor,
+    pub inbox: Cursor,
+    pub missions: Cursor,
+    pub sessions: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     pub detail: Option<Detail>,
@@ -210,7 +213,10 @@ impl App {
             snapshot,
             page: Page::Home,
             focus: Focus::Content,
-            cursors: [Cursor::default(); 4],
+            home: Cursor::default(),
+            inbox: Cursor::default(),
+            missions: Cursor::default(),
+            sessions: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             detail: None,
@@ -235,8 +241,26 @@ impl App {
         self.snapshot.read_at
     }
 
-    pub fn cursor(&self) -> &Cursor {
-        &self.cursors[self.page.index()]
+    pub const fn cursor_of(&self, page: Page) -> &Cursor {
+        match page {
+            Page::Home => &self.home,
+            Page::Inbox => &self.inbox,
+            Page::Missions => &self.missions,
+            Page::Sessions => &self.sessions,
+        }
+    }
+
+    const fn cursor_mut(&mut self, page: Page) -> &mut Cursor {
+        match page {
+            Page::Home => &mut self.home,
+            Page::Inbox => &mut self.inbox,
+            Page::Missions => &mut self.missions,
+            Page::Sessions => &mut self.sessions,
+        }
+    }
+
+    pub const fn cursor(&self) -> &Cursor {
+        self.cursor_of(self.page)
     }
 
     fn shape(&self, page: Page) -> Shape {
@@ -558,9 +582,10 @@ impl App {
 
     fn handle_sidebar(&mut self, action: Action) {
         let at = self.page.index();
+        let shown = |index: usize| Page::ALL.get(index).copied().unwrap_or(self.page);
         match action {
-            Action::Up => self.page = Page::ALL[at.saturating_sub(1)],
-            Action::Down => self.page = Page::ALL[(at + 1).min(Page::ALL.len() - 1)],
+            Action::Up => self.page = shown(at.saturating_sub(1)),
+            Action::Down => self.page = shown(at + 1),
             Action::Tab | Action::Enter | Action::Right => self.focus = Focus::Content,
             Action::Left
             | Action::Esc
@@ -590,13 +615,12 @@ impl App {
     }
 
     fn move_row(&mut self, down: bool) {
-        let index = self.page.index();
-        match self.shape(self.page) {
-            Shape::List(len) => {
-                self.cursors[index].list = step(self.cursors[index].list, len, down)
-            }
+        let page = self.page;
+        let shape = self.shape(page);
+        let cursor = self.cursor_mut(page);
+        match shape {
+            Shape::List(len) => cursor.list = step(cursor.list, len, down),
             Shape::Board(lens) => {
-                let cursor = &mut self.cursors[index];
                 if let (Some(row), Some(len)) =
                     (cursor.rows.get_mut(cursor.col), lens.get(cursor.col))
                 {
@@ -607,9 +631,9 @@ impl App {
     }
 
     fn move_col(&mut self, right: bool) {
-        let index = self.page.index();
-        if let Shape::Board(lens) = self.shape(self.page) {
-            let cursor = &mut self.cursors[index];
+        let page = self.page;
+        if let Shape::Board(lens) = self.shape(page) {
+            let cursor = self.cursor_mut(page);
             cursor.col = if right {
                 (cursor.col + 1).min(lens.len().saturating_sub(1))
             } else {
@@ -621,13 +645,11 @@ impl App {
     /// Keeps every selection on a row that exists.
     fn clamp(&mut self) {
         for page in Page::ALL {
-            let index = page.index();
-            match self.shape(page) {
-                Shape::List(len) => {
-                    self.cursors[index].list = self.cursors[index].list.min(len.saturating_sub(1));
-                }
+            let shape = self.shape(page);
+            let cursor = self.cursor_mut(page);
+            match shape {
+                Shape::List(len) => cursor.list = cursor.list.min(len.saturating_sub(1)),
                 Shape::Board(lens) => {
-                    let cursor = &mut self.cursors[index];
                     cursor.col = cursor.col.min(lens.len().saturating_sub(1));
                     for (row, len) in cursor.rows.iter_mut().zip(&lens) {
                         *row = (*row).min(len.saturating_sub(1));

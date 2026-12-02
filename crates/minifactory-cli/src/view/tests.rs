@@ -732,11 +732,6 @@ fn logged(lines: usize) -> Fixture {
     f
 }
 
-/// [`logged`], for the tests of the drawing.
-pub fn logged_for_screen(lines: usize) -> Fixture {
-    logged(lines)
-}
-
 fn write_log(f: &Fixture, text: &str) {
     let path = crate::logs::path(f.store.common_dir(), SessionId::new(1));
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
@@ -996,11 +991,6 @@ fn what_is_not_running_is_never_taken_for_an_orphan() {
             .all(|row| !row.title.contains("ended mid-way")),
         "{waiting:?}"
     );
-}
-
-/// [`running_mission`] with an ended coder, for the tests of the drawing.
-pub fn stopped_for_screen() -> Fixture {
-    running_mission(Some("ended"))
 }
 
 #[test]

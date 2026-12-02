@@ -28,16 +28,6 @@ pub enum Section {
 impl Section {
     #[cfg(test)]
     pub const ALL: [Self; 4] = [Self::Waiting, Self::Running, Self::Queued, Self::Done];
-
-    #[cfg(test)]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Running => "RUNNING",
-            Self::Waiting => "NEEDS YOU",
-            Self::Queued => "QUEUED",
-            Self::Done => "DONE",
-        }
-    }
 }
 
 /// A mission that is `done` or `abandoned`, and when its last event was written.
@@ -148,11 +138,11 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .map_err(|err| Failure::store("cannot read the sessions", &err))?;
     let running: Vec<Session> = sessions
         .iter()
-        .cloned()
         .filter(|session| match session.state(now) {
             SessionState::Running | SessionState::Stale => true,
             SessionState::Ended | SessionState::Lost => false,
         })
+        .cloned()
         .collect();
     let gathered = crate::status::gather(store)?;
     let (waiting, strays) = (gathered.found, gathered.strays);

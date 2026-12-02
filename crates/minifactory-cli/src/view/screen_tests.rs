@@ -13,7 +13,7 @@ use ratatui::backend::TestBackend;
 
 use super::app::{Action, App, Flow, action};
 use super::draw::draw;
-use super::model::{Section, read};
+use super::model::read;
 use super::tests::{Fixture, seeded};
 use super::{Input, Next, World, event_loop, leave, scoped};
 
