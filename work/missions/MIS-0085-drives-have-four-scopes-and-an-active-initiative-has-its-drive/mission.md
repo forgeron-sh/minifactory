@@ -1,7 +1,7 @@
 +++
 id = "MIS-0085"
 title = "Drives: four scopes with their lifetime, writers and cleaning, and an active initiative has its drive"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
