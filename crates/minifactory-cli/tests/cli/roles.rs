@@ -469,7 +469,11 @@ fn pair_with_work_on_both_sides() -> Pair {
     decision(&minifactory_store::Store::open(&pair.b).unwrap(), "From B");
     let sent = run(&pair.b, &["sync"]);
     assert_eq!(sent.code, 0, "{}", sent.stderr);
-    mission(&minifactory_store::Store::open(&pair.a).unwrap(), "From A", 1);
+    mission(
+        &minifactory_store::Store::open(&pair.a).unwrap(),
+        "From A",
+        1,
+    );
     pair
 }
 
