@@ -519,6 +519,68 @@ fn an_agent_without_a_live_session_of_its_role_is_refused_as_question_ask_is() {
 }
 
 #[test]
+fn a_title_holding_a_unicode_line_separator_is_refused_for_each_type_and_writes_nothing() {
+    let repo = seeded();
+    for kind in &TYPES {
+        for separator in ["\u{2028}", "\u{2029}"] {
+            let title = format!("first{separator}second");
+            let line = fails(&repo, 1, None, None, &write_args(kind, "MIS-0001", &title));
+            assert!(
+                line.contains("title"),
+                "{} {separator:?}: {line}",
+                kind.word
+            );
+            assert!(
+                line.contains("control character"),
+                "{} {separator:?}: {line}",
+                kind.word
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reason_holding_a_unicode_paragraph_separator_is_refused_and_the_debt_stays_open() {
+    let repo = seeded();
+    let id = fresh(&repo, &TYPES[0]);
+    let line = fails(
+        &repo,
+        1,
+        None,
+        None,
+        &["note", "obsolete", &id, "gone\u{2029}for good"],
+    );
+    assert!(line.contains("reason"), "{line}");
+    assert_eq!(status_of(&repo, &id), "open");
+}
+
+#[test]
+fn an_alert_with_only_a_code_link_is_refused_without_an_identifier() {
+    let repo = seeded();
+    let line = fails(
+        &repo,
+        1,
+        None,
+        None,
+        &[
+            "note",
+            "write",
+            "alert",
+            "--scope",
+            "project",
+            "--title",
+            "t",
+            "--level",
+            "critical",
+            "--link",
+            "src/a.rs@abcdef0",
+        ],
+    );
+    assert!(line.contains("must link at least one entity"), "{line}");
+    assert!(!line.contains("ALR-"), "{line}");
+}
+
+#[test]
 fn a_command_line_that_makes_no_sense_is_a_usage_error() {
     let repo = seeded();
     let usage = |args: &[&str]| {

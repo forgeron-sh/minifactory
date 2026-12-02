@@ -741,3 +741,19 @@ fn each_refusal_of_a_value_lists_the_accepted_values() {
         assert!(actor.contains(text), "{actor}");
     }
 }
+
+#[test]
+fn a_line_refuses_the_unicode_line_and_paragraph_separators_and_accepts_a_space() {
+    for separator in ["t\u{2028}x", "t\u{2029}x", "\u{2028}", "title\u{2029}"] {
+        assert_eq!(
+            check_line("title", separator),
+            Err(NoteError::LineControl { field: "title" }),
+            "{separator:?}"
+        );
+    }
+    assert_eq!(
+        check_line("reason", "t\u{2029}x"),
+        Err(NoteError::LineControl { field: "reason" })
+    );
+    assert_eq!(check_line("title", "t x"), Ok(()));
+}

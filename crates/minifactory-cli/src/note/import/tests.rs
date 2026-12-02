@@ -963,3 +963,15 @@ fn the_front_matter_may_follow_a_byte_order_mark_and_use_crlf() {
     let plan = super::plan("NB-0900-a-finding.md", text.as_bytes(), drive()).unwrap();
     assert_eq!(plan.body, "A finding.\n\nnotebook: NB-0900");
 }
+
+#[test]
+fn a_title_holding_a_unicode_line_separator_is_skipped_as_a_refused_title() {
+    for separator in ['\u{2028}', '\u{2029}'] {
+        let reason = skipped(
+            "notes.md",
+            file(VALID, &format!("\nfirst{separator}line\n")).as_bytes(),
+        );
+        assert!(reason.starts_with("its title is refused"), "{reason}");
+        assert!(reason.contains("control character"), "{reason}");
+    }
+}
