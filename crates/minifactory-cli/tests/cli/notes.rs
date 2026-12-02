@@ -1783,7 +1783,7 @@ fn written(repo: &Repo, word: &str, scope: &str, extra: &[&str]) -> String {
 }
 
 #[test]
-fn scope_keeps_the_notes_at_that_scope_and_initiative_names_its_decision() {
+fn scope_keeps_the_notes_at_that_scope_and_the_bare_word_initiative_is_a_usage_error() {
     let repo = seeded();
     let at_project = written(&repo, "note", "project", &[]);
     let first = written(&repo, "trap", "MIS-0001", &[]);
@@ -1810,8 +1810,10 @@ fn scope_keeps_the_notes_at_that_scope_and_initiative_names_its_decision() {
         sorted(vec![at_project, first])
     );
     assert_eq!(ids(&listing(&repo, &["--scope", "MIS-0001"])), [also_first]);
-    let line = usage_refused(&repo, &["--scope", "initiative"]);
-    assert!(line.contains("DEC-0048"), "{line}");
+    for bare in ["initiative", "INI-1"] {
+        let line = usage_refused(&repo, &["--scope", bare]);
+        assert!(line.contains("INI-0001"), "{line}");
+    }
     let line = usage_refused(&repo, &["--scope", "somewhere"]);
     assert!(line.contains("somewhere"), "{line}");
 }
@@ -3178,4 +3180,86 @@ fn a_reviewer_moves_a_debt_at_an_initiative_to_the_project() {
         &["note", "move-to-project", &id],
     );
     assert_eq!(again.code, 1, "{}", again.stderr);
+}
+
+// MIS-0084 milestone 3: reading at an initiative.
+
+/// The lines of `notes` with `args` whose first word is a note type or `question`.
+fn note_lines(repo: &Repo, args: &[&str]) -> Vec<Vec<String>> {
+    listing(repo, args)
+        .stdout
+        .lines()
+        .map(|line| {
+            line.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .filter(|fields| fields.len() > 2 && fields[0] != "stray")
+        .collect()
+}
+
+#[test]
+fn notes_scope_names_an_initiative_and_keeps_its_notes_and_questions_only() {
+    let repo = with_initiatives();
+    let write = |word: &str, scope: &str, extra: &[&str]| -> String {
+        let kind = kind_of(word);
+        let mut args = write_args(kind, scope, "T");
+        args.extend_from_slice(extra);
+        let run = with(&repo.path, None, None, &args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        written_id(&run)
+    };
+    let trap = write("trap", "INI-0001", &[]);
+    let alert = write("alert", "INI-0001", &[]);
+    let debt_two = write("debt", "INI-0002", &[]);
+    let at_project = write("note", "project", &[]);
+    let at_mission = write("debt", "MIS-0001", &[]);
+    let ask = |scope: &str| {
+        let run = with(
+            &repo.path,
+            None,
+            None,
+            &["question", "ask", "Which?", "--scope", scope],
+        );
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        written_id_of_question(&run)
+    };
+    let question = ask("INI-0001");
+    let question_two = ask("INI-0002");
+    let question_project = ask("project");
+
+    let rows = note_lines(&repo, &["--scope", "INI-0001"]);
+    let mut found: Vec<&str> = rows.iter().map(|row| row[1].as_str()).collect();
+    found.sort_unstable();
+    let mut want = vec![trap.as_str(), alert.as_str(), question.as_str()];
+    want.sort_unstable();
+    assert_eq!(found, want);
+    for row in &rows {
+        // `<type> <id> <status> <scope> ...`
+        assert_eq!(row[3], "INI-0001", "{row:?}");
+    }
+    let json = listing(&repo, &["--scope", "INI-0001", "--json"]).json_lines();
+    assert_eq!(json.len(), 3);
+    assert!(
+        json.iter().all(|row| row["scope"] == "INI-0001"),
+        "{json:?}"
+    );
+    // The other scopes keep what they kept.
+    let other = |scope: &str| -> Vec<String> {
+        let mut ids: Vec<String> = note_lines(&repo, &["--scope", scope])
+            .iter()
+            .map(|row| row[1].clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(other("INI-0002"), sorted(vec![debt_two, question_two]));
+    assert_eq!(other("project"), sorted(vec![at_project, question_project]));
+    assert_eq!(other("MIS-0001"), vec![at_mission]);
+    assert!(other("INI-0003").is_empty());
+}
+
+/// The identifier a successful `question ask` printed.
+fn written_id_of_question(run: &Run) -> String {
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
 }

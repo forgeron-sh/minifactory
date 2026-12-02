@@ -965,3 +965,169 @@ fn a_note_at_an_initiative_stays_when_it_is_done_and_no_other_is_written_there()
     assert_eq!(shown.code, 0, "{}", shown.stderr);
     assert!(shown.stdout.contains("INI-0002"), "{}", shown.stdout);
 }
+
+// MIS-0084 milestone 3: `show` of an initiative lists its live notes after its missions.
+
+/// The `link` lines of `show <id>`.
+fn link_lines(repo: &Repo, id: &str) -> Vec<String> {
+    repo.run(&["show", id])
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with("link "))
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missions() {
+    let repo = with_initiatives();
+    let write = |kind: &str, title: &str, scope: &str, extra: &[&str]| -> String {
+        let mut args = vec!["note", "write", kind, "--title", title, "--scope", scope];
+        args.extend_from_slice(extra);
+        let run = step(&repo.path, &args);
+        run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+    };
+    let debt = ["--priority", "low", "--effort", "S"];
+    write("debt", "Debt one", "INI-0001", &debt);
+    let gone = write("debt", "Debt gone", "INI-0001", &debt);
+    step(&repo.path, &["note", "obsolete", &gone, "not needed"]);
+    let archived = write("note", "Note gone", "INI-0001", &[]);
+    step(&repo.path, &["note", "archive", &archived]);
+    write("trap", "Trap one", "INI-0001", &[]);
+    let alert = write(
+        "alert",
+        "Alert one",
+        "INI-0001",
+        &["--level", "warning", "--link", "MIS-0001"],
+    );
+    step(&repo.path, &["note", "acknowledge", &alert]);
+    let ask = |text: &str, scope: &str| {
+        step(&repo.path, &["question", "ask", text, "--scope", scope]);
+    };
+    ask("Question one", "INI-0001");
+    ask("Question gone", "INI-0001");
+    step(&repo.path, &["answer", "QST-0002", "Done"]);
+    // Not at INI-0001: the project, another initiative, a mission.
+    write("note", "At the project", "project", &[]);
+    write("trap", "At another", "INI-0002", &[]);
+    write("debt", "At a mission", "MIS-0001", &debt);
+    ask("At the project?", "project");
+    ask("At another?", "INI-0002");
+
+    let lines = link_lines(&repo, "INI-0001");
+    assert!(lines[0].starts_with("link mission MIS-0001 "), "{lines:?}");
+    let notes: Vec<&String> = lines[1..].iter().collect();
+    // The set, then the order of `notes`.
+    let mut listed: Vec<String> = notes.iter().map(|line| (*line).clone()).collect();
+    listed.sort();
+    assert_eq!(
+        listed,
+        [
+            "link alert ALR-0001 acknowledged Alert one",
+            "link debt DBT-0001 open Debt one",
+            "link question QST-0001 open Question one",
+            "link trap TRP-0001 active Trap one",
+        ]
+    );
+    let order: Vec<String> = repo
+        .run(&["notes", "--scope", "INI-0001"])
+        .stdout
+        .lines()
+        .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
+        .collect();
+    let shown: Vec<String> = notes
+        .iter()
+        .map(|line| line.split_whitespace().nth(2).unwrap().to_owned())
+        .collect();
+    assert_eq!(shown, order);
+    // `initiative show` is the same read.
+    assert_eq!(
+        repo.run(&["initiative", "show", "INI-0001"]).stdout,
+        repo.run(&["show", "INI-0001"]).stdout
+    );
+    // JSON links: the missions, then the notes, with id, title and state.
+    let json = repo.run(&["show", "INI-0001", "--json"]).json();
+    let links = json["links"].as_array().unwrap();
+    assert_eq!(links.len(), 1 + 4);
+    assert_eq!(links[0]["relation"], "mission");
+    let json_ids: Vec<&str> = links[1..]
+        .iter()
+        .map(|link| link["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(json_ids, order);
+    let alert_link = links.iter().find(|link| link["id"] == "ALR-0001").unwrap();
+    assert_eq!(alert_link["relation"], "alert");
+    assert_eq!(alert_link["title"], "Alert one");
+    assert_eq!(alert_link["state"], "acknowledged");
+    // The other initiative lists its own, and a draft one with nothing lists nothing.
+    let other = link_lines(&repo, "INI-0002");
+    assert!(other[0].starts_with("link mission MIS-0002 "), "{other:?}");
+    assert_eq!(other.len(), 1 + 2, "{other:?}");
+    assert!(link_lines(&repo, "INI-0004").is_empty());
+}
+
+#[test]
+fn a_note_written_at_an_initiative_is_still_listed_when_it_is_done() {
+    let repo = with_initiatives();
+    step(
+        &repo.path,
+        &[
+            "note", "write", "trap", "--title", "Kept", "--scope", "INI-0002",
+        ],
+    );
+    step(&repo.path, &["mission", "abandon", "MIS-0002"]);
+    step(&repo.path, &["initiative", "done", "INI-0002"]);
+    let lines = link_lines(&repo, "INI-0002");
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert_eq!(lines[1], "link trap TRP-0001 active Kept");
+    let listed = repo.run(&["notes", "--scope", "INI-0002"]).stdout;
+    assert!(listed.contains("TRP-0001"), "{listed}");
+}
+
+#[test]
+fn status_lists_a_raised_alert_and_an_open_question_at_an_initiative_with_no_mission() {
+    let repo = with_initiatives();
+    step(
+        &repo.path,
+        &[
+            "note",
+            "write",
+            "alert",
+            "--title",
+            "Disk full",
+            "--scope",
+            "INI-0001",
+            "--level",
+            "critical",
+            "--link",
+            "MIS-0001",
+        ],
+    );
+    step(
+        &repo.path,
+        &["question", "ask", "Which way?", "--scope", "INI-0001"],
+    );
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    let at = lines
+        .iter()
+        .position(|line| *line == "waits ALR-0001 raised acknowledge Disk full")
+        .unwrap_or_else(|| panic!("no waits line for the alert in {}", run.stdout));
+    assert_eq!(lines[at + 1], "next minifactory note acknowledge ALR-0001");
+    assert!(
+        lines.contains(&"waits QST-0001 open a-non-blocking-answer Which way?"),
+        "{}",
+        run.stdout
+    );
+    let json = repo.run(&["status", "--json"]).json();
+    for id in ["ALR-0001", "QST-0001"] {
+        let item = json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is not in {json}"));
+        assert!(item.get("mission").is_none(), "{item}");
+    }
+}

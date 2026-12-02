@@ -1486,3 +1486,65 @@ fn a_question_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter
     let run = human(&repo.path, &ask_args("First?", &["--scope", "INI-0001"]));
     assert!(run.stdout.contains("QST-0001"), "{}", run.stdout);
 }
+
+/// QST-0001 at the project, QST-0002 at INI-0001 and QST-0003 at MIS-0001.
+fn one_question_at_each_scope() -> Repo {
+    let (repo, _) = at_initiatives();
+    for scope in ["project", "INI-0001", "MIS-0001"] {
+        let run = human(&repo.path, &ask_args("Which way?", &["--scope", scope]));
+        assert_eq!(run.code, 0, "{scope}: {}", run.stderr);
+    }
+    repo
+}
+
+#[test]
+fn list_questions_prints_the_initiative_where_a_project_question_prints_project() {
+    let repo = one_question_at_each_scope();
+    let text = ok(&repo, &["list", "questions"]).stdout;
+    let scope_of = |id: &str| -> String {
+        text.lines()
+            .find(|line| line.contains(id))
+            .unwrap()
+            .split(' ')
+            .nth(3)
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(scope_of("QST-0001"), "project");
+    assert_eq!(scope_of("QST-0002"), "INI-0001");
+    assert_eq!(scope_of("QST-0003"), "MIS-0001");
+    // `--mission` matches a mission's question only.
+    let text = ok(&repo, &["list", "questions", "--mission", "MIS-0001"]).stdout;
+    assert!(
+        text.contains("QST-0003") && !text.contains("QST-0002"),
+        "{text}"
+    );
+}
+
+#[test]
+fn show_of_a_question_at_an_initiative_prints_it_where_a_project_question_prints_project() {
+    let repo = one_question_at_each_scope();
+    for (id, scope) in [
+        ("QST-0001", "project"),
+        ("QST-0002", "INI-0001"),
+        ("QST-0003", "MIS-0001"),
+    ] {
+        let text = ok(&repo, &["show", id]).stdout;
+        for expected in [format!("mission {scope}"), format!("scope {scope}")] {
+            assert!(
+                text.lines().any(|line| line == expected),
+                "{id} lacks {expected:?}:\n{text}"
+            );
+        }
+        let value = ok(&repo, &["show", id, "--json"]).json();
+        assert_eq!(value["mission"], scope, "{id}");
+        assert_eq!(value["scope"], scope, "{id}");
+        assert_eq!(value["blocking"], false, "{id}");
+        let human_form = run_form(&repo.path, "human", &["show", id]);
+        assert!(
+            human_form.stdout.contains(&format!("mission {scope}")),
+            "{id}: {}",
+            human_form.stdout
+        );
+    }
+}
