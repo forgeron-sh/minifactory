@@ -1022,6 +1022,11 @@ fn git_input(f: &Fixture, args: &[&str], input: &[u8]) -> String {
     let mut child = Command::new("git")
         .args(args)
         .current_dir(f.path())
+        // `commit-tree` needs an identity, which a CI runner has not configured.
+        .env("GIT_AUTHOR_NAME", "test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
