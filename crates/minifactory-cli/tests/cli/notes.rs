@@ -2640,6 +2640,45 @@ fn show_prints_the_claims_and_the_status_records_of_a_moved_note() {
 }
 
 #[test]
+fn show_prints_one_line_per_claim_in_claim_order_and_none_when_there_is_none() {
+    let repo = seeded();
+    let store = repo.store();
+    let coder = session(&store, MissionId::new(1), Role::Coder, &[]);
+    for kind in [&TYPES[0], &TYPES[1]] {
+        let id = fresh(&repo, kind);
+        let text = with(&repo.path, None, None, &["show", &id]).stdout;
+        assert!(text.lines().any(|line| line == "claims none"), "{text}");
+        for link in ["MIL-0001", "src/lib.rs@abcdef1"] {
+            let run = with(
+                &repo.path,
+                Some("coder"),
+                Some(&coder.to_string()),
+                &["note", "claim", &id, "--link", link],
+            );
+            assert_eq!(run.code, 0, "{}", run.stderr);
+        }
+        let text = with(&repo.path, None, None, &["show", &id]).stdout;
+        let claims: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("claims "))
+            .collect();
+        assert_eq!(claims.len(), 2, "{} {text}", kind.word);
+        for (line, link) in claims.iter().zip(["MIL-0001", "src/lib.rs@abcdef1"]) {
+            let rest = line.strip_prefix("claims by coder at ").unwrap();
+            let (seconds, found) = rest.split_once(" link ").unwrap();
+            assert!(seconds.parse::<u64>().is_ok(), "{line}");
+            assert_eq!(found, link, "{line}");
+        }
+        let json = with(&repo.path, None, None, &["show", &id, "--json"]).json();
+        let claims = json["claims"].as_array().unwrap();
+        assert_eq!(claims.len(), 2, "{json}");
+        assert!(claims.iter().all(serde_json::Value::is_object), "{json}");
+        assert_eq!(claims[0]["link"], "MIL-0001");
+        assert_eq!(claims[1]["link"], "src/lib.rs@abcdef1");
+    }
+}
+
+#[test]
 fn log_of_each_note_type_prints_its_creation_and_each_move_with_their_actor() {
     let repo = seeded();
     let store = repo.store();

@@ -1515,20 +1515,26 @@ fn list_questions_prints_the_initiative_where_a_project_question_prints_project(
 #[test]
 fn show_of_a_question_at_an_initiative_prints_it_where_a_project_question_prints_project() {
     let repo = one_question_at_each_scope();
-    for (id, scope) in [
-        ("QST-0001", "project"),
-        ("QST-0002", "INI-0001"),
-        ("QST-0003", "MIS-0001"),
+    // `mission` is the mission the question is at, none at the project and at an
+    // initiative; `scope` is where it is asked, as before.
+    for (id, scope, mission) in [
+        ("QST-0001", "project", "none"),
+        ("QST-0002", "INI-0001", "none"),
+        ("QST-0003", "MIS-0001", "MIS-0001"),
     ] {
         let text = ok(&repo, &["show", id]).stdout;
-        for expected in [format!("mission {scope}"), format!("scope {scope}")] {
+        for expected in [format!("mission {mission}"), format!("scope {scope}")] {
             assert!(
                 text.lines().any(|line| line == expected),
                 "{id} lacks {expected:?}:\n{text}"
             );
         }
         let value = ok(&repo, &["show", id, "--json"]).json();
-        assert_eq!(value["mission"], scope, "{id}");
+        if mission == "none" {
+            assert_eq!(value["mission"], serde_json::Value::Null, "{id}");
+        } else {
+            assert_eq!(value["mission"], mission, "{id}");
+        }
         assert_eq!(value["scope"], scope, "{id}");
         assert_eq!(value["blocking"], false, "{id}");
         let human_form = run_form(&repo.path, "human", &["show", id]);
@@ -1538,4 +1544,75 @@ fn show_of_a_question_at_an_initiative_prints_it_where_a_project_question_prints
             human_form.stdout
         );
     }
+}
+
+/// QST-0001 at the project by the human, QST-0002 at INI-0001 by the human and QST-0003
+/// at MIS-0001 by the coder of that mission, whose session is returned.
+fn one_question_at_each_scope_by_who_asks() -> (Repo, SessionId) {
+    let (repo, sessions) = at_initiatives();
+    for scope in ["project", "INI-0001"] {
+        let run = human(&repo.path, &ask_args("Which way?", &["--scope", scope]));
+        assert_eq!(run.code, 0, "{scope}: {}", run.stderr);
+    }
+    let (marker, _, coder) = sessions[1];
+    assert_eq!(marker, "coder");
+    ask(&repo.path, marker, coder, &["Which way?"]);
+    (repo, coder)
+}
+
+#[test]
+fn a_question_gives_null_where_it_has_no_mission_or_no_session_in_show_and_in_list() {
+    let (repo, coder) = one_question_at_each_scope_by_who_asks();
+    let null = serde_json::Value::Null;
+    let coder = coder.to_string();
+    let expected = [
+        ("QST-0001", null.clone(), "project", null.clone()),
+        ("QST-0002", null.clone(), "INI-0001", null.clone()),
+        (
+            "QST-0003",
+            serde_json::json!("MIS-0001"),
+            "MIS-0001",
+            serde_json::json!(coder),
+        ),
+    ];
+    let rows = ok(&repo, &["list", "questions", "--json"]).json_lines();
+    assert_eq!(rows.len(), 3);
+    for (id, mission, scope, session) in &expected {
+        let shown = ok(&repo, &["show", id, "--json"]).json();
+        let row = rows.iter().find(|row| row["id"] == *id).unwrap();
+        for (from, value) in [("show", &shown), ("list", row)] {
+            assert_eq!(value["mission"], *mission, "{from} {id}");
+            assert_eq!(value["scope"], *scope, "{from} {id}");
+            assert_eq!(value["session"], *session, "{from} {id}");
+        }
+    }
+    // The plain lines of `show` follow the JSON.
+    let text = ok(&repo, &["show", "QST-0001"]).stdout;
+    for line in ["mission none", "session none", "scope project"] {
+        assert!(text.lines().any(|l| l == line), "lacks {line:?}:\n{text}");
+    }
+    let text = ok(&repo, &["show", "QST-0003"]).stdout;
+    for line in [
+        "mission MIS-0001".to_owned(),
+        format!("session {coder}"),
+        "scope MIS-0001".to_owned(),
+    ] {
+        assert!(text.lines().any(|l| l == line), "lacks {line:?}:\n{text}");
+    }
+    // The human form and the plain row of `list questions` keep their words.
+    let human_form = run_form(&repo.path, "human", &["show", "QST-0001"]);
+    assert!(
+        human_form.stdout.contains("mission project"),
+        "{}",
+        human_form.stdout
+    );
+    assert!(
+        human_form.stdout.contains("session -"),
+        "{}",
+        human_form.stdout
+    );
+    let list = ok(&repo, &["list", "questions"]).stdout;
+    let row = list.lines().find(|line| line.contains("QST-0001")).unwrap();
+    assert_eq!(row.split(' ').nth(3), Some("project"), "{row}");
+    assert_eq!(row.split(' ').nth(4), Some("-"), "{row}");
 }
