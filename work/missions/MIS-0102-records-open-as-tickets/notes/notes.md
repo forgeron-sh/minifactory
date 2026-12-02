@@ -21,3 +21,10 @@ ruling: a scroll bound is kept by the drawing (`Ticket.reach`, a Cell): only the
 ruling: `a` on a mission ticket answers its oldest open question by (asked_at, identifier) whether it blocks or not; why: DEC-0060 says "the mission's oldest open question"
 ruling: Live follows the mission's latest live session (running or stale), as `logs MIS-ID` resolves it, reading the end of its log at each reading (500 lines kept)
 next: milestone 3 tests
+
+## Milestone 3
+status: tests committed
+surprise: a drive cleaned with `drive clean` has its content ref deleted (DEC-0014), so `drive_history` gives no save for it; the checklist line "its History still lists its saves" holds only for a clone that fetched the Cleaned event and has not synced yet. The store's `append` refuses `Cleaned`, so that state is written with git in the test (as the store's own tests do)
+ruling: History lists whatever `drive_history` returns, cleaned or not; a cleaned drive with no save left says "No save is kept"; why: reading is all the view may do, and the saves are what the store has
+surprise: the_ticket_of_a_drive_reads_its_last_save_and_writes_nothing_nor_restores_it passes before the code (nothing reads yet): it guards the stop condition (no write, no restore)
+next: milestone 3 code

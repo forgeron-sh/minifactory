@@ -768,3 +768,679 @@ fn read_only_binds_no_act_key_on_any_ticket() {
         assert_eq!(super::screen_tests::refs(&f), before);
     }
 }
+
+// Milestone 3: the drive, decision, question and note tickets.
+
+fn human() -> minifactory_model::Role {
+    crate::drive::role_of(crate::actor::Actor::Human)
+}
+
+/// Writes `files` (path, text) into a new folder.
+fn folder_of(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().expect("folder");
+    for (path, text) in files {
+        let at = folder.path().join(path);
+        std::fs::create_dir_all(at.parent().expect("a parent")).expect("dirs");
+        std::fs::write(at, text).expect("file");
+    }
+    folder
+}
+
+/// A drive of the project, with a free layout, that Coder and Fixer write.
+fn project_drive(f: &Fixture, name: &str) -> minifactory_model::DriveId {
+    use minifactory_model::{Drive, DriveId, Layout, Role, Scope};
+    let id = f.store.allocate::<DriveId>(human()).expect("id");
+    let mut drive = Drive::new(id, name, Scope::Project, Layout::Free);
+    drive.writers = vec![Role::Coder, Role::Fixer];
+    f.store
+        .append::<Drive>(
+            id,
+            None,
+            &minifactory_store::Record::Created(drive),
+            human(),
+        )
+        .expect("drive");
+    id
+}
+
+/// Saves `files` as `role`, after the save at `after`, and gives the head of the new one.
+fn save(
+    f: &Fixture,
+    drive: minifactory_model::DriveId,
+    files: &[(&str, &str)],
+    role: minifactory_model::Role,
+    after: Option<minifactory_store::Head>,
+    message: &str,
+) -> minifactory_store::Head {
+    let folder = folder_of(files);
+    f.store
+        .save_drive(drive, folder.path(), role, after, message)
+        .expect("saved")
+        .head
+}
+
+fn nested_drive(f: &Fixture) {
+    let id = project_drive(f, "nested drive");
+    save(
+        f,
+        id,
+        &[
+            ("a/b/c.txt", "text of c\nsecond line of c\n"),
+            ("a/x.txt", "text of x\n"),
+            ("d.txt", "text of d\n"),
+            ("0.txt", "text of zero\n"),
+        ],
+        minifactory_model::Role::Coder,
+        None,
+        "first save",
+    );
+}
+
+#[test]
+fn the_drive_tree_shows_folders_first_closed_and_opens_with_enter_then_a_file_with_enter_and_esc_goes_back()
+ {
+    let f = ledger();
+    nested_drive(&f);
+    let mut app = opened(&f, '6', "nested drive");
+    assert_eq!(app.tickets.last().expect("a ticket").kind, Kind::Drive);
+    let tree = |app: &App| {
+        let screen = screen_of(&render(app, 170, 40, false));
+        // The names the tree shows, top to bottom, in the body of the Files tab.
+        screen
+            .lines()
+            .filter_map(|line| {
+                ["a/", "b/", "c.txt", "x.txt", "d.txt", "0.txt"]
+                    .into_iter()
+                    .find(|name| {
+                        line.contains(&format!("▸ {name}"))
+                            || line.contains(&format!("▾ {name}"))
+                            || line.contains(&format!("▤ {name}"))
+                    })
+                    .map(str::to_owned)
+            })
+            .collect::<Vec<_>>()
+    };
+    // `a` first and closed, then the files by name.
+    assert_eq!(tree(&app), ["a/", "0.txt", "d.txt"]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("▸ a/"), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    assert_eq!(tree(&app), ["a/", "b/", "x.txt", "0.txt", "d.txt"]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("▾ a/") && screen.contains("▸ b/"),
+        "{screen}"
+    );
+    // Down to `b` and open it, down to `c.txt`, and Enter shows its text.
+    press_all(&mut app, vec![key(KeyCode::Down), key(KeyCode::Enter)]);
+    assert_eq!(tree(&app), ["a/", "b/", "c.txt", "x.txt", "0.txt", "d.txt"]);
+    press_all(&mut app, vec![key(KeyCode::Down), key(KeyCode::Enter)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("text of c") && screen.contains("second line of c"),
+        "{screen}"
+    );
+    assert!(
+        !screen.contains("▸ b/") && !screen.contains("▾ b/"),
+        "the tree is hidden:\n{screen}"
+    );
+    // Esc goes back to the tree, as it was left; Esc again closes the ticket.
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    assert_eq!(app.tickets.len(), 1);
+    assert_eq!(tree(&app), ["a/", "b/", "c.txt", "x.txt", "0.txt", "d.txt"]);
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    assert!(app.tickets.is_empty());
+    // Enter on an open folder closes it; Left closes it too, Right opens it.
+    let mut app = opened(&f, '6', "nested drive");
+    press_all(&mut app, vec![key(KeyCode::Enter), key(KeyCode::Enter)]);
+    assert_eq!(tree(&app), ["a/", "0.txt", "d.txt"]);
+    press_all(&mut app, vec![key(KeyCode::Right)]);
+    assert_eq!(tree(&app), ["a/", "b/", "x.txt", "0.txt", "d.txt"]);
+    press_all(&mut app, vec![key(KeyCode::Left)]);
+    assert_eq!(tree(&app), ["a/", "0.txt", "d.txt"]);
+}
+
+#[test]
+fn a_long_file_of_a_drive_scrolls() {
+    let f = ledger();
+    let id = project_drive(&f, "long drive");
+    let text: String = (1..=80).map(|n| format!("alpha {n:02}\n")).collect();
+    save(
+        &f,
+        id,
+        &[("long.txt", &text)],
+        minifactory_model::Role::Coder,
+        None,
+        "long",
+    );
+    let mut app = opened(&f, '6', "long drive");
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("alpha 01") && !screen.contains("alpha 80"),
+        "{screen}"
+    );
+    press_all(
+        &mut app,
+        std::iter::repeat_n(key(KeyCode::Down), 60).collect(),
+    );
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("alpha 80") && !screen.contains("alpha 01"),
+        "{screen}"
+    );
+    assert_eq!(app.tickets.len(), 1);
+}
+
+#[test]
+fn the_ticket_of_a_drive_reads_its_last_save_and_writes_nothing_nor_restores_it() {
+    let f = ledger();
+    nested_drive(&f);
+    let before = super::screen_tests::refs(&f);
+    let mut app = opened(&f, '6', "nested drive");
+    press_all(&mut app, vec![key(KeyCode::Enter), key(KeyCode::Tab)]);
+    let _ = render(&app, 170, 40, false);
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    assert_eq!(super::screen_tests::refs(&f), before);
+    // No folder of the drive was made on disk.
+    let id = ids_of(&read(&f.store, f.now).expect("reads"), f.now, '6')
+        .into_iter()
+        .find(|(_, name)| name == "nested drive")
+        .expect("the drive")
+        .0;
+    let folder = crate::drive::folder(&f.store, id.parse().expect("id")).expect("a path");
+    assert!(!folder.exists(), "{}", folder.display());
+}
+
+#[test]
+fn the_history_tab_lists_each_save_with_its_commit_the_role_its_moment_and_its_message() {
+    let f = ledger();
+    let id = project_drive(&f, "saved twice");
+    let first = save(
+        &f,
+        id,
+        &[("one.txt", "1\n")],
+        minifactory_model::Role::Coder,
+        None,
+        "first save",
+    );
+    let second = save(
+        &f,
+        id,
+        &[("one.txt", "1\n"), ("two.txt", "2\n")],
+        minifactory_model::Role::Fixer,
+        Some(first),
+        "second save",
+    );
+    let mut app = opened(&f, '6', "saved twice");
+    press_all(&mut app, vec![key(KeyCode::Tab)]);
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "History");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    let rows: Vec<&str> = screen.lines().collect();
+    let row_of = |head: &minifactory_store::Head, role: &str, message: &str| {
+        let short: String = head.to_string().chars().take(7).collect();
+        rows.iter()
+            .position(|line| {
+                let at = |word: &str| line.find(word);
+                matches!((at(&short), at(role), at(message)), (Some(a), Some(b), Some(c)) if a < b && b < c)
+            })
+            .unwrap_or_else(|| panic!("{short} {role} {message}:\n{screen}"))
+    };
+    // Newest first.
+    let newest = row_of(&second, "fixer", "second save");
+    let oldest = row_of(&first, "coder", "first save");
+    assert!(newest < oldest, "{screen}");
+    let history = f.store.drive_history(id).expect("history");
+    for save in &history {
+        assert!(screen.contains(&crate::time::utc(save.at)), "{screen}");
+    }
+}
+
+#[test]
+fn an_empty_drive_and_a_drive_never_saved_say_so() {
+    let f = ledger();
+    // The ledger's session drive is never saved.
+    let mut app = opened(&f, '6', "session drive");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("Empty drive."), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Tab)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("never saved"), "{screen}");
+    // A drive saved with nothing in it is empty too.
+    let id = project_drive(&f, "saved empty");
+    save(&f, id, &[], minifactory_model::Role::Coder, None, "nothing");
+    let app = opened(&f, '6', "saved empty");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("Empty drive."), "{screen}");
+}
+
+/// Runs `git args` in the repository of `f` with `input` on its standard input, and gives
+/// what it printed.
+fn git_input(f: &Fixture, args: &[&str], input: &[u8]) -> String {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(f.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("git runs");
+    child
+        .stdin
+        .take()
+        .expect("a pipe")
+        .write_all(input)
+        .expect("written");
+    let output = child.wait_with_output().expect("git ends");
+    assert!(output.status.success(), "git {args:?}");
+    String::from_utf8(output.stdout)
+        .expect("utf8")
+        .trim()
+        .to_owned()
+}
+
+/// The drive `id` with the `Cleaned` event on its ref and its content ref still there.
+fn write_cleaned(f: &Fixture, id: minifactory_model::DriveId) {
+    use minifactory_model::{Drive, DriveEvent, Snapshot as _};
+    let entry = f.store.read::<Drive>(id).expect("reads").expect("exists");
+    let event = DriveEvent::Cleaned { at: f.now };
+    let after = entry.snapshot.apply(&event).expect("cleaned");
+    let record = minifactory_store::Record::<Drive, DriveEvent>::Event(event);
+    let event_blob = git_input(
+        f,
+        &["hash-object", "-w", "--stdin"],
+        serde_json::to_string(&record).expect("json").as_bytes(),
+    );
+    let state_blob = git_input(
+        f,
+        &["hash-object", "-w", "--stdin"],
+        serde_json::to_string(&after).expect("json").as_bytes(),
+    );
+    let listing =
+        format!("100644 blob {event_blob}\tevent.json\n100644 blob {state_blob}\tstate.json\n");
+    let tree = git_input(f, &["mktree"], listing.as_bytes());
+    let parent = entry.head.to_string();
+    let commit = git_input(
+        f,
+        &[
+            "commit-tree",
+            &tree,
+            "-m",
+            "written by a test",
+            "-p",
+            &parent,
+        ],
+        b"",
+    );
+    git_input(
+        f,
+        &[
+            "update-ref",
+            &format!("refs/minifactory/drives/{id}"),
+            &commit,
+        ],
+        b"",
+    );
+}
+
+#[test]
+fn a_cleaned_drive_says_it_was_cleaned_and_its_history_still_lists_its_saves() {
+    use minifactory_model::{Drive, DriveEvent};
+    let f = ledger();
+    let id = project_drive(&f, "cleaned elsewhere");
+    save(
+        &f,
+        id,
+        &[("kept.txt", "kept\n")],
+        minifactory_model::Role::Coder,
+        None,
+        "the only save",
+    );
+    // Another clone cleaned it: the event is here, and the content ref is until a sync
+    // deletes it (DEC-0014). The store's own `append` refuses `Cleaned`, so the history is
+    // written with git, as a clone that fetched it holds it.
+    write_cleaned(&f, id);
+    let mut app = opened(&f, '6', "cleaned elsewhere");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("cleaned"), "{screen}");
+    assert!(
+        !screen.contains("kept.txt"),
+        "no content is shown:\n{screen}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Tab)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("the only save") && screen.contains("coder"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
+    use minifactory_model::{Drive, DriveId, InitiativeId, Role};
+    let f = ledger();
+    // The drive of the finished INI-0003, saved and then cleaned as `drive clean` does it:
+    // the content ref is deleted with its saves (DEC-0014).
+    let id = f.store.allocate::<DriveId>(human()).expect("id");
+    let mut drive = Drive::for_initiative(id, InitiativeId::new(3));
+    drive.writers.push(Role::Coder);
+    f.store
+        .append::<Drive>(
+            id,
+            None,
+            &minifactory_store::Record::Created(drive),
+            human(),
+        )
+        .expect("drive");
+    save(&f, id, &[("gone.txt", "gone\n")], Role::Coder, None, "lost");
+    f.store
+        .clean_drive(id, f.now, None, human())
+        .expect("cleaned");
+    let mut app = opened(&f, '6', &id.to_string());
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("was cleaned"), "{screen}");
+    assert!(!screen.contains("gone.txt"), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Tab)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("No save is kept"), "{screen}");
+}
+
+/// A mission with its own drive, saved with `files`.
+fn mission_with_drive(f: &Fixture, files: &[(&str, &str)]) -> minifactory_model::MissionId {
+    use minifactory_model::{Drive, DriveId, Mission, MissionId};
+    let mission = f.store.allocate::<MissionId>(human()).expect("id");
+    let drive = f.store.allocate::<DriveId>(human()).expect("id");
+    let mut definition = Mission::new(mission, "With a drive").with_body("Body.\n");
+    definition.drive = Some(drive);
+    f.store
+        .create_mission_with_drive(&definition, &Drive::for_mission(drive, mission), human())
+        .expect("created");
+    if !files.is_empty() {
+        save(
+            f,
+            drive,
+            files,
+            minifactory_model::Role::Coder,
+            None,
+            "milestone notes",
+        );
+    }
+    mission
+}
+
+#[test]
+fn the_mission_drive_tab_browses_the_drive_and_esc_goes_from_a_file_to_the_tree_then_the_page() {
+    let f = ledger();
+    let mission = mission_with_drive(
+        &f,
+        &[
+            ("milestones/MIL-0001/notes.md", "the notes\n"),
+            ("findings/f.md", "a finding\n"),
+        ],
+    );
+    let mut app = opened(&f, '4', &mission.to_string());
+    press_all(&mut app, typed_tabs(4));
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Drive");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("▸ findings/") && screen.contains("▸ milestones/"),
+        "{screen}"
+    );
+    // findings/ then milestones/: open the second, then its folder, then the file.
+    press_all(
+        &mut app,
+        vec![
+            key(KeyCode::Down),
+            key(KeyCode::Enter),
+            key(KeyCode::Down),
+            key(KeyCode::Enter),
+            key(KeyCode::Down),
+            key(KeyCode::Enter),
+        ],
+    );
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("the notes"), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    assert_eq!(app.tickets.len(), 1);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("notes.md") && !screen.contains("the notes"),
+        "{screen}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    assert!(app.tickets.is_empty());
+}
+
+#[test]
+fn the_mission_drive_tab_says_so_without_a_drive_and_with_an_empty_one() {
+    let f = ledger();
+    // The seeded missions predate drives.
+    let mut app = opened(&f, '4', "MIS-0002");
+    press_all(&mut app, typed_tabs(4));
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("This mission has no drive."), "{screen}");
+    let mission = mission_with_drive(&f, &[]);
+    let mut app = opened(&f, '4', &mission.to_string());
+    press_all(&mut app, typed_tabs(4));
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("Empty drive."), "{screen}");
+}
+
+fn decision_with_text(f: &Fixture, title: &str, text: &str) -> minifactory_model::DecisionId {
+    use minifactory_model::{Decision, DecisionId};
+    let id = f.store.allocate::<DecisionId>(human()).expect("id");
+    f.store
+        .append::<Decision>(
+            id,
+            None,
+            &minifactory_store::Record::Created(Decision::new(id, title).with_body(text)),
+            human(),
+        )
+        .expect("decision");
+    id
+}
+
+#[test]
+fn a_decision_ticket_shows_its_text_and_the_acts_of_a_proposed_one() {
+    let f = ledger();
+    let id = decision_with_text(
+        &f,
+        "With a text",
+        "The reasoning of the decision.\n\nSecond paragraph.",
+    );
+    let mut app = opened(&f, '8', &id.to_string());
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("The reasoning of the decision."),
+        "{screen}"
+    );
+    assert!(screen.contains("Second paragraph."), "{screen}");
+    assert!(screen.contains("proposed"), "{screen}");
+    // It is proposed: accept and reject are bound on its ticket.
+    assert!(app.keys().contains(&('v', "accept")) && app.keys().contains(&('x', "reject")));
+    press_all(&mut app, typed("v"));
+    assert!(matches!(app.mode, super::app::Mode::Confirm(_)));
+    // The four states are all shown with their title; a decision with no text says so.
+    for title in [
+        "Proposed one",
+        "Accepted one",
+        "Rejected one",
+        "Superseded one",
+    ] {
+        let app = opened(&f, '8', title);
+        let screen = screen_of(&render(&app, 170, 40, false));
+        assert!(
+            screen.contains(title) && screen.contains("No text."),
+            "{title}:\n{screen}"
+        );
+    }
+}
+
+#[test]
+fn an_open_question_ticket_shows_the_question_the_proposals_and_the_answer_line() {
+    let f = ledger();
+    let mut app = opened(&f, '9', "Which grammar?");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("Which grammar?") && screen.contains("A body line."),
+        "{screen}"
+    );
+    // The agent's proposals, numbered as the digits of the answer line use them.
+    assert!(
+        screen.contains("1  yes") && screen.contains("2  no"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("Answer QST-0002"),
+        "the answer line:\n{screen}"
+    );
+    assert!(screen.contains("blocking"), "{screen}");
+    // `a` opens the line, and what is typed is in it.
+    press_all(&mut app, typed("a"));
+    press_all(&mut app, typed("my answer"));
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("my answer") && line.contains('▏')),
+        "{screen}"
+    );
+}
+
+#[test]
+fn an_answered_question_ticket_shows_the_answer_and_no_answer_line() {
+    let f = ledger();
+    let app = opened(&f, '9', "Which format?");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("Which format?"), "{screen}");
+    assert!(
+        !screen.contains("Answer QST-"),
+        "no line to answer:\n{screen}"
+    );
+    let rows: Vec<&str> = screen.lines().collect();
+    let heading = rows
+        .iter()
+        .position(|line| line.contains("Answer"))
+        .unwrap_or_else(|| panic!("an Answer heading:\n{screen}"));
+    assert!(rows[heading + 1].contains("yes"), "{screen}");
+    assert!(app.keys().is_empty() || !app.keys().iter().any(|(key, _)| *key == 'a'));
+}
+
+fn note_with(
+    f: &Fixture,
+    kind: crate::cli::NoteType,
+    title: &str,
+    body: &str,
+    links: &[&str],
+) -> String {
+    use crate::cli::{NoteType, NoteWrite};
+    let args = NoteWrite {
+        kind,
+        title: title.to_owned(),
+        body: Some(body.to_owned()),
+        scope: "project".to_owned(),
+        links: links.iter().map(|link| (*link).to_owned()).collect(),
+        priority: (kind == NoteType::Debt).then(|| "high".to_owned()),
+        effort: matches!(kind, NoteType::Debt | NoteType::Defect).then(|| "M".to_owned()),
+        severity: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "critical".to_owned()),
+        evidence: (kind == NoteType::Defect).then(|| "reproduced".to_owned()),
+        actor: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "normal use".to_owned()),
+        level: (kind == NoteType::Alert).then(|| "critical".to_owned()),
+    };
+    f.here(|| crate::note::write(&args))
+        .unwrap_or_else(|err| panic!("{title}: {err:#}"))
+        .text()
+        .split_whitespace()
+        .nth(1)
+        .expect("an identifier")
+        .to_owned()
+}
+
+#[test]
+fn a_note_ticket_shows_its_title_body_and_type_properties_for_each_of_the_six_types() {
+    use crate::cli::NoteType;
+    let f = ledger();
+    // (type, the properties its card shows)
+    let cases = [
+        (NoteType::Debt, vec!["priority high", "effort M"]),
+        (
+            NoteType::Defect,
+            vec![
+                "severity critical",
+                "effort M",
+                "evidence reproduced",
+                "actor normal use",
+            ],
+        ),
+        (
+            NoteType::Risk,
+            vec!["severity critical", "actor normal use"],
+        ),
+        (NoteType::Note, vec![]),
+        (NoteType::Trap, vec![]),
+        (NoteType::Alert, vec!["level critical"]),
+    ];
+    for (kind, properties) in cases {
+        let title = format!("ticket of a {kind:?}");
+        let links: &[&str] = if kind == NoteType::Alert {
+            &["MIS-0001"]
+        } else {
+            &[]
+        };
+        let id = note_with(
+            &f,
+            kind,
+            &title,
+            "The body of the note.\nSecond line.",
+            links,
+        );
+        let app = opened(&f, '7', &id);
+        let top = app.tickets.last().expect("a ticket");
+        assert_eq!((top.kind, top.id.as_str()), (Kind::Note, id.as_str()));
+        let screen = screen_of(&render(&app, 170, 40, false));
+        assert!(screen.contains(&title), "{kind:?}:\n{screen}");
+        assert!(
+            screen.contains("The body of the note.") && screen.contains("Second line."),
+            "{kind:?}:\n{screen}"
+        );
+        for property in properties {
+            assert!(screen.contains(property), "{kind:?}: {property}\n{screen}");
+        }
+        // The type and the status are in the properties card, in words.
+        assert!(
+            screen.contains(&format!("{kind:?}").to_lowercase()),
+            "{kind:?}:\n{screen}"
+        );
+    }
+}
+
+#[test]
+fn a_link_of_a_note_opens_the_ticket_of_the_record_it_names() {
+    use crate::cli::NoteType;
+    let f = ledger();
+    let id = note_with(
+        &f,
+        NoteType::Alert,
+        "an alert with links",
+        "Look.",
+        &["MIS-0001", "DEC-0001"],
+    );
+    let mut app = opened(&f, '7', &id);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("MIS-0001  Running one") && screen.contains("DEC-0001  Proposed one"),
+        "{screen}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.len(), 2);
+    assert_eq!(app.tickets.last().expect("a ticket").id, "MIS-0001");
+    press_all(
+        &mut app,
+        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
+    );
+    let top = app.tickets.last().expect("a ticket");
+    assert_eq!((top.kind, top.id.as_str()), (Kind::Decision, "DEC-0001"));
+    press_all(&mut app, vec![key(KeyCode::Esc), key(KeyCode::Esc)]);
+    assert!(app.tickets.is_empty());
+}
