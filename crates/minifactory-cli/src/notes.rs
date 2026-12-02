@@ -44,7 +44,7 @@ pub(crate) struct Entry {
     pub(crate) title: String,
     pub(crate) scope: NoteScope,
     pub(crate) author: NoteAuthor,
-    written_at: Timestamp,
+    pub(crate) written_at: Timestamp,
     links: Vec<NoteLink>,
     /// The type's properties in the order of DEC-0046, none when the stored note has no value.
     properties: Vec<(&'static str, Option<&'static str>)>,
@@ -267,7 +267,7 @@ fn statuses(kind: ListedType) -> Vec<&'static str> {
 }
 
 /// The statuses a note can still leave: what a reader acts on (DEC-0046).
-fn live(status: &str) -> bool {
+pub(crate) fn live(status: &str) -> bool {
     matches!(status, "open" | "active" | "raised" | "acknowledged")
 }
 
@@ -573,6 +573,28 @@ fn sort(entries: &mut [Entry]) {
 pub(crate) fn live_at(store: &Store, scope: NoteScope) -> Result<Vec<Entry>, Failure> {
     let (mut entries, _) = gather(store, None)?;
     entries.retain(|entry| entry.scope == scope && live(entry.status));
+    sort(&mut entries);
+    Ok(entries)
+}
+
+/// Every note of the six types, not the questions, in the order of `notes`: what the
+/// Notebooks page of the view lists. A ref that cannot be read is left to `notes`, which
+/// names it.
+pub(crate) fn notebook(store: &Store) -> Result<Vec<Entry>, Failure> {
+    let mut entries = Vec::new();
+    let mut strays = Vec::new();
+    for kind in ListedType::value_variants() {
+        match kind {
+            ListedType::Debt => collect::<Debt>(store, &mut entries, &mut strays)?,
+            ListedType::Defect => collect::<Defect>(store, &mut entries, &mut strays)?,
+            ListedType::Risk => collect::<Risk>(store, &mut entries, &mut strays)?,
+            ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
+            ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
+            ListedType::Alert => collect::<Alert>(store, &mut entries, &mut strays)?,
+            // The questions have their own page.
+            ListedType::Question => {}
+        }
+    }
     sort(&mut entries);
     Ok(entries)
 }

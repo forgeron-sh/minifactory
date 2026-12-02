@@ -220,7 +220,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         missions,
         places,
         done_total,
-        ledger: super::ledger::Ledger::default(),
+        ledger: super::ledger::read(store)?,
     })
 }
 

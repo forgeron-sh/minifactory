@@ -160,7 +160,7 @@ fn note(f: &Fixture, kind: NoteType, title: &str) -> String {
 }
 
 /// The ledger of every kind: four initiatives (one of each status), seven drives, thirteen
-/// notes, four decisions and four questions. See the tests for the order.
+/// notes, five decisions and four questions. See the tests for the order.
 fn ledger() -> Fixture {
     let f = seeded();
     let draft = f.initiative("Draft initiative", vec![]);
@@ -247,7 +247,7 @@ fn ledger() -> Fixture {
 
     let mission: MissionId = "MIS-0001".parse().expect("id");
     let session: SessionId = "SES-0001".parse().expect("id");
-    let open = f.ask(mission, session, "Which parser?\nA body line.");
+    let open = f.ask(mission, session, "Which grammar?\nA body line.");
     let answered = f.ask(mission, session, "Which format?");
     let free = f.ask_free(mission, session, "Rename it?");
     let free_answered = f.ask_free(mission, session, "Rename the other?");
@@ -477,10 +477,11 @@ fn a_decision_row_has_its_state_and_decisions_are_ordered_by_identifier_highest_
 fn a_question_row_says_open_or_answered_and_blocking_and_its_mission_and_its_first_line() {
     let f = ledger();
     let rows = questions(&snapshot(&f), now_of(&f));
-    assert_eq!(rows.len(), 4);
+    // The four of this store, and the open one `seeded()` asks on MIS-0003.
+    assert_eq!(rows.len(), 5);
     let by = |title: &str| rows.iter().find(|row| row.title == title).expect(title);
     for (title, open, blocking) in [
-        ("Which parser?", true, true),
+        ("Which grammar?", true, true),
         ("Which format?", false, true),
         ("Rename it?", true, false),
         ("Rename the other?", false, false),
@@ -514,7 +515,8 @@ fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_an
     // Seven notes are not closed: open, active, raised and acknowledged.
     assert_eq!(count(Page::Notebooks), Some(7));
     assert_eq!(count(Page::Decisions), Some(5));
-    assert_eq!(count(Page::Questions), Some(2));
+    // Three are open: the two of this store, and the one `seeded()` asks.
+    assert_eq!(count(Page::Questions), Some(3));
     let pages: Vec<Page> = side.ledger.iter().map(|entry| entry.page).collect();
     assert_eq!(
         pages,

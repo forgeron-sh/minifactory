@@ -147,11 +147,36 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
             entry(Page::Inbox, Some(count(snapshot, Section::Waiting))),
         ],
         workshop: vec![
-            entry(Page::Initiatives, None),
+            entry(Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
             entry(Page::Missions, Some(snapshot.missions.len())),
             entry(Page::Sessions, Some(snapshot.sessions.len())),
         ],
-        ledger: Vec::new(),
+        ledger: vec![
+            entry(Page::Drives, Some(snapshot.ledger.drives.len())),
+            entry(
+                Page::Notebooks,
+                Some(
+                    snapshot
+                        .ledger
+                        .notes
+                        .iter()
+                        .filter(|note| note.live)
+                        .count(),
+                ),
+            ),
+            entry(Page::Decisions, Some(snapshot.ledger.decisions.len())),
+            entry(
+                Page::Questions,
+                Some(
+                    snapshot
+                        .ledger
+                        .questions
+                        .iter()
+                        .filter(|question| question.answer.is_none())
+                        .count(),
+                ),
+            ),
+        ],
         running: snapshot.running_count(),
         queued: snapshot.queued.len(),
     }
