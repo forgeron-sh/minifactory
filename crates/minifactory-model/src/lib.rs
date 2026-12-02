@@ -22,7 +22,8 @@ pub mod session;
 pub mod trap;
 
 pub use drive::content::{
-    ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, PathIssue, check_path,
+    ContentIssue, DriveEntry, DriveLimits, EntryKind, IMPOSED_FOLDERS, ImageFormat, PathIssue,
+    check_path,
 };
 pub use drive::{
     BoundState, CleanRefusal, Drive, DriveEvent, DriveFieldError, DriveIssue, Layout, Lifetime,

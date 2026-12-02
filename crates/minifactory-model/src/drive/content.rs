@@ -1,6 +1,6 @@
-//! What a drive's folder may hold (DEC-0004): valid paths in its layout, text only, no
-//! secret, within a size cap and a file cap. The store reads the folder; these rules
-//! judge what it read, so every reader and writer applies the same ones.
+//! What a drive's folder may hold (DEC-0004, DEC-0047): valid paths in its layout, text
+//! or PNG, JPEG and WebP images, no secret, within a size cap and a file cap. The store
+//! reads the folder; these rules judge what it read, so every reader and writer applies the same ones.
 
 use std::collections::HashMap;
 
@@ -107,10 +107,20 @@ impl Layout {
     }
 }
 
+/// The image formats a drive may hold beside text (DEC-0047).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
 /// What a file of the folder is, as far as the limits care.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
     Text,
+    /// A PNG, JPEG or WebP image, kept as bytes.
+    Image(ImageFormat),
     NotUtf8,
     NulByte,
     Symlink,
@@ -119,6 +129,32 @@ pub enum EntryKind {
     /// Not read, because the folder is already over its size cap, which is the issue
     /// reported for it.
     Unread,
+}
+
+impl ImageFormat {
+    const ALL: [ImageFormat; 3] = [ImageFormat::Png, ImageFormat::Jpeg, ImageFormat::Webp];
+
+    /// Whether `bytes` begin with this format's signature.
+    fn matches(self, bytes: &[u8]) -> bool {
+        match self {
+            ImageFormat::Png => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            ImageFormat::Jpeg => bytes.starts_with(b"\xff\xd8\xff"),
+            ImageFormat::Webp => {
+                bytes.starts_with(b"RIFF") && bytes.get(8..12).is_some_and(|form| form == b"WEBP")
+            }
+        }
+    }
+
+    /// Whether a file name ends with one of this format's extensions, in any case.
+    fn named(self, name: &str) -> bool {
+        let extensions: &[&str] = match self {
+            ImageFormat::Png => &[".png"],
+            ImageFormat::Jpeg => &[".jpg", ".jpeg"],
+            ImageFormat::Webp => &[".webp"],
+        };
+        let name = name.to_ascii_lowercase();
+        extensions.iter().any(|extension| name.ends_with(extension))
+    }
 }
 
 impl EntryKind {
@@ -145,10 +181,17 @@ pub struct DriveEntry {
 impl DriveEntry {
     /// A regular file holding `bytes`.
     pub fn file(path: impl Into<String>, bytes: &[u8]) -> Self {
+        let path = path.into();
+        // The signature alone would let a note hold an image that text tools misread;
+        // the name alone would let any binary in.
+        let last_segment = path.rsplit('/').next().unwrap_or(&path).to_owned();
         Self {
-            path: path.into(),
+            path,
             size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-            kind: EntryKind::of_bytes(bytes),
+            kind: ImageFormat::ALL
+                .into_iter()
+                .find(|format| format.matches(bytes) && format.named(&last_segment))
+                .map_or_else(|| EntryKind::of_bytes(bytes), EntryKind::Image),
         }
     }
 }
@@ -201,7 +244,7 @@ impl DriveLimits {
                 continue;
             }
             match entry.kind {
-                EntryKind::Text | EntryKind::Unread => {}
+                EntryKind::Text | EntryKind::Image(_) | EntryKind::Unread => {}
                 EntryKind::NotUtf8 => issues.push(ContentIssue::NotUtf8 { path: path() }),
                 EntryKind::NulByte => issues.push(ContentIssue::NulByte { path: path() }),
                 EntryKind::Symlink => issues.push(ContentIssue::Symlink { path: path() }),
@@ -243,9 +286,9 @@ pub enum ContentIssue {
     Symlink { path: String },
     #[error("{path:?} is not a regular file")]
     NotAFile { path: String },
-    #[error("{path:?} is not valid UTF-8")]
+    #[error("{path:?} is not valid UTF-8, and is no PNG, JPEG or WebP image named for its format")]
     NotUtf8 { path: String },
-    #[error("{path:?} holds a NUL byte")]
+    #[error("{path:?} holds a NUL byte, and is no PNG, JPEG or WebP image named for its format")]
     NulByte { path: String },
     #[error("{path:?} is named like a secret")]
     Secret { path: String },

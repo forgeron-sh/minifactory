@@ -617,6 +617,63 @@ fn two_writers_racing_on_one_drive_never_corrupt_its_ref() {
     }
 }
 
+// MIS-0086: images beside text.
+
+pub const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\0";
+pub const JPEG_BYTES: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0\xff\xd9";
+pub const WEBP_BYTES: &[u8] = b"RIFF\x0c\0\0\0WEBPVP8 \0\xff";
+
+/// Writes the three images and a note into the folder of drive `id` under `root`.
+pub fn write_images(root: &Path, id: &str) {
+    let here = folder(root, id);
+    std::fs::create_dir_all(here.join("shots")).unwrap();
+    std::fs::write(here.join("shots/a.png"), PNG_BYTES).unwrap();
+    std::fs::write(here.join("shots/b.JPG"), JPEG_BYTES).unwrap();
+    std::fs::write(here.join("c.webp"), WEBP_BYTES).unwrap();
+    write_file(&here, "notes.md", "# Notes\n");
+}
+
+#[test]
+fn the_three_images_are_saved_synced_and_restored_in_a_second_clone_unchanged() {
+    let pair = Pair::new();
+    for dir in [&pair.a, &pair.b] {
+        step(dir, &["init"]);
+    }
+    create(&pair.a, "shots", &[], &[]);
+    write_images(&pair.a, "DRV-0001");
+    step(&pair.a, &["drive", "save", "DRV-0001"]);
+    assert_eq!(run(&pair.a, &["sync"]).code, 0);
+    assert_eq!(run(&pair.b, &["sync"]).code, 0);
+    let restored = step(&pair.b, &["drive", "restore", "DRV-0001"]);
+    assert_eq!(restored.code, 0, "{}", restored.stderr);
+    let there = files_of(&folder(&pair.b, "DRV-0001"));
+    assert_eq!(there, files_of(&folder(&pair.a, "DRV-0001")));
+    assert_eq!(there.get("shots/a.png").map(Vec::as_slice), Some(PNG_BYTES));
+    assert_eq!(
+        there.get("shots/b.JPG").map(Vec::as_slice),
+        Some(JPEG_BYTES)
+    );
+    assert_eq!(there.get("c.webp").map(Vec::as_slice), Some(WEBP_BYTES));
+}
+
+#[test]
+fn a_save_of_a_gif_exits_1_naming_it_and_leaves_the_head() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    create(&repo.path, "shots", &[], &[]);
+    let here = folder(&repo.path, "DRV-0001");
+    write_images(&repo.path, "DRV-0001");
+    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    let before = refs(&repo.path);
+    std::fs::write(here.join("anim.gif"), b"GIF89a\x01\0\x01\0\x80\0\0").unwrap();
+    let run = repo.run(&["drive", "save", "DRV-0001"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("anim.gif"), "{line}");
+    assert_eq!(refs(&repo.path), before);
+}
+
 // MIS-0008 milestone 4: every mission has a drive.
 
 #[test]
