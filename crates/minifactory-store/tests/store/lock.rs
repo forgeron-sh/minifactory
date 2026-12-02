@@ -250,7 +250,9 @@ fn a_stale_store_lock_is_reported_with_its_file() {
         .into_iter()
         .map(|call| {
             let path = pair.clone.clone();
-            thread::spawn(move || call(&Store::open(&path).unwrap()))
+            thread::spawn(move || {
+                call(&Store::open(&path).unwrap().with_lock_wait(SHORT_LOCK_WAIT))
+            })
         })
         .collect();
     for handle in handles {
@@ -269,7 +271,7 @@ fn a_stale_store_lock_is_reported_with_its_file() {
 #[test]
 fn a_stale_ref_lock_is_reported_with_its_file() {
     let repo = Repo::new();
-    let store = repo.store();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
     let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     let file = repo.path.join(".git").join(format!("{}.lock", ref_of(id)));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -348,10 +350,68 @@ fn a_sync_tells_the_hook_when_it_holds_the_lock_and_when_the_file_is_gone() {
 fn a_store_that_waits_for_the_lock_does_not_tell_the_hook() {
     minifactory_store::set_lock_hook(record);
     let repo = Repo::new();
-    let store = repo.store();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
     let file = repo.path.join(".git/minifactory.lock");
     std::fs::write(&file, b"").unwrap();
     assert!(store.writer().is_err());
     assert_eq!(calls_for(&repo.path), []);
     assert!(file.exists());
+}
+
+#[test]
+fn a_store_from_either_constructor_waits_ten_seconds_by_default() {
+    let repo = Repo::new();
+    let ten = std::time::Duration::from_secs(10);
+    assert_eq!(Store::open(&repo.path).unwrap().lock_wait(), ten);
+    assert_eq!(Store::discover(&repo.path).unwrap().lock_wait(), ten);
+    assert_eq!(
+        repo.store().with_lock_wait(SHORT_LOCK_WAIT).lock_wait(),
+        SHORT_LOCK_WAIT
+    );
+}
+
+/// Runs `call` and returns what it returned with how long it took.
+fn timed<T>(call: impl FnOnce() -> T) -> (T, std::time::Duration) {
+    let start = std::time::Instant::now();
+    let result = call();
+    (result, start.elapsed())
+}
+
+fn assert_waited_the_short_wait(waited: std::time::Duration) {
+    assert!(
+        waited >= SHORT_LOCK_WAIT && waited < std::time::Duration::from_secs(2),
+        "{waited:?}"
+    );
+}
+
+#[test]
+fn a_short_wait_refuses_a_held_store_lock_after_its_length() {
+    let repo = Repo::new();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
+    let file = leave_store_lock(&repo.path.join(".git"));
+    let (result, waited) = timed(|| store.writer().map(|_| ()));
+    assert_locked(result, &file);
+    assert_waited_the_short_wait(waited);
+}
+
+#[test]
+fn a_short_wait_refuses_a_held_ref_lock_after_its_length() {
+    let repo = Repo::new();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
+    let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
+    let file = repo.path.join(".git").join(format!("{}.lock", ref_of(id)));
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"").unwrap();
+    let (result, waited) = timed(|| {
+        store
+            .append::<Decision>(
+                id,
+                None,
+                &Record::Created(decision(id.number())),
+                HUMAN_ACTOR,
+            )
+            .map(|_| ())
+    });
+    assert_locked(result, &file);
+    assert_waited_the_short_wait(waited);
 }
