@@ -278,4 +278,134 @@ mod tests {
             }
         }
     }
+
+    /// The `## Writing a note` section of a text, up to the next `## ` heading.
+    fn note_section(text: &str) -> &str {
+        let (_, tail) = text
+            .split_once("## Writing a note\n")
+            .expect("a `## Writing a note` section");
+        tail.split_once("\n## ")
+            .map_or(tail, |(section, _)| section)
+    }
+
+    /// The one line of `section` that holds `marker`.
+    fn line_with<'a>(section: &'a str, marker: &str) -> &'a str {
+        let lines: Vec<&str> = section.lines().filter(|l| l.contains(marker)).collect();
+        assert_eq!(lines.len(), 1, "one line holds {marker:?}: {lines:?}");
+        lines[0]
+    }
+
+    /// The `--option` words of a command line.
+    fn options_of(line: &str) -> Vec<&str> {
+        let mut options: Vec<&str> = line
+            .split_whitespace()
+            .filter(|word| word.starts_with("--"))
+            .collect();
+        options.sort_unstable();
+        options.dedup();
+        options
+    }
+
+    /// Each type with the options and the values DEC-0046 gives it.
+    const TYPE_OPTIONS: [(&str, &[&str]); 5] = [
+        (
+            "debt",
+            &[
+                "--priority <urgent|high|medium|low>",
+                "--effort <XS|S|M|L|XL>",
+                "--link <path>@<commit>",
+            ],
+        ),
+        (
+            "defect",
+            &[
+                "--severity <critical|high|medium|low>",
+                "--effort <XS|S|M|L|XL>",
+                "--evidence <reproduced|read only>",
+                "--actor <normal use|plausible misuse|crafted>",
+                "--link <path>@<commit>",
+            ],
+        ),
+        (
+            "risk",
+            &[
+                "--severity <critical|high|medium|low>",
+                "--actor <normal use|plausible misuse|crafted>",
+                "--link <path>@<commit>",
+            ],
+        ),
+        ("trap", &[]),
+        ("note", &[]),
+    ];
+
+    /// One template per type, with exactly the property options `note write` requires.
+    #[test]
+    fn the_writing_texts_give_one_template_per_type() {
+        for (role, text, scope) in [
+            ("coder", CODER, "--scope <MIS-ID>"),
+            ("fixer", FIXER, "--scope <MIS-ID>"),
+            ("reviewer", REVIEWER, "--scope project"),
+        ] {
+            let section = note_section(text);
+            for (kind, values) in TYPE_OPTIONS {
+                let line = line_with(section, &format!("minifactory note write {kind} "));
+                let mut expected = vec!["--title", "--body", "--scope"];
+                for value in values {
+                    assert!(line.contains(value), "{role} {kind} lacks {value:?}");
+                    expected.push(value.split_whitespace().next().unwrap_or_default());
+                }
+                expected.sort_unstable();
+                assert_eq!(options_of(line), expected, "{role} {kind}");
+                assert!(line.contains(scope), "{role} {kind} lacks {scope:?}");
+                assert!(
+                    line.contains("--title \"<one line, at most 120 characters>\""),
+                    "{role} {kind} lacks the title"
+                );
+                assert!(line.contains("--body \""), "{role} {kind} lacks a body");
+            }
+        }
+    }
+
+    #[test]
+    fn the_writing_texts_give_a_non_blocking_question_line() {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER), ("reviewer", REVIEWER)] {
+            let section = note_section(text);
+            let line = line_with(section, "minifactory question ask");
+            assert!(line.contains("--option \"<a full answer>\""), "{role}");
+            assert!(line.contains("--blocking false"), "{role}");
+            assert!(section.contains("stops nothing"), "{role}");
+            assert!(section.contains("blocking question"), "{role}");
+        }
+    }
+
+    #[test]
+    fn the_writing_texts_say_where_long_detail_goes() {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER), ("reviewer", REVIEWER)] {
+            let section = note_section(text);
+            assert!(section.contains("2048 bytes"), "{role}");
+            assert!(section.contains("--link <DRV-ID>:<path>"), "{role}");
+            assert!(section.contains("notes --for"), "{role}");
+            assert_eq!(
+                section.contains("findings/<name>.md"),
+                role != "reviewer",
+                "{role}"
+            );
+        }
+    }
+
+    /// The three sections differ by the scope and by the line on long detail only.
+    #[test]
+    fn the_writing_sections_are_the_same_apart_from_scope_and_detail() {
+        let flatten = |text: &str| -> String {
+            note_section(text)
+                .replace("--scope <MIS-ID>", "--scope SCOPE")
+                .replace("--scope project", "--scope SCOPE")
+                .lines()
+                .filter(|line| !line.contains("2048 bytes"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(flatten(CODER), flatten(FIXER));
+        assert_eq!(flatten(CODER), flatten(REVIEWER));
+    }
 }
