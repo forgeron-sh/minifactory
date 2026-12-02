@@ -714,7 +714,12 @@ fn an_ended_steward_sessions_drive_is_cleaned_by_the_human() {
 #[test]
 fn a_lost_steward_sessions_drive_is_cleaned_by_the_human() {
     let repo = Repo::new();
-    steward_with_content(&repo, &[SessionEvent::Lost { at: at(START + 5) }]);
+    steward_with_content(
+        &repo,
+        &[SessionEvent::Lost {
+            at: at(START + 3 * 300),
+        }],
+    );
     assert_steward_drive_cleaned(&repo);
 }
 

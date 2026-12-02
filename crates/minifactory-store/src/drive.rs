@@ -900,6 +900,17 @@ impl Store {
     ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
         let bound = self.bound_of(&drive)?;
+        // A session drive is cleaned only while its session exists; the model cannot tell
+        // a steward's drive from one whose session is gone, so the store says so.
+        if drive.scope == Scope::Session {
+            let exists = match drive.session {
+                Some(session) => self.read::<Session>(session)?.is_some(),
+                None => false,
+            };
+            if !exists {
+                return Err(minifactory_model::CleanRefusal::NoSession { drive: id }.into());
+            }
+        }
         drive.may_clean(&self.owners_of(id)?, bound)?;
         let head = self.head(id)?;
         self.append_unchecked::<Drive>(
