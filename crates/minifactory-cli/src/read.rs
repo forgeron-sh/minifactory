@@ -474,6 +474,24 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
     Ok(missions.chain(drives).chain(notes).collect())
 }
 
+/// A session's mission, then each drive of scope `session` that names it, in identifier
+/// order (DEC-0052): the drive `run` made with it, which a session recorded before that
+/// has none of.
+fn links_of_session(store: &Store, snapshot: &Session) -> Result<Vec<Link>, Failure> {
+    let mut links = vec![link::<MissionSnapshot>(store, "mission", snapshot.mission)];
+    let Listed { snapshots, .. } = listed::<Drive>(store)?;
+    links.extend(
+        snapshots
+            .iter()
+            .filter(|drive| drive.scope == Scope::Session && drive.session == Some(snapshot.id))
+            .map(|drive| Link {
+                relation: "drive",
+                row: Row::of(drive),
+            }),
+    );
+    Ok(links)
+}
+
 fn shown<S: Shown>(
     store: &Store,
     id: S::Id,
@@ -740,21 +758,10 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 ))
             },
         ),
-        EntityId::Session(id) => shown::<Session>(
-            store,
-            id,
-            |store, snapshot| {
-                Ok(vec![link::<MissionSnapshot>(
-                    store,
-                    "mission",
-                    snapshot.mission,
-                )])
-            },
-            |_, snapshot| {
-                let (line, fields) = shown::session_detail(snapshot);
-                Some((format!("session: {line}"), fields))
-            },
-        ),
+        EntityId::Session(id) => shown::<Session>(store, id, links_of_session, |_, snapshot| {
+            let (line, fields) = shown::session_detail(snapshot);
+            Some((format!("session: {line}"), fields))
+        }),
         EntityId::Question(id) => shown::<Question>(
             store,
             id,

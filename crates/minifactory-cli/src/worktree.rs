@@ -32,6 +32,18 @@ pub fn run(input: &str, remove: bool) -> Result<Output> {
     {
         drives.push(drive);
     }
+    // The drives of the mission's sessions come after the initiative's, once each
+    // (DEC-0052).
+    for drive in store.session_drives(id).map_err(|err| {
+        Failure::store(
+            format!("cannot find the drives of the sessions of {id}"),
+            &err,
+        )
+    })? {
+        if !drives.contains(&drive) {
+            drives.push(drive);
+        }
+    }
     if remove {
         removal(&store, id, &drives)
     } else {
