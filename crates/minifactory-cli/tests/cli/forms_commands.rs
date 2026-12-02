@@ -38,7 +38,7 @@ fn drive_create_in_the_plain_form_is_one_line_with_the_name_last() {
     let run = run_form(&repo.path, "plain", &create_args());
     assert_eq!(
         run.stdout,
-        "drive DRV-0001 created project permanent free none everyone notes\n"
+        "drive DRV-0001 created project permanent free reviewer everyone notes\n"
     );
 }
 
@@ -48,7 +48,7 @@ fn drive_create_in_the_human_form_names_the_drive_and_its_settings() {
     let run = run_form(&repo.path, "human", &create_args());
     assert_eq!(
         run.stdout,
-        "✓ DRV-0001 created  notes\n  project · permanent · free · writers none · readers everyone\n"
+        "✓ DRV-0001 created  notes\n  project · permanent · free · writers reviewer · readers everyone\n"
     );
 }
 
@@ -183,12 +183,12 @@ fn a_gate_in_a_repository_with_an_authority_says_it_sent_nothing_in_each_form() 
     let plain = run_form(&pair.a, "plain", &create_args());
     assert_eq!(
         plain.stdout,
-        "drive DRV-0001 created project permanent free none everyone notes\nunsent origin\nnext minifactory sync\n"
+        "drive DRV-0001 created project permanent free reviewer everyone notes\nunsent origin\nnext minifactory sync\n"
     );
     let human = run_form(&pair.a, "human", &create_args());
     assert_eq!(
         human.stdout,
-        "✓ DRV-0002 created  notes\n  project · permanent · free · writers none · readers everyone\n  not sent to origin\n  → minifactory sync\n"
+        "✓ DRV-0002 created  notes\n  project · permanent · free · writers reviewer · readers everyone\n  not sent to origin\n  → minifactory sync\n"
     );
 }
 

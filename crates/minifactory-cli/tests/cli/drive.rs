@@ -995,8 +995,14 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
 
 /// The human saves one file in drive `id` and leaves its folder restored.
 fn restored_with_a_file(repo: &Repo, id: &str) {
+    static WRITES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     step(&repo.path, &["drive", "restore", id]);
-    write_file(&folder(&repo.path, id), "note.md", "# A note\n");
+    write_file(
+        &folder(&repo.path, id),
+        "note.md",
+        &format!("# A note {n}\n"),
+    );
 }
 
 /// Asserts `drive save id` as `role` with `session` writes one commit, or is refused on

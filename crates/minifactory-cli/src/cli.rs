@@ -549,12 +549,19 @@ pub enum DriveCommand {
         /// imposed or free.
         #[arg(long)]
         layout: Layout,
-        /// A role that may save the drive; none by default.
+        /// A role that may save the drive; the scope's default writers when none is
+        /// given (reviewer for project, author and reviewer for initiative).
         #[arg(long = "writer", value_name = "ROLE")]
         writers: Vec<Role>,
         /// A role that may restore the drive; everyone when none is given.
         #[arg(long = "reader", value_name = "ROLE")]
         readers: Vec<Role>,
+        /// The active initiative a drive of scope initiative belongs to.
+        #[arg(long, value_name = "INI-ID")]
+        initiative: Option<String>,
+        /// The running session a drive of scope session belongs to.
+        #[arg(long, value_name = "SES-ID")]
+        session: Option<String>,
     },
     /// Save the drive's folder as a new commit of its content ref.
     Save {

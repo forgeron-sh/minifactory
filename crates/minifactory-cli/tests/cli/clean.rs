@@ -445,7 +445,13 @@ fn clean_judges_project_initiative_and_session_drives() {
     step(dir, &["initiative", "done", &finished]);
     // A session drive of a running mission, kept; of a done mission, cleaned.
     let store = repo.store();
-    mission_with_drive(dir, 1);
+    let milestones = mission_with_drive(dir, 1);
+    step(dir, &["mission", "ready", "MIS-0001"]);
+    step_as(
+        dir,
+        "coder",
+        &["milestone", "start", &milestones[0].to_string()],
+    );
     let running_mission = MissionId::new(1);
     let running_session = session(&store, running_mission, Role::Coder, &[]);
     let kept_session = created(

@@ -104,7 +104,7 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
             continue;
         }
         let drive_what = format!("cannot restore {drive_id} in the worktree of {id}");
-        drive::restore_folder(&inside, &drive, role, |err| {
+        drive::restore_folder(&inside, &drive, role, !drive.may_save(role), |err| {
             restore_failure(&drive_what, drive_id, &err)
         })?;
         lines.push(format!("drive {drive_id} restored {}", folder.display()));
