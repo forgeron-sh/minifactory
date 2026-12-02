@@ -13,6 +13,29 @@ pub fn folder(root: &Path, id: &str) -> PathBuf {
     root.join(".minifactory/drives").join(id)
 }
 
+/// Removes the folder of a drive, read-only or not. A restore refused write access leaves
+/// the folder read-only, and only root can unlink files from one, so each directory is made
+/// writable for its owner first; a removal that still fails fails the test.
+pub fn remove_folder(dir: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fn open_up(dir: &Path) {
+        let mode = std::fs::metadata(dir).unwrap().permissions().mode();
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode | 0o700)).unwrap();
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            // `is_dir` follows links: a link to a directory is not entered.
+            if path.is_dir() && !path.is_symlink() {
+                open_up(&path);
+            }
+        }
+    }
+    if dir.exists() {
+        open_up(dir);
+        std::fs::remove_dir_all(dir)
+            .unwrap_or_else(|error| panic!("cannot remove {}: {error}", dir.display()));
+    }
+}
+
 /// Every file under `dir`, by its path from it with `/`, and its bytes.
 pub fn files_of(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(root: &Path, dir: &Path, files: &mut BTreeMap<String, Vec<u8>>) {
@@ -1026,7 +1049,7 @@ fn saves(repo: &Repo, id: &str, role: &str, session: Option<&str>, saved: bool) 
     let restored = if restored.code == 0 {
         restored
     } else {
-        std::fs::remove_dir_all(folder(&repo.path, id)).unwrap();
+        remove_folder(&folder(&repo.path, id));
         agent(&repo.path, role, session, &["drive", "restore", id])
     };
     assert_eq!(restored.code, 0, "{role} {session:?}: {}", restored.stderr);
@@ -1037,7 +1060,7 @@ fn saves(repo: &Repo, id: &str, role: &str, session: Option<&str>, saved: bool) 
         restored.stdout
     );
     // Leave the folder as it was found for the next case.
-    std::fs::remove_dir_all(folder(&repo.path, id)).ok();
+    remove_folder(&folder(&repo.path, id));
     std::fs::remove_file(repo.path.join(".minifactory/heads").join(id)).ok();
 }
 
@@ -1068,7 +1091,7 @@ fn an_initiative_drive_is_saved_by_the_human_the_author_and_a_reviewer_of_its_in
     restored_with_a_file(&repo, &id);
     let run = run(&repo.path, &["drive", "save", &id]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    std::fs::remove_dir_all(folder(&repo.path, &id)).unwrap();
+    remove_folder(&folder(&repo.path, &id));
     std::fs::remove_file(repo.path.join(".minifactory/heads").join(&id)).unwrap();
 
     saves(&repo, &id, "author", None, true);
