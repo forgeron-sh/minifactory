@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.2.0 (2026-12-02)
+
+A commit is tested in full once (DEC-0063), the author lists the tests a mission makes false (DEC-0064), and a test has a time budget (DEC-0066). No role gains or loses a duty it had, so the version is minor.
+
+Added:
+- `author`: before the checklist, searches the tests and the source files that decide the behaviour for each behaviour the mission changes or removes, lists the existing tests that become false in Notes with their files, and puts those files in `touches`; the self-check gains the matching line.
+- `coder` and `fixer`: a record of the final checks in `notes/checks.md` (commit, each command, passed, failed and ignored counts per binary, wall time), with a flaky test named in an open note rerun alone once.
+- `reviewer`: states which case of the reuse rule applied, and measures the tests the mission adds against the 10-second budget.
+
+Changed:
+- `coder` and `fixer`: after a milestone, run the milestone's tests and the narrowest test modules of the changed files instead of the whole crate; at the end, one run of fmt, clippy and `cargo test --workspace --no-fail-fast`.
+- `reviewer`: when the head is the commit of `notes/checks.md`, runs fmt, clippy, the tests the mission adds or changes, the old-code runs and its attacks, and not the whole suite; it runs the whole suite when the head differs, the record is missing or incomplete, or CI on that commit is red.
+
+Not changed: the texts shipped by the binary (`crates/minifactory-cli/instructions/`), which run `minifactory checks` in a project's store; reusing a recorded result there needs a product change and its own decision. `work/FLOW.md` and `work/prompts/` follow in MIS-0112.
+
+Expected effect: about 8 minutes less per mission on the coder's side and 5 to 7 on the reviewer's, and fewer stops on a test or file the mission had not foreseen.
+
+Measure: elapsed minutes per mission in `work/flow-log.md`, compared before and after; per mission, the files of the final diff outside `touches` and the changed tests Notes did not name.
+
 ## 2.1.0 (2026-12-02)
 
 A fifth role, the steward (DEC-0051), is added to the set. No existing role behaves differently, so the version is minor.

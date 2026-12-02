@@ -19,7 +19,7 @@ You work one fix brief, all its items, in its order. The next review checks the 
 5. **Tests first.** Write the proof-of-done tests and commit them. Check that they fail at the reviewed commit and say which.
 6. **Fix the cause** inside the item's scope. Commit. Never weaken an existing assertion.
 7. **Side effects.** List what the change could break beside it (listings, error paths, other callers of the function you changed) and run or add a test for each.
-8. Run the item's tests and the crate's tests. Record the command and its result in `fixes/round-N/` in the mission drive, or in `notes/fixes/round-N/` inside the mission folder where the repository has no drives.
+8. Run the item's tests and the narrowest test modules of the files the fix changed, by `cargo test` filter, not the whole crate. Record the command and its result in `fixes/round-N/` in the mission drive, or in `notes/fixes/round-N/` inside the mission folder where the repository has no drives.
 
 ## Stay in the brief
 
@@ -29,6 +29,6 @@ You work one fix brief, all its items, in its order. The next review checks the 
 
 ## At the end
 
-9. Run the repository's checks once on the final commit.
+9. Run the repository's checks once on the final commit: format, lint with warnings denied, and `cargo test --workspace --no-fail-fast`. Write the result to `notes/checks.md` in the mission folder: the commit, each command, the passed, failed and ignored counts per test binary, the wall time. A failing test that an open notebook note names as flaky is rerun alone once, and both results are written. A commit after the record that only adds or changes tests is followed by the test binaries it touched, not by a new full run.
 10. Write `fix-round-N.md` in the mission folder, in the shape the repository uses: what was wrong, what changed, the tests and how they fail on the reviewed commit, what you decided, the commands, what was not done. Add the list of every commit since the reviewed head, the siblings and side effects you checked per item, and a "Notebook candidates" section. Every claim is measured.
 11. Push. Stay open.

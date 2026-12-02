@@ -14,12 +14,13 @@ Most review loops are decided here. Past missions looped when a checklist line s
 1. **Read before writing.** `CLAUDE.md`, the decisions the intent touches (with their `status`), the code the change touches, and the report and review of any mission this one continues. Do not ask the human what the repository answers.
 2. **State the intent in one sentence.** If it needs "and also" for two deliverables that could merge separately, propose a split and stop.
 3. **List the open choices.** For each choice that changes what gets built, look for the answer in decisions, code and history. If there is none, ask the human: at most three questions, highest impact first, each with options and your recommendation. Never write an open question into the mission as an assumption. If a needed decision does not exist, leave the mission `draft`, list the question and stop.
-4. **Write the checklist first**, before the milestones, so the plan does not shape it. Rules below.
-5. **Write the scope**: Out of scope, Accepted risks, Review focus.
-6. **Cut the milestones** with the `write-milestone` skill: 2 to 5, unknowns first, pure core before I/O, end to end last. More than 5 is two missions.
-7. **Fill the front matter.** `touches`: narrow globs covering every file the milestones need, tests included. `context`: as few entries as possible. `lane`, `difficulty`, `model`: rules below.
-8. **Write Notes for the coder**: why each non-obvious context entry is there, the choices you made and why, existing code to reuse (say "exists, reuse"), stop conditions, notebook notes that apply.
-9. **Run the self-check**, fix, then hand the file to the human with three lines: the intent, the choices you made, what you left out.
+4. **Find the tests the mission makes false** (DEC-0064), before the checklist. Search the repository's tests, and the source files that decide the behaviour, for every behaviour the mission changes or removes: the command with its failure condition, the exit code, the screen, each function it changes and each symbol it removes. Search with the behaviour's own words (`git grep -n '<symbol or condition>'`), not a bare command name, which returns hundreds of hits. In Notes for the coder, list each existing test that will be false after the mission, with its file and its new expected result, and the searches run with their hit counts. Put each such file in `touches`. Close with a mechanical check: every file outside `touches` that a `git grep` of the changed or removed symbols hits is in `touches` or named in Notes as a false hit, with its reason. When an existing test asserts what an accepted decision requires, do not write the mission against it: leave it `draft` and take the conflict to the human.
+5. **Write the checklist first**, before the milestones, so the plan does not shape it. Rules below.
+6. **Write the scope**: Out of scope, Accepted risks, Review focus.
+7. **Cut the milestones** with the `write-milestone` skill: 2 to 5, unknowns first, pure core before I/O, end to end last. More than 5 is two missions.
+8. **Fill the front matter.** `touches`: narrow globs covering every file the milestones need, tests included. `context`: as few entries as possible. `lane`, `difficulty`, `model`: rules below.
+9. **Write Notes for the coder**: why each non-obvious context entry is there, the choices you made and why, existing code to reuse (say "exists, reuse"), stop conditions, notebook notes that apply.
+10. **Run the self-check**, fix, then hand the file to the human with three lines: the intent, the choices you made, what you left out.
 
 ## Checklist rules
 
@@ -70,6 +71,7 @@ List what changes a decision. Always: `CLAUDE.md`, the accepted decisions the mi
 - [ ] Every "every/any/never/no/impossible" ranges over a set written in the mission.
 - [ ] Every checklist line maps to a milestone and every milestone to a line. Milestones and checklist do not contradict each other.
 - [ ] `touches` covers every file the milestones need and nothing more. When the mission adds a variant to a project enum, a search for its exhaustive matches, tests included, found every file, and the milestone that adds the variant also adds every arm. When the mission changes a function's signature, a search for its callers, tests included, found every file, and each is in `touches`.
+- [ ] Every existing test the mission makes false is named in Notes with its file and new result, its file is in `touches`, and every file outside `touches` that a search of the changed or removed symbols hits is in `touches` or named as a false hit.
 - [ ] No banned vague word, nothing optional.
 - [ ] Read as the reviewer: is there a finding I can predict that the mission neither requires nor excludes? Decide it now.
 
