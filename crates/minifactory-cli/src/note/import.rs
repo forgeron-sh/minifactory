@@ -14,8 +14,8 @@ use minifactory_model::note::{
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::Trap;
-use minifactory_model::{DriveId, NumberedId, Question, QuestionEvent, Role, Timestamp};
-use minifactory_store::{Record, Stored, Writer};
+use minifactory_model::{DriveId, EntityId, NumberedId, Question, QuestionEvent, Role, Timestamp};
+use minifactory_store::{Record, Store, Stored, Writer};
 use serde_json::{Value, json};
 
 use super::Kind;
@@ -24,6 +24,7 @@ use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::notebook::{self, Status, field, split};
 use crate::output::Output;
+use crate::shown::Shown;
 use crate::write::{Fault, now, retried, writer};
 
 const WHAT: &str = "cannot import the notebook";
@@ -81,6 +82,14 @@ impl Type {
             Type::Note => "note",
             Type::Trap => "trap",
             Type::Question => "question",
+        }
+    }
+
+    /// The status a note of this type is created in.
+    const fn first_status(self) -> &'static str {
+        match self {
+            Type::Debt | Type::Defect | Type::Risk | Type::Note | Type::Question => "open",
+            Type::Trap => "active",
         }
     }
 }
@@ -295,14 +304,50 @@ enum Outcome {
         kind: Type,
         status: &'static str,
     },
+    Completed {
+        id: String,
+        kind: Type,
+        status: &'static str,
+    },
+    Already {
+        id: String,
+        kind: Type,
+        status: String,
+    },
     Skipped(String),
+    WouldImport {
+        kind: Type,
+        status: &'static str,
+    },
+    WouldComplete {
+        id: String,
+        kind: Type,
+        status: &'static str,
+    },
 }
 
 impl Outcome {
     const fn word(&self) -> &'static str {
         match self {
             Outcome::Imported { .. } => "imported",
+            Outcome::Completed { .. } => "completed",
+            Outcome::Already { .. } => "already",
             Outcome::Skipped(_) => "skipped",
+            Outcome::WouldImport { .. } => "would-import",
+            Outcome::WouldComplete { .. } => "would-complete",
+        }
+    }
+
+    /// The identifier, type and status the line names, none for a skip.
+    fn note(&self) -> Option<(Option<&str>, Type, &str)> {
+        match self {
+            Outcome::Imported { id, kind, status } | Outcome::Completed { id, kind, status } => {
+                Some((Some(id), *kind, status))
+            }
+            Outcome::WouldComplete { id, kind, status } => Some((Some(id), *kind, status)),
+            Outcome::Already { id, kind, status } => Some((Some(id), *kind, status)),
+            Outcome::WouldImport { kind, status } => Some((None, *kind, status)),
+            Outcome::Skipped(_) => None,
         }
     }
 }
@@ -314,34 +359,38 @@ struct Line {
 }
 
 impl Line {
-    /// `imported <path> <ID> <type> <status>` or `skipped <path> <reason>`.
+    /// `<outcome> <path> <ID> <type> <status>`, `-` for the identifier a note not yet
+    /// written has; `skipped <path> <reason>` for a skip.
     fn plain(&self) -> String {
-        match &self.outcome {
-            Outcome::Imported { id, kind, status } => format!(
-                "{} {} {id} {} {status}",
-                self.outcome.word(),
+        let word = self.outcome.word();
+        match (&self.outcome, self.outcome.note()) {
+            (Outcome::Skipped(reason), _) => format!("{word} {} {reason}", self.path),
+            (_, Some((id, kind, status))) => format!(
+                "{word} {} {} {} {status}",
                 self.path,
+                id.unwrap_or("-"),
                 kind.word()
             ),
-            Outcome::Skipped(reason) => {
-                format!("{} {} {reason}", self.outcome.word(), self.path)
-            }
+            (_, None) => format!("{word} {}", self.path),
         }
     }
 
     fn json(&self) -> Value {
-        let (id, kind, status, reason) = match &self.outcome {
-            Outcome::Imported { id, kind, status } => {
-                (Some(id.as_str()), Some(kind.word()), Some(*status), None)
-            }
-            Outcome::Skipped(reason) => (None, None, None, Some(reason.as_str())),
+        let note = self.outcome.note();
+        let reason = match &self.outcome {
+            Outcome::Skipped(reason) => Some(reason.as_str()),
+            Outcome::Imported { .. }
+            | Outcome::Completed { .. }
+            | Outcome::Already { .. }
+            | Outcome::WouldImport { .. }
+            | Outcome::WouldComplete { .. } => None,
         };
         json!({
             "path": self.path,
             "outcome": self.outcome.word(),
-            "id": id,
-            "type": kind,
-            "status": status,
+            "id": note.and_then(|(id, _, _)| id),
+            "type": note.map(|(_, kind, _)| kind.word()),
+            "status": note.map(|(_, _, status)| status),
             "reason": reason,
         })
     }
@@ -561,17 +610,23 @@ fn complete(
     })
 }
 
-/// The command `notes` and `show` name: what the run says when it ends.
-fn report(drive: DriveId, lines: &[Line]) -> Output {
-    let count = |word: &str| {
+/// The lines, the counts and the forms of a run, or of a dry run.
+fn report(drive: DriveId, dry_run: bool, lines: &[Line]) -> Output {
+    // A dry run counts what it would do, under the words of the run.
+    let count = |words: &[&str]| {
         lines
             .iter()
-            .filter(|line| line.outcome.word() == word)
+            .filter(|line| words.contains(&line.outcome.word()))
             .count()
     };
-    let (imported, skipped) = (count("imported"), count("skipped"));
-    let summary =
-        format!("import {drive} done imported {imported} completed 0 already 0 skipped {skipped}");
+    let imported = count(&["imported", "would-import"]);
+    let completed = count(&["completed", "would-complete"]);
+    let already = count(&["already"]);
+    let skipped = count(&["skipped"]);
+    let done = if dry_run { "dry-run" } else { "done" };
+    let summary = format!(
+        "import {drive} {done} imported {imported} completed {completed} already {already} skipped {skipped}"
+    );
     let mut text: Vec<String> = lines.iter().map(Line::plain).collect();
     text.push(summary.clone());
     let mut human = vec![crate::ui::ok(&summary)];
@@ -586,10 +641,10 @@ fn report(drive: DriveId, lines: &[Line]) -> Output {
         text,
         json!({
             "drive": drive.to_string(),
-            "dry_run": false,
+            "dry_run": dry_run,
             "imported": imported,
-            "completed": 0,
-            "already": 0,
+            "completed": completed,
+            "already": already,
             "skipped": skipped,
             "files": lines.iter().map(Line::json).collect::<Vec<_>>(),
         }),
@@ -597,9 +652,204 @@ fn report(drive: DriveId, lines: &[Line]) -> Output {
     .with_human(human)
 }
 
-/// `minifactory note import`: each file of the last save of the notebook becomes a note.
+/// A stored note that an old file was imported as: its identifier, type and status.
+struct Held {
+    entity: EntityId,
+    kind: Type,
+    status: String,
+}
+
+/// A stored type that a drive link can name.
+trait Linked: Shown {
+    const KIND: Type;
+
+    fn entity(&self) -> EntityId;
+
+    fn links(&self) -> &[NoteLink];
+}
+
+impl Linked for Debt {
+    const KIND: Type = Type::Debt;
+
+    fn entity(&self) -> EntityId {
+        EntityId::Debt(self.id)
+    }
+
+    fn links(&self) -> &[NoteLink] {
+        &self.base.links
+    }
+}
+
+impl Linked for Defect {
+    const KIND: Type = Type::Defect;
+
+    fn entity(&self) -> EntityId {
+        EntityId::Defect(self.id)
+    }
+
+    fn links(&self) -> &[NoteLink] {
+        &self.base.links
+    }
+}
+
+impl Linked for Risk {
+    const KIND: Type = Type::Risk;
+
+    fn entity(&self) -> EntityId {
+        EntityId::Risk(self.id)
+    }
+
+    fn links(&self) -> &[NoteLink] {
+        &self.base.links
+    }
+}
+
+impl Linked for Note {
+    const KIND: Type = Type::Note;
+
+    fn entity(&self) -> EntityId {
+        EntityId::Note(self.id)
+    }
+
+    fn links(&self) -> &[NoteLink] {
+        &self.base.links
+    }
+}
+
+impl Linked for Trap {
+    const KIND: Type = Type::Trap;
+
+    fn entity(&self) -> EntityId {
+        EntityId::Trap(self.id)
+    }
+
+    fn links(&self) -> &[NoteLink] {
+        &self.base.links
+    }
+}
+
+impl Linked for Question {
+    const KIND: Type = Type::Question;
+
+    fn entity(&self) -> EntityId {
+        EntityId::Question(self.id)
+    }
+
+    fn links(&self) -> &[NoteLink] {
+        &self.links
+    }
+}
+
+/// Adds to `held` each note of type `S` that links a file of `drive`, keeping for a file
+/// the first note in identifier order.
+fn collect<S: Linked>(
+    store: &Store,
+    drive: DriveId,
+    held: &mut BTreeMap<String, Held>,
+) -> Result<(), Failure> {
+    for note in crate::read::listed::<S>(store)?.snapshots {
+        let entity = note.entity();
+        for link in note.links() {
+            let NoteLink::Drive { drive: of, path } = link else {
+                continue;
+            };
+            if *of != drive {
+                continue;
+            }
+            let found = Held {
+                entity,
+                kind: S::KIND,
+                status: note.state().unwrap_or_default().to_owned(),
+            };
+            match held.get(path) {
+                Some(first) if first.entity <= entity => {}
+                Some(_) | None => {
+                    held.insert(path.clone(), found);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The stored notes of the six types and the questions that link a file of `drive`, by
+/// the file's path.
+fn held_by_path(store: &Store, drive: DriveId) -> Result<BTreeMap<String, Held>, Failure> {
+    let mut held = BTreeMap::new();
+    collect::<Debt>(store, drive, &mut held)?;
+    collect::<Defect>(store, drive, &mut held)?;
+    collect::<Risk>(store, drive, &mut held)?;
+    collect::<Note>(store, drive, &mut held)?;
+    collect::<Trap>(store, drive, &mut held)?;
+    collect::<Question>(store, drive, &mut held)?;
+    Ok(held)
+}
+
+/// What a file that plans to a note becomes: written, completed, or left as it is.
+fn import_file(
+    writer: Option<&Writer<'_>>,
+    role: Role,
+    plan: &Plan,
+    held: Option<&Held>,
+    at: Timestamp,
+) -> Result<Outcome, Failure> {
+    let first = |held: &Held| {
+        // The move the plan asks for exists for the type that was found, and the note
+        // has not left its first status.
+        held.kind == plan.kind && plan.moved.is_some() && held.status == plan.kind.first_status()
+    };
+    let (Some(writer), held) = (writer, held) else {
+        // A dry run: what the same run would do.
+        return Ok(match held {
+            Some(held) if first(held) => Outcome::WouldComplete {
+                id: held.entity.to_string(),
+                kind: plan.kind,
+                status: plan.status,
+            },
+            Some(held) => already(held),
+            None => Outcome::WouldImport {
+                kind: plan.kind,
+                status: plan.status,
+            },
+        });
+    };
+    match held {
+        Some(held) if first(held) => {
+            let id = held.entity.to_string();
+            complete(writer, role, plan, &id, at)?;
+            Ok(Outcome::Completed {
+                id,
+                kind: plan.kind,
+                status: plan.status,
+            })
+        }
+        Some(held) => Ok(already(held)),
+        None => match create(writer, role, plan, at)? {
+            Made::Refused(reason) => Ok(Outcome::Skipped(reason)),
+            Made::Created(id) => {
+                complete(writer, role, plan, &id, at)?;
+                Ok(Outcome::Imported {
+                    id,
+                    kind: plan.kind,
+                    status: plan.status,
+                })
+            }
+        },
+    }
+}
+
+fn already(held: &Held) -> Outcome {
+    Outcome::Already {
+        id: held.entity.to_string(),
+        kind: held.kind,
+        status: held.status.clone(),
+    }
+}
+
+/// `minifactory note import`: each file of the last save of the notebook becomes a note,
+/// the files already imported are left as they are, and a note left in its first status
+/// by a run that stopped is completed.
 pub(super) fn run(dry_run: bool) -> Result<Output> {
-    let _ = dry_run;
     let actor = Actor::from_env()?;
     require_human(actor, "note import")?;
     let store = crate::init::open()?;
@@ -623,9 +873,11 @@ pub(super) fn run(dry_run: bool) -> Result<Output> {
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
     let output = {
-        let writer = writer(&store)?;
+        // A dry run writes nothing, so it does not take the lock.
+        let writer = if dry_run { None } else { Some(writer(&store)?) };
         // One time for the whole run: the old files carry none.
         let at = now();
+        let held = held_by_path(&store, id)?;
         let mut met: BTreeMap<String, String> = BTreeMap::new();
         let mut lines = Vec::new();
         for (path, bytes) in &files {
@@ -638,17 +890,7 @@ pub(super) fn run(dry_run: bool) -> Result<Output> {
                     )),
                     None => {
                         met.insert(plan.notebook_id.clone(), path.clone());
-                        match create(&writer, role, &plan, at)? {
-                            Made::Refused(reason) => Outcome::Skipped(reason),
-                            Made::Created(note) => {
-                                complete(&writer, role, &plan, &note, at)?;
-                                Outcome::Imported {
-                                    id: note,
-                                    kind: plan.kind,
-                                    status: plan.status,
-                                }
-                            }
-                        }
+                        import_file(writer.as_ref(), role, &plan, held.get(path), at)?
                     }
                 },
             };
@@ -657,9 +899,14 @@ pub(super) fn run(dry_run: bool) -> Result<Output> {
                 outcome,
             });
         }
-        report(id, &lines)
+        report(id, dry_run, &lines)
     };
-    Ok(crate::sync::unsent(output))
+    // A dry run sent nothing and has nothing to send.
+    Ok(if dry_run {
+        output
+    } else {
+        crate::sync::unsent(output)
+    })
 }
 
 #[cfg(test)]
