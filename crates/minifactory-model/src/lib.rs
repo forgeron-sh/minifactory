@@ -11,6 +11,7 @@ pub mod entity;
 pub mod flow;
 pub mod glob;
 pub mod id;
+pub mod initiative;
 pub mod note;
 pub mod plain_note;
 pub mod progress;
@@ -35,9 +36,10 @@ pub use flow::{
 };
 pub use id::{
     AlertId, DebtId, DecisionId, DefectId, DriveId, EntityId, EntityKind, FixId, IdError,
-    IdsExhausted, MilestoneId, MissionId, NoteId, NumberedId, QuestionId, RiskId, SessionId,
-    TrapId, WorkItemId, next,
+    IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId, QuestionId, RiskId,
+    SessionId, TrapId, WorkItemId, next,
 };
+pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,

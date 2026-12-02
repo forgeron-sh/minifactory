@@ -16,8 +16,8 @@ use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::risk::{Risk, RiskEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
-    Decision, Drive, DriveId, EntityId, FixSnapshot, MilestoneSnapshot, MissionId, MissionSnapshot,
-    NumberedId, Question, Refusal, Role, Session, SessionId, Timestamp,
+    Decision, Drive, DriveId, EntityId, FixSnapshot, Initiative, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NumberedId, Question, Refusal, Role, Session, SessionId, Timestamp,
 };
 use minifactory_store::{Record, Store, StoreError, Stored};
 use serde_json::json;
@@ -518,6 +518,7 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
         EntityId::Note(id) => present::<Note>(store, id),
         EntityId::Trap(id) => present::<Trap>(store, id),
         EntityId::Alert(id) => present::<Alert>(store, id),
+        EntityId::Initiative(id) => present::<Initiative>(store, id),
     }
 }
 
@@ -779,7 +780,8 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
         | EntityId::Decision(_)
         | EntityId::Drive(_)
         | EntityId::Session(_)
-        | EntityId::Question(_) => Err(Failure::new(
+        | EntityId::Question(_)
+        | EntityId::Initiative(_) => Err(Failure::new(
             format!("{what} {entity}"),
             "it is not a note: a note is a debt, a defect, a risk, a note, a trap or an alert",
             Some("minifactory note --help".to_owned()),
@@ -807,7 +809,8 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
         | EntityId::Decision(_)
         | EntityId::Drive(_)
         | EntityId::Session(_)
-        | EntityId::Question(_) => Err(Failure::new(
+        | EntityId::Question(_)
+        | EntityId::Initiative(_) => Err(Failure::new(
             format!("cannot {}", mv.name()),
             format!("{entity} is not a note"),
             None,

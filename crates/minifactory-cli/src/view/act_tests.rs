@@ -735,3 +735,46 @@ fn a_raised_alert_is_listed_in_waiting_and_the_act_keys_offer_nothing_for_it() {
         .snapshot;
     assert_eq!(kept.status.as_str(), "raised");
 }
+
+/// MIS-0083 milestone 4: a draft initiative is a row of NEEDS YOU with no key bound for
+/// it, since an act on it is a later change: `v` runs nothing, as it would run `mission
+/// ready` on a draft mission.
+#[test]
+fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_keeps_v() {
+    let f = seeded();
+    f.initiative("Typed notes", vec![]);
+    let before = refs(&f);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let mut app = App::new(snapshot);
+    for event in goto(&f, Section::Waiting, "INI-0001") {
+        app.press(event);
+    }
+    assert!(app.keys().is_empty(), "{:?}", app.keys());
+    for _ in 0..2 {
+        for c in ['v', 'x', 'a', 'h', 'u', 'd', 'y'] {
+            assert!(matches!(app.press(k(c)), Flow::Continue), "{c}");
+            assert!(app.keys().is_empty(), "{c}: {:?}", app.keys());
+        }
+        app.press(key(ENTER));
+    }
+
+    // Through the loop: `v` and then `y` carry nothing out.
+    let screen = play(
+        &f,
+        with_y(cat(vec![
+            goto(&f, Section::Waiting, "INI-0001"),
+            typed("v"),
+        ])),
+    );
+    assert!(!screen.contains("ready"), "{screen}");
+    assert_eq!(refs(&f), before, "the store changed");
+    assert_eq!(state_of(&f, 5), MissionState::Draft);
+
+    // A draft mission selected the same way still offers `v`.
+    let mut app = App::new(read(&f.store, f.now).expect("reads"));
+    for event in goto(&f, Section::Waiting, "MIS-0005") {
+        app.press(event);
+    }
+    let keys = app.keys();
+    assert!(keys.iter().any(|(c, _)| *c == 'v'), "{keys:?}");
+}

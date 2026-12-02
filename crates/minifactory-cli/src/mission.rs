@@ -4,9 +4,9 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{
-    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, FixId, Group, MilestoneId,
-    MilestoneSnapshot, MissionId, MissionSnapshot, MissionState, Resolution, SessionState,
-    Unsettled,
+    BoardError, Decision, Declaration, Drive, DriveId, EntityKind, FixId, Group, Initiative,
+    InitiativeId, InitiativeStatus, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
+    MissionState, Resolution, SessionState, Unsettled,
 };
 use minifactory_store::{BoardRead, Record, Store, StoreError, Writer};
 use serde_json::json;
@@ -83,6 +83,31 @@ struct Created {
     reused: Vec<MilestoneId>,
 }
 
+/// Refuses an initiative a mission cannot join: one that does not exist, or that is
+/// closed. A draft or an active one is accepted.
+fn check_initiative(store: &Store, id: InitiativeId) -> Result<(), Fault> {
+    let Some(entry) = store.read::<Initiative>(id)? else {
+        return Err(Fault::Stop(Failure::new(
+            "cannot create the mission",
+            format!("it names {id}, which does not exist"),
+            Some("minifactory list initiatives, or minifactory sync to fetch it".to_owned()),
+        )));
+    };
+    match entry.snapshot.status {
+        InitiativeStatus::Draft | InitiativeStatus::Active => Ok(()),
+        status @ (InitiativeStatus::Done | InitiativeStatus::Abandoned) => {
+            Err(Fault::Stop(Failure::new(
+                "cannot create the mission",
+                format!("it names {id}, which is {status}"),
+                Some(
+                    "name a draft or an active initiative, or none: minifactory list initiatives"
+                        .to_owned(),
+                ),
+            )))
+        }
+    }
+}
+
 /// Creates the plan's milestones, then the mission that lists them, so a mission never
 /// lists a milestone that does not exist. A creation that stopped half way is finished
 /// rather than started again.
@@ -91,6 +116,11 @@ fn create(
     plan: &Plan,
     actor: minifactory_model::Role,
 ) -> Result<Created, Fault> {
+    // Under the lock and before any identifier is allocated, so a refusal burns no number
+    // and `initiative done` on this clone cannot slip between the check and the write.
+    if let Some(initiative) = plan.initiative {
+        check_initiative(writer.store(), initiative)?;
+    }
     let orphans = orphans(writer.store())?;
     let (mission, slots) = match resumable(plan, &orphans) {
         Some(found) => found,
@@ -184,6 +214,7 @@ pub fn new(path: &Path) -> Result<Output> {
             "milestones": mission.milestones.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "reused": created.reused.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "drive": mission.drive.map(|drive| drive.to_string()),
+            "initiative": mission.initiative.map(|initiative| initiative.to_string()),
         }),
     );
     output.warn_text(reused);

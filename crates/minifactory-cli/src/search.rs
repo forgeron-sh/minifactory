@@ -8,8 +8,8 @@ use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, Drive, EntityKind, FixSnapshot, MilestoneSnapshot, MissionSnapshot, NumberedId,
-    Question, Session,
+    Decision, Drive, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot, MissionSnapshot,
+    NumberedId, Question, Session,
 };
 use minifactory_store::Store;
 use serde_json::{Value, json};
@@ -20,13 +20,14 @@ use crate::read;
 use crate::shown::{Row, Shown, plural};
 
 /// The kinds a search without `--type` reads, in the order it prints them.
-const KINDS: [EntityKind; 6] = [
+const KINDS: [EntityKind; 7] = [
     EntityKind::Mission,
     EntityKind::Milestone,
     EntityKind::Fix,
     EntityKind::Decision,
     EntityKind::Question,
     EntityKind::Drive,
+    EntityKind::Initiative,
 ];
 
 /// An entity that holds the query, with each hit and the field it is in.
@@ -78,7 +79,8 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert => "title",
+        | EntityKind::Alert
+        | EntityKind::Initiative => "title",
     }
 }
 
@@ -135,6 +137,9 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Fix => searched::<FixSnapshot>(&store, query, &mut found, &mut strays)?,
             EntityKind::Decision => searched::<Decision>(&store, query, &mut found, &mut strays)?,
             EntityKind::Drive => searched::<Drive>(&store, query, &mut found, &mut strays)?,
+            EntityKind::Initiative => {
+                searched::<Initiative>(&store, query, &mut found, &mut strays)?;
+            }
             EntityKind::Session => searched::<Session>(&store, query, &mut found, &mut strays)?,
             EntityKind::Question => {
                 searched::<Question>(&store, query, &mut found, &mut strays)?;

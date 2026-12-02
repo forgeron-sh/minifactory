@@ -31,6 +31,7 @@ fn the_help_lists_work_then_read_in_their_order() {
         [
             "init",
             "decision",
+            "initiative",
             "mission",
             "run",
             "orchestrate",

@@ -9,8 +9,9 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NoteId, NumberedId,
-    Question, QuestionId, RiskId, Session, SessionId, TrapId, parse_state,
+    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Session, SessionId, TrapId,
+    parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -44,7 +45,8 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert => false,
+        | EntityKind::Alert
+        | EntityKind::Initiative => false,
     }
 }
 
@@ -188,6 +190,7 @@ pub fn list(
         }
         EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
+        EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
         EntityKind::Session => {
             listed_rows::<Session>(&store, filters, |snapshot| Some(snapshot.mission))?
         }
@@ -269,7 +272,8 @@ pub fn list(
         | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert => {}
+        | EntityKind::Alert
+        | EntityKind::Initiative => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
     let mut human = shown::human_lines(&rows);
@@ -301,7 +305,8 @@ pub fn list(
         | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert => Vec::new(),
+        | EntityKind::Alert
+        | EntityKind::Initiative => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -320,7 +325,8 @@ pub fn list(
         | EntityKind::Risk
         | EntityKind::Note
         | EntityKind::Trap
-        | EntityKind::Alert => Vec::new(),
+        | EntityKind::Alert
+        | EntityKind::Initiative => Vec::new(),
     };
     notes.extend(
         without_drive
@@ -417,7 +423,27 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
             .iter()
             .map(|id| link::<Drive>(store, "drive", *id)),
     );
+    links.extend(
+        mission
+            .initiative
+            .map(|id| link::<Initiative>(store, "initiative", id)),
+    );
     Ok(links)
+}
+
+/// The missions that name an initiative, in identifier order, read from the missions:
+/// the initiative holds no list (DEC-0048). A mission that cannot be read is left out,
+/// as `list` leaves it to its strays.
+fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
+    let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
+    Ok(snapshots
+        .iter()
+        .filter(|mission| mission.mission.initiative == Some(snapshot.id))
+        .map(|mission| Link {
+            relation: "mission",
+            row: Row::of(mission),
+        })
+        .collect())
 }
 
 fn shown<S: Shown>(
@@ -597,6 +623,7 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Note(id) => link::<Note>(store, relation, id),
         EntityId::Trap(id) => link::<Trap>(store, relation, id),
         EntityId::Alert(id) => link::<Alert>(store, relation, id),
+        EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
     }
 }
 
@@ -662,6 +689,9 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             |_, _| None,
         ),
         EntityId::Decision(id) => shown::<Decision>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
+        EntityId::Initiative(id) => {
+            shown::<Initiative>(store, id, links_of_initiative, |_, _| None)
+        }
         EntityId::Drive(id) => shown::<Drive>(
             store,
             id,
@@ -851,6 +881,7 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Note(id) => events_of::<Note>(store, id),
         EntityId::Trap(id) => events_of::<Trap>(store, id),
         EntityId::Alert(id) => events_of::<Alert>(store, id),
+        EntityId::Initiative(id) => events_of::<Initiative>(store, id),
     }
 }
 
@@ -878,6 +909,7 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<NoteId>(store, EntityId::Note)?);
     all.extend(ids::<TrapId>(store, EntityId::Trap)?);
     all.extend(ids::<AlertId>(store, EntityId::Alert)?);
+    all.extend(ids::<InitiativeId>(store, EntityId::Initiative)?);
     Ok(all)
 }
 

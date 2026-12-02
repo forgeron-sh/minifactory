@@ -223,6 +223,7 @@ pub fn kind_word(id: &str) -> &'static str {
         Some("NTE") => "note",
         Some("TRP") => "trap",
         Some("ALR") => "alert",
+        Some("INI") => "initiative",
         Some("NB") => "note",
         _ => "entity",
     }

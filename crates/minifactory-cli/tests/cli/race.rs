@@ -192,6 +192,10 @@ fn every_write_command_waits_for_the_store_lock() {
         &repo.path,
         &["decision", "propose", "--title", "Locked", "--body", BODY],
     );
+    step(
+        &repo.path,
+        &["initiative", "new", "--title", "Locked", "--goal", "G"],
+    );
     let plan = plan_file(&repo.outside(), "locked", &plan_text("Locked", &[]));
     // The notebook `note import` reads, made before the lock is taken.
     step(
@@ -226,6 +230,13 @@ fn every_write_command_waits_for_the_store_lock() {
             None,
             vec!["decision", "supersede", "DEC-0001", "--by", "DEC-0001"],
         ),
+        (
+            None,
+            vec!["initiative", "new", "--title", "T", "--goal", "G"],
+        ),
+        (None, vec!["initiative", "activate", "INI-0001"]),
+        (None, vec!["initiative", "done", "INI-0001"]),
+        (None, vec!["initiative", "abandon", "INI-0001"]),
         (None, vec!["mission", "new", "--from", &plan]),
         (None, vec!["mission", "ready", "MIS-0001"]),
         (None, vec!["mission", "resolve", "MIS-0001", "done"]),

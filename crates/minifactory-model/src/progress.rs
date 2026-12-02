@@ -15,9 +15,10 @@ use thiserror::Error;
 use crate::entity::{DecisionStatus, FixItem, Milestone};
 use crate::flow::{MissionState, MissionStep};
 use crate::id::{
-    DecisionId, DriveId, EntityId, FixId, IdError, MilestoneId, MissionId, QuestionId, SessionId,
-    WorkItemId,
+    DecisionId, DriveId, EntityId, FixId, IdError, InitiativeId, MilestoneId, MissionId,
+    QuestionId, SessionId, WorkItemId,
 };
+use crate::initiative::InitiativeStatus;
 use crate::note::{NoteError, NoteLink};
 use crate::question::QuestionError;
 use crate::role::Role;
@@ -303,6 +304,17 @@ pub enum Refusal {
     OtherDecision {
         expected: DecisionId,
         got: DecisionId,
+    },
+    #[error("{initiative} is {status}: it cannot become {got}")]
+    InitiativeOutOfOrder {
+        initiative: InitiativeId,
+        status: InitiativeStatus,
+        got: InitiativeStatus,
+    },
+    #[error("an event of {got} cannot apply to {expected}")]
+    OtherInitiative {
+        expected: InitiativeId,
+        got: InitiativeId,
     },
     /// A drive's content is cleaned once (DEC-0014). `at` is the first clean, in seconds
     /// since the Unix epoch.

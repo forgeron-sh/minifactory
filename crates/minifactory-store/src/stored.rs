@@ -8,9 +8,9 @@ use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::{Trap, TrapStatus};
 use minifactory_model::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Milestone,
-    MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, NumberedId, Question,
-    QuestionId, Session, SessionId, Snapshot,
+    Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
+    InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId,
+    MissionSnapshot, NumberedId, Question, QuestionId, Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -139,6 +139,7 @@ mod sealed {
     impl Sealed for minifactory_model::plain_note::Note {}
     impl Sealed for minifactory_model::trap::Trap {}
     impl Sealed for minifactory_model::alert::Alert {}
+    impl Sealed for minifactory_model::Initiative {}
 }
 
 impl Stored for MissionSnapshot {
@@ -236,6 +237,35 @@ impl Stored for Decision {
     }
 
     /// A decision belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Initiative {
+    type Id = InitiativeId;
+    type Definition = Initiative;
+
+    fn id(&self) -> InitiativeId {
+        self.id
+    }
+
+    fn definition_id(definition: &Initiative) -> InitiativeId {
+        definition.id
+    }
+
+    /// An initiative is created draft whatever its definition says: only an event, which
+    /// the CLI lets a human alone send, moves it.
+    fn create(definition: Initiative) -> Self {
+        Initiative {
+            status: InitiativeStatus::Draft,
+            ..definition
+        }
+    }
+
+    /// An initiative belongs to no board.
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,

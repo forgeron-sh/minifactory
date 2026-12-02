@@ -2,8 +2,8 @@
 
 use minifactory_model::{
     AlertId, Board, BoardError, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId,
-    EntityKind, FixId, FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot,
-    NoteId, RiskId, Snapshot, SnapshotIssue, TrapId,
+    EntityKind, FixId, FixSnapshot, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NoteId, RiskId, Snapshot, SnapshotIssue, TrapId,
 };
 use minifactory_store::layout::{self, Named, counter_ref, entity_ref};
 use minifactory_store::{Record, StoreError, Stray, StrayReason};
@@ -55,6 +55,10 @@ fn ref_names_are_exactly_those_of_dec_0009() {
             "refs/minifactory/alerts/ALR-0001",
         ),
         (
+            EntityId::Initiative(InitiativeId::new(1)),
+            "refs/minifactory/initiatives/INI-0001",
+        ),
+        (
             EntityId::Milestone(mil(12345)),
             "refs/minifactory/milestones/MIL-12345",
         ),
@@ -76,6 +80,10 @@ fn ref_names_are_exactly_those_of_dec_0009() {
         (EntityKind::Note, "refs/minifactory/counters/notes"),
         (EntityKind::Trap, "refs/minifactory/counters/traps"),
         (EntityKind::Alert, "refs/minifactory/counters/alerts"),
+        (
+            EntityKind::Initiative,
+            "refs/minifactory/counters/initiatives",
+        ),
     ] {
         assert_eq!(counter_ref(kind), name);
     }
@@ -89,6 +97,18 @@ fn ref_names_are_exactly_those_of_dec_0009() {
         Some(Named::Counter(EntityKind::Debt))
     );
     assert_eq!(layout::folder(EntityKind::Debt), "debts");
+    // `named` reads back an initiative and its counter; its word is its folder.
+    assert_eq!(
+        layout::named("refs/minifactory/initiatives/INI-0001"),
+        Some(Named::Entity(EntityId::Initiative(InitiativeId::new(1))))
+    );
+    assert_eq!(
+        layout::named("refs/minifactory/counters/initiatives"),
+        Some(Named::Counter(EntityKind::Initiative))
+    );
+    assert_eq!(layout::folder(EntityKind::Initiative), "initiatives");
+    assert_eq!(layout::named("refs/minifactory/missions/INI-0001"), None);
+    assert_eq!(layout::named("refs/minifactory/initiatives/MIS-0001"), None);
     // A debt's identifier in another folder, and another's in debts/.
     assert_eq!(layout::named("refs/minifactory/questions/DBT-0001"), None);
     assert_eq!(layout::named("refs/minifactory/debts/QST-0001"), None);

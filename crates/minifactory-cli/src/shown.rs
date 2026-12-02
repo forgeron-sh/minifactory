@@ -11,8 +11,8 @@ use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
+    Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
+    MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -76,6 +76,19 @@ impl Shown for Decision {
     }
     fn body(&self) -> Option<&str> {
         Some(&self.body)
+    }
+}
+
+impl Shown for Initiative {
+    fn title(&self) -> Cow<'_, str> {
+        Cow::Borrowed(&self.title)
+    }
+    fn state(&self) -> Option<&'static str> {
+        Some(self.status.as_str())
+    }
+    /// The goal: an initiative has no other text.
+    fn body(&self) -> Option<&str> {
+        Some(&self.goal)
     }
 }
 
@@ -597,7 +610,8 @@ pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
         | EntityKind::Decision
         | EntityKind::Drive
         | EntityKind::Session
-        | EntityKind::Question => format!("minifactory list {}", plural(kind)),
+        | EntityKind::Question
+        | EntityKind::Initiative => format!("minifactory list {}", plural(kind)),
     };
     Failure::new(
         format!("cannot read {id}"),

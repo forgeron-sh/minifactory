@@ -302,6 +302,9 @@ impl App {
                 .waiting
                 .iter()
                 .find(|waiting| waiting.row.id == id)
+                // A draft initiative is a draft too, but an act on it is a later change
+                // (DEC-0028): it must not be taken for a draft mission.
+                .filter(|waiting| crate::ui::kind_word(&waiting.row.id) != "initiative")
                 .and_then(|waiting| match waiting.row.state_text() {
                     "open" => Some(Kind::Question),
                     "proposed" => Some(Kind::Proposed),
