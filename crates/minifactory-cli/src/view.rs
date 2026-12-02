@@ -10,6 +10,7 @@ pub(crate) mod pages;
 pub(crate) mod selector;
 pub(crate) mod ticket;
 mod ticket_draw;
+pub(crate) mod views;
 
 #[cfg(test)]
 mod act_tests;
@@ -35,6 +36,8 @@ pub(crate) mod tests;
 mod ticket_draw_tests;
 #[cfg(test)]
 mod ticket_tests;
+#[cfg(test)]
+mod views_tests;
 
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
