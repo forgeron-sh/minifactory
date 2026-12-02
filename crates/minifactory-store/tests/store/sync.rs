@@ -813,6 +813,67 @@ fn a_sync_from_an_unreadable_ref_fails_before_sending_and_names_it() {
     }
 }
 
+// MIS-0095 milestone 2 (NB-0152): the content ref of a cleaned drive is not read.
+
+/// DRV-0001 of a done mission, saved, with a broken loose file at its content ref, and
+/// cleaned first when `cleaned`. Returns the drive and the content ref's file.
+fn drive_with_a_broken_content_ref(
+    pair: &Pair,
+    cleaned: bool,
+) -> (Store, minifactory_model::DriveId) {
+    let (id, _, _folder) =
+        crate::clean::saved_mission_drive_at(&pair.clone, 1, minifactory_model::MissionState::Done);
+    let store = open(&pair.clone);
+    if cleaned {
+        store.clean_drive(id, at(500), None, HUMAN_ACTOR).unwrap();
+    }
+    broken_ref(&pair.clone, &minifactory_store::layout::content_ref(id));
+    (store, id)
+}
+
+#[test]
+fn a_broken_content_ref_of_a_cleaned_drive_blocks_neither_push_nor_sync() {
+    let reference = |id| minifactory_store::layout::content_ref(id);
+    for sync in [false, true] {
+        let pair = Pair::new();
+        let (store, id) = drive_with_a_broken_content_ref(&pair, true);
+        let file = pair.clone.join(".git").join(reference(id));
+        let result = if sync {
+            store.sync("origin").map(|_| ())
+        } else {
+            store.push("origin")
+        };
+        assert!(result.is_ok(), "sync={sync}: {result:?}");
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "this is not an object id\n",
+            "sync={sync}: left as it is"
+        );
+        let held = refs_of(&pair.authority);
+        assert!(held.iter().any(|(name, _)| *name == ref_of(id)), "{held:?}");
+        assert!(
+            !held.iter().any(|(name, _)| *name == reference(id)),
+            "sync={sync}: {held:?}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_content_ref_of_a_drive_that_is_not_cleaned_still_blocks_both() {
+    for sync in [false, true] {
+        let pair = Pair::new();
+        let (store, id) = drive_with_a_broken_content_ref(&pair, false);
+        let name = minifactory_store::layout::content_ref(id);
+        let err = if sync {
+            store.sync("origin").unwrap_err()
+        } else {
+            store.push("origin").unwrap_err()
+        };
+        assert!(err.to_string().contains(&name), "sync={sync}: {err}");
+        assert_eq!(refs_of(&pair.authority), [], "sync={sync}");
+    }
+}
+
 // MIS-0045 milestone 4: what the last fetch recorded of the authority.
 
 fn qst(n: u32) -> minifactory_model::QuestionId {

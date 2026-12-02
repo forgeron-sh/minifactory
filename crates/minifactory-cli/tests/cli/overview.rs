@@ -315,3 +315,15 @@ fn a_done_mission_merged_into_the_base_is_not_queued_and_one_with_work_of_its_ow
     let run = world.run(world.root.path(), &["view", "--all"]);
     assert!(run.stdout.contains("queued 1"), "{}", run.stdout);
 }
+
+#[test]
+fn a_project_on_an_unborn_base_is_listed_with_its_counts_and_the_mission_queued() {
+    let world = World::new();
+    let ahead = done_project(&world, true);
+    git(&ahead, &["checkout", "-q", "--orphan", "unborn"]);
+    world.projects(&[("ahead", &ahead)]);
+    let run = world.run(world.root.path(), &["view", "--all"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("queued 1"), "{}", run.stdout);
+    assert!(!run.stdout.contains("unreadable"), "{}", run.stdout);
+}

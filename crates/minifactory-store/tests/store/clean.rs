@@ -101,7 +101,11 @@ pub(crate) fn saved_mission_drive(
     saved_mission_drive_at(&repo.path, n, state)
 }
 
-fn saved_mission_drive_at(path: &Path, n: u32, state: MissionState) -> (DriveId, Head, Folder) {
+pub(crate) fn saved_mission_drive_at(
+    path: &Path,
+    n: u32,
+    state: MissionState,
+) -> (DriveId, Head, Folder) {
     let store = Store::open(path).unwrap();
     let id = drv(n);
     create_drive(&store, Drive::for_mission(id, MissionId::new(n)));
@@ -749,6 +753,50 @@ fn a_refusal_of_the_drives_own_content_is_still_a_clean_not_pushed() {
     for id in [one, two] {
         assert!(target(&pair.authority, &content_ref(id)).is_some());
     }
+}
+
+/// An `update` hook that, when the authority is asked to move `trigger`, overwrites the
+/// loose ref file at `victim` with something that is no object id: a drive ref the clone
+/// can no longer read once the clean's own pushes are done.
+fn spoiling_hook(authority: &Path, trigger: &str, victim: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let hooks = authority.join("hooks");
+    std::fs::create_dir_all(&hooks).unwrap();
+    let script = hooks.join("update");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = \"{trigger}\" ]; then echo not an object id > {}; fi\n",
+            victim.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// MIS-0095 NB-0153: both pushes of the clean succeeded, so a failure to list the other
+/// cleaned drives afterwards is not the clean's.
+#[test]
+fn a_clean_whose_two_pushes_succeeded_is_done_though_the_other_drives_cannot_be_listed() {
+    let pair = Pair::new();
+    let (one, two) = two_shared(&pair);
+    let a = Store::open(&pair.clone).unwrap();
+    let victim = pair.clone.join(".git").join(ref_of(two));
+    spoiling_hook(&pair.authority, &content_ref(one), &victim);
+
+    let cleaned = a.clean_drive(one, at(500), Some("origin"), HUMAN_ACTOR);
+
+    assert!(cleaned.is_ok(), "{cleaned:?}");
+    assert_eq!(
+        std::fs::read_to_string(&victim).unwrap(),
+        "not an object id\n",
+        "the hook ran after the event push"
+    );
+    assert_eq!(target(&pair.authority, &content_ref(one)), None);
+    assert_eq!(
+        target(&pair.authority, &ref_of(one)),
+        target(&pair.clone, &ref_of(one))
+    );
 }
 
 // MIS-0044: `Cleaned` is written by `clean_drive` alone, which applies `Drive::may_clean`.
