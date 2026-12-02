@@ -5,8 +5,8 @@ use minifactory_model::alert::{Alert, AlertStatus};
 use minifactory_model::flow::Hold;
 use minifactory_model::note::NoteScope;
 use minifactory_model::{
-    Decision, DecisionStatus, MissionId, MissionSnapshot, MissionState, Question, QuestionState,
-    Timestamp,
+    Decision, DecisionStatus, Initiative, InitiativeStatus, MissionId, MissionSnapshot,
+    MissionState, Question, QuestionState, Timestamp,
 };
 use minifactory_store::Store;
 use serde_json::json;
@@ -60,6 +60,8 @@ impl Waiting {
             "decision" => format!("minifactory decision accept {id}"),
             "question" => format!("minifactory answer {id} <text>"),
             "alert" => format!("minifactory note acknowledge {id}"),
+            // Before the state is read: a draft initiative is not a draft mission.
+            "initiative" => format!("minifactory initiative activate {id}"),
             _ => match self.row.state_text() {
                 "draft" => format!("minifactory mission ready {id}"),
                 "held" => self.held.as_ref().map_or_else(
@@ -128,6 +130,14 @@ const fn decision_waits(status: DecisionStatus) -> Option<&'static str> {
     }
 }
 
+/// A draft initiative waits for the human to activate it (DEC-0048, DEC-0010).
+const fn initiative_waits(status: InitiativeStatus) -> Option<&'static str> {
+    match status {
+        InitiativeStatus::Draft => Some("activate"),
+        InitiativeStatus::Active | InitiativeStatus::Done | InitiativeStatus::Abandoned => None,
+    }
+}
+
 fn waiting<S: Shown>(
     store: &Store,
     waits: impl Fn(&S) -> Option<&'static str>,
@@ -189,6 +199,13 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
     waiting::<Decision>(
         store,
         |decision| decision_waits(decision.status),
+        |_| Own::default(),
+        &mut found,
+        &mut strays,
+    )?;
+    waiting::<Initiative>(
+        store,
+        |initiative| initiative_waits(initiative.status),
         |_| Own::default(),
         &mut found,
         &mut strays,
