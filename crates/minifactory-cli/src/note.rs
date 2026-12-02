@@ -28,6 +28,7 @@ use crate::actor::{Actor, require_human};
 use crate::cli::{NoteType, NoteWrite};
 use crate::drive::role_of;
 use crate::failure::Failure;
+use crate::notes::Noted;
 use crate::output::Output;
 use crate::question::{FromSession, live_session, session_of_env};
 use crate::rules::{self, Ran};
@@ -112,12 +113,23 @@ impl View {
 }
 
 /// A note type the subcommands move.
-trait Kind: Stored<Definition = Self> + Sized {
+trait Kind: Stored<Definition = Self> + Noted + Sized {
     const WORD: &'static str;
     /// The subcommands this type takes, for the message of a move it does not have.
     const TAKES: &'static [&'static str];
 
-    fn view(&self) -> View;
+    /// What a write or a move prints, from the entry `notes` reads the type with.
+    fn view(&self) -> View {
+        let entry = self.entry();
+        View {
+            word: entry.word,
+            id: entry.id,
+            status: entry.status.to_owned(),
+            scope: entry.scope,
+            title: entry.title,
+            author: entry.author,
+        }
+    }
 
     /// The event of `mv` by `by` at `at`, or `None` when the type has no such move.
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<Self::Event>;
@@ -126,17 +138,6 @@ trait Kind: Stored<Definition = Self> + Sized {
 impl Kind for Debt {
     const WORD: &'static str = "debt";
     const TAKES: &'static [&'static str] = &["claim", "fix", "obsolete", "move-to-project"];
-
-    fn view(&self) -> View {
-        View {
-            word: Self::WORD,
-            id: self.id.to_string(),
-            status: self.status.to_string(),
-            scope: self.base.scope,
-            title: self.base.title.clone(),
-            author: self.base.author,
-        }
-    }
 
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<DebtEvent> {
         match mv {
@@ -161,17 +162,6 @@ impl Kind for Defect {
     const WORD: &'static str = "defect";
     const TAKES: &'static [&'static str] = &["claim", "fix", "obsolete", "move-to-project"];
 
-    fn view(&self) -> View {
-        View {
-            word: Self::WORD,
-            id: self.id.to_string(),
-            status: self.status.to_string(),
-            scope: self.base.scope,
-            title: self.base.title.clone(),
-            author: self.base.author,
-        }
-    }
-
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<DefectEvent> {
         match mv {
             Move::Claim(link) => Some(DefectEvent::FixClaimed {
@@ -195,17 +185,6 @@ impl Kind for Risk {
     const WORD: &'static str = "risk";
     const TAKES: &'static [&'static str] = &["mitigate", "accept", "obsolete", "move-to-project"];
 
-    fn view(&self) -> View {
-        View {
-            word: Self::WORD,
-            id: self.id.to_string(),
-            status: self.status.to_string(),
-            scope: self.base.scope,
-            title: self.base.title.clone(),
-            author: self.base.author,
-        }
-    }
-
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<RiskEvent> {
         match mv {
             Move::Mitigate => Some(RiskEvent::Mitigated { by, at }),
@@ -225,17 +204,6 @@ impl Kind for Note {
     const WORD: &'static str = "note";
     const TAKES: &'static [&'static str] = &["archive", "move-to-project"];
 
-    fn view(&self) -> View {
-        View {
-            word: Self::WORD,
-            id: self.id.to_string(),
-            status: self.status.to_string(),
-            scope: self.base.scope,
-            title: self.base.title.clone(),
-            author: self.base.author,
-        }
-    }
-
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<NoteEvent> {
         match mv {
             Move::Archive => Some(NoteEvent::Archived { by, at }),
@@ -254,17 +222,6 @@ impl Kind for Note {
 impl Kind for Trap {
     const WORD: &'static str = "trap";
     const TAKES: &'static [&'static str] = &["obsolete", "move-to-project"];
-
-    fn view(&self) -> View {
-        View {
-            word: Self::WORD,
-            id: self.id.to_string(),
-            status: self.status.to_string(),
-            scope: self.base.scope,
-            title: self.base.title.clone(),
-            author: self.base.author,
-        }
-    }
 
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<TrapEvent> {
         match mv {
@@ -288,17 +245,6 @@ impl Kind for Trap {
 impl Kind for Alert {
     const WORD: &'static str = "alert";
     const TAKES: &'static [&'static str] = &["acknowledge", "close", "move-to-project"];
-
-    fn view(&self) -> View {
-        View {
-            word: Self::WORD,
-            id: self.id.to_string(),
-            status: self.status.to_string(),
-            scope: self.base.scope,
-            title: self.base.title.clone(),
-            author: self.base.author,
-        }
-    }
 
     fn event(mv: &Move, by: Role, at: Timestamp) -> Option<AlertEvent> {
         match mv {
@@ -540,25 +486,25 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
     }
 }
 
-/// Fails when what a link or a scope points at is not in this clone: a note that points
-/// at nothing defeats the entity link of DEC-0046. A code link is checked for its form
-/// only, by the model.
-pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink, fix: &str) -> Result<(), Fault> {
+/// Fails when what a link points at is not in this clone: a note that points at nothing
+/// defeats the entity link of DEC-0046. A code link is checked for its form only, by the
+/// model. The fix lists the kind of the target, whoever asks.
+pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink) -> Result<(), Fault> {
     let target = match link {
         NoteLink::Entity(entity) => *entity,
         NoteLink::Drive { drive, .. } => EntityId::Drive(*drive),
         NoteLink::Code { .. } => return Ok(()),
     };
     if exists(store, target)? {
-        Ok(())
-    } else {
-        Err(Failure::new(
-            what,
-            format!("{link} names {target}, which does not exist in this repository"),
-            Some(fix.to_owned()),
-        )
-        .into())
+        return Ok(());
     }
+    let why = match link {
+        NoteLink::Entity(_) => format!("{target} does not exist in this repository"),
+        NoteLink::Drive { .. } | NoteLink::Code { .. } => {
+            format!("{link} names {target}, which does not exist in this repository")
+        }
+    };
+    Err(Failure::new(what, why, Some(shown::list_command(target.kind()))).into())
 }
 
 /// Fails when the mission or initiative a scope names is not in this clone, or when the
@@ -644,7 +590,7 @@ fn create<K: Kind>(
         make(K::Id::from_number(u32::MAX), author, place).map_err(write_refusal)?;
         check_scope_exists(WRITE, writer.store(), draft.scope)?;
         for link in &draft.links {
-            point_at(WRITE, writer.store(), link, "minifactory list missions")?;
+            point_at(WRITE, writer.store(), link)?;
         }
         let id = writer.allocate::<K::Id>(role)?;
         let note = make(id, author, place).map_err(write_refusal)?;
@@ -813,12 +759,20 @@ fn apply_in<K: Kind>(
             )
             .into());
         };
-        let after = entry
-            .snapshot
-            .apply(&event)
-            .map_err(|refusal| move_refusal(&what, &refusal, &fix))?;
+        let after = match entry.snapshot.apply(&event) {
+            Ok(after) => after,
+            Err(refusal) => {
+                // A link the model takes for no claim may also name nothing: that is the
+                // more useful thing to say, and it comes after the refusals of who you
+                // are and of the note's status, which the model gives first.
+                if let (Move::Claim(link), Refusal::NoteClaimLink { .. }) = (mv, &refusal) {
+                    point_at(&what, writer.store(), link)?;
+                }
+                return Err(move_refusal(&what, &refusal, &fix).into());
+            }
+        };
         if let Move::Claim(link) = mv {
-            point_at(&what, writer.store(), link, &fix)?;
+            point_at(&what, writer.store(), link)?;
         }
         writer.append::<K>(id, Some(entry.head), &Record::Event(event), role)?;
         Ok(after.view())

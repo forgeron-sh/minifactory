@@ -428,7 +428,8 @@ fn an_alert_with_no_entity_link_is_refused_at_writing() {
         written("t", "", vec![NoteLink::Entity(me())]).unwrap_err(),
         NoteError::LinkToItself { note: me() }
     );
-    assert!(none.to_string().contains("ALR-0001"));
+    // The refusal names no identifier: at writing, none is allocated yet (NB-0238).
+    assert_eq!(none.to_string(), "an alert must link at least one entity");
 }
 
 #[test]

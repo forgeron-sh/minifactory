@@ -83,7 +83,7 @@ pub enum NoteError {
     UnknownEvidence { input: String },
     #[error("unknown level {input:?}: expected warning or critical")]
     UnknownLevel { input: String },
-    #[error("{note} must link at least one entity")]
+    #[error("an alert must link at least one entity")]
     NoEntityLink { note: EntityId },
     #[error("unknown actor {input:?}: expected normal use, plausible misuse or crafted")]
     UnknownActor { input: String },
@@ -484,13 +484,19 @@ impl From<Actor> for String {
     }
 }
 
-/// A one-line free text field: not blank, no control character, at most
+/// A one-line free text field: not blank, no control character or Unicode line or
+/// paragraph separator, at most
 /// [`MAX_TITLE_CHARS`] characters. A title and a reason follow it.
 pub fn check_line(field: &'static str, text: &str) -> Result<(), NoteError> {
     if text.trim().is_empty() {
         return Err(NoteError::BlankLine { field });
     }
-    if text.chars().any(char::is_control) {
+    // U+2028 and U+2029 are not control characters but break a line in the viewers that
+    // read a title, so they are as much a second line as a line feed.
+    if text
+        .chars()
+        .any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
+    {
         return Err(NoteError::LineControl { field });
     }
     let chars = text.chars().count();

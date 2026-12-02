@@ -480,35 +480,104 @@ fn an_agent_is_refused_another_mission_and_the_project_unless_a_reviewer() {
 fn an_agent_without_a_live_session_of_its_role_is_refused_as_question_ask_is() {
     let repo = seeded();
     let store = repo.store();
-    let ended = session(
-        &store,
-        MissionId::new(2),
-        Role::Coder,
-        &[minifactory_model::SessionEvent::Ended {
-            at: at(now()),
-            how: minifactory_model::Ending::Exited { code: 0 },
-        }],
-    );
-    let coder = session(&store, MissionId::new(2), Role::Coder, &[]);
     let args = write_args(&TYPES[3], "MIS-0002", "Nobody");
-    let line = fails(&repo, 1, Some("coder"), None, &args);
-    assert!(
-        line.contains(SESSION_VAR) && line.contains("not set"),
-        "{line}"
-    );
-    for malformed in ["SES-1", "MIS-0001", "", "ses-0001"] {
-        let line = fails(&repo, 1, Some("coder"), Some(malformed), &args);
-        assert!(line.contains(SESSION_VAR), "{malformed:?}: {line}");
+    for (index, (marker, role)) in AGENTS.iter().enumerate() {
+        let ended = session(
+            &store,
+            MissionId::new(2),
+            *role,
+            &[minifactory_model::SessionEvent::Ended {
+                at: at(now()),
+                how: minifactory_model::Ending::Exited { code: 0 },
+            }],
+        );
+        let live = session(&store, MissionId::new(2), *role, &[]);
+        let line = fails(&repo, 1, Some(marker), None, &args);
+        assert!(
+            line.contains(SESSION_VAR) && line.contains("not set"),
+            "{marker}: {line}"
+        );
+        for malformed in ["SES-1", "MIS-0001", "", "ses-0001"] {
+            let line = fails(&repo, 1, Some(marker), Some(malformed), &args);
+            assert!(line.contains(SESSION_VAR), "{marker} {malformed:?}: {line}");
+        }
+        let line = fails(&repo, 1, Some(marker), Some("SES-0099"), &args);
+        assert!(line.contains("does not exist"), "{marker}: {line}");
+        let line = fails(&repo, 1, Some(marker), Some(&ended.to_string()), &args);
+        assert!(line.contains("has ended"), "{marker}: {line}");
+        // A live session of another role: the next role of the list holds the marker.
+        let (other, _) = AGENTS[(index + 1) % AGENTS.len()];
+        let line = fails(&repo, 3, Some(other), Some(&live.to_string()), &args);
+        assert!(
+            line.contains(marker),
+            "{marker} session, {other} marker: {line}"
+        );
+        // The words are those of a note, not of a question.
+        let line = fails(&repo, 1, Some(marker), None, &args);
+        assert!(!line.contains("question"), "{marker}: {line}");
     }
-    let line = fails(&repo, 1, Some("coder"), Some("SES-0099"), &args);
-    assert!(line.contains("does not exist"), "{line}");
-    let line = fails(&repo, 1, Some("coder"), Some(&ended.to_string()), &args);
-    assert!(line.contains("has ended"), "{line}");
-    let line = fails(&repo, 3, Some("reviewer"), Some(&coder.to_string()), &args);
-    assert!(line.contains("coder"), "{line}");
-    // The words are those of a note, not of a question.
-    let line = fails(&repo, 1, Some("coder"), None, &args);
-    assert!(!line.contains("question"), "{line}");
+}
+
+#[test]
+fn a_title_holding_a_unicode_line_separator_is_refused_for_each_type_and_writes_nothing() {
+    let repo = seeded();
+    for kind in &TYPES {
+        for separator in ["\u{2028}", "\u{2029}"] {
+            let title = format!("first{separator}second");
+            let line = fails(&repo, 1, None, None, &write_args(kind, "MIS-0001", &title));
+            assert!(
+                line.contains("title"),
+                "{} {separator:?}: {line}",
+                kind.word
+            );
+            assert!(
+                line.contains("control character"),
+                "{} {separator:?}: {line}",
+                kind.word
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reason_holding_a_unicode_paragraph_separator_is_refused_and_the_debt_stays_open() {
+    let repo = seeded();
+    let id = fresh(&repo, &TYPES[0]);
+    let line = fails(
+        &repo,
+        1,
+        None,
+        None,
+        &["note", "obsolete", &id, "gone\u{2029}for good"],
+    );
+    assert!(line.contains("reason"), "{line}");
+    assert_eq!(status_of(&repo, &id), "open");
+}
+
+#[test]
+fn an_alert_with_only_a_code_link_is_refused_without_an_identifier() {
+    let repo = seeded();
+    let line = fails(
+        &repo,
+        1,
+        None,
+        None,
+        &[
+            "note",
+            "write",
+            "alert",
+            "--scope",
+            "project",
+            "--title",
+            "t",
+            "--level",
+            "critical",
+            "--link",
+            "src/a.rs@abcdef0",
+        ],
+    );
+    assert!(line.contains("must link at least one entity"), "{line}");
+    assert!(!line.contains("ALR-"), "{line}");
 }
 
 #[test]
@@ -812,6 +881,99 @@ fn claim_refuses_a_link_the_model_refuses() {
     );
 }
 
+/// One identifier of each of the fourteen kinds that names nothing in `seeded`, with the
+/// fix of its kind: `list` for the eight kinds it takes, `notes --type` for the six notes.
+const MISSING: [(&str, &str); 14] = [
+    ("MIS-0099", "minifactory list missions"),
+    ("MIL-0099", "minifactory list milestones"),
+    ("FIX-0099", "minifactory list fixes"),
+    ("DEC-0099", "minifactory list decisions"),
+    ("DRV-0099", "minifactory list drives"),
+    ("SES-0099", "minifactory list sessions"),
+    ("QST-0099", "minifactory list questions"),
+    ("INI-0099", "minifactory list initiatives"),
+    ("DBT-0099", "minifactory notes --type debt"),
+    ("DEF-0099", "minifactory notes --type defect"),
+    ("RSK-0099", "minifactory notes --type risk"),
+    ("NTE-0099", "minifactory notes --type note"),
+    ("TRP-0099", "minifactory notes --type trap"),
+    ("ALR-0099", "minifactory notes --type alert"),
+];
+
+fn names_what_is_missing(line: &str, missing: &str, fix: &str, caller: &str) {
+    assert!(
+        line.contains(&format!("{missing} does not exist in this repository")),
+        "{caller} {missing}: {line}"
+    );
+    assert!(
+        line.ends_with(&format!("; fix: {fix}")),
+        "{caller} {missing}: {line}"
+    );
+}
+
+#[test]
+fn a_missing_link_names_what_is_missing_and_the_fix_of_its_kind_through_each_caller() {
+    let repo = seeded();
+    let debt = fresh(&repo, &TYPES[0]);
+    for (missing, fix) in MISSING {
+        let line = fails(
+            &repo,
+            1,
+            None,
+            None,
+            &[
+                "note", "write", "note", "--title", "t", "--scope", "project", "--link", missing,
+            ],
+        );
+        names_what_is_missing(&line, missing, fix, "note write");
+        let line = fails(
+            &repo,
+            1,
+            None,
+            None,
+            &[
+                "question", "ask", "Which?", "--scope", "project", "--link", missing,
+            ],
+        );
+        names_what_is_missing(&line, missing, fix, "question ask");
+        let line = fails(
+            &repo,
+            1,
+            Some("coder"),
+            None,
+            &["note", "claim", &debt, "--link", missing],
+        );
+        names_what_is_missing(&line, missing, fix, "note claim");
+    }
+}
+
+#[test]
+fn a_missing_drive_link_keeps_its_names_line_and_names_the_drives_fix() {
+    let repo = seeded();
+    let debt = fresh(&repo, &TYPES[0]);
+    let link = "DRV-0099:a.md";
+    let want = "DRV-0099:a.md names DRV-0099, which does not exist in this repository";
+    for (marker, args) in [
+        (
+            None,
+            vec![
+                "note", "write", "note", "--title", "t", "--scope", "project", "--link", link,
+            ],
+        ),
+        (
+            None,
+            vec![
+                "question", "ask", "Which?", "--scope", "project", "--link", link,
+            ],
+        ),
+        (Some("coder"), vec!["note", "claim", &debt, "--link", link]),
+    ] {
+        let line = fails(&repo, 1, marker, None, &args);
+        assert!(line.contains(want), "{args:?}: {line}");
+        assert!(line.ends_with("; fix: minifactory list drives"), "{line}");
+    }
+}
+
 #[test]
 fn a_move_on_a_note_already_past_it_is_refused() {
     let repo = seeded();
@@ -1021,6 +1183,24 @@ fn a_gate_with_an_authority_ends_with_what_sends_it() {
     assert_eq!(json.code, 0, "{}", json.stderr);
     let run = step(&pair.a, &["note", "acknowledge", "ALR-0001", "--json"]);
     assert_eq!(run.json()["sent"], false);
+    // The plain forms of the two gates on an alert end as `accept` does.
+    let json = with(
+        &pair.a,
+        None,
+        None,
+        &[
+            "note", "write", "alert", "--title", "B", "--scope", "project", "--level", "critical",
+            "--link", "MIS-0001",
+        ],
+    );
+    assert_eq!(json.code, 0, "{}", json.stderr);
+    for gate in ["acknowledge", "close"] {
+        let run = step(&pair.a, &["note", gate, "ALR-0002"]);
+        let lines: Vec<&str> = run.stdout.lines().collect();
+        assert_eq!(lines.len(), 3, "{gate}: {}", run.stdout);
+        assert_eq!(lines[1], "unsent origin", "{gate}");
+        assert_eq!(lines[2], "next minifactory sync", "{gate}");
+    }
 }
 
 #[test]
@@ -2457,6 +2637,46 @@ fn show_prints_the_claims_and_the_status_records_of_a_moved_note() {
     );
     assert!(text.contains("acknowledged by human"), "{text}");
     assert!(text.contains("closed none"), "{text}");
+}
+
+#[test]
+fn show_prints_one_line_per_claim_in_claim_order_and_none_when_there_is_none() {
+    let repo = seeded();
+    let store = repo.store();
+    let coder = session(&store, MissionId::new(1), Role::Coder, &[]);
+    for kind in [&TYPES[0], &TYPES[1]] {
+        let id = fresh(&repo, kind);
+        let text = with(&repo.path, None, None, &["show", &id]).stdout;
+        assert!(text.lines().any(|line| line == "claims none"), "{text}");
+        for link in ["MIL-0001", "src/lib.rs@abcdef1"] {
+            let run = with(
+                &repo.path,
+                Some("coder"),
+                Some(&coder.to_string()),
+                &["note", "claim", &id, "--link", link],
+            );
+            assert_eq!(run.code, 0, "{}", run.stderr);
+        }
+        let text = with(&repo.path, None, None, &["show", &id]).stdout;
+        let claims: Vec<&str> = text
+            .lines()
+            .filter(|line| line.starts_with("claims "))
+            .collect();
+        assert_eq!(claims.len(), 2, "{} {text}", kind.word);
+        // A link reads as the model displays it, as `paths` do.
+        for (line, link) in claims.iter().zip(["MIL-0001", "src/lib.rs at abcdef1"]) {
+            let rest = line.strip_prefix("claims by coder at ").unwrap();
+            let (seconds, found) = rest.split_once(" link ").unwrap();
+            assert!(seconds.parse::<u64>().is_ok(), "{line}");
+            assert_eq!(found, link, "{line}");
+        }
+        let json = with(&repo.path, None, None, &["show", &id, "--json"]).json();
+        let claims = json["claims"].as_array().unwrap();
+        assert_eq!(claims.len(), 2, "{json}");
+        assert!(claims.iter().all(serde_json::Value::is_object), "{json}");
+        assert_eq!(claims[0]["link"]["entity"], "MIL-0001");
+        assert_eq!(claims[1]["link"]["code"]["path"], "src/lib.rs");
+    }
 }
 
 #[test]

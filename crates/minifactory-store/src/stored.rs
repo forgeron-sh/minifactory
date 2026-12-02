@@ -369,191 +369,66 @@ impl Stored for Question {
     }
 }
 
-impl Stored for Debt {
-    type Id = DebtId;
-    type Definition = Debt;
+/// The `Stored` impl of one of the six note types of DEC-0046, which differ only in their
+/// type, identifier and the fields `create` resets.
+macro_rules! stored_note {
+    ($note:ident, $id:ident, { $($field:ident: $value:expr),+ $(,)? }) => {
+        impl Stored for $note {
+            type Id = $id;
+            type Definition = $note;
 
-    fn id(&self) -> DebtId {
-        self.id
-    }
+            fn id(&self) -> $id {
+                self.id
+            }
 
-    fn definition_id(definition: &Debt) -> DebtId {
-        definition.id
-    }
+            fn definition_id(definition: &$note) -> $id {
+                definition.id
+            }
 
-    /// A note is created in its first status, with no claim and no status record,
-    /// whatever its definition says: only an event moves it, by a role the model allows
-    /// (DEC-0046).
-    fn create(definition: Debt) -> Self {
-        Debt {
-            status: DebtStatus::Open,
-            claims: Vec::new(),
-            record: None,
-            ..definition
+            /// A note is created in its first status, with no claim and no status record,
+            /// whatever its definition says: only an event moves it, by a role the model
+            /// allows (DEC-0046).
+            fn create(definition: $note) -> Self {
+                $note {
+                    $($field: $value,)+
+                    ..definition
+                }
+            }
+
+            /// A note belongs to no board: it records what an agent or the human saw.
+            fn written_alone(record: &RecordOf<Self>) -> bool {
+                match record {
+                    Record::Created(_) | Record::Event(_) => true,
+                }
+            }
         }
-    }
-
-    /// A note belongs to no board: it records what an agent or the human saw.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
+    };
 }
 
-impl Stored for Defect {
-    type Id = DefectId;
-    type Definition = Defect;
-
-    fn id(&self) -> DefectId {
-        self.id
-    }
-
-    fn definition_id(definition: &Defect) -> DefectId {
-        definition.id
-    }
-
-    /// A note is created in its first status, with no claim and no status record,
-    /// whatever its definition says: only an event moves it, by a role the model allows
-    /// (DEC-0046).
-    fn create(definition: Defect) -> Self {
-        Defect {
-            status: DefectStatus::Open,
-            claims: Vec::new(),
-            record: None,
-            ..definition
-        }
-    }
-
-    /// A note belongs to no board: it records what an agent or the human saw.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-}
-
-impl Stored for Risk {
-    type Id = RiskId;
-    type Definition = Risk;
-
-    fn id(&self) -> RiskId {
-        self.id
-    }
-
-    fn definition_id(definition: &Risk) -> RiskId {
-        definition.id
-    }
-
-    /// A note is created in its first status, with no claim and no status record,
-    /// whatever its definition says: only an event moves it, by a role the model allows
-    /// (DEC-0046).
-    fn create(definition: Risk) -> Self {
-        Risk {
-            status: RiskStatus::Open,
-            record: None,
-            ..definition
-        }
-    }
-
-    /// A note belongs to no board: it records what an agent or the human saw.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-}
-
-impl Stored for Note {
-    type Id = NoteId;
-    type Definition = Note;
-
-    fn id(&self) -> NoteId {
-        self.id
-    }
-
-    fn definition_id(definition: &Note) -> NoteId {
-        definition.id
-    }
-
-    /// A note is created in its first status, with no claim and no status record,
-    /// whatever its definition says: only an event moves it, by a role the model allows
-    /// (DEC-0046).
-    fn create(definition: Note) -> Self {
-        Note {
-            status: NoteStatus::Open,
-            record: None,
-            ..definition
-        }
-    }
-
-    /// A note belongs to no board: it records what an agent or the human saw.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-}
-
-impl Stored for Trap {
-    type Id = TrapId;
-    type Definition = Trap;
-
-    fn id(&self) -> TrapId {
-        self.id
-    }
-
-    fn definition_id(definition: &Trap) -> TrapId {
-        definition.id
-    }
-
-    /// A note is created in its first status, with no claim and no status record,
-    /// whatever its definition says: only an event moves it, by a role the model allows
-    /// (DEC-0046).
-    fn create(definition: Trap) -> Self {
-        Trap {
-            status: TrapStatus::Active,
-            record: None,
-            ..definition
-        }
-    }
-
-    /// A note belongs to no board: it records what an agent or the human saw.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-}
-
-impl Stored for Alert {
-    type Id = AlertId;
-    type Definition = Alert;
-
-    fn id(&self) -> AlertId {
-        self.id
-    }
-
-    fn definition_id(definition: &Alert) -> AlertId {
-        definition.id
-    }
-
-    /// A note is created in its first status, with no claim and no status record,
-    /// whatever its definition says: only an event moves it, by a role the model allows
-    /// (DEC-0046).
-    fn create(definition: Alert) -> Self {
-        Alert {
-            status: AlertStatus::Raised,
-            acknowledged: None,
-            closed: None,
-            ..definition
-        }
-    }
-
-    /// A note belongs to no board: it records what an agent or the human saw.
-    fn written_alone(record: &RecordOf<Self>) -> bool {
-        match record {
-            Record::Created(_) | Record::Event(_) => true,
-        }
-    }
-}
+stored_note!(Debt, DebtId, {
+    status: DebtStatus::Open,
+    claims: Vec::new(),
+    record: None,
+});
+stored_note!(Defect, DefectId, {
+    status: DefectStatus::Open,
+    claims: Vec::new(),
+    record: None,
+});
+stored_note!(Risk, RiskId, {
+    status: RiskStatus::Open,
+    record: None,
+});
+stored_note!(Note, NoteId, {
+    status: NoteStatus::Open,
+    record: None,
+});
+stored_note!(Trap, TrapId, {
+    status: TrapStatus::Active,
+    record: None,
+});
+stored_note!(Alert, AlertId, {
+    status: AlertStatus::Raised,
+    acknowledged: None,
+    closed: None,
+});

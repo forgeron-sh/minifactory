@@ -32,7 +32,7 @@ const WORK: Circle = Circle {
         ),
         ("run", "Carry missions to merged, or one phase with --step"),
         ("orchestrate", "Carry the validated missions in turn"),
-        ("answer", "Answer a question an agent asked"),
+        ("answer", "Answer an open question, blocking or not"),
         ("note", "Write a note, or move its status"),
         ("sync", "Fetch from the authority, then push to it"),
     ],
