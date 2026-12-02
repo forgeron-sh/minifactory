@@ -4,9 +4,11 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::Result;
-use minifactory_store::{Store, StoreError};
-use serde_json::json;
+use minifactory_model::{Drive, DriveId, Layout, Role, Scope};
+use minifactory_store::{Record, Store, StoreError};
+use serde_json::{Value, json};
 
+use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
 
@@ -95,6 +97,156 @@ fn write_rules(root: &Path) -> Result<Rules, Failure> {
     }
 }
 
+/// What `init` did about the project drive (DEC-0052).
+struct ProjectDrive {
+    /// The drive created or kept, and whether it reached the authority.
+    placed: Option<Placed>,
+    /// The lines that follow the `init` line, in the plain form.
+    plain: Vec<String>,
+    /// The same, in the human form.
+    human: Vec<String>,
+    /// Why the drive was not created, or not sent.
+    error: Option<String>,
+}
+
+struct Placed {
+    id: DriveId,
+    created: bool,
+    /// `None` without an authority, or when the drive was already there.
+    sent: Option<bool>,
+}
+
+impl ProjectDrive {
+    fn note(&mut self, text: &str) {
+        self.plain.push(format!("note {text}"));
+        self.human.push(crate::ui::note(text));
+    }
+
+    fn json(&self) -> Value {
+        match &self.placed {
+            Some(placed) => json!({
+                "id": placed.id.to_string(),
+                "state": if placed.created { "created" } else { "kept" },
+                "sent": placed.sent,
+            }),
+            None => Value::Null,
+        }
+    }
+}
+
+/// A cause on one line, whatever its source printed.
+fn flat(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Creates the project drive unless the repository, or its authority, already has one.
+/// With an authority it first fetches, so a clone that comes after another finds that
+/// one's drive, and then sends what it created. Nothing here fails the command: the
+/// rest of `init` is done, and a later `init` creates the drive.
+fn project_drive(store: &Store, authority: Option<String>, role: Role) -> ProjectDrive {
+    let mut outcome = ProjectDrive {
+        placed: None,
+        plain: Vec::new(),
+        human: Vec::new(),
+        error: None,
+    };
+    if let Some(remote) = &authority
+        && let Err(err) = store.fetch(remote)
+    {
+        let cause = format!("cannot fetch from {remote}: {}", flat(&err.to_string()));
+        outcome.note(&format!("project drive not created: {cause}"));
+        outcome.error = Some(cause);
+        return outcome;
+    }
+    let drive = match keep_or_create(store, role) {
+        Ok(found) => found,
+        Err(cause) => {
+            outcome.note(&format!("project drive not created: {cause}"));
+            outcome.error = Some(cause);
+            return outcome;
+        }
+    };
+    let mut placed = Placed {
+        id: drive.drive.id,
+        created: drive.created,
+        sent: None,
+    };
+    let id = placed.id;
+    if drive.created {
+        let writers = drive
+            .drive
+            .writers
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        // The line `drive create` prints for a drive it created.
+        outcome.plain.push(format!(
+            "drive {id} created {} {} {} {writers} everyone {}",
+            drive.drive.scope, drive.drive.lifetime, drive.drive.layout, drive.drive.name
+        ));
+        outcome
+            .human
+            .push(crate::ui::ok(&format!("project drive {id} created")));
+    } else {
+        outcome.plain.push(format!(
+            "drive {id} kept {} {}",
+            drive.drive.scope, drive.drive.name
+        ));
+        outcome
+            .human
+            .push(crate::ui::note(&format!("project drive {id} kept")));
+    }
+    if let (true, Some(remote)) = (drive.created, &authority) {
+        match store.push_drive(remote, id) {
+            Ok(()) => placed.sent = Some(true),
+            Err(err) => {
+                placed.sent = Some(false);
+                let cause = flat(&err.to_string());
+                outcome.note(&format!(
+                    "{id} not sent to {remote}: {cause}; minifactory sync sends it"
+                ));
+                outcome.error = Some(cause);
+            }
+        }
+    }
+    outcome.placed = Some(placed);
+    outcome
+}
+
+/// The project drive found, or created, under one store writer, so two `init` at once
+/// create one.
+struct Found {
+    drive: Drive,
+    created: bool,
+}
+
+fn keep_or_create(store: &Store, role: Role) -> Result<Found, String> {
+    let writer = crate::write::writer(store).map_err(|failure| flat(&failure.to_string()))?;
+    let cause = |err: StoreError| flat(&err.to_string());
+    if let Some(id) = writer.store().project_drive().map_err(cause)? {
+        let entry = writer
+            .store()
+            .read::<Drive>(id)
+            .map_err(cause)?
+            .ok_or_else(|| format!("{id} does not exist"))?;
+        return Ok(Found {
+            drive: entry.snapshot,
+            created: false,
+        });
+    }
+    let id = writer.allocate::<DriveId>(role).map_err(cause)?;
+    let mut drive = Drive::new(id, "project", Scope::Project, Layout::Free);
+    drive.writers = Scope::Project.default_writers();
+    writer
+        .append::<Drive>(id, None, &Record::Created(drive.clone()), role)
+        .map_err(cause)?;
+    Ok(Found {
+        drive,
+        created: true,
+    })
+}
+
 /// Opens the repository that holds the current directory.
 pub fn open() -> Result<Store> {
     let dir = std::env::current_dir()
@@ -172,6 +324,14 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             lines.push(format!("note {note}"));
         }
     }
+    // After the rest of the work, whose lines it precedes: the drive lines come right after
+    // the `init` line, and in the human form after the two lines that say what `init` did.
+    // The store was opened before the authority was recorded, so it reads the one named
+    // here, or else the one recorded before.
+    let authority = chosen.clone().or_else(|| store.authority());
+    let drive = project_drive(&store, authority, crate::drive::role_of(Actor::from_env()?));
+    lines.splice(1..1, drive.plain.iter().cloned());
+    human.splice(2..2, drive.human.iter().cloned());
     Ok(Output::new(
         lines,
         json!({
@@ -181,6 +341,8 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             "excluded": format!("/{}/", minifactory_store::layout::LOCAL_DIR),
             "checks_tracked": checks_tracked,
             "rules": rules.map(Rules::as_str),
+            "drive": drive.json(),
+            "drive_error": drive.error,
         }),
     )
     .with_human(human))
