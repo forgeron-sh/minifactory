@@ -10,8 +10,9 @@ use gix::ObjectId;
 use gix::object::Kind;
 use gix::objs::tree::EntryKind as TreeKind;
 use minifactory_model::{
-    BoundState, Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, InitiativeId,
-    MissionId, MissionSnapshot, MissionState, Readers, Role, Snapshot, Timestamp,
+    BoundState, Drive, DriveEntry, DriveEvent, DriveId, DriveLimits, EntryKind, Initiative,
+    InitiativeEvent, InitiativeId, MissionId, MissionSnapshot, MissionState, Readers, Role, Scope,
+    Session, Snapshot, Timestamp,
 };
 
 use crate::layout::{self, Named};
@@ -448,10 +449,60 @@ impl Store {
     }
 
     /// The drive of scope `initiative` that names `id`: the lowest identifier when
-    /// several do, a cleaned one included.
+    /// several do, a cleaned one included. Two clones can each create one before a
+    /// sync, so there may be several.
     pub fn initiative_drive(&self, id: InitiativeId) -> Result<Option<DriveId>, StoreError> {
-        let _ = id;
-        Ok(None)
+        let mut found: Option<DriveId> = None;
+        for drive in self.list::<DriveId>()?.ids {
+            let Some(entry) = self.read::<Drive>(drive)? else {
+                continue;
+            };
+            let snapshot = entry.snapshot;
+            if snapshot.scope == Scope::Initiative
+                && snapshot.initiative == Some(id)
+                && found.is_none_or(|lowest| drive < lowest)
+            {
+                found = Some(drive);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Appends `Activated` to initiative `id` at `head` and, with `drive`, creates the
+    /// initiative's drive, in one ref transaction: both refs move or neither does
+    /// (DEC-0048). The drive must be the one [`Drive::for_initiative`] makes.
+    pub(crate) fn activate_initiative_held(
+        &self,
+        id: InitiativeId,
+        head: Head,
+        drive: Option<&Drive>,
+        actor: Role,
+    ) -> Result<(Head, Option<Head>), StoreError> {
+        if let Some(drive) = drive
+            && *drive != Drive::for_initiative(drive.id, id)
+        {
+            return Err(StoreError::WrongRecord {
+                reference: layout::ref_of(drive.id),
+                reason: "the drive created with an initiative is the one Drive::for_initiative makes for it",
+            });
+        }
+        let event = Record::Event(InitiativeEvent::Activated { initiative: id });
+        let activation = self.prepare_append::<Initiative>(id, Some(head), &event, actor)?;
+        let activated = activation.new;
+        let mut moves = vec![activation];
+        let mut created = None;
+        if let Some(drive) = drive {
+            let step = self.prepare_append::<Drive>(
+                drive.id,
+                None,
+                &Record::Created(drive.clone()),
+                actor,
+            )?;
+            created = Some(step.new);
+            moves.push(step);
+        }
+        self.transact(&moves)?;
+        Ok((activated, created))
     }
 
     /// The head of a drive's content ref, or `None` when it was never saved.
@@ -775,7 +826,8 @@ impl Store {
         actor: Role,
     ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
-        drive.may_clean(&self.owners_of(id)?, BoundState::None)?;
+        let bound = self.bound_of(&drive)?;
+        drive.may_clean(&self.owners_of(id)?, bound)?;
         let head = self.head(id)?;
         self.append_unchecked::<Drive>(
             id,
@@ -794,6 +846,33 @@ impl Store {
             self.delete_refs(&[(reference, content)])?;
         }
         Ok(content)
+    }
+
+    /// What the initiative or session a drive names is in, read under the lock a clean
+    /// holds. `None` when it names none or what it names does not exist; one that cannot
+    /// be read stops the clean, as an unreadable mission does.
+    fn bound_of(&self, drive: &Drive) -> Result<BoundState, StoreError> {
+        match (drive.scope, drive.initiative, drive.session) {
+            (Scope::Initiative, Some(initiative), _) => Ok(self
+                .read::<Initiative>(initiative)?
+                .map_or(BoundState::None, |entry| {
+                    BoundState::Initiative(entry.snapshot.status)
+                })),
+            (Scope::Session, _, Some(session)) => {
+                let Some(entry) = self.read::<Session>(session)? else {
+                    return Ok(BoundState::None);
+                };
+                let mission = entry.snapshot.mission;
+                Ok(self
+                    .read::<MissionSnapshot>(mission)?
+                    .map_or(BoundState::None, |entry| {
+                        BoundState::Session(mission, entry.snapshot.state)
+                    }))
+            }
+            (Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session, _, _) => {
+                Ok(BoundState::None)
+            }
+        }
     }
 
     /// Every mission that owns drive `id`, as its own drive or one it declares, with its

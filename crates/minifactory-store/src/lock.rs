@@ -171,8 +171,7 @@ impl Writer<'_> {
         drive: Option<&minifactory_model::Drive>,
         actor: Role,
     ) -> Result<(crate::Head, Option<crate::Head>), StoreError> {
-        let _ = (id, head, drive, actor);
-        Err(StoreError::MergeDetached)
+        self.store.activate_initiative_held(id, head, drive, actor)
     }
 
     /// [`Store::save_drive`], under the lock this writer holds.
