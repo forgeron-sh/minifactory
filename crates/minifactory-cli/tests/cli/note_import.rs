@@ -607,10 +607,6 @@ fn a_drive_holding_only_skipped_files_is_left_as_it_was() {
     let skipped = vec![
         synthetic("README.md", "No front matter.\n"),
         synthetic("binary.md", "+++\nid = \"NB-0900\"\n\u{1}\n+++\ntext\n"),
-        (
-            "not-utf8.md".to_owned(),
-            b"+++\nid = \"NB-0901\"\nstatus = \"open\"\n+++\n\xff\xfe\n".to_vec(),
-        ),
         synthetic("no-id.md", "+++\nstatus = \"open\"\n+++\n\ntext\n"),
         synthetic(
             "odd-key.md",

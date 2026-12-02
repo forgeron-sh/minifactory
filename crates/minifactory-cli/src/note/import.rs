@@ -2,12 +2,32 @@
 //! (DEC-0046). This module is the pure half: a file's bytes map to a planned note or to
 //! the reason it is skipped, and nothing is read from or written to the store.
 
-use minifactory_model::DriveId;
-use minifactory_model::note::{
-    Actor as NoteActor, Evidence, MAX_TITLE_CHARS, NoteLink, check_body, check_line, check_link,
-};
+use std::collections::BTreeMap;
 
-use crate::notebook::{Status, field, split};
+use anyhow::Result;
+use minifactory_model::debt::{Debt, DebtStatus};
+use minifactory_model::defect::{Defect, DefectStatus};
+use minifactory_model::note::{
+    Actor as NoteActor, Evidence, MAX_TITLE_CHARS, NoteAuthor, NoteBase, NoteLink, NoteScope,
+    check_body, check_line, check_link,
+};
+use minifactory_model::plain_note::Note;
+use minifactory_model::risk::{Risk, RiskStatus};
+use minifactory_model::trap::Trap;
+use minifactory_model::{DriveId, NumberedId, Question, QuestionEvent, Role, Timestamp};
+use minifactory_store::{Record, Stored, Writer};
+use serde_json::{Value, json};
+
+use super::Kind;
+use crate::actor::{Actor, require_human};
+use crate::drive::role_of;
+use crate::failure::Failure;
+use crate::notebook::{self, Status, field, split};
+use crate::output::Output;
+use crate::write::{Fault, now, retried, writer};
+
+const WHAT: &str = "cannot import the notebook";
+const FIX: &str = "minifactory notes --all";
 
 /// The keys an old note may hold; any other makes the file a skip, so that a field the
 /// import does not know is never dropped silently.
@@ -73,6 +93,19 @@ pub(crate) enum Move {
     Archive,
     Obsolete(String),
     Answer(String),
+}
+
+impl Move {
+    /// The move as `note` makes it; a question's answer is not one of them.
+    fn as_note_move(&self) -> Option<super::Move> {
+        match self {
+            Move::Fix => Some(super::Move::Fix),
+            Move::Mitigate => Some(super::Move::Mitigate),
+            Move::Archive => Some(super::Move::Archive),
+            Move::Obsolete(reason) => Some(super::Move::Obsolete(reason.clone())),
+            Move::Answer(_) => None,
+        }
+    }
 }
 
 /// A note as it will be written, before the store gives it an identifier.
@@ -253,6 +286,380 @@ pub(crate) fn plan(path: &str, bytes: &[u8], drive: DriveId) -> Result<Plan, Str
         evidence,
         actor,
     })
+}
+
+/// What the run did with one file.
+enum Outcome {
+    Imported {
+        id: String,
+        kind: Type,
+        status: &'static str,
+    },
+    Skipped(String),
+}
+
+impl Outcome {
+    const fn word(&self) -> &'static str {
+        match self {
+            Outcome::Imported { .. } => "imported",
+            Outcome::Skipped(_) => "skipped",
+        }
+    }
+}
+
+/// One line of the report: a file and what became of it.
+struct Line {
+    path: String,
+    outcome: Outcome,
+}
+
+impl Line {
+    /// `imported <path> <ID> <type> <status>` or `skipped <path> <reason>`.
+    fn plain(&self) -> String {
+        match &self.outcome {
+            Outcome::Imported { id, kind, status } => format!(
+                "{} {} {id} {} {status}",
+                self.outcome.word(),
+                self.path,
+                kind.word()
+            ),
+            Outcome::Skipped(reason) => {
+                format!("{} {} {reason}", self.outcome.word(), self.path)
+            }
+        }
+    }
+
+    fn json(&self) -> Value {
+        let (id, kind, status, reason) = match &self.outcome {
+            Outcome::Imported { id, kind, status } => {
+                (Some(id.as_str()), Some(kind.word()), Some(*status), None)
+            }
+            Outcome::Skipped(reason) => (None, None, None, Some(reason.as_str())),
+        };
+        json!({
+            "path": self.path,
+            "outcome": self.outcome.word(),
+            "id": id,
+            "type": kind,
+            "status": status,
+            "reason": reason,
+        })
+    }
+}
+
+/// What making a note came to: it was written, or the model refused it.
+enum Made {
+    Created(String),
+    Refused(String),
+}
+
+/// Writes one note of type `K`, built by `make` from its identifier. What the model
+/// refuses is checked before the counter moves, and is reported, not failed.
+fn make_note<K: Stored<Definition = K>>(
+    writer: &Writer<'_>,
+    role: Role,
+    make: impl Fn(K::Id) -> Result<K, String>,
+) -> Result<Made, Fault> {
+    if let Err(reason) = make(K::Id::from_number(u32::MAX)) {
+        return Ok(Made::Refused(reason));
+    }
+    let id = writer.allocate::<K::Id>(role)?;
+    let note = match make(id) {
+        Ok(note) => note,
+        Err(reason) => return Ok(Made::Refused(reason)),
+    };
+    writer.append::<K>(id, None, &Record::Created(note), role)?;
+    Ok(Made::Created(id.to_string()))
+}
+
+/// The base every note shares, written by the human at the project scope.
+fn base(plan: &Plan, role: Role, at: Timestamp) -> Result<NoteBase, String> {
+    let author = NoteAuthor {
+        role,
+        session: None,
+    };
+    NoteBase::new(
+        &plan.title,
+        &plan.body,
+        NoteScope::Project,
+        author,
+        None,
+        plan.links.clone(),
+        at,
+    )
+    .map_err(|err| err.to_string())
+}
+
+/// Creates the note of `plan`, in its first status, with the properties the old note
+/// gave and none other (DEC-0046).
+fn create(writer: &Writer<'_>, role: Role, plan: &Plan, at: Timestamp) -> Result<Made, Failure> {
+    let what = WHAT;
+    retried(what, FIX, || match plan.kind {
+        Type::Debt => make_note::<Debt>(writer, role, |id| {
+            Ok(Debt {
+                id,
+                base: base(plan, role, at)?,
+                status: DebtStatus::Open,
+                priority: None,
+                effort: None,
+                claims: Vec::new(),
+                record: None,
+            })
+        }),
+        Type::Defect => make_note::<Defect>(writer, role, |id| {
+            Ok(Defect {
+                id,
+                base: base(plan, role, at)?,
+                status: DefectStatus::Open,
+                severity: None,
+                effort: None,
+                evidence: plan.evidence,
+                actor: plan.actor,
+                claims: Vec::new(),
+                record: None,
+            })
+        }),
+        Type::Risk => make_note::<Risk>(writer, role, |id| {
+            Ok(Risk {
+                id,
+                base: base(plan, role, at)?,
+                status: RiskStatus::Open,
+                severity: None,
+                actor: plan.actor,
+                record: None,
+            })
+        }),
+        Type::Note => make_note::<Note>(writer, role, |id| {
+            let base = base(plan, role, at)?;
+            Note::write(
+                id,
+                base.title,
+                base.body,
+                base.scope,
+                base.author,
+                None,
+                base.links,
+                at,
+            )
+            .map_err(|err| err.to_string())
+        }),
+        Type::Trap => make_note::<Trap>(writer, role, |id| {
+            let base = base(plan, role, at)?;
+            Trap::write(
+                id,
+                base.title,
+                base.body,
+                base.scope,
+                base.author,
+                None,
+                base.links,
+                at,
+            )
+            .map_err(|err| err.to_string())
+        }),
+        Type::Question => make_note::<Question>(writer, role, |id| {
+            let author = NoteAuthor {
+                role,
+                session: None,
+            };
+            // A question has no title: its text is the title, then the body.
+            Question::write(
+                id,
+                author,
+                None,
+                NoteScope::Project,
+                false,
+                plan.links.clone(),
+                format!("{}\n\n{}", plan.title, plan.body),
+                Vec::new(),
+                at,
+            )
+            .map_err(|err| err.to_string())
+        }),
+    })
+}
+
+/// Appends `event` to note `id` of type `K` after the head it reads.
+fn append_event<K: Stored<Definition = K>>(
+    writer: &Writer<'_>,
+    role: Role,
+    id: K::Id,
+    event: K::Event,
+) -> Result<(), Fault> {
+    let Some(entry) = writer.store().read::<K>(id)? else {
+        return Err(Failure::new(WHAT, format!("{id} cannot be read back"), None).into());
+    };
+    entry.snapshot.apply(&event)?;
+    writer.append::<K>(id, Some(entry.head), &Record::Event(event), role)?;
+    Ok(())
+}
+
+/// The move of a note of type `K` that the plan asks for, as that type's event.
+fn move_note<K: Kind + Stored<Definition = K>>(
+    writer: &Writer<'_>,
+    role: Role,
+    id: K::Id,
+    mv: &super::Move,
+    at: Timestamp,
+) -> Result<(), Fault> {
+    let Some(event) = K::event(mv, role, at) else {
+        return Err(Failure::new(
+            WHAT,
+            format!("{id} is a {}, which takes no {}", K::WORD, mv.name()),
+            None,
+        )
+        .into());
+    };
+    append_event::<K>(writer, role, id, event)
+}
+
+/// Appends the move of `plan` to the note `id` it just created.
+fn complete(
+    writer: &Writer<'_>,
+    role: Role,
+    plan: &Plan,
+    id: &str,
+    at: Timestamp,
+) -> Result<(), Failure> {
+    let Some(planned) = &plan.moved else {
+        return Ok(());
+    };
+    let unreadable = |err: minifactory_model::IdError| {
+        Failure::new(WHAT, format!("{id} is not an identifier: {err}"), None)
+    };
+    retried(WHAT, FIX, || match (plan.kind, planned.as_note_move()) {
+        (Type::Question, _) => {
+            let question = id.parse().map_err(unreadable)?;
+            let text = match planned {
+                Move::Answer(text) => text.clone(),
+                Move::Fix | Move::Mitigate | Move::Archive | Move::Obsolete(_) => {
+                    return Err(
+                        Failure::new(WHAT, "a question is answered, not moved", None).into(),
+                    );
+                }
+            };
+            append_event::<Question>(writer, role, question, QuestionEvent::Answered { at, text })
+        }
+        (Type::Debt, Some(mv)) => {
+            move_note::<Debt>(writer, role, id.parse().map_err(unreadable)?, &mv, at)
+        }
+        (Type::Defect, Some(mv)) => {
+            move_note::<Defect>(writer, role, id.parse().map_err(unreadable)?, &mv, at)
+        }
+        (Type::Risk, Some(mv)) => {
+            move_note::<Risk>(writer, role, id.parse().map_err(unreadable)?, &mv, at)
+        }
+        (Type::Note, Some(mv)) => {
+            move_note::<Note>(writer, role, id.parse().map_err(unreadable)?, &mv, at)
+        }
+        (Type::Trap, Some(mv)) => {
+            move_note::<Trap>(writer, role, id.parse().map_err(unreadable)?, &mv, at)
+        }
+        (Type::Debt | Type::Defect | Type::Risk | Type::Note | Type::Trap, None) => {
+            Err(Failure::new(WHAT, "a question's answer given to another type", None).into())
+        }
+    })
+}
+
+/// The command `notes` and `show` name: what the run says when it ends.
+fn report(drive: DriveId, lines: &[Line]) -> Output {
+    let count = |word: &str| {
+        lines
+            .iter()
+            .filter(|line| line.outcome.word() == word)
+            .count()
+    };
+    let (imported, skipped) = (count("imported"), count("skipped"));
+    let summary =
+        format!("import {drive} done imported {imported} completed 0 already 0 skipped {skipped}");
+    let mut text: Vec<String> = lines.iter().map(Line::plain).collect();
+    text.push(summary.clone());
+    let mut human = vec![crate::ui::ok(&summary)];
+    human.extend(
+        lines
+            .iter()
+            .filter(|line| matches!(line.outcome, Outcome::Skipped(_)))
+            .map(|line| crate::ui::warn(&line.plain())),
+    );
+    human.push(crate::ui::next(FIX));
+    Output::new(
+        text,
+        json!({
+            "drive": drive.to_string(),
+            "dry_run": false,
+            "imported": imported,
+            "completed": 0,
+            "already": 0,
+            "skipped": skipped,
+            "files": lines.iter().map(Line::json).collect::<Vec<_>>(),
+        }),
+    )
+    .with_human(human)
+}
+
+/// `minifactory note import`: each file of the last save of the notebook becomes a note.
+pub(super) fn run(dry_run: bool) -> Result<Output> {
+    let _ = dry_run;
+    let actor = Actor::from_env()?;
+    require_human(actor, "note import")?;
+    let store = crate::init::open()?;
+    let Some(id) = notebook::find(&store)? else {
+        return Err(Failure::new(
+            WHAT,
+            format!("no drive named {} exists", notebook::NAME),
+            Some(format!("a human creates it: {}", notebook::CREATE)),
+        )
+        .into());
+    };
+    let role = role_of(actor);
+    // The last save, read as `notebook` reads it.
+    let drive = store
+        .drive_read(id, role)
+        .map_err(|err| notebook::failure(id, actor, &err))?;
+    let saves = drive.history().len();
+    let mut files = drive
+        .files(saves)
+        .map_err(|err| notebook::failure(id, actor, &err))?;
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let output = {
+        let writer = writer(&store)?;
+        // One time for the whole run: the old files carry none.
+        let at = now();
+        let mut met: BTreeMap<String, String> = BTreeMap::new();
+        let mut lines = Vec::new();
+        for (path, bytes) in &files {
+            let outcome = match plan(path, bytes, id) {
+                Err(reason) => Outcome::Skipped(reason),
+                Ok(plan) => match met.get(&plan.notebook_id) {
+                    Some(first) => Outcome::Skipped(format!(
+                        "its id {} was already met in {first}",
+                        plan.notebook_id
+                    )),
+                    None => {
+                        met.insert(plan.notebook_id.clone(), path.clone());
+                        match create(&writer, role, &plan, at)? {
+                            Made::Refused(reason) => Outcome::Skipped(reason),
+                            Made::Created(note) => {
+                                complete(&writer, role, &plan, &note, at)?;
+                                Outcome::Imported {
+                                    id: note,
+                                    kind: plan.kind,
+                                    status: plan.status,
+                                }
+                            }
+                        }
+                    }
+                },
+            };
+            lines.push(Line {
+                path: path.clone(),
+                outcome,
+            });
+        }
+        report(id, &lines)
+    };
+    Ok(crate::sync::unsent(output))
 }
 
 #[cfg(test)]

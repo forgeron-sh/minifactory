@@ -15,10 +15,10 @@ use crate::output::Output;
 use crate::shown;
 
 /// The name of the drive that holds the notebook (DEC-0005).
-const NAME: &str = "notebook";
+pub(crate) const NAME: &str = "notebook";
 
 /// The command that creates the notebook, as DEC-0005 describes it.
-const CREATE: &str = "minifactory drive create --name notebook --scope shared --lifetime permanent --layout free --writer reviewer";
+pub(crate) const CREATE: &str = "minifactory drive create --name notebook --scope shared --lifetime permanent --layout free --writer reviewer";
 
 /// The line that opens and closes a note's front matter.
 const FENCE: &str = "+++";
@@ -216,7 +216,7 @@ pub(crate) fn find(store: &Store) -> Result<Option<DriveId>, Failure> {
 }
 
 /// Why reading the notebook failed, with the command that fixes it.
-fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
+pub(crate) fn failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     crate::drive::read_failure(
         &format!("cannot read the notebook {id}"),
         ("minifactory notebook", "minifactory notebook"),

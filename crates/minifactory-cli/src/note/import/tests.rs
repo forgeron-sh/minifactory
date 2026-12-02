@@ -818,7 +818,7 @@ fn a_code_link_needs_a_file_with_no_whitespace_and_a_commit_the_model_accepts() 
         "file = \"a/b.rs\"\n",
         "commit = \"abc1234\"\n",
     ] {
-        assert_eq!(links(front), [drive_link.clone()], "{front:?}");
+        assert_eq!(links(front), std::slice::from_ref(&drive_link), "{front:?}");
     }
 }
 

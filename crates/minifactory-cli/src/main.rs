@@ -235,6 +235,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             NoteCommand::Accept { id } => note::accept(&id),
             NoteCommand::Acknowledge { id } => note::acknowledge(&id),
             NoteCommand::Close { id } => note::close(&id),
+            NoteCommand::Import { dry_run } => note::import(dry_run),
         },
     }
 }

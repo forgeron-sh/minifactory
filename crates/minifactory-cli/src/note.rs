@@ -1,8 +1,8 @@
 //! `minifactory note`: the six note types of DEC-0046 (debt, defect, risk, note, trap and
 //! alert), written from an agent session or by the human, and moved through their
 //! statuses. Every subcommand writes under the store lock (DEC-0034) and after the role
-//! marker check (DEC-0035); the three human gates run `require_human` before the store is
-//! opened (DEC-0010).
+//! marker check (DEC-0035); the human gates (accept, acknowledge, close and import) run
+//! `require_human` before the store is opened (DEC-0010).
 
 use anyhow::Result;
 use minifactory_model::alert::{Alert, AlertEvent};
@@ -856,4 +856,8 @@ pub fn acknowledge(id: &str) -> Result<Output> {
 
 pub fn close(id: &str) -> Result<Output> {
     moved(id, &Move::Close, true)
+}
+
+pub fn import(dry_run: bool) -> Result<Output> {
+    import::run(dry_run)
 }

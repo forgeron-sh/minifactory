@@ -313,7 +313,8 @@ impl Command {
                 | NoteCommand::MoveToProject { .. }
                 | NoteCommand::Accept { .. }
                 | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. } => true,
+                | NoteCommand::Close { .. }
+                | NoteCommand::Import { .. } => true,
             },
         }
     }
@@ -490,6 +491,12 @@ pub enum NoteCommand {
     Close {
         #[arg(value_name = "ID")]
         id: String,
+    },
+    /// Import the notes of the archive drive named notebook, once (DEC-0046). A human gate.
+    Import {
+        /// Print what each file would become and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
 }
 
