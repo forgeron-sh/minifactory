@@ -26,6 +26,7 @@ touches = [
   "crates/minifactory-store/tests/store/drives.rs",
   "crates/minifactory-store/tests/store/sync.rs",
   "crates/minifactory-cli/src/init.rs",
+  "crates/minifactory-cli/src/sync.rs",
   "crates/minifactory-cli/src/run.rs",
   "crates/minifactory-cli/src/worktree.rs",
   "crates/minifactory-cli/src/read.rs",
