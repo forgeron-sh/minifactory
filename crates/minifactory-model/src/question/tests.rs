@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::flow::{parse_state, state_names};
+use crate::id::InitiativeId;
 use crate::id::{DriveId, EntityId, EntityKind, NumberedId, next};
-use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope};
+use crate::note::{NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::role::HumanForm;
 
 const ASKED: u64 = 1_000_000;
@@ -352,16 +353,39 @@ fn code_link() -> NoteLink {
     }
 }
 
+fn ini(n: u32) -> InitiativeId {
+    InitiativeId::new(n)
+}
+
+/// The place of a session on mission 7, whose mission names `initiative`.
+fn place(initiative: Option<u32>) -> SessionPlace {
+    SessionPlace {
+        mission: MissionId::new(7),
+        initiative: initiative.map(ini),
+    }
+}
+
 fn written(
     role: Role,
     scope: NoteScope,
     blocking: bool,
     links: Vec<NoteLink>,
 ) -> Result<Question, QuestionError> {
+    written_in(role, scope, blocking, links, place(None))
+}
+
+/// The human has no place, whatever `session` says.
+fn written_in(
+    role: Role,
+    scope: NoteScope,
+    blocking: bool,
+    links: Vec<NoteLink>,
+    session: SessionPlace,
+) -> Result<Question, QuestionError> {
     Question::write(
         qst(),
         author(role),
-        (!role.is_human()).then(|| MissionId::new(7)),
+        (!role.is_human()).then_some(session),
         scope,
         blocking,
         links,
@@ -440,21 +464,108 @@ fn write_refuses_the_project_scope_to_author_coder_and_fixer() {
     }
 }
 
+const AT_INI: NoteScope = NoteScope::Initiative(InitiativeId::new(1));
+
 #[test]
-fn write_refuses_the_initiative_scope_to_everyone() {
-    for role in [
-        Role::Author,
-        Role::Coder,
-        Role::Reviewer,
-        Role::Fixer,
-        HUMAN,
-    ] {
+fn write_accepts_each_agent_at_its_missions_initiative_and_the_human_at_any() {
+    for role in AGENTS {
+        let question =
+            written_in(role, AT_INI, false, vec![entity_link()], place(Some(1))).unwrap();
+        assert_eq!(question.mission, None);
+        assert_eq!(question.initiative, Some(ini(1)));
+        assert_eq!(question.session, Some(SessionId::new(3)));
+        assert_eq!(question.role, role);
+        assert!(!question.blocking);
+        assert_eq!(question.scope(), AT_INI);
+        assert_eq!(question.validate(), Ok(()), "{role}");
+    }
+    for initiative in [1, 2] {
+        let scope = NoteScope::Initiative(ini(initiative));
+        let human = written(HUMAN, scope, false, Vec::new()).unwrap();
+        assert_eq!(human.initiative, Some(ini(initiative)));
+        assert_eq!(human.mission, None);
+        assert_eq!(human.scope(), scope);
+        assert_eq!(human.validate(), Ok(()));
+    }
+}
+
+#[test]
+fn write_refuses_an_agent_at_another_initiative_or_when_its_mission_names_none() {
+    for role in AGENTS {
+        for own in [Some(2), None] {
+            assert_eq!(
+                written_in(role, AT_INI, false, Vec::new(), place(own)),
+                Err(QuestionError::Note(NoteError::NotItsInitiative {
+                    role,
+                    initiative: ini(1)
+                })),
+                "{role} {own:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_question_at_an_initiative_never_blocks() {
+    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
         assert_eq!(
-            written(role, NoteScope::Initiative, false, Vec::new()),
-            Err(QuestionError::Note(NoteError::InitiativeScope)),
+            written_in(role, AT_INI, true, Vec::new(), place(Some(1))),
+            Err(QuestionError::CannotBlock),
             "{role}"
         );
     }
+    assert_eq!(
+        written(HUMAN, AT_INI, true, Vec::new()),
+        Err(QuestionError::CannotBlock)
+    );
+}
+
+#[test]
+fn a_question_at_an_initiative_is_stored_without_a_mission_and_reads_back_equal() {
+    let question = written_in(Role::Reviewer, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
+    let json = serde_json::to_value(&question).unwrap();
+    assert_eq!(json["initiative"], "INI-0001");
+    assert!(json.get("mission").is_none());
+    assert_eq!(serde_json::from_value::<Question>(json).unwrap(), question);
+}
+
+#[test]
+fn a_question_of_the_shape_before_the_initiative_field_reads_back_with_none() {
+    let mut json = serde_json::to_value(open()).unwrap();
+    assert!(json.get("initiative").is_none());
+    let question: Question = serde_json::from_value(json.clone()).unwrap();
+    assert_eq!(question.initiative, None);
+    assert_eq!(question.scope(), NoteScope::Mission(MissionId::new(7)));
+    json.as_object_mut().unwrap().remove("mission");
+    let project: Question = serde_json::from_value(json).unwrap();
+    assert_eq!(project.scope(), NoteScope::Project);
+}
+
+#[test]
+fn a_stored_question_holding_a_mission_and_an_initiative_is_invalid() {
+    let mut question = open();
+    question.initiative = Some(ini(1));
+    let error = QuestionError::TwoScopes {
+        mission: MissionId::new(7),
+        initiative: ini(1),
+    };
+    assert_eq!(
+        question.validate(),
+        Err(SnapshotIssue::Question {
+            question: qst(),
+            error
+        })
+    );
+    let mut blocking_at_an_initiative =
+        written_in(Role::Coder, AT_INI, false, Vec::new(), place(Some(1))).unwrap();
+    blocking_at_an_initiative.blocking = true;
+    assert!(matches!(
+        blocking_at_an_initiative.validate(),
+        Err(SnapshotIssue::Question {
+            error: QuestionError::CannotBlock,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -483,7 +594,7 @@ fn write_refuses_an_agent_without_a_session_and_the_human_with_one() {
         let refused = Question::write(
             qst(),
             no_session,
-            Some(MissionId::new(7)),
+            Some(place(None)),
             THIS,
             true,
             Vec::new(),
@@ -565,7 +676,7 @@ fn write_applies_every_text_and_option_rule_of_check() {
         Question::write(
             qst(),
             author(Role::Coder),
-            Some(MissionId::new(7)),
+            Some(place(None)),
             THIS,
             true,
             Vec::new(),
@@ -619,7 +730,7 @@ fn ask_is_a_blocking_question_at_its_mission_with_no_links() {
     let written = Question::write(
         qst(),
         author(Role::Coder),
-        Some(MissionId::new(7)),
+        Some(place(None)),
         THIS,
         true,
         Vec::new(),

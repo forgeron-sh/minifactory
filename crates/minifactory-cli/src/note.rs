@@ -10,14 +10,15 @@ use minifactory_model::debt::{Debt, DebtEvent};
 use minifactory_model::defect::{Defect, DefectEvent};
 use minifactory_model::note::{
     Actor as NoteActor, Effort, Evidence, Level, NoteAuthor, NoteError, NoteLink, NoteScope,
-    Priority, Severity,
+    Priority, SessionPlace, Severity,
 };
 use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::risk::{Risk, RiskEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
-    Decision, Drive, DriveId, EntityId, FixSnapshot, Initiative, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Question, Refusal, Role, Session, SessionId, Timestamp,
+    Decision, Drive, DriveId, EntityId, FixSnapshot, Initiative, InitiativeId, InitiativeStatus,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, Refusal, Role, Session,
+    SessionId, Timestamp,
 };
 use minifactory_store::{Record, Store, StoreError, Stored};
 use serde_json::json;
@@ -81,7 +82,7 @@ pub(crate) fn scope_text(scope: NoteScope) -> String {
     match scope {
         NoteScope::Project => "project".to_owned(),
         NoteScope::Mission(mission) => mission.to_string(),
-        NoteScope::Initiative => "initiative".to_owned(),
+        NoteScope::Initiative(initiative) => initiative.to_string(),
     }
 }
 
@@ -354,22 +355,36 @@ pub(crate) fn parse_link(what: &str, fix: &str, input: &str) -> Result<NoteLink,
 }
 
 pub(crate) fn parse_scope(what: &str, fix: &str, input: &str) -> Result<NoteScope, Failure> {
-    match input {
-        "project" => Ok(NoteScope::Project),
-        "initiative" => Ok(NoteScope::Initiative),
-        other => other
-            .parse::<MissionId>()
-            .map(NoteScope::Mission)
-            .map_err(|_| {
-                usage_with(
-                    what,
-                    format!(
-                        "scope {other:?} is none of project, initiative or a mission identifier"
-                    ),
-                    fix,
-                )
-            }),
+    if input == "project" {
+        return Ok(NoteScope::Project);
     }
+    if let Ok(mission) = input.parse::<MissionId>() {
+        return Ok(NoteScope::Mission(mission));
+    }
+    input
+        .parse::<InitiativeId>()
+        .map(NoteScope::Initiative)
+        .map_err(|_| {
+            usage_with(
+                what,
+                format!(
+                    "scope {input:?} is none of project, a mission identifier such as MIS-0001 or an initiative identifier such as INI-0001"
+                ),
+                fix,
+            )
+        })
+}
+
+/// The mission of a live session and the initiative that mission names, read from the
+/// stored mission under the lock: an agent cannot claim an initiative its mission lacks.
+pub(crate) fn place_of(store: &Store, mission: MissionId) -> Result<SessionPlace, Fault> {
+    let initiative = store
+        .read::<MissionSnapshot>(mission)?
+        .and_then(|entry| entry.snapshot.mission.initiative);
+    Ok(SessionPlace {
+        mission,
+        initiative,
+    })
 }
 
 /// The value of a property option the type requires.
@@ -483,7 +498,9 @@ struct Draft {
 fn write_refusal(error: NoteError) -> Failure {
     let refused = matches!(
         error,
-        NoteError::NotItsMission { .. } | NoteError::ProjectScope { .. }
+        NoteError::NotItsMission { .. }
+            | NoteError::NotItsInitiative { .. }
+            | NoteError::ProjectScope { .. }
     );
     let failure = Failure::new(WRITE, error, Some(WRITE_FIX.to_owned()));
     if refused { failure.refused() } else { failure }
@@ -543,13 +560,55 @@ pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink, fix: &str) ->
     }
 }
 
+/// Fails when the mission or initiative a scope names is not in this clone, or when the
+/// initiative is not `active`: DEC-0048 gives notes to an active initiative, so a draft,
+/// done or abandoned one takes none, whoever writes. The project always exists.
+pub(crate) fn check_scope_exists(what: &str, store: &Store, scope: NoteScope) -> Result<(), Fault> {
+    match scope {
+        NoteScope::Project => Ok(()),
+        NoteScope::Mission(mission) => {
+            if present::<MissionSnapshot>(store, mission)? {
+                Ok(())
+            } else {
+                Err(Failure::new(
+                    what,
+                    format!("scope {mission} does not exist in this repository"),
+                    Some("minifactory list missions".to_owned()),
+                )
+                .into())
+            }
+        }
+        NoteScope::Initiative(initiative) => match store.read::<Initiative>(initiative)? {
+            None => Err(Failure::new(
+                what,
+                format!("scope {initiative} does not exist in this repository"),
+                Some("minifactory list initiatives".to_owned()),
+            )
+            .into()),
+            Some(entry) => match entry.snapshot.status {
+                InitiativeStatus::Active => Ok(()),
+                status @ (InitiativeStatus::Draft
+                | InitiativeStatus::Done
+                | InitiativeStatus::Abandoned) => Err(Failure::new(
+                    what,
+                    format!(
+                        "scope {initiative} is {status}: only an active initiative takes notes"
+                    ),
+                    Some(format!("minifactory show {initiative}")),
+                )
+                .into()),
+            },
+        },
+    }
+}
+
 /// Writes one note of type `K` for `actor`, which `make` builds from its identifier.
 fn create<K: Kind>(
     store: &Store,
     actor: Actor,
     session: Option<SessionId>,
     draft: &Draft,
-    make: impl Fn(K::Id, NoteAuthor, Option<MissionId>) -> Result<K, NoteError>,
+    make: impl Fn(K::Id, NoteAuthor, Option<SessionPlace>) -> Result<K, NoteError>,
 ) -> Result<View, Failure> {
     let role = role_of(actor);
     let from = FromSession {
@@ -559,7 +618,7 @@ fn create<K: Kind>(
     };
     let writer = writer(store)?;
     retried(WRITE, "minifactory status", || {
-        let (author, session_mission) = match session {
+        let (author, place) = match session {
             Some(id) => {
                 let live = live_session(writer.store(), id, role, &from)?;
                 (
@@ -567,7 +626,7 @@ fn create<K: Kind>(
                         role,
                         session: Some(id),
                     },
-                    Some(live.mission),
+                    Some(place_of(writer.store(), live.mission)?),
                 )
             }
             None => (
@@ -581,22 +640,13 @@ fn create<K: Kind>(
         // Everything the model checks, before the counter moves. The identifier is not
         // known yet: the only check it changes is a link to the note itself, which names
         // an identifier no clone holds, so the existence checks below refuse it first.
-        make(K::Id::from_number(u32::MAX), author, session_mission).map_err(write_refusal)?;
-        if let NoteScope::Mission(mission) = draft.scope
-            && !present::<MissionSnapshot>(writer.store(), mission)?
-        {
-            return Err(Failure::new(
-                WRITE,
-                format!("scope {mission} does not exist in this repository"),
-                Some("minifactory list missions".to_owned()),
-            )
-            .into());
-        }
+        make(K::Id::from_number(u32::MAX), author, place).map_err(write_refusal)?;
+        check_scope_exists(WRITE, writer.store(), draft.scope)?;
         for link in &draft.links {
             point_at(WRITE, writer.store(), link, "minifactory list missions")?;
         }
         let id = writer.allocate::<K::Id>(role)?;
-        let note = make(id, author, session_mission).map_err(write_refusal)?;
+        let note = make(id, author, place).map_err(write_refusal)?;
         writer.append::<K>(id, None, &Record::Created(note.clone()), role)?;
         Ok(note.view())
     })
@@ -632,14 +682,14 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
     let (title, body, scope, links) = (&draft.title, &draft.body, draft.scope, draft.links.clone());
     let view = match &draft.properties {
         Properties::Debt { priority, effort } => {
-            create::<Debt>(&store, actor, session, &draft, |id, author, mission| {
+            create::<Debt>(&store, actor, session, &draft, |id, author, place| {
                 Debt::write(
                     id,
                     title,
                     body,
                     scope,
                     author,
-                    mission,
+                    place,
                     links.clone(),
                     *priority,
                     *effort,
@@ -652,14 +702,14 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
             effort,
             evidence,
             actor: danger,
-        } => create::<Defect>(&store, actor, session, &draft, |id, author, mission| {
+        } => create::<Defect>(&store, actor, session, &draft, |id, author, place| {
             Defect::write(
                 id,
                 title,
                 body,
                 scope,
                 author,
-                mission,
+                place,
                 links.clone(),
                 *severity,
                 *effort,
@@ -671,57 +721,53 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
         Properties::Risk {
             severity,
             actor: danger,
-        } => create::<Risk>(&store, actor, session, &draft, |id, author, mission| {
+        } => create::<Risk>(&store, actor, session, &draft, |id, author, place| {
             Risk::write(
                 id,
                 title,
                 body,
                 scope,
                 author,
-                mission,
+                place,
                 links.clone(),
                 *severity,
                 *danger,
                 written_at,
             )
         }),
-        Properties::Note => {
-            create::<Note>(&store, actor, session, &draft, |id, author, mission| {
-                Note::write(
-                    id,
-                    title,
-                    body,
-                    scope,
-                    author,
-                    mission,
-                    links.clone(),
-                    written_at,
-                )
-            })
-        }
-        Properties::Trap => {
-            create::<Trap>(&store, actor, session, &draft, |id, author, mission| {
-                Trap::write(
-                    id,
-                    title,
-                    body,
-                    scope,
-                    author,
-                    mission,
-                    links.clone(),
-                    written_at,
-                )
-            })
-        }
+        Properties::Note => create::<Note>(&store, actor, session, &draft, |id, author, place| {
+            Note::write(
+                id,
+                title,
+                body,
+                scope,
+                author,
+                place,
+                links.clone(),
+                written_at,
+            )
+        }),
+        Properties::Trap => create::<Trap>(&store, actor, session, &draft, |id, author, place| {
+            Trap::write(
+                id,
+                title,
+                body,
+                scope,
+                author,
+                place,
+                links.clone(),
+                written_at,
+            )
+        }),
         Properties::Alert { level } => {
-            create::<Alert>(&store, actor, session, &draft, |id, author, mission| {
+            create::<Alert>(&store, actor, session, &draft, |id, author, place| {
                 Alert::write(
                     id,
                     title,
                     body,
                     scope,
                     author,
-                    mission,
+                    place,
                     links.clone(),
                     *level,
                     written_at,

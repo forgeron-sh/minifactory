@@ -663,3 +663,41 @@ fn run_form_env(dir: &Path, form: &str, env: &[(&str, &str)], args: &[&str]) -> 
         stderr: String::from_utf8(output.stderr).unwrap(),
     }
 }
+
+/// A repository with INI-0001 and INI-0002 active, INI-0003 draft, INI-0004 done and
+/// INI-0005 abandoned. The missions are created from plans (MIS-0083): MIS-0001 names
+/// INI-0001, MIS-0002 names INI-0002, MIS-0003 names none and MIS-0004 names INI-0003.
+pub fn with_initiatives() -> Repo {
+    let repo = Repo::new();
+    crate::drive::code_commit(&repo);
+    step(&repo.path, &["init"]);
+    for title in ["One", "Two", "Three", "Four", "Five"] {
+        step(
+            &repo.path,
+            &["initiative", "new", "--title", title, "--goal", "A goal."],
+        );
+    }
+    for id in ["INI-0001", "INI-0002", "INI-0004"] {
+        step(&repo.path, &["initiative", "activate", id]);
+    }
+    step(&repo.path, &["initiative", "done", "INI-0004"]);
+    step(&repo.path, &["initiative", "abandon", "INI-0005"]);
+    for (title, initiative) in [
+        ("First", Some("INI-0001")),
+        ("Second", Some("INI-0002")),
+        ("Third", None),
+        ("Fourth", Some("INI-0003")),
+    ] {
+        let mut text = plan_text(title, &[]);
+        if let Some(initiative) = initiative {
+            text = text.replacen(
+                "model = \"sonnet\"\n",
+                &format!("model = \"sonnet\"\ninitiative = \"{initiative}\"\n"),
+                1,
+            );
+        }
+        let plan = plan_file(&repo.outside(), "plan", &text);
+        step(&repo.path, &["mission", "new", "--from", &plan]);
+    }
+    repo
+}

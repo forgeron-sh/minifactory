@@ -4,8 +4,8 @@
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
-    EntityKind, MissionSnapshot, Question, QuestionError, QuestionEvent, QuestionId, Role, Session,
-    SessionEnd, SessionId, Snapshot,
+    EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Session, SessionEnd,
+    SessionId, Snapshot,
 };
 use minifactory_store::{Record, Store};
 use serde_json::json;
@@ -13,7 +13,9 @@ use serde_json::json;
 use crate::actor::{Actor, require_human};
 use crate::drive::role_of;
 use crate::failure::Failure;
-use crate::note::{parse_link, parse_scope, point_at, present, scope_text, usage_with};
+use crate::note::{
+    check_scope_exists, parse_link, parse_scope, place_of, point_at, scope_text, usage_with,
+};
 use crate::output::Output;
 use crate::run::SESSION_VAR;
 use crate::shown;
@@ -128,7 +130,11 @@ fn rule(error: QuestionError) -> Failure {
     let refused = matches!(
         error,
         QuestionError::NotAnAgent { .. }
-            | QuestionError::Note(NoteError::NotItsMission { .. } | NoteError::ProjectScope { .. })
+            | QuestionError::Note(
+                NoteError::NotItsMission { .. }
+                    | NoteError::NotItsInitiative { .. }
+                    | NoteError::ProjectScope { .. }
+            )
     );
     let failure = Failure::new(ASK, error, Some(ASK_FIX.to_owned()));
     if refused { failure.refused() } else { failure }
@@ -169,7 +175,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     if actor == Actor::Human && scope.is_none() {
         return Err(usage_with(
             ASK,
-            "the human asks at a scope: pass --scope project or --scope <MIS-ID>",
+            "the human asks at a scope: pass --scope project, --scope <MIS-ID> or --scope <INI-ID>",
             ASK_FIX,
         )
         .into());
@@ -185,7 +191,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
-        let (author, session_mission) = match session {
+        let (author, place) = match session {
             Some(id) => {
                 let live = live_session(writer.store(), id, role, &from)?;
                 (
@@ -193,7 +199,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
                         role,
                         session: Some(id),
                     },
-                    Some(live.mission),
+                    Some(place_of(writer.store(), live.mission)?),
                 )
             }
             None => (
@@ -204,9 +210,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
                 None,
             ),
         };
-        let scope = match (scope, session_mission) {
+        let scope = match (scope, place) {
             (Some(scope), _) => scope,
-            (None, Some(mission)) => NoteScope::Mission(mission),
+            (None, Some(place)) => NoteScope::Mission(place.mission),
             (None, None) => {
                 return Err(
                     usage_with(ASK, "a question needs a scope: pass --scope", ASK_FIX).into(),
@@ -216,13 +222,13 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         // What can block is an agent at its own mission: its calls from before this
         // option keep their meaning.
         let blocking = blocking.unwrap_or_else(|| {
-            session_mission.is_some_and(|mission| scope == NoteScope::Mission(mission))
+            place.is_some_and(|place| scope == NoteScope::Mission(place.mission))
         });
         // Everything the model checks, before the counter moves.
         Question::write(
             QuestionId::new(u32::MAX),
             author,
-            session_mission,
+            place,
             scope,
             blocking,
             links.clone(),
@@ -231,16 +237,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
             now(),
         )
         .map_err(rule)?;
-        if let NoteScope::Mission(mission) = scope
-            && !present::<MissionSnapshot>(writer.store(), mission)?
-        {
-            return Err(Failure::new(
-                ASK,
-                format!("scope {mission} does not exist in this repository"),
-                Some("minifactory list missions".to_owned()),
-            )
-            .into());
-        }
+        check_scope_exists(ASK, writer.store(), scope)?;
         for link in &links {
             point_at(ASK, writer.store(), link, "minifactory list missions")?;
         }
@@ -248,7 +245,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         let question = Question::write(
             id,
             author,
-            session_mission,
+            place,
             scope,
             blocking,
             links.clone(),

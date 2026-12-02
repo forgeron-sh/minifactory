@@ -381,7 +381,8 @@ pub struct NotesArgs {
     /// Only the notes of this type.
     #[arg(long = "type", value_name = "TYPE")]
     pub kind: Option<ListedType>,
-    /// Only the notes at this scope: project, or the identifier of a mission.
+    /// Only the notes at this scope: project, or the identifier of a mission or of an
+    /// initiative.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: Option<String>,
     /// Only the notes with a code link that one of this mission's touches matches.
@@ -422,7 +423,7 @@ pub struct NoteWrite {
     /// Several lines, at most 2048 bytes.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub body: Option<String>,
-    /// project, or the identifier of a mission.
+    /// project, or the identifier of a mission or of an active initiative.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: String,
     /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
@@ -521,8 +522,8 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
-        /// project, or the identifier of a mission; an agent's own mission by default, required
-        /// for the human.
+        /// project, or the identifier of a mission or of an active initiative; an agent's own
+        /// mission by default, required for the human.
         #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
         scope: Option<String>,
         /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.

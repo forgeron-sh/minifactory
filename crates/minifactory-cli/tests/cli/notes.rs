@@ -562,6 +562,9 @@ fn a_command_line_that_makes_no_sense_is_a_usage_error() {
             usage(&args);
         }
         usage(&write_args(kind, "elsewhere", "T"));
+        // The bare word and a malformed identifier name no initiative.
+        usage(&write_args(kind, "initiative", "T"));
+        usage(&write_args(kind, "INI-1", "T"));
     }
     let mut args = write_args(&TYPES[0], "project", "T");
     args.extend(["--priority", "huge"]);
@@ -576,12 +579,11 @@ fn a_command_line_that_makes_no_sense_is_a_usage_error() {
 #[test]
 fn a_write_the_model_or_the_clone_refuses_fails_and_moves_no_counter() {
     let repo = seeded();
-    let cases: [(Vec<&str>, &str); 5] = [
+    let cases: [(Vec<&str>, &str); 4] = [
         (vec!["--title", " "], "blank"),
         (vec!["--link", "MIS-0099"], "MIS-0099"),
         (vec!["--link", "DRV-0099:a.md"], "DRV-0099"),
         (vec!["--scope", "MIS-0099"], "MIS-0099"),
-        (vec!["--scope", "initiative"], "DEC-0048"),
     ];
     for kind in &TYPES {
         for (extra, expected) in &cases {
@@ -693,7 +695,7 @@ fn each_move_is_accepted_on_each_type_that_has_it_and_follows_the_roles() {
                     let shown = match scope {
                         NoteScope::Project => "project".to_owned(),
                         NoteScope::Mission(mission) => mission.to_string(),
-                        NoteScope::Initiative => panic!("initiative"),
+                        NoteScope::Initiative(initiative) => initiative.to_string(),
                     };
                     let first = run.stdout.lines().next().unwrap();
                     assert!(
@@ -1781,7 +1783,7 @@ fn written(repo: &Repo, word: &str, scope: &str, extra: &[&str]) -> String {
 }
 
 #[test]
-fn scope_keeps_the_notes_at_that_scope_and_initiative_names_its_decision() {
+fn scope_keeps_the_notes_at_that_scope_and_the_bare_word_initiative_is_a_usage_error() {
     let repo = seeded();
     let at_project = written(&repo, "note", "project", &[]);
     let first = written(&repo, "trap", "MIS-0001", &[]);
@@ -1808,8 +1810,10 @@ fn scope_keeps_the_notes_at_that_scope_and_initiative_names_its_decision() {
         sorted(vec![at_project, first])
     );
     assert_eq!(ids(&listing(&repo, &["--scope", "MIS-0001"])), [also_first]);
-    let line = usage_refused(&repo, &["--scope", "initiative"]);
-    assert!(line.contains("DEC-0048"), "{line}");
+    for bare in ["initiative", "INI-1"] {
+        let line = usage_refused(&repo, &["--scope", bare]);
+        assert!(line.contains("INI-0001"), "{line}");
+    }
     let line = usage_refused(&repo, &["--scope", "somewhere"]);
     assert!(line.contains("somewhere"), "{line}");
 }
@@ -3040,4 +3044,222 @@ fn a_question_is_not_written_by_note_write_and_the_notes_commands_leave_it_alone
         assert_eq!(run.code, 1, "{mv}: {}", run.stderr);
     }
     assert_eq!(state_of(&repo.path), before);
+}
+
+// MIS-0084 milestone 2: writing at an initiative.
+
+/// The identifier a successful `note write` printed.
+fn written_id(run: &Run) -> String {
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
+}
+
+#[test]
+fn the_human_writes_each_type_at_an_active_initiative_and_the_line_and_json_carry_it() {
+    let repo = with_initiatives();
+    for kind in &TYPES {
+        for (number, initiative) in [(1, "INI-0001"), (2, "INI-0002")] {
+            let args = write_args(kind, initiative, "At an initiative");
+            let run = with(&repo.path, None, None, &args);
+            assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+            let id = format!("{}-{number:04}", kind.prefix);
+            assert_eq!(
+                run.stdout.trim_end(),
+                format!(
+                    "{} {id} {} {initiative} At an initiative",
+                    kind.word, kind.first
+                )
+            );
+            assert_eq!(
+                scope_of(&repo, &id),
+                NoteScope::Initiative(initiative.parse().unwrap())
+            );
+        }
+        let mut args = write_args(kind, "INI-0001", "Json");
+        args.push("--json");
+        let run = with(&repo.path, None, None, &args);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert_eq!(run.json()["scope"], "INI-0001", "{}", kind.word);
+    }
+}
+
+#[test]
+fn each_agent_role_writes_each_type_at_its_missions_initiative() {
+    let repo = with_initiatives();
+    let store = repo.store();
+    for (marker, role) in AGENTS {
+        let id = session(&store, MissionId::new(1), role, &[]);
+        for kind in &TYPES {
+            let mut args = write_args(kind, "INI-0001", "From a session");
+            args.push("--json");
+            let run = with(&repo.path, Some(marker), Some(&id.to_string()), &args);
+            assert_eq!(run.code, 0, "{marker} {args:?}: {}", run.stderr);
+            let value = run.json();
+            assert_eq!(value["scope"], "INI-0001");
+            assert_eq!(value["author"], marker);
+            let note = value["id"].as_str().unwrap();
+            assert_eq!(author_of(&repo, note), (role, Some(id)), "{note}");
+            assert_eq!(
+                scope_of(&repo, note),
+                NoteScope::Initiative("INI-0001".parse().unwrap())
+            );
+        }
+    }
+}
+
+#[test]
+fn an_agent_is_refused_another_initiative_and_a_mission_that_names_none() {
+    let repo = with_initiatives();
+    let store = repo.store();
+    // MIS-0001 names INI-0001, MIS-0003 names none, MIS-0004 names INI-0003.
+    for (marker, role) in AGENTS {
+        for (mission, initiative) in [(1, "INI-0002"), (3, "INI-0001"), (4, "INI-0001")] {
+            let id = session(&store, MissionId::new(mission), role, &[]).to_string();
+            for kind in &TYPES {
+                let args = write_args(kind, initiative, "Elsewhere");
+                let line = fails(&repo, 3, Some(marker), Some(&id), &args);
+                assert!(line.contains(initiative), "{marker} {mission}: {line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_write_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter() {
+    let repo = with_initiatives();
+    let store = repo.store();
+    let cases = [
+        ("INI-0099", "minifactory list initiatives"),
+        ("INI-0003", "draft"),
+        ("INI-0004", "done"),
+        ("INI-0005", "abandoned"),
+    ];
+    let coder = session(&store, MissionId::new(4), Role::Coder, &[]).to_string();
+    for kind in &TYPES {
+        for (initiative, expected) in cases {
+            let args = write_args(kind, initiative, "Refused");
+            let line = fails(&repo, 1, None, None, &args);
+            assert!(line.contains(expected), "{initiative}: {line}");
+            assert!(line.contains(initiative), "{initiative}: {line}");
+        }
+        // An agent at the draft initiative its own mission names: the status refuses.
+        let args = write_args(kind, "INI-0003", "Refused");
+        let line = fails(&repo, 1, Some("coder"), Some(&coder), &args);
+        assert!(line.contains("draft"), "{line}");
+    }
+    // Nothing was allocated by any of them.
+    let run = with(
+        &repo.path,
+        None,
+        None,
+        &write_args(&TYPES[0], "INI-0001", "First"),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(written_id(&run), "DBT-0001");
+}
+
+#[test]
+fn a_reviewer_moves_a_debt_at_an_initiative_to_the_project() {
+    let repo = with_initiatives();
+    let args = write_args(&TYPES[0], "INI-0001", "Moves up");
+    let run = with(&repo.path, None, None, &args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let id = written_id(&run);
+    let moved = with(
+        &repo.path,
+        Some("reviewer"),
+        None,
+        &["note", "move-to-project", &id],
+    );
+    assert_eq!(moved.code, 0, "{}", moved.stderr);
+    assert_eq!(scope_of(&repo, &id), NoteScope::Project);
+    // Already at the project: the model refuses a second move.
+    let again = with(
+        &repo.path,
+        Some("reviewer"),
+        None,
+        &["note", "move-to-project", &id],
+    );
+    assert_eq!(again.code, 1, "{}", again.stderr);
+}
+
+// MIS-0084 milestone 3: reading at an initiative.
+
+/// The lines of `notes` with `args` whose first word is a note type or `question`.
+fn note_lines(repo: &Repo, args: &[&str]) -> Vec<Vec<String>> {
+    listing(repo, args)
+        .stdout
+        .lines()
+        .map(|line| {
+            line.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .filter(|fields| fields.len() > 2 && fields[0] != "stray")
+        .collect()
+}
+
+#[test]
+fn notes_scope_names_an_initiative_and_keeps_its_notes_and_questions_only() {
+    let repo = with_initiatives();
+    let write = |word: &str, scope: &str, extra: &[&str]| -> String {
+        let kind = kind_of(word);
+        let mut args = write_args(kind, scope, "T");
+        args.extend_from_slice(extra);
+        let run = with(&repo.path, None, None, &args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+        written_id(&run)
+    };
+    let trap = write("trap", "INI-0001", &[]);
+    let alert = write("alert", "INI-0001", &[]);
+    let debt_two = write("debt", "INI-0002", &[]);
+    let at_project = write("note", "project", &[]);
+    let at_mission = write("debt", "MIS-0001", &[]);
+    let ask = |scope: &str| {
+        let run = with(
+            &repo.path,
+            None,
+            None,
+            &["question", "ask", "Which?", "--scope", scope],
+        );
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        written_id_of_question(&run)
+    };
+    let question = ask("INI-0001");
+    let question_two = ask("INI-0002");
+    let question_project = ask("project");
+
+    let rows = note_lines(&repo, &["--scope", "INI-0001"]);
+    let mut found: Vec<&str> = rows.iter().map(|row| row[1].as_str()).collect();
+    found.sort_unstable();
+    let mut want = vec![trap.as_str(), alert.as_str(), question.as_str()];
+    want.sort_unstable();
+    assert_eq!(found, want);
+    for row in &rows {
+        // `<type> <id> <status> <scope> ...`
+        assert_eq!(row[3], "INI-0001", "{row:?}");
+    }
+    let json = listing(&repo, &["--scope", "INI-0001", "--json"]).json_lines();
+    assert_eq!(json.len(), 3);
+    assert!(
+        json.iter().all(|row| row["scope"] == "INI-0001"),
+        "{json:?}"
+    );
+    // The other scopes keep what they kept.
+    let other = |scope: &str| -> Vec<String> {
+        let mut ids: Vec<String> = note_lines(&repo, &["--scope", scope])
+            .iter()
+            .map(|row| row[1].clone())
+            .collect();
+        ids.sort();
+        ids
+    };
+    assert_eq!(other("INI-0002"), sorted(vec![debt_two, question_two]));
+    assert_eq!(other("project"), sorted(vec![at_project, question_project]));
+    assert_eq!(other("MIS-0001"), vec![at_mission]);
+    assert!(other("INI-0003").is_empty());
+}
+
+/// The identifier a successful `question ask` printed.
+fn written_id_of_question(run: &Run) -> String {
+    run.stdout.split_whitespace().nth(1).unwrap().to_owned()
 }

@@ -231,7 +231,7 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
             since: Some(alert.base.written_at),
             mission: match alert.base.scope {
                 NoteScope::Mission(mission) => Some(mission),
-                NoteScope::Project | NoteScope::Initiative => None,
+                NoteScope::Project | NoteScope::Initiative(_) => None,
             },
             held: None,
             non_blocking: false,

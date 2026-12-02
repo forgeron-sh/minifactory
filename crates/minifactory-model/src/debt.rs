@@ -6,9 +6,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::id::{DebtId, EntityId, MissionId};
+use crate::id::{DebtId, EntityId};
 use crate::note::{
-    Effort, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Priority, check_line, check_link,
+    Effort, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Priority, SessionPlace,
+    check_line, check_link,
 };
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
@@ -70,7 +71,7 @@ pub struct Debt {
 }
 
 impl Debt {
-    /// A debt as its author writes it: open, with no claim. `session_mission` is the
+    /// A debt as its author writes it: open, with no claim. `place` is the
     /// mission of the author's session, or `None` for the human.
     #[expect(
         clippy::too_many_arguments,
@@ -82,21 +83,13 @@ impl Debt {
         body: impl Into<String>,
         scope: NoteScope,
         author: NoteAuthor,
-        session_mission: Option<MissionId>,
+        place: Option<SessionPlace>,
         links: Vec<NoteLink>,
         priority: Priority,
         effort: Effort,
         written_at: Timestamp,
     ) -> Result<Self, NoteError> {
-        let base = NoteBase::new(
-            title,
-            body,
-            scope,
-            author,
-            session_mission,
-            links,
-            written_at,
-        )?;
+        let base = NoteBase::new(title, body, scope, author, place, links, written_at)?;
         base.check_not_linked_to(EntityId::Debt(id))?;
         Ok(Self {
             id,
@@ -283,9 +276,6 @@ impl Snapshot for Debt {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if self.base.scope == NoteScope::Initiative {
-            return Err(issue(NoteError::InitiativeScope));
-        }
         self.base.check_not_linked_to(note).map_err(issue)?;
         for (index, claim) in self.claims.iter().enumerate() {
             if !matches!(claim.by, Role::Coder | Role::Fixer) {

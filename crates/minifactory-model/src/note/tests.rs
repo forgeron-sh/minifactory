@@ -15,6 +15,24 @@ fn mis(n: u32) -> MissionId {
     MissionId::new(n)
 }
 
+fn place(n: u32) -> Option<SessionPlace> {
+    Some(SessionPlace {
+        mission: mis(n),
+        initiative: None,
+    })
+}
+
+fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
+    Some(SessionPlace {
+        mission: mis(n),
+        initiative: Some(ini(initiative)),
+    })
+}
+
+fn ini(n: u32) -> crate::id::InitiativeId {
+    crate::id::InitiativeId::new(n)
+}
+
 fn agent(role: Role) -> NoteAuthor {
     NoteAuthor {
         role,
@@ -48,7 +66,7 @@ fn base(
     body: &str,
     scope: NoteScope,
     author: NoteAuthor,
-    mission: Option<MissionId>,
+    mission: Option<SessionPlace>,
     links: Vec<NoteLink>,
 ) -> Result<NoteBase, NoteError> {
     NoteBase::new(title, body, scope, author, mission, links, at(100))
@@ -60,7 +78,7 @@ fn plain(title: &str, body: &str, links: Vec<NoteLink>) -> Result<NoteBase, Note
         body,
         NoteScope::Mission(mis(7)),
         agent(Role::Coder),
-        Some(mis(7)),
+        place(7),
         links,
     )
 }
@@ -159,7 +177,7 @@ fn an_agent_has_a_session_and_the_human_has_none() {
                 "",
                 NoteScope::Mission(mis(7)),
                 without,
-                Some(mis(7)),
+                place(7),
                 vec![]
             )
             .unwrap_err(),
@@ -406,7 +424,7 @@ fn an_agent_writes_at_its_own_mission_and_never_at_another() {
                 "",
                 NoteScope::Mission(mis(7)),
                 agent(role),
-                Some(mis(7)),
+                place(7),
                 vec![]
             )
             .is_ok(),
@@ -418,7 +436,7 @@ fn an_agent_writes_at_its_own_mission_and_never_at_another() {
                 "",
                 NoteScope::Mission(mis(8)),
                 agent(role),
-                Some(mis(7)),
+                place(7),
                 vec![]
             )
             .unwrap_err(),
@@ -457,21 +475,13 @@ fn the_project_scope_is_for_the_reviewer_and_the_human() {
             agent(role)
         };
         assert!(
-            base("t", "", NoteScope::Project, author, Some(mis(7)), vec![]).is_ok(),
+            base("t", "", NoteScope::Project, author, place(7), vec![]).is_ok(),
             "{role}"
         );
     }
     for role in [Role::Author, Role::Coder, Role::Fixer] {
         assert_eq!(
-            base(
-                "t",
-                "",
-                NoteScope::Project,
-                agent(role),
-                Some(mis(7)),
-                vec![]
-            )
-            .unwrap_err(),
+            base("t", "", NoteScope::Project, agent(role), place(7), vec![]).unwrap_err(),
             NoteError::ProjectScope { role },
             "{role}"
         );
@@ -479,23 +489,68 @@ fn the_project_scope_is_for_the_reviewer_and_the_human() {
 }
 
 #[test]
-fn nobody_writes_at_the_initiative_scope_and_the_error_names_dec_0048() {
-    for role in [
-        Role::Author,
-        Role::Coder,
-        Role::Reviewer,
-        Role::Fixer,
-        HUMAN,
-    ] {
-        let author = if role.is_human() {
-            human()
-        } else {
-            agent(role)
-        };
-        let error = base("t", "", NoteScope::Initiative, author, Some(mis(7)), vec![]).unwrap_err();
-        assert_eq!(error, NoteError::InitiativeScope, "{role}");
-        assert!(error.to_string().contains("DEC-0048"), "{role}");
+fn the_human_and_an_agent_at_its_missions_initiative_write_at_an_initiative() {
+    let at_ini = |author: NoteAuthor, place: Option<SessionPlace>, initiative: u32| {
+        base(
+            "t",
+            "",
+            NoteScope::Initiative(ini(initiative)),
+            author,
+            place,
+            vec![],
+        )
+    };
+    assert!(at_ini(human(), None, 1).is_ok());
+    assert!(at_ini(human(), None, 2).is_ok());
+    for role in AGENTS {
+        assert!(at_ini(agent(role), placed(7, 1), 1).is_ok(), "{role}");
+        for (place, initiative) in [
+            (placed(7, 2), 1),
+            (placed(7, 1), 2),
+            (place(7), 1),
+            (None, 1),
+        ] {
+            assert_eq!(
+                at_ini(agent(role), place, initiative).unwrap_err(),
+                NoteError::NotItsInitiative {
+                    role,
+                    initiative: ini(initiative)
+                },
+                "{role}"
+            );
+        }
     }
+}
+
+#[test]
+fn check_scope_gives_each_author_the_answer_it_had_at_the_project_and_at_a_mission() {
+    for place in [place(7), placed(7, 1)] {
+        for role in AGENTS {
+            let author = agent(role);
+            assert_eq!(
+                check_scope(&author, place, &NoteScope::Mission(mis(7))),
+                Ok(())
+            );
+            assert_eq!(
+                check_scope(&author, place, &NoteScope::Mission(mis(8))),
+                Err(NoteError::NotItsMission {
+                    role,
+                    mission: mis(8)
+                })
+            );
+            let at_project = check_scope(&author, place, &NoteScope::Project);
+            if role == Role::Reviewer {
+                assert_eq!(at_project, Ok(()));
+            } else {
+                assert_eq!(at_project, Err(NoteError::ProjectScope { role }));
+            }
+        }
+    }
+    assert_eq!(check_scope(&human(), None, &NoteScope::Project), Ok(()));
+    assert_eq!(
+        check_scope(&human(), None, &NoteScope::Mission(mis(8))),
+        Ok(())
+    );
 }
 
 #[test]
@@ -524,13 +579,13 @@ fn the_scopes_and_links_are_written_as_snake_case_text() {
         "\"project\""
     );
     assert_eq!(
-        serde_json::to_string(&NoteScope::Initiative).unwrap(),
-        "\"initiative\""
+        serde_json::to_string(&NoteScope::Initiative(ini(1))).unwrap(),
+        "{\"initiative\":\"INI-0001\"}"
     );
     for scope in [
         NoteScope::Project,
         NoteScope::Mission(mis(3)),
-        NoteScope::Initiative,
+        NoteScope::Initiative(ini(1)),
     ] {
         let json = serde_json::to_string(&scope).unwrap();
         assert_eq!(serde_json::from_str::<NoteScope>(&json).unwrap(), scope);

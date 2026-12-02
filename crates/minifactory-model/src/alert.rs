@@ -6,8 +6,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::debt::StatusRecord;
-use crate::id::{AlertId, EntityId, MissionId};
-use crate::note::{Level, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope};
+use crate::id::{AlertId, EntityId};
+use crate::note::{Level, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
@@ -55,7 +55,7 @@ pub struct Alert {
 
 impl Alert {
     /// An alert as its author raises it: `raised`, linking at least one entity.
-    /// `session_mission` is the mission of the author's session, or `None` for the human.
+    /// `place` is the mission of the author's session, or `None` for the human.
     #[expect(
         clippy::too_many_arguments,
         reason = "each is a field the author gives when writing; a parameter struct would only rename them"
@@ -66,20 +66,12 @@ impl Alert {
         body: impl Into<String>,
         scope: NoteScope,
         author: NoteAuthor,
-        session_mission: Option<MissionId>,
+        place: Option<SessionPlace>,
         links: Vec<NoteLink>,
         level: Level,
         written_at: Timestamp,
     ) -> Result<Self, NoteError> {
-        let base = NoteBase::new(
-            title,
-            body,
-            scope,
-            author,
-            session_mission,
-            links,
-            written_at,
-        )?;
+        let base = NoteBase::new(title, body, scope, author, place, links, written_at)?;
         let note = EntityId::Alert(id);
         base.check_not_linked_to(note)?;
         base.check_entity_link(note)?;
@@ -218,9 +210,6 @@ impl Snapshot for Alert {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if self.base.scope == NoteScope::Initiative {
-            return Err(issue(NoteError::InitiativeScope));
-        }
         self.base.check_not_linked_to(note).map_err(issue)?;
         self.base.check_entity_link(note).map_err(issue)?;
         let (acknowledged, closed) = match (self.status, &self.acknowledged, &self.closed) {

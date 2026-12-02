@@ -9,7 +9,8 @@ use minifactory_model::alert::{Alert, AlertEvent};
 use minifactory_model::debt::{Debt, DebtEvent};
 use minifactory_model::defect::{Defect, DefectEvent};
 use minifactory_model::note::{
-    Actor, Effort, Evidence, Level, NoteAuthor, NoteLink, NoteScope, Priority, Severity,
+    Actor, Effort, Evidence, Level, NoteAuthor, NoteLink, NoteScope, Priority, SessionPlace,
+    Severity,
 };
 use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::risk::{Risk, RiskEvent};
@@ -70,7 +71,10 @@ impl Kind for Debt {
             "",
             scope(),
             author(),
-            Some(MissionId::new(1)),
+            Some(SessionPlace {
+                mission: MissionId::new(1),
+                initiative: None,
+            }),
             links(),
             Priority::Medium,
             Effort::S,
@@ -118,7 +122,10 @@ impl Kind for Defect {
             "",
             scope(),
             author(),
-            Some(MissionId::new(1)),
+            Some(SessionPlace {
+                mission: MissionId::new(1),
+                initiative: None,
+            }),
             links(),
             Severity::Medium,
             Effort::S,
@@ -168,7 +175,10 @@ impl Kind for Risk {
             "",
             scope(),
             author(),
-            Some(MissionId::new(1)),
+            Some(SessionPlace {
+                mission: MissionId::new(1),
+                initiative: None,
+            }),
             links(),
             Severity::Medium,
             Actor::NormalUse,
@@ -215,7 +225,10 @@ impl Kind for Note {
             "",
             scope(),
             author(),
-            Some(MissionId::new(1)),
+            Some(SessionPlace {
+                mission: MissionId::new(1),
+                initiative: None,
+            }),
             links(),
             t(0),
         )
@@ -249,7 +262,10 @@ impl Kind for Trap {
             "",
             scope(),
             author(),
-            Some(MissionId::new(1)),
+            Some(SessionPlace {
+                mission: MissionId::new(1),
+                initiative: None,
+            }),
             links(),
             t(0),
         )
@@ -285,7 +301,10 @@ impl Kind for Alert {
             "",
             scope(),
             author(),
-            Some(MissionId::new(1)),
+            Some(SessionPlace {
+                mission: MissionId::new(1),
+                initiative: None,
+            }),
             links(),
             Level::Warning,
             t(0),

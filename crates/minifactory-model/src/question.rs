@@ -7,8 +7,8 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{MissionId, QuestionId, SessionId};
-use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope};
+use crate::id::{InitiativeId, MissionId, QuestionId, SessionId};
+use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 
@@ -25,10 +25,14 @@ pub struct Answer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Question {
     pub id: QuestionId,
-    /// Its scope: a mission, or none for the project. A question stored before DEC-0049
-    /// always has one. The initiative cannot be stored until DEC-0048.
+    /// Its scope when it is a mission's. A question stored before DEC-0049 always has one;
+    /// none with no initiative either is the project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mission: Option<MissionId>,
+    /// Its scope when it is an initiative's (DEC-0048): never beside a mission. Questions
+    /// stored before this field read back with none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initiative: Option<InitiativeId>,
     /// The session that asked; none for the human.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<SessionId>,
@@ -69,9 +73,14 @@ pub enum QuestionError {
     #[error(transparent)]
     Note(#[from] NoteError),
     #[error(
-        "only an agent's question at its own mission can block: a human, or the project scope, has no role to stop"
+        "only an agent's question at its own mission can block: a human, the project scope or an initiative has no role to stop"
     )]
     CannotBlock,
+    #[error("a question holds both {mission} and {initiative}: it has one scope")]
+    TwoScopes {
+        mission: MissionId,
+        initiative: InitiativeId,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -140,6 +149,12 @@ impl Question {
         Self::check_content(&self.text, &self.options)?;
         self.author().check()?;
         note::check_links(&self.links)?;
+        if let (Some(mission), Some(initiative)) = (self.mission, self.initiative) {
+            return Err(QuestionError::TwoScopes {
+                mission,
+                initiative,
+            });
+        }
         if self.blocking && (self.role.is_human() || self.mission.is_none()) {
             return Err(QuestionError::CannotBlock);
         }
@@ -161,6 +176,7 @@ impl Question {
         Ok(Self {
             id,
             mission: Some(mission),
+            initiative: None,
             session: Some(session),
             role,
             text,
@@ -173,8 +189,8 @@ impl Question {
     }
 
     /// Any question, as `author` asks it at `scope`, after every check of asking.
-    /// `session_mission` is the mission of the author's session, which only an agent has.
-    /// Only an agent at a mission can block: DEC-0017 stops "the role on its mission".
+    /// `place` is the mission of the author's session and its initiative, which only an
+    /// agent has. Only an agent at a mission can block: DEC-0017 stops "the role on its mission".
     #[expect(
         clippy::too_many_arguments,
         reason = "a question is built from the base of DEC-0046 and its own fields, as the note types are"
@@ -182,7 +198,7 @@ impl Question {
     pub fn write(
         id: QuestionId,
         author: NoteAuthor,
-        session_mission: Option<MissionId>,
+        place: Option<SessionPlace>,
         scope: NoteScope,
         blocking: bool,
         links: Vec<NoteLink>,
@@ -193,11 +209,12 @@ impl Question {
         let text = text.into();
         Self::check_content(&text, &options)?;
         author.check()?;
-        note::check_scope(&author, session_mission, &scope)?;
+        note::check_scope(&author, place, &scope)?;
         note::check_links(&links)?;
-        let mission = match scope {
-            NoteScope::Mission(mission) => Some(mission),
-            NoteScope::Project | NoteScope::Initiative => None,
+        let (mission, initiative) = match scope {
+            NoteScope::Mission(mission) => (Some(mission), None),
+            NoteScope::Initiative(initiative) => (None, Some(initiative)),
+            NoteScope::Project => (None, None),
         };
         if blocking && (author.role.is_human() || mission.is_none()) {
             return Err(QuestionError::CannotBlock);
@@ -205,6 +222,7 @@ impl Question {
         Ok(Self {
             id,
             mission,
+            initiative,
             session: author.session,
             role: author.role,
             text,
@@ -216,9 +234,13 @@ impl Question {
         })
     }
 
-    /// Where it was asked: its mission, or the project.
+    /// Where it was asked: its mission, its initiative, or the project.
     pub fn scope(&self) -> NoteScope {
-        self.mission.map_or(NoteScope::Project, NoteScope::Mission)
+        match (self.mission, self.initiative) {
+            (Some(mission), _) => NoteScope::Mission(mission),
+            (None, Some(initiative)) => NoteScope::Initiative(initiative),
+            (None, None) => NoteScope::Project,
+        }
     }
 
     pub const fn author(&self) -> NoteAuthor {
