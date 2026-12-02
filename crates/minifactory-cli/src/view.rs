@@ -81,6 +81,8 @@ pub enum Next {
     Timeout,
     /// Something that is not a key, a resize for one: the screen is drawn again.
     Other,
+    /// The terminal is gone: its other end is closed.
+    Hangup,
 }
 
 /// Where the loop gets its keys.
@@ -106,12 +108,31 @@ impl Input for Keys<'_> {
             if (self.raised)() {
                 return Ok(Next::Other);
             }
-            if event::poll(slice)? {
-                return Ok(match event::read()? {
-                    Event::Key(key) => Next::Key(key),
-                    // A resize, a paste, focus: nothing to do but draw again.
-                    _ => Next::Other,
-                });
+            // crossterm spins inside `poll` and `read` once the terminal reports end-of-file,
+            // and never returns, even with no wait: the hang-up has to be seen before it is
+            // called. Without a terminal on standard input crossterm reads /dev/tty, which
+            // standard input says nothing about.
+            if !io::stdin().is_terminal() {
+                if event::poll(slice)? {
+                    return read_next();
+                }
+                continue;
+            }
+            if stdin_state(Duration::ZERO)? == Stdin::Gone {
+                return Ok(Next::Hangup);
+            }
+            // Events crossterm already holds do not show on the file descriptor.
+            if event::poll(Duration::ZERO)? {
+                return read_next();
+            }
+            match stdin_state(slice)? {
+                Stdin::Gone => return Ok(Next::Hangup),
+                Stdin::Idle => {}
+                Stdin::Ready => {
+                    if event::poll(Duration::ZERO)? {
+                        return read_next();
+                    }
+                }
             }
         }
         Ok(if (self.raised)() {
@@ -119,6 +140,48 @@ impl Input for Keys<'_> {
         } else {
             Next::Timeout
         })
+    }
+}
+
+fn read_next() -> io::Result<Next> {
+    Ok(match event::read()? {
+        Event::Key(key) => Next::Key(key),
+        // A resize, a paste, focus: nothing to do but draw again.
+        _ => Next::Other,
+    })
+}
+
+/// What `poll(2)` found on the terminal.
+#[derive(PartialEq, Eq)]
+enum Stdin {
+    Idle,
+    Ready,
+    Gone,
+}
+
+/// Whether the flags `poll(2)` reported on the terminal say it is gone.
+fn is_gone(flags: rustix::event::PollFlags) -> bool {
+    use rustix::event::PollFlags;
+    flags.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
+}
+
+/// Waits at most `wait` for the terminal on standard input to have something to read or to
+/// go away.
+fn stdin_state(wait: Duration) -> io::Result<Stdin> {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let stdin = io::stdin();
+    let mut fds = [PollFd::new(&stdin, PollFlags::IN)];
+    let timeout = Timespec {
+        tv_sec: i64::try_from(wait.as_secs()).unwrap_or(i64::MAX),
+        tv_nsec: i64::from(wait.subsec_nanos()),
+    };
+    match poll(&mut fds, Some(&timeout)) {
+        Ok(0) => Ok(Stdin::Idle),
+        Ok(_) if is_gone(fds[0].revents()) => Ok(Stdin::Gone),
+        Ok(_) => Ok(Stdin::Ready),
+        // A signal: the loop looks at the flag on its next turn.
+        Err(rustix::io::Errno::INTR) => Ok(Stdin::Idle),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -217,6 +280,8 @@ pub enum Exit {
     Interrupt,
     /// A signal was caught: the exit code of a process it ended, as `run`'s.
     Signal(u8),
+    /// The terminal went away: nothing can be written to it, so nothing is restored.
+    Hangup,
 }
 
 /// The longest the loop waits for a key before it looks at the signals again (DEC-0026).
@@ -232,6 +297,17 @@ pub fn slices(wait: Duration) -> Vec<Duration> {
     }
     pieces.push(left);
     pieces
+}
+
+/// A terminal that is gone cannot be written to: leaving the screen fails, ratatui's drop
+/// prints that failure with `eprintln!`, which panics on a dead stderr, and the result
+/// would fail to write too (code 1). So on a hang-up the process ends here with 129, as
+/// a shell reports one, and touches the terminal no more.
+pub fn end_if_gone<B: Backend>(terminal: Terminal<B>, exit: &Result<Exit>) {
+    if matches!(exit, Ok(Exit::Hangup)) {
+        std::mem::forget(terminal);
+        std::process::exit(129);
+    }
 }
 
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
@@ -260,6 +336,9 @@ pub fn event_loop<B: Backend>(
         let next = input.next(REFRESH.saturating_sub(last.elapsed()))?;
         if let Some(code) = world.raised().exit_code() {
             return Ok(Exit::Signal(code));
+        }
+        if matches!(next, Next::Hangup) {
+            return Ok(Exit::Hangup);
         }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
@@ -389,12 +468,14 @@ pub fn run(read_only: bool) -> Result<Output> {
             crate::overview::projects::path().map_err(|why| why.to_string()),
             &raised,
         );
-        event_loop(
+        let exit = event_loop(
             &mut terminal,
             &mut Keys::new(&|| watch.raised()),
             &mut world,
             read_only,
-        )
+        );
+        end_if_gone(terminal, &exit);
+        exit
     });
     panic::set_hook(Box::new(move |info| previous(info)));
     let output = Output::new(Vec::new(), serde_json::json!({}));
@@ -402,5 +483,6 @@ pub fn run(read_only: bool) -> Result<Output> {
         Exit::Quit | Exit::Interrupt => output,
         // The exit code of a process the signal ended, as `run` gives it.
         Exit::Signal(code) => output.with_code(code),
+        Exit::Hangup => output.with_code(129),
     })
 }

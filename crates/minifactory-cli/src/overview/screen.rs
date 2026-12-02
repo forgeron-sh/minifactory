@@ -252,6 +252,9 @@ pub fn overview_loop<B: Backend>(
         if let Some(code) = raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
+        if matches!(next, Next::Hangup) {
+            return Ok(Exit::Hangup);
+        }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
             match screen.press(key) {
@@ -263,6 +266,7 @@ pub fn overview_loop<B: Backend>(
                             Ok(Exit::Quit) => {}
                             Ok(Exit::Interrupt) => screen.confirming = true,
                             Ok(Exit::Signal(code)) => return Ok(Exit::Signal(code)),
+                            Ok(Exit::Hangup) => return Ok(Exit::Hangup),
                             Err(err) => {
                                 screen.status = Failure::from_error(&err).to_string();
                             }

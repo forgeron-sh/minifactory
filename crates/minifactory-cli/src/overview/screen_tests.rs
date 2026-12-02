@@ -523,6 +523,7 @@ fn clone_key(next: &Next) -> Next {
         Next::Key(key) => Next::Key(*key),
         Next::Timeout => Next::Timeout,
         Next::Other => Next::Other,
+        Next::Hangup => Next::Hangup,
     }
 }
 
@@ -718,4 +719,15 @@ fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_pro
         "{first:?} missing:\n{}",
         played.screen
     );
+}
+
+#[test]
+fn a_hangup_ends_the_overview_and_a_project_opened_from_it() {
+    let three = Three::new();
+    let projects = three.projects();
+    let at_top = play(&projects, vec![Next::Hangup, ch('q')]);
+    assert_eq!(at_top.exit, Exit::Hangup);
+    // Inside a project the view loop meets it first; the overview must end too.
+    let inside = play(&projects, vec![key(KeyCode::Enter), Next::Hangup, ch('q')]);
+    assert_eq!(inside.exit, Exit::Hangup);
 }

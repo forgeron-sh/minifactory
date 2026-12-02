@@ -69,12 +69,14 @@ fn screen(projects: &[Project]) -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        overview_loop(
+        let exit = overview_loop(
             &mut terminal,
             &mut Keys::new(&|| watch.raised()),
             projects,
             &|| watch.pending(),
-        )
+        );
+        crate::view::end_if_gone(terminal, &exit);
+        exit
     });
     panic::set_hook(Box::new(move |info| previous(info)));
     let output = Output::new(Vec::new(), serde_json::json!({}));
@@ -82,5 +84,6 @@ fn screen(projects: &[Project]) -> Result<Output> {
         Exit::Quit | Exit::Interrupt => output,
         // The exit code of a process the signal ended, as `run` gives it.
         Exit::Signal(code) => output.with_code(code),
+        Exit::Hangup => output.with_code(129),
     })
 }
