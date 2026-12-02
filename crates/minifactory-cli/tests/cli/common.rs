@@ -10,8 +10,8 @@ use std::time::Duration;
 use assert_cmd::Command;
 use minifactory_model::{
     Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem, HumanForm,
-    MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role,
-    Timestamp,
+    InitiativeId, MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId,
+    MissionSnapshot, Role, Timestamp,
 };
 use minifactory_store::{Record, Store};
 use serde_json::Value;
@@ -277,11 +277,22 @@ pub fn decide(store: &Store, id: DecisionId, event: DecisionEvent) {
 
 /// A draft mission with `milestones` milestones, each with its body.
 pub fn mission(store: &Store, title: &str, milestones: u32) -> (MissionId, Vec<MilestoneId>) {
+    mission_of(store, title, milestones, None)
+}
+
+/// [`mission`] naming `initiative`, which the store does not check (DEC-0006).
+pub fn mission_of(
+    store: &Store,
+    title: &str,
+    milestones: u32,
+    initiative: Option<InitiativeId>,
+) -> (MissionId, Vec<MilestoneId>) {
     let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
     let ids: Vec<MilestoneId> = (0..milestones)
         .map(|_| store.allocate::<MilestoneId>(HUMAN_ACTOR).unwrap())
         .collect();
     let mut definition = Mission::new(id, title).with_body(BODY);
+    definition.initiative = initiative;
     definition.milestones.clone_from(&ids);
     store
         .append::<MissionSnapshot>(id, None, &Record::Created(definition), HUMAN_ACTOR)

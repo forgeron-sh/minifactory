@@ -485,3 +485,457 @@ fn the_generic_reads_and_note_moves_know_the_initiative_kind() {
         scope.stderr
     );
 }
+
+// MIS-0083 milestone 3: a mission names one initiative, which lists it and cannot be
+// done while a mission of it is under way.
+
+use minifactory_model::{
+    Declaration, InitiativeId, MAX_FIX_ROUNDS, MissionId, MissionSnapshot, MissionState,
+};
+use minifactory_store::Store;
+
+const STATES: [&str; 8] = [
+    "draft",
+    "ready",
+    "running",
+    "review",
+    "problem",
+    "held",
+    "done",
+    "abandoned",
+];
+
+fn ini(n: u32) -> InitiativeId {
+    InitiativeId::new(n)
+}
+
+/// A mission in the state `state`, written through the store, naming `initiative`.
+fn in_state(store: &Store, state: &str, initiative: Option<InitiativeId>) -> MissionId {
+    let (id, milestones) = mission_of(store, state, 2, initiative);
+    match state {
+        "draft" => {}
+        "ready" => declare(store, id, vec![Declaration::Validate]),
+        "running" => {
+            let mut start = vec![Declaration::Validate];
+            start.extend(steps(milestones[0]).into_iter().take(1));
+            declare(store, id, start);
+        }
+        "review" => to_review(store, id, &milestones),
+        "held" => declare(
+            store,
+            id,
+            vec![
+                Declaration::Validate,
+                Declaration::Hold {
+                    reason: "stopped".to_owned(),
+                    next: "minifactory show MIS-0001".to_owned(),
+                },
+            ],
+        ),
+        "problem" => {
+            to_review(store, id, &milestones);
+            for n in 1..=MAX_FIX_ROUNDS {
+                round(store, id, n);
+            }
+            declare(store, id, vec![not_valid(Vec::new())]);
+        }
+        "done" => {
+            to_review(store, id, &milestones);
+            declare(store, id, vec![Declaration::Valid]);
+        }
+        "abandoned" => declare(store, id, vec![Declaration::Abandon]),
+        other => panic!("no state {other}"),
+    }
+    id
+}
+
+fn mission_state(repo: &Repo, id: MissionId) -> MissionState {
+    repo.store()
+        .read::<MissionSnapshot>(id)
+        .unwrap()
+        .unwrap()
+        .snapshot
+        .state
+}
+
+/// A repository with INI-0001 active.
+fn with_active() -> Repo {
+    let repo = repo();
+    let id = new(&repo, "Typed notes");
+    step(&repo.path, &["initiative", "activate", &id]);
+    repo
+}
+
+fn done_is_refused_by_a_mission(state: &str) {
+    let repo = with_active();
+    let store = repo.store();
+    let mission = in_state(&store, state, Some(ini(1)));
+    assert_eq!(mission_state(&repo, mission).as_str(), state);
+    let before = state_of(&repo.path);
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains(&mission.to_string()) && line.contains(state),
+        "{state}: {line}"
+    );
+    assert_eq!(state_of(&repo.path), before, "{state}: the refusal wrote");
+    assert_eq!(status_of(&repo, "INI-0001"), "active");
+}
+
+macro_rules! under_way {
+    ($($name:ident: $state:literal),* $(,)?) => {$(
+        #[test]
+        fn $name() {
+            done_is_refused_by_a_mission($state);
+        }
+    )*};
+}
+
+under_way! {
+    done_is_refused_by_a_draft_mission: "draft",
+    done_is_refused_by_a_ready_mission: "ready",
+    done_is_refused_by_a_running_mission: "running",
+    done_is_refused_by_a_mission_in_review: "review",
+    done_is_refused_by_a_mission_in_problem: "problem",
+    done_is_refused_by_a_held_mission: "held",
+}
+
+#[test]
+fn done_names_every_mission_under_way_with_its_state_on_one_line() {
+    let repo = with_active();
+    let store = repo.store();
+    let draft = in_state(&store, "draft", Some(ini(1)));
+    let held = in_state(&store, "held", Some(ini(1)));
+    let line = repo.run(&["initiative", "done", "INI-0001"]);
+    let line = line.assert_one_line_error();
+    assert!(line.contains(&format!("{draft} draft")), "{line}");
+    assert!(line.contains(&format!("{held} held")), "{line}");
+}
+
+#[test]
+fn done_is_accepted_with_only_done_and_abandoned_missions_with_none_and_with_others_under_way() {
+    // Done and abandoned missions of the initiative.
+    let repo = with_active();
+    let store = repo.store();
+    in_state(&store, "done", Some(ini(1)));
+    in_state(&store, "abandoned", Some(ini(1)));
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(status_of(&repo, "INI-0001"), "done");
+
+    // No mission at all.
+    let repo = with_active();
+    assert_eq!(repo.run(&["initiative", "done", "INI-0001"]).code, 0);
+
+    // A mission of another initiative, or of none, under way.
+    let repo = with_active();
+    step(
+        &repo.path,
+        &["initiative", "new", "--title", "Other", "--goal", GOAL],
+    );
+    let store = repo.store();
+    for state in STATES {
+        in_state(&store, state, Some(ini(2)));
+        in_state(&store, state, None);
+    }
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(status_of(&repo, "INI-0001"), "done");
+}
+
+#[test]
+fn abandon_checks_no_mission_and_leaves_the_missions_as_they_are() {
+    for state in ["draft", "running", "held"] {
+        let repo = with_active();
+        let store = repo.store();
+        let mission = in_state(&store, state, Some(ini(1)));
+        let run = repo.run(&["initiative", "abandon", "INI-0001"]);
+        assert_eq!(run.code, 0, "{state}: {}", run.stderr);
+        assert_eq!(status_of(&repo, "INI-0001"), "abandoned");
+        assert_eq!(mission_state(&repo, mission).as_str(), state);
+    }
+}
+
+/// Writes a commit holding `state` as `state.json` and an empty `event.json` and moves
+/// `reference` to it: a ref as another writer, or damage, could leave.
+fn plant(repo: &Repo, reference: &str, state: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let blob = |text: &str| {
+        let mut child = Command::new("git")
+            .current_dir(&repo.path)
+            .args(["hash-object", "-w", "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    let listing = format!(
+        "100644 blob {}\tevent.json\n100644 blob {}\tstate.json\n",
+        blob("{}"),
+        blob(state)
+    );
+    let mut child = Command::new("git")
+        .current_dir(&repo.path)
+        .arg("mktree")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(listing.as_bytes())
+        .unwrap();
+    let tree = String::from_utf8(child.wait_with_output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    let commit = git_with_env(
+        &repo.path,
+        &["commit-tree", &tree, "-m", "planted by a test"],
+        &[
+            ("GIT_AUTHOR_NAME", "t"),
+            ("GIT_AUTHOR_EMAIL", "t@t"),
+            ("GIT_COMMITTER_NAME", "t"),
+            ("GIT_COMMITTER_EMAIL", "t@t"),
+        ],
+    );
+    repo.git(&["update-ref", reference, &commit]);
+}
+
+#[test]
+fn done_is_refused_naming_a_mission_ref_that_cannot_be_read() {
+    // A snapshot that parses but breaks a rule between its fields.
+    let repo = with_active();
+    in_state(&repo.store(), "done", Some(ini(1)));
+    plant(
+        &repo,
+        "refs/minifactory/missions/MIS-0002",
+        r#"{"mission":{"id":"MIS-0002","title":"Broken","decided":[],"drives":[],"milestones":[],"body":"","initiative":"INI-0001"},"state":"running","round":99}"#,
+    );
+    let before = state_of(&repo.path);
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("MIS-0002"), "{line}");
+    assert_eq!(state_of(&repo.path), before);
+
+    // A ref that holds no snapshot at all.
+    let repo = with_active();
+    in_state(&repo.store(), "done", Some(ini(1)));
+    plant(&repo, "refs/minifactory/missions/MIS-0003", "not json");
+    let before = state_of(&repo.path);
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("MIS-0003"), "{line}");
+    assert_eq!(state_of(&repo.path), before);
+    assert_eq!(status_of(&repo, "INI-0001"), "active");
+}
+
+/// `text` with the key of `initiative` added to the plan's top level.
+fn plan_naming(title: &str, initiative: &str) -> String {
+    plan_text(title, &[]).replacen(
+        "model = \"sonnet\"\n",
+        &format!("model = \"sonnet\"\ninitiative = \"{initiative}\"\n"),
+        1,
+    )
+}
+
+/// A repository holding INI-0001 draft, INI-0002 active, INI-0003 done and INI-0004
+/// abandoned.
+fn with_four() -> Repo {
+    let repo = repo();
+    for title in ["Draft", "Active", "Done", "Gone"] {
+        new(&repo, title);
+    }
+    step(&repo.path, &["initiative", "activate", "INI-0002"]);
+    step(&repo.path, &["initiative", "activate", "INI-0003"]);
+    step(&repo.path, &["initiative", "done", "INI-0003"]);
+    step(&repo.path, &["initiative", "abandon", "INI-0004"]);
+    repo
+}
+
+#[test]
+fn a_plan_naming_a_draft_or_an_active_initiative_creates_a_mission_that_records_it() {
+    let repo = with_four();
+    for (index, initiative) in ["INI-0001", "INI-0002"].into_iter().enumerate() {
+        let plan = plan_file(&repo.outside(), "plan", &plan_naming("Named", initiative));
+        let run = step(&repo.path, &["mission", "new", "--from", &plan, "--json"]);
+        assert_eq!(run.json()["initiative"], initiative);
+        let id = format!("MIS-{:04}", index + 1);
+        let shown = repo.run(&["show", &id, "--json"]).json();
+        assert_eq!(shown["snapshot"]["mission"]["initiative"], initiative);
+        let link = shown["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|link| link["relation"] == "initiative")
+            .unwrap_or_else(|| panic!("no initiative link in {shown}"));
+        assert_eq!(link["id"], initiative);
+    }
+}
+
+#[test]
+fn a_plan_naming_nothing_creates_the_mission_as_before() {
+    let repo = with_four();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Plain", &[]));
+    let run = step(&repo.path, &["mission", "new", "--from", &plan]);
+    assert_eq!(
+        run.stdout,
+        "mission MIS-0001 draft DRV-0001 Plain\nnext minifactory mission ready MIS-0001\n"
+    );
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Plain", &[]));
+    let run = step(&repo.path, &["mission", "new", "--from", &plan, "--json"]);
+    let value = run.json();
+    assert!(
+        value.get("initiative").is_some_and(Value::is_null),
+        "{value}"
+    );
+    let shown = repo.run(&["show", "MIS-0001", "--json"]).json();
+    assert!(
+        shown["snapshot"]["mission"].get("initiative").is_none(),
+        "{shown}"
+    );
+    let text = repo.run(&["show", "MIS-0001"]).stdout;
+    assert!(!text.contains("link initiative"), "{text}");
+}
+
+#[test]
+fn a_plan_naming_an_initiative_that_does_not_exist_or_is_closed_is_refused_and_writes_nothing() {
+    let repo = with_four();
+    let cases = [
+        ("INI-0099", "does not exist"),
+        ("INI-0003", "done"),
+        ("INI-0004", "abandoned"),
+    ];
+    for (initiative, why) in cases {
+        let plan = plan_file(&repo.outside(), "plan", &plan_naming("Refused", initiative));
+        let before = state_of(&repo.path);
+        let run = repo.run(&["mission", "new", "--from", &plan]);
+        let line = run.assert_one_line_error();
+        assert!(line.contains(initiative) || line.contains(why), "{line}");
+        assert!(line.contains(why), "{initiative}: {line}");
+        if initiative == "INI-0099" {
+            assert!(line.contains("minifactory list initiatives"), "{line}");
+        }
+        assert_eq!(state_of(&repo.path), before, "{initiative} wrote");
+    }
+}
+
+#[test]
+fn a_malformed_initiative_in_a_plan_is_a_plan_that_cannot_be_read() {
+    let repo = with_four();
+    for value in ["INI-1", "MIS-0001", ""] {
+        let plan = plan_file(&repo.outside(), "plan", &plan_naming("Bad", value));
+        let before = state_of(&repo.path);
+        let run = repo.run(&["mission", "new", "--from", &plan]);
+        let line = run.assert_one_line_error();
+        assert!(line.contains("cannot read the plan"), "{line}");
+        // The plan format names the key.
+        assert!(line.contains("initiative = \"INI-"), "{line}");
+        assert_eq!(state_of(&repo.path), before, "{value:?} wrote");
+    }
+}
+
+#[test]
+fn show_of_an_initiative_lists_the_missions_naming_it_in_identifier_order() {
+    let repo = with_active();
+    step(
+        &repo.path,
+        &["initiative", "new", "--title", "Other", "--goal", GOAL],
+    );
+    let store = repo.store();
+    let first = in_state(&store, "running", Some(ini(1)));
+    in_state(&store, "draft", Some(ini(2)));
+    in_state(&store, "draft", None);
+    let third = in_state(&store, "done", Some(ini(1)));
+    let text = repo.run(&["show", "INI-0001"]).stdout;
+    let links: Vec<&str> = text.lines().filter(|l| l.starts_with("link ")).collect();
+    assert_eq!(
+        links,
+        [
+            format!("link mission {first} running running"),
+            format!("link mission {third} done done"),
+        ]
+    );
+    // The initiative's own text is still there.
+    assert!(
+        text.contains("initiative INI-0001 active Typed notes"),
+        "{text}"
+    );
+    let json = repo.run(&["show", "INI-0001", "--json"]).json();
+    let ids: Vec<&str> = json["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| link["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [first.to_string(), third.to_string()]);
+    assert!(
+        json["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|link| link["relation"] == "mission")
+    );
+    // The other initiative lists its one.
+    let other = repo.run(&["show", "INI-0002"]).stdout;
+    assert_eq!(other.lines().filter(|l| l.starts_with("link ")).count(), 1);
+    // `initiative show` is the same read.
+    assert_eq!(repo.run(&["initiative", "show", "INI-0001"]).stdout, text);
+    // An initiative nothing names lists nothing.
+    let none = repo.run(&["initiative", "new", "--title", "Alone", "--goal", GOAL]);
+    assert_eq!(none.code, 0);
+    assert!(
+        !repo
+            .run(&["show", "INI-0003"])
+            .stdout
+            .lines()
+            .any(|l| l.starts_with("link "))
+    );
+}
+
+#[test]
+fn show_of_a_mission_ends_its_links_with_its_initiative() {
+    let repo = with_active();
+    let plan = plan_file(&repo.outside(), "plan", &plan_naming("Named", "INI-0001"));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let text = repo.run(&["show", "MIS-0001"]).stdout;
+    let links: Vec<&str> = text.lines().filter(|l| l.starts_with("link ")).collect();
+    assert_eq!(
+        links.last(),
+        Some(&"link initiative INI-0001 active Typed notes")
+    );
+    assert!(links.len() > 1, "{links:?}");
+    assert_eq!(
+        links
+            .iter()
+            .filter(|link| link.starts_with("link initiative"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_mission_ref_naming_an_initiative_that_does_not_exist_shows_it_as_missing() {
+    let repo = repo();
+    let store = repo.store();
+    let id = in_state(&store, "draft", Some(ini(99)));
+    let text = repo.run(&["show", &id.to_string()]).stdout;
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("link initiative INI-0099 missing")),
+        "{text}"
+    );
+}
