@@ -67,6 +67,7 @@ fn main() -> ExitCode {
 
 fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let args: Vec<OsString> = args.into_iter().collect();
+    let given = args.clone();
     // Before parsing, so a usage error already speaks to its reader.
     form::init(args.iter().any(|arg| arg == "--json"));
     let mut command = help::command();
@@ -75,7 +76,13 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         .and_then(|matches| Cli::from_arg_matches(&matches))
     {
         Ok(cli) => cli,
-        Err(err) => return usage(&err.format(&mut command)),
+        Err(err) => {
+            if let Some(failure) = note_word_refusal(&err, &given) {
+                fail(&failure, false);
+                return ExitCode::from(USAGE);
+            }
+            return usage(&err.format(&mut command));
+        }
     };
     let json = cli.json || form::reader().form == form::Form::Json;
     // Only `run` has a count of missions to check; any other command passes as it is.
@@ -262,6 +269,44 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             NoteCommand::Import { dry_run } => note::import(dry_run),
         },
     }
+}
+
+/// The refusal of a note type given to `list` or `search --type`, which read the other
+/// types: it names `notes --type` (DEC-0053). Read from the parser's own context, not from
+/// its text; none for any other refusal.
+fn note_word_refusal(err: &clap::Error, args: &[OsString]) -> Option<Failure> {
+    use clap::error::{ContextKind, ContextValue};
+    if err.kind() != ErrorKind::InvalidValue {
+        return None;
+    }
+    let command = args
+        .iter()
+        .skip(1)
+        .filter_map(|arg| arg.to_str())
+        .find(|arg| !arg.starts_with('-'))?;
+    if !matches!(command, "list" | "search") {
+        return None;
+    }
+    let Some(ContextValue::String(word)) = err.get(ContextKind::InvalidValue) else {
+        return None;
+    };
+    let singular = match word.as_str() {
+        "debt" | "debts" => "debt",
+        "defect" | "defects" => "defect",
+        "risk" | "risks" => "risk",
+        "note" | "notes" => "note",
+        "trap" | "traps" => "trap",
+        "alert" | "alerts" => "alert",
+        _ => return None,
+    };
+    Some(
+        Failure::new(
+            format!("cannot {command} {word}"),
+            format!("{word} is a note type, which {command} does not read"),
+            Some(format!("minifactory notes --type {singular}")),
+        )
+        .usage_error(),
+    )
 }
 
 /// Help and version go to stdout with code 0; any other parse error is one line.

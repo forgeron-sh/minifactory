@@ -486,25 +486,25 @@ fn exists(store: &Store, entity: EntityId) -> Result<bool, StoreError> {
     }
 }
 
-/// Fails when what a link or a scope points at is not in this clone: a note that points
-/// at nothing defeats the entity link of DEC-0046. A code link is checked for its form
-/// only, by the model.
-pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink, fix: &str) -> Result<(), Fault> {
+/// Fails when what a link points at is not in this clone: a note that points at nothing
+/// defeats the entity link of DEC-0046. A code link is checked for its form only, by the
+/// model. The fix lists the kind of the target, whoever asks.
+pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink) -> Result<(), Fault> {
     let target = match link {
         NoteLink::Entity(entity) => *entity,
         NoteLink::Drive { drive, .. } => EntityId::Drive(*drive),
         NoteLink::Code { .. } => return Ok(()),
     };
     if exists(store, target)? {
-        Ok(())
-    } else {
-        Err(Failure::new(
-            what,
-            format!("{link} names {target}, which does not exist in this repository"),
-            Some(fix.to_owned()),
-        )
-        .into())
+        return Ok(());
     }
+    let why = match link {
+        NoteLink::Entity(_) => format!("{target} does not exist in this repository"),
+        NoteLink::Drive { .. } | NoteLink::Code { .. } => {
+            format!("{link} names {target}, which does not exist in this repository")
+        }
+    };
+    Err(Failure::new(what, why, Some(shown::list_command(target.kind()))).into())
 }
 
 /// Fails when the mission or initiative a scope names is not in this clone, or when the
@@ -590,7 +590,7 @@ fn create<K: Kind>(
         make(K::Id::from_number(u32::MAX), author, place).map_err(write_refusal)?;
         check_scope_exists(WRITE, writer.store(), draft.scope)?;
         for link in &draft.links {
-            point_at(WRITE, writer.store(), link, "minifactory list missions")?;
+            point_at(WRITE, writer.store(), link)?;
         }
         let id = writer.allocate::<K::Id>(role)?;
         let note = make(id, author, place).map_err(write_refusal)?;
@@ -759,12 +759,20 @@ fn apply_in<K: Kind>(
             )
             .into());
         };
-        let after = entry
-            .snapshot
-            .apply(&event)
-            .map_err(|refusal| move_refusal(&what, &refusal, &fix))?;
+        let after = match entry.snapshot.apply(&event) {
+            Ok(after) => after,
+            Err(refusal) => {
+                // A link the model takes for no claim may also name nothing: that is the
+                // more useful thing to say, and it comes after the refusals of who you
+                // are and of the note's status, which the model gives first.
+                if let (Move::Claim(link), Refusal::NoteClaimLink { .. }) = (mv, &refusal) {
+                    point_at(&what, writer.store(), link)?;
+                }
+                return Err(move_refusal(&what, &refusal, &fix).into());
+            }
+        };
         if let Move::Claim(link) = mv {
-            point_at(&what, writer.store(), link, &fix)?;
+            point_at(&what, writer.store(), link)?;
         }
         writer.append::<K>(id, Some(entry.head), &Record::Event(event), role)?;
         Ok(after.view())

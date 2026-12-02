@@ -592,10 +592,10 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
     })
 }
 
-/// The failure for an identifier that names nothing.
-pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
-    // Notes are read by `notes`, by type.
-    let list = match kind {
+/// The command that lists the entities of `kind`: `list` for the eight kinds it takes, and
+/// `notes` by type for the six note types, which `list` does not read (DEC-0053).
+pub(crate) fn list_command(kind: EntityKind) -> String {
+    match kind {
         EntityKind::Debt
         | EntityKind::Defect
         | EntityKind::Risk
@@ -610,11 +610,18 @@ pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
         | EntityKind::Session
         | EntityKind::Question
         | EntityKind::Initiative => format!("minifactory list {}", plural(kind)),
-    };
+    }
+}
+
+/// The failure for an identifier that names nothing.
+pub fn missing(id: &dyn std::fmt::Display, kind: EntityKind) -> Failure {
     Failure::new(
         format!("cannot read {id}"),
         "it does not exist in this repository",
-        Some(format!("{list}, or minifactory sync to fetch it")),
+        Some(format!(
+            "{}, or minifactory sync to fetch it",
+            list_command(kind)
+        )),
     )
 }
 
