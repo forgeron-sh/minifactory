@@ -18,4 +18,4 @@ Per binary of the test run:
 | minifactory_store (unit) | 0 | 0 | 0 |
 | store | 419 | 0 | 0 |
 | doc-tests model, store | 0, 1 | 0 | 0 |
-| one more binary (last line of the log) | 2 | 0 | 0 |
+| last doc-tests binary of the log | 2 | 0 | 0 |
