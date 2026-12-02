@@ -252,6 +252,9 @@ pub fn overview_loop<B: Backend>(
         if let Some(code) = raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
+        if matches!(next, Next::Hangup) {
+            return Ok(Exit::Hangup);
+        }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
             match screen.press(key) {
