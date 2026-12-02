@@ -1,7 +1,7 @@
 +++
 id = "MIS-0100"
 title = "View: the shell, the sidebar, and the Home, Inbox, Missions and Sessions pages, acts unchanged"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
