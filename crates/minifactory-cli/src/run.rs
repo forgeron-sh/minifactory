@@ -1147,7 +1147,7 @@ fn resolve_existing(path: &Path) -> std::io::Result<PathBuf> {
 /// inside the main working tree that holds the mission worktrees (DEC-0033): a session
 /// writes its tree, so it could rewrite the command the next session runs. Both sides
 /// are compared after symbolic links are resolved. A bare repository has no tree.
-fn refuse_inside_tree(store: &Store, path: &Path, what: &str) -> Result<(), Failure> {
+pub(crate) fn refuse_inside_tree(store: &Store, path: &Path, what: &str) -> Result<(), Failure> {
     let Some(workdir) = store.workdir() else {
         return Ok(());
     };

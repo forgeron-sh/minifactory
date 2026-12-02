@@ -2,6 +2,7 @@
 //! Notebooks, Decisions and Questions, as data. Pure functions of a [`Snapshot`], so
 //! they are tested without a terminal.
 
+use minifactory_model::note::NoteScope;
 use minifactory_model::{
     Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, NumberedId,
     Question, Timestamp,
@@ -39,6 +40,8 @@ pub struct NoteInfo {
     pub status: &'static str,
     pub title: String,
     pub scope: String,
+    /// What the scope is: `project`, `initiative` or `mission`.
+    pub scope_kind: &'static str,
     pub written_at: Timestamp,
     /// Not closed: its status is open, active, raised or acknowledged.
     pub live: bool,
@@ -76,6 +79,8 @@ pub struct NoteRow {
     pub word: &'static str,
     pub status: &'static str,
     pub scope: String,
+    /// What the scope is: `project`, `initiative` or `mission`.
+    pub scope_kind: &'static str,
     pub title: String,
     pub live: bool,
     pub age: String,
@@ -96,6 +101,8 @@ pub struct QuestionRow {
     pub open: bool,
     pub blocking: bool,
     pub scope: String,
+    /// The role that asked, or `human`.
+    pub asked_by: &'static str,
     pub title: String,
     pub age: String,
 }
@@ -134,6 +141,7 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
             status: entry.status,
             title: entry.title.clone(),
             scope: crate::note::scope_text(entry.scope),
+            scope_kind: scope_kind(entry.scope),
             written_at: entry.written_at,
             live: crate::notes::live(entry.status),
         })
@@ -153,6 +161,15 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         decisions,
         questions,
     })
+}
+
+/// What kind of place a note is about: the project, an initiative or a mission.
+const fn scope_kind(scope: NoteScope) -> &'static str {
+    match scope {
+        NoteScope::Project => "project",
+        NoteScope::Initiative(_) => "initiative",
+        NoteScope::Mission(_) => "mission",
+    }
 }
 
 /// The ten-cell progress bar: `done` of `total`, filled cells rounded as the prototype's
@@ -249,6 +266,7 @@ pub fn notes(snapshot: &Snapshot, now: Timestamp) -> Vec<NoteRow> {
             word: info.word,
             status: info.status,
             scope: info.scope.clone(),
+            scope_kind: info.scope_kind,
             title: info.title.clone(),
             live: info.live,
             age: span(at.saturating_sub(info.written_at.as_unix_seconds())),
@@ -285,6 +303,7 @@ pub fn questions(snapshot: &Snapshot, now: Timestamp) -> Vec<QuestionRow> {
             open: question.answer.is_none(),
             blocking: question.blocking,
             scope: crate::note::scope_text(question.scope()),
+            asked_by: question.role.as_str(),
             title: question.first_line().to_owned(),
             age: span(at.saturating_sub(question.asked_at.as_unix_seconds())),
         })

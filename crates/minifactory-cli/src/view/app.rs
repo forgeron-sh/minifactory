@@ -5,11 +5,20 @@ use minifactory_model::{DecisionStatus, MissionState, NumberedId, Resolution, Ti
 
 use super::Context;
 use super::act::Act;
-use super::ledger::{decisions, drives, initiatives, notes, questions};
+use super::editor::{Done, Editor};
+use super::ledger::{
+    DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow, decisions, drives, initiatives,
+    notes, questions,
+};
 use super::model::Snapshot;
-use super::pages::{Layout, Page, inbox, missions, sessions};
+use super::pages::{Layout, MissionCard, Page, SessionCard, inbox, missions, sessions};
+use super::saved::SavedViews;
 use super::selector::{Choice, ProjectList};
 use super::ticket::{Kind as TicketKind, Ticket};
+use super::views::{
+    View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives, filter_missions,
+    filter_notes, filter_questions, filter_sessions,
+};
 
 /// What a key asks for (DEC-0060).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +99,7 @@ impl Kind {
             Self::Draft => &[('v', "validate")],
             Self::Proposed => &[('v', "accept"), ('x', "reject")],
             Self::Held => &[('u', "release")],
-            Self::Problem => &[('d', "resolve done"), ('x', "resolve abandoned")],
+            Self::Problem => &[('d', "done"), ('x', "abandoned")],
             Self::Queued => &[('h', "hold")],
         }
     }
@@ -222,6 +231,12 @@ pub struct App {
     pub chooser: Option<Chooser>,
     /// The project of the selector that is shown instead of the starting repository.
     pub viewing: Option<String>,
+    /// The human's own views, kept in `views.toml`.
+    pub saved: SavedViews,
+    /// The view each page shows now, by its place among the page's views.
+    current: [usize; 7],
+    /// The view editor, when its card is open.
+    pub editor: Option<Editor>,
     /// Whether the view was started with `--read-only`, which a return home restores.
     own_read_only: bool,
 }
@@ -281,8 +296,129 @@ impl App {
             context: Context::default(),
             chooser: None,
             viewing: None,
+            saved: SavedViews::none(),
+            current: [0; 7],
+            editor: None,
             own_read_only: false,
         }
+    }
+
+    /// The same app, with the views of the human's that `saved` holds.
+    #[must_use]
+    pub fn with_saved(self, saved: SavedViews) -> Self {
+        Self { saved, ..self }
+    }
+
+    /// The views of `page`: the defaults, then the human's own.
+    pub fn views_of(&self, page: ViewPage) -> Vec<View> {
+        let mut views = defaults(page);
+        views.extend(self.saved.own(page).iter().cloned());
+        views
+    }
+
+    /// The place of the view `page` shows now among its views: the first when the view
+    /// that was shown is gone.
+    pub fn current_index(&self, page: ViewPage) -> usize {
+        let at = self.current.get(page.index()).copied().unwrap_or(0);
+        if at < self.views_of(page).len() {
+            at
+        } else {
+            0
+        }
+    }
+
+    /// The view `page` shows now.
+    fn current_view(&self, page: ViewPage) -> View {
+        let mut views = self.views_of(page);
+        let at = self.current_index(page);
+        if at < views.len() {
+            views.swap_remove(at)
+        } else {
+            views.swap_remove(0)
+        }
+    }
+
+    /// How many rows `view` keeps on `page`: the cards of every column of a board.
+    pub fn view_count(&self, page: ViewPage, view: &View) -> usize {
+        let now = self.now();
+        match page {
+            ViewPage::Initiatives => filter_initiatives(initiatives(&self.snapshot), view).len(),
+            ViewPage::Missions => {
+                filter_missions(missions(&self.snapshot, now), view, &self.snapshot)
+                    .iter()
+                    .map(Vec::len)
+                    .sum()
+            }
+            ViewPage::Sessions => filter_sessions(sessions(&self.snapshot, now), view)
+                .iter()
+                .map(Vec::len)
+                .sum(),
+            ViewPage::Drives => filter_drives(drives(&self.snapshot, now), view).len(),
+            ViewPage::Notebooks => filter_notes(notes(&self.snapshot, now), view).len(),
+            ViewPage::Decisions => filter_decisions(decisions(&self.snapshot), view).len(),
+            ViewPage::Questions => filter_questions(questions(&self.snapshot, now), view).len(),
+        }
+    }
+
+    /// The missions of each column that the current view keeps.
+    pub fn missions_shown(&self) -> Vec<Vec<MissionCard>> {
+        filter_missions(
+            missions(&self.snapshot, self.now()),
+            &self.current_view(ViewPage::Missions),
+            &self.snapshot,
+        )
+    }
+
+    /// The sessions of each column that the current view keeps.
+    pub fn sessions_shown(&self) -> Vec<Vec<SessionCard>> {
+        filter_sessions(
+            sessions(&self.snapshot, self.now()),
+            &self.current_view(ViewPage::Sessions),
+        )
+    }
+
+    pub fn initiatives_shown(&self) -> Vec<InitiativeRow> {
+        filter_initiatives(
+            initiatives(&self.snapshot),
+            &self.current_view(ViewPage::Initiatives),
+        )
+    }
+
+    pub fn drives_shown(&self) -> Vec<DriveRow> {
+        filter_drives(
+            drives(&self.snapshot, self.now()),
+            &self.current_view(ViewPage::Drives),
+        )
+    }
+
+    pub fn notes_shown(&self) -> Vec<NoteRow> {
+        filter_notes(
+            notes(&self.snapshot, self.now()),
+            &self.current_view(ViewPage::Notebooks),
+        )
+    }
+
+    pub fn decisions_shown(&self) -> Vec<DecisionRow> {
+        filter_decisions(
+            decisions(&self.snapshot),
+            &self.current_view(ViewPage::Decisions),
+        )
+    }
+
+    pub fn questions_shown(&self) -> Vec<QuestionRow> {
+        filter_questions(
+            questions(&self.snapshot, self.now()),
+            &self.current_view(ViewPage::Questions),
+        )
+    }
+
+    /// Whether `d` is DEC-0028's act now, and so not the deletion of a view.
+    pub fn d_acts(&self) -> bool {
+        !self.read_only
+            && self.tickets.is_empty()
+            && self
+                .target()
+                .is_some_and(|(_, kind)| kind.keys().iter().any(|(key, _)| *key == 'd'))
     }
 
     /// The same app, run where `context` says.
@@ -327,6 +463,7 @@ impl App {
         self.viewing = (!to.home).then(|| to.name.clone());
         self.read_only = self.own_read_only || self.viewing.is_some();
         self.chooser = None;
+        self.editor = None;
         self.tickets.clear();
         self.mode = Mode::Browse;
         self.page = Page::Home;
@@ -383,18 +520,18 @@ impl App {
         match page {
             Page::Home | Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
             Page::Missions => columns(
-                missions(&self.snapshot, now).iter().map(Vec::len).collect(),
+                self.missions_shown().iter().map(Vec::len).collect(),
                 self.missions_layout,
             ),
             Page::Sessions => columns(
-                sessions(&self.snapshot, now).iter().map(Vec::len).collect(),
+                self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
-            Page::Initiatives => Shape::List(initiatives(&self.snapshot).len()),
-            Page::Drives => Shape::List(drives(&self.snapshot, now).len()),
-            Page::Notebooks => Shape::List(notes(&self.snapshot, now).len()),
-            Page::Decisions => Shape::List(decisions(&self.snapshot).len()),
-            Page::Questions => Shape::List(questions(&self.snapshot, now).len()),
+            Page::Initiatives => Shape::List(self.initiatives_shown().len()),
+            Page::Drives => Shape::List(self.drives_shown().len()),
+            Page::Notebooks => Shape::List(self.notes_shown().len()),
+            Page::Decisions => Shape::List(self.decisions_shown().len()),
+            Page::Questions => Shape::List(self.questions_shown().len()),
         }
     }
 
@@ -417,7 +554,7 @@ impl App {
                 })
             }
             Page::Missions => {
-                let columns = missions(&self.snapshot, now);
+                let columns = self.missions_shown();
                 let flat: Vec<_> = columns.iter().flatten().collect();
                 let index = match self.missions_layout {
                     Layout::Board => at(&columns.iter().map(Vec::len).collect::<Vec<_>>())?,
@@ -429,7 +566,7 @@ impl App {
                 })
             }
             Page::Sessions => {
-                let columns = sessions(&self.snapshot, now);
+                let columns = self.sessions_shown();
                 let flat: Vec<_> = columns.iter().flatten().collect();
                 let index = match self.sessions_layout {
                     Layout::Board => at(&columns.iter().map(Vec::len).collect::<Vec<_>>())?,
@@ -440,19 +577,24 @@ impl App {
                     origin: Origin::Session,
                 })
             }
-            Page::Initiatives => initiatives(&self.snapshot)
+            Page::Initiatives => self
+                .initiatives_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
-            Page::Drives => drives(&self.snapshot, now)
+            Page::Drives => self
+                .drives_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
-            Page::Notebooks => notes(&self.snapshot, now)
+            Page::Notebooks => self
+                .notes_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
-            Page::Decisions => decisions(&self.snapshot)
+            Page::Decisions => self
+                .decisions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Decision)),
-            Page::Questions => questions(&self.snapshot, now)
+            Page::Questions => self
+                .questions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Question)),
         }
@@ -474,6 +616,10 @@ impl App {
         // Raw mode turns Ctrl-C into a key: it ends the view in every mode.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Flow::Quit;
+        }
+        if self.editor.is_some() {
+            self.editor_key(key);
+            return Flow::Continue;
         }
         match std::mem::replace(&mut self.mode, Mode::Browse) {
             Mode::Confirm(act) => {
@@ -498,6 +644,11 @@ impl App {
                 }
                 if let Some(mode) = self.begin(key) {
                     self.mode = mode;
+                    return Flow::Continue;
+                }
+                // After the acts: `d` is DEC-0028's act on a mission in `Problem`, and
+                // a view's deletion anywhere else (DEC-0061).
+                if self.view_key(key) {
                     return Flow::Continue;
                 }
                 if self.digit(key) {
@@ -545,6 +696,168 @@ impl App {
             _ => {}
         }
         Flow::Continue
+    }
+
+    /// A key of the saved views, on a page that has them: `]` and `f` show the next view,
+    /// `[` the previous one, `n` makes a view, `e` edits one and `d` deletes it (DEC-0061).
+    /// Nothing under an open ticket, and nothing from the sidebar.
+    fn view_key(&mut self, key: KeyEvent) -> bool {
+        if !self.tickets.is_empty() || self.focus != Focus::Content {
+            return false;
+        }
+        let Some(page) = ViewPage::of(self.page) else {
+            return false;
+        };
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
+            return false;
+        }
+        let KeyCode::Char(c) = key.code else {
+            return false;
+        };
+        match c {
+            ']' | 'f' => self.step_view(page, true),
+            '[' => self.step_view(page, false),
+            'n' => self.start_editor(page, None),
+            'e' => self.start_editor(page, Some(())),
+            'd' => self.delete_view(page),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Shows the next or the previous view of `page`, around, from its first row.
+    fn step_view(&mut self, page: ViewPage, next: bool) {
+        let count = self.views_of(page).len();
+        let at = self.current_index(page);
+        let to = if next {
+            (at + 1) % count
+        } else {
+            (at + count - 1) % count
+        };
+        self.show_view(page, to);
+    }
+
+    /// Shows view number `to` of `page`, the selection on its first row.
+    fn show_view(&mut self, page: ViewPage, to: usize) {
+        if let Some(current) = self.current.get_mut(page.index()) {
+            *current = to;
+        }
+        let cursor = self.cursor_mut(self.page);
+        cursor.list = 0;
+        cursor.rows = [0; 5];
+        self.clamp();
+    }
+
+    /// Why a view cannot be changed now, when that is so: one line.
+    fn view_refusal(&self) -> Option<String> {
+        if self.viewing.is_some() {
+            Some("cannot change views: a project opened from the selector is only read".to_owned())
+        } else if self.read_only && self.context.back {
+            Some("cannot change views: a project opened from view --all is only read".to_owned())
+        } else if self.read_only {
+            Some("cannot change views: --read-only".to_owned())
+        } else {
+            self.saved.refusal().map(str::to_owned)
+        }
+    }
+
+    /// `n` opens an editor over a new view; `e`, with `edit`, over the current one, which
+    /// is its own when the human made it and a copy named `<name> copy` when it is a default.
+    fn start_editor(&mut self, page: ViewPage, edit: Option<()>) {
+        if let Some(line) = self.view_refusal() {
+            self.result = Some(line);
+            return;
+        }
+        self.editor = Some(match edit {
+            None => Editor::new(page),
+            Some(()) => {
+                let view = self.current_view(page);
+                if view.own {
+                    let own = self
+                        .current_index(page)
+                        .saturating_sub(defaults(page).len());
+                    Editor::of(page, &view, view.name.clone(), Some(own))
+                } else {
+                    let name = format!("{} copy", view.name);
+                    Editor::of(page, &view, name, None)
+                }
+            }
+        });
+    }
+
+    /// `d` on a view: one of the human's is deleted at once, with no confirmation.
+    fn delete_view(&mut self, page: ViewPage) {
+        if let Some(line) = self.view_refusal() {
+            self.result = Some(line);
+            return;
+        }
+        let view = self.current_view(page);
+        if !view.own {
+            self.result =
+                Some("a default view cannot be deleted: e makes an editable copy".to_owned());
+            return;
+        }
+        let own = self
+            .current_index(page)
+            .saturating_sub(defaults(page).len());
+        match self.saved.delete(page, own) {
+            Ok(()) => {
+                self.show_view(page, 0);
+                self.result = Some(format!("view {} deleted", view.name));
+            }
+            Err(why) => self.result = Some(why),
+        }
+    }
+
+    /// One key into the editor card. Enter checks the name against the other views of the
+    /// page and keeps the view, or says on the card's last line why not.
+    fn editor_key(&mut self, key: KeyEvent) {
+        let Some(mut editor) = self.editor.take() else {
+            return;
+        };
+        match editor.key(key) {
+            Done::Open => self.editor = Some(editor),
+            Done::Cancel => {}
+            Done::Save => {
+                let page = editor.page;
+                let view = editor.view();
+                let kept = defaults(page).len();
+                // The view being edited does not clash with its own name.
+                let taken = self.views_of(page).iter().enumerate().any(|(at, other)| {
+                    other.name == view.name
+                        && !(editor.editing.is_some() && at.checked_sub(kept) == editor.editing)
+                });
+                let refused = if view.name.is_empty() {
+                    Some("a view needs a name".to_owned())
+                } else if taken {
+                    Some(format!(
+                        "a view of this page is named {} already",
+                        view.name
+                    ))
+                } else {
+                    None
+                };
+                let saved = match refused {
+                    Some(line) => Err(line),
+                    None => self.saved.save(page, editor.editing, view.clone()),
+                };
+                match saved {
+                    Ok(at) => {
+                        if editor.editing.is_none() || self.current_index(page) != kept + at {
+                            self.show_view(page, kept + at);
+                        }
+                        self.result = Some(format!("view {} saved", view.name));
+                    }
+                    Err(line) => {
+                        editor.error = Some(line);
+                        self.editor = Some(editor);
+                    }
+                }
+            }
+        }
     }
 
     /// A digit in browsing: it shows the page it numbers. The numbers of the pages that

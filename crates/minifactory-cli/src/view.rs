@@ -4,12 +4,16 @@
 pub(crate) mod act;
 mod app;
 mod draw;
+mod editor;
 pub(crate) mod ledger;
 pub(crate) mod model;
 pub(crate) mod pages;
+pub(crate) mod saved;
 pub(crate) mod selector;
 pub(crate) mod ticket;
 mod ticket_draw;
+pub(crate) mod views;
+mod views_draw;
 
 #[cfg(test)]
 mod act_tests;
@@ -22,6 +26,8 @@ mod pages_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
+mod saved_tests;
+#[cfg(test)]
 mod screen_tests;
 #[cfg(test)]
 mod selector_tests;
@@ -30,11 +36,15 @@ mod shell_tests;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]
+mod tabs_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
 mod ticket_draw_tests;
 #[cfg(test)]
 mod ticket_tests;
+#[cfg(test)]
+mod views_tests;
 
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};
@@ -58,6 +68,7 @@ use self::act::{Act, result_line};
 use self::app::{App, Flow};
 use self::draw::draw;
 use self::model::Snapshot;
+use self::saved::SavedViews;
 use self::selector::{Choice, ProjectList, Switcher};
 
 /// How often the store is read again (DEC-0027).
@@ -159,6 +170,17 @@ pub trait World {
     fn projects(&mut self, _now: Timestamp) -> ProjectList {
         ProjectList::default()
     }
+    /// The human's own views, read once at the start from `views.toml` (DEC-0061), unless
+    /// the file is where a session could write it: then none, and none is written.
+    fn saved_views(&mut self, snapshot: &Snapshot) -> SavedViews {
+        SavedViews::open(
+            saved::path(),
+            minifactory_store::Store::discover(&snapshot.repository)
+                .ok()
+                .as_ref(),
+        )
+    }
+
     /// Opens `choice` and reads it, or returns to the starting repository.
     fn switch(&mut self, _choice: &Choice, _now: Timestamp) -> Result<Snapshot, Failure> {
         Err(Failure::new(
@@ -220,7 +242,11 @@ pub fn event_loop<B: Backend>(
     world: &mut impl World,
     read_only: bool,
 ) -> Result<Exit> {
-    let app = App::new(world.read(crate::write::now())?).with_context(world.context());
+    let snapshot = world.read(crate::write::now())?;
+    let saved = world.saved_views(&snapshot);
+    let app = App::new(snapshot)
+        .with_context(world.context())
+        .with_saved(saved);
     let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
     loop {
