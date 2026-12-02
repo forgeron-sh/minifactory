@@ -145,7 +145,7 @@ fn session_props(session: &Session, now: Timestamp) -> Vec<Prop> {
     let mut props = vec![
         prop(glyph, tone, state.as_str()),
         prop("▸", Tone::Dim, session.role.to_string()),
-        prop("◍", Tone::Dim, session.mission.to_string()),
+        prop("◍", Tone::Dim, crate::shown::mission_word(session.mission)),
         prop("·", Tone::Dim, session.host.clone()),
         prop("·", Tone::Dim, utc(session.started_at)),
         prop(
@@ -193,7 +193,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                     let (glyph, tone) = session_glyph(session, now);
                     let mission = snapshot
                         .missions
-                        .get(&session.mission.to_string())
+                        .get(&crate::shown::mission_word(session.mission))
                         .map_or(String::new(), |found| found.mission.title.clone());
                     Head {
                         glyph,
@@ -306,7 +306,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                             snapshot
                                 .running
                                 .iter()
-                                .any(|session| session.mission == mission.mission.id)
+                                .any(|session| session.mission == Some(mission.mission.id))
                         })
                         .count();
                     let mut props = vec![

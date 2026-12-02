@@ -1,7 +1,7 @@
 +++
 id = "MIS-0102"
 title = "View: every record opens as a ticket over the dimmed page, with its tabs, its properties card and drives browsed as a tree"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "high"
 model = "sonnet"

@@ -558,7 +558,7 @@ fn live_of(
     let Some(session) = snapshot
         .running
         .iter()
-        .filter(|session| session.mission == mission)
+        .filter(|session| session.mission == Some(mission))
         .max_by_key(|session| (session.started_at, session.id))
     else {
         return Ok(None);
