@@ -398,8 +398,10 @@ pub struct Mission {
     pub difficulty: Option<Difficulty>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<ModelName>,
-    /// The initiative it belongs to (DEC-0048), written once at creation.
-    #[serde(default)]
+    /// The initiative it belongs to (DEC-0048), written once at creation. A mission
+    /// created before initiatives has none, and its snapshot does not write the field,
+    /// so it reads back the same.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initiative: Option<InitiativeId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,

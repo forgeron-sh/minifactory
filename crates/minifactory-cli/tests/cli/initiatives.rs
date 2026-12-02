@@ -871,7 +871,7 @@ fn show_of_an_initiative_lists_the_missions_naming_it_in_identifier_order() {
     );
     // The initiative's own text is still there.
     assert!(
-        text.contains("initiative INI-0001 active Typed notes"),
+        text.starts_with("initiative INI-0001 active\ntitle Typed notes\n"),
         "{text}"
     );
     let json = repo.run(&["show", "INI-0001", "--json"]).json();

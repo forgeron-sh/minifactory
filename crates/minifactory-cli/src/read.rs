@@ -423,7 +423,27 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
             .iter()
             .map(|id| link::<Drive>(store, "drive", *id)),
     );
+    links.extend(
+        mission
+            .initiative
+            .map(|id| link::<Initiative>(store, "initiative", id)),
+    );
     Ok(links)
+}
+
+/// The missions that name an initiative, in identifier order, read from the missions:
+/// the initiative holds no list (DEC-0048). A mission that cannot be read is left out,
+/// as `list` leaves it to its strays.
+fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
+    let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
+    Ok(snapshots
+        .iter()
+        .filter(|mission| mission.mission.initiative == Some(snapshot.id))
+        .map(|mission| Link {
+            relation: "mission",
+            row: Row::of(mission),
+        })
+        .collect())
 }
 
 fn shown<S: Shown>(
@@ -670,7 +690,7 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
         ),
         EntityId::Decision(id) => shown::<Decision>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
         EntityId::Initiative(id) => {
-            shown::<Initiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
+            shown::<Initiative>(store, id, links_of_initiative, |_, _| None)
         }
         EntityId::Drive(id) => shown::<Drive>(
             store,

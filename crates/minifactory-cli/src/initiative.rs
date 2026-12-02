@@ -2,7 +2,9 @@
 //! move it. `show` and `list` are the generic reads, called from `main`.
 
 use anyhow::Result;
-use minifactory_model::{EntityKind, Initiative, InitiativeEvent, InitiativeId, Snapshot};
+use minifactory_model::{
+    EntityKind, Initiative, InitiativeEvent, InitiativeId, MissionSnapshot, MissionState, Snapshot,
+};
 use minifactory_store::{Head, Record, Store};
 use serde_json::json;
 
@@ -10,6 +12,7 @@ use crate::actor::{Actor, require_human};
 use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::read::Listed;
 use crate::shown;
 use crate::write::{Fault, retried, writer};
 
@@ -108,11 +111,67 @@ pub fn activate(input: &str) -> Result<Output> {
 }
 
 pub fn done(input: &str) -> Result<Output> {
-    gate(input, "initiative done", "finish", |_, initiative| {
+    gate(input, "initiative done", "finish", |store, initiative| {
+        under_way(store, initiative.id)?;
         Ok(InitiativeEvent::Done {
             initiative: initiative.id,
         })
     })
+}
+
+/// Whether a mission in `state` is under way: every state but the two that end it. A
+/// draft one counts, since it would later run in an initiative that is finished.
+const fn is_under_way(state: MissionState) -> bool {
+    match state {
+        MissionState::Draft
+        | MissionState::Ready
+        | MissionState::Running
+        | MissionState::Review
+        | MissionState::Problem
+        | MissionState::Held => true,
+        MissionState::Done | MissionState::Abandoned => false,
+    }
+}
+
+/// Refuses to finish an initiative while a mission naming it is under way. A mission ref
+/// that cannot be read refuses it too, naming the ref: it may be one of them.
+fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
+    let what = format!("cannot finish {id}");
+    let Listed { snapshots, strays } = crate::read::listed::<MissionSnapshot>(store)?;
+    if !strays.is_empty() {
+        let refs: Vec<String> = strays
+            .iter()
+            .map(|(reference, _)| reference.clone())
+            .collect();
+        return Err(Failure::new(
+            what,
+            format!(
+                "{} cannot be read, and may be a mission of {id} that is under way",
+                refs.join(", ")
+            ),
+            Some(
+                "minifactory list missions shows why; minifactory sync may fetch it again"
+                    .to_owned(),
+            ),
+        )
+        .into());
+    }
+    let running: Vec<String> = snapshots
+        .iter()
+        .filter(|mission| mission.mission.initiative == Some(id) && is_under_way(mission.state))
+        .map(|mission| format!("{} {}", mission.mission.id, mission.state.as_str()))
+        .collect();
+    if running.is_empty() {
+        return Ok(());
+    }
+    Err(Failure::new(
+        what,
+        format!("a mission of it is under way: {}", running.join(", ")),
+        Some(format!(
+            "finish or abandon it first: minifactory show {id} lists its missions"
+        )),
+    )
+    .into())
 }
 
 pub fn abandon(input: &str) -> Result<Output> {

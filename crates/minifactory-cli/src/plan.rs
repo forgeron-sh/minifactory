@@ -5,14 +5,15 @@ use std::num::NonZeroU32;
 use std::path::Path;
 
 use minifactory_model::{
-    DecisionId, Difficulty, Lane, Milestone, MilestoneId, Mission, MissionId, ModelName, PlanIssue,
+    DecisionId, Difficulty, InitiativeId, Lane, Milestone, MilestoneId, Mission, MissionId,
+    ModelName, PlanIssue,
 };
 use serde::Deserialize;
 
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], lane = \"light\" or \"full\", difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"], and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], lane = \"light\" or \"full\", difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"] and initiative = \"INI-…\", and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +25,8 @@ struct PlanFile {
     decided: Vec<DecisionId>,
     #[serde(default)]
     touches: Vec<String>,
+    #[serde(default)]
+    initiative: Option<InitiativeId>,
     lane: String,
     difficulty: String,
     model: String,
@@ -69,6 +72,8 @@ pub struct Plan {
     pub decided: Vec<DecisionId>,
     /// The path globs the mission may change (DEC-0015).
     pub touches: Vec<String>,
+    /// The initiative the mission belongs to (DEC-0048), if it names one.
+    pub initiative: Option<InitiativeId>,
     pub lane: Lane,
     pub difficulty: Difficulty,
     pub model: ModelName,
@@ -81,6 +86,7 @@ impl Plan {
         let mut mission = Mission::new(id, self.title.clone()).with_body(self.body.clone());
         mission.decided.clone_from(&self.decided);
         mission.touches.clone_from(&self.touches);
+        mission.initiative = self.initiative;
         mission.lane = Some(self.lane);
         mission.difficulty = Some(self.difficulty);
         mission.model = Some(self.model.clone());
@@ -188,6 +194,7 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         body: file.body,
         decided: file.decided,
         touches: file.touches,
+        initiative: file.initiative,
         lane,
         difficulty,
         model,
