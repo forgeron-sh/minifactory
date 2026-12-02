@@ -162,3 +162,39 @@ fn the_properties_text_column_is_aligned_on_the_widest_glyph() {
         assert!(columns[0] >= bars + 3 + 1, "{width}: {high}");
     }
 }
+
+#[test]
+fn a_mission_ticket_has_its_eight_properties_in_order_and_none_where_a_value_is_absent() {
+    let f = ledger();
+    full_mission(&f);
+    let app = opened(&f, '4', "Fully described");
+    let id = app.tickets.last().expect("a ticket").id.clone();
+    let screen = screen_of(&render(&app, 170, 40, false));
+    let rows: Vec<&str> = screen.lines().collect();
+    let mut after = 0;
+    for word in [
+        "draft",
+        "full lane",
+        "high",
+        "sonnet",
+        "round 0",
+        "INI-0002  Active initiative",
+        &format!("minifactory/{id}"),
+        "none",
+    ] {
+        let at = rows
+            .iter()
+            .enumerate()
+            .skip(after)
+            .find(|(_, row)| row.contains(&format!("  {word}")))
+            .unwrap_or_else(|| panic!("{word} after row {after}:\n{screen}"))
+            .0;
+        after = at + 1;
+    }
+    // A mission with none of them says `none`, each on its row.
+    let app = opened(&f, '4', "MIS-0005");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    let nones = screen.lines().filter(|row| row.contains("  none")).count();
+    // Lane, difficulty, model, initiative and drive.
+    assert_eq!(nones, 5, "{screen}");
+}
