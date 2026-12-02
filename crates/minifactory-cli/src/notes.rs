@@ -38,12 +38,12 @@ fn usage(why: impl std::fmt::Display) -> Failure {
 pub(crate) struct Entry {
     kind: EntityKind,
     number: u32,
-    id: String,
-    word: &'static str,
-    status: &'static str,
-    title: String,
-    scope: NoteScope,
-    author: NoteAuthor,
+    pub(crate) id: String,
+    pub(crate) word: &'static str,
+    pub(crate) status: &'static str,
+    pub(crate) title: String,
+    pub(crate) scope: NoteScope,
+    pub(crate) author: NoteAuthor,
     written_at: Timestamp,
     links: Vec<NoteLink>,
     /// The type's properties in the order of DEC-0046, none when the stored note has no value.
