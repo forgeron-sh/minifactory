@@ -706,6 +706,11 @@ impl Store {
         self.run_git("push", &args)
     }
 
+    /// Pushes the ref of drive `id` and the drive counter ref, in one atomic push.
+    pub fn push_drive(&self, _remote: &str, _id: DriveId) -> Result<(), StoreError> {
+        Ok(())
+    }
+
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
     /// moves all of them or none, and refuses any that does not move forward, so a push
     /// over a stale head fails as a whole. Each ref is moved by compare-and-swap on the

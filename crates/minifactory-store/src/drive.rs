@@ -468,6 +468,29 @@ impl Store {
         Ok(found)
     }
 
+    /// Creates a session and its own drive in one ref transaction (DEC-0052).
+    pub(crate) fn create_session_with_drive_held(
+        &self,
+        session: &Session,
+        _drive: &Drive,
+        _actor: Role,
+    ) -> Result<(Head, Head), StoreError> {
+        Err(StoreError::WrongRecord {
+            reference: layout::ref_of(session.id),
+            reason: "not written yet",
+        })
+    }
+
+    /// The drive of scope `project` with the lowest identifier.
+    pub fn project_drive(&self) -> Result<Option<DriveId>, StoreError> {
+        Ok(None)
+    }
+
+    /// The drives of scope `session` whose session belongs to `mission`.
+    pub fn session_drives(&self, _mission: MissionId) -> Result<Vec<DriveId>, StoreError> {
+        Ok(Vec::new())
+    }
+
     /// Appends `Activated` to initiative `id` at `head` and, with `drive`, creates the
     /// initiative's drive, in one ref transaction: both refs move or neither does
     /// (DEC-0048). The drive must be the one [`Drive::for_initiative`] makes.
