@@ -2663,7 +2663,8 @@ fn show_prints_one_line_per_claim_in_claim_order_and_none_when_there_is_none() {
             .filter(|line| line.starts_with("claims "))
             .collect();
         assert_eq!(claims.len(), 2, "{} {text}", kind.word);
-        for (line, link) in claims.iter().zip(["MIL-0001", "src/lib.rs@abcdef1"]) {
+        // A link reads as the model displays it, as `paths` do.
+        for (line, link) in claims.iter().zip(["MIL-0001", "src/lib.rs at abcdef1"]) {
             let rest = line.strip_prefix("claims by coder at ").unwrap();
             let (seconds, found) = rest.split_once(" link ").unwrap();
             assert!(seconds.parse::<u64>().is_ok(), "{line}");
@@ -2673,8 +2674,8 @@ fn show_prints_one_line_per_claim_in_claim_order_and_none_when_there_is_none() {
         let claims = json["claims"].as_array().unwrap();
         assert_eq!(claims.len(), 2, "{json}");
         assert!(claims.iter().all(serde_json::Value::is_object), "{json}");
-        assert_eq!(claims[0]["link"], "MIL-0001");
-        assert_eq!(claims[1]["link"], "src/lib.rs@abcdef1");
+        assert_eq!(claims[0]["link"]["entity"], "MIL-0001");
+        assert_eq!(claims[1]["link"]["code"]["path"], "src/lib.rs");
     }
 }
 

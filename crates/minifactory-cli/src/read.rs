@@ -4,6 +4,7 @@ use anyhow::Result;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
+use minifactory_model::note::NoteLink;
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
@@ -533,6 +534,35 @@ fn fact_lines(key: &str, value: &Value) -> Vec<String> {
     }
 }
 
+/// The claims of a debt or a defect, one line each in claim order, so that the three
+/// fields of a claim are not three lines that read as unrelated leaves.
+fn claim_lines(claims: &Value) -> Vec<String> {
+    let Value::Array(items) = claims else {
+        return fact_lines("claims", claims);
+    };
+    if items.is_empty() {
+        return fact_lines("claims", claims);
+    }
+    items
+        .iter()
+        .flat_map(|claim| {
+            let by = claim.get("by").and_then(Value::as_str);
+            let at = claim.get("at").and_then(Value::as_u64);
+            // The link is stored as a tagged object; it reads as it is written.
+            let link = claim
+                .get("link")
+                .and_then(|link| serde_json::from_value::<NoteLink>(link.clone()).ok());
+            match (by, at, link) {
+                (Some(by), Some(at), Some(link)) => {
+                    vec![format!("claims by {by} at {at} link {link}")]
+                }
+                // A shape this version does not write: print it as any other field.
+                _ => fact_lines("claims", claim),
+            }
+        })
+        .collect()
+}
+
 /// The plain and the human lines of a shown entity, from the same data.
 fn entity_forms(
     kind: &str,
@@ -557,7 +587,11 @@ fn entity_forms(
     ];
     if let Some((line, fields)) = detail {
         for (key, value) in fields {
-            plain.extend(fact_lines(key, value));
+            if key == "claims" {
+                plain.extend(claim_lines(value));
+            } else {
+                plain.extend(fact_lines(key, value));
+            }
         }
         human.extend(line.lines().map(|line| paint(Tone::Dim, line)));
     }

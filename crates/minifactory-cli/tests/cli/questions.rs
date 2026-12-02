@@ -1607,7 +1607,7 @@ fn a_question_gives_null_where_it_has_no_mission_or_no_session_in_show_and_in_li
         human_form.stdout
     );
     assert!(
-        human_form.stdout.contains("session -"),
+        human_form.stdout.contains("session: -"),
         "{}",
         human_form.stdout
     );

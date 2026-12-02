@@ -6,7 +6,7 @@ use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 
 use minifactory_model::defect::Defect;
-use minifactory_model::note::NoteLink;
+use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
@@ -461,11 +461,20 @@ pub fn session_words(session: &Session) -> String {
 /// like the snapshot. The entities it links to are `link` lines of `show`, as for a note.
 pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, Value>) {
     let mut fields = serde_json::Map::new();
+    // Only a mission scope has a mission, and only an agent's question has a session: the
+    // fields say null where there is none, as `question ask --json` does. `scope` below
+    // says where the question is asked.
+    let mission = match question.scope() {
+        NoteScope::Mission(mission) => json!(mission.to_string()),
+        NoteScope::Project | NoteScope::Initiative(_) => Value::Null,
+    };
+    fields.insert("mission".to_owned(), mission);
     fields.insert(
-        "mission".to_owned(),
-        json!(crate::note::scope_text(question.scope())),
+        "session".to_owned(),
+        question
+            .session
+            .map_or(Value::Null, |session| json!(session.to_string())),
     );
-    fields.insert("session".to_owned(), json!(session_word(question.session)));
     fields.insert("role".to_owned(), json!(question.role.as_str()));
     fields.insert("text".to_owned(), json!(question.text));
     fields.insert("options".to_owned(), json!(question.options));
