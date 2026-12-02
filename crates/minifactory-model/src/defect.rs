@@ -239,9 +239,6 @@ impl Snapshot for Defect {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if matches!(self.base.scope, NoteScope::Initiative(_)) {
-            return Err(issue(NoteError::InitiativeScope));
-        }
         self.base.check_not_linked_to(note).map_err(issue)?;
         for (index, claim) in self.claims.iter().enumerate() {
             if !matches!(claim.by, Role::Coder | Role::Fixer) {

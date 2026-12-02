@@ -210,9 +210,6 @@ impl Snapshot for Alert {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if matches!(self.base.scope, NoteScope::Initiative(_)) {
-            return Err(issue(NoteError::InitiativeScope));
-        }
         self.base.check_not_linked_to(note).map_err(issue)?;
         self.base.check_entity_link(note).map_err(issue)?;
         let (acknowledged, closed) = match (self.status, &self.acknowledged, &self.closed) {

@@ -154,9 +154,6 @@ impl Snapshot for Note {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if matches!(self.base.scope, NoteScope::Initiative(_)) {
-            return Err(issue(NoteError::InitiativeScope));
-        }
         self.base.check_not_linked_to(note).map_err(issue)?;
         match (self.status, &self.record) {
             (NoteStatus::Open, None) => Ok(()),

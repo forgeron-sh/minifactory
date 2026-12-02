@@ -66,8 +66,6 @@ pub enum NoteError {
     NotItsMission { role: Role, mission: MissionId },
     #[error("{role} cannot write at the project scope: only a reviewer or the human does")]
     ProjectScope { role: Role },
-    #[error("nobody can write at the initiative scope yet: initiatives are not built (DEC-0048)")]
-    InitiativeScope,
     #[error(
         "{role} cannot write at the scope of {initiative}: it is not the initiative of its session's mission"
     )]
@@ -583,10 +581,16 @@ pub fn check_scope(
 ) -> Result<(), NoteError> {
     let role = author.role;
     match scope {
-        NoteScope::Initiative(initiative) => Err(NoteError::NotItsInitiative {
-            role,
-            initiative: *initiative,
-        }),
+        NoteScope::Initiative(initiative) => {
+            if role.is_human() || place.and_then(|place| place.initiative) == Some(*initiative) {
+                Ok(())
+            } else {
+                Err(NoteError::NotItsInitiative {
+                    role,
+                    initiative: *initiative,
+                })
+            }
+        }
         NoteScope::Project => match role {
             Role::Reviewer | Role::Human(_) => Ok(()),
             Role::Author | Role::Coder | Role::Fixer => Err(NoteError::ProjectScope { role }),

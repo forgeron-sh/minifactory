@@ -149,6 +149,12 @@ impl Question {
         Self::check_content(&self.text, &self.options)?;
         self.author().check()?;
         note::check_links(&self.links)?;
+        if let (Some(mission), Some(initiative)) = (self.mission, self.initiative) {
+            return Err(QuestionError::TwoScopes {
+                mission,
+                initiative,
+            });
+        }
         if self.blocking && (self.role.is_human() || self.mission.is_none()) {
             return Err(QuestionError::CannotBlock);
         }
@@ -207,7 +213,7 @@ impl Question {
         note::check_links(&links)?;
         let (mission, initiative) = match scope {
             NoteScope::Mission(mission) => (Some(mission), None),
-            NoteScope::Initiative(_) => (None, None),
+            NoteScope::Initiative(initiative) => (None, Some(initiative)),
             NoteScope::Project => (None, None),
         };
         if blocking && (author.role.is_human() || mission.is_none()) {
@@ -232,7 +238,7 @@ impl Question {
     pub fn scope(&self) -> NoteScope {
         match (self.mission, self.initiative) {
             (Some(mission), _) => NoteScope::Mission(mission),
-            (None, Some(_)) => NoteScope::Project,
+            (None, Some(initiative)) => NoteScope::Initiative(initiative),
             (None, None) => NoteScope::Project,
         }
     }
