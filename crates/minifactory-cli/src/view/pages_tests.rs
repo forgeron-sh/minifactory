@@ -1,0 +1,312 @@
+//! MIS-0100 milestone 1: the pages as data, on stores made as the other tests of the view
+//! make them. The tables of DEC-0060 are written out here, apart from the code's own.
+
+use minifactory_model::{
+    Declaration, Ending, MilestoneEvent, MissionState, Role, SessionEvent, Timestamp,
+};
+
+use super::act_tests::acting;
+use super::model::{Section, count, read};
+use super::pages::{
+    MissionColumn, Page, SessionColumn, counts, inbox, mission_column, mission_glyph, missions,
+    session_column, sessions, sidebar,
+};
+use super::tests::{Fixture, seeded};
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+/// DEC-0060's board of missions and the prototype's glyphs, one row per state.
+const MISSION_TABLE: [(MissionState, MissionColumn, &str); 8] = [
+    (MissionState::Draft, MissionColumn::Draft, "◌"),
+    (MissionState::Ready, MissionColumn::Ready, "○"),
+    (MissionState::Running, MissionColumn::InProgress, "◍"),
+    (MissionState::Review, MissionColumn::InReview, "◉"),
+    (MissionState::Done, MissionColumn::Done, "●"),
+    (MissionState::Problem, MissionColumn::InProgress, "✕"),
+    (MissionState::Held, MissionColumn::InProgress, "‖"),
+    (MissionState::Abandoned, MissionColumn::Done, "⊘"),
+];
+
+#[test]
+fn every_mission_state_lands_in_its_column_with_its_own_glyph() {
+    assert_eq!(MISSION_TABLE.len(), MissionState::ALL.len());
+    for state in MissionState::ALL {
+        let (_, column, glyph) = MISSION_TABLE
+            .iter()
+            .find(|(listed, _, _)| *listed == state)
+            .unwrap_or_else(|| panic!("{state:?} has no row"));
+        assert_eq!(mission_column(state), *column, "{state:?}");
+        assert_eq!(mission_glyph(state), *glyph, "{state:?}");
+    }
+}
+
+/// `acting()` and a running mission and an abandoned one: a mission in every state.
+fn every_state() -> Fixture {
+    let f = acting();
+    let (running, milestones) = f.mission("At work", 1);
+    f.declare(
+        running,
+        vec![
+            Declaration::Validate,
+            Declaration::Milestone(MilestoneEvent::Started {
+                milestone: milestones[0],
+            }),
+        ],
+    );
+    let (abandoned, _) = f.mission("Given up", 1);
+    f.declare(abandoned, vec![Declaration::Abandon]);
+    f
+}
+
+#[test]
+fn the_missions_board_puts_each_mission_in_its_column_with_its_state_glyph() {
+    let f = every_state();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let columns = missions(&snapshot, f.now);
+    assert_eq!(columns.len(), MissionColumn::ALL.len());
+    let mut states = std::collections::BTreeSet::new();
+    for (index, cards) in columns.iter().enumerate() {
+        for card in cards {
+            let (_, column, glyph) = MISSION_TABLE
+                .iter()
+                .find(|(state, _, _)| *state == card.state)
+                .expect("a row");
+            assert_eq!(MissionColumn::ALL.get(index), Some(column), "{}", card.id);
+            assert_eq!(card.column, *column, "{}", card.id);
+            assert_eq!(mission_glyph(card.state), *glyph);
+            states.insert(card.state.as_str());
+        }
+    }
+    // Every state is on the board, and every mission is on it once.
+    assert_eq!(states.len(), MissionState::ALL.len(), "{states:?}");
+    assert_eq!(
+        columns.iter().map(Vec::len).sum::<usize>(),
+        snapshot.missions.len()
+    );
+    // In a column the missions follow their identifiers, which is the order of the list.
+    for cards in &columns {
+        let ids: Vec<&str> = cards.iter().map(|card| card.id.as_str()).collect();
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        assert_eq!(ids, sorted);
+    }
+}
+
+#[test]
+fn a_card_says_what_its_column_does_not() {
+    let f = every_state();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let cards: Vec<_> = missions(&snapshot, f.now).into_iter().flatten().collect();
+    let card = |id: &str| cards.iter().find(|card| card.id == id).expect(id);
+    // Held says why; a draft says it waits to be validated; a mission with a live session
+    // has its duration in the corner; the queue says the place of a ready one.
+    assert_eq!(card("MIS-0003").line, "held: reviewer stopped");
+    assert_eq!(card("MIS-0005").line, "to validate");
+    assert!(
+        card("MIS-0001").corner.ends_with('s') || card("MIS-0001").corner.contains('m'),
+        "{:?}",
+        card("MIS-0001").corner
+    );
+    assert!(
+        card("MIS-0008").corner.starts_with("queued "),
+        "{:?}",
+        card("MIS-0008")
+    );
+    assert_eq!(card("MIS-0007").line, "needs a decision");
+}
+
+#[test]
+fn every_session_end_lands_in_its_column() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let (mission, _) = f.mission("Work", 1);
+    let ended = |how| SessionEvent::Ended {
+        at: at(now - 10),
+        how,
+    };
+    let live = [SessionEvent::Heartbeat { at: at(now - 5) }];
+    // (what it is, the session, the column DEC-0060 gives it)
+    let table = [
+        (
+            "running",
+            f.session(mission, Role::Coder, "a", now - 60, &live),
+            SessionColumn::Running,
+        ),
+        (
+            "stale",
+            f.session(mission, Role::Coder, "b", now - 7200, &[]),
+            SessionColumn::Running,
+        ),
+        (
+            "waiting",
+            f.session(
+                mission,
+                Role::Coder,
+                "c",
+                now - 100,
+                &[ended(Ending::Waiting)],
+            ),
+            SessionColumn::Waiting,
+        ),
+        (
+            "exited 0",
+            f.session(
+                mission,
+                Role::Coder,
+                "d",
+                now - 100,
+                &[ended(Ending::Exited { code: 0 })],
+            ),
+            SessionColumn::Ended,
+        ),
+        (
+            "exited 1",
+            f.session(
+                mission,
+                Role::Coder,
+                "e",
+                now - 100,
+                &[ended(Ending::Exited { code: 1 })],
+            ),
+            SessionColumn::Failed,
+        ),
+        (
+            "timed out",
+            f.session(
+                mission,
+                Role::Coder,
+                "f",
+                now - 100,
+                &[ended(Ending::TimedOut)],
+            ),
+            SessionColumn::Failed,
+        ),
+        (
+            "interrupted",
+            f.session(
+                mission,
+                Role::Coder,
+                "g",
+                now - 100,
+                &[ended(Ending::Interrupted)],
+            ),
+            SessionColumn::Failed,
+        ),
+        (
+            "failed",
+            f.session(
+                mission,
+                Role::Coder,
+                "h",
+                now - 100,
+                &[ended(Ending::Failed)],
+            ),
+            SessionColumn::Failed,
+        ),
+        (
+            "lost",
+            f.session(
+                mission,
+                Role::Coder,
+                "i",
+                // Only a silent session can be lost.
+                now - 7200,
+                &[SessionEvent::Lost { at: at(now - 10) }],
+            ),
+            SessionColumn::Failed,
+        ),
+    ];
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let columns = sessions(&snapshot, f.now);
+    assert_eq!(columns.len(), SessionColumn::ALL.len());
+    for (what, id, expected) in table {
+        let found = columns
+            .iter()
+            .enumerate()
+            .find_map(|(index, cards)| {
+                cards
+                    .iter()
+                    .any(|card| card.id == id.to_string())
+                    .then_some(index)
+            })
+            .unwrap_or_else(|| panic!("{what} is on no column"));
+        assert_eq!(SessionColumn::ALL.get(found), Some(&expected), "{what}");
+        let session = snapshot
+            .sessions
+            .iter()
+            .find(|session| session.id == id)
+            .expect("read");
+        assert_eq!(session_column(session, f.now), expected, "{what}");
+    }
+    assert_eq!(columns.iter().map(Vec::len).sum::<usize>(), 9);
+    // The Failed column says why: the end, in the words of the log.
+    let failed: Vec<&str> = columns[3].iter().map(|card| card.line.as_str()).collect();
+    for why in ["exit 1", "timed out", "interrupted", "failed", "lost"] {
+        assert!(failed.contains(&why), "{why} in {failed:?}");
+    }
+}
+
+#[test]
+fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
+    let f = seeded();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let side = sidebar(&snapshot);
+    let n = counts(&snapshot);
+    assert_eq!(side.running, snapshot.running_count());
+    assert_eq!(side.queued, snapshot.queued.len());
+    assert_eq!(n.running, side.running);
+    assert_eq!(n.queued, side.queued);
+    assert_eq!(n.need, count(&snapshot, Section::Waiting));
+    assert_eq!(n.done, count(&snapshot, Section::Done));
+    let entries: Vec<(Page, Option<usize>)> = side
+        .top
+        .iter()
+        .chain(&side.workshop)
+        .map(|entry| (entry.page, entry.count))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (Page::Home, None),
+            (Page::Inbox, Some(n.need)),
+            (Page::Missions, Some(snapshot.missions.len())),
+            (Page::Sessions, Some(snapshot.sessions.len())),
+        ]
+    );
+}
+
+#[test]
+fn the_inbox_lists_what_status_lists_in_its_order() {
+    let f = seeded();
+    f.initiative("Typed notes", vec![]);
+    let session = minifactory_model::SessionId::new(1);
+    // A question that blocks nothing waits after everything else (DEC-0049).
+    let free = f.ask_free(minifactory_model::MissionId::new(2), session, "Later?");
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let rows = inbox(&snapshot, f.now);
+    let status = f.here(crate::status::run).expect("status").text();
+    let mut from = 0;
+    for row in &rows {
+        let at = status[from..].find(&row.id).unwrap_or_else(|| {
+            panic!("{} is not listed by status after {from}:\n{status}", row.id)
+        });
+        from += at;
+    }
+    let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
+    for kind in ["INI-0001", &free.to_string()] {
+        assert!(ids.contains(&kind), "{kind} in {ids:?}");
+    }
+    // The question that blocks nothing is the last, and counts once on its own.
+    assert_eq!(
+        ids.last().copied(),
+        Some(free.to_string().as_str()),
+        "{ids:?}"
+    );
+    assert_eq!(
+        counts(&snapshot).need,
+        count(&snapshot, Section::Waiting),
+        "one count for the sidebar, Home and status"
+    );
+}

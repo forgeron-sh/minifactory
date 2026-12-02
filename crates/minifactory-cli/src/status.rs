@@ -14,6 +14,7 @@ use serde_json::json;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::shown::{Row, Shown, plural};
+#[cfg(test)]
 use crate::time::utc;
 
 pub(crate) struct Waiting {
@@ -33,7 +34,8 @@ pub(crate) struct Waiting {
 }
 
 impl Waiting {
-    /// The item as `status` prints it, and as the view shows it.
+    /// The item as `status` prints it.
+    #[cfg(test)]
     pub(crate) fn line(&self) -> String {
         let mission = self
             .mission

@@ -13,7 +13,7 @@ use ratatui::backend::TestBackend;
 
 use super::app::{Action, App, Flow, action};
 use super::draw::draw;
-use super::model::{Section, read};
+use super::model::read;
 use super::tests::{Fixture, seeded};
 use super::{Input, Next, World, event_loop, leave, scoped};
 
@@ -50,123 +50,17 @@ fn app_of(f: &Fixture) -> App {
     App::new(read(&f.store, f.now).expect("reads"))
 }
 
-/// The row of the left panel in reverse video: the selected one.
-pub(super) fn selected_line(app: &App) -> String {
-    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
-    terminal.draw(|frame| draw(frame, app)).expect("draws");
-    let buffer = terminal.backend().buffer();
-    let found: Vec<String> = (1..buffer.area.height)
-        .filter(|y| {
-            buffer[(3, *y)]
-                .style()
-                .add_modifier
-                .contains(ratatui::style::Modifier::REVERSED)
-        })
-        .map(|y| {
-            (0..80)
-                .map(|x| buffer[(x, y)].symbol())
-                .collect::<String>()
-                .trim_end()
-                .to_owned()
-        })
-        .collect();
-    assert_eq!(found.len(), 1, "one selected row: {found:?}");
-    found.into_iter().next().unwrap_or_default()
-}
-
-#[test]
-fn the_whole_screen_shows_the_header_the_four_sections_and_the_footer() {
-    let f = seeded();
-    let screen = drawn(&app_of(&f));
-    let repo = f.store.workdir().and_then(|p| p.file_name()).expect("name");
-    assert!(
-        screen.contains(&*repo.to_string_lossy()),
-        "header names the repository:\n{screen}"
-    );
-    for text in [
-        "RUNNING · 2",
-        "NEEDS YOU · 2",
-        "QUEUED · 1",
-        "DONE · 1",
-        "MIS-0001",
-        "MIS-0002",
-        "QST-0001",
-        "MIS-0003",
-        "MIS-0005",
-        "MIS-0002",
-        "MIS-0004",
-        "q quit",
-        "Tab",
-    ] {
-        assert!(screen.contains(text), "{text:?} missing:\n{screen}");
-    }
-    // The sections are drawn in order.
-    let at = |title: &str| screen.find(title).expect(title);
-    assert!(at("NEEDS YOU") < at("RUNNING"));
-    assert!(at("RUNNING") < at("QUEUED"));
-    assert!(at("QUEUED") < at("DONE"));
-    // The first row of the first section is selected.
-    assert!(selected_line(&app_of(&f)).contains("QST-0001"), "{screen}");
-}
-
-#[test]
-fn down_then_tab_move_the_mark() {
-    let f = seeded();
-    let mut app = app_of(&f);
-    assert!(selected_line(&app).contains("QST-0001"));
-    assert_eq!(app.handle(Action::Down), Flow::Continue);
-    assert!(selected_line(&app).contains("MIS-0003"));
-    assert_eq!(app.handle(Action::Tab), Flow::Continue);
-    assert_eq!(app.selection.section, Section::Running);
-    // A running row is the session, shown under its mission.
-    assert!(selected_line(&app).contains("MIS-0001"));
-}
-
-#[test]
-fn enter_opens_the_detail_of_a_question_with_show_and_esc_goes_back() {
-    let f = seeded();
-    let mut app = app_of(&f);
-    let show = f.here(|| {
-        app.handle(Action::Enter);
-        crate::read::show("QST-0001").expect("show").text()
-    });
-    let screen = drawn(&app);
-    for line in show.lines() {
-        assert!(screen.contains(line.trim()), "{line:?} missing:\n{screen}");
-    }
-    // The acts stay with their commands, which the detail names.
-    assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
-    assert!(!screen.contains("DONE · "), "{screen}");
-    app.handle(Action::Esc);
-    let screen = drawn(&app);
-    assert!(screen.contains("DONE · 1"), "{screen}");
-    assert!(selected_line(&app).contains("QST-0001"), "{screen}");
-}
-
-#[test]
-fn enter_on_a_mission_shows_the_text_of_board() {
-    let f = seeded();
-    let mut app = app_of(&f);
-    app.handle(Action::Tab);
-    app.handle(Action::Tab);
-    assert_eq!(app.selection.section, Section::Queued);
-    let board = f.here(|| {
-        app.handle(Action::Enter);
-        crate::read::board_in(&f.store, "MIS-0006")
-            .expect("board")
-            .text()
-    });
-    let screen = drawn(&app);
-    for line in board.lines().take(6) {
-        assert!(screen.contains(line.trim()), "{line:?} missing:\n{screen}");
-    }
-}
-
 #[test]
 fn each_key_asks_for_its_action_and_nothing_else_is_bound() {
     for (event, expected) in [
         (key(KeyCode::Up), Some(Action::Up)),
         (key(KeyCode::Down), Some(Action::Down)),
+        (key(KeyCode::Char('k')), Some(Action::Up)),
+        (key(KeyCode::Char('j')), Some(Action::Down)),
+        (key(KeyCode::Left), Some(Action::Left)),
+        (key(KeyCode::Right), Some(Action::Right)),
+        (key(KeyCode::Char('t')), Some(Action::Layout)),
+        (key(KeyCode::Char('?')), Some(Action::Help)),
         (key(KeyCode::Tab), Some(Action::Tab)),
         (key(KeyCode::Enter), Some(Action::Enter)),
         (key(KeyCode::Esc), Some(Action::Esc)),
@@ -175,7 +69,7 @@ fn each_key_asks_for_its_action_and_nothing_else_is_bound() {
         (ctrl_c(), Some(Action::Quit)),
         (key(KeyCode::Char('c')), None),
         (key(KeyCode::Char('x')), None),
-        (key(KeyCode::Left), None),
+        (key(KeyCode::Char('1')), None),
     ] {
         assert_eq!(action(event), expected, "{event:?}");
     }

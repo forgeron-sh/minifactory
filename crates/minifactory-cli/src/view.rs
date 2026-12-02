@@ -5,17 +5,18 @@ pub(crate) mod act;
 mod app;
 mod draw;
 pub(crate) mod model;
+pub(crate) mod pages;
 
 #[cfg(test)]
 mod act_tests;
 #[cfg(test)]
-mod draw_tests;
-#[cfg(test)]
-mod layout_tests;
+mod pages_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod shell_tests;
 #[cfg(test)]
 mod signal_tests;
 #[cfg(test)]
