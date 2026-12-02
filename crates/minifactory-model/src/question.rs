@@ -11,6 +11,7 @@ use crate::id::{InitiativeId, MissionId, QuestionId, SessionId};
 use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
+use crate::rule::{Action, Proposal, ProposalError, RuleName};
 
 /// Options are numbered from 1 so the human can name one: one digit each.
 pub const MAX_OPTIONS: usize = 9;
@@ -48,6 +49,10 @@ pub struct Question {
     pub blocking: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<NoteLink>,
+    /// The rule of DEC-0050 that asked it. A question written before rules has none, and
+    /// its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<RuleName>,
 }
 
 /// The serde default of `blocking`: a question stored before DEC-0049 blocks.
@@ -185,6 +190,7 @@ impl Question {
             answer: None,
             blocking: true,
             links: Vec::new(),
+            rule: None,
         })
     }
 
@@ -231,6 +237,42 @@ impl Question {
             answer: None,
             blocking,
             links,
+            rule: None,
+        })
+    }
+
+    /// The inbox entry a rule of DEC-0050 proposes: an open question that does not block,
+    /// at the project scope whatever the author's role, with no option. Its text is the
+    /// rule's title, a blank line and the body. It checks the content and the author, not
+    /// the scope rule.
+    pub fn ask_by_rule(
+        id: QuestionId,
+        proposal: &Proposal,
+        author: NoteAuthor,
+        asked_at: Timestamp,
+    ) -> Result<Self, ProposalError> {
+        // Any other action is refused, so a new one needs no answer here.
+        if !matches!(proposal.action, Action::Inbox { .. }) {
+            return Err(proposal.wrong_action("inbox"));
+        }
+        let text = format!("{}\n\n{}", proposal.title, proposal.body);
+        let links = proposal.links();
+        Self::check_content(&text, &[])?;
+        author.check().map_err(QuestionError::from)?;
+        note::check_links(&links).map_err(QuestionError::from)?;
+        Ok(Self {
+            id,
+            mission: None,
+            initiative: None,
+            session: author.session,
+            role: author.role,
+            text,
+            options: Vec::new(),
+            asked_at,
+            answer: None,
+            blocking: false,
+            links,
+            rule: Some(proposal.rule.clone()),
         })
     }
 

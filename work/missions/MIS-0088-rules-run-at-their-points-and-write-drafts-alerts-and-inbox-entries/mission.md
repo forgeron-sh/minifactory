@@ -1,7 +1,7 @@
 +++
 id = "MIS-0088"
 title = "Rules: `rules check` shows what each rule would do, and the rules write a draft, an alert or an inbox entry after a note or a verdict"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

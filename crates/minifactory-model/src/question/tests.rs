@@ -830,3 +830,121 @@ fn validate_reports_a_stored_question_that_cannot_block() {
         })))
     );
 }
+
+/// MIS-0087: a question stored before rules has no `rule` and reads back, and serializes
+/// back, byte for byte.
+#[test]
+fn a_question_stored_before_rules_reads_back_without_one_and_unchanged() {
+    const BEFORE: &str = r#"{"id":"QST-0001","mission":"MIS-0007","session":"SES-0003","role":"coder","text":"Keep the old flag?","options":["yes","no"],"asked_at":1000000,"answer":null,"blocking":true}"#;
+    let read: Question = serde_json::from_str(BEFORE).unwrap();
+    assert_eq!(read.rule, None);
+    assert_eq!(serde_json::to_string(&read).unwrap(), BEFORE);
+}
+
+#[test]
+fn a_question_with_a_rule_reads_back_equal() {
+    let mut question = open();
+    question.rule = Some("question-left-open".parse().unwrap());
+    let text = serde_json::to_string(&question).unwrap();
+    assert!(text.contains("\"rule\":\"question-left-open\""), "{text}");
+    assert_eq!(serde_json::from_str::<Question>(&text).unwrap(), question);
+}
+
+fn proposal(action: crate::rule::Action) -> crate::rule::Proposal {
+    crate::rule::Proposal {
+        rule: "question-left-open".parse().unwrap(),
+        action,
+        title: "A question has waited ten missions".to_owned(),
+        notes: vec!["QST-0001".parse().unwrap(), "QST-0004".parse().unwrap()],
+        file: None,
+        touches: vec![],
+        body: "Proposed by rule question-left-open of .minifactory/rules.toml.".to_owned(),
+    }
+}
+
+fn inbox() -> crate::rule::Action {
+    crate::rule::Action::Inbox {
+        title: "A question has waited ten missions".to_owned(),
+    }
+}
+
+#[test]
+fn ask_by_rule_gives_an_open_non_blocking_question_at_the_project_scope() {
+    let human = NoteAuthor {
+        role: Role::Human(HumanForm::Terminal),
+        session: None,
+    };
+    let agents = AGENTS.map(|role| NoteAuthor {
+        role,
+        session: Some(SessionId::new(3)),
+    });
+    for author in agents.into_iter().chain([human]) {
+        let proposal = proposal(inbox());
+        let question =
+            Question::ask_by_rule(QuestionId::new(8), &proposal, author, at(ASKED)).unwrap();
+        assert_eq!(question.id, QuestionId::new(8));
+        assert_eq!(question.state(), QuestionState::Open);
+        assert!(!question.blocking);
+        assert!(question.options.is_empty());
+        assert_eq!(question.scope(), NoteScope::Project);
+        assert_eq!((question.mission, question.initiative), (None, None));
+        assert_eq!(question.author(), author);
+        assert_eq!(question.asked_at, at(ASKED));
+        assert_eq!(
+            question.text,
+            format!("{}\n\n{}", proposal.title, proposal.body)
+        );
+        assert_eq!(question.first_line(), proposal.title);
+        assert_eq!(
+            question.links,
+            [
+                NoteLink::Entity("QST-0001".parse().unwrap()),
+                NoteLink::Entity("QST-0004".parse().unwrap())
+            ]
+        );
+        assert_eq!(question.rule, Some(proposal.rule.clone()));
+        question.validate().unwrap();
+    }
+}
+
+#[test]
+fn ask_by_rule_is_refused_for_an_agent_without_a_session() {
+    let author = NoteAuthor {
+        role: Role::Coder,
+        session: None,
+    };
+    assert_eq!(
+        Question::ask_by_rule(QuestionId::new(8), &proposal(inbox()), author, at(ASKED)),
+        Err(crate::rule::ProposalError::Question(QuestionError::Note(
+            NoteError::AgentWithoutSession { role: Role::Coder }
+        )))
+    );
+}
+
+#[test]
+fn ask_by_rule_is_refused_for_a_proposal_of_another_action() {
+    let human = NoteAuthor {
+        role: Role::Human(HumanForm::Terminal),
+        session: None,
+    };
+    for action in [
+        crate::rule::Action::Alert {
+            title: "T".to_owned(),
+            level: crate::note::Level::Warning,
+        },
+        crate::rule::Action::Propose {
+            title: "T".to_owned(),
+            lane: crate::entity::Lane::Light,
+            difficulty: crate::entity::Difficulty::Low,
+            model: "sonnet".parse().unwrap(),
+        },
+    ] {
+        assert!(matches!(
+            Question::ask_by_rule(QuestionId::new(8), &proposal(action), human, at(ASKED)),
+            Err(crate::rule::ProposalError::WrongAction {
+                expected: "inbox",
+                ..
+            })
+        ));
+    }
+}

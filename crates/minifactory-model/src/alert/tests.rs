@@ -930,3 +930,125 @@ fn replaying_acknowledged_then_closed_by_the_human_validates() {
         Err(Refusal::NoteNotIn { .. })
     ));
 }
+
+/// MIS-0087: an alert stored before rules has no `rule` and reads back, and serializes
+/// back, byte for byte.
+#[test]
+fn an_alert_stored_before_rules_reads_back_without_one_and_unchanged() {
+    const BEFORE: &str = r#"{"id":"ALR-0001","base":{"title":"The ledger is corrupt","body":"Why.","scope":{"mission":"MIS-0007"},"author":{"role":"coder","session":"SES-0003"},"links":[{"entity":"MIS-0007"}],"written_at":1000},"status":"raised","level":"warning","acknowledged":null,"closed":null}"#;
+    let read: Alert = serde_json::from_str(BEFORE).unwrap();
+    assert_eq!(read.rule, None);
+    assert_eq!(serde_json::to_string(&read).unwrap(), BEFORE);
+}
+
+#[test]
+fn an_alert_with_a_rule_reads_back_equal() {
+    let mut alert = fresh();
+    alert.rule = Some("critical-defect-or-risk".parse().unwrap());
+    let text = serde_json::to_string(&alert).unwrap();
+    assert!(
+        text.contains("\"rule\":\"critical-defect-or-risk\""),
+        "{text}"
+    );
+    assert_eq!(serde_json::from_str::<Alert>(&text).unwrap(), alert);
+}
+
+fn proposal(action: crate::rule::Action) -> crate::rule::Proposal {
+    crate::rule::Proposal {
+        rule: "critical-defect-or-risk".parse().unwrap(),
+        action,
+        title: "A critical defect or risk is open".to_owned(),
+        notes: vec!["DEF-0001".parse().unwrap(), "RSK-0002".parse().unwrap()],
+        file: None,
+        touches: vec![],
+        body: "Proposed by rule critical-defect-or-risk of .minifactory/rules.toml.".to_owned(),
+    }
+}
+
+fn alert_action(level: Level) -> crate::rule::Action {
+    crate::rule::Action::Alert {
+        title: "A critical defect or risk is open".to_owned(),
+        level,
+    }
+}
+
+#[test]
+fn raise_by_rule_gives_a_raised_alert_at_the_project_scope_for_any_agent_and_the_human() {
+    let authors = AGENTS
+        .iter()
+        .copied()
+        .map(agent)
+        .chain([human()])
+        .collect::<Vec<_>>();
+    for author in authors {
+        for level in Level::ALL {
+            let proposal = proposal(alert_action(level));
+            let alert =
+                Alert::raise_by_rule(AlertId::new(5), &proposal, author, at(WRITTEN)).unwrap();
+            assert_eq!(alert.id, AlertId::new(5));
+            assert_eq!(alert.status, AlertStatus::Raised);
+            assert_eq!(alert.level, level);
+            assert_eq!(alert.base.scope, NoteScope::Project);
+            assert_eq!(alert.base.title, proposal.title);
+            assert_eq!(alert.base.body, proposal.body);
+            assert_eq!(alert.base.author, author);
+            assert_eq!(alert.base.written_at, at(WRITTEN));
+            assert_eq!(
+                alert.base.links,
+                [entity("DEF-0001"), entity("RSK-0002")],
+                "{author:?}"
+            );
+            assert_eq!(alert.rule, Some(proposal.rule.clone()));
+            assert!(alert.acknowledged.is_none() && alert.closed.is_none());
+            alert.validate().unwrap();
+        }
+    }
+}
+
+#[test]
+fn raise_by_rule_is_refused_for_an_agent_without_a_session_or_a_human_with_one() {
+    let proposal = proposal(alert_action(Level::Critical));
+    let no_session = NoteAuthor {
+        role: Role::Coder,
+        session: None,
+    };
+    assert_eq!(
+        Alert::raise_by_rule(AlertId::new(5), &proposal, no_session, at(WRITTEN)),
+        Err(crate::rule::ProposalError::Note(
+            NoteError::AgentWithoutSession { role: Role::Coder }
+        ))
+    );
+    let human_session = NoteAuthor {
+        role: HUMAN,
+        session: Some(SessionId::new(3)),
+    };
+    assert!(matches!(
+        Alert::raise_by_rule(AlertId::new(5), &proposal, human_session, at(WRITTEN)),
+        Err(crate::rule::ProposalError::Note(
+            NoteError::HumanWithSession { .. }
+        ))
+    ));
+}
+
+#[test]
+fn raise_by_rule_is_refused_for_a_proposal_of_another_action() {
+    for action in [
+        crate::rule::Action::Inbox {
+            title: "T".to_owned(),
+        },
+        crate::rule::Action::Propose {
+            title: "T".to_owned(),
+            lane: crate::entity::Lane::Light,
+            difficulty: crate::entity::Difficulty::Low,
+            model: "sonnet".parse().unwrap(),
+        },
+    ] {
+        assert!(matches!(
+            Alert::raise_by_rule(AlertId::new(5), &proposal(action), human(), at(WRITTEN)),
+            Err(crate::rule::ProposalError::WrongAction {
+                expected: "alert",
+                ..
+            })
+        ));
+    }
+}

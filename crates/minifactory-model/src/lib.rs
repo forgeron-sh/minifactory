@@ -18,6 +18,7 @@ pub mod progress;
 pub mod question;
 pub mod risk;
 pub mod role;
+pub mod rule;
 pub mod session;
 pub mod trap;
 

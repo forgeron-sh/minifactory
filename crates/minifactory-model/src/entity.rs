@@ -10,6 +10,7 @@ use thiserror::Error;
 
 use crate::id::{DecisionId, DriveId, EntityId, FixId, InitiativeId, MilestoneId, MissionId};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, one_line};
+use crate::rule::RuleName;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -403,6 +404,14 @@ pub struct Mission {
     /// so it reads back the same.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initiative: Option<InitiativeId>,
+    /// The rule of DEC-0050 that proposed it, written once at creation. A mission written
+    /// by a person has none, and its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<RuleName>,
+    /// The notes a rule proposed it for. Empty for a mission a person wrote, and not
+    /// written then, so a mission stored before rules reads back the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<EntityId>,
     /// Its milestones, in the order they are worked on.
     pub milestones: Vec<MilestoneId>,
     /// The objective and the checklist, in markdown, written once at creation.
@@ -422,6 +431,8 @@ impl Mission {
             difficulty: None,
             model: None,
             initiative: None,
+            rule: None,
+            links: Vec::new(),
             milestones: Vec::new(),
             body: String::new(),
         }

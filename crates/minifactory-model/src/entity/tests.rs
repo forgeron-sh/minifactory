@@ -818,3 +818,32 @@ fn a_mission_snapshot_with_or_without_an_initiative_survives_its_events() {
         replayed
     );
 }
+
+/// MIS-0087: a mission stored before rules has no `rule` and no `links` and reads back,
+/// and serializes back, byte for byte.
+#[test]
+fn a_mission_stored_before_rules_reads_back_without_them_and_unchanged() {
+    const BEFORE: &str =
+        r#"{"id":"MIS-0001","title":"Model","decided":[],"drives":[],"milestones":[],"body":""}"#;
+    let read: Mission = serde_json::from_str(BEFORE).unwrap();
+    assert_eq!(read.rule, None);
+    assert_eq!(read.links, []);
+    assert_eq!(serde_json::to_string(&read).unwrap(), BEFORE);
+}
+
+#[test]
+fn a_mission_with_a_rule_and_links_reads_back_equal() {
+    let mut mission = Mission::new(MissionId::new(1), "Model");
+    mission.rule = Some("small-debts-on-one-file".parse().unwrap());
+    mission.links = vec!["DBT-0001".parse().unwrap(), "DBT-0002".parse().unwrap()];
+    let text = serde_json::to_string(&mission).unwrap();
+    assert!(
+        text.contains("\"rule\":\"small-debts-on-one-file\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("\"links\":[\"DBT-0001\",\"DBT-0002\"]"),
+        "{text}"
+    );
+    assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+}
