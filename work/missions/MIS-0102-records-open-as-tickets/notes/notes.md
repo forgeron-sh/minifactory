@@ -23,8 +23,14 @@ ruling: Live follows the mission's latest live session (running or stale), as `l
 next: milestone 3 tests
 
 ## Milestone 3
-status: tests committed
+status: code committed
+tests commit: 386c8ef   code commit: see git log
 surprise: a drive cleaned with `drive clean` has its content ref deleted (DEC-0014), so `drive_history` gives no save for it; the checklist line "its History still lists its saves" holds only for a clone that fetched the Cleaned event and has not synced yet. The store's `append` refuses `Cleaned`, so that state is written with git in the test (as the store's own tests do)
 ruling: History lists whatever `drive_history` returns, cleaned or not; a cleaned drive with no save left says "No save is kept"; why: reading is all the view may do, and the saves are what the store has
 surprise: the_ticket_of_a_drive_reads_its_last_save_and_writes_nothing_nor_restores_it passes before the code (nothing reads yet): it guards the stop condition (no write, no restore)
 next: milestone 3 code
+counts: 13 new tests in the tests commit, plus 3 after the code (the checklist's drive with a/b/c.txt and d.txt, the 80x24 draw of each kind, a mission with sessions, a fix round and an open question), all pass
+ruling: a note's links are listed in its body, the ones that open a ticket selectable with Up and Down and opened with Enter; a link to a drive opens the drive's ticket, a code link is text
+ruling: the file of a drive tree is shown with line numbers, scrolled with Up and Down; Tab leaves it
+ruling: the answer line of a question ticket is the line of the ticket (`Answer QST-0001...   (a)`), and shows what is typed while `a` is open on it, besides the status line that carries the confirmation
+next: milestone 4, then the final checks and the report

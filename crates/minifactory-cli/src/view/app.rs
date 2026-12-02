@@ -936,12 +936,9 @@ impl App {
                     self.tickets.push(next);
                 }
             }
-            Action::Left
-            | Action::Right
-            | Action::Layout
-            | Action::Quit
-            | Action::Refresh
-            | Action::Help => {}
+            Action::Left => ticket.left(),
+            Action::Right => ticket.right(),
+            Action::Layout | Action::Quit | Action::Refresh | Action::Help => {}
         }
     }
 

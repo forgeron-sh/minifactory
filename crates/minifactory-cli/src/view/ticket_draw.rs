@@ -1,12 +1,13 @@
 //! Draws a ticket of DEC-0060: a large card over the dimmed page, with a breadcrumb, the
 //! record's title, tabs, and a card of its properties on the right.
 
-use minifactory_model::{MissionSnapshot, MissionState, Question, Session, Timestamp};
+use minifactory_model::{DriveId, MissionSnapshot, MissionState, Question, Session, Timestamp};
+use minifactory_store::DriveSave;
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 
-use super::app::App;
+use super::app::{App, Mode};
 use super::draw::{
     Pal, Tone, boxed, capitalised, clip, decision_tone, initiative_tone, keys_of, mission_tone,
     put, put_hints, session_tone, width_of,
@@ -15,9 +16,10 @@ use super::ledger::{bar, initiative_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
-    Body, Checked, Kind, MissionBody, SessionBody, Ticket, initiative_missions, mission_sessions,
+    Body, Checked, DriveBody, Kind, MissionBody, SessionBody, Ticket, initiative_missions,
+    mission_sessions,
 };
-use crate::read::missions_of;
+use crate::read::{NoteView, missions_of};
 use crate::time::utc;
 
 /// The width of the properties card when the ticket is wide, and when it is not.
@@ -212,24 +214,53 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                     let drive = &info.drive;
                     let cleaned = drive.cleaned.is_some();
                     let tone = if cleaned { Tone::Faint } else { Tone::Fg };
+                    let writers = if drive.writers.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        drive
+                            .writers
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    };
+                    let mut props = vec![
+                        prop("▣", tone, if cleaned { "cleaned" } else { "active" }),
+                        prop(
+                            "·",
+                            if drive.scope.as_str() == "project" {
+                                Tone::Violet
+                            } else {
+                                Tone::Dim
+                            },
+                            format!("{} scope", drive.scope),
+                        ),
+                        prop("·", Tone::Dim, format!("{} lifetime", drive.lifetime)),
+                        prop("·", Tone::Dim, format!("{} layout", drive.layout)),
+                        prop("▸", Tone::Dim, format!("writers: {writers}")),
+                    ];
+                    if let Body::Drive(body) = &ticket.body {
+                        props.push(match body.saves.last() {
+                            Some(save) => {
+                                prop("✓", Tone::Green, format!("head {}", short(&save.head)))
+                            }
+                            None => prop("·", Tone::Dim, "never saved"),
+                        });
+                        props.push(prop(
+                            "·",
+                            Tone::Dim,
+                            format!(
+                                "{} save{}",
+                                body.saves.len(),
+                                if body.saves.len() == 1 { "" } else { "s" }
+                            ),
+                        ));
+                    }
                     Head {
                         glyph: "▣",
                         tone,
                         title: drive.name.clone(),
-                        props: vec![
-                            prop("▣", tone, if cleaned { "cleaned" } else { "active" }),
-                            prop(
-                                "·",
-                                if drive.scope.as_str() == "project" {
-                                    Tone::Violet
-                                } else {
-                                    Tone::Dim
-                                },
-                                format!("{} scope", drive.scope),
-                            ),
-                            prop("·", Tone::Dim, format!("{} lifetime", drive.lifetime)),
-                            prop("·", Tone::Dim, format!("{} layout", drive.layout)),
-                        ],
+                        props,
                         gone: false,
                     }
                 },
@@ -255,10 +286,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             .questions
             .iter()
             .find(|question| question.id.to_string() == id)
-            .map_or_else(
-                || gone(ticket),
-                |question| question_head(snapshot, question, now),
-            ),
+            .map_or_else(|| gone(ticket), |question| question_head(question, now)),
         Kind::Initiative => ledger
             .initiatives
             .iter()
@@ -320,17 +348,28 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             ),
         Kind::Note => ledger.notes.iter().find(|note| note.id == id).map_or_else(
             || gone(ticket),
-            |note| Head {
-                glyph: "✎",
-                tone: if note.live { Tone::Fg } else { Tone::Dim },
-                title: note.title.clone(),
-                props: vec![
+            |note| {
+                let mut props = vec![
                     prop("✎", Tone::Dim, note.word),
                     prop("·", Tone::Dim, note.status),
                     prop("·", Tone::Dim, format!("{} scope", note.scope)),
-                    prop("·", Tone::Dim, utc(note.written_at)),
-                ],
-                gone: false,
+                ];
+                if let Body::Note(view) = &ticket.body {
+                    props.push(prop("▸", Tone::Dim, format!("by {}", view.author)));
+                    props.extend(
+                        view.properties
+                            .iter()
+                            .map(|(name, value)| prop("·", Tone::Dim, format!("{name} {value}"))),
+                    );
+                }
+                props.push(prop("·", Tone::Dim, utc(note.written_at)));
+                Head {
+                    glyph: "✎",
+                    tone: if note.live { Tone::Fg } else { Tone::Dim },
+                    title: note.title.clone(),
+                    props,
+                    gone: false,
+                }
             },
         ),
         Kind::Other => Head {
@@ -343,7 +382,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
     }
 }
 
-fn question_head(snapshot: &Snapshot, question: &Question, now: Timestamp) -> Head {
+fn question_head(question: &Question, now: Timestamp) -> Head {
     let open = question.answer.is_none();
     let (glyph, tone) = if open {
         ("◆", Tone::Accent)
@@ -378,7 +417,6 @@ fn question_head(snapshot: &Snapshot, question: &Question, now: Timestamp) -> He
             )
         ),
     ));
-    let _ = snapshot;
     Head {
         glyph,
         tone,
@@ -720,7 +758,7 @@ fn draw_log(
     let end = lines.len() - back;
     let start = end.saturating_sub(room);
     for (i, line) in lines.get(start..end).unwrap_or_default().iter().enumerate() {
-        let y = u16::try_from(i + usize::from(top)).unwrap_or(u16::MAX);
+        let y = u16::try_from(i + top).unwrap_or(u16::MAX);
         put(
             frame,
             main,
@@ -748,15 +786,13 @@ fn draw_sessions(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, 
         let x = at * width;
         let tone = session_tone(*column);
         put(frame, main, x, 0, column.glyph(), pal.tone(tone));
-        put(frame, main, x + 2, 0, column.title(), pal.dim());
-        put(
-            frame,
-            main,
-            x + 3 + width_of(column.title()),
-            0,
-            &cards.len().to_string(),
-            pal.faint(),
-        );
+        // A column too narrow for its name shows its count only.
+        let heading = if width >= 15 {
+            format!("{} {}", column.title(), cards.len())
+        } else {
+            cards.len().to_string()
+        };
+        put(frame, main, x + 2, 0, &heading, pal.dim());
         for (i, card) in cards.iter().enumerate() {
             let on = flat == ticket.sel;
             flat += 1;
@@ -977,6 +1013,264 @@ fn draw_initiative_missions(
     }
 }
 
+/// The first seven characters of a commit.
+fn short(head: &minifactory_store::Head) -> String {
+    head.to_string().chars().take(7).collect()
+}
+
+/// The role that saved, as a word.
+fn saved_by(save: &DriveSave) -> String {
+    save.role
+        .map_or_else(|| "-".to_owned(), |role| role.to_string())
+}
+
+/// A file's bytes as lines of text, or one line saying what it is when it is no text.
+fn file_lines(bytes: &[u8]) -> Vec<String> {
+    if bytes.contains(&0) {
+        return vec![format!("Binary file, {} bytes.", bytes.len())];
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    if lines.last().is_some_and(String::is_empty) {
+        lines.pop();
+    }
+    lines
+}
+
+/// The file tree of a drive, or one file of it, or what stands where they would be.
+fn draw_browser(
+    frame: &mut Frame<'_>,
+    main: Rect,
+    app: &App,
+    ticket: &Ticket,
+    drive: Option<DriveId>,
+    pal: Pal,
+) {
+    let Some(id) = drive else {
+        put(frame, main, 0, 0, "This mission has no drive.", pal.dim());
+        return;
+    };
+    let Some(info) = app
+        .snapshot
+        .ledger
+        .drives
+        .iter()
+        .find(|info| info.drive.id == id)
+    else {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            &format!("{id} cannot be read."),
+            pal.dim(),
+        );
+        return;
+    };
+    if let Some(at) = info.drive.cleaned {
+        let text = format!(
+            "{id} was cleaned {}: its content is gone, and only its history is kept.",
+            utc(at)
+        );
+        let lines = wrapped(&text, main.width, Tone::Dim);
+        draw_lines(frame, main, &lines, ticket, pal);
+        return;
+    }
+    let Some(body) = ticket.drive_body() else {
+        return;
+    };
+    if let Some(problem) = &body.problem {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            &clip(problem, usize::from(main.width)),
+            pal.red(),
+        );
+        return;
+    }
+    if body.files.is_empty() {
+        put(frame, main, 0, 0, "Empty drive.", pal.dim());
+        return;
+    }
+    let by = body.saves.last().map_or_else(String::new, |save| {
+        format!("saved at {} by {}", short(&save.head), saved_by(save))
+    });
+    if let Some(path) = &ticket.file {
+        let bytes = body
+            .files
+            .iter()
+            .find(|(name, _)| name == path)
+            .map_or(&[][..], |(_, bytes)| bytes.as_slice());
+        let mut lines = vec![
+            vec![(path.clone(), Tone::Fg, true)],
+            text_line(by, Tone::Faint),
+            Vec::new(),
+        ];
+        lines.extend(file_lines(bytes).into_iter().enumerate().map(|(i, line)| {
+            vec![
+                (format!("{:>3}  ", i + 1), Tone::Faint, false),
+                (line, Tone::Fg, false),
+            ]
+        }));
+        draw_lines(frame, main, &lines, ticket, pal);
+        return;
+    }
+    let files = body.files.len();
+    let head = format!(
+        "{id} · {files} file{} · {by}",
+        if files == 1 { "" } else { "s" }
+    );
+    put(
+        frame,
+        main,
+        0,
+        0,
+        &clip(&head, usize::from(main.width)),
+        pal.faint(),
+    );
+    let nodes = ticket.nodes();
+    let room = usize::from(main.height).saturating_sub(2);
+    let first = (ticket.sel + 1).saturating_sub(room);
+    for (i, node) in nodes.iter().skip(first).take(room).enumerate() {
+        let Ok(y) = u16::try_from(i + 2) else { break };
+        let on = first + i == ticket.sel;
+        if on {
+            put(
+                frame,
+                main,
+                0,
+                y,
+                &" ".repeat(usize::from(main.width)),
+                pal.sel(),
+            );
+        }
+        let sel = |style: Style| if on { pal.sel() } else { style };
+        let x = u16::try_from(1 + node.depth * 2).unwrap_or(1);
+        let (glyph, name, style) = if node.dir {
+            let glyph = if ticket.open.contains(&node.path) {
+                "▾"
+            } else {
+                "▸"
+            };
+            (glyph, format!("{}/", node.name), pal.bold())
+        } else {
+            ("▤", node.name.clone(), pal.fg())
+        };
+        put(frame, main, x, y, glyph, sel(pal.dim()));
+        let room = usize::from(main.width.saturating_sub(x + 2));
+        put(frame, main, x + 2, y, &clip(&name, room), sel(style));
+    }
+}
+
+/// The saves of a drive, newest first, each with its commit, the role, its moment and its
+/// message.
+fn history_lines(body: &DriveBody, cleaned: bool) -> Vec<Line> {
+    if let Some(problem) = &body.problem {
+        return vec![text_line(problem.clone(), Tone::Red)];
+    }
+    if body.saves.is_empty() {
+        let text = if cleaned {
+            "No save is kept: the content was deleted when the drive was cleaned."
+        } else {
+            "This drive was never saved."
+        };
+        return vec![text_line(text, Tone::Dim)];
+    }
+    body.saves
+        .iter()
+        .rev()
+        .map(|save| {
+            vec![
+                ("✓ ".to_owned(), Tone::Green, false),
+                (short(&save.head), Tone::Dim, false),
+                (format!("  {:<9}", saved_by(save)), Tone::Dim, false),
+                (format!("{}  ", utc(save.at)), Tone::Faint, false),
+                (save.message.clone(), Tone::Fg, false),
+            ]
+        })
+        .collect()
+}
+
+fn question_lines(app: &App, ticket: &Ticket, width: u16) -> Vec<Line> {
+    let Some(question) = app
+        .snapshot
+        .ledger
+        .questions
+        .iter()
+        .find(|question| question.id.to_string() == ticket.id)
+    else {
+        return Vec::new();
+    };
+    let mut lines = wrapped(&question.text, width, Tone::Fg);
+    if !question.options.is_empty() {
+        lines.push(Vec::new());
+        lines.push(heading("Proposed answers"));
+        for (i, option) in question.options.iter().enumerate() {
+            lines.push(vec![
+                (format!("{}  ", i + 1), Tone::Faint, false),
+                (
+                    clip(option, usize::from(width).saturating_sub(4)),
+                    Tone::Dim,
+                    false,
+                ),
+            ]);
+        }
+    }
+    lines.push(Vec::new());
+    match &question.answer {
+        Some(answer) => {
+            lines.push(heading("Answer"));
+            lines.extend(wrapped(&answer.text, width, Tone::Green));
+            lines.push(text_line(utc(answer.at), Tone::Faint));
+        }
+        None => {
+            // The line `a` opens: what is typed in it, or what it says to press.
+            let typing = match &app.mode {
+                Mode::Typing(typing) if typing.id == ticket.id => Some(typing),
+                Mode::Typing(_) | Mode::Browse | Mode::Confirm(_) => None,
+            };
+            lines.push(match typing {
+                Some(typing) => text_line(format!("{}▏", typing.text), Tone::Fg),
+                None => text_line(format!("Answer {}…   (a)", question.id), Tone::Faint),
+            });
+        }
+    }
+    lines
+}
+
+fn note_lines(ticket: &Ticket, view: &NoteView, width: u16) -> Vec<Line> {
+    let mut lines = wrapped(&view.body, width, Tone::Fg);
+    if view.links.is_empty() {
+        return lines;
+    }
+    lines.push(Vec::new());
+    lines.push(heading("Links"));
+    // The selection goes through the links that open a ticket.
+    let mut openable = 0;
+    for link in &view.links {
+        let on = link.opens.is_some() && {
+            openable += 1;
+            openable - 1 == ticket.sel
+        };
+        let (mark, tone) = if on {
+            ("› ", Tone::Fg)
+        } else {
+            ("  ", Tone::Dim)
+        };
+        lines.push(vec![
+            (mark.to_owned(), Tone::Accent, false),
+            (
+                clip(&link.text, usize::from(width).saturating_sub(2)),
+                tone,
+                on,
+            ),
+        ]);
+    }
+    lines
+}
+
 fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head: &Head, pal: Pal) {
     if head.gone {
         put(
@@ -1012,9 +1306,57 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 "Activity" => draw_lines(frame, main, &activity_lines(body), ticket, pal),
                 "Sessions" => draw_sessions(frame, main, app, ticket, pal),
                 "Live" => draw_live(frame, main, app, ticket, body, pal),
-                // The tree of the mission's drive comes with the drive tickets.
+                "Drive" => {
+                    let drive = snapshot
+                        .missions
+                        .get(&ticket.id)
+                        .and_then(|found| found.mission.drive);
+                    draw_browser(frame, main, app, ticket, drive, pal);
+                }
                 _ => {}
             }
+        }
+        (Body::Drive(body), Kind::Drive, "History") => {
+            let cleaned =
+                snapshot.ledger.drives.iter().any(|info| {
+                    info.drive.id.to_string() == ticket.id && info.drive.cleaned.is_some()
+                });
+            draw_lines(frame, main, &history_lines(body, cleaned), ticket, pal);
+        }
+        (Body::Drive(_), Kind::Drive, _) => {
+            draw_browser(frame, main, app, ticket, ticket.id.parse().ok(), pal);
+        }
+        (Body::Note(view), Kind::Note, _) => {
+            draw_lines(
+                frame,
+                main,
+                &note_lines(ticket, view, main.width),
+                ticket,
+                pal,
+            );
+        }
+        (_, Kind::Decision, _) => {
+            let text = snapshot
+                .ledger
+                .decisions
+                .iter()
+                .find(|decision| decision.id.to_string() == ticket.id)
+                .map_or("", |decision| decision.body.as_str());
+            let lines = if text.trim().is_empty() {
+                vec![text_line("No text.", Tone::Dim)]
+            } else {
+                wrapped(text, main.width, Tone::Fg)
+            };
+            draw_lines(frame, main, &lines, ticket, pal);
+        }
+        (_, Kind::Question, _) => {
+            draw_lines(
+                frame,
+                main,
+                &question_lines(app, ticket, main.width),
+                ticket,
+                pal,
+            );
         }
         (Body::Session(body), Kind::Session, _) => {
             draw_session_log(frame, main, ticket, body, pal);
@@ -1041,18 +1383,25 @@ pub(super) fn keys_of_ticket(
     }
     if ticket.selects() {
         keys.push(("↑↓", "select"));
-        keys.push(("⏎", "open"));
+        keys.push((
+            "⏎",
+            if ticket.browses() {
+                "open / fold"
+            } else {
+                "open"
+            },
+        ));
     } else {
         keys.push(("↑↓", "scroll"));
     }
-    keys.push((
-        "Esc",
-        if app.tickets.len() > 1 {
-            "back"
-        } else {
-            "close"
-        },
-    ));
+    let leave = if ticket.file.is_some() {
+        "tree"
+    } else if app.tickets.len() > 1 {
+        "back"
+    } else {
+        "close"
+    };
+    keys.push(("Esc", leave));
     keys.push(("r", "read now"));
     keys.push(("q", quit));
     keys

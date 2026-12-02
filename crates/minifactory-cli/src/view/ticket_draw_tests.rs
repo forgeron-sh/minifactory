@@ -159,7 +159,7 @@ fn the_properties_text_column_is_aligned_on_the_widest_glyph() {
             .find(|line| line.contains("▮▮▮"))
             .unwrap_or_else(|| panic!("the bars at {width}:\n{screen}"));
         let bars = high.chars().position(|c| c == '▮').expect("bars");
-        assert!(columns[0] >= bars + 3 + 1, "{width}: {high}");
+        assert!(columns[0] > bars + 3, "{width}: {high}");
     }
 }
 

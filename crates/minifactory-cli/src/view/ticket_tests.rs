@@ -1086,7 +1086,6 @@ fn write_cleaned(f: &Fixture, id: minifactory_model::DriveId) {
 
 #[test]
 fn a_cleaned_drive_says_it_was_cleaned_and_its_history_still_lists_its_saves() {
-    use minifactory_model::{Drive, DriveEvent};
     let f = ledger();
     let id = project_drive(&f, "cleaned elsewhere");
     save(
@@ -1443,4 +1442,162 @@ fn a_link_of_a_note_opens_the_ticket_of_the_record_it_names() {
     assert_eq!((top.kind, top.id.as_str()), (Kind::Decision, "DEC-0001"));
     press_all(&mut app, vec![key(KeyCode::Esc), key(KeyCode::Esc)]);
     assert!(app.tickets.is_empty());
+}
+
+#[test]
+fn the_checklists_drive_with_a_b_c_and_d_shows_a_closed_first_then_b_then_the_text_of_c() {
+    let f = ledger();
+    let id = project_drive(&f, "two files");
+    save(
+        &f,
+        id,
+        &[
+            ("a/b/c.txt", "the text of c\n"),
+            ("d.txt", "the text of d\n"),
+        ],
+        minifactory_model::Role::Coder,
+        None,
+        "the save",
+    );
+    let mut app = opened(&f, '6', "two files");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    let at = |screen: &str, word: &str| screen.lines().position(|line| line.contains(word));
+    assert!(at(&screen, "▸ a/") < at(&screen, "▤ d.txt"), "{screen}");
+    assert!(
+        at(&screen, "▸ a/").is_some() && !screen.contains("b/"),
+        "{screen}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(at(&screen, "▾ a/") < at(&screen, "▸ b/"), "{screen}");
+    press_all(
+        &mut app,
+        vec![key(KeyCode::Down), key(KeyCode::Enter), key(KeyCode::Down)],
+    );
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("the text of c"), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("▤ c.txt") && !screen.contains("the text of c"),
+        "{screen}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    assert!(app.tickets.is_empty());
+}
+
+#[test]
+fn every_kind_of_ticket_draws_its_title_and_its_tabs_at_80_by_24() {
+    let f = ledger();
+    let cases = [
+        ('4', "MIS-0001", "○ Running one"),
+        ('5', "SES-0001", "◍ Coder of Running one"),
+        ('6', "project drive", "▣ project drive"),
+        ('8', "Proposed one", "◇ Proposed one"),
+        ('9', "Which grammar?", "◆ Which grammar?"),
+        ('3', "Active initiative", "◍ Active initiative"),
+        ('7', "a live debt", "✎ a live debt"),
+    ];
+    for (digit, needle, title) in cases {
+        let app = opened(&f, digit, needle);
+        let screen = screen_of(&render(&app, 80, 24, false));
+        assert!(screen.contains(title), "{needle}:\n{screen}");
+        let top = app.tickets.last().expect("a ticket");
+        if top.tabs().len() > 1 {
+            for name in top.tabs() {
+                assert!(
+                    screen.contains(&format!(" {name} ")),
+                    "{needle}: {name}\n{screen}"
+                );
+            }
+        }
+        assert!(screen.lines().count() <= 24, "{screen}");
+    }
+    // The body of the first tab of a mission fits, with its milestones.
+    let app = opened(&f, '4', "MIS-0002");
+    let screen = screen_of(&render(&app, 80, 24, false));
+    assert!(
+        screen.contains("Done when") && screen.contains("☑ a milestone"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_mission_with_sessions_a_fix_round_and_an_open_question_shows_each_of_its_five_tabs() {
+    use minifactory_model::{MissionId, Role, SessionEvent};
+    let f = super::act_tests::acting();
+    // MIS-0007 has its three rounds of fix; it gets a live session with a log, an ended
+    // one and a question.
+    let mission: MissionId = "MIS-0007".parse().expect("id");
+    let now = f.now.as_unix_seconds();
+    let live = f.session(
+        mission,
+        Role::Coder,
+        "laptop",
+        now - 40,
+        &[SessionEvent::Heartbeat {
+            at: Timestamp::from_unix_seconds(now - 5),
+        }],
+    );
+    f.session(
+        mission,
+        Role::Reviewer,
+        "desk",
+        now - 400,
+        &[SessionEvent::Ended {
+            at: Timestamp::from_unix_seconds(now - 300),
+            how: minifactory_model::Ending::Exited { code: 0 },
+        }],
+    );
+    let asked = f.ask(mission, live, "Which way?");
+    append(
+        &crate::logs::path(f.store.common_dir(), live),
+        "compiling\nall green\n",
+    );
+    let mut app = opened(&f, '4', "MIS-0007");
+    let screens: Vec<String> = (0..5)
+        .map(|tab| {
+            if tab > 0 {
+                press_all(&mut app, vec![key(KeyCode::Tab)]);
+            }
+            screen_of(&render(&app, 170, 50, false))
+        })
+        .collect();
+    // Overview: the body, the milestone, the three rounds of fix.
+    for word in [
+        "Show it.",
+        "☑ a milestone",
+        "Fix round 1",
+        "Fix round 3",
+        "☑ finding 3",
+    ] {
+        assert!(screens[0].contains(word), "{word}:\n{}", screens[0]);
+    }
+    // Activity: the events, newest first, whatever else the mission has.
+    assert!(screens[1].contains("created"), "{}", screens[1]);
+    // Sessions: both, one under Running and one under Ended.
+    let sessions = &screens[2];
+    assert!(
+        sessions.contains(&live.to_string()) && sessions.contains("reviewer"),
+        "{sessions}"
+    );
+    // Live: the log of the running one.
+    assert!(
+        screens[3].contains("compiling") && screens[3].contains("all green"),
+        "{}",
+        screens[3]
+    );
+    // Drive: the mission has none.
+    assert!(
+        screens[4].contains("This mission has no drive."),
+        "{}",
+        screens[4]
+    );
+    // Back on any tab, `a` answers the open question.
+    press_all(&mut app, typed("a"));
+    let super::app::Mode::Typing(typing) = &app.mode else {
+        panic!("{:?}", app.mode);
+    };
+    assert_eq!(typing.id, asked.to_string());
 }
