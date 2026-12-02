@@ -74,16 +74,7 @@ fn notebook(dir: &Path) {
     step(
         dir,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notebook",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "notebook", "--scope", "shared", "--layout", "free",
         ],
     );
 }
@@ -400,4 +391,160 @@ fn drive_create_caps_and_clean_name_the_human() {
     let found = actors(&other.path, "DRV-0001");
     assert_eq!(found.last().unwrap(), "human", "{found:?}");
     assert!(found.iter().all(|actor| actor == "human"), "{found:?}");
+}
+
+// MIS-0085 milestone 3: `drive clean` judges initiative and session drives (DEC-0047).
+
+use crate::drive::{agent, bare_initiative};
+use crate::questions::session;
+use minifactory_model::Role;
+
+/// Creates a drive by the human and returns its identifier.
+fn created(dir: &Path, args: &[&str]) -> String {
+    let mut all = vec!["--json", "drive", "create", "--layout", "free"];
+    all.extend_from_slice(args);
+    let run = step(dir, &all);
+    let id = run.json()["id"].as_str().unwrap().to_owned();
+    write_file(&folder(dir, &id), "note.md", "# Note\n");
+    step(dir, &["drive", "save", &id]);
+    id
+}
+
+#[test]
+fn clean_judges_project_initiative_and_session_drives() {
+    let repo = Repo::new();
+    let dir = &repo.path;
+    // A project drive, kept.
+    let project = created(dir, &["--name", "refs", "--scope", "project"]);
+    // An initiative drive of an initiative that stays active, kept.
+    let active = bare_initiative(&repo);
+    let open = created(
+        dir,
+        &[
+            "--name",
+            "open",
+            "--scope",
+            "initiative",
+            "--initiative",
+            &active,
+        ],
+    );
+    // An initiative drive of a done initiative, cleaned.
+    let finished = bare_initiative(&repo);
+    let over = created(
+        dir,
+        &[
+            "--name",
+            "over",
+            "--scope",
+            "initiative",
+            "--initiative",
+            &finished,
+        ],
+    );
+    step(dir, &["initiative", "done", &finished]);
+    // A session drive of a running mission, kept; of a done mission, cleaned.
+    let store = repo.store();
+    let milestones = mission_with_drive(dir, 1);
+    step(dir, &["mission", "ready", "MIS-0001"]);
+    step_as(
+        dir,
+        "coder",
+        &["milestone", "start", &milestones[0].to_string()],
+    );
+    let running_mission = MissionId::new(1);
+    let running_session = session(&store, running_mission, Role::Coder, &[]);
+    let kept_session = created(
+        dir,
+        &[
+            "--name",
+            "scratch",
+            "--scope",
+            "session",
+            "--session",
+            &running_session.to_string(),
+        ],
+    );
+    done(dir, 2);
+    let done_session = session(&store, MissionId::new(2), Role::Coder, &[]);
+    let swept_session = created(
+        dir,
+        &[
+            "--name",
+            "swept",
+            "--scope",
+            "session",
+            "--session",
+            &done_session.to_string(),
+        ],
+    );
+
+    let run = crate::common::run(dir, &["drive", "clean"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let text = lines(&run);
+    let line_of = |prefix: &str, id: &str| -> String {
+        text.iter()
+            .find(|line| line.starts_with(&format!("{prefix} {id} ")))
+            .unwrap_or_else(|| panic!("no {prefix} {id}: {text:?}"))
+            .to_string()
+    };
+    assert!(
+        line_of("skipped", &project).contains("permanent"),
+        "{text:?}"
+    );
+    let open_line = line_of("skipped", &open);
+    assert!(
+        open_line.contains(&active) && open_line.contains("active"),
+        "{open_line}"
+    );
+    let kept_line = line_of("skipped", &kept_session);
+    assert!(
+        kept_line.contains("MIS-0001") && kept_line.contains("running"),
+        "{kept_line}"
+    );
+    line_of("cleaned", &over);
+    line_of("cleaned", &swept_session);
+    let left: Vec<String> = refs(dir)
+        .into_iter()
+        .filter(|r| r.starts_with("refs/minifactory/drive-content/"))
+        .map(|r| r.split(' ').next().unwrap().to_owned())
+        .collect();
+    for kept in [&project, &open, &kept_session] {
+        assert!(left.contains(&content(kept)), "{kept}: {left:?}");
+    }
+    for gone in [&over, &swept_session] {
+        assert!(!left.contains(&content(gone)), "{gone}: {left:?}");
+    }
+}
+
+#[test]
+fn cleaning_the_drive_of_an_active_initiative_names_its_initiative() {
+    let repo = Repo::new();
+    let active = bare_initiative(&repo);
+    let drive = created(
+        &repo.path,
+        &[
+            "--name",
+            "open",
+            "--scope",
+            "initiative",
+            "--initiative",
+            &active,
+        ],
+    );
+    let before = refs(&repo.path);
+    let run = run(&repo.path, &["drive", "clean", &drive]);
+    let line = run.assert_one_line_error();
+    assert!(
+        line.contains(&format!("minifactory show {active}")),
+        "{line}"
+    );
+    assert_eq!(refs(&repo.path), before);
+    // An agent role is refused, as for any drive.
+    for role in ROLES {
+        let run = agent(&repo.path, role, None, &["drive", "clean", &drive]);
+        let line = run.assert_one_line_with_code(3);
+        assert!(line.contains("human gate"), "{role}: {line}");
+        assert_eq!(refs(&repo.path), before);
+    }
 }

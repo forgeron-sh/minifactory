@@ -152,16 +152,7 @@ fn seeded() -> Repo {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notes",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "notes", "--scope", "shared", "--layout", "free",
         ],
     );
     repo

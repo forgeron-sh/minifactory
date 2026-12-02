@@ -20,16 +20,7 @@ fn setup() -> Repo {
         step(
             &repo.path,
             &[
-                "drive",
-                "create",
-                "--name",
-                name,
-                "--scope",
-                "shared",
-                "--lifetime",
-                "permanent",
-                "--layout",
-                "free",
+                "drive", "create", "--name", name, "--scope", "shared", "--layout", "free",
             ],
         );
     }
@@ -450,16 +441,7 @@ fn an_own_drive_also_declared_is_restored_once_and_listed_first_in_json() {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "shared",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "shared", "--scope", "shared", "--layout", "free",
         ],
     );
     let store = repo.store();
@@ -565,4 +547,140 @@ fn a_drive_folder_with_no_marker_and_an_entry_is_kept_with_a_warning() {
         .unwrap()
         .clone();
     assert_eq!(first["restored"], false);
+}
+
+// MIS-0085 milestone 5: the worktree of a mission of an initiative restores the drive of
+// that initiative (DEC-0048), after the mission's own and declared drives.
+
+use minifactory_model::InitiativeId;
+
+/// A repository with a commit, the project drive DRV-0001 saved once, INI-0001 active
+/// with its drive DRV-0002 saved once, and MIS-0001 naming INI-0001 and declaring
+/// `declares`. Returns the repository.
+fn with_initiative_drive(declares: Vec<DriveId>) -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(
+        &repo.path,
+        &[
+            "drive", "create", "--name", "refs", "--scope", "project", "--layout", "free",
+        ],
+    );
+    write_file(&folder(&repo.path, "DRV-0001"), "refs.md", "project\n");
+    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    let initiative = crate::drive::bare_initiative(&repo);
+    step(
+        &repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "goal",
+            "--scope",
+            "initiative",
+            "--initiative",
+            &initiative,
+            "--layout",
+            "free",
+        ],
+    );
+    write_file(&folder(&repo.path, "DRV-0002"), "goal.md", "initiative\n");
+    step(&repo.path, &["drive", "save", "DRV-0002"]);
+    mission_naming(&repo, Some(initiative.parse().unwrap()), declares);
+    repo
+}
+
+fn mission_naming(repo: &Repo, initiative: Option<InitiativeId>, drives: Vec<DriveId>) {
+    let store = repo.store();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let mut mission = Mission::new(id, "Worktree");
+    mission.initiative = initiative;
+    mission.drives = drives;
+    store
+        .append::<MissionSnapshot>(id, None, &Record::Created(mission), HUMAN_ACTOR)
+        .unwrap();
+}
+
+/// The `drive DRV-n restored` and `kept` lines of an add, in order.
+fn drive_lines(run: &Run) -> Vec<String> {
+    run.stdout
+        .lines()
+        .filter(|line| line.starts_with("drive "))
+        .map(|line| {
+            line.split_whitespace()
+                .take(3)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn the_initiatives_drive_is_restored_after_the_missions_own_and_declared_ones() {
+    let repo = with_initiative_drive(vec![DriveId::new(1)]);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        drive_lines(&run),
+        ["drive DRV-0001 restored", "drive DRV-0002 restored"]
+    );
+    let path = wt_path(&repo);
+    assert_eq!(
+        files_of(&folder(&path, "DRV-0002"))["goal.md"],
+        b"initiative\n"
+    );
+    let json = repo.run(&["worktree", "MIS-0001", "--json"]).json();
+    let ids: Vec<&str> = json["drives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|drive| drive["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["DRV-0001", "DRV-0002"]);
+}
+
+#[test]
+fn a_drive_the_mission_declares_and_the_initiative_owns_is_restored_once() {
+    let repo = with_initiative_drive(vec![DriveId::new(2), DriveId::new(1)]);
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        drive_lines(&run),
+        ["drive DRV-0002 restored", "drive DRV-0001 restored"]
+    );
+}
+
+#[test]
+fn a_cleaned_initiative_drive_is_skipped_with_one_warning_naming_it() {
+    let repo = with_initiative_drive(vec![DriveId::new(1)]);
+    clean_by_hand(&repo, DriveId::new(2));
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stderr.trim_end().lines().collect();
+    assert_eq!(lines.len(), 1, "{:?}", run.stderr);
+    assert!(
+        lines[0].contains("DRV-0002") && lines[0].contains("cleaned"),
+        "{}",
+        lines[0]
+    );
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
+    assert!(!folder(&wt_path(&repo), "DRV-0002").exists());
+}
+
+#[test]
+fn a_mission_of_no_initiative_or_of_one_without_a_drive_restores_what_it_did_before() {
+    // No initiative: only the declared drive, though an initiative drive exists.
+    let repo = with_initiative_drive(vec![]);
+    mission_naming(&repo, None, vec![DriveId::new(1)]);
+    let run = repo.run(&["worktree", "MIS-0002"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
+    assert_eq!(run.stderr, "");
+    // An initiative with no drive.
+    let bare = crate::drive::bare_initiative(&repo);
+    mission_naming(&repo, Some(bare.parse().unwrap()), vec![DriveId::new(1)]);
+    let run = repo.run(&["worktree", "MIS-0003"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drive_lines(&run), ["drive DRV-0001 restored"]);
+    assert_eq!(run.stderr, "");
 }

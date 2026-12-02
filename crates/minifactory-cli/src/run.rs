@@ -1817,6 +1817,18 @@ impl<'a> Recorder<'a> {
                 ids.push(*id);
             }
         }
+        // The drive of the mission's initiative (DEC-0048), whose writers the session's
+        // role and mission decide (DEC-0047).
+        if let Some(initiative) = mission.initiative {
+            match self.store.initiative_drive(initiative) {
+                Ok(Some(id)) if !ids.contains(&id) => ids.push(id),
+                Ok(Some(_) | None) => {}
+                Err(err) => warn_now(&one_line(&format!(
+                    "the drive of {initiative} is not watched by {}: cannot find it: {err}",
+                    self.id
+                ))),
+            }
+        }
         for id in ids {
             let drive = match self.store.read::<Drive>(id) {
                 Ok(Some(entry)) => entry.snapshot,
@@ -1837,15 +1849,16 @@ impl<'a> Recorder<'a> {
             };
             // The session before this one in the worktree may have been a reader, whose
             // restore left the folder read-only (NB-0225): each role gets its own access.
+            let may_save = drive.may_save_from(self.role, Some(self.id), mission.initiative);
             if let Ok(folder) = crate::drive::folder(self.store, id)
                 && folder.is_dir()
-                && let Err(err) = minifactory_store::fit_folder(&folder, !drive.may_save(self.role))
+                && let Err(err) = minifactory_store::fit_folder(&folder, !may_save)
             {
                 warn_now(&one_line(&format!(
                     "{id} keeps the access its last restore gave: {err}"
                 )));
             }
-            if !drive.may_save(self.role) {
+            if !may_save {
                 continue;
             }
             let folder = match crate::drive::folder(self.store, id) {

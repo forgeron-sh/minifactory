@@ -1,7 +1,7 @@
 //! MIS-0012 milestone 1: the files of one save of a drive, read under the drive's
 //! readers rule, without writing anything.
 
-use minifactory_model::{Drive, DriveId, Layout, Lifetime, Readers, Role, Scope};
+use minifactory_model::{Drive, DriveId, Layout, Readers, Role, Scope};
 use minifactory_store::{Store, StoreError};
 
 use crate::common::*;
@@ -149,13 +149,7 @@ fn a_save_number_past_the_last_is_refused_naming_the_drive_and_its_saves() {
 fn a_role_outside_the_readers_reads_nothing_and_a_reader_reads() {
     let repo = Repo::new();
     let store = repo.store();
-    let mut drive = Drive::new(
-        drv(1),
-        "private",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(1), "private", Scope::Project, Layout::Free);
     drive.writers = vec![Role::Coder];
     drive.readers = Readers::Only(vec![Role::Reviewer]);
     create_drive(&store, drive);
@@ -345,13 +339,7 @@ fn files_come_from_the_history_the_read_walked_not_from_a_new_walk() {
 fn a_refused_role_gets_the_error_of_drive_save_files_before_anything_is_read() {
     let repo = Repo::new();
     let store = repo.store();
-    let mut drive = Drive::new(
-        drv(1),
-        "private",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(1), "private", Scope::Project, Layout::Free);
     drive.writers = vec![Role::Coder];
     drive.readers = Readers::Only(vec![Role::Reviewer]);
     create_drive(&store, drive);

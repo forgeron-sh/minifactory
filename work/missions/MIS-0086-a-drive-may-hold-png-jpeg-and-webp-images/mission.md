@@ -1,7 +1,7 @@
 +++
 id = "MIS-0086"
 title = "Drives: a drive may hold PNG, JPEG and WebP images beside text, and refuses every other binary"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"

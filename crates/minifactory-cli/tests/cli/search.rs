@@ -2,8 +2,8 @@
 //! written by it.
 
 use minifactory_model::{
-    Decision, DecisionId, Drive, DriveId, FixId, FixItem, Layout, Lifetime, MilestoneId,
-    MilestoneSnapshot, Mission, MissionId, MissionSnapshot, Role, Scope,
+    Decision, DecisionId, Drive, DriveId, FixId, FixItem, Layout, MilestoneId, MilestoneSnapshot,
+    Mission, MissionId, MissionSnapshot, Role, Scope,
 };
 use minifactory_store::{Record, Store};
 use serde_json::Value;
@@ -71,13 +71,7 @@ fn drive_named(store: &Store, name: &str) {
         .append::<Drive>(
             drive,
             None,
-            &Record::Created(Drive::new(
-                drive,
-                name,
-                Scope::Shared,
-                Lifetime::Permanent,
-                Layout::Free,
-            )),
+            &Record::Created(Drive::new(drive, name, Scope::Project, Layout::Free)),
             HUMAN_ACTOR,
         )
         .unwrap();

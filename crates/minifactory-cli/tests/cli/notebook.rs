@@ -74,18 +74,8 @@ const EVERY: [&str; 4] = [
 /// when empty).
 fn create_notebook(dir: &Path, readers: &[&str]) {
     let mut args = vec![
-        "drive",
-        "create",
-        "--name",
-        "notebook",
-        "--scope",
-        "shared",
-        "--lifetime",
-        "permanent",
-        "--layout",
-        "free",
-        "--writer",
-        "reviewer",
+        "drive", "create", "--name", "notebook", "--scope", "shared", "--layout", "free",
+        "--writer", "reviewer",
     ];
     for reader in readers {
         args.extend(["--reader", reader]);
@@ -350,16 +340,7 @@ fn no_notebook_drive_says_how_to_create_it() {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notes",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "notes", "--scope", "shared", "--layout", "free",
         ],
     );
     let run = notebook_as(&repo, None, &["notebook"]);

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use minifactory_model::{
     ContentHash, Decision, DecisionEvent, DecisionId, Declaration, Drive, DriveId, Finding,
-    FixEvent, FixId, FixItem, FixSnapshot, HumanForm, Layout, Lifetime, Milestone, MilestoneEvent,
+    FixEvent, FixId, FixItem, FixSnapshot, HumanForm, Layout, Milestone, MilestoneEvent,
     MilestoneId, MilestoneSnapshot, Mission, MissionEvent, MissionId, MissionSnapshot, NumberedId,
     Role, Scope, Timestamp, Verdict,
 };
@@ -330,13 +330,7 @@ pub fn decision(n: u32) -> Decision {
 }
 
 pub fn drive(n: u32) -> Drive {
-    Drive::new(
-        DriveId::new(n),
-        "references",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    )
+    Drive::new(DriveId::new(n), "references", Scope::Project, Layout::Free)
 }
 
 /// The four steps of a milestone.

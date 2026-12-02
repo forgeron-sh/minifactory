@@ -783,17 +783,7 @@ fn shared_drive(setup: &Setup, name: &str, writer: &str) {
     step(
         &setup.repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            name,
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-            "--writer",
+            "drive", "create", "--name", name, "--scope", "shared", "--layout", "free", "--writer",
             writer,
         ],
     );
@@ -1510,4 +1500,136 @@ fn a_coder_launched_after_a_reviewer_gets_the_drive_writable_and_its_files_are_s
     assert!(all_writable(&folder));
     let files = files_at(&setup.repo.path, CONTENT);
     assert!(files.contains(&B.to_owned()), "{files:?}");
+}
+
+// MIS-0085 milestone 5: `run` watches the drive of the mission's initiative for the roles
+// that may write it (DEC-0020, DEC-0047, DEC-0048).
+
+/// INI-0001 active with its drive DRV-0002 (DRV-0001 is MIS-0001's), and MIS-0002 naming
+/// the initiative, in the state whose turn is `role`'s. Returns the initiative's drive
+/// folder, restored by the human.
+fn initiative_drive(setup: &Setup, role: &str) -> PathBuf {
+    let initiative = crate::drive::bare_initiative(&setup.repo);
+    step(
+        &setup.repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "goal",
+            "--scope",
+            "initiative",
+            "--initiative",
+            &initiative,
+            "--layout",
+            "free",
+        ],
+    );
+    let store = setup.repo.store();
+    let (id, milestones) = mission_of(
+        &store,
+        "Of an initiative",
+        1,
+        Some(initiative.parse().unwrap()),
+    );
+    match role {
+        "author" => {}
+        "coder" => declare(&store, id, vec![minifactory_model::Declaration::Validate]),
+        "reviewer" => to_review(&store, id, &milestones),
+        "fixer" => {
+            // A refused review and the fix started: back to running, in round 1.
+            to_review(&store, id, &milestones);
+            let item = store
+                .allocate::<minifactory_model::FixId>(HUMAN_ACTOR)
+                .unwrap();
+            let finding = minifactory_model::FixItem::new(item, id, 1, "a finding").with_body(BODY);
+            declare(
+                &store,
+                id,
+                vec![
+                    not_valid(vec![finding]),
+                    minifactory_model::Declaration::Fix(minifactory_model::FixEvent::Started {
+                        item,
+                    }),
+                ],
+            );
+        }
+        other => panic!("no turn of {other}"),
+    }
+    restored(setup, "DRV-0002")
+}
+
+const INITIATIVE_CONTENT: &str = "refs/minifactory/drive-content/DRV-0002";
+
+fn launch(role: &'static str) -> [&'static str; 6] {
+    ["run", "MIS-0002", "--launch", role, "--lane", "full"]
+}
+
+#[test]
+fn a_reviewer_or_an_author_session_saves_the_initiatives_drive_under_its_role() {
+    for role in ["reviewer", "author"] {
+        let setup = sessioned();
+        let folder = initiative_drive(&setup, role);
+        let run = setup.run_with(
+            &setup.repo.path,
+            None,
+            &[("AGENT_WRITE", path(&folder.join("plan.md")))],
+            &launch(role),
+        );
+        assert_eq!(run.code, 0, "{role}: {}", run.stderr);
+        assert_eq!(run.stderr, "", "{role}");
+        assert_eq!(
+            files_at(&setup.repo.path, INITIATIVE_CONTENT),
+            ["plan.md"],
+            "{role}"
+        );
+        assert_eq!(
+            subjects(&setup.repo.path, INITIATIVE_CONTENT),
+            ["DRV-0002: SES-0001 at its end"],
+            "{role}"
+        );
+        assert!(
+            last_paragraph(&setup.repo.path, INITIATIVE_CONTENT)
+                .starts_with(&format!("Saved-by: {role}\nNonce: ")),
+            "{role}: {}",
+            last_paragraph(&setup.repo.path, INITIATIVE_CONTENT)
+        );
+        assert!(all_writable(&folder), "{role}");
+    }
+}
+
+#[test]
+fn a_coder_or_a_fixer_session_finds_the_initiatives_drive_read_only_and_saves_nothing() {
+    for role in ["coder", "fixer"] {
+        let setup = sessioned();
+        let folder = initiative_drive(&setup, role);
+        // A file saved first, so the head exists and must stay as it is.
+        write_file(&folder, "kept.md", "kept\n");
+        step(&setup.repo.path, &["drive", "save", "DRV-0002"]);
+        let head = git(&setup.repo.path, &["rev-parse", INITIATIVE_CONTENT]);
+        let run = setup.run_with(
+            &setup.repo.path,
+            None,
+            &[("AGENT_WRITE", path(&folder.join("other.md")))],
+            &launch(role),
+        );
+        assert_eq!(run.code, 0, "{role}: {}", run.stderr);
+        // The folder and the file restored in it have their write bits off. A file the
+        // fake agent made itself is left out: a root user writes through the mode bits.
+        assert!(all_readonly(&folder.join("kept.md")), "{role}");
+        assert!(
+            std::fs::metadata(&folder).unwrap().permissions().readonly(),
+            "{role}"
+        );
+        assert_eq!(
+            git(&setup.repo.path, &["rev-parse", INITIATIVE_CONTENT]),
+            head,
+            "{role}"
+        );
+        assert_eq!(
+            files_at(&setup.repo.path, INITIATIVE_CONTENT),
+            ["kept.md"],
+            "{role}"
+        );
+    }
 }

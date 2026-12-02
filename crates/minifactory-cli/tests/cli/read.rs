@@ -2,7 +2,7 @@
 //! nothing written by any of them.
 
 use minifactory_model::{
-    DecisionEvent, Drive, DriveId, Layout, Lifetime, MilestoneSnapshot, MissionSnapshot, Scope,
+    DecisionEvent, Drive, DriveId, Layout, MilestoneSnapshot, MissionSnapshot, Scope,
 };
 use minifactory_store::Record;
 use serde_json::Value;
@@ -33,8 +33,7 @@ fn seeded() -> Repo {
             &Record::Created(Drive::new(
                 drive,
                 "references",
-                Scope::Shared,
-                Lifetime::Permanent,
+                Scope::Project,
                 Layout::Free,
             )),
             HUMAN_ACTOR,

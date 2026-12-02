@@ -722,16 +722,7 @@ fn with_every_role() -> (Repo, Vec<(&'static str, Role, SessionId)>) {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notes",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "notes", "--scope", "shared", "--layout", "free",
         ],
     );
     let sessions = AGENTS

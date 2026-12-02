@@ -202,22 +202,12 @@ fn every_refused_clean_writes_nothing() {
     // A permanent drive, the notebook among them, owned or not.
     let repo = Repo::new();
     let store = repo.store();
-    let notebook = Drive::new(
-        drv(1),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let notebook = Drive::new(drv(1), "notebook", Scope::Project, Layout::Free);
     create_drive(&store, notebook);
     refused(&repo, drv(1), &CleanRefusal::Permanent { drive: drv(1) });
-    let mut declared = Drive::new(
-        drv(2),
-        "kept",
-        Scope::Mission,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut declared = Drive::new(drv(2), "kept", Scope::Mission, Layout::Free);
+    // Stored with a lifetime its scope does not give: a stored `permanent` is never cleaned.
+    declared.lifetime = Lifetime::Permanent;
     declared.writers = vec![Role::Coder];
     create_drive(&store, declared);
     mission_owning(&repo.path, 2, drv(2), MissionState::Done);
@@ -779,13 +769,7 @@ fn append_refuses_cleaned_on_a_permanent_drive_and_on_the_drive_of_a_running_mis
     let permanent = drv(7);
     create_drive(
         &store,
-        Drive::new(
-            permanent,
-            "notes",
-            Scope::Shared,
-            Lifetime::Permanent,
-            Layout::Free,
-        ),
+        Drive::new(permanent, "notes", Scope::Project, Layout::Free),
     );
     let (running, _, _) = saved_mission_drive(&repo, 1, MissionState::Running);
     let before = repo.minifactory_refs();
@@ -827,13 +811,7 @@ fn a_drive_created_already_cleaned_is_refused_by_append() {
     let store = repo.store();
     allocated_up_to(&store, drv(3));
     let before = repo.minifactory_refs();
-    let mut drive = Drive::new(
-        drv(3),
-        "notes",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(3), "notes", Scope::Project, Layout::Free);
     drive.cleaned = Some(at(1));
     let result = store.append::<Drive>(drv(3), None, &Record::Created(drive), HUMAN_ACTOR);
     assert!(
@@ -849,13 +827,7 @@ fn a_drive_created_already_cleaned_is_refused_by_append() {
 fn permanent(store: &Store, n: u32) {
     create_drive(
         store,
-        Drive::new(
-            drv(n),
-            "kept",
-            Scope::Shared,
-            Lifetime::Permanent,
-            Layout::Free,
-        ),
+        Drive::new(drv(n), "kept", Scope::Project, Layout::Free),
     );
 }
 
@@ -976,4 +948,319 @@ fn clean_drives_whose_fetch_fails_cleans_nothing_and_says_so_as_a_whole() {
 
     assert!(matches!(&err, StoreError::Rejected { .. }), "{err}");
     assert_eq!(repo.minifactory_refs(), before);
+}
+
+// MIS-0085 milestone 2: a drive is cleaned by its scope (DEC-0047), through DEC-0014's
+// human gate.
+
+use minifactory_model::{
+    Initiative, InitiativeEvent, InitiativeId, InitiativeStatus, Session, SessionId,
+};
+
+fn ini(n: u32) -> InitiativeId {
+    InitiativeId::new(n)
+}
+
+/// Writes initiative `n` in `status`, with plumbing.
+fn initiative_in(path: &Path, n: u32, status: InitiativeStatus) {
+    let id = ini(n);
+    let mut records: Vec<RecordOf<Initiative>> = vec![Record::Created(
+        Initiative::new(id, "Typed notes", "Notes keep their kind.").unwrap(),
+    )];
+    let events = match status {
+        InitiativeStatus::Draft => vec![],
+        InitiativeStatus::Active => vec![InitiativeEvent::Activated { initiative: id }],
+        InitiativeStatus::Done => vec![
+            InitiativeEvent::Activated { initiative: id },
+            InitiativeEvent::Done { initiative: id },
+        ],
+        InitiativeStatus::Abandoned => vec![
+            InitiativeEvent::Activated { initiative: id },
+            InitiativeEvent::Abandoned { initiative: id },
+        ],
+    };
+    records.extend(events.into_iter().map(Record::Event));
+    let snapshot = write_history_at::<Initiative>(path, &ref_of(id), &records);
+    assert_eq!(snapshot.status, status);
+}
+
+/// Writes mission `n`, with no drive, in `state`, with plumbing; `declares` are drives it
+/// declares.
+fn mission_in_state(path: &Path, n: u32, state: MissionState, declares: &[DriveId]) {
+    let id = MissionId::new(n);
+    let mut definition = minifactory_model::Mission::new(id, format!("mission {n}"));
+    definition.drives = declares.to_vec();
+    let mut records: Vec<RecordOf<MissionSnapshot>> = vec![Record::Created(definition)];
+    records.extend(events_to(id, state).into_iter().map(Record::Event));
+    let snapshot = write_history_at::<MissionSnapshot>(path, &ref_of(id), &records);
+    assert_eq!(snapshot.state, state);
+}
+
+/// Writes session `n`, run by the coder for mission `mission`.
+fn session_of(path: &Path, n: u32, mission: u32) {
+    let id = SessionId::new(n);
+    let session = Session::start(
+        id,
+        MissionId::new(mission),
+        Role::Coder,
+        "laptop",
+        at(1),
+        300,
+    )
+    .unwrap();
+    write_history_at::<Session>(path, &ref_of(id), &[Record::Created(session)]);
+}
+
+/// Creates `drive` and saves one file in it, as the human.
+fn created_and_saved(repo: &Repo, drive: Drive) -> (Head, Folder) {
+    let store = repo.store();
+    let id = drive.id;
+    create_drive(&store, drive);
+    let folder = Folder::new();
+    fill(&folder.path, &[("one.md", b"# One\n")]);
+    let saved = store
+        .save_drive(id, &folder.path, HUMAN, None, "first")
+        .unwrap();
+    (saved.head, folder)
+}
+
+/// Asserts `id` is cleaned: `Cleaned` recorded, content ref deleted.
+fn assert_cleaned(repo: &Repo, id: DriveId, head: Head) {
+    let store = repo.store();
+    let before = count_commits(&repo.path, &ref_of(id));
+    let deleted = store.clean_drive(id, at(500), None, HUMAN_ACTOR).unwrap();
+    assert_eq!(deleted, Some(head), "{id}");
+    assert_eq!(repo.ref_target(&content_ref(id)), None, "{id}");
+    assert_eq!(count_commits(&repo.path, &ref_of(id)), before + 1, "{id}");
+    assert_eq!(
+        store.read::<Drive>(id).unwrap().unwrap().snapshot.cleaned,
+        Some(at(500)),
+        "{id}"
+    );
+    assert_eq!(store.verify::<Drive>(id).unwrap(), None);
+}
+
+/// Asserts `id` is refused with `expected`, and its content ref and history are as they
+/// were.
+fn assert_kept(repo: &Repo, id: DriveId, head: Head, expected: &CleanRefusal) {
+    let commits = count_commits(&repo.path, &ref_of(id));
+    refused(repo, id, expected);
+    assert_eq!(repo.ref_target(&content_ref(id)), Some(head.to_string()));
+    assert_eq!(count_commits(&repo.path, &ref_of(id)), commits);
+}
+
+const STATUSES: [InitiativeStatus; 4] = [
+    InitiativeStatus::Draft,
+    InitiativeStatus::Active,
+    InitiativeStatus::Done,
+    InitiativeStatus::Abandoned,
+];
+
+#[test]
+fn an_initiative_drive_is_cleaned_only_once_its_initiative_is_done_or_abandoned() {
+    for status in STATUSES {
+        let repo = Repo::new();
+        initiative_in(&repo.path, 1, status);
+        let (head, _folder) = created_and_saved(&repo, Drive::for_initiative(drv(1), ini(1)));
+        match status {
+            InitiativeStatus::Draft | InitiativeStatus::Active => assert_kept(
+                &repo,
+                drv(1),
+                head,
+                &CleanRefusal::InitiativeOpen {
+                    drive: drv(1),
+                    initiative: ini(1),
+                    status,
+                },
+            ),
+            InitiativeStatus::Done | InitiativeStatus::Abandoned => {
+                assert_cleaned(&repo, drv(1), head);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_initiative_drive_of_a_missing_initiative_is_refused() {
+    let repo = Repo::new();
+    let (head, _folder) = created_and_saved(&repo, Drive::for_initiative(drv(1), ini(7)));
+    assert_kept(
+        &repo,
+        drv(1),
+        head,
+        &CleanRefusal::NoInitiative { drive: drv(1) },
+    );
+}
+
+#[test]
+fn an_initiative_drive_a_mission_under_way_declares_is_kept_and_cleaned_when_it_is_over() {
+    for state in UNFINISHED {
+        let repo = Repo::new();
+        initiative_in(&repo.path, 1, InitiativeStatus::Done);
+        let (head, _folder) = created_and_saved(&repo, Drive::for_initiative(drv(1), ini(1)));
+        mission_in_state(&repo.path, 4, state, &[drv(1)]);
+        assert_kept(
+            &repo,
+            drv(1),
+            head,
+            &CleanRefusal::Unfinished {
+                drive: drv(1),
+                mission: MissionId::new(4),
+                state,
+            },
+        );
+    }
+    let repo = Repo::new();
+    initiative_in(&repo.path, 1, InitiativeStatus::Abandoned);
+    let (head, _folder) = created_and_saved(&repo, Drive::for_initiative(drv(1), ini(1)));
+    mission_in_state(&repo.path, 4, MissionState::Done, &[drv(1)]);
+    assert_cleaned(&repo, drv(1), head);
+}
+
+#[test]
+fn a_session_drive_is_cleaned_only_once_its_sessions_mission_is_done_or_abandoned() {
+    for state in ALL_STATES {
+        let repo = Repo::new();
+        mission_in_state(&repo.path, 3, state, &[]);
+        session_of(&repo.path, 2, 3);
+        let drive = Drive::for_session(drv(1), "scratch", SessionId::new(2), Role::Coder);
+        let (head, _folder) = created_and_saved(&repo, drive);
+        match state {
+            MissionState::Done | MissionState::Abandoned => assert_cleaned(&repo, drv(1), head),
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Problem
+            | MissionState::Held => assert_kept(
+                &repo,
+                drv(1),
+                head,
+                &CleanRefusal::Unfinished {
+                    drive: drv(1),
+                    mission: MissionId::new(3),
+                    state,
+                },
+            ),
+        }
+    }
+}
+
+#[test]
+fn a_session_drive_of_a_missing_session_is_refused() {
+    let repo = Repo::new();
+    let drive = Drive::for_session(drv(1), "scratch", SessionId::new(2), Role::Coder);
+    let (head, _folder) = created_and_saved(&repo, drive);
+    assert_kept(
+        &repo,
+        drv(1),
+        head,
+        &CleanRefusal::NoSession { drive: drv(1) },
+    );
+    // A session whose mission does not exist is no session to judge by either.
+    session_of(&repo.path, 2, 9);
+    assert_kept(
+        &repo,
+        drv(1),
+        head,
+        &CleanRefusal::NoSession { drive: drv(1) },
+    );
+}
+
+#[test]
+fn a_session_drive_a_mission_under_way_declares_is_kept() {
+    let repo = Repo::new();
+    mission_in_state(&repo.path, 3, MissionState::Done, &[]);
+    session_of(&repo.path, 2, 3);
+    let drive = Drive::for_session(drv(1), "scratch", SessionId::new(2), Role::Coder);
+    let (head, _folder) = created_and_saved(&repo, drive);
+    mission_in_state(&repo.path, 4, MissionState::Running, &[drv(1)]);
+    assert_kept(
+        &repo,
+        drv(1),
+        head,
+        &CleanRefusal::Unfinished {
+            drive: drv(1),
+            mission: MissionId::new(4),
+            state: MissionState::Running,
+        },
+    );
+}
+
+#[test]
+fn a_project_drive_is_refused_and_its_content_ref_kept() {
+    let repo = Repo::new();
+    let (head, _folder) = created_and_saved(
+        &repo,
+        Drive::new(drv(1), "references", Scope::Project, Layout::Free),
+    );
+    assert_kept(
+        &repo,
+        drv(1),
+        head,
+        &CleanRefusal::Permanent { drive: drv(1) },
+    );
+    // Stored with a mission lifetime, and owned by a done mission, it still is kept.
+    let repo = Repo::new();
+    let mut stored = Drive::new(drv(1), "references", Scope::Project, Layout::Free);
+    stored.lifetime = Lifetime::Mission;
+    let (head, _folder) = created_and_saved(&repo, stored);
+    mission_in_state(&repo.path, 3, MissionState::Done, &[drv(1)]);
+    assert_kept(
+        &repo,
+        drv(1),
+        head,
+        &CleanRefusal::Project { drive: drv(1) },
+    );
+}
+
+#[test]
+fn a_clean_of_several_drives_judges_each_by_its_scope() {
+    let repo = Repo::new();
+    initiative_in(&repo.path, 1, InitiativeStatus::Done);
+    initiative_in(&repo.path, 2, InitiativeStatus::Active);
+    let store = repo.store();
+    create_drive(&store, Drive::for_initiative(drv(1), ini(1)));
+    create_drive(&store, Drive::for_initiative(drv(2), ini(2)));
+    create_drive(
+        &store,
+        Drive::new(drv(3), "references", Scope::Project, Layout::Free),
+    );
+    let outcomes = store
+        .clean_drives(&[drv(1), drv(2), drv(3)], at(500), None, HUMAN_ACTOR)
+        .unwrap();
+    assert!(outcomes[0].1.is_ok());
+    assert!(matches!(
+        outcomes[1].1,
+        Err(StoreError::NotCleanable(
+            CleanRefusal::InitiativeOpen { .. }
+        ))
+    ));
+    assert!(matches!(
+        outcomes[2].1,
+        Err(StoreError::NotCleanable(CleanRefusal::Permanent { .. }))
+    ));
+}
+
+#[test]
+fn drives_stored_before_the_four_scopes_are_cleaned_as_before() {
+    use crate::drives::{OLD, write_old_drive};
+    for (index, (scope, lifetime, _, _)) in OLD.into_iter().enumerate() {
+        let repo = Repo::new();
+        let id = drv(1);
+        write_old_drive(&repo.path, 1, scope, lifetime, "old");
+        let store = repo.store();
+        let folder = Folder::new();
+        fill(&folder.path, &[("one.md", b"# One\n")]);
+        let head = store
+            .save_drive(id, &folder.path, HUMAN, None, "first")
+            .unwrap()
+            .head;
+        mission_owning(&repo.path, 1, id, MissionState::Done);
+        match index {
+            0 => assert_kept(&repo, id, head, &CleanRefusal::Permanent { drive: id }),
+            1 => assert_kept(&repo, id, head, &CleanRefusal::Project { drive: id }),
+            _ => assert_cleaned(&repo, id, head),
+        }
+    }
 }

@@ -281,3 +281,217 @@ fn a_fetch_flags_a_state_changed_by_hand() {
     assert!(!reason.is_empty() && !reason.contains('\n'), "{reason}");
     assert_eq!(git(&other, &["rev-parse", &ref_of(ini(1))]), tampered);
 }
+
+// MIS-0085 milestone 2: an initiative is activated with its drive in one ref transaction
+// (DEC-0048), and `initiative_drive` finds the drive of an initiative.
+
+use minifactory_model::{DriveEvent, DriveId, Layout, Role, Scope};
+use minifactory_store::layout::content_ref;
+
+fn initiative_drive_of(n: u32, initiative: u32) -> Drive {
+    Drive::for_initiative(DriveId::new(n), ini(initiative))
+}
+
+fn create_drive_record(store: &Store, drive: &Drive) {
+    allocated_up_to(store, drive.id);
+    store
+        .append::<Drive>(drive.id, None, &Record::Created(drive.clone()), HUMAN_ACTOR)
+        .unwrap();
+}
+
+fn drive_ref(n: u32) -> String {
+    ref_of(DriveId::new(n))
+}
+
+#[test]
+fn activation_with_a_drive_moves_both_refs() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    allocated_up_to(&store, DriveId::new(1));
+    let drive = initiative_drive_of(1, 1);
+    let (initiative_head, drive_head) = store
+        .writer()
+        .unwrap()
+        .activate_initiative(ini(1), head, Some(&drive), HUMAN_ACTOR)
+        .unwrap();
+    assert_eq!(
+        repo.ref_target(&ref_of(ini(1))),
+        Some(initiative_head.to_string())
+    );
+    assert_eq!(
+        repo.ref_target(&drive_ref(1)),
+        drive_head.map(|head| head.to_string())
+    );
+    assert!(drive_head.is_some());
+    let read = store.read::<Initiative>(ini(1)).unwrap().unwrap();
+    assert_eq!(read.snapshot.status, InitiativeStatus::Active);
+    assert_eq!(store.verify::<Initiative>(ini(1)).unwrap(), None);
+    let stored = store.read::<Drive>(DriveId::new(1)).unwrap().unwrap();
+    assert_eq!(stored.snapshot, drive);
+    assert_eq!(stored.snapshot.scope, Scope::Initiative);
+    assert_eq!(store.verify::<Drive>(DriveId::new(1)).unwrap(), None);
+    // The drive's own content ref is not made by creating it.
+    assert_eq!(repo.ref_target(&content_ref(DriveId::new(1))), None);
+}
+
+#[test]
+fn activation_without_a_drive_moves_the_initiative_only() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let (new, drive) = store
+        .writer()
+        .unwrap()
+        .activate_initiative(ini(1), head, None, HUMAN_ACTOR)
+        .unwrap();
+    assert_eq!(drive, None);
+    assert_eq!(repo.ref_target(&ref_of(ini(1))), Some(new.to_string()));
+    assert_eq!(
+        store
+            .read::<Initiative>(ini(1))
+            .unwrap()
+            .unwrap()
+            .snapshot
+            .status,
+        InitiativeStatus::Active
+    );
+}
+
+#[test]
+fn a_stale_head_moves_neither_ref() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    allocated_up_to(&store, DriveId::new(1));
+    // Another writer abandoned the initiative after `head` was read.
+    let moved = store
+        .append::<Initiative>(
+            ini(1),
+            Some(head),
+            &event(|initiative| InitiativeEvent::Abandoned { initiative }, 1),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    let before = repo.minifactory_refs();
+    let result = store.writer().unwrap().activate_initiative(
+        ini(1),
+        head,
+        Some(&initiative_drive_of(1, 1)),
+        HUMAN_ACTOR,
+    );
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(repo.minifactory_refs(), before);
+    assert_eq!(repo.ref_target(&ref_of(ini(1))), Some(moved.to_string()));
+    assert_eq!(repo.ref_target(&drive_ref(1)), None);
+}
+
+#[test]
+fn an_event_the_initiative_refuses_creates_no_drive() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let active = store
+        .append::<Initiative>(ini(1), Some(head), &activated(1), HUMAN_ACTOR)
+        .unwrap();
+    allocated_up_to(&store, DriveId::new(1));
+    let before = repo.minifactory_refs();
+    let result = store.writer().unwrap().activate_initiative(
+        ini(1),
+        active,
+        Some(&initiative_drive_of(1, 1)),
+        HUMAN_ACTOR,
+    );
+    assert!(matches!(result, Err(StoreError::Refused(_))), "{result:?}");
+    assert_eq!(repo.minifactory_refs(), before);
+}
+
+#[test]
+fn a_drive_that_is_not_for_the_initiative_is_refused_and_nothing_moves() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    allocated_up_to(&store, DriveId::new(1));
+    let mut other_writers = initiative_drive_of(1, 1);
+    other_writers.writers = vec![Role::Coder];
+    let mut cleaned = initiative_drive_of(1, 1);
+    cleaned.cleaned = Some(at(1));
+    let mut other_name = initiative_drive_of(1, 1);
+    other_name.name = "something else".to_owned();
+    for drive in [
+        initiative_drive_of(1, 2),
+        other_writers,
+        cleaned,
+        other_name,
+        Drive::for_mission(DriveId::new(1), mis(1)),
+        Drive::new(DriveId::new(1), "INI-0001", Scope::Project, Layout::Free),
+    ] {
+        let before = repo.minifactory_refs();
+        let result =
+            store
+                .writer()
+                .unwrap()
+                .activate_initiative(ini(1), head, Some(&drive), HUMAN_ACTOR);
+        assert!(
+            matches!(result, Err(StoreError::WrongRecord { .. })),
+            "{drive:?}: {result:?}"
+        );
+        assert_eq!(repo.minifactory_refs(), before);
+    }
+}
+
+#[test]
+fn a_drive_whose_number_was_never_allocated_is_refused_and_nothing_moves() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let before = repo.minifactory_refs();
+    let result = store.writer().unwrap().activate_initiative(
+        ini(1),
+        head,
+        Some(&initiative_drive_of(1, 1)),
+        HUMAN_ACTOR,
+    );
+    assert!(
+        matches!(result, Err(StoreError::NotAllocated { .. })),
+        "{result:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
+}
+
+#[test]
+fn initiative_drive_gives_none_the_one_and_the_lowest_of_two() {
+    let repo = Repo::new();
+    let store = repo.store();
+    assert_eq!(store.initiative_drive(ini(1)).unwrap(), None);
+    // Drives that are not the initiative's do not count.
+    create_drive_record(&store, &Drive::for_mission(DriveId::new(1), mis(1)));
+    create_drive_record(&store, &initiative_drive_of(2, 2));
+    assert_eq!(store.initiative_drive(ini(1)).unwrap(), None);
+    assert_eq!(
+        store.initiative_drive(ini(2)).unwrap(),
+        Some(DriveId::new(2))
+    );
+    create_drive_record(&store, &initiative_drive_of(5, 1));
+    assert_eq!(
+        store.initiative_drive(ini(1)).unwrap(),
+        Some(DriveId::new(5))
+    );
+    create_drive_record(&store, &initiative_drive_of(4, 1));
+    assert_eq!(
+        store.initiative_drive(ini(1)).unwrap(),
+        Some(DriveId::new(4))
+    );
+    // A cleaned one is found: it still is the initiative's drive.
+    repo.write_history::<Drive>(
+        &drive_ref(3),
+        &[
+            Record::Created(initiative_drive_of(3, 1)),
+            Record::Event(DriveEvent::Cleaned { at: at(9) }),
+        ],
+    );
+    assert_eq!(
+        store.initiative_drive(ini(1)).unwrap(),
+        Some(DriveId::new(3))
+    );
+}

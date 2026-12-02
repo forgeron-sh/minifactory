@@ -18,7 +18,20 @@ pub fn run(input: &str, remove: bool) -> Result<Output> {
     require_human(Actor::from_env()?, "worktree")?;
     let id: MissionId = shown::parse(input, EntityKind::Mission)?;
     let store = crate::init::open()?;
-    let drives = drives_of(&shown::read::<MissionSnapshot>(&store, id)?.mission);
+    let mission = shown::read::<MissionSnapshot>(&store, id)?.mission;
+    let mut drives = drives_of(&mission);
+    // The initiative's drive comes after the mission's own and declared ones, once.
+    if let Some(initiative) = mission.initiative
+        && let Some(drive) = store.initiative_drive(initiative).map_err(|err| {
+            Failure::store(
+                format!("cannot find the drive of {initiative} for {id}"),
+                &err,
+            )
+        })?
+        && !drives.contains(&drive)
+    {
+        drives.push(drive);
+    }
     if remove {
         removal(&store, id, &drives)
     } else {
@@ -104,7 +117,7 @@ fn addition(store: &Store, id: MissionId, drives: &[DriveId]) -> Result<Output> 
             continue;
         }
         let drive_what = format!("cannot restore {drive_id} in the worktree of {id}");
-        drive::restore_folder(&inside, &drive, role, |err| {
+        drive::restore_folder(&inside, &drive, role, !drive.may_save(role), |err| {
             restore_failure(&drive_what, drive_id, &err)
         })?;
         lines.push(format!("drive {drive_id} restored {}", folder.display()));

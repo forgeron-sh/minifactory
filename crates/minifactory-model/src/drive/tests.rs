@@ -2,13 +2,7 @@ use super::*;
 use crate::role::HumanForm;
 
 fn drive(writers: &[Role], readers: Readers) -> Drive {
-    let mut drive = Drive::new(
-        DriveId::new(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free);
     drive.writers = writers.to_vec();
     drive.readers = readers;
     drive
@@ -16,7 +10,7 @@ fn drive(writers: &[Role], readers: Readers) -> Drive {
 
 #[test]
 fn field_values_round_trip_through_text() {
-    for scope in [Scope::Mission, Scope::Shared] {
+    for scope in [Scope::Mission, Scope::Project] {
         assert_eq!(scope.to_string().parse::<Scope>().unwrap(), scope);
     }
     for lifetime in [Lifetime::Mission, Lifetime::Permanent] {
@@ -32,13 +26,7 @@ fn field_values_round_trip_through_text() {
 
 #[test]
 fn a_new_drive_has_no_writer_and_everyone_reads() {
-    let drive = Drive::new(
-        DriveId::new(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let drive = Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free);
     assert!(drive.writers.is_empty());
     assert_eq!(drive.readers, Readers::Everyone);
     for role in Role::ALL {
@@ -95,13 +83,7 @@ fn the_mission_drive_follows_dec_0004() {
 /// test, from the same constructor any drive uses.
 #[test]
 fn the_notebook_is_a_plain_drive_value() {
-    let mut notebook = Drive::new(
-        DriveId::new(2),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut notebook = Drive::new(DriveId::new(2), "notebook", Scope::Project, Layout::Free);
     notebook.writers = vec![Role::Reviewer];
     assert_eq!(notebook.name, "notebook");
     assert!(notebook.may_write(Role::Reviewer));
@@ -199,13 +181,7 @@ fn drives_whose_writers_read_have_no_issue() {
         Drive::for_mission(DriveId::new(3), MissionId::new(1)).issues(),
         []
     );
-    let mut notebook = Drive::new(
-        DriveId::new(2),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut notebook = Drive::new(DriveId::new(2), "notebook", Scope::Project, Layout::Free);
     notebook.writers = vec![Role::Reviewer];
     assert_eq!(notebook.issues(), []);
 }
@@ -233,7 +209,7 @@ fn a_drive_round_trips_through_its_format() {
     ))
     .unwrap();
     assert!(text.contains("\"human\""), "{text}");
-    assert!(text.contains("\"shared\""), "{text}");
+    assert!(text.contains("\"project\""), "{text}");
     let text = text.replace("\"human\"", "\"robot\"");
     assert!(serde_json::from_str::<Drive>(&text).is_err());
 }
@@ -320,42 +296,38 @@ fn a_drive_never_cleaned_reads_and_writes_as_before() {
 fn a_mission_drive_of_a_done_or_abandoned_mission_may_be_cleaned() {
     let drive = mission_drive();
     for state in [MissionState::Done, MissionState::Abandoned] {
-        assert_eq!(drive.may_clean(&owner(state)), Ok(()), "{state}");
+        assert_eq!(
+            drive.may_clean(&owner(state), BoundState::None),
+            Ok(()),
+            "{state}"
+        );
     }
-    // A shared drive whose lifetime is the mission's follows the same rule.
-    let mut shared = Drive::new(
-        DriveId::new(2),
-        "shared",
-        Scope::Shared,
-        Lifetime::Mission,
-        Layout::Free,
-    );
-    shared.writers = vec![Role::Coder];
-    assert_eq!(shared.may_clean(&owner(MissionState::Done)), Ok(()));
+    // A drive owned by two finished missions is cleaned.
     assert_eq!(
-        shared.may_clean(&[
-            (MissionId::new(3), MissionState::Done),
-            (MissionId::new(4), MissionState::Abandoned),
-        ]),
+        drive.may_clean(
+            &[
+                (MissionId::new(3), MissionState::Done),
+                (MissionId::new(4), MissionState::Abandoned),
+            ],
+            BoundState::None
+        ),
         Ok(())
     );
 }
 
 #[test]
 fn a_permanent_drive_is_never_cleaned() {
-    let notebook = Drive::new(
-        DriveId::new(2),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let notebook = Drive::new(DriveId::new(2), "notebook", Scope::Project, Layout::Free);
     let refused = Err(CleanRefusal::Permanent {
         drive: DriveId::new(2),
     });
-    assert_eq!(notebook.may_clean(&[]), refused);
+    assert_eq!(notebook.may_clean(&[], BoundState::None), refused);
     for state in [MissionState::Done, MissionState::Abandoned] {
-        assert_eq!(notebook.may_clean(&owner(state)), refused, "{state}");
+        assert_eq!(
+            notebook.may_clean(&owner(state), BoundState::None),
+            refused,
+            "{state}"
+        );
     }
 }
 
@@ -363,7 +335,7 @@ fn a_permanent_drive_is_never_cleaned() {
 fn a_drive_of_an_unfinished_mission_is_refused_with_its_state() {
     let drive = mission_drive();
     for state in UNFINISHED {
-        let refused = drive.may_clean(&owner(state));
+        let refused = drive.may_clean(&owner(state), BoundState::None);
         assert_eq!(
             refused,
             Err(CleanRefusal::Unfinished {
@@ -379,10 +351,13 @@ fn a_drive_of_an_unfinished_mission_is_refused_with_its_state() {
     }
     // One unfinished owner among finished ones is enough to refuse, and it is named.
     assert_eq!(
-        drive.may_clean(&[
-            (MissionId::new(3), MissionState::Done),
-            (MissionId::new(4), MissionState::Running),
-        ]),
+        drive.may_clean(
+            &[
+                (MissionId::new(3), MissionState::Done),
+                (MissionId::new(4), MissionState::Running),
+            ],
+            BoundState::None
+        ),
         Err(CleanRefusal::Unfinished {
             drive: DriveId::new(1),
             mission: MissionId::new(4),
@@ -394,7 +369,7 @@ fn a_drive_of_an_unfinished_mission_is_refused_with_its_state() {
 #[test]
 fn a_drive_no_mission_owns_is_refused() {
     assert_eq!(
-        mission_drive().may_clean(&[]),
+        mission_drive().may_clean(&[], BoundState::None),
         Err(CleanRefusal::NoMission {
             drive: DriveId::new(1)
         })
@@ -406,7 +381,7 @@ fn a_cleaned_drive_is_refused_as_already_cleaned() {
     let cleaned = cleaned_at(&mission_drive(), 40);
     for state in [MissionState::Done, MissionState::Abandoned] {
         assert_eq!(
-            cleaned.may_clean(&owner(state)),
+            cleaned.may_clean(&owner(state), BoundState::None),
             Err(CleanRefusal::Cleaned {
                 drive: DriveId::new(1),
                 at: Timestamp::from_unix_seconds(40),
@@ -454,13 +429,7 @@ const FIFTY_MB: DriveCaps = DriveCaps {
 };
 
 fn named(name: &str) -> Drive {
-    Drive::new(
-        DriveId::new(4),
-        name,
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    )
+    Drive::new(DriveId::new(4), name, Scope::Project, Layout::Free)
 }
 
 /// The drive as a store written before caps existed holds it: the same JSON, no `caps`.
@@ -663,4 +632,403 @@ fn a_drive_with_a_zero_cap_fails_validate() {
     let mut one = drive(&[], Readers::Everyone);
     one.caps = Some(DriveCaps { bytes: 1, files: 1 });
     assert_eq!(one.validate(), Ok(()));
+}
+
+// MIS-0085: four scopes (DEC-0047), each with its lifetime, its writers and its cleaning.
+
+use crate::id::{InitiativeId, SessionId};
+use crate::initiative::InitiativeStatus;
+use crate::progress::SnapshotIssue;
+
+const SCOPES: [Scope; 4] = [
+    Scope::Project,
+    Scope::Initiative,
+    Scope::Mission,
+    Scope::Session,
+];
+
+fn ini(number: u32) -> InitiativeId {
+    InitiativeId::new(number)
+}
+
+fn ses(number: u32) -> SessionId {
+    SessionId::new(number)
+}
+
+/// A drive of `scope` as a human would create it: only the fields its scope takes.
+fn of_scope(scope: Scope) -> Drive {
+    match scope {
+        Scope::Initiative => Drive::for_initiative(DriveId::new(1), ini(1)),
+        Scope::Session => Drive::for_session(DriveId::new(1), "work", ses(1), Role::Reviewer),
+        Scope::Project => {
+            let mut drive = Drive::new(DriveId::new(1), "refs", Scope::Project, Layout::Free);
+            drive.writers = Scope::Project.default_writers();
+            drive
+        }
+        Scope::Mission => mission_drive(),
+    }
+}
+
+#[test]
+fn shared_reads_as_project_and_the_four_scopes_round_trip() {
+    assert_eq!("shared".parse::<Scope>().unwrap(), Scope::Project);
+    assert_eq!(Scope::Project.to_string(), "project");
+    assert_eq!(Scope::Project.as_str(), "project");
+    for scope in SCOPES {
+        assert_eq!(scope.to_string().parse::<Scope>().unwrap(), scope);
+    }
+    assert_eq!(
+        Lifetime::Initiative
+            .to_string()
+            .parse::<Lifetime>()
+            .unwrap(),
+        Lifetime::Initiative
+    );
+    // A stored `shared` reads back as `project` and is written back as `project`.
+    let mut value = serde_json::to_value(of_scope(Scope::Project)).unwrap();
+    value["scope"] = "shared".into();
+    let read: Drive = serde_json::from_value(value).unwrap();
+    assert_eq!(read.scope, Scope::Project);
+    assert_eq!(serde_json::to_value(&read).unwrap()["scope"], "project");
+}
+
+#[test]
+fn each_scope_has_its_lifetime() {
+    assert_eq!(Scope::Project.lifetime(), Lifetime::Permanent);
+    assert_eq!(Scope::Initiative.lifetime(), Lifetime::Initiative);
+    assert_eq!(Scope::Mission.lifetime(), Lifetime::Mission);
+    assert_eq!(Scope::Session.lifetime(), Lifetime::Mission);
+}
+
+#[test]
+fn each_scope_has_its_default_writers() {
+    assert_eq!(Scope::Project.default_writers(), [Role::Reviewer]);
+    assert_eq!(
+        Scope::Initiative.default_writers(),
+        [Role::Author, Role::Reviewer]
+    );
+    assert_eq!(Scope::Mission.default_writers(), Vec::<Role>::new());
+    assert_eq!(Scope::Session.default_writers(), Vec::<Role>::new());
+}
+
+#[test]
+fn the_constructors_follow_dec_0047_and_dec_0048() {
+    let initiative = Drive::for_initiative(DriveId::new(4), ini(2));
+    assert_eq!(initiative.name, "INI-0002");
+    assert_eq!(initiative.scope, Scope::Initiative);
+    assert_eq!(initiative.lifetime, Lifetime::Initiative);
+    assert_eq!(initiative.layout, Layout::Free);
+    assert_eq!(initiative.writers, [Role::Author, Role::Reviewer]);
+    assert_eq!(initiative.initiative, Some(ini(2)));
+    assert_eq!(initiative.session, None);
+    assert_eq!(initiative.validate(), Ok(()));
+
+    let session = Drive::for_session(DriveId::new(5), "scratch", ses(3), Role::Coder);
+    assert_eq!(session.name, "scratch");
+    assert_eq!(session.scope, Scope::Session);
+    assert_eq!(session.lifetime, Lifetime::Mission);
+    assert_eq!(session.layout, Layout::Free);
+    assert_eq!(session.writers, [Role::Coder]);
+    assert_eq!(session.session, Some(ses(3)));
+    assert_eq!(session.initiative, None);
+    assert_eq!(session.validate(), Ok(()));
+}
+
+#[test]
+fn a_drive_that_names_neither_writes_back_as_before() {
+    let text = serde_json::to_string(&mission_drive()).unwrap();
+    assert!(
+        !text.contains("initiative") && !text.contains("session"),
+        "{text}"
+    );
+    let text = serde_json::to_string(&of_scope(Scope::Initiative)).unwrap();
+    assert!(text.contains(r#""initiative":"INI-0001""#), "{text}");
+    assert_eq!(
+        serde_json::from_str::<Drive>(&text).unwrap(),
+        of_scope(Scope::Initiative)
+    );
+    let text = serde_json::to_string(&of_scope(Scope::Session)).unwrap();
+    assert!(text.contains(r#""session":"SES-0001""#), "{text}");
+}
+
+#[test]
+fn validate_refuses_a_binding_the_scope_does_not_match() {
+    let id = DriveId::new(1);
+    let mut no_initiative = of_scope(Scope::Initiative);
+    no_initiative.initiative = None;
+    assert_eq!(
+        no_initiative.validate(),
+        Err(SnapshotIssue::DriveWithoutInitiative { drive: id })
+    );
+    let mut no_session = of_scope(Scope::Session);
+    no_session.session = None;
+    assert_eq!(
+        no_session.validate(),
+        Err(SnapshotIssue::DriveWithoutSession { drive: id })
+    );
+    for scope in [Scope::Project, Scope::Mission] {
+        let mut drive = of_scope(scope);
+        assert_eq!(drive.validate(), Ok(()), "{scope}");
+        drive.initiative = Some(ini(1));
+        assert_eq!(
+            drive.validate(),
+            Err(SnapshotIssue::DriveForeignInitiative { drive: id }),
+            "{scope}"
+        );
+        drive.initiative = None;
+        drive.session = Some(ses(1));
+        assert_eq!(
+            drive.validate(),
+            Err(SnapshotIssue::DriveForeignSession { drive: id }),
+            "{scope}"
+        );
+    }
+    let mut both = of_scope(Scope::Initiative);
+    both.session = Some(ses(1));
+    assert_eq!(
+        both.validate(),
+        Err(SnapshotIssue::DriveForeignSession { drive: id })
+    );
+    let mut both = of_scope(Scope::Session);
+    both.initiative = Some(ini(1));
+    assert_eq!(
+        both.validate(),
+        Err(SnapshotIssue::DriveForeignInitiative { drive: id })
+    );
+    for scope in SCOPES {
+        assert_eq!(of_scope(scope).validate(), Ok(()), "{scope}");
+    }
+}
+
+fn human() -> Role {
+    Role::Human(HumanForm::Terminal)
+}
+
+#[test]
+fn the_human_may_save_each_scope_from_anywhere() {
+    for scope in SCOPES {
+        let drive = of_scope(scope);
+        assert!(drive.may_save_from(human(), None, None), "{scope}");
+        assert!(
+            drive.may_save_from(human(), Some(ses(9)), Some(ini(9))),
+            "{scope}"
+        );
+    }
+}
+
+#[test]
+fn an_initiative_drive_is_saved_by_the_author_and_by_a_reviewer_of_its_initiative() {
+    let drive = of_scope(Scope::Initiative);
+    assert!(drive.may_save_from(Role::Author, None, None));
+    assert!(drive.may_save_from(Role::Author, Some(ses(1)), Some(ini(9))));
+    assert!(drive.may_save_from(Role::Reviewer, Some(ses(1)), Some(ini(1))));
+    assert!(!drive.may_save_from(Role::Reviewer, Some(ses(1)), Some(ini(2))));
+    assert!(!drive.may_save_from(Role::Reviewer, Some(ses(1)), None));
+    assert!(!drive.may_save_from(Role::Reviewer, None, None));
+    for role in [Role::Coder, Role::Fixer] {
+        assert!(
+            !drive.may_save_from(role, Some(ses(1)), Some(ini(1))),
+            "{role}"
+        );
+        assert!(!drive.may_save_from(role, None, None), "{role}");
+    }
+}
+
+#[test]
+fn a_session_drive_is_saved_from_its_session_only() {
+    let drive = of_scope(Scope::Session);
+    assert!(drive.may_save_from(Role::Reviewer, Some(ses(1)), None));
+    assert!(drive.may_save_from(Role::Reviewer, Some(ses(1)), Some(ini(4))));
+    assert!(!drive.may_save_from(Role::Reviewer, Some(ses(2)), None));
+    assert!(!drive.may_save_from(Role::Reviewer, None, None));
+    // The session is the drive's, but the role is not its writer.
+    assert!(!drive.may_save_from(Role::Coder, Some(ses(1)), None));
+}
+
+#[test]
+fn a_project_or_mission_drive_is_saved_as_may_save_says() {
+    for scope in [Scope::Project, Scope::Mission] {
+        let drive = of_scope(scope);
+        for role in Role::ALL {
+            for (session, initiative) in [(None, None), (Some(ses(1)), Some(ini(1)))] {
+                assert_eq!(
+                    drive.may_save_from(role, session, initiative),
+                    drive.may_save(role),
+                    "{scope} {role}"
+                );
+            }
+        }
+    }
+    assert!(of_scope(Scope::Project).may_write(Role::Reviewer));
+    assert!(of_scope(Scope::Mission).may_save_from(Role::Coder, None, None));
+}
+
+const SIX_UNDER_WAY: [MissionState; 6] = [
+    MissionState::Draft,
+    MissionState::Ready,
+    MissionState::Running,
+    MissionState::Review,
+    MissionState::Problem,
+    MissionState::Held,
+];
+
+#[test]
+fn a_project_drive_is_never_cleaned() {
+    let mut drive = of_scope(Scope::Project);
+    assert_eq!(
+        drive.may_clean(&[], BoundState::None),
+        Err(CleanRefusal::Permanent {
+            drive: DriveId::new(1)
+        })
+    );
+    // A stored lifetime of `mission` does not make it cleanable.
+    drive.lifetime = Lifetime::Mission;
+    for owners in [vec![], owner(MissionState::Done).to_vec()] {
+        assert_eq!(
+            drive.may_clean(&owners, BoundState::None),
+            Err(CleanRefusal::Project {
+                drive: DriveId::new(1)
+            })
+        );
+    }
+    // `permanent` is judged before the scope, and a cleaned drive after it.
+    let mut cleaned = cleaned_at(&drive, 5);
+    assert_eq!(
+        cleaned.may_clean(&[], BoundState::None),
+        Err(CleanRefusal::Project {
+            drive: DriveId::new(1)
+        })
+    );
+    cleaned.lifetime = Lifetime::Permanent;
+    assert_eq!(
+        cleaned.may_clean(&[], BoundState::None),
+        Err(CleanRefusal::Permanent {
+            drive: DriveId::new(1)
+        })
+    );
+}
+
+#[test]
+fn an_initiative_drive_is_cleaned_once_its_initiative_is_over() {
+    let drive = of_scope(Scope::Initiative);
+    let id = DriveId::new(1);
+    assert_eq!(
+        drive.may_clean(&[], BoundState::None),
+        Err(CleanRefusal::NoInitiative { drive: id })
+    );
+    for status in [InitiativeStatus::Draft, InitiativeStatus::Active] {
+        let refused = drive.may_clean(&[], BoundState::Initiative(status));
+        assert_eq!(
+            refused,
+            Err(CleanRefusal::InitiativeOpen {
+                drive: id,
+                initiative: ini(1),
+                status
+            }),
+            "{status}"
+        );
+        let line = refused.unwrap_err().to_string();
+        assert!(
+            line.contains("INI-0001") && line.contains(status.as_str()),
+            "{line}"
+        );
+    }
+    for status in [InitiativeStatus::Done, InitiativeStatus::Abandoned] {
+        assert_eq!(
+            drive.may_clean(&[], BoundState::Initiative(status)),
+            Ok(()),
+            "{status}"
+        );
+        assert_eq!(
+            drive.may_clean(&owner(MissionState::Done), BoundState::Initiative(status)),
+            Ok(()),
+            "{status}"
+        );
+        // A mission under way that declares the drive keeps it.
+        assert_eq!(
+            drive.may_clean(
+                &owner(MissionState::Running),
+                BoundState::Initiative(status)
+            ),
+            Err(CleanRefusal::Unfinished {
+                drive: id,
+                mission: MissionId::new(3),
+                state: MissionState::Running
+            }),
+            "{status}"
+        );
+    }
+    // A cleaned drive is refused as cleaned, whatever its initiative.
+    assert!(matches!(
+        cleaned_at(&drive, 5).may_clean(&[], BoundState::Initiative(InitiativeStatus::Done)),
+        Err(CleanRefusal::Cleaned { .. })
+    ));
+}
+
+#[test]
+fn a_session_drive_is_cleaned_once_its_missions_are_over() {
+    let drive = of_scope(Scope::Session);
+    let id = DriveId::new(1);
+    let mission = MissionId::new(3);
+    assert_eq!(
+        drive.may_clean(&[], BoundState::None),
+        Err(CleanRefusal::NoSession { drive: id })
+    );
+    // An initiative's state does not stand for a session's.
+    assert_eq!(
+        drive.may_clean(&[], BoundState::Initiative(InitiativeStatus::Done)),
+        Err(CleanRefusal::NoSession { drive: id })
+    );
+    for state in SIX_UNDER_WAY {
+        assert_eq!(
+            drive.may_clean(&[], BoundState::Session(mission, state)),
+            Err(CleanRefusal::Unfinished {
+                drive: id,
+                mission,
+                state
+            }),
+            "{state}"
+        );
+    }
+    for state in [MissionState::Done, MissionState::Abandoned] {
+        assert_eq!(
+            drive.may_clean(&[], BoundState::Session(mission, state)),
+            Ok(()),
+            "{state}"
+        );
+    }
+    // A mission that declares the drive and is under way keeps it, named.
+    assert_eq!(
+        drive.may_clean(
+            &[(MissionId::new(4), MissionState::Review)],
+            BoundState::Session(mission, MissionState::Done)
+        ),
+        Err(CleanRefusal::Unfinished {
+            drive: id,
+            mission: MissionId::new(4),
+            state: MissionState::Review
+        })
+    );
+}
+
+#[test]
+fn a_mission_drive_is_cleaned_as_before_whatever_binds_it() {
+    let drive = mission_drive();
+    for bound in [
+        BoundState::None,
+        BoundState::Initiative(InitiativeStatus::Active),
+        BoundState::Session(MissionId::new(9), MissionState::Running),
+    ] {
+        assert_eq!(drive.may_clean(&owner(MissionState::Done), bound), Ok(()));
+        assert_eq!(
+            drive.may_clean(&[], bound),
+            Err(CleanRefusal::NoMission {
+                drive: DriveId::new(1)
+            })
+        );
+        assert!(matches!(
+            drive.may_clean(&owner(MissionState::Running), bound),
+            Err(CleanRefusal::Unfinished { .. })
+        ));
+    }
 }
