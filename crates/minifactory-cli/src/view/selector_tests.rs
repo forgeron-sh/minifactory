@@ -301,19 +301,29 @@ fn an_unreadable_entry_is_listed_with_its_error_and_does_not_open() {
         .unwrap_or_else(|| panic!("broken is listed:\n{listed}"));
     assert!(line.contains("unreadable"), "{line}");
     assert!(line.contains("the path does not exist"), "{line}");
-    // Enter on it opens nothing: the starting repository is still the one read.
-    let screen = play_live(
+    // Enter on it opens nothing: the list stays, with the entry and its error, and once it
+    // is closed the starting repository is still the one read.
+    let stayed = play_live(
         &f,
         &config,
         false,
-        cat(vec![open_list(), vec![down(), enter()], typed("4")]),
+        cat(vec![open_list(), vec![down(), enter()]]),
     );
-    assert!(screen.contains("Running one"), "{screen}");
-    assert!(!last_line(&screen).contains("read-only"), "{screen}");
-    assert!(
-        screen.contains("broken"),
-        "its error stays on screen:\n{screen}"
+    assert!(stayed.contains("unreadable"), "{stayed}");
+    assert!(!last_line(&stayed).contains("read-only"), "{stayed}");
+    let closed = play_live(
+        &f,
+        &config,
+        false,
+        cat(vec![
+            open_list(),
+            vec![down(), enter(), key(KeyCode::Esc)],
+            typed("4"),
+        ]),
     );
+    assert!(closed.contains("Running one"), "{closed}");
+    assert!(!closed.contains("Alpha only mission"), "{closed}");
+    assert!(!last_line(&closed).contains("read-only"), "{closed}");
     // The next entry opens.
     let screen = play_live(
         &f,
