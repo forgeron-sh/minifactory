@@ -1,7 +1,7 @@
 +++
 id = "MIS-0080"
 title = "Questions: a question takes the note base and is blocking or not"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
