@@ -312,6 +312,17 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
     if on_project {
         put(frame, bar, nw.saturating_sub(3), 3, "⌄", pal.sel());
     }
+    let low = area.height;
+    // Entries and section names take rows 5 on, the two counts the third and second rows
+    // from the bottom. When they do not all fit, the blank rows before the section names
+    // give way first: at the 20 rows DEC-0060 allows, that is enough to keep the counts.
+    let rows = |gaps: u16| {
+        let entries = side.top.len() + side.workshop.len() + side.ledger.len();
+        u16::try_from(entries)
+            .unwrap_or(u16::MAX)
+            .saturating_add(2 + gaps)
+    };
+    let gap = u16::from(5 + rows(2) <= low.saturating_sub(3));
     let mut y = 5;
     let entry = |frame: &mut Frame<'_>, y: u16, page: Page, count: Option<usize>| {
         let on = page == app.page;
@@ -363,23 +374,22 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         entry(frame, y, e.page, e.count);
         y += 1;
     }
-    y += 1;
+    y += gap;
     put(frame, bar, 2, y, "Workshop", pal.faint());
     y += 1;
     for e in &side.workshop {
         entry(frame, y, e.page, e.count);
         y += 1;
     }
-    y += 1;
+    y += gap;
     put(frame, bar, 2, y, "Ledger", pal.faint());
     y += 1;
     for e in &side.ledger {
         entry(frame, y, e.page, e.count);
         y += 1;
     }
-    let low = area.height;
-    // The two counts sit at the bottom; on a terminal too short to leave them a row of
-    // their own under the last entry they give way to it (Home and `status` carry them).
+    // Below the 20 rows the view asks for, the counts give way to the last entry (Home
+    // and `status` carry them).
     if y <= low.saturating_sub(3) {
         put(
             frame,
