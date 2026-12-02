@@ -314,9 +314,6 @@ fn sync_reports_content_that_cannot_be_restored() {
         ],
     );
     sync(&pair.a, false);
-    // Initialised before the commit lands on the authority: `init` fetches what it holds
-    // (MIS-0090), and the commit is to be met by a `sync`.
-    step(&pair.b, &["init"]);
     // A commit of a binary file, written on the authority by another hand.
     let blob = {
         let mut child = std::process::Command::new("git")
@@ -355,13 +352,31 @@ fn sync_reports_content_that_cannot_be_restored() {
     let commit = git(&pair.authority, &["commit-tree", &tree, "-m", "binary"]);
     git(&pair.authority, &["update-ref", CONTENT, &commit]);
 
-    let run = sync(&pair.b, false);
+    // A clone joining now is told by `init`, whose fetch forwards the ref: a later `sync`
+    // has nothing left to forward. Another joining clone gets it in JSON.
+    let init = step(&pair.b, &["init"]);
     assert!(
-        run.stdout
-            .lines()
-            .any(|line| line.contains(CONTENT) && line.contains("image.png")),
+        init.stdout.lines().any(|line| line
+            .starts_with(&format!("content {CONTENT} cannot be restored: "))
+            && line.contains("image.png")),
         "{}",
-        run.stdout
+        init.stdout
+    );
+    let third = pair.b.parent().unwrap().join("c");
+    git(
+        pair.b.parent().unwrap(),
+        &["clone", "-q", pair.authority.to_str().unwrap(), "c"],
+    );
+    let joined = step(&third, &["--json", "init"]).json();
+    let contents = joined["contents"].as_array().unwrap();
+    assert_eq!(contents.len(), 1, "{joined}");
+    assert_eq!(contents[0]["reference"], CONTENT);
+    assert!(
+        contents[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("image.png"),
+        "{joined}"
     );
     let json = sync(&pair.b, true).json();
     assert!(json["contents"].is_array(), "{json}");

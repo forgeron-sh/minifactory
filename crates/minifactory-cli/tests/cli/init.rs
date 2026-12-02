@@ -784,3 +784,214 @@ fn a_refused_push_leaves_the_drive_here_and_names_the_sync_that_sends_it() {
             .any(|line| line.starts_with("refs/minifactory/drives/DRV-0001 ")),
     );
 }
+
+// MIS-0090 fix round 1: `init` reports what its fetch flagged, as `sync` does.
+
+/// A clone of the pair's authority, named `name`, beside the pair's clones.
+fn joining(pair: &Pair, name: &str) -> std::path::PathBuf {
+    let parent = pair.a.parent().unwrap();
+    git(
+        parent,
+        &["clone", "-q", pair.authority.to_str().unwrap(), name],
+    );
+    parent.join(name)
+}
+
+/// `write_ref` after `parent`.
+fn write_ref_after(dir: &std::path::Path, reference: &str, parent: &str, event: &str, state: &str) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let blob = |text: &str| {
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["hash-object", "-w", "--stdin"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout)
+            .unwrap()
+            .trim()
+            .to_owned()
+    };
+    let (event, state) = (blob(event), blob(state));
+    let mut child = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .arg("mktree")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            format!("100644 blob {event}\tevent.json\n100644 blob {state}\tstate.json\n")
+                .as_bytes(),
+        )
+        .unwrap();
+    let tree = String::from_utf8(child.wait_with_output().unwrap().stdout)
+        .unwrap()
+        .trim()
+        .to_owned();
+    let commit = git(
+        dir,
+        &["commit-tree", &tree, "-p", parent, "-m", "edited by hand"],
+    );
+    git(dir, &["update-ref", reference, &commit]);
+}
+
+const FLAGS: [&str; 3] = ["tampered", "boards", "contents"];
+
+#[test]
+fn init_reports_a_tampered_ref_its_fetch_forwarded() {
+    use minifactory_model::{Decision, DecisionEvent, DecisionId, DecisionStatus};
+    let pair = Pair::new();
+    step(&pair.a, &["init"]);
+    step(
+        &pair.a,
+        &["decision", "propose", "--title", "Raced", "--body", BODY],
+    );
+    step(&pair.a, &["sync"]);
+    // By hand in A: DEC-0001 accepted in its history, while state.json says superseded.
+    let id = DecisionId::new(1);
+    let reference = "refs/minifactory/decisions/DEC-0001";
+    let mut superseded = minifactory_store::Store::open(&pair.a)
+        .unwrap()
+        .read::<Decision>(id)
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    superseded.status = DecisionStatus::Superseded;
+    let event = serde_json::to_string(
+        &minifactory_store::Record::<Decision, DecisionEvent>::Event(DecisionEvent::Accepted {
+            decision: id,
+        }),
+    )
+    .unwrap();
+    let parent = git(&pair.a, &["rev-parse", reference]);
+    write_ref_after(
+        &pair.a,
+        reference,
+        &parent,
+        &event,
+        &serde_json::to_string(&superseded).unwrap(),
+    );
+    step(&pair.a, &["sync"]);
+
+    let b = joining(&pair, "b2");
+    let run = step(&b, &["init"]);
+    let line = run
+        .stdout
+        .lines()
+        .find(|line| line.starts_with(&format!("tampered {reference} ")))
+        .unwrap_or_else(|| panic!("{}", run.stdout));
+    assert!(
+        line.ends_with("; minifactory log DEC-0001 shows its history"),
+        "{line}"
+    );
+    let c = joining(&pair, "c");
+    let json = step(&c, &["--json", "init"]).json();
+    let tampered = json["tampered"].as_array().unwrap();
+    assert_eq!(tampered.len(), 1, "{json}");
+    assert_eq!(tampered[0]["reference"], reference);
+    assert!(tampered[0]["reason"].is_string());
+    let human = run_form(&joining(&pair, "d"), "human", &["init"]);
+    assert!(
+        human
+            .stdout
+            .lines()
+            .any(|line| line.starts_with("! tampered ")),
+        "{}",
+        human.stdout
+    );
+    assert_eq!(run.code, 0);
+}
+
+#[test]
+fn init_reports_a_board_that_does_not_read_back_yet() {
+    use minifactory_model::{Mission, MissionId, MissionSnapshot};
+    let pair = Pair::new();
+    step(&pair.a, &["init"]);
+    // A mission that lists a milestone not written yet: what a clone sees while another is
+    // still writing the creation.
+    let store = minifactory_store::Store::open(&pair.a).unwrap();
+    let id = store.allocate::<MissionId>(HUMAN_ACTOR).unwrap();
+    let milestone = store
+        .allocate::<minifactory_model::MilestoneId>(HUMAN_ACTOR)
+        .unwrap();
+    let mut definition = Mission::new(id, "Half created").with_body(BODY);
+    definition.milestones.push(milestone);
+    store
+        .append::<MissionSnapshot>(
+            id,
+            None,
+            &minifactory_store::Record::Created(definition),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    step(&pair.a, &["sync"]);
+
+    let b = joining(&pair, "b2");
+    let run = step(&b, &["init"]);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line.starts_with("board MIS-0001 does not read back yet: ")),
+        "{}",
+        run.stdout
+    );
+    let c = joining(&pair, "c");
+    let json = step(&c, &["--json", "init"]).json();
+    let boards = json["boards"].as_array().unwrap();
+    assert_eq!(boards.len(), 1, "{json}");
+    assert_eq!(boards[0]["reference"], "refs/minifactory/missions/MIS-0001");
+}
+
+#[test]
+fn init_with_nothing_flagged_says_nothing_of_it_and_gives_empty_lists() {
+    // With an authority (a joining clone included), and without one, and bare.
+    let pair = Pair::new();
+    let first = run(&pair.a, &["init", "--json"]).json();
+    let second = run(&pair.b, &["init", "--json"]).json();
+    let alone = Repo::new().run(&["init", "--json"]).json();
+    let bare = run(&pair.authority, &["init", "--json"]).json();
+    for json in [first, second, alone, bare] {
+        for key in FLAGS {
+            assert_eq!(json[key], serde_json::json!([]), "{key}: {json}");
+        }
+    }
+    let text = run(&joining(&pair, "e"), &["init"]);
+    for line in text.stdout.lines() {
+        assert!(
+            !["tampered ", "board ", "content "]
+                .iter()
+                .any(|word| line.starts_with(word)),
+            "{line}"
+        );
+    }
+    assert_eq!(text.stdout.trim_end().lines().count(), 5, "{}", text.stdout);
+}
+
+#[test]
+fn a_failed_fetch_gives_empty_flag_lists() {
+    let repo = Repo::new();
+    let missing = repo.outside().join("nowhere.git");
+    git(
+        &repo.path,
+        &["remote", "add", "origin", missing.to_str().unwrap()],
+    );
+    let json = repo.run(&["init", "--json"]).json();
+    for key in FLAGS {
+        assert_eq!(json[key], serde_json::json!([]), "{key}: {json}");
+    }
+}
