@@ -532,7 +532,7 @@ impl Store {
                 continue;
             };
             if let Ok(Some(read)) = self.read::<Session>(session)
-                && read.snapshot.mission == mission
+                && read.snapshot.mission == Some(mission)
             {
                 found.push(drive);
             }
@@ -935,7 +935,11 @@ impl Store {
                 let Some(entry) = self.read::<Session>(session)? else {
                     return Ok(BoundState::None);
                 };
-                let mission = entry.snapshot.mission;
+                // The steward's session is bound to the project, not to a mission: its drive
+                // reads as bound to nothing, and the clean of it is the human's (DEC-0052).
+                let Some(mission) = entry.snapshot.mission else {
+                    return Ok(BoundState::None);
+                };
                 Ok(self
                     .read::<MissionSnapshot>(mission)?
                     .map_or(BoundState::None, |entry| {

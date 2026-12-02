@@ -11,7 +11,10 @@ fn every_role_round_trips() {
 #[test]
 fn role_texts_are_the_documented_ones() {
     let texts: Vec<String> = Role::ALL.iter().map(ToString::to_string).collect();
-    assert_eq!(texts, ["author", "coder", "reviewer", "fixer", "human"]);
+    assert_eq!(
+        texts,
+        ["author", "coder", "reviewer", "fixer", "steward", "human"]
+    );
 }
 
 #[test]
@@ -33,5 +36,25 @@ fn human_via_mcp_is_no_role() {
     assert_eq!(
         "human".parse::<Role>().unwrap(),
         Role::Human(HumanForm::Terminal)
+    );
+}
+
+// MIS-0091 milestone 1.
+#[test]
+fn the_steward_parses_prints_follows_the_fixer_and_is_no_human() {
+    assert_eq!("steward".parse::<Role>().unwrap(), Role::Steward);
+    assert_eq!(Role::Steward.to_string(), "steward");
+    assert!(!Role::Steward.is_human());
+    assert_eq!(Role::ALL.len(), 6);
+    let fixer = Role::ALL.iter().position(|role| *role == Role::Fixer);
+    let steward = Role::ALL.iter().position(|role| *role == Role::Steward);
+    assert_eq!(steward, fixer.map(|index| index + 1));
+    assert_eq!(
+        serde_json::to_string(&Role::Steward).unwrap(),
+        "\"steward\""
+    );
+    assert_eq!(
+        serde_json::from_str::<Role>("\"steward\"").unwrap(),
+        Role::Steward
     );
 }

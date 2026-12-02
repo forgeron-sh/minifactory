@@ -165,9 +165,11 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .map(|(id, mission)| {
             let section = place(Facts {
                 state: mission.state,
-                live_session: running
-                    .iter()
-                    .any(|session| session.mission.to_string() == *id),
+                live_session: running.iter().any(|session| {
+                    session
+                        .mission
+                        .is_some_and(|mission| mission.to_string() == *id)
+                }),
                 open_question: asked.contains(id),
                 queue_takes: queue.contains(&mission.mission.id),
             });
@@ -227,9 +229,11 @@ fn unattended_of(
         .iter()
         .filter(|(id, _)| {
             places.get(*id) == Some(&Section::Running)
-                && !running
-                    .iter()
-                    .any(|session| session.mission.to_string() == **id)
+                && !running.iter().any(|session| {
+                    session
+                        .mission
+                        .is_some_and(|mission| mission.to_string() == **id)
+                })
         })
         .map(|(_, mission)| mission.clone())
         .collect()
@@ -259,9 +263,11 @@ fn orphans_of(
         .filter(|(id, mission)| {
             // Any other state has its own place: only `running` says an agent is at work.
             matches!(mission.state, MissionState::Running)
-                && !running
-                    .iter()
-                    .any(|session| session.mission.to_string() == **id)
+                && !running.iter().any(|session| {
+                    session
+                        .mission
+                        .is_some_and(|mission| mission.to_string() == **id)
+                })
                 && !waiting.iter().any(|item| {
                     !item.non_blocking
                         && item.mission.is_some_and(|asked| asked.to_string() == **id)
@@ -394,7 +400,7 @@ fn running_text(session: &Session, now: Timestamp) -> String {
     format!(
         "{}  {}  {:<9} {:<12} {:<7} age {}  heartbeat {} ago",
         session.id,
-        session.mission,
+        crate::shown::mission_word(session.mission),
         session.role,
         session.host,
         session.state(now),
@@ -453,10 +459,16 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             // A session of a mission placed elsewhere (a leftover of a done mission, or a
             // mission that waits on a question) is not a row here.
             .filter(|session| {
-                snapshot.places.get(&session.mission.to_string()) == Some(&Section::Running)
+                session
+                    .mission
+                    .and_then(|mission| snapshot.places.get(&mission.to_string()))
+                    == Some(&Section::Running)
             })
             .map(|session| {
-                let mission = session.mission.to_string();
+                let mission = session
+                    .mission
+                    .map(|mission| mission.to_string())
+                    .unwrap_or_default();
                 Item {
                     id: session.id.to_string(),
                     text: running_text(session, now),
@@ -595,7 +607,10 @@ fn length(snapshot: &Snapshot, section: Section) -> usize {
                 .running
                 .iter()
                 .filter(|session| {
-                    snapshot.places.get(&session.mission.to_string()) == Some(&Section::Running)
+                    session
+                        .mission
+                        .and_then(|mission| snapshot.places.get(&mission.to_string()))
+                        == Some(&Section::Running)
                 })
                 .count()
                 + snapshot.unattended.len()
@@ -695,7 +710,12 @@ fn log_block(snapshot: &Snapshot, store: &Store, id: &str) -> String {
     let session = snapshot
         .running
         .iter()
-        .filter(|session| session.id.to_string() == id || session.mission.to_string() == id)
+        .filter(|session| {
+            session.id.to_string() == id
+                || session
+                    .mission
+                    .is_some_and(|mission| mission.to_string() == id)
+        })
         .max_by_key(|session| (session.started_at, session.id));
     let Some(session) = session else {
         return String::new();
@@ -868,7 +888,7 @@ pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> 
     let sessions = crate::run::sessions(&store).unwrap_or_default();
     let rows = sessions
         .iter()
-        .filter(|session| session.mission == id)
+        .filter(|session| session.mission == Some(id))
         .map(|session| {
             let state = session.state(now);
             let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
@@ -884,7 +904,7 @@ pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> 
     let live = snapshot
         .running
         .iter()
-        .filter(|session| session.mission == id)
+        .filter(|session| session.mission == Some(id))
         .max_by_key(|session| (session.started_at, session.id))
         .map(|session| Live {
             session: session.id.to_string(),

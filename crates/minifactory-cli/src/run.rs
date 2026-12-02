@@ -151,7 +151,7 @@ impl Models {
             Role::Author => self.author.as_ref(),
             Role::Reviewer => self.reviewer.as_ref(),
             Role::Fixer => self.fixer.as_ref(),
-            Role::Coder | Role::Human(HumanForm::Terminal) => None,
+            Role::Coder | Role::Steward | Role::Human(HumanForm::Terminal) => None,
         }
     }
 }
@@ -353,6 +353,7 @@ fn model_of(models: &Models, mission: &MissionSnapshot, role: Role) -> Result<St
                 }
             }
         },
+        Role::Steward => Err("the steward has no mission, hence no model of one".to_owned()),
         Role::Human(HumanForm::Terminal) => Err(format!("the {role} is not an agent role")),
     }
 }
@@ -482,7 +483,7 @@ pub fn resumable(
     let last = sessions
         .iter()
         .filter(|session| {
-            session.mission == mission.mission.id
+            session.mission == Some(mission.mission.id)
                 && session.agent_session.is_some()
                 && in_lineage(session, mission.round)
         })
@@ -502,7 +503,7 @@ fn in_lineage(session: &Session, round: u8) -> bool {
     match session.role {
         Role::Coder => true,
         Role::Fixer => round < MAX_FIX_ROUNDS || session.resumed.is_some(),
-        Role::Author | Role::Reviewer | Role::Human(_) => false,
+        Role::Author | Role::Reviewer | Role::Steward | Role::Human(_) => false,
     }
 }
 
@@ -680,6 +681,7 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
                 Role::Coder | Role::Reviewer | Role::Fixer => {
                     format!("minifactory run {id} --step")
                 }
+                Role::Steward => "minifactory run --steward".to_owned(),
             },
         ),
         Turn::Milestones => (
@@ -738,7 +740,7 @@ pub fn launch(sessions: &[Session], mission: MissionId, role: Role, now: Timesta
     let mut lost = Vec::new();
     for session in sessions
         .iter()
-        .filter(|session| session.mission == mission && session.role == role)
+        .filter(|session| session.mission == Some(mission) && session.role == role)
     {
         match session.state(now) {
             SessionState::Running => {
@@ -820,7 +822,7 @@ pub fn answers(
 ) -> Option<String> {
     let mut own: Vec<&Session> = sessions
         .iter()
-        .filter(|session| session.mission == mission && session.role == role)
+        .filter(|session| session.mission == Some(mission) && session.role == role)
         .collect();
     own.sort_by_key(|session| std::cmp::Reverse((session.started_at, session.id)));
     // Walked from the latest back: a session whose agent did not run to an end of its
@@ -1162,7 +1164,7 @@ fn outside_worktree_line(store: &Store, id: MissionId, role: Role) -> Option<Str
     match role {
         Role::Coder | Role::Reviewer | Role::Fixer => {}
         // Not a mission role: no worktree to run in. A human role never gets here.
-        Role::Author | Role::Human(_) => return None,
+        Role::Author | Role::Steward | Role::Human(_) => return None,
     }
     let here = std::env::current_dir().ok()?.canonicalize().ok()?;
     let expected = match store.mission_worktree(id).ok()? {

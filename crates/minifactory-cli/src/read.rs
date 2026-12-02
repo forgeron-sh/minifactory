@@ -193,7 +193,7 @@ pub fn list(
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
         EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
         EntityKind::Session => {
-            listed_rows::<Session>(&store, filters, |snapshot| Some(snapshot.mission))?
+            listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| snapshot.mission)?
@@ -479,7 +479,11 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
 /// order (DEC-0052): the drive `run` made with it, which a session recorded before that
 /// has none of.
 fn links_of_session(store: &Store, snapshot: &Session) -> Result<Vec<Link>, Failure> {
-    let mut links = vec![link::<MissionSnapshot>(store, "mission", snapshot.mission)];
+    // The steward's session has no mission to link (DEC-0051).
+    let mut links = Vec::new();
+    if let Some(mission) = snapshot.mission {
+        links.push(link::<MissionSnapshot>(store, "mission", mission));
+    }
     let Listed { snapshots, .. } = listed::<Drive>(store)?;
     links.extend(
         snapshots
@@ -1042,7 +1046,7 @@ fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<SessionRow>, Fai
     let mut rows = Vec::new();
     for id in listing.ids {
         if let Ok(Some(entry)) = store.read::<Session>(id)
-            && entry.snapshot.mission == mission
+            && entry.snapshot.mission == Some(mission)
         {
             let mut row = Row::of(&entry.snapshot);
             row.detail = Some(shown::session_detail(&entry.snapshot));

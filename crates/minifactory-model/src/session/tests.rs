@@ -109,7 +109,7 @@ fn a_session_starts_running_for_each_agent_role() {
         )
         .unwrap();
         assert_eq!(session.role, role);
-        assert_eq!(session.mission, MissionId::new(7));
+        assert_eq!(session.mission, Some(MissionId::new(7)));
         assert_eq!(session.host, "laptop");
         assert_eq!(session.started_at, at(START));
         assert_eq!(session.interval_seconds, INTERVAL);
@@ -644,4 +644,100 @@ mod agent_session {
             .replace(EARLIER, "nonsense");
         assert!(serde_json::from_str::<Session>(&text).is_err());
     }
+}
+
+// MIS-0091 milestone 1: a session bound to the project (DEC-0051).
+fn steward_session() -> Session {
+    Session::for_steward(ses(), "laptop", at(START), INTERVAL).unwrap()
+}
+
+#[test]
+fn a_steward_session_has_no_mission_and_is_valid() {
+    let session = steward_session();
+    assert_eq!(session.role, Role::Steward);
+    assert_eq!(session.mission, None);
+    assert_eq!(session.host, "laptop");
+    assert_eq!(session.last_heartbeat, at(START));
+    assert_eq!(session.end, None);
+    assert_eq!(session.validate(), Ok(()));
+    assert_eq!(session.state(at(START)), SessionState::Running);
+    assert_eq!(session.state(at(STALE)), SessionState::Stale);
+}
+
+#[test]
+fn a_steward_session_does_not_write_a_mission_and_reads_back_equal() {
+    let session = steward_session();
+    let json = serde_json::to_value(&session).unwrap();
+    assert!(json.get("mission").is_none(), "{json}");
+    assert_eq!(json["role"], "steward");
+    let back: Session = serde_json::from_value(json).unwrap();
+    assert_eq!(back, session);
+}
+
+#[test]
+fn start_refuses_the_steward() {
+    assert_eq!(
+        Session::start(
+            ses(),
+            MissionId::new(7),
+            Role::Steward,
+            "laptop",
+            at(START),
+            INTERVAL
+        ),
+        Err(SessionError::StewardHasNoMission)
+    );
+}
+
+#[test]
+fn for_steward_refuses_a_zero_interval_and_a_control_in_the_host() {
+    assert_eq!(
+        Session::for_steward(ses(), "laptop", at(START), 0),
+        Err(SessionError::ZeroInterval)
+    );
+    assert_eq!(
+        Session::for_steward(ses(), "lap\ntop", at(START), INTERVAL),
+        Err(SessionError::ControlInHost)
+    );
+}
+
+#[test]
+fn a_stored_steward_session_with_a_mission_is_refused() {
+    let mut session = steward_session();
+    session.mission = Some(MissionId::new(7));
+    assert_eq!(
+        session.validate(),
+        Err(SnapshotIssue::SessionStewardWithMission { session: ses() })
+    );
+}
+
+#[test]
+fn a_stored_session_of_each_other_agent_role_without_a_mission_is_refused() {
+    for role in [Role::Author, Role::Coder, Role::Reviewer, Role::Fixer] {
+        let mut session = started();
+        session.role = role;
+        session.mission = None;
+        assert_eq!(
+            session.validate(),
+            Err(SnapshotIssue::SessionWithoutMission {
+                session: ses(),
+                role
+            }),
+            "{role}"
+        );
+    }
+}
+
+#[test]
+fn a_snapshot_written_before_the_steward_reads_back_equal_and_writes_the_same_bytes() {
+    // The text a `Session` serialized to before `mission` became optional.
+    let before = concat!(
+        r#"{"id":"SES-0001","mission":"MIS-0007","role":"coder","host":"laptop","#,
+        r#""started_at":1000000,"interval_seconds":300,"last_heartbeat":1000300,"#,
+        r#""end":{"ended":{"at":1000400,"how":{"exited":{"code":2}}}}}"#
+    );
+    let session: Session = serde_json::from_str(before).unwrap();
+    assert_eq!(session.mission, Some(MissionId::new(7)));
+    assert_eq!(session.validate(), Ok(()));
+    assert_eq!(serde_json::to_string(&session).unwrap(), before);
 }

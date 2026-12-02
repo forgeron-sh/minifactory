@@ -573,7 +573,9 @@ fn create<K: Kind>(
                         role,
                         session: Some(id),
                     },
-                    Some(place_of(writer.store(), live.mission)?),
+                    live.mission
+                        .map(|mission| place_of(writer.store(), mission))
+                        .transpose()?,
                 )
             }
             None => (

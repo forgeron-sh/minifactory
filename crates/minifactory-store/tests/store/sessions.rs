@@ -592,3 +592,75 @@ fn a_session_the_model_refuses_leaves_its_drive_uncreated() {
     assert!(matches!(err, StoreError::Invalid { .. }), "{err:?}");
     assert_eq!(repo.minifactory_refs(), before);
 }
+
+// MIS-0091 milestone 1: the steward's session is bound to the project, with no mission.
+
+fn steward_session(n: u32) -> Session {
+    Session::for_steward(ses(n), "laptop", at(START), 300).unwrap()
+}
+
+fn steward_drive(drive: u32, n: u32) -> Drive {
+    Drive::for_session(drv(drive), ses(n).to_string(), ses(n), Role::Steward)
+}
+
+#[test]
+fn a_steward_session_is_stored_without_a_mission_and_reads_back_equal() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let writer = store.writer().unwrap();
+    writer
+        .create_session_with_drive(&steward_session(1), &steward_drive(1, 1), HUMAN_ACTOR)
+        .unwrap();
+    drop(writer);
+    let read = store.read::<Session>(ses(1)).unwrap().unwrap();
+    assert_eq!(read.snapshot, steward_session(1));
+    assert_eq!(read.snapshot.mission, None);
+    assert_eq!(store.verify::<Session>(ses(1)).unwrap(), None);
+    assert_eq!(store.verify::<Drive>(drv(1)).unwrap(), None);
+}
+
+#[test]
+fn a_session_the_model_refuses_for_its_mission_is_not_stored() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let mut with_mission = steward_session(1);
+    with_mission.mission = Some(mis(1));
+    let mut without = session(1);
+    without.mission = None;
+    for refused in [with_mission, without] {
+        let before = repo.ref_target(&ref_of(ses(1)));
+        assert!(
+            store
+                .append::<Session>(ses(1), None, &Record::Created(refused), HUMAN_ACTOR)
+                .is_err()
+        );
+        assert_eq!(repo.ref_target(&ref_of(ses(1))), before);
+    }
+}
+
+#[test]
+fn a_steward_sessions_drive_is_bound_to_nothing_and_belongs_to_no_mission() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let writer = store.writer().unwrap();
+    writer
+        .create_session_with_drive(&steward_session(1), &steward_drive(1, 1), HUMAN_ACTOR)
+        .unwrap();
+    drop(writer);
+    // No mission lists it among its session drives.
+    for mission in 1..=3 {
+        assert_eq!(store.session_drives(mis(mission)).unwrap(), []);
+    }
+    // Bound to nothing: a clean finds no session to wait on and refuses on that.
+    let outcomes = store
+        .clean_drives(&[drv(1)], at(START + 10), None, HUMAN_ACTOR)
+        .unwrap();
+    let refusal = outcomes.into_iter().next().unwrap().1.unwrap_err();
+    assert!(
+        matches!(&refusal, StoreError::NotCleanable(text) if text.to_string().contains("session")),
+        "{refusal:?}"
+    );
+}

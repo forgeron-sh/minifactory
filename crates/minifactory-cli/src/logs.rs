@@ -221,7 +221,7 @@ fn resolve(store: &Store, id: &str) -> Result<Session, Failure> {
                 .map_err(|err| Failure::store("cannot read the sessions", &err))?;
             sessions
                 .into_iter()
-                .filter(|session| session.mission == mission)
+                .filter(|session| session.mission == Some(mission))
                 .max_by_key(|session| (session.started_at, session.id))
                 .ok_or_else(|| {
                     Failure::new(
@@ -277,7 +277,11 @@ pub fn run(id: &str, lines: usize, follow: bool, json: bool) -> Result<Output> {
                 session_id = session.id
             ),
             format!("{} has no log on this machine", session.id),
-            Some(format!("minifactory show {}", session.mission)),
+            // The steward's session names no mission to point at.
+            Some(match session.mission {
+                Some(mission) => format!("minifactory show {mission}"),
+                None => format!("minifactory show {}", session.id),
+            }),
         )
     };
     let mut file = match File::open(&path) {

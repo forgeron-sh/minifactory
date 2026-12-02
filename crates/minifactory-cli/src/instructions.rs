@@ -26,6 +26,7 @@ pub const AUTHOR: &str = include_str!("../instructions/author.md");
 pub const CODER: &str = include_str!("../instructions/coder.md");
 pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
+pub const STEWARD: &str = include_str!("../instructions/steward.md");
 
 /// Prints the text of an agent role. It reads nothing and needs no repository.
 pub fn run(role: Role) -> Result<Output> {
@@ -34,11 +35,12 @@ pub fn run(role: Role) -> Result<Output> {
         Role::Coder => CODER,
         Role::Reviewer => REVIEWER,
         Role::Fixer => FIXER,
+        Role::Steward => STEWARD,
         Role::Human(_) => {
             return Err(Failure::new(
                 format!("cannot print the instructions of {role}"),
                 format!("{role} is not an agent role"),
-                Some("give one of author, coder, reviewer, fixer".to_owned()),
+                Some("give one of author, coder, reviewer, fixer, steward".to_owned()),
             )
             .into());
         }

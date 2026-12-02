@@ -81,6 +81,8 @@ pub enum QuestionError {
         "only an agent's question at its own mission can block: a human, the project scope or an initiative has no role to stop"
     )]
     CannotBlock,
+    #[error("the steward asks only at the project scope, not blocking, not at {scope} (DEC-0051)")]
+    StewardScope { scope: String },
     #[error("a question holds both {mission} and {initiative}: it has one scope")]
     TwoScopes {
         mission: MissionId,

@@ -641,11 +641,12 @@ fn an_issue_names_the_note_by_its_identifier_on_one_line() {
 
 // MIS-0075 milestone 3: who moves a defect's status.
 
-const ALL_ROLES: [Role; 5] = [
+const ALL_ROLES: [Role; 6] = [
     Role::Author,
     Role::Coder,
     Role::Reviewer,
     Role::Fixer,
+    Role::Steward,
     HUMAN,
 ];
 
@@ -993,4 +994,49 @@ fn refusals_name_the_note_the_role_and_the_event_on_one_line() {
         text.contains("DEF-0001") && text.contains("fixed"),
         "{text}"
     );
+}
+
+// MIS-0091 milestone 1: the steward writes no note of any type (DEC-0051).
+#[test]
+fn a_steward_writes_no_defect_at_the_project_a_mission_or_an_initiative() {
+    let role = Role::Steward;
+    // A steward's session has no mission; a place given anyway changes nothing.
+    for place in [None, place(7), placed(7, 1)] {
+        let refused = |scope: NoteScope| {
+            let place = place;
+            Defect::write(
+                def(),
+                "t",
+                "",
+                scope,
+                agent(Role::Steward),
+                place,
+                vec![],
+                Severity::High,
+                Effort::M,
+                Evidence::Reproduced,
+                Actor::NormalUse,
+                at(WRITTEN),
+            )
+            .unwrap_err()
+        };
+        assert_eq!(
+            refused(NoteScope::Project),
+            NoteError::ProjectScope { role }
+        );
+        assert_eq!(
+            refused(NoteScope::Mission(mis(7))),
+            NoteError::NotItsMission {
+                role,
+                mission: mis(7)
+            }
+        );
+        assert_eq!(
+            refused(NoteScope::Initiative(ini(1))),
+            NoteError::NotItsInitiative {
+                role,
+                initiative: ini(1)
+            }
+        );
+    }
 }

@@ -556,7 +556,7 @@ mod tests {
         fn session(n: u32, role: Role, start: u64, end: Option<SessionEnd>) -> Session {
             Session {
                 id: SessionId::new(n),
-                mission: MissionId::new(1),
+                mission: Some(MissionId::new(1)),
                 role,
                 host: "h".to_owned(),
                 started_at: Timestamp::from_unix_seconds(start),

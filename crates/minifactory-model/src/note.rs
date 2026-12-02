@@ -599,7 +599,9 @@ pub fn check_scope(
         }
         NoteScope::Project => match role {
             Role::Reviewer | Role::Human(_) => Ok(()),
-            Role::Author | Role::Coder | Role::Fixer => Err(NoteError::ProjectScope { role }),
+            Role::Author | Role::Coder | Role::Fixer | Role::Steward => {
+                Err(NoteError::ProjectScope { role })
+            }
         },
         NoteScope::Mission(mission) => {
             if role.is_human() || place.map(|place| place.mission) == Some(*mission) {
