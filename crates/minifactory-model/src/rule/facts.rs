@@ -1,14 +1,16 @@
 //! The snapshot a rule is evaluated over: every note and every mission, as plain facts.
 
-use crate::alert::Alert;
+use crate::alert::{Alert, AlertStatus};
 use crate::debt::Debt;
 use crate::defect::Defect;
 use crate::flow::{MissionSnapshot, MissionState};
 use crate::id::{EntityId, MissionId};
-use crate::note::{Actor, Effort, Evidence, Level, NoteScope, Priority, Severity};
+use crate::note::{
+    Actor, Effort, Evidence, Level, NoteBase, NoteLink, NoteScope, Priority, Severity,
+};
 use crate::plain_note::Note;
 use crate::progress::Timestamp;
-use crate::question::Question;
+use crate::question::{Question, QuestionState};
 use crate::risk::Risk;
 use crate::trap::Trap;
 
@@ -49,13 +51,14 @@ pub struct NoteFacts {
 }
 
 impl NoteFacts {
-    fn blank(id: EntityId, note_type: NoteType) -> Self {
+    /// What every type shares, from its base; each constructor adds its own properties.
+    fn of_base(id: EntityId, note_type: NoteType, status: &'static str, base: &NoteBase) -> Self {
         Self {
             id,
             note_type,
-            title: String::new(),
-            status: "",
-            scope: NoteScope::Project,
+            title: base.title.clone(),
+            status,
+            scope: base.scope,
             priority: None,
             severity: None,
             effort: None,
@@ -63,8 +66,8 @@ impl NoteFacts {
             actor: None,
             level: None,
             blocking: None,
-            code_paths: Vec::new(),
-            written_at: Timestamp::from_unix_seconds(0),
+            code_paths: code_paths(&base.links),
+            written_at: base.written_at,
             rule: None,
             links: Vec::new(),
             open: false,
@@ -72,32 +75,128 @@ impl NoteFacts {
     }
 
     pub fn of_debt(debt: &Debt) -> Self {
-        Self::blank(debt.entity(), NoteType::Debt)
+        Self {
+            priority: debt.priority,
+            effort: debt.effort,
+            ..Self::of_base(
+                debt.entity(),
+                NoteType::Debt,
+                debt.status.as_str(),
+                &debt.base,
+            )
+        }
     }
 
     pub fn of_defect(defect: &Defect) -> Self {
-        Self::blank(defect.entity(), NoteType::Defect)
+        Self {
+            severity: defect.severity,
+            effort: defect.effort,
+            evidence: defect.evidence,
+            actor: defect.actor,
+            ..Self::of_base(
+                defect.entity(),
+                NoteType::Defect,
+                defect.status.as_str(),
+                &defect.base,
+            )
+        }
     }
 
     pub fn of_risk(risk: &Risk) -> Self {
-        Self::blank(risk.entity(), NoteType::Risk)
+        Self {
+            severity: risk.severity,
+            actor: risk.actor,
+            ..Self::of_base(
+                risk.entity(),
+                NoteType::Risk,
+                risk.status.as_str(),
+                &risk.base,
+            )
+        }
     }
 
     pub fn of_note(note: &Note) -> Self {
-        Self::blank(note.entity(), NoteType::Note)
+        Self::of_base(
+            note.entity(),
+            NoteType::Note,
+            note.status.as_str(),
+            &note.base,
+        )
     }
 
     pub fn of_trap(trap: &Trap) -> Self {
-        Self::blank(trap.entity(), NoteType::Trap)
+        Self::of_base(
+            trap.entity(),
+            NoteType::Trap,
+            trap.status.as_str(),
+            &trap.base,
+        )
     }
 
     pub fn of_alert(alert: &Alert) -> Self {
-        Self::blank(alert.entity(), NoteType::Alert)
+        let open = match alert.status {
+            AlertStatus::Raised | AlertStatus::Acknowledged => true,
+            AlertStatus::Closed => false,
+        };
+        Self {
+            level: Some(alert.level),
+            rule: alert.rule.clone(),
+            links: entity_links(&alert.base.links),
+            open,
+            ..Self::of_base(
+                alert.entity(),
+                NoteType::Alert,
+                alert.status.as_str(),
+                &alert.base,
+            )
+        }
     }
 
     pub fn of_question(question: &Question) -> Self {
-        Self::blank(EntityId::Question(question.id), NoteType::Question)
+        let state = question.state();
+        Self {
+            id: EntityId::Question(question.id),
+            note_type: NoteType::Question,
+            title: question.first_line().to_owned(),
+            status: state.as_str(),
+            scope: question.scope(),
+            priority: None,
+            severity: None,
+            effort: None,
+            evidence: None,
+            actor: None,
+            level: None,
+            blocking: Some(question.blocking),
+            code_paths: code_paths(&question.links),
+            written_at: question.asked_at,
+            rule: question.rule.clone(),
+            links: entity_links(&question.links),
+            open: match state {
+                QuestionState::Open => true,
+                QuestionState::Answered => false,
+            },
+        }
     }
+}
+
+fn code_paths(links: &[NoteLink]) -> Vec<String> {
+    links
+        .iter()
+        .filter_map(|link| match link {
+            NoteLink::Code { path, .. } => Some(path.clone()),
+            NoteLink::Drive { .. } | NoteLink::Entity(_) => None,
+        })
+        .collect()
+}
+
+fn entity_links(links: &[NoteLink]) -> Vec<EntityId> {
+    links
+        .iter()
+        .filter_map(|link| match link {
+            NoteLink::Entity(id) => Some(*id),
+            NoteLink::Code { .. } | NoteLink::Drive { .. } => None,
+        })
+        .collect()
 }
 
 /// One mission, as far as the rules look.
@@ -115,10 +214,10 @@ impl MissionFacts {
     pub fn new(snapshot: &MissionSnapshot, done_at: Option<Timestamp>) -> Self {
         Self {
             id: snapshot.mission.id,
-            state: MissionState::Draft,
+            state: snapshot.state,
             done_at,
-            rule: None,
-            links: Vec::new(),
+            rule: snapshot.mission.rule.clone(),
+            links: snapshot.mission.links.clone(),
         }
     }
 }

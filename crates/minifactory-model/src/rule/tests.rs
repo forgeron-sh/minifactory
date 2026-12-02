@@ -835,7 +835,7 @@ fn the_facts_of_a_plain_note_hold_no_property() {
     )
     .unwrap();
     let facts = NoteFacts::of_note(&note);
-    assert_eq!(facts.id, eid("NOT-0006"));
+    assert_eq!(facts.id, eid("NTE-0006"));
     assert_eq!(facts.note_type, NoteType::Note);
     assert_eq!(facts.status, "open");
     assert_eq!(
