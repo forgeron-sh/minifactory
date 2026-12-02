@@ -3,7 +3,29 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use minifactory_store::Store;
+
 use super::views::{View, ViewPage};
+use crate::run::{ConfigVars, Platform};
+
+/// The file name, beside `agent.toml`.
+pub const FILE: &str = "views.toml";
+
+pub fn location(_platform: Platform, _vars: &ConfigVars<'_>) -> Result<PathBuf, String> {
+    Err("not placed".to_owned())
+}
+
+pub fn path() -> Result<PathBuf, String> {
+    Err("not placed".to_owned())
+}
+
+pub fn render(_own: &BTreeMap<ViewPage, Vec<View>>) -> String {
+    String::new()
+}
+
+pub fn parse(_text: &str) -> Result<BTreeMap<ViewPage, Vec<View>>, String> {
+    Err("not read".to_owned())
+}
 
 /// The human's views of every page, and what stops them being written.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -24,6 +46,10 @@ impl SavedViews {
             refusal: Some("cannot place views.toml: no configuration directory here".to_owned()),
             ..Self::default()
         }
+    }
+
+    pub fn open(_file: Result<PathBuf, String>, _store: Option<&Store>) -> Self {
+        Self::none()
     }
 
     /// Views that live in memory only, for a test of the screen.
