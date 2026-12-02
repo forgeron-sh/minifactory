@@ -881,6 +881,99 @@ fn claim_refuses_a_link_the_model_refuses() {
     );
 }
 
+/// One identifier of each of the fourteen kinds that names nothing in `seeded`, with the
+/// fix of its kind: `list` for the eight kinds it takes, `notes --type` for the six notes.
+const MISSING: [(&str, &str); 14] = [
+    ("MIS-0099", "minifactory list missions"),
+    ("MIL-0099", "minifactory list milestones"),
+    ("FIX-0099", "minifactory list fixes"),
+    ("DEC-0099", "minifactory list decisions"),
+    ("DRV-0099", "minifactory list drives"),
+    ("SES-0099", "minifactory list sessions"),
+    ("QST-0099", "minifactory list questions"),
+    ("INI-0099", "minifactory list initiatives"),
+    ("DBT-0099", "minifactory notes --type debt"),
+    ("DEF-0099", "minifactory notes --type defect"),
+    ("RSK-0099", "minifactory notes --type risk"),
+    ("NTE-0099", "minifactory notes --type note"),
+    ("TRP-0099", "minifactory notes --type trap"),
+    ("ALR-0099", "minifactory notes --type alert"),
+];
+
+fn names_what_is_missing(line: &str, missing: &str, fix: &str, caller: &str) {
+    assert!(
+        line.contains(&format!("{missing} does not exist in this repository")),
+        "{caller} {missing}: {line}"
+    );
+    assert!(
+        line.ends_with(&format!("; fix: {fix}")),
+        "{caller} {missing}: {line}"
+    );
+}
+
+#[test]
+fn a_missing_link_names_what_is_missing_and_the_fix_of_its_kind_through_each_caller() {
+    let repo = seeded();
+    let debt = fresh(&repo, &TYPES[0]);
+    for (missing, fix) in MISSING {
+        let line = fails(
+            &repo,
+            1,
+            None,
+            None,
+            &[
+                "note", "write", "note", "--title", "t", "--scope", "project", "--link", missing,
+            ],
+        );
+        names_what_is_missing(&line, missing, fix, "note write");
+        let line = fails(
+            &repo,
+            1,
+            None,
+            None,
+            &[
+                "question", "ask", "Which?", "--scope", "project", "--link", missing,
+            ],
+        );
+        names_what_is_missing(&line, missing, fix, "question ask");
+        let line = fails(
+            &repo,
+            1,
+            Some("coder"),
+            None,
+            &["note", "claim", &debt, "--link", missing],
+        );
+        names_what_is_missing(&line, missing, fix, "note claim");
+    }
+}
+
+#[test]
+fn a_missing_drive_link_keeps_its_names_line_and_names_the_drives_fix() {
+    let repo = seeded();
+    let debt = fresh(&repo, &TYPES[0]);
+    let link = "DRV-0099:a.md";
+    let want = "DRV-0099:a.md names DRV-0099, which does not exist in this repository";
+    for (marker, args) in [
+        (
+            None,
+            vec![
+                "note", "write", "note", "--title", "t", "--scope", "project", "--link", link,
+            ],
+        ),
+        (
+            None,
+            vec![
+                "question", "ask", "Which?", "--scope", "project", "--link", link,
+            ],
+        ),
+        (Some("coder"), vec!["note", "claim", &debt, "--link", link]),
+    ] {
+        let line = fails(&repo, 1, marker, None, &args);
+        assert!(line.contains(want), "{args:?}: {line}");
+        assert!(line.ends_with("; fix: minifactory list drives"), "{line}");
+    }
+}
+
 #[test]
 fn a_move_on_a_note_already_past_it_is_refused() {
     let repo = seeded();

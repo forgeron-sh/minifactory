@@ -485,3 +485,23 @@ fn a_search_without_type_leaves_sessions_out_and_type_sessions_finds_them() {
     let value = ok(&repo, &["search", "coder", "--type", "sessions", "--json"]).json();
     assert_eq!(ids(&value), ["SES-0001"]);
 }
+
+#[test]
+fn search_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_parsers_line() {
+    let repo = seeded();
+    for (word, singular) in crate::read::NOTE_WORDS {
+        let run = repo.run(&["search", QUERY, "--type", word]);
+        let line = run.assert_usage_error();
+        assert!(line.contains(word), "{word}: {line}");
+        assert!(
+            line.ends_with(&format!("; fix: minifactory notes --type {singular}")),
+            "{word}: {line}"
+        );
+        assert_eq!(run.stdout, "", "{word}");
+    }
+    let run = repo.run(&["search", QUERY, "--type", "nothing"]);
+    let line = run.assert_usage_error();
+    assert!(line.contains("nothing"), "{line}");
+    assert!(line.ends_with("; fix: minifactory --help"), "{line}");
+    assert!(!line.contains("notes --type"), "{line}");
+}

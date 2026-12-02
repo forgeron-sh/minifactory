@@ -186,3 +186,20 @@ fn the_help_of_notebook_names_an_archive_and_points_to_notes() {
         .unwrap();
     assert!(line.contains("archive"), "{line}");
 }
+
+#[test]
+fn the_help_says_anyone_answers_an_open_question_blocking_or_not() {
+    let repo = Repo::new();
+    let run = repo.run(&["--help"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let line = run
+        .stdout
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("answer "))
+        .unwrap();
+    assert_eq!(
+        line.strip_prefix("answer").unwrap().trim(),
+        "Answer an open question, blocking or not"
+    );
+}

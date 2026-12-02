@@ -616,3 +616,39 @@ fn a_hand_made_debt_ref_is_a_stray_search_reports_and_log_skips() {
     let run = repo.run(&["log", "DBT-0001"]);
     run.assert_one_line_error();
 }
+
+/// The twelve words of the note types, each with the singular `notes --type` takes.
+pub const NOTE_WORDS: [(&str, &str); 12] = [
+    ("debt", "debt"),
+    ("debts", "debt"),
+    ("defect", "defect"),
+    ("defects", "defect"),
+    ("risk", "risk"),
+    ("risks", "risk"),
+    ("note", "note"),
+    ("notes", "note"),
+    ("trap", "trap"),
+    ("traps", "trap"),
+    ("alert", "alert"),
+    ("alerts", "alert"),
+];
+
+#[test]
+fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_parsers_line() {
+    let repo = seeded();
+    for (word, singular) in NOTE_WORDS {
+        let run = repo.run(&["list", word]);
+        let line = run.assert_usage_error();
+        assert!(line.contains(word), "{word}: {line}");
+        assert!(
+            line.ends_with(&format!("; fix: minifactory notes --type {singular}")),
+            "{word}: {line}"
+        );
+        assert_eq!(run.stdout, "", "{word}");
+    }
+    let run = repo.run(&["list", "nothing"]);
+    let line = run.assert_usage_error();
+    assert!(line.contains("nothing"), "{line}");
+    assert!(line.ends_with("; fix: minifactory --help"), "{line}");
+    assert!(!line.contains("notes --type"), "{line}");
+}
