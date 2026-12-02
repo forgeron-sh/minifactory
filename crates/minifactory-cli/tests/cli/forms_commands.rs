@@ -183,12 +183,12 @@ fn a_gate_in_a_repository_with_an_authority_says_it_sent_nothing_in_each_form() 
     let plain = run_form(&pair.a, "plain", &create_args());
     assert_eq!(
         plain.stdout,
-        "drive DRV-0001 created project permanent free reviewer everyone notes\nunsent origin\nnext minifactory sync\n"
+        "drive DRV-0002 created project permanent free reviewer everyone notes\nunsent origin\nnext minifactory sync\n"
     );
     let human = run_form(&pair.a, "human", &create_args());
     assert_eq!(
         human.stdout,
-        "✓ DRV-0002 created  notes\n  project · permanent · free · writers reviewer · readers everyone\n  not sent to origin\n  → minifactory sync\n"
+        "✓ DRV-0003 created  notes\n  project · permanent · free · writers reviewer · readers everyone\n  not sent to origin\n  → minifactory sync\n"
     );
 }
 

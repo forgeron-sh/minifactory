@@ -15,23 +15,24 @@ fn content(id: &str) -> String {
     format!("refs/minifactory/drive-content/{id}")
 }
 
-/// Mission `n`, created from a plan with its own drive DRV-000n, its drive saved once by
-/// the human. Returns its milestones.
+/// Mission `n`, created from a plan with its own drive, saved once by the human: DRV-000n
+/// where nothing made a drive before it, the project drive `init` makes (MIS-0090) coming
+/// first otherwise. Returns its milestones.
 fn mission_with_drive(dir: &Path, n: u32) -> Vec<MilestoneId> {
     let outside = dir.parent().unwrap();
     let plan = plan_file(outside, &format!("plan-{n}"), &plan_text("Clean", &[]));
     step(dir, &["mission", "new", "--from", &plan]);
-    let drive = format!("DRV-{n:04}");
-    write_file(&folder(dir, &drive), "findings/a.md", "# A\n");
-    step(dir, &["drive", "save", &drive]);
     let store = minifactory_store::Store::open(dir).unwrap();
-    store
+    let mission = store
         .read::<MissionSnapshot>(MissionId::new(n))
         .unwrap()
         .unwrap()
         .snapshot
-        .mission
-        .milestones
+        .mission;
+    let drive = mission.drive.unwrap().to_string();
+    write_file(&folder(dir, &drive), "findings/a.md", "# A\n");
+    step(dir, &["drive", "save", &drive]);
+    mission.milestones
 }
 
 /// Mission `n` with its drive, found valid: done.
@@ -136,24 +137,24 @@ fn with_an_authority_the_clean_reaches_it() {
     assert!(
         Pair::refs(&pair.authority)
             .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
+            .any(|r| r.starts_with(&content("DRV-0002")))
     );
 
-    let run = step(&pair.a, &["--json", "drive", "clean", "DRV-0001"]);
+    let run = step(&pair.a, &["--json", "drive", "clean", "DRV-0002"]);
 
     let json = run.json();
-    assert_eq!(json["cleaned"][0]["id"], "DRV-0001");
+    assert_eq!(json["cleaned"][0]["id"], "DRV-0002");
     assert_eq!(json["authority"], "origin");
     assert_eq!(json["reached"], true);
     assert!(
         !Pair::refs(&pair.authority)
             .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
+            .any(|r| r.starts_with(&content("DRV-0002")))
     );
     assert!(
         !refs(&pair.a)
             .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")))
+            .any(|r| r.starts_with(&content("DRV-0002")))
     );
 
     // The text says so too, for a drive cleaned the same way.
@@ -161,7 +162,7 @@ fn with_an_authority_the_clean_reaches_it() {
     step(&pair.a, &["init", "--authority", "origin"]);
     done(&pair.a, 1);
     step(&pair.a, &["sync"]);
-    let run = step(&pair.a, &["drive", "clean", "DRV-0001"]);
+    let run = step(&pair.a, &["drive", "clean", "DRV-0002"]);
     assert!(run.stdout.contains(" origin "), "{}", run.stdout);
 }
 
@@ -350,14 +351,14 @@ fn with_an_authority_and_several_drives_the_clean_fetches_once() {
     let (run, trace) = traced_clean(&pair.a);
 
     assert_eq!(run.code, 0, "{}", run.stderr);
-    for id in ["DRV-0001", "DRV-0002"] {
+    for id in ["DRV-0002", "DRV-0003"] {
         assert!(
             run.stdout.contains(&format!("cleaned {id} ")),
             "{}",
             run.stdout
         );
     }
-    assert!(run.stdout.contains("DRV-0003"), "{}", run.stdout);
+    assert!(run.stdout.contains("DRV-0004"), "{}", run.stdout);
     assert!(
         trace.contains("push"),
         "the trace covers the pushes: {trace}"
@@ -370,7 +371,7 @@ fn with_an_authority_and_several_drives_the_clean_fetches_once() {
     assert!(
         !Pair::refs(&pair.authority)
             .iter()
-            .any(|r| r.starts_with(&content("DRV-0001")) || r.starts_with(&content("DRV-0002"))),
+            .any(|r| r.starts_with(&content("DRV-0002")) || r.starts_with(&content("DRV-0003"))),
     );
 }
 

@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::common::*;
 use crate::drive::{code_commit, folder};
 
-const NOTEBOOK: &str = "DRV-0001";
+const NOTEBOOK: &str = "DRV-0002";
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/notebook");
 const AGENTS: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 
@@ -166,7 +166,7 @@ const PLANNED: [(&str, &str, &str, &str); 25] = [
 ];
 
 /// The count line a run of the fixtures ends with.
-const FIXTURES_DONE: &str = "import DRV-0001 done imported 25 completed 0 already 0 skipped 2";
+const FIXTURES_DONE: &str = "import DRV-0002 done imported 25 completed 0 already 0 skipped 2";
 
 /// The human creates the notebook, written by the reviewer.
 fn create_notebook(dir: &Path) {
@@ -189,7 +189,7 @@ fn save(dir: &Path, files: &[(String, Vec<u8>)]) {
     step(dir, &["drive", "save", NOTEBOOK]);
 }
 
-/// A repository whose notebook, DRV-0001, holds `files` in its last save.
+/// A repository whose notebook, DRV-0002, holds `files` in its last save.
 fn notebook_with(files: &[(String, Vec<u8>)]) -> Repo {
     let repo = Repo::new();
     code_commit(&repo);
@@ -569,7 +569,7 @@ fn with_an_authority_the_plain_output_ends_with_the_unsent_lines() {
         .unwrap();
     assert_eq!(
         found[count],
-        "import DRV-0001 done imported 2 completed 0 already 0 skipped 0"
+        "import DRV-0002 done imported 2 completed 0 already 0 skipped 0"
     );
     assert!(found[count + 1].starts_with("unsent "), "{found:?}");
     assert_eq!(found[count + 2], "next minifactory sync");
@@ -627,7 +627,7 @@ fn a_drive_holding_only_skipped_files_is_left_as_it_was() {
     assert_eq!(
         found.last().unwrap(),
         &format!(
-            "import DRV-0001 done imported 0 completed 0 already 0 skipped {}",
+            "import DRV-0002 done imported 0 completed 0 already 0 skipped {}",
             skipped.len()
         )
     );
@@ -680,7 +680,7 @@ fn a_second_file_with_an_id_met_earlier_is_skipped_naming_the_first() {
     }
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 done imported 1 completed 0 already 0 skipped 2"
+        "import DRV-0002 done imported 1 completed 0 already 0 skipped 2"
     );
     let notes = by_path(&repo);
     assert_eq!(notes.len(), 1);
@@ -733,7 +733,7 @@ fn a_notebook_never_saved_has_nothing_to_import() {
     let run = import_without_writing(&repo, &[]);
     assert_eq!(
         lines(&run),
-        ["import DRV-0001 done imported 0 completed 0 already 0 skipped 0"]
+        ["import DRV-0002 done imported 0 completed 0 already 0 skipped 0"]
     );
 }
 
@@ -823,7 +823,7 @@ fn a_second_run_prints_already_for_each_imported_file_and_writes_nothing() {
     }
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 done imported 0 completed 0 already 25 skipped 2"
+        "import DRV-0002 done imported 0 completed 0 already 25 skipped 2"
     );
     assert_eq!(identity(&repo), before);
     assert_eq!(listed(&repo).len(), 25);
@@ -926,7 +926,7 @@ fn a_note_left_in_its_first_status_is_completed_and_no_second_note_is_made() {
     );
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 done imported 24 completed 1 already 0 skipped 2"
+        "import DRV-0002 done imported 24 completed 1 already 0 skipped 2"
     );
     assert_eq!(status_of(&repo, &hand), "fixed");
     let listing = listed(&repo);
@@ -1031,7 +1031,7 @@ fn a_note_of_each_type_left_in_its_first_status_is_completed_to_its_target() {
     }
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 done imported 19 completed 6 already 0 skipped 2"
+        "import DRV-0002 done imported 19 completed 6 already 0 skipped 2"
     );
     assert_eq!(listed(&repo).len(), 25);
     // A hand-made question is answered with the plan's answer.
@@ -1067,7 +1067,7 @@ fn a_hand_made_note_already_past_its_first_status_or_with_nothing_to_move_is_alr
     assert_eq!(status_of(&repo, &past), "obsolete");
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 done imported 23 completed 0 already 2 skipped 2"
+        "import DRV-0002 done imported 23 completed 0 already 2 skipped 2"
     );
 }
 
@@ -1138,7 +1138,7 @@ fn a_link_to_another_drive_path_or_a_code_link_is_not_the_idempotence_key() {
     );
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 done imported 24 completed 1 already 0 skipped 2"
+        "import DRV-0002 done imported 24 completed 1 already 0 skipped 2"
     );
 }
 
@@ -1176,7 +1176,7 @@ fn a_new_file_saved_after_a_run_is_imported_by_the_next_and_the_others_are_alrea
     let run = import(&repo, &[]);
     assert_eq!(
         lines(&run).last().unwrap(),
-        "import DRV-0001 done imported 1 completed 0 already 25 skipped 2"
+        "import DRV-0002 done imported 1 completed 0 already 25 skipped 2"
     );
     assert_eq!(by_path(&repo).len(), 26);
 }
@@ -1200,7 +1200,7 @@ fn a_dry_run_before_any_run_lists_what_would_be_imported_and_writes_nothing() {
     );
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 dry-run imported 25 completed 0 already 0 skipped 2"
+        "import DRV-0002 dry-run imported 25 completed 0 already 0 skipped 2"
     );
     assert!(listed(&repo).is_empty());
     // And it did not move a counter: the first import makes the first note of each type.
@@ -1241,7 +1241,7 @@ fn a_dry_run_after_a_run_prints_already_and_would_complete_for_a_note_left_behin
     );
     assert_eq!(
         found.last().unwrap(),
-        "import DRV-0001 dry-run imported 0 completed 0 already 25 skipped 2"
+        "import DRV-0002 dry-run imported 0 completed 0 already 25 skipped 2"
     );
 }
 

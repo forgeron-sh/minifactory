@@ -548,17 +548,23 @@ fn init_run_again_keeps_the_drive_and_creates_no_other() {
 fn init_keeps_a_drive_stored_as_shared_and_a_project_drive_of_another_name() {
     // Stored as `shared`, the scope of before the four scopes.
     let old = Repo::new();
-    let created = old.run(&["drive", "create", "--name", "old", "--scope", "project"]);
+    let created = old.run(&[
+        "drive", "create", "--name", "old", "--scope", "project", "--layout", "free",
+    ]);
     assert_eq!(created.code, 0, "{}", created.stderr);
     let reference = "refs/minifactory/drives/DRV-0001";
     let state = old.git(&["show", &format!("{reference}:state.json")]);
     let event = old.git(&["show", &format!("{reference}:event.json")]);
-    assert!(state.contains("\"scope\":\"project\""), "{state}");
-    write_ref(
-        &old.path,
-        reference,
-        &event.replace("\"scope\":\"project\"", "\"scope\":\"shared\""),
-        &state.replace("\"scope\":\"project\"", "\"scope\":\"shared\""),
+    // The scope as a store of before the four scopes wrote it.
+    let as_shared = |text: &str| {
+        let changed = text.replace("\"scope\": \"project\"", "\"scope\": \"shared\"");
+        assert_ne!(changed, text, "{text}");
+        changed
+    };
+    write_ref(&old.path, reference, &as_shared(&event), &as_shared(&state));
+    assert!(
+        old.git(&["show", &format!("{reference}:state.json")])
+            .contains("shared")
     );
     let run = old.run(&["init"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -568,7 +574,7 @@ fn init_keeps_a_drive_stored_as_shared_and_a_project_drive_of_another_name() {
     // A project drive of another name.
     let notebook = Repo::new();
     notebook.run(&[
-        "drive", "create", "--name", "notebook", "--scope", "project",
+        "drive", "create", "--name", "notebook", "--scope", "project", "--layout", "free",
     ]);
     let run = notebook.run(&["init"]);
     assert_eq!(drive_lines(&run), ["drive DRV-0001 kept project notebook"]);

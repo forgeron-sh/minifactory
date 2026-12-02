@@ -300,6 +300,11 @@ fn two_init_at_once_leave_exactly_one_project_drive_and_one_says_kept() {
             let pair = Pair::new();
             let repo = Repo::new();
             let dir = if with_authority { &pair.a } else { &repo.path };
+            if with_authority {
+                // Recorded beforehand: two `init` that both record it would race on the
+                // configuration file, which is not what is under test.
+                git(dir, &["config", "minifactory.authority", "origin"]);
+            }
             let first = spawn(dir, None, &["init"]);
             let second = spawn(dir, None, &["init"]);
             let runs = [finish(first), finish(second)];

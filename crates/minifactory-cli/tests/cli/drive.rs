@@ -202,20 +202,20 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
     code_commit(&repo);
     step(&repo.path, &["init"]);
     create(&repo.path, "notes", &["coder"], &[]);
-    let here = folder(&repo.path, "DRV-0001");
+    let here = folder(&repo.path, "DRV-0002");
     write_file(&here, "notes.md", "# Notes\n");
     write_file(&here, "a/deep.md", "deep\n");
 
     let run = step_as(
         &repo.path,
         "coder",
-        &["--json", "drive", "save", "DRV-0001"],
+        &["--json", "drive", "save", "DRV-0002"],
     );
     let head = run.json()["head"].as_str().unwrap().to_owned();
     assert_eq!(run.json()["written"], true);
     assert_eq!(run.json()["files"], 2);
     assert_eq!(
-        repo.git(&["rev-parse", "refs/minifactory/drive-content/DRV-0001"]),
+        repo.git(&["rev-parse", "refs/minifactory/drive-content/DRV-0002"]),
         head
     );
     assert_eq!(
@@ -226,7 +226,7 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
     let run = step_as(
         &repo.path,
         "coder",
-        &["--json", "drive", "save", "DRV-0001", "--message", "again"],
+        &["--json", "drive", "save", "DRV-0002", "--message", "again"],
     );
     assert_eq!(run.json()["written"], false);
     assert_eq!(run.json()["head"], head.as_str());
@@ -234,7 +234,7 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
         repo.git(&[
             "rev-list",
             "--count",
-            "refs/minifactory/drive-content/DRV-0001"
+            "refs/minifactory/drive-content/DRV-0002"
         ]),
         "1"
     );
@@ -244,11 +244,11 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
     let run = step_as(
         &other,
         "reviewer",
-        &["--json", "drive", "restore", "DRV-0001"],
+        &["--json", "drive", "restore", "DRV-0002"],
     );
     assert_eq!(run.json()["head"], head.as_str());
     assert_eq!(run.json()["read_only"], true);
-    let there = folder(&other, "DRV-0001");
+    let there = folder(&other, "DRV-0002");
     assert_eq!(files_of(&there), files_of(&here));
     assert!(
         std::fs::metadata(there.join("notes.md"))
@@ -258,10 +258,10 @@ fn a_save_writes_the_folder_and_a_restore_elsewhere_reproduces_it() {
     );
     // The writer gets it writable.
     let third = worktree(&repo, "third");
-    let run = step_as(&third, "coder", &["--json", "drive", "restore", "DRV-0001"]);
+    let run = step_as(&third, "coder", &["--json", "drive", "restore", "DRV-0002"]);
     assert_eq!(run.json()["read_only"], false);
     assert!(
-        !std::fs::metadata(folder(&third, "DRV-0001").join("notes.md"))
+        !std::fs::metadata(folder(&third, "DRV-0002").join("notes.md"))
             .unwrap()
             .permissions()
             .readonly()
@@ -640,14 +640,14 @@ fn the_three_images_are_saved_synced_and_restored_in_a_second_clone_unchanged() 
         step(dir, &["init"]);
     }
     create(&pair.a, "shots", &[], &[]);
-    write_images(&pair.a, "DRV-0001");
-    step(&pair.a, &["drive", "save", "DRV-0001"]);
+    write_images(&pair.a, "DRV-0002");
+    step(&pair.a, &["drive", "save", "DRV-0002"]);
     assert_eq!(run(&pair.a, &["sync"]).code, 0);
     assert_eq!(run(&pair.b, &["sync"]).code, 0);
-    let restored = step(&pair.b, &["drive", "restore", "DRV-0001"]);
+    let restored = step(&pair.b, &["drive", "restore", "DRV-0002"]);
     assert_eq!(restored.code, 0, "{}", restored.stderr);
-    let there = files_of(&folder(&pair.b, "DRV-0001"));
-    assert_eq!(there, files_of(&folder(&pair.a, "DRV-0001")));
+    let there = files_of(&folder(&pair.b, "DRV-0002"));
+    assert_eq!(there, files_of(&folder(&pair.a, "DRV-0002")));
     assert_eq!(there.get("shots/a.png").map(Vec::as_slice), Some(PNG_BYTES));
     assert_eq!(
         there.get("shots/b.JPG").map(Vec::as_slice),
@@ -662,12 +662,12 @@ fn a_save_of_a_gif_exits_1_naming_it_and_leaves_the_head() {
     code_commit(&repo);
     step(&repo.path, &["init"]);
     create(&repo.path, "shots", &[], &[]);
-    let here = folder(&repo.path, "DRV-0001");
-    write_images(&repo.path, "DRV-0001");
-    step(&repo.path, &["drive", "save", "DRV-0001"]);
+    let here = folder(&repo.path, "DRV-0002");
+    write_images(&repo.path, "DRV-0002");
+    step(&repo.path, &["drive", "save", "DRV-0002"]);
     let before = refs(&repo.path);
     std::fs::write(here.join("anim.gif"), b"GIF89a\x01\0\x01\0\x80\0\0").unwrap();
-    let run = repo.run(&["drive", "save", "DRV-0001"]);
+    let run = repo.run(&["drive", "save", "DRV-0002"]);
     assert_eq!(run.code, 1, "{}", run.stdout);
     let line = run.assert_one_line_error();
     assert!(line.contains("anim.gif"), "{line}");

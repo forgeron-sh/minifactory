@@ -354,8 +354,9 @@ fn a_ref_that_cannot_be_read_does_not_stop_the_session_ref_reaching_the_authorit
             &bare,
             &["for-each-ref", "--format=%(refname)", "refs/minifactory/"]
         ),
-        reference,
-        "the session ref alone, and the broken ref is not deleted or sent"
+        // What `init` sent: the project drive and its counter (MIS-0090).
+        format!("refs/minifactory/counters/drives\nrefs/minifactory/drives/DRV-0002\n{reference}"),
+        "the session ref and what init sent, and the broken ref is not deleted or sent"
     );
     assert_eq!(
         git(&bare, &["rev-parse", reference]),
@@ -450,7 +451,11 @@ fn a_decision_never_synced_is_not_sent_by_run() {
         &bare,
         &["for-each-ref", "--format=%(refname)", "refs/minifactory/"],
     );
-    assert_eq!(held, "refs/minifactory/sessions/SES-0001");
+    // What `init` sent: the project drive and its counter (MIS-0090).
+    assert_eq!(
+        held,
+        "refs/minifactory/counters/drives\nrefs/minifactory/drives/DRV-0002\nrefs/minifactory/sessions/SES-0001"
+    );
 }
 
 /// Run by [`the_suite_helper_does_not_pass_an_inherited_session_on`] in a test process

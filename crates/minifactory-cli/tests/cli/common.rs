@@ -478,7 +478,7 @@ pub fn assert_one_line(run: &Run, args: &[&str]) {
         run.stdout
             .trim_end()
             .lines()
-            .filter(|line| !is_note(line) && !(init && line.starts_with("drive ")))
+            .filter(|line| !(is_note(line) || init && line.starts_with("drive ")))
             .count(),
         1,
         "{args:?} printed more than one line: {}",

@@ -592,7 +592,7 @@ fn the_fifth_small_debt_on_one_file_writes_one_draft_mission_that_links_the_five
         &repo,
         &before,
         &[],
-        &["DBT-0005", "DRV-0001", "MIL-0001", "MIS-0001"],
+        &["DBT-0005", "DRV-0002", "MIL-0001", "MIS-0001"],
     );
     // `status` lists it as waiting for `ready`.
     let status = repo.run(&["status"]);
@@ -774,7 +774,7 @@ fn no_rule_decides_the_entities_it_writes_wait_on_a_human_and_nothing_else_moves
         &repo,
         &before,
         &[],
-        &["DBT-0005", "DRV-0001", "MIL-0001", "MIS-0001"],
+        &["DBT-0005", "DRV-0002", "MIL-0001", "MIS-0001"],
     );
     let store = repo.store();
     for n in 1..=5 {
