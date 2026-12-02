@@ -34,6 +34,9 @@ const POLL: Duration = Duration::from_millis(2);
 /// The resource the store-wide lock guards; its lock file adds `.lock`.
 const RESOURCE: &str = "minifactory";
 
+/// Stub: declared so the tests compile; the hook is not called yet.
+pub fn set_lock_hook(_hook: fn(&Path, bool)) {}
+
 /// Held while it lives; the lock file is removed when it is dropped, and the store that
 /// took it no longer holds it.
 pub(crate) struct StoreLock<'a> {

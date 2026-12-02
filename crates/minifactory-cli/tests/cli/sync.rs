@@ -578,3 +578,161 @@ fn drive_clean_with_an_authority_prints_no_such_line() {
         assert!(!run.stdout.contains("\"sent\""), "{}", run.stdout);
     }
 }
+
+// MIS-0095 milestone 1: a signal sent to a `sync` that holds the store lock ends it
+// when the lock is released, with the lock file removed (DEC-0053).
+
+#[cfg(unix)]
+mod signals {
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::path::Path;
+    use std::process::{Child, Stdio};
+    use std::time::{Duration, Instant};
+
+    use rustix::process::{Pid, Signal, kill_process, kill_process_group};
+
+    use super::{Pair, decision, ok, run, store};
+    use crate::common::minifactory;
+
+    /// How long any wait of these tests lasts at most.
+    const DEADLINE: Duration = Duration::from_secs(15);
+
+    /// An `update` hook on the authority that, on its first call, writes `marker` and
+    /// sleeps three seconds: the push of the first `sync` then holds the lock that long.
+    fn slow_hook(authority: &Path, marker: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        let hooks = authority.join("hooks");
+        std::fs::create_dir_all(&hooks).unwrap();
+        let script = hooks.join("update");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nif [ ! -e {m} ]; then touch {m}; sleep 3; fi\n",
+                m = marker.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn spawn_sync(dir: &Path) -> Child {
+        let program = minifactory(dir).get_program().to_owned();
+        std::process::Command::new(program)
+            .current_dir(dir)
+            .env_remove("MINIFACTORY_ROLE")
+            .env_remove("MINIFACTORY_SESSION")
+            .arg("sync")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            // Its own group, as a foreground program of a terminal has.
+            .process_group(0)
+            .spawn()
+            .unwrap()
+    }
+
+    fn wait_for(path: &Path) {
+        let start = Instant::now();
+        while !path.exists() {
+            assert!(
+                start.elapsed() < DEADLINE,
+                "{} never appeared",
+                path.display()
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The signal the child ended by, once it ended within `DEADLINE`.
+    fn ended_by(mut child: Child) -> Option<i32> {
+        let start = Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                return status.signal();
+            }
+            if start.elapsed() >= DEADLINE {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("sync did not end within {DEADLINE:?}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn pid(child: &Child) -> Pid {
+        Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap()
+    }
+
+    /// A pair whose first push is slow, with something for it to push.
+    fn slow_pair() -> (Pair, std::path::PathBuf) {
+        let pair = Pair::new();
+        let marker = pair.a.parent().unwrap().join("marker");
+        ok(&pair.a, &["init"]);
+        decision(&store(&pair.a), "Pushed under the lock");
+        slow_hook(&pair.authority, &marker);
+        (pair, marker)
+    }
+
+    fn assert_clean_after(pair: &Pair) {
+        assert!(!pair.a.join(".git/minifactory.lock").exists());
+        let again = run(&pair.a, &["sync"]);
+        assert_eq!(again.code, 0, "{}", again.stderr);
+        assert!(
+            !again.stderr.contains("minifactory.lock"),
+            "{}",
+            again.stderr
+        );
+    }
+
+    #[test]
+    fn a_term_during_the_push_ends_the_sync_at_the_release_with_no_lock_left() {
+        let (pair, marker) = slow_pair();
+        let child = spawn_sync(&pair.a);
+        wait_for(&marker);
+        kill_process(pid(&child), Signal::TERM).unwrap();
+        assert_eq!(ended_by(child), Some(15));
+        assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+        assert!(
+            Pair::refs(&pair.authority)
+                .iter()
+                .any(|line| line.starts_with(super::DEC))
+        );
+        assert_clean_after(&pair);
+    }
+
+    #[test]
+    fn a_hup_during_the_push_ends_the_sync_at_the_release_with_no_lock_left() {
+        let (pair, marker) = slow_pair();
+        let child = spawn_sync(&pair.a);
+        wait_for(&marker);
+        kill_process(pid(&child), Signal::HUP).unwrap();
+        assert_eq!(ended_by(child), Some(1));
+        assert_eq!(Pair::refs(&pair.authority), Pair::refs(&pair.a));
+        assert_clean_after(&pair);
+    }
+
+    #[test]
+    fn an_interrupt_to_the_group_during_the_push_ends_the_sync_with_no_lock_left() {
+        let (pair, marker) = slow_pair();
+        let child = spawn_sync(&pair.a);
+        wait_for(&marker);
+        kill_process_group(pid(&child), Signal::INT).unwrap();
+        assert_eq!(ended_by(child), Some(2));
+        assert_clean_after(&pair);
+    }
+
+    /// A process that waits for a lock it does not hold never removes the file.
+    #[test]
+    fn a_term_while_waiting_for_another_writers_lock_leaves_that_lock() {
+        let pair = Pair::new();
+        ok(&pair.a, &["init"]);
+        let lock = pair.a.join(".git/minifactory.lock");
+        std::fs::write(&lock, b"").unwrap();
+        let child = spawn_sync(&pair.a);
+        std::thread::sleep(Duration::from_millis(300));
+        kill_process(pid(&child), Signal::TERM).unwrap();
+        let start = Instant::now();
+        assert_eq!(ended_by(child), Some(15));
+        assert!(start.elapsed() < Duration::from_secs(5));
+        assert!(lock.exists());
+    }
+}

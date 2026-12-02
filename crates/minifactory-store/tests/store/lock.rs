@@ -285,3 +285,73 @@ fn a_stale_ref_lock_is_reported_with_its_file() {
     assert_locked(written.map(|_| ()), &file);
     assert_eq!(repo.minifactory_refs(), before);
 }
+
+// MIS-0095 milestone 1: the lock hook, which lets the binary hold its signals while the
+// store lock is held (DEC-0053).
+
+/// Each call of the process-wide hook: the lock file, whether the lock was taken or
+/// given back, and whether the file existed at that moment.
+static CALLS: std::sync::Mutex<Vec<(PathBuf, bool, bool)>> = std::sync::Mutex::new(Vec::new());
+
+fn record(file: &Path, held: bool) {
+    CALLS
+        .lock()
+        .unwrap()
+        .push((file.to_path_buf(), held, file.exists()));
+}
+
+/// The calls made for the repository at `path`, in order. Tests share the hook, so each
+/// keeps the calls of its own repository.
+fn calls_for(path: &Path) -> Vec<(bool, bool)> {
+    let own = path.join(".git").canonicalize().unwrap();
+    CALLS
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(file, _, _)| {
+            file.parent()
+                .and_then(|dir| dir.canonicalize().ok())
+                .is_some_and(|dir| dir == own)
+        })
+        .map(|(_, held, exists)| (*held, *exists))
+        .collect()
+}
+
+#[test]
+fn a_writer_tells_the_hook_when_it_holds_the_lock_and_when_the_file_is_gone() {
+    minifactory_store::set_lock_hook(record);
+    let repo = Repo::new();
+    let store = repo.store();
+    assert_eq!(calls_for(&repo.path), []);
+    let writer = store.writer().unwrap();
+    assert_eq!(calls_for(&repo.path), [(true, true)]);
+    drop(writer);
+    assert_eq!(calls_for(&repo.path), [(true, true), (false, false)]);
+}
+
+#[test]
+fn a_sync_tells_the_hook_when_it_holds_the_lock_and_when_the_file_is_gone() {
+    minifactory_store::set_lock_hook(record);
+    let pair = Pair::new();
+    let store = Store::open(&pair.clone).unwrap();
+    store.sync("origin").unwrap();
+    let calls = calls_for(&pair.clone);
+    assert!(!calls.is_empty());
+    assert_eq!(calls.len() % 2, 0, "{calls:?}");
+    for call in calls.chunks(2) {
+        assert_eq!(call, [(true, true), (false, false)], "{calls:?}");
+    }
+    assert!(!pair.clone.join(".git/minifactory.lock").exists());
+}
+
+#[test]
+fn a_store_that_waits_for_the_lock_does_not_tell_the_hook() {
+    minifactory_store::set_lock_hook(record);
+    let repo = Repo::new();
+    let store = repo.store();
+    let file = repo.path.join(".git/minifactory.lock");
+    std::fs::write(&file, b"").unwrap();
+    assert!(store.writer().is_err());
+    assert_eq!(calls_for(&repo.path), []);
+    assert!(file.exists());
+}
