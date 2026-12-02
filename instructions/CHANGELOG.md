@@ -1,5 +1,20 @@
 # Changelog
 
+## 2.0.0 (2026-12-02)
+
+The notebook of DEC-0005 is replaced by the typed notes of DEC-0046 and DEC-0049. The channel between coder and reviewer changes, so the version is major.
+
+Changed:
+- `coder` and `fixer`: read `minifactory notes --for <MIS-ID>`; write what they notice outside their mission or item at once as a typed note at their mission's scope, with one template per type and `question ask --blocking false`; claim fixes with `minifactory note claim <ID> --link <MIL-ID or FIX-ID>`. The `findings/` of the drive holds only detail linked from a note. The report section "Notebook candidates" becomes "Notes written".
+- `reviewer`: reads `minifactory notes --scope <MIS-ID>` and `minifactory notes --for <MIS-ID>`; before the verdict, moves each live note of the coder and the fixer to the project (`note move-to-project`) or closes it (`note obsolete`, `note archive`), leaves questions to the human, and moves the notes the mission settled (`note fix`, `note mitigate`, `obsolete`, `archive`). Writes its own notes at the project scope, with the same templates.
+- `author`: reads `minifactory notes` instead of `minifactory notebook`.
+
+Not changed: the skills of `.claude/skills/` and `work/` keep writing `work/notebook/` files, because this repository does not run on Minifactory (DEC-0001); only the place of a note differs, the method is the same. A project with a `notebook` drive runs `minifactory note import` once when it upgrades.
+
+Expected effect: what agents notice is typed, scoped and ruled on in the store, with no note left open at a mission's scope after its review.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 1.4.0 (2026-12-01)
 
 A merge round whose two sides cannot both stand asks the human (NB-0224), and says where its notes go (NB-0223).

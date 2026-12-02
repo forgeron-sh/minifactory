@@ -1,7 +1,7 @@
 +++
 id = "MIS-0082"
 title = "Instructions: the coder, fixer and reviewer write and read typed notes through the CLI"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"

@@ -8,7 +8,10 @@
 //! - `fixer.md`: `apply-fixes`.
 //!
 //! The texts and the skills are two sets kept in line by hand: a change of method touches
-//! both.
+//! both. They differ in one place only, where a note goes: the texts write typed notes
+//! with `minifactory note` and read them with `minifactory notes`, while the skills keep
+//! writing `work/notebook/` files, because this repository does not run on Minifactory
+//! (DEC-0001) and has no store to write notes in.
 
 use anyhow::Result;
 #[cfg(test)]
@@ -192,17 +195,25 @@ mod tests {
     /// commands it never runs.
     const COMMON: [&str; 8] = [
         "minifactory show",
+        "minifactory notes",
         "minifactory question ask",
         "--option",
         "MINIFACTORY_ANSWERS",
-        "minifactory notebook",
         "minifactory mission ready",
         "minifactory merge",
         "minifactory orchestrate",
     ];
 
     /// A project on Minifactory has no such files and may not use Rust.
-    const FORBIDDEN: [&str; 5] = ["work/", "mission.md", ".claude/", "fix-brief", "cargo"];
+    const FORBIDDEN: [&str; 7] = [
+        "work/",
+        "mission.md",
+        ".claude/",
+        "fix-brief",
+        "cargo",
+        "notebook",
+        "Notebook",
+    ];
 
     fn required(role: &str) -> Vec<&'static str> {
         let own: &[&str] = match role {
@@ -218,6 +229,11 @@ mod tests {
                 "milestones/",
                 "minifactory show <MIL-ID>",
                 "git worktree list",
+                "minifactory notes --for",
+                "minifactory notes --scope",
+                "minifactory note claim",
+                "--blocking false",
+                "Notes written",
             ],
             "fixer" => &[
                 "minifactory show",
@@ -227,6 +243,11 @@ mod tests {
                 "minifactory checks",
                 "fixes/",
                 "minifactory show <FIX-ID>",
+                "minifactory notes --for",
+                "minifactory notes --scope",
+                "minifactory note claim",
+                "--blocking false",
+                "Notes written",
             ],
             "reviewer" => &[
                 "minifactory show",
@@ -239,6 +260,15 @@ mod tests {
                 "minifactory drive save",
                 "minifactory show <FIX-ID>",
                 "git worktree list",
+                "minifactory notes --scope <MIS-ID>",
+                "minifactory notes --for <MIS-ID>",
+                "minifactory note move-to-project",
+                "minifactory note obsolete",
+                "minifactory note archive",
+                "minifactory note fix",
+                "minifactory note mitigate",
+                "minifactory note write",
+                "--scope project",
             ],
             "author" => &[
                 "minifactory mission new --from",
@@ -277,5 +307,185 @@ mod tests {
                 assert!(!text.contains(banned), "{role} holds {banned:?}");
             }
         }
+    }
+
+    /// The `## Writing a note` section of a text, up to the next `## ` heading.
+    fn note_section(text: &str) -> &str {
+        let (_, tail) = text
+            .split_once("## Writing a note\n")
+            .expect("a `## Writing a note` section");
+        tail.split_once("\n## ")
+            .map_or(tail, |(section, _)| section)
+    }
+
+    /// The one line of `section` that holds `marker`.
+    fn line_with<'a>(section: &'a str, marker: &str) -> &'a str {
+        let lines: Vec<&str> = section.lines().filter(|l| l.contains(marker)).collect();
+        assert_eq!(lines.len(), 1, "one line holds {marker:?}: {lines:?}");
+        lines[0]
+    }
+
+    /// The `--option` words of a command line.
+    fn options_of(line: &str) -> Vec<&str> {
+        let mut options: Vec<&str> = line
+            .split_whitespace()
+            .filter(|word| word.starts_with("--"))
+            .collect();
+        options.sort_unstable();
+        options.dedup();
+        options
+    }
+
+    /// Each type with the options and the values DEC-0046 gives it.
+    const TYPE_OPTIONS: [(&str, &[&str]); 5] = [
+        (
+            "debt",
+            &[
+                "--priority <urgent|high|medium|low>",
+                "--effort <XS|S|M|L|XL>",
+                "--link <path>@<commit>",
+            ],
+        ),
+        (
+            "defect",
+            &[
+                "--severity <critical|high|medium|low>",
+                "--effort <XS|S|M|L|XL>",
+                "--evidence <reproduced|read only>",
+                "--actor <normal use|plausible misuse|crafted>",
+                "--link <path>@<commit>",
+            ],
+        ),
+        (
+            "risk",
+            &[
+                "--severity <critical|high|medium|low>",
+                "--actor <normal use|plausible misuse|crafted>",
+                "--link <path>@<commit>",
+            ],
+        ),
+        ("trap", &[]),
+        ("note", &[]),
+    ];
+
+    /// One template per type, with exactly the property options `note write` requires.
+    #[test]
+    fn the_writing_texts_give_one_template_per_type() {
+        for (role, text, scope) in [
+            ("coder", CODER, "--scope <MIS-ID>"),
+            ("fixer", FIXER, "--scope <MIS-ID>"),
+            ("reviewer", REVIEWER, "--scope project"),
+        ] {
+            let section = note_section(text);
+            for (kind, values) in TYPE_OPTIONS {
+                let line = line_with(section, &format!("minifactory note write {kind} "));
+                let mut expected = vec!["--title", "--body", "--scope"];
+                for value in values {
+                    assert!(line.contains(value), "{role} {kind} lacks {value:?}");
+                    expected.push(value.split_whitespace().next().unwrap_or_default());
+                }
+                expected.sort_unstable();
+                assert_eq!(options_of(line), expected, "{role} {kind}");
+                assert!(line.contains(scope), "{role} {kind} lacks {scope:?}");
+                assert!(
+                    line.contains("--title \"<one line, at most 120 characters>\""),
+                    "{role} {kind} lacks the title"
+                );
+                assert!(line.contains("--body \""), "{role} {kind} lacks a body");
+            }
+        }
+    }
+
+    #[test]
+    fn the_writing_texts_give_a_non_blocking_question_line() {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER), ("reviewer", REVIEWER)] {
+            let section = note_section(text);
+            let line = line_with(section, "minifactory question ask");
+            assert!(line.contains("--option \"<a full answer>\""), "{role}");
+            assert!(line.contains("--blocking false"), "{role}");
+            assert_eq!(line.matches("--scope ").count(), 1, "{role}: {line}");
+            assert!(section.contains("stops nothing"), "{role}");
+            assert!(section.contains("blocking question"), "{role}");
+        }
+    }
+
+    #[test]
+    fn the_writing_texts_say_where_long_detail_goes() {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER), ("reviewer", REVIEWER)] {
+            let section = note_section(text);
+            assert!(section.contains("2048 bytes"), "{role}");
+            assert!(section.contains("--link <DRV-ID>:<path>"), "{role}");
+            assert!(section.contains("notes --for"), "{role}");
+            assert_eq!(
+                section.contains("findings/<name>.md"),
+                role != "reviewer",
+                "{role}"
+            );
+        }
+    }
+
+    /// The three sections differ by the scope and by the line on long detail only.
+    #[test]
+    fn the_writing_sections_are_the_same_apart_from_scope_and_detail() {
+        let flatten = |text: &str| -> String {
+            note_section(text)
+                .replace("--scope <MIS-ID>", "--scope SCOPE")
+                .replace("--scope project", "--scope SCOPE")
+                .lines()
+                .filter(|line| !line.contains("2048 bytes"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert_eq!(flatten(CODER), flatten(FIXER));
+        assert_eq!(flatten(CODER), flatten(REVIEWER));
+    }
+
+    /// The coder and the fixer write notes and claim fixes; the drive holds only detail.
+    #[test]
+    fn the_coder_and_the_fixer_name_no_notebook_and_claim_with_their_item() {
+        for (role, text, item) in [
+            ("coder", CODER, "--link <MIL-ID>"),
+            ("fixer", FIXER, "--link <FIX-ID>"),
+        ] {
+            assert!(!text.to_lowercase().contains("notebook"), "{role}");
+            assert!(!text.contains("findings/<MIS-ID>"), "{role}");
+            assert!(!text.contains("Notebook candidates"), "{role}");
+            let claim = line_with(text, "minifactory note claim <ID>");
+            assert!(claim.contains(item), "{role}: {claim}");
+            assert!(text.contains("sets it fixed"), "{role}");
+        }
+    }
+
+    /// The reviewer rules on every note the coder and the fixer wrote at the mission's scope.
+    #[test]
+    fn the_reviewer_rules_on_the_notes_of_the_mission_scope() {
+        let text = REVIEWER;
+        for word in [
+            "## The notes",
+            "every live note",
+            "before the verdict",
+            "a question is left for the human",
+            "minifactory note obsolete <ID> \"<reason>\"",
+            "minifactory note move-to-project <ID>",
+            "minifactory note fix <ID>",
+            "minifactory note mitigate <ID>",
+            "Non-goals name note identifiers",
+        ] {
+            assert!(text.contains(word), "reviewer lacks {word:?}");
+        }
+    }
+
+    #[test]
+    fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
+        assert!(AUTHOR.contains("minifactory notes"));
+        let version = include_str!("../../../instructions/VERSION").trim();
+        assert_eq!(version, "2.0.0");
+        let changelog = include_str!("../../../instructions/CHANGELOG.md");
+        assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 2.0.0")
+                .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
+        );
     }
 }

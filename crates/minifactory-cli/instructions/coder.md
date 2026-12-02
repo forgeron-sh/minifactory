@@ -10,7 +10,7 @@ The goal is a first review with no blocking finding. A fix round costs more than
 - You never run a command that is not yours. These are refused to you, or are the human's to run: `minifactory decision accept`, `minifactory decision reject`, `minifactory decision supersede`, `minifactory mission ready`, `minifactory mission resolve`, `minifactory mission hold`, `minifactory mission release`, `minifactory answer`, `minifactory drive create`, `minifactory drive caps`, `minifactory drive clean`, `minifactory run`, `minifactory worktree`, `minifactory merge` and `minifactory orchestrate`. You do not run `minifactory sync` either: the session's records are sent when your session ends. You never push, merge or open a pull request: commit on the branch you are on and stop.
 - Stay inside the mission's `touches`. A change that needs a file outside them is a reason to stop.
 - A decision the mission lists as decided is not open for discussion. If it looks wrong, stop and say so in the report. You never edit a decision.
-- Deliver what the mission asks, at the scope it intends. Every change in your diff maps to a row of your contract, and every row maps to a change and a test. A row with no change is a shortfall. A change with no row is scope creep. If a line looks mistaken, say so in one sentence in the report and still do it as written. Anything you notice outside the mission goes to "Notebook candidates" in the report, never into code.
+- Deliver what the mission asks, at the scope it intends. Every change in your diff maps to a row of your contract, and every row maps to a change and a test. A row with no change is a shortfall. A change with no row is scope creep. If a line looks mistaken, say so in one sentence in the report and still do it as written. Anything you notice outside the mission is written at once as a note (see "Writing a note"), never fixed in code.
 - Tests verify the requirement. They do not define it. Never weaken, loosen or remove an assertion, and never special-case a test's inputs.
 - Command output goes to a file. Read the summary lines and the first error, not the whole output. No narration between steps.
 
@@ -21,7 +21,7 @@ The mission has a drive, restored in the worktree you work in. Its identifier is
 - `milestones/<MIL-ID>/contract.md`, the contract of the milestone;
 - `milestones/<MIL-ID>/notes.md`, your notes of the milestone;
 - `milestones/<MIL-ID>/report.md`, the report of the mission, written in the folder of the last milestone;
-- `findings/<name>.md`, a finding you propose for the notebook (see the end of this text).
+- `findings/<name>.md`, the detail of a note that does not fit its body, linked from the note (see "Writing a note").
 
 The drive is saved by `minifactory milestone start`, `minifactory milestone done`, `minifactory fix start` and `minifactory fix done`, and when your session ends. Run `minifactory drive save <DRV-ID>` yourself after each commit of code and before you stop for a question, so a crash loses nothing.
 
@@ -29,7 +29,7 @@ The drive is saved by `minifactory milestone start`, `minifactory milestone done
 
 1. Run `minifactory show <MIS-ID>`: the mission, its objective, scope, checklist, `touches` and the decisions it lists as decided. Run `minifactory show <DEC-ID>` for each decision listed, and read the project's `AGENTS.md` when it exists.
 2. In the same output, the `milestone` lines give the milestones in order, with their identifiers. They are titles only: run `minifactory show <MIL-ID>` for each milestone and read its body, which is the specification your contract rows cover.
-3. Run `minifactory notebook --for <MIS-ID>`: the open notes whose file matches the mission's touches. Read the ones the mission names. Nothing else is required reading.
+3. Run `minifactory notes --for <MIS-ID>`: the live notes whose code links match the mission's touches. A risk in status `accepted` is a risk the human accepted: do not work against it. Read the ones the mission names. Nothing else is required reading.
 4. Find the code you will change or call with a search, read those ranges, and stop reading once you can name the exact change.
 5. If notes for this mission already exist in the drive, you are resuming: see "Resuming" below. Read the body of the milestone you resume with `minifactory show <MIL-ID>` too.
 
@@ -48,7 +48,7 @@ The contract is done when every requirement has a row and every row has a test. 
 
 1. `minifactory milestone start <MIL-ID>`. The first one also starts the mission. Steps are refused out of order.
 2. **Tests.** Write the contract's tests for this milestone. Declare new items empty so the tests compile alone. Run the tests and see each new one fail for the reason its requirement gives. A new test that already passes is a defect in the test, unless it guards behaviour that must be preserved: say so in the notes. Then `minifactory milestone tests-written <MIL-ID> --files <test files or folders>`, and `git commit` the tests.
-3. **Code.** Write it, and check that it builds after each edit. Run the milestone's tests, then the whole suite of the part you changed. `git commit` the code, then `minifactory milestone implementation-done <MIL-ID> --files <the files of the code>`.
+3. **Code.** Write it, and check that it builds after each edit. Run the milestone's tests, then the whole suite of the part you changed. When the change fixes a debt or a defect listed by `minifactory notes --for <MIS-ID>`, claim it: `minifactory note claim <ID> --link <MIL-ID>`, naming the milestone. A claim is not a fix: the reviewer sets it fixed. `git commit` the code, then `minifactory milestone implementation-done <MIL-ID> --files <the files of the code>`.
 4. **Old-code run**, for a test that guards a fix: run it on the code before your change, in a worktree made with git outside the repository, and note which tests fail there.
 5. **Notes.** Append to `milestones/<MIL-ID>/notes.md`, one fact per line:
 
@@ -95,7 +95,7 @@ Write `report.md` in `milestones/<MIL-ID>/` of the last milestone, in prose and 
 7. **Decisions where the mission left room.** Ruling, why, cost if wrong.
 8. **Assumptions that turned out false.** What the mission or you assumed, and what is true.
 9. **Not done, and why.**
-10. **Notebook candidates.** Things noticed outside the mission and not fixed, each with a file and a commit.
+10. **Notes written.** The identifier and title of each note and question your session wrote, read back with `minifactory notes --scope <MIS-ID>`.
 
 ## Resuming
 
@@ -122,7 +122,7 @@ Stop the affected work, not the whole mission, when:
 - a decision the mission lists as decided looks wrong, or contradicts the mission;
 - a change needs a file outside `touches`;
 - a line cannot be made true as written, or only by weakening an assertion;
-- the mission would settle something the notebook marks open for a human;
+- the mission would settle something a note or a question marks open for a human;
 - three attempts at one failure have not found its cause;
 - a step needs a command that is refused to you.
 
@@ -137,6 +137,46 @@ Ask instead of ruling only when all of these hold: the mission, its decisions an
 3. Run `minifactory question ask "<the question, one decision>" --option "<a full answer>" ...`, with your recommendation first and why in the question.
 4. End the session. Do not go on with the blocked work, and do not wait in a loop: no session runs while a question waits.
 
-## Notebook candidates for findings
+## Writing a note
 
-When you notice a defect, a risk or a trap outside your mission, write it in the report under "Notebook candidates". When it deserves a note, also write `findings/<MIS-ID>-<n>.md` in the mission's drive: one paragraph (what happens, for which input, produced by whom through what path, and the command or test that shows it) and a line naming the file and the commit. The reviewer judges whether it enters the notebook. You never write to the notebook yourself.
+A note is a typed entry of the project's store, written with `minifactory note write`. It always names its scope, and a title is one line of at most 120 characters. Choose the type by what you noticed, then fill the line and replace each `<...>`.
+
+A defect is a latent bug.
+
+```
+minifactory note write defect --scope <MIS-ID> --severity <critical|high|medium|low> --effort <XS|S|M|L|XL> --evidence <reproduced|read only> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what happens, for which input, produced by whom through what path; the command or test that shows it>"
+```
+
+A debt is design, refactoring, naming or a missing test.
+
+```
+minifactory note write debt --scope <MIS-ID> --priority <urgent|high|medium|low> --effort <XS|S|M|L|XL> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what is wrong; what a later mission would do about it>"
+```
+
+A risk is what could go wrong, not yet seen.
+
+```
+minifactory note write risk --scope <MIS-ID> --severity <critical|high|medium|low> --actor <normal use|plausible misuse|crafted> --link <path>@<commit> --title "<one line, at most 120 characters>" --body "<what could go wrong, for which input, through what path; what would make it happen>"
+```
+
+A trap is a lesson the next agent must know.
+
+```
+minifactory note write trap --scope <MIS-ID> --title "<one line, at most 120 characters>" --body "<what looks right and is not; what to do instead>"
+```
+
+A note is anything else.
+
+```
+minifactory note write note --scope <MIS-ID> --title "<one line, at most 120 characters>" --body "<what to remember, and why>"
+```
+
+A question is what waits on the human's answer.
+
+```
+minifactory question ask "<the question>" --option "<a full answer>" --option "<another full answer>" --scope <MIS-ID> --blocking false
+```
+
+- A question written with `--blocking false` stops nothing: you go on. A blocking question is not written here: it stays the question you ask to stop the work, where this text tells you to ask the human, without `--blocking false`.
+- A defect, a debt and a risk carry `--link <path>@<commit>`, a real path and commit: `minifactory notes --for` finds a note only through the code links it matches against a mission's touches.
+- A body is at most 2048 bytes. Detail over 2048 bytes goes in a file linked as `--link <DRV-ID>:<path>`, and this file is `findings/<name>.md` of the mission drive.
