@@ -140,12 +140,19 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {
+            steward: true,
+            timeout,
+            dry_run,
+            ..
+        } => run::run_steward(&run::StewardRequest { timeout, dry_run }),
+        Command::Run {
             ids,
             step,
             timeout,
             dry_run,
             launch,
             lane,
+            steward: false,
         } => match launch {
             Some(role) => match ids.as_slice() {
                 [id] => run::run(&run::Request {

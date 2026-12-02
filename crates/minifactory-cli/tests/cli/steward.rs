@@ -836,11 +836,12 @@ fn run_steward_in_a_repository_with_no_working_tree_exits_1() {
     let (setup, _) = setup();
     let pair = Pair::new();
     run(&pair.authority, &["init"]);
-    let before = state_of(&pair.authority);
+    let refs = |dir: &Path| git(dir, &["for-each-ref", "--format=%(refname) %(objectname)"]);
+    let before = refs(&pair.authority);
     let run = setup.run_with(&pair.authority, None, &[], &["run", "--steward"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("working tree"), "{line}");
-    assert_eq!(state_of(&pair.authority), before);
+    assert_eq!(refs(&pair.authority), before);
 }
 
 #[test]

@@ -156,8 +156,18 @@ pub enum Command {
     /// To stop a run started in the background, send it TERM: a shell starts a background
     /// command with INT ignored, and run leaves an ignored signal ignored.
     Run {
-        #[arg(value_name = "MIS-ID", required_unless_present = "launch", num_args = 1..)]
+        #[arg(
+            value_name = "MIS-ID",
+            required_unless_present_any = ["launch", "steward"],
+            num_args = 1..
+        )]
         ids: Vec<String>,
+        /// Launch one steward session, bound to the project and not to a mission: it
+        /// reads the open notes, the initiatives, the decisions and the direction, and
+        /// writes only draft initiatives and non-blocking questions (DEC-0051). Starts at
+        /// the root of the main working tree. A human gate.
+        #[arg(long, conflicts_with_all = ["ids", "step", "launch", "lane"])]
+        steward: bool,
         /// Take only the next phase (one session of the role whose turn it is, or the
         /// merge of a done mission), then stop and print `next:` with the phase after it.
         #[arg(long)]
