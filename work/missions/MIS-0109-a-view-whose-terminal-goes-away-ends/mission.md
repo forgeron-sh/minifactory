@@ -1,7 +1,7 @@
 +++
 id = "MIS-0109"
 title = "View: a view whose terminal goes away ends at once with code 129 instead of spinning (NB-0302)"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
