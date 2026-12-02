@@ -698,3 +698,422 @@ fn a_mission_created_without_a_drive_is_reported_by_list_never_an_error() {
     assert_eq!(board.code, 0, "{}", board.stderr);
     assert_eq!(board.json()["mission"]["drive"], serde_json::Value::Null);
 }
+
+// MIS-0085 milestone 3: `drive create`, `save` and `restore` know the four scopes
+// (DEC-0047).
+
+use minifactory_model::{
+    Ending, Initiative, InitiativeEvent, InitiativeId, MissionId, Role, SessionEvent,
+};
+use minifactory_store::Record;
+
+use crate::questions::{now, session};
+
+/// An active initiative that has no drive, as one activated before MIS-0085 is: made by
+/// the CLI, then activated by appending `Activated` through the store.
+pub fn bare_initiative(repo: &Repo) -> String {
+    let created = step(
+        &repo.path,
+        &["initiative", "new", "--title", "Bare", "--goal", "A goal."],
+    );
+    let id = created.stdout.split_whitespace().nth(1).unwrap().to_owned();
+    let initiative: InitiativeId = id.parse().unwrap();
+    let store = repo.store();
+    let head = store.head(initiative).unwrap();
+    store
+        .append::<Initiative>(
+            initiative,
+            head,
+            &Record::Event(InitiativeEvent::Activated { initiative }),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    id
+}
+
+/// The binary as an agent of `role`, with `MINIFACTORY_SESSION` set to `session` when
+/// given and removed otherwise.
+pub fn agent(dir: &Path, role: &str, session: Option<&str>, args: &[&str]) -> Run {
+    let mut command = minifactory(dir);
+    command.env("MINIFACTORY_ROLE", role);
+    command.env_remove("MINIFACTORY_SESSION");
+    if let Some(session) = session {
+        command.env("MINIFACTORY_SESSION", session);
+    }
+    let output = command.args(args).output().unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+fn create_scope(dir: &Path, name: &str, scope: &str, extra: &[&str]) -> Run {
+    let mut args = vec![
+        "--json", "drive", "create", "--name", name, "--scope", scope, "--layout", "free",
+    ];
+    args.extend_from_slice(extra);
+    step(dir, &args)
+}
+
+#[test]
+fn drive_create_gives_each_scope_its_lifetime_and_its_default_writers() {
+    let repo = Repo::new();
+    let run = step(
+        &repo.path,
+        &[
+            "drive", "create", "--name", "refs", "--scope", "project", "--layout", "free",
+        ],
+    );
+    assert_eq!(
+        run.stdout.trim_end(),
+        "drive DRV-0001 created project permanent free reviewer everyone refs"
+    );
+    let run = step(
+        &repo.path,
+        &[
+            "drive", "create", "--name", "old", "--scope", "shared", "--layout", "free",
+        ],
+    );
+    assert_eq!(
+        run.stdout.trim_end(),
+        "drive DRV-0002 created project permanent free reviewer everyone old"
+    );
+    // --writer replaces the default.
+    let json = create_scope(&repo.path, "mine", "project", &["--writer", "coder"]).json();
+    assert_eq!(json["writers"], serde_json::json!(["coder"]));
+    assert_eq!(json["initiative"], serde_json::Value::Null);
+    assert_eq!(json["session"], serde_json::Value::Null);
+
+    let json = create_scope(&repo.path, "work", "mission", &[]).json();
+    assert_eq!(json["scope"], "mission");
+    assert_eq!(json["lifetime"], "mission");
+    assert_eq!(json["writers"], serde_json::json!([]));
+
+    let initiative = bare_initiative(&repo);
+    let json = create_scope(
+        &repo.path,
+        "goal",
+        "initiative",
+        &["--initiative", &initiative],
+    )
+    .json();
+    assert_eq!(json["scope"], "initiative");
+    assert_eq!(json["lifetime"], "initiative");
+    assert_eq!(json["writers"], serde_json::json!(["author", "reviewer"]));
+    assert_eq!(json["initiative"], initiative.as_str());
+    assert_eq!(json["session"], serde_json::Value::Null);
+    let id = json["id"].as_str().unwrap().to_owned();
+    let shown = repo.run(&["--json", "show", &id]).json();
+    assert_eq!(shown["snapshot"]["initiative"], initiative.as_str());
+
+    let store = repo.store();
+    let (mission, _) = mission_of(&store, "Work", 1, None);
+    let coder = session(&store, mission, Role::Coder, &[]);
+    let json = create_scope(
+        &repo.path,
+        "scratch",
+        "session",
+        &["--session", &coder.to_string()],
+    )
+    .json();
+    assert_eq!(json["scope"], "session");
+    assert_eq!(json["lifetime"], "mission");
+    assert_eq!(json["writers"], serde_json::json!(["coder"]));
+    assert_eq!(json["session"], coder.to_string().as_str());
+    assert_eq!(json["initiative"], serde_json::Value::Null);
+}
+
+#[test]
+fn drive_create_has_no_lifetime_option() {
+    let repo = Repo::new();
+    let before = state_of(&repo.path);
+    for value in ["permanent", "mission"] {
+        let run = repo.run(&[
+            "drive",
+            "create",
+            "--name",
+            "x",
+            "--scope",
+            "project",
+            "--lifetime",
+            value,
+            "--layout",
+            "free",
+        ]);
+        let line = run.assert_usage_error();
+        assert!(line.contains("--lifetime"), "{line}");
+    }
+    assert_eq!(state_of(&repo.path), before);
+}
+
+/// `drive create` refused with exit 1 on one line, naming `needle`, with the repository
+/// as it was.
+fn refused_create(repo: &Repo, args: &[&str], needle: &str) {
+    let before = state_of(&repo.path);
+    let mut all = vec!["drive", "create", "--name", "x", "--layout", "free"];
+    all.extend_from_slice(args);
+    let run = repo.run(&all);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(needle), "{args:?}: {line}");
+    assert_eq!(state_of(&repo.path), before, "{args:?} wrote something");
+}
+
+#[test]
+fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
+    let repo = Repo::new();
+    let draft = step(
+        &repo.path,
+        &["initiative", "new", "--title", "D", "--goal", "g"],
+    );
+    let draft = draft.stdout.split_whitespace().nth(1).unwrap().to_owned();
+    let done = bare_initiative(&repo);
+    step(&repo.path, &["initiative", "done", &done]);
+    let abandoned = bare_initiative(&repo);
+    step(&repo.path, &["initiative", "abandon", &abandoned]);
+    let active = bare_initiative(&repo);
+
+    refused_create(&repo, &["--scope", "initiative"], "--initiative");
+    refused_create(
+        &repo,
+        &["--scope", "initiative", "--initiative", "INI-0099"],
+        "INI-0099",
+    );
+    refused_create(
+        &repo,
+        &["--scope", "initiative", "--initiative", &draft],
+        "draft",
+    );
+    refused_create(
+        &repo,
+        &["--scope", "initiative", "--initiative", &done],
+        "done",
+    );
+    refused_create(
+        &repo,
+        &["--scope", "initiative", "--initiative", &abandoned],
+        "abandoned",
+    );
+    // An initiative that has a drive: the line names it.
+    step(
+        &repo.path,
+        &[
+            "drive",
+            "create",
+            "--name",
+            "goal",
+            "--scope",
+            "initiative",
+            "--initiative",
+            &active,
+            "--layout",
+            "free",
+        ],
+    );
+    refused_create(
+        &repo,
+        &["--scope", "initiative", "--initiative", &active],
+        "DRV-0001",
+    );
+
+    let store = repo.store();
+    let (mission, _) = mission_of(&store, "Work", 1, None);
+    let ended = session(
+        &store,
+        mission,
+        Role::Coder,
+        &[SessionEvent::Ended {
+            at: at(now()),
+            how: Ending::Exited { code: 0 },
+        }],
+    );
+    refused_create(&repo, &["--scope", "session"], "--session");
+    refused_create(
+        &repo,
+        &["--scope", "session", "--session", "SES-0099"],
+        "SES-0099",
+    );
+    refused_create(
+        &repo,
+        &["--scope", "session", "--session", &ended.to_string()],
+        &ended.to_string(),
+    );
+    let live = session(&store, mission, Role::Coder, &[]);
+    refused_create(
+        &repo,
+        &[
+            "--scope",
+            "session",
+            "--session",
+            &live.to_string(),
+            "--writer",
+            "coder",
+        ],
+        "--writer",
+    );
+    // A binding the scope does not take.
+    refused_create(
+        &repo,
+        &["--scope", "project", "--initiative", &active],
+        "--initiative",
+    );
+    refused_create(
+        &repo,
+        &["--scope", "mission", "--session", &live.to_string()],
+        "--session",
+    );
+    refused_create(
+        &repo,
+        &["--scope", "mission", "--initiative", &active],
+        "--initiative",
+    );
+    refused_create(
+        &repo,
+        &[
+            "--scope",
+            "initiative",
+            "--initiative",
+            &active,
+            "--session",
+            &live.to_string(),
+        ],
+        "--session",
+    );
+    refused_create(
+        &repo,
+        &[
+            "--scope",
+            "session",
+            "--session",
+            &live.to_string(),
+            "--initiative",
+            &active,
+        ],
+        "--initiative",
+    );
+}
+
+/// The human saves one file in drive `id` and leaves its folder restored.
+fn restored_with_a_file(repo: &Repo, id: &str) {
+    step(&repo.path, &["drive", "restore", id]);
+    write_file(&folder(&repo.path, id), "note.md", "# A note\n");
+}
+
+/// Asserts `drive save id` as `role` with `session` writes one commit, or is refused on
+/// one line naming the drive with nothing written.
+fn saves(repo: &Repo, id: &str, role: &str, session: Option<&str>, saved: bool) {
+    restored_with_a_file(repo, id);
+    let before = refs(&repo.path);
+    let run = agent(&repo.path, role, session, &["drive", "save", id]);
+    if saved {
+        assert_eq!(run.code, 0, "{role} {session:?}: {}", run.stderr);
+        assert!(run.stdout.starts_with(&format!("drive {id} saved ")));
+        assert_ne!(refs(&repo.path), before);
+    } else {
+        let line = run.assert_one_line_with_code(3);
+        assert!(line.contains(id), "{role} {session:?}: {line}");
+        assert_eq!(refs(&repo.path), before, "{role} {session:?} wrote");
+    }
+    // Restoring says the same: read-only where the save is refused.
+    let restored = agent(&repo.path, role, session, &["drive", "restore", id]);
+    // The folder holds a file the save did not take: drop it before the restore.
+    let restored = if restored.code == 0 {
+        restored
+    } else {
+        std::fs::remove_dir_all(folder(&repo.path, id)).unwrap();
+        agent(&repo.path, role, session, &["drive", "restore", id])
+    };
+    assert_eq!(restored.code, 0, "{role} {session:?}: {}", restored.stderr);
+    let access = if saved { "writable" } else { "read-only" };
+    assert!(
+        restored.stdout.contains(&format!(" {access} ")),
+        "{role} {session:?}: {}",
+        restored.stdout
+    );
+    // Leave the folder as it was found for the next case.
+    std::fs::remove_dir_all(folder(&repo.path, id)).ok();
+    std::fs::remove_file(repo.path.join(".minifactory/heads").join(id)).ok();
+}
+
+#[test]
+fn an_initiative_drive_is_saved_by_the_human_the_author_and_a_reviewer_of_its_initiative() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let one = bare_initiative(&repo);
+    let two = bare_initiative(&repo);
+    let id = create_scope(&repo.path, "goal", "initiative", &["--initiative", &one]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (of_one, _) = mission_of(&store, "One", 1, Some(one.parse().unwrap()));
+    let (of_two, _) = mission_of(&store, "Two", 1, Some(two.parse().unwrap()));
+    let (of_none, _) = mission_of(&store, "None", 1, None);
+    let reviewer_of = |mission: MissionId| session(&store, mission, Role::Reviewer, &[]);
+    let (ses_one, ses_two, ses_none) = (
+        reviewer_of(of_one).to_string(),
+        reviewer_of(of_two).to_string(),
+        reviewer_of(of_none).to_string(),
+    );
+    let author_ses = session(&store, of_none, Role::Author, &[]).to_string();
+    let coder_ses = session(&store, of_one, Role::Coder, &[]).to_string();
+    let fixer_ses = session(&store, of_one, Role::Fixer, &[]).to_string();
+
+    // The human is bound by nothing.
+    restored_with_a_file(&repo, &id);
+    let run = run(&repo.path, &["drive", "save", &id]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    std::fs::remove_dir_all(folder(&repo.path, &id)).unwrap();
+    std::fs::remove_file(repo.path.join(".minifactory/heads").join(&id)).unwrap();
+
+    saves(&repo, &id, "author", None, true);
+    saves(&repo, &id, "author", Some(&author_ses), true);
+    saves(&repo, &id, "reviewer", Some(&ses_one), true);
+    saves(&repo, &id, "reviewer", Some(&ses_two), false);
+    saves(&repo, &id, "reviewer", Some(&ses_none), false);
+    saves(&repo, &id, "reviewer", None, false);
+    // A variable that names no session, or is no identifier, binds like none.
+    saves(&repo, &id, "reviewer", Some("SES-0099"), false);
+    saves(&repo, &id, "reviewer", Some("garbage"), false);
+    saves(&repo, &id, "coder", Some(&coder_ses), false);
+    saves(&repo, &id, "coder", None, false);
+    saves(&repo, &id, "fixer", Some(&fixer_ses), false);
+}
+
+#[test]
+fn a_session_drive_is_saved_from_its_session_only() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = mission_of(&store, "Work", 1, None);
+    let mine = session(&store, mission, Role::Coder, &[]).to_string();
+    let other = session(&store, mission, Role::Coder, &[]).to_string();
+    let id = create_scope(&repo.path, "scratch", "session", &["--session", &mine]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    saves(&repo, &id, "coder", Some(&mine), true);
+    saves(&repo, &id, "coder", Some(&other), false);
+    saves(&repo, &id, "coder", None, false);
+    saves(&repo, &id, "reviewer", Some(&mine), false);
+}
+
+#[test]
+fn a_project_and_a_mission_drive_do_not_read_the_session_variable() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = mission_of(&store, "Work", 1, None);
+    let other = session(&store, mission, Role::Reviewer, &[]).to_string();
+    let project = create_scope(&repo.path, "refs", "project", &[]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let work = create_scope(&repo.path, "work", "mission", &["--writer", "coder"]).json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for session in [None, Some(other.as_str()), Some("garbage")] {
+        saves(&repo, &project, "reviewer", session, true);
+        saves(&repo, &project, "coder", session, false);
+        saves(&repo, &work, "coder", session, true);
+        saves(&repo, &work, "reviewer", session, false);
+    }
+}
