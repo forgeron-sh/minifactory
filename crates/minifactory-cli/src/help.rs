@@ -26,6 +26,10 @@ const WORK: Circle = Circle {
             "mission",
             "Create a mission, validate, hold, release, resolve or abandon it",
         ),
+        (
+            "initiative",
+            "Group missions under one aim: create one, add or remove missions",
+        ),
         ("run", "Carry missions to merged, or one phase with --step"),
         ("orchestrate", "Carry the validated missions in turn"),
         ("answer", "Answer a question an agent asked"),

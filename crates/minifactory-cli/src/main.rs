@@ -13,6 +13,7 @@ mod fix;
 mod form;
 mod help;
 mod init;
+mod initiative;
 mod instructions;
 mod live;
 mod logs;
@@ -47,8 +48,8 @@ use clap::error::ErrorKind;
 
 use crate::actor::Actor;
 use crate::cli::{
-    Cli, Command, DecisionCommand, DriveCommand, FixCommand, MilestoneCommand, MissionCommand,
-    QuestionCommand, ReviewCommand,
+    Cli, Command, DecisionCommand, DriveCommand, FixCommand, InitiativeCommand, MilestoneCommand,
+    MissionCommand, QuestionCommand, ReviewCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -207,6 +208,11 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Question(command) => match command {
             QuestionCommand::Ask { text, options } => question::ask(&text, options),
+        },
+        Command::Initiative(command) => match command {
+            InitiativeCommand::New { title, body } => initiative::new(&title, &body),
+            InitiativeCommand::Add { id, missions } => initiative::add(&id, &missions),
+            InitiativeCommand::Remove { id, mission } => initiative::remove(&id, &mission),
         },
     }
 }

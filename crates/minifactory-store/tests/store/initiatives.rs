@@ -142,7 +142,7 @@ fn a_refused_event_writes_nothing() {
     let before = repo.minifactory_refs();
 
     let twice = store
-        .append::<Initiative>(ini(1), Some(head.clone()), &added(1), HUMAN_ACTOR)
+        .append::<Initiative>(ini(1), Some(head), &added(1), HUMAN_ACTOR)
         .unwrap_err();
     assert!(matches!(
         twice,

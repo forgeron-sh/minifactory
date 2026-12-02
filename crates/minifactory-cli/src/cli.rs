@@ -231,6 +231,9 @@ pub enum Command {
     /// An agent session's question to the human (DEC-0017); the human answers with `answer`.
     #[command(subcommand)]
     Question(QuestionCommand),
+    /// Initiatives (DEC-0047): an aim that groups missions, and how far it has come.
+    #[command(subcommand)]
+    Initiative(InitiativeCommand),
 }
 
 impl Command {
@@ -294,6 +297,11 @@ impl Command {
             },
             Command::Question(command) => match command {
                 QuestionCommand::Ask { .. } => true,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::New { .. }
+                | InitiativeCommand::Add { .. }
+                | InitiativeCommand::Remove { .. } => true,
             },
         }
     }
@@ -450,6 +458,33 @@ pub enum MilestoneCommand {
     Done {
         #[arg(value_name = "MIL-ID")]
         id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum InitiativeCommand {
+    /// Allocate an initiative identifier and create the initiative, with no mission.
+    New {
+        #[arg(long, allow_hyphen_values = true)]
+        title: String,
+        /// What the initiative aims at, in markdown.
+        #[arg(long, allow_hyphen_values = true)]
+        body: String,
+    },
+    /// Add missions to an initiative. A mission is in one initiative at most; if any
+    /// mission is refused, none is added.
+    Add {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+        #[arg(value_name = "MIS-ID", required = true)]
+        missions: Vec<String>,
+    },
+    /// Remove a mission from an initiative.
+    Remove {
+        #[arg(value_name = "INI-ID")]
+        id: String,
+        #[arg(value_name = "MIS-ID")]
+        mission: String,
     },
 }
 
