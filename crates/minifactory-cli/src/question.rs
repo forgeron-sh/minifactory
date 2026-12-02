@@ -35,6 +35,16 @@ pub struct FromSession {
 }
 
 impl FromSession {
+    /// What the rules write after a command that has no session of its own to name: a
+    /// verdict.
+    pub fn rules() -> Self {
+        Self {
+            what: "cannot write what the rules proposed".to_owned(),
+            subject: "what a rule writes",
+            verb: "run the command",
+        }
+    }
+
     fn ask() -> Self {
         Self {
             what: ASK.to_owned(),
@@ -257,9 +267,11 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         writer.append::<Question>(id, None, &Record::Created(question.clone()), role)?;
         Ok(question)
     })?;
+    // The rules run once, under the same lock, after the question is written (DEC-0050).
+    let ran = crate::rules::run_after(&writer, actor, session, &from);
     let scope = scope_text(question.scope());
     let session = shown::session_word(question.session);
-    Ok(Output::new(
+    let mut output = Output::new(
         vec![format!(
             "question {} asked {scope} {session} {}",
             question.id,
@@ -278,7 +290,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     .with_human(vec![
         crate::ui::ok(&format!("{} asked  on {scope} by {session}", question.id)),
         crate::ui::note(question.first_line()),
-    ]))
+    ]);
+    ran.add_to(&mut output, true);
+    Ok(output)
 }
 
 /// The question an answer is for, once the gate and the text are checked.

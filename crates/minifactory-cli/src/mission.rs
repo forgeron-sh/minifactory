@@ -78,9 +78,15 @@ fn resumable(plan: &Plan, orphans: &[Orphan]) -> Option<(MissionId, Vec<Option<M
 }
 
 /// What a creation wrote.
-struct Created {
+pub(crate) struct Created {
     mission: MissionSnapshot,
     reused: Vec<MilestoneId>,
+}
+
+impl Created {
+    pub(crate) const fn id(&self) -> MissionId {
+        self.mission.mission.id
+    }
 }
 
 /// Refuses an initiative a mission cannot join: one that does not exist, or that is
@@ -111,7 +117,7 @@ fn check_initiative(store: &Store, id: InitiativeId) -> Result<(), Fault> {
 /// Creates the plan's milestones, then the mission that lists them, so a mission never
 /// lists a milestone that does not exist. A creation that stopped half way is finished
 /// rather than started again.
-fn create(
+pub(crate) fn create(
     writer: &Writer<'_>,
     plan: &Plan,
     actor: minifactory_model::Role,

@@ -20,7 +20,7 @@ use minifactory_model::{
     MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, Refusal, Role, Session,
     SessionId, Timestamp,
 };
-use minifactory_store::{Record, Store, StoreError, Stored};
+use minifactory_store::{Record, Store, StoreError, Stored, Writer};
 use serde_json::json;
 use std::str::FromStr;
 
@@ -30,6 +30,7 @@ use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::question::{FromSession, live_session, session_of_env};
+use crate::rules::{self, Ran};
 use crate::shown;
 use crate::write::{Fault, now, retried, writer};
 
@@ -609,7 +610,7 @@ fn create<K: Kind>(
     session: Option<SessionId>,
     draft: &Draft,
     make: impl Fn(K::Id, NoteAuthor, Option<SessionPlace>) -> Result<K, NoteError>,
-) -> Result<View, Failure> {
+) -> Result<(View, Ran), Failure> {
     let role = role_of(actor);
     let from = FromSession {
         what: WRITE.to_owned(),
@@ -617,7 +618,7 @@ fn create<K: Kind>(
         verb: "write",
     };
     let writer = writer(store)?;
-    retried(WRITE, "minifactory status", || {
+    let view = retried(WRITE, "minifactory status", || {
         let (author, place) = match session {
             Some(id) => {
                 let live = live_session(writer.store(), id, role, &from)?;
@@ -649,7 +650,10 @@ fn create<K: Kind>(
         let note = make(id, author, place).map_err(write_refusal)?;
         writer.append::<K>(id, None, &Record::Created(note.clone()), role)?;
         Ok(note.view())
-    })
+    })?;
+    // The rules run once, under the same lock, after the note is written (DEC-0050).
+    let ran = rules::run_after(&writer, actor, session, &from);
+    Ok((view, ran))
 }
 
 pub fn write(args: &NoteWrite) -> Result<Output> {
@@ -680,7 +684,7 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
     let store = crate::init::open()?;
     let written_at = now();
     let (title, body, scope, links) = (&draft.title, &draft.body, draft.scope, draft.links.clone());
-    let view = match &draft.properties {
+    let (view, ran) = match &draft.properties {
         Properties::Debt { priority, effort } => {
             create::<Debt>(&store, actor, session, &draft, |id, author, place| {
                 Debt::write(
@@ -775,17 +779,28 @@ pub fn write(args: &NoteWrite) -> Result<Output> {
             })
         }
     }?;
-    Ok(view.output())
+    let mut output = view.output();
+    ran.add_to(&mut output, true);
+    Ok(output)
 }
 
 // The moves.
 
 /// Moves note `id` of type `K` by `mv` as `actor`, under the lock, after the head it read.
 fn apply<K: Kind>(store: &Store, actor: Actor, id: K::Id, mv: &Move) -> Result<View, Failure> {
+    apply_in::<K>(&writer(store)?, actor, id, mv)
+}
+
+/// [`apply`] under a lock already held, for a command that moves notes beside its own work.
+fn apply_in<K: Kind>(
+    writer: &Writer<'_>,
+    actor: Actor,
+    id: K::Id,
+    mv: &Move,
+) -> Result<View, Failure> {
     let what = format!("cannot {} {id}", mv.name());
     let fix = format!("minifactory show {id}");
     let role = role_of(actor);
-    let writer = writer(store)?;
     retried(&what, &fix, || {
         let Some(entry) = writer.store().read::<K>(id)? else {
             return Err(shown::missing(&id, K::Id::KIND).into());
@@ -868,6 +883,31 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
     } else {
         output
     })
+}
+
+/// Sets the debt or the defect `id` fixed as `note fix` does, under the lock `writer`
+/// holds: what `review valid` does for the notes of a rule's mission (DEC-0050).
+pub(crate) fn fix_in(writer: &Writer<'_>, actor: Actor, id: EntityId) -> Result<(), Failure> {
+    match id {
+        EntityId::Debt(id) => apply_in::<Debt>(writer, actor, id, &Move::Fix).map(drop),
+        EntityId::Defect(id) => apply_in::<Defect>(writer, actor, id, &Move::Fix).map(drop),
+        EntityId::Mission(_)
+        | EntityId::Milestone(_)
+        | EntityId::Fix(_)
+        | EntityId::Decision(_)
+        | EntityId::Drive(_)
+        | EntityId::Session(_)
+        | EntityId::Question(_)
+        | EntityId::Risk(_)
+        | EntityId::Note(_)
+        | EntityId::Trap(_)
+        | EntityId::Alert(_)
+        | EntityId::Initiative(_) => Err(Failure::new(
+            format!("cannot fix {id}"),
+            "only a debt or a defect has the status fixed",
+            Some(format!("minifactory show {id}")),
+        )),
+    }
 }
 
 pub fn claim(id: &str, link: &str) -> Result<Output> {

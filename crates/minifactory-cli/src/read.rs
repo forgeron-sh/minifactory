@@ -428,6 +428,13 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
             .initiative
             .map(|id| link::<Initiative>(store, "initiative", id)),
     );
+    // The notes a rule proposed the mission for, by their type (DEC-0050).
+    links.extend(
+        mission
+            .links
+            .iter()
+            .map(|id| entity_link(store, id.kind().as_str(), *id)),
+    );
     Ok(links)
 }
 
@@ -680,7 +687,13 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 let (touches_line, mut fields) = touches(snapshot);
                 let (fields_line, more) = mission_fields(snapshot);
                 fields.extend(more);
-                Some((format!("{touches_line}\n{fields_line}"), fields))
+                let mut line = format!("{touches_line}\n{fields_line}");
+                // Only a mission a rule proposed has one: the others print what they did.
+                if let Some(rule) = &snapshot.mission.rule {
+                    line.push_str(&format!("\nrule: {rule}"));
+                    fields.insert("rule".to_owned(), json!(rule.as_str()));
+                }
+                Some((line, fields))
             })?;
             let board = board_in(store, &id.to_string())?;
             Ok(board_then_entity(board, &entity))

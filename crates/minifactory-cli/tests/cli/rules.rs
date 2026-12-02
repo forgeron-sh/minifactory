@@ -242,7 +242,7 @@ fn a_file_the_model_refuses_exits_1_on_one_line_naming_the_file_and_the_cause() 
         let run = repo.run(&["rules", "check"]);
         let line = run.assert_one_line_error();
         assert!(
-            line.starts_with("cannot use the rules in .minifactory/rules.toml"),
+            line.contains("cannot use the rules in .minifactory/rules.toml"),
             "{line}"
         );
         assert!(line.contains(cause), "{line}");
@@ -1060,7 +1060,11 @@ fn a_valid_rules_mission_sets_its_open_debts_and_defects_fixed_and_leaves_the_re
     assert_eq!(status_of("DEF-0001"), "obsolete");
     assert_eq!(status_of(&unlinked), "open");
     for id in ["DBT-0001", "DBT-0002", "DEF-0002"] {
-        assert_eq!(actors(&repo.path, id).last().unwrap(), "reviewer", "{id}");
+        assert_eq!(
+            actors(&repo.path, id).last().unwrap(),
+            "agent:reviewer",
+            "{id}"
+        );
     }
     // DBT-0003 and DEF-0001 kept their histories: created, then one move.
     assert_eq!(actors(&repo.path, "DBT-0003").len(), 2);

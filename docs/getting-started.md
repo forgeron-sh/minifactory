@@ -38,6 +38,18 @@ timeout_seconds = 600
 
 Since `.minifactory/` is excluded, add it with `git add -f .minifactory/checks.toml`, then commit. `minifactory checks` runs the same list in the current directory; the log of each check goes to `.minifactory/checks/<name>.log`.
 
+### Rules
+
+`minifactory init` writes `.minifactory/rules.toml` when it is missing: three example rules (DEC-0050), every line commented out, so nothing runs until you take the `# ` off a rule and set its values. A file already there is never touched. A repository with no file, or with a file of comments, has no rules.
+
+Each rule is a `[[rule]]` table. `name` is unique. `types` lists the note types it counts (`debt`, `defect`, `risk`, `note`, `trap`, `alert`, `question`) and `status` their statuses. It narrows with `scope`, the properties of the type (`priority`, `severity`, `effort`, `evidence`, `actor`, `level`, `blocking`), `files` (globs over the notes' code links) and `missions_since` (missions done since the note was written). `group = "file"` counts the notes per file. `at_least` is the number of notes that fires it. Exactly one action table says what it writes, each of which waits on you:
+
+- `[rule.propose]` (over debts and defects only): a `draft` mission, with `title`, `lane`, `difficulty` and `model`. It links its notes; when the reviewer finds it valid, they are set `fixed`.
+- `[rule.alert]`: a `raised` alert at the project scope, with `title` and `level`.
+- `[rule.inbox]`: an `open` question that blocks nothing, with `title`, listed by `minifactory status`.
+
+The rules run once after `note write`, `question ask`, `review valid` and `review not-valid`, and nothing else. A note counts once: while a mission, an alert or a question of the same rule is open for it, it is not proposed again. The command's own write is never undone by a rule that fails: the output says which proposal did not run and why. `minifactory rules check` writes nothing and lists, for each rule, what it would do now. Rules are read from the worktree a command runs in, so `git add -f .minifactory/rules.toml` to give a mission's worktree the same rules. No rule validates a mission, acknowledges an alert or answers a question: those stay yours.
+
 ### AGENTS.md
 
 `minifactory agents` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents --check` writes nothing and exits 1 when the file is missing or stale.
@@ -314,5 +326,6 @@ These commands are not in `minifactory --help`; each answers `--help` by name. `
 - `minifactory worktree MIS-0001` creates or finds the mission's branch and worktree and prints its path; `--remove` removes the worktree and keeps the branch.
 - `minifactory merge MIS-0001` merges a done mission and runs the checks; `run` does it for you, and a conflict opens a merge round there, so this is only for repair.
 - `minifactory checks` runs `.minifactory/checks.toml` in the current directory.
+- `minifactory rules check` lists what each rule of `.minifactory/rules.toml` would do, and writes nothing.
 - `minifactory agents` writes `AGENTS.md` again, or `agents --check` says whether it is current.
 - `minifactory drive create`, `drive caps` and `drive clean` make a drive, set its caps, and delete the content of the drives whose mission, initiative or session is over.
