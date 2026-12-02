@@ -160,6 +160,7 @@ enum Stdin {
 }
 
 /// Whether the flags `poll(2)` reported on the terminal say it is gone.
+#[cfg(unix)]
 fn is_gone(flags: rustix::event::PollFlags) -> bool {
     use rustix::event::PollFlags;
     flags.intersects(PollFlags::HUP | PollFlags::ERR | PollFlags::NVAL)
@@ -167,6 +168,7 @@ fn is_gone(flags: rustix::event::PollFlags) -> bool {
 
 /// Waits at most `wait` for the terminal on standard input to have something to read or to
 /// go away.
+#[cfg(unix)]
 fn stdin_state(wait: Duration) -> io::Result<Stdin> {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let stdin = io::stdin();
@@ -183,6 +185,17 @@ fn stdin_state(wait: Duration) -> io::Result<Stdin> {
         Err(rustix::io::Errno::INTR) => Ok(Stdin::Idle),
         Err(err) => Err(err.into()),
     }
+}
+
+/// Elsewhere crossterm's own wait does not spin on a closed console, so it answers alone;
+/// a console that goes away is never reported as gone there.
+#[cfg(not(unix))]
+fn stdin_state(wait: Duration) -> io::Result<Stdin> {
+    Ok(if event::poll(wait)? {
+        Stdin::Ready
+    } else {
+        Stdin::Idle
+    })
 }
 
 /// Writes what puts the terminal back as it was found.
