@@ -209,7 +209,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
                         role,
                         session: Some(id),
                     },
-                    Some(place_of(writer.store(), live.mission)?),
+                    live.mission
+                        .map(|mission| place_of(writer.store(), mission))
+                        .transpose()?,
                 )
             }
             None => (

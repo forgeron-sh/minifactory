@@ -193,7 +193,7 @@ pub fn list(
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
         EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
         EntityKind::Session => {
-            listed_rows::<Session>(&store, filters, |snapshot| Some(snapshot.mission))?
+            listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| snapshot.mission)?
@@ -452,7 +452,8 @@ pub(crate) fn missions_of<'a>(
 }
 
 /// The missions that name an initiative, in identifier order, read from the missions (the
-/// initiative holds no list, DEC-0048), then the live notes of its scope. A mission that cannot be read is left out,
+/// initiative holds no list, DEC-0048), the notes it gathers (DEC-0051), its drives, then
+/// the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
 fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
@@ -472,25 +473,43 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
             row: Row::of(drive),
         })
         .collect::<Vec<_>>();
-    // Then its live notes and open questions, in the order of `notes` (DEC-0048).
+    // The notes it gathers, in the order given (DEC-0051), in any status.
+    let mut gathered = Vec::new();
+    for id in &snapshot.links {
+        if let Some(entry) = crate::notes::find(store, *id)? {
+            let (relation, row) = entry.row();
+            gathered.push(Link { relation, row });
+        }
+    }
+    // Then its live notes and open questions, in the order of `notes` (DEC-0048); one it
+    // also gathers is printed once, among the gathered.
     let notes = crate::notes::live_at(
         store,
         minifactory_model::note::NoteScope::Initiative(snapshot.id),
     )?
     .iter()
+    .filter(|entry| !snapshot.links.iter().any(|id| id.to_string() == entry.id))
     .map(|entry| {
         let (relation, row) = entry.row();
         Link { relation, row }
     })
     .collect::<Vec<_>>();
-    Ok(missions.chain(drives).chain(notes).collect())
+    Ok(missions
+        .chain(gathered)
+        .chain(drives)
+        .chain(notes)
+        .collect())
 }
 
 /// A session's mission, then each drive of scope `session` that names it, in identifier
 /// order (DEC-0052): the drive `run` made with it, which a session recorded before that
 /// has none of.
 fn links_of_session(store: &Store, snapshot: &Session) -> Result<Vec<Link>, Failure> {
-    let mut links = vec![link::<MissionSnapshot>(store, "mission", snapshot.mission)];
+    // The steward's session has no mission to link (DEC-0051).
+    let mut links = Vec::new();
+    if let Some(mission) = snapshot.mission {
+        links.push(link::<MissionSnapshot>(store, "mission", mission));
+    }
     let Listed { snapshots, .. } = listed::<Drive>(store)?;
     links.extend(
         snapshots
@@ -1053,7 +1072,7 @@ fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<SessionRow>, Fai
     let mut rows = Vec::new();
     for id in listing.ids {
         if let Ok(Some(entry)) = store.read::<Session>(id)
-            && entry.snapshot.mission == mission
+            && entry.snapshot.mission == Some(mission)
         {
             let mut row = Row::of(&entry.snapshot);
             row.detail = Some(shown::session_detail(&entry.snapshot));

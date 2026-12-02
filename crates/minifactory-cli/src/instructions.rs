@@ -26,6 +26,7 @@ pub const AUTHOR: &str = include_str!("../instructions/author.md");
 pub const CODER: &str = include_str!("../instructions/coder.md");
 pub const REVIEWER: &str = include_str!("../instructions/reviewer.md");
 pub const FIXER: &str = include_str!("../instructions/fixer.md");
+pub const STEWARD: &str = include_str!("../instructions/steward.md");
 
 /// Prints the text of an agent role. It reads nothing and needs no repository.
 pub fn run(role: Role) -> Result<Output> {
@@ -34,11 +35,12 @@ pub fn run(role: Role) -> Result<Output> {
         Role::Coder => CODER,
         Role::Reviewer => REVIEWER,
         Role::Fixer => FIXER,
+        Role::Steward => STEWARD,
         Role::Human(_) => {
             return Err(Failure::new(
                 format!("cannot print the instructions of {role}"),
                 format!("{role} is not an agent role"),
-                Some("give one of author, coder, reviewer, fixer".to_owned()),
+                Some("give one of author, coder, reviewer, fixer, steward".to_owned()),
             )
             .into());
         }
@@ -151,6 +153,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
+            ("steward", STEWARD),
         ] {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
         }
@@ -215,7 +218,29 @@ mod tests {
         "Notebook",
     ];
 
+    /// What the steward's text names: the commands it reads with, and its two writes.
+    const STEWARD_REQUIRED: [&str; 14] = [
+        "minifactory notes",
+        "minifactory list initiatives",
+        "minifactory show <INI-ID>",
+        "minifactory list decisions",
+        "minifactory show <DEC-ID>",
+        "AGENTS.md",
+        "minifactory initiative new",
+        "--title",
+        "--goal",
+        "--link <ID>",
+        "minifactory question ask",
+        "--scope project --blocking false",
+        "minifactory mission ready",
+        "minifactory run",
+    ];
+
     fn required(role: &str) -> Vec<&'static str> {
+        // The steward is no mission's role: it has no options, answers or notes to write.
+        if role == "steward" {
+            return STEWARD_REQUIRED.to_vec();
+        }
         let own: &[&str] = match role {
             "coder" => &[
                 "minifactory show",
@@ -288,6 +313,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
+            ("steward", STEWARD),
         ] {
             for needed in required(role) {
                 assert!(text.contains(needed), "{role} lacks {needed:?}");
@@ -302,6 +328,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
+            ("steward", STEWARD),
         ] {
             for banned in FORBIDDEN {
                 assert!(!text.contains(banned), "{role} holds {banned:?}");
@@ -479,13 +506,49 @@ mod tests {
     fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
         assert!(AUTHOR.contains("minifactory notes"));
         let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "2.0.0");
+        assert_eq!(version, "2.1.0");
         let changelog = include_str!("../../../instructions/CHANGELOG.md");
         assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 2.1.0")
+                .is_some_and(|at| changelog.find("## 2.0.0").is_some_and(|older| at < older))
+        );
         assert!(
             changelog
                 .find("## 2.0.0")
                 .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
         );
+    }
+
+    /// The steward's two writes, and no other command of the writing kind in its
+    /// procedure: the rules name the refused commands, the procedure runs none of them.
+    #[test]
+    fn the_steward_writes_an_initiative_with_links_and_a_non_blocking_project_question_only() {
+        let line = line_with(STEWARD, "minifactory initiative new --title");
+        assert!(line.contains("--link <ID>"), "{line}");
+        let question = line_with(STEWARD, "--scope project --blocking false");
+        assert!(question.contains("minifactory question ask"), "{question}");
+        let procedure = STEWARD
+            .split_once("## Procedure")
+            .map(|(_, procedure)| procedure)
+            .expect("a procedure");
+        for never in [
+            "minifactory note write",
+            "minifactory mission new",
+            "minifactory decision propose",
+            "minifactory note fix",
+            "minifactory initiative activate",
+        ] {
+            assert!(!procedure.contains(never), "the procedure runs {never:?}");
+            assert!(STEWARD.contains(never), "the rules lack {never:?}");
+        }
+        for word in [
+            "never move a status of any entity",
+            "Every other command is refused to you",
+            "End the session",
+        ] {
+            assert!(STEWARD.contains(word), "the steward lacks {word:?}");
+        }
     }
 }

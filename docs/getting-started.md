@@ -96,6 +96,8 @@ Any other `{word}` is refused as a likely typo; other braces stay as they are.
 
 `{model}` is the mission's own model for the `coder` and for the `fixer` of rounds 1 and 2 (DEC-0029). For the `reviewer`, the `author` and the `fixer` of round 3, it comes from `[models]`, either one name for every difficulty or a table of `low`, `medium` and `high`. A `coder` entry is refused.
 
+The steward (`minifactory run --steward`) works on the project, not on a mission: its `{mission}` is `project`, its `{role}` is `steward`, and `{lane}` and `{difficulty}` are refused in its prompt. Its `{model}` comes from `[models] steward`, which takes one model name and no table, since the steward has no difficulty.
+
 ### Example for the Claude Code CLI
 
 ```toml
@@ -182,6 +184,8 @@ Human gates are marked (gate). An agent with a role is refused at every one of t
    ```
 
    `run` carries the mission from where it is to merged. It creates the branch `minifactory/MIS-0001` and its worktree at `.minifactory/worktrees/MIS-0001/`, launches the coder there (a coder whose milestones are under way resumes), then the reviewer, a fixer after each review that is not valid, and merges when the mission is done. On a terminal it draws the mission, one line per phase and the last three lines of the running session's log, in place, opening with the sessions the mission already had (so a `run` after a `run --step` still shows the coder); otherwise it prints one line per phase as it ends, for example `phase coder SES-0001 exited 0 252s`. It stops where only you can go on, with the reason and the command to run next; a stop on one mission ends the run. Several missions, `minifactory run MIS-0001 MIS-0002`, are carried in the order given.
+
+   `minifactory run --steward` launches one session of the steward (DEC-0051), by hand and as the human: it takes `--timeout` and `--dry-run`, and no mission. The steward reads the open notes, the initiatives, the decisions and the direction, and writes only draft initiatives that gather notes (`minifactory initiative new --link <ID>`) and non-blocking questions at the project; every other command is refused to it. It starts at the root of the main working tree, is never resumed, and a second `run --steward` is refused while one runs. `minifactory instructions steward` prints its text.
 
    **Or one phase at a time** (gate): `minifactory run MIS-0001 --step` takes the next phase (one session of the role whose turn it is, or the merge of a done mission), stops, and prints the one after it, as `next minifactory run MIS-0001 --step`, or the command that is yours when the next phase is yours. Run it again to take that one. It always works in the mission's worktree.
 

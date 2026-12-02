@@ -1809,7 +1809,7 @@ fn no_resume_without_an_earlier_coder_session() {
     let mut other_role = coder_session(1, "box", 100, Some(uuid(9)));
     other_role.role = Role::Reviewer;
     let mut other_mission = coder_session(2, "box", 100, Some(uuid(9)));
-    other_mission.mission = MissionId::new(2);
+    other_mission.mission = Some(MissionId::new(2));
     assert_eq!(
         resumable(
             &config,

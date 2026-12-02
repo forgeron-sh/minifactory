@@ -1,7 +1,7 @@
 +++
 id = "MIS-0091"
 title = "Steward: a fifth role, launched by `run --steward`, writes only draft initiatives that gather notes and non-blocking project questions"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
@@ -22,6 +22,7 @@ touches = [
   "crates/minifactory-model/src/role.rs",
   "crates/minifactory-model/src/role/**",
   "crates/minifactory-model/src/session.rs",
+  "crates/minifactory-model/src/drive.rs",
   "crates/minifactory-model/src/session/**",
   "crates/minifactory-model/src/note.rs",
   "crates/minifactory-model/src/note/**",

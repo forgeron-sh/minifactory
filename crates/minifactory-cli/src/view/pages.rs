@@ -375,7 +375,7 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
     let live = snapshot
         .running
         .iter()
-        .filter(|session| session.mission == mission.mission.id)
+        .filter(|session| session.mission == Some(mission.mission.id))
         .max_by_key(|session| (session.started_at, session.id));
     let queued = snapshot
         .queued
@@ -559,7 +559,7 @@ fn session_card(snapshot: &Snapshot, session: &Session, now: Timestamp) -> Sessi
     let state = session.state(now);
     let column = session_column(session, now);
     let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
-    let mission = session.mission.to_string();
+    let mission = crate::shown::mission_word(session.mission);
     let found = snapshot.missions.get(&mission);
     let title = found.map_or_else(String::new, |found| found.mission.title.clone());
     let line = match column {
@@ -624,11 +624,11 @@ pub fn running_now(snapshot: &Snapshot, now: Timestamp) -> Vec<RunningNow> {
         .iter()
         .map(|session| RunningNow {
             id: session.id.to_string(),
-            mission: session.mission.to_string(),
+            mission: crate::shown::mission_word(session.mission),
             role: session.role.to_string(),
             title: snapshot
                 .missions
-                .get(&session.mission.to_string())
+                .get(&crate::shown::mission_word(session.mission))
                 .map_or_else(String::new, |found| found.mission.title.clone()),
             duration: span(at.saturating_sub(session.started_at.as_unix_seconds())),
         })

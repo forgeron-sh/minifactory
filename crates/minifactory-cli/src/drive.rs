@@ -526,9 +526,14 @@ fn bound_to(store: &Store) -> (Option<SessionId>, Option<InitiativeId>) {
     let Ok(Some(session)) = store.read::<Session>(id) else {
         return (None, None);
     };
-    let initiative = match store.read::<MissionSnapshot>(session.snapshot.mission) {
-        Ok(Some(mission)) => mission.snapshot.mission.initiative,
-        Ok(None) | Err(_) => None,
+    // The steward's session has no mission, so no initiative either.
+    let initiative = match session
+        .snapshot
+        .mission
+        .map(|mission| store.read::<MissionSnapshot>(mission))
+    {
+        Some(Ok(Some(mission))) => mission.snapshot.mission.initiative,
+        Some(Ok(None) | Err(_)) | None => None,
     };
     (Some(id), initiative)
 }

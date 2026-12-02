@@ -344,7 +344,7 @@ fn live_session(store: &Store, id: MissionId, what: &str) -> Result<(), Failure>
     let sessions =
         crate::run::sessions(store).map_err(|err| Failure::store(what.to_owned(), &err))?;
     let live = sessions.iter().find(|session| {
-        session.mission == id
+        session.mission == Some(id)
             && match session.state(now) {
                 SessionState::Running => true,
                 SessionState::Stale | SessionState::Ended | SessionState::Lost => false,

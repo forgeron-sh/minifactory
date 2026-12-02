@@ -107,6 +107,8 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
                 "a draft is written and validated by the human first",
                 format!("minifactory mission ready {id}"),
             ),
+            // Never a mission's turn: the steward is bound to the project (DEC-0051).
+            Role::Steward => stop("the steward has no turn on a mission", board),
         },
         // Milestones under way at the start of a run are resumed; after a session of this
         // run they are something the human looks at before more sessions are spent.
@@ -249,7 +251,7 @@ const fn human_turn(turn: Turn) -> bool {
     match turn {
         Turn::Human | Turn::Held | Turn::Closed => true,
         Turn::Agent(role) => match role {
-            Role::Author | Role::Human(_) => true,
+            Role::Author | Role::Steward | Role::Human(_) => true,
             Role::Coder | Role::Reviewer | Role::Fixer => false,
         },
         Turn::Milestones => false,
@@ -952,7 +954,7 @@ fn history_of(store: &Store, snapshot: &MissionSnapshot) -> Vec<crate::live::Pha
         .unwrap_or_default()
         .into_iter()
         .filter_map(|each| store.read::<Session>(each).ok().flatten())
-        .filter(|entry| entry.snapshot.mission == id)
+        .filter(|entry| entry.snapshot.mission == Some(id))
         .map(|entry| entry.snapshot)
         .collect();
     // Only a done mission can have been merged; a store that cannot say has not merged.
@@ -1088,7 +1090,7 @@ fn latest_session(
         .filter(|each| Some(*each) > known)
     {
         if let Ok(Some(entry)) = store.read::<Session>(session)
-            && entry.snapshot.mission == id
+            && entry.snapshot.mission == Some(id)
             && entry.snapshot.role == role
         {
             latest = Some(entry.snapshot);
@@ -1363,7 +1365,7 @@ impl Live<'_> {
             .filter(|each| Some(*each) > known)
         {
             if let Ok(Some(entry)) = store.read::<Session>(session)
-                && entry.snapshot.mission == id
+                && entry.snapshot.mission == Some(id)
                 && entry.snapshot.role == role
             {
                 latest = Some(entry.snapshot);

@@ -495,3 +495,68 @@ fn initiative_drive_gives_none_the_one_and_the_lowest_of_two() {
         Some(DriveId::new(3))
     );
 }
+
+// MIS-0091 milestone 3: an initiative gathers notes by link, written once at creation.
+
+#[test]
+fn an_initiative_with_links_is_stored_and_reads_back_equal_through_an_event() {
+    let repo = Repo::new();
+    let store = repo.store();
+    assert_eq!(store.allocate::<InitiativeId>(HUMAN_ACTOR).unwrap(), ini(1));
+    let gathering = initiative(1)
+        .with_links(vec![
+            "QST-0002".parse().unwrap(),
+            "DBT-0001".parse().unwrap(),
+        ])
+        .unwrap();
+    let head = store
+        .append::<Initiative>(
+            ini(1),
+            None,
+            &Record::Created(gathering.clone()),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    store
+        .append::<Initiative>(ini(1), Some(head), &activated(1), HUMAN_ACTOR)
+        .unwrap();
+    let read = store.read::<Initiative>(ini(1)).unwrap().unwrap();
+    assert_eq!(read.snapshot.links, gathering.links);
+    assert_eq!(read.snapshot.status, InitiativeStatus::Active);
+    assert_eq!(store.verify::<Initiative>(ini(1)).unwrap(), None);
+}
+
+#[test]
+fn an_initiative_with_a_link_the_model_refuses_is_not_stored() {
+    let repo = Repo::new();
+    let store = repo.store();
+    store.allocate::<InitiativeId>(HUMAN_ACTOR).unwrap();
+    for links in [
+        vec!["MIS-0001".parse().unwrap()],
+        vec!["DBT-0001".parse().unwrap(), "DBT-0001".parse().unwrap()],
+    ] {
+        let mut broken = initiative(1);
+        broken.links = links;
+        assert!(
+            store
+                .append::<Initiative>(ini(1), None, &Record::Created(broken), HUMAN_ACTOR)
+                .is_err()
+        );
+        assert_eq!(repo.ref_target(&ref_of(ini(1))), None);
+    }
+}
+
+#[test]
+fn an_initiative_stored_before_links_reads_back_equal_and_is_rewritten_byte_for_byte() {
+    let repo = Repo::new();
+    let store = repo.store();
+    created(&store);
+    let read = store.read::<Initiative>(ini(1)).unwrap().unwrap();
+    assert_eq!(read.snapshot, initiative(1));
+    assert_eq!(read.snapshot.links, []);
+    // The snapshot file of the commit holds no `links` key.
+    let tree = repo.git(&["ls-tree", "-r", &ref_of(ini(1))]);
+    assert!(tree.contains("state.json"), "{tree}");
+    let state = repo.git(&["show", &format!("{}:state.json", ref_of(ini(1)))]);
+    assert!(!state.contains("links"), "{state}");
+}

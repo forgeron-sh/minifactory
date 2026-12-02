@@ -757,3 +757,30 @@ fn a_line_refuses_the_unicode_line_and_paragraph_separators_and_accepts_a_space(
     );
     assert_eq!(check_line("title", "t x"), Ok(()));
 }
+
+// MIS-0091 milestone 1: the steward has no mission and no project-scope note (DEC-0051).
+#[test]
+fn a_steward_writes_no_base_at_any_scope_whatever_place_it_is_given() {
+    let role = Role::Steward;
+    for place in [None, place(7), placed(7, 1)] {
+        let refused = |scope| base("t", "", scope, agent(role), place, vec![]).unwrap_err();
+        assert_eq!(
+            refused(NoteScope::Project),
+            NoteError::ProjectScope { role }
+        );
+        assert_eq!(
+            refused(NoteScope::Mission(mis(7))),
+            NoteError::NotItsMission {
+                role,
+                mission: mis(7)
+            }
+        );
+        assert_eq!(
+            refused(NoteScope::Initiative(ini(1))),
+            NoteError::NotItsInitiative {
+                role,
+                initiative: ini(1)
+            }
+        );
+    }
+}

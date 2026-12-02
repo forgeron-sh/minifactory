@@ -111,7 +111,7 @@ fn a_run_records_one_session_that_ends_with_the_agents_code() {
         assert_eq!(all.len(), 1, "{code}: {all:?}");
         let session = &all[0];
         assert_eq!(session.id, ses(1));
-        assert_eq!(session.mission, mis1());
+        assert_eq!(session.mission, Some(mis1()));
         assert_eq!(session.role, Role::Coder);
         assert!(!session.host.is_empty());
         assert_eq!(session.interval_seconds, 1);

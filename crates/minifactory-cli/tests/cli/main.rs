@@ -125,6 +125,8 @@ mod search;
 #[cfg(test)]
 mod sessions;
 #[cfg(test)]
+mod steward;
+#[cfg(test)]
 mod sync;
 #[cfg(test)]
 mod view;
