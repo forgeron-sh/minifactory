@@ -694,17 +694,22 @@ fn clones() -> Pair {
     mission(&Store::open(&pair.a).unwrap(), "Shared", 1);
     new_initiative(&pair.a, "Greetings");
     new_initiative(&pair.a, "Command line");
-    step(&pair.a, &["sync"]);
+    synced(&pair.a);
     step(&pair.b, &["init"]);
-    step(&pair.b, &["sync"]);
+    synced(&pair.b);
     pair
+}
+
+/// `sync` prints a line for each ref it moves, so it is run, not stepped.
+fn synced(path: &Path) {
+    let run = run(path, &["sync"]);
+    assert_eq!(run.code, 0, "{}\n{}", run.stderr, run.stdout);
 }
 
 fn sync_all(pair: &Pair) {
     // Each clone pushes what it has, then fetches what the other pushed.
     for path in [&pair.a, &pair.b, &pair.a] {
-        let run = run(path, &["sync"]);
-        assert_eq!(run.code, 0, "{}", run.stderr);
+        synced(path);
     }
 }
 
@@ -721,8 +726,8 @@ fn an_initiative_created_in_one_clone_appears_in_the_other_after_sync() {
         "",
         "the other clone knows nothing before the sync"
     );
-    step(&pair.a, &["sync"]);
-    step(&pair.b, &["sync"]);
+    synced(&pair.a);
+    synced(&pair.b);
     let listed = run_form(&pair.b, "plain", &["list", "initiatives"]);
     assert_eq!(listed.stdout, "initiative INI-0001 planned 0/1 Greetings\n");
     let shown = run_form(&pair.b, "plain", &["show", "INI-0001"]);

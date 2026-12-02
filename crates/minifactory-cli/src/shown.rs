@@ -122,6 +122,16 @@ impl Shown for Initiative {
     }
 }
 
+/// The plain form's word for the kind of an entity: `ui` names it from the identifier,
+/// and an initiative is named here.
+fn kind_word(id: &str) -> &'static str {
+    if id.starts_with(EntityKind::Initiative.prefix()) {
+        "initiative"
+    } else {
+        crate::ui::kind_word(id)
+    }
+}
+
 /// The plural a type is listed under, which is also its folder of refs.
 pub const fn plural(kind: EntityKind) -> &'static str {
     layout::folder(kind)
@@ -159,12 +169,7 @@ impl Row {
     /// The plain form of a row: `<kind> <id> <state> <field>... <title>`, the title last
     /// (DEC-0043).
     pub fn plain_line(&self) -> String {
-        let mut line = format!(
-            "{} {} {}",
-            crate::ui::kind_word(&self.id),
-            self.id,
-            self.state_text()
-        );
+        let mut line = format!("{} {} {}", kind_word(&self.id), self.id, self.state_text());
         for field in &self.fields {
             line.push(' ');
             line.push_str(field);

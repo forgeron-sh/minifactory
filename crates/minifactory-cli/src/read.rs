@@ -182,7 +182,15 @@ pub fn list(
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| Some(snapshot.mission))?
         }
-        EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
+        EntityKind::Initiative => {
+            // The state is derived from the missions, so the rows are built where they are
+            // read and the state filter is applied to the derived state.
+            let Listed { snapshots, strays } = listed::<Initiative>(&store)?;
+            Listed {
+                snapshots: crate::initiative::rows(&store, &snapshots, filters.state),
+                strays,
+            }
+        }
     };
     let mut rows: Vec<Row> = rows;
     let mut strays = strays;
@@ -613,9 +621,7 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
                 Some((shown::question_lines(snapshot), fields))
             },
         ),
-        EntityId::Initiative(id) => {
-            shown::<Initiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
-        }
+        EntityId::Initiative(id) => crate::initiative::show(store, id),
     }
 }
 

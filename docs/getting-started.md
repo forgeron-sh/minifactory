@@ -177,6 +177,8 @@ Human gates are marked (gate). An agent with a role is refused at every one of t
 
 Other gates: `mission hold`, `mission release`, `mission abandon` (refused while a session of the mission is live: `minifactory logs MIS-0001` shows it), `answer`, `decision reject` and `decision supersede`.
 
+**Initiatives.** An initiative groups missions under one aim, so you see how far the aim has come. `minifactory initiative new --title "<title>" --body "<markdown>"` creates `INI-0001`; `minifactory initiative add INI-0001 MIS-0001 MIS-0002` adds missions and `minifactory initiative remove INI-0001 MIS-0002` takes one out. They are not gates: every role may run them, as `mission new`. A mission is in one initiative at most, and `add` refuses a mission that is in another one, naming it; if any mission is refused, none is added. The state (`planned`, `active`, `done`) and the progress (`1/2`, the missions done over all of them) are derived from the missions, never stored: `minifactory list initiatives` prints one row each, and `minifactory show INI-0001` its missions, with `also in INI-0002` on one that two clones added to different initiatives before a `sync`; `initiative remove` on either repairs it.
+
 ## 5. Supervise
 
 | Command | What it shows |

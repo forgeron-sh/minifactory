@@ -134,6 +134,12 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             }
         }
     }
+    // An initiative's state is derived from its missions, so its row is completed here.
+    for hit in &mut found {
+        if hit.kind == EntityKind::Initiative {
+            crate::initiative::complete(&store, &mut hit.row);
+        }
+    }
     let mut text: Vec<String> = Vec::new();
     for hit in &found {
         text.extend(hit.plain_lines());
