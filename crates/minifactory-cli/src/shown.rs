@@ -12,7 +12,7 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
-    MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
+    MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -375,11 +375,6 @@ pub fn session_fields(session: &Session) -> Vec<String> {
     ]
 }
 
-/// A question's scope in a row: its mission, or `project`.
-pub fn mission_word(mission: Option<MissionId>) -> String {
-    mission.map_or_else(|| "project".to_owned(), |id| id.to_string())
-}
-
 /// A question's session in a row: its identifier, or `-` for the human.
 pub fn session_word(session: Option<SessionId>) -> String {
     session.map_or_else(|| "-".to_owned(), |id| id.to_string())
@@ -389,7 +384,7 @@ pub fn session_word(session: Option<SessionId>) -> String {
 /// answered`, the options as their number and `answered` as a time or `-`.
 pub fn question_fields(question: &Question) -> Vec<String> {
     vec![
-        mission_word(question.mission),
+        crate::note::scope_text(question.scope()),
         session_word(question.session),
         question.role.as_str().to_owned(),
         utc(question.asked_at),
@@ -466,7 +461,10 @@ pub fn session_words(session: &Session) -> String {
 /// like the snapshot. The entities it links to are `link` lines of `show`, as for a note.
 pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, Value>) {
     let mut fields = serde_json::Map::new();
-    fields.insert("mission".to_owned(), json!(mission_word(question.mission)));
+    fields.insert(
+        "mission".to_owned(),
+        json!(crate::note::scope_text(question.scope())),
+    );
     fields.insert("session".to_owned(), json!(session_word(question.session)));
     fields.insert("role".to_owned(), json!(question.role.as_str()));
     fields.insert("text".to_owned(), json!(question.text));
@@ -493,7 +491,7 @@ pub fn question_detail(question: &Question) -> (String, serde_json::Map<String, 
     }
     let mut text = format!(
         "mission {}  session {}  role {}  asked {}  options {}  blocking {}",
-        mission_word(question.mission),
+        crate::note::scope_text(question.scope()),
         session_word(question.session),
         question.role,
         utc(question.asked_at),
@@ -523,7 +521,7 @@ pub fn question_lines(question: &Question) -> String {
         "session: {}  role {}  mission {}  blocking {}  asked {}",
         session_word(question.session),
         question.role,
-        mission_word(question.mission),
+        crate::note::scope_text(question.scope()),
         question.blocking,
         utc(question.asked_at)
     )];

@@ -327,7 +327,11 @@ impl Filters {
             (None, true) => Status::All,
             (None, false) => Status::Live,
         };
-        let scope = args.scope.as_deref().map(parse_scope).transpose()?;
+        let scope = args
+            .scope
+            .as_deref()
+            .map(|input| crate::note::parse_scope(WHAT, FIX, input))
+            .transpose()?;
         let mut properties = Vec::new();
         for (name, value) in [
             ("priority", &args.priority),
@@ -373,21 +377,6 @@ impl Filters {
                     .any(|(own, have)| own == name && *have == Some(*value))
             })
             && touches.is_none_or(|touches| touches.keeps(entry))
-    }
-}
-
-/// `project`, or a mission; the initiative is not built (DEC-0048).
-fn parse_scope(input: &str) -> Result<NoteScope, Failure> {
-    match input {
-        "project" => Ok(NoteScope::Project),
-        "initiative" => Err(usage(
-            "--scope initiative: initiatives are not built yet (DEC-0048)",
-        )),
-        other => other.parse::<MissionId>().map(NoteScope::Mission).map_err(|_| {
-            usage(format!(
-                "--scope {other}: it is neither project nor a mission identifier such as MIS-0001"
-            ))
-        }),
     }
 }
 
@@ -541,6 +530,70 @@ fn json_of(entry: &Entry) -> Value {
     Value::Object(object)
 }
 
+/// The refs `notes` could not read: each with its reason.
+type Strays = Vec<(String, String)>;
+
+/// Every note and question of the type given, or of all, and the refs that could not be read.
+fn gather(store: &Store, only: Option<ListedType>) -> Result<(Vec<Entry>, Strays), Failure> {
+    let mut entries = Vec::new();
+    let mut strays = Vec::new();
+    for kind in ListedType::value_variants() {
+        if only.is_some_and(|only| only != *kind) {
+            continue;
+        }
+        match kind {
+            ListedType::Debt => collect::<Debt>(store, &mut entries, &mut strays)?,
+            ListedType::Defect => collect::<Defect>(store, &mut entries, &mut strays)?,
+            ListedType::Risk => collect::<Risk>(store, &mut entries, &mut strays)?,
+            ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
+            ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
+            ListedType::Alert => collect::<Alert>(store, &mut entries, &mut strays)?,
+            ListedType::Question => collect::<Question>(store, &mut entries, &mut strays)?,
+        }
+    }
+    Ok((entries, strays))
+}
+
+/// Oldest written first; notes written in the same second by type, then by number.
+fn sort(entries: &mut [Entry]) {
+    entries.sort_by_key(|entry| {
+        (
+            entry.written_at,
+            EntityKind::ALL
+                .iter()
+                .position(|kind| *kind == entry.kind)
+                .unwrap_or(usize::MAX),
+            entry.number,
+        )
+    });
+}
+
+/// The live notes and open questions at `scope`, in the order of `notes`: what `show` of an
+/// initiative lists. A ref that cannot be read is left to `notes`, which names it.
+pub(crate) fn live_at(store: &Store, scope: NoteScope) -> Result<Vec<Entry>, Failure> {
+    let (mut entries, _) = gather(store, None)?;
+    entries.retain(|entry| entry.scope == scope && live(entry.status));
+    sort(&mut entries);
+    Ok(entries)
+}
+
+impl Entry {
+    /// The row `show` gives an initiative for this note: its type word, and its status
+    /// and title as a mission's row has its state and title.
+    pub(crate) fn row(&self) -> (&'static str, Row) {
+        (
+            self.word,
+            Row {
+                id: self.id.clone(),
+                title: self.title.clone(),
+                state: Some(self.status),
+                detail: None,
+                fields: Vec::new(),
+            },
+        )
+    }
+}
+
 pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
     let filters = Filters::parse(args)?;
     let store = crate::init::open()?;
@@ -553,34 +606,9 @@ pub fn run(args: &NotesArgs, json: bool) -> Result<Output> {
             })
         })
         .transpose()?;
-    let mut entries = Vec::new();
-    let mut strays = Vec::new();
-    for kind in ListedType::value_variants() {
-        if filters.kind.is_some_and(|only| only != *kind) {
-            continue;
-        }
-        match kind {
-            ListedType::Debt => collect::<Debt>(&store, &mut entries, &mut strays)?,
-            ListedType::Defect => collect::<Defect>(&store, &mut entries, &mut strays)?,
-            ListedType::Risk => collect::<Risk>(&store, &mut entries, &mut strays)?,
-            ListedType::Note => collect::<Note>(&store, &mut entries, &mut strays)?,
-            ListedType::Trap => collect::<Trap>(&store, &mut entries, &mut strays)?,
-            ListedType::Alert => collect::<Alert>(&store, &mut entries, &mut strays)?,
-            ListedType::Question => collect::<Question>(&store, &mut entries, &mut strays)?,
-        }
-    }
+    let (mut entries, strays) = gather(&store, filters.kind)?;
     entries.retain(|entry| filters.keeps(entry, touches.as_ref()));
-    // Oldest written first; notes written in the same second by type, then by number.
-    entries.sort_by_key(|entry| {
-        (
-            entry.written_at,
-            EntityKind::ALL
-                .iter()
-                .position(|kind| *kind == entry.kind)
-                .unwrap_or(usize::MAX),
-            entry.number,
-        )
-    });
+    sort(&mut entries);
     let rows: Vec<Row> = entries
         .iter()
         .map(|entry| {

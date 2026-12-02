@@ -431,19 +431,30 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     Ok(links)
 }
 
-/// The missions that name an initiative, in identifier order, read from the missions:
-/// the initiative holds no list (DEC-0048). A mission that cannot be read is left out,
+/// The missions that name an initiative, in identifier order, read from the missions (the
+/// initiative holds no list, DEC-0048), then the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
 fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
-    Ok(snapshots
+    let missions = snapshots
         .iter()
         .filter(|mission| mission.mission.initiative == Some(snapshot.id))
         .map(|mission| Link {
             relation: "mission",
             row: Row::of(mission),
-        })
-        .collect())
+        });
+    // Then its live notes and open questions, in the order of `notes` (DEC-0048).
+    let notes = crate::notes::live_at(
+        store,
+        minifactory_model::note::NoteScope::Initiative(snapshot.id),
+    )?
+    .iter()
+    .map(|entry| {
+        let (relation, row) = entry.row();
+        Link { relation, row }
+    })
+    .collect::<Vec<_>>();
+    Ok(missions.chain(notes).collect())
 }
 
 fn shown<S: Shown>(
