@@ -9,7 +9,7 @@ kind = "process"
 
 `--report-time` on every test binary, 2026-12-02, 4-core container:
 
-- 2 tests take 130 s each, alone or together: `run::a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code` and `run_push::a_push_that_never_answers_holds_run_at_most_ten_seconds_at_the_end`. Their fake ssh authority sleeps 60 s per connection, and it is set before `init --authority`, which contacts the authority twice since MIS-0090 (measured: `init` with a 3-second transport takes 6 s). 120 s of each test is spent in `init`, before the behaviour under test starts. Four other tests pay the same, with 3, 6 and 8 s transports.
+- 2 tests take 130 s each, alone or together: `run::a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code` and `run_push::a_push_that_never_answers_holds_run_at_most_ten_seconds_at_the_end`. Their fake ssh authority sleeps 60 s per connection, and it is set before `init --authority`, which contacts the authority twice since MIS-0090 (measured: `init` with a 3-second transport takes 6 s). 120 s of each test is spent in `init`, before the behaviour under test starts. Six other tests pay the same, with 3, 6 and 8 s transports (the spike of MIS-0106 found two helpers, `with_ssh_authority` and `with_slow_authority`).
 - 8 store tests take 10 s or more, most of them by waiting the store lock's fixed 10-second wait (`LOCK_WAIT`) to prove a refusal.
 - In all, 33 tests take 10 s or more and account for 788 s of the 1 907 s of a full run.
 
