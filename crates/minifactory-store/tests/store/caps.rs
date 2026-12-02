@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use minifactory_model::{ContentIssue, Drive, DriveEvent, DriveId, Layout, Lifetime, Role, Scope};
+use minifactory_model::{ContentIssue, Drive, DriveEvent, DriveId, Layout, Role, Scope};
 use minifactory_store::layout::content_ref;
 use minifactory_store::{Record, Store, StoreError};
 
@@ -14,13 +14,7 @@ const MB: usize = 1024 * 1024;
 
 /// A free drive `n` named `name`, with the caps of its name.
 fn named(store: &Store, n: u32, name: &str) -> DriveId {
-    let mut drive = Drive::new(
-        drv(n),
-        name,
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(n), name, Scope::Project, Layout::Free);
     drive.writers = vec![Role::Reviewer];
     create_drive(store, drive);
     drv(n)

@@ -18,7 +18,8 @@ use crate::shown;
 pub(crate) const NAME: &str = "notebook";
 
 /// The command that creates the notebook, as DEC-0005 describes it.
-pub(crate) const CREATE: &str = "minifactory drive create --name notebook --scope shared --lifetime permanent --layout free --writer reviewer";
+pub(crate) const CREATE: &str =
+    "minifactory drive create --name notebook --scope project --layout free --writer reviewer";
 
 /// The line that opens and closes a note's front matter.
 const FENCE: &str = "+++";

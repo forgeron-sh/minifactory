@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use minifactory_model::drive::DriveCaps;
 use minifactory_model::{
-    ContentIssue, Drive, DriveId, HumanForm, Layout, Lifetime, MissionId, Readers, Role, Scope,
+    ContentIssue, Drive, DriveId, HumanForm, Layout, MissionId, Readers, Role, Scope,
 };
 use minifactory_store::layout::{content_ref, ref_of};
 use minifactory_store::{Record, Store, StoreError};
@@ -30,13 +30,7 @@ pub fn create_drive(store: &Store, drive: Drive) {
 
 /// A free drive DRV-0001 that the coder writes and everyone reads.
 pub fn free_drive(store: &Store) -> DriveId {
-    let mut drive = Drive::new(
-        drv(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(1), "scratch", Scope::Project, Layout::Free);
     drive.writers = vec![Role::Coder];
     create_drive(store, drive);
     drv(1)
@@ -356,13 +350,7 @@ fn a_save_whose_expected_head_is_stale_is_refused_naming_the_new_head_and_writes
 fn a_role_outside_writers_cannot_save_and_one_outside_readers_cannot_restore() {
     let repo = Repo::new();
     let store = repo.store();
-    let mut drive = Drive::new(
-        drv(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(1), "scratch", Scope::Project, Layout::Free);
     drive.writers = vec![Role::Coder];
     drive.readers = Readers::Only(vec![Role::Coder, Role::Reviewer]);
     create_drive(&store, drive);
@@ -498,13 +486,7 @@ fn a_save_is_refused_naming_every_file_outside_the_rules() {
 /// The free drive of [`free_drive`], with the caps of 2 MB and 200 files these tests
 /// were written against, before each drive recorded its own (DEC-0018).
 fn free_drive_of_two_mebibytes(store: &Store) -> DriveId {
-    let mut drive = Drive::new(
-        drv(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(1), "scratch", Scope::Project, Layout::Free);
     drive.writers = vec![Role::Coder];
     drive.caps = Some(DriveCaps {
         bytes: 2 * 1024 * 1024,
@@ -728,13 +710,7 @@ fn a_mission_is_created_only_with_the_drive_it_names() {
     // A drive that is not the mission's own drive as `Drive::for_mission` makes it: a
     // free layout whose only writer is the reviewer is refused, neither ref written.
     let (mission, _) = mission_with_drive();
-    let mut free = Drive::new(
-        drv(1),
-        "own",
-        Scope::Mission,
-        Lifetime::Mission,
-        Layout::Free,
-    );
+    let mut free = Drive::new(drv(1), "own", Scope::Mission, Layout::Free);
     free.writers = vec![Role::Reviewer];
     let err = store
         .create_mission_with_drive(&mission, &free, HUMAN_ACTOR)

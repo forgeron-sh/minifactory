@@ -54,16 +54,7 @@ pub fn worktree(repo: &Repo, name: &str) -> PathBuf {
 /// The human creates a free shared drive whose writers and readers are given.
 fn create(dir: &Path, name: &str, writers: &[&str], readers: &[&str]) -> Run {
     let mut args = vec![
-        "drive",
-        "create",
-        "--name",
-        name,
-        "--scope",
-        "shared",
-        "--lifetime",
-        "permanent",
-        "--layout",
-        "free",
+        "drive", "create", "--name", name, "--scope", "shared", "--layout", "free",
     ];
     for writer in writers {
         args.extend(["--writer", writer]);
@@ -103,16 +94,7 @@ fn drive_create_is_a_human_gate_refused_to_every_agent_role() {
             &repo.path,
             role,
             &[
-                "drive",
-                "create",
-                "--name",
-                "notes",
-                "--scope",
-                "shared",
-                "--lifetime",
-                "permanent",
-                "--layout",
-                "free",
+                "drive", "create", "--name", "notes", "--scope", "shared", "--layout", "free",
             ],
             "drive create",
         );
@@ -141,8 +123,6 @@ fn drive_create_records_the_fields_given() {
             "reference",
             "--scope",
             "mission",
-            "--lifetime",
-            "mission",
             "--layout",
             "imposed",
             "--writer",
@@ -170,22 +150,17 @@ fn drive_create_records_the_fields_given() {
         serde_json::json!(["reviewer"])
     );
     assert_eq!(shown["snapshot"]["readers"], "everyone");
-    assert_eq!(shown["snapshot"]["scope"], "shared");
+    assert_eq!(shown["snapshot"]["scope"], "project");
 
     // A value the model does not parse is refused on one line, writing nothing.
     let before = refs(&repo.path);
     for (option, value) in [
         ("--scope", "global"),
-        ("--lifetime", "forever"),
         ("--layout", "loose"),
         ("--writer", "robot"),
     ] {
         let mut args = vec!["drive", "create", "--name", "bad"];
-        for (name, good) in [
-            ("--scope", "shared"),
-            ("--lifetime", "permanent"),
-            ("--layout", "free"),
-        ] {
+        for (name, good) in [("--scope", "shared"), ("--layout", "free")] {
             if name != option {
                 args.extend([name, good]);
             }

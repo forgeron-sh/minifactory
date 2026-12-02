@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use minifactory_model::drive::{CleanRefusal, DriveCaps};
 use minifactory_model::{
-    ContentIssue, Drive, DriveEvent, DriveId, EntityKind, HumanForm, Layout, Lifetime, Readers,
-    Role, Scope, Snapshot, Timestamp,
+    ContentIssue, Drive, DriveEvent, DriveId, EntityKind, HumanForm, Layout, Readers, Role, Scope,
+    Snapshot, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, Record, Saved, Store, StoreError, Writer};
@@ -129,7 +129,6 @@ fn shown_head(head: Option<Head>) -> String {
 pub fn create(
     name: &str,
     scope: Scope,
-    lifetime: Lifetime,
     layout: Layout,
     writers: Vec<Role>,
     readers: Vec<Role>,
@@ -145,7 +144,7 @@ pub fn create(
     let writer = writer(&store)?;
     let drive = retried(&what, "minifactory list drives", || {
         let id = writer.allocate::<DriveId>(role_of(Actor::Human))?;
-        let mut drive = Drive::new(id, name, scope, lifetime, layout);
+        let mut drive = Drive::new(id, name, scope, layout);
         drive.writers.clone_from(&writers);
         if !readers.is_empty() {
             drive.readers = Readers::Only(readers.clone());

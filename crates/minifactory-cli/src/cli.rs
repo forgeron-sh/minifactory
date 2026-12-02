@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use minifactory_model::{EntityKind, Lane, Layout, Lifetime, Resolution, Role, Scope};
+use minifactory_model::{EntityKind, Lane, Layout, Resolution, Role, Scope};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -543,12 +543,9 @@ pub enum DriveCommand {
     Create {
         #[arg(long, allow_hyphen_values = true)]
         name: String,
-        /// mission or shared.
+        /// project, initiative, mission or session (shared reads as project).
         #[arg(long)]
         scope: Scope,
-        /// mission or permanent.
-        #[arg(long)]
-        lifetime: Lifetime,
         /// imposed or free.
         #[arg(long)]
         layout: Layout,

@@ -508,16 +508,7 @@ const GATES: [&[&str]; 10] = [
     &["mission", "resolve", "MIS-0002", "abandoned"],
     &["answer", "QST-0001", "yes"],
     &[
-        "drive",
-        "create",
-        "--name",
-        "d",
-        "--scope",
-        "shared",
-        "--lifetime",
-        "permanent",
-        "--layout",
-        "free",
+        "drive", "create", "--name", "d", "--scope", "shared", "--layout", "free",
     ],
     &["drive", "caps", "DRV-0001", "--bytes", "1000000"],
 ];

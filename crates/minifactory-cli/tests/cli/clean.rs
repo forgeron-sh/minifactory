@@ -74,16 +74,7 @@ fn notebook(dir: &Path) {
     step(
         dir,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notebook",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "notebook", "--scope", "shared", "--layout", "free",
         ],
     );
 }

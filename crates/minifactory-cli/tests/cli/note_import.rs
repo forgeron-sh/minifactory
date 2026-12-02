@@ -173,18 +173,8 @@ fn create_notebook(dir: &Path) {
     step(
         dir,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notebook",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-            "--writer",
-            "reviewer",
+            "drive", "create", "--name", "notebook", "--scope", "shared", "--layout", "free",
+            "--writer", "reviewer",
         ],
     );
 }
@@ -780,18 +770,8 @@ fn a_repository_with_no_drive_named_notebook_exits_one_and_writes_nothing() {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "scratch",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-            "--writer",
-            "reviewer",
+            "drive", "create", "--name", "scratch", "--scope", "shared", "--layout", "free",
+            "--writer", "reviewer",
         ],
     );
     for extra in [&[][..], &["--dry-run"]] {

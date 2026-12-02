@@ -2,13 +2,7 @@ use super::*;
 use crate::role::HumanForm;
 
 fn drive(writers: &[Role], readers: Readers) -> Drive {
-    let mut drive = Drive::new(
-        DriveId::new(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free);
     drive.writers = writers.to_vec();
     drive.readers = readers;
     drive
@@ -16,7 +10,7 @@ fn drive(writers: &[Role], readers: Readers) -> Drive {
 
 #[test]
 fn field_values_round_trip_through_text() {
-    for scope in [Scope::Mission, Scope::Shared] {
+    for scope in [Scope::Mission, Scope::Project] {
         assert_eq!(scope.to_string().parse::<Scope>().unwrap(), scope);
     }
     for lifetime in [Lifetime::Mission, Lifetime::Permanent] {
@@ -32,13 +26,7 @@ fn field_values_round_trip_through_text() {
 
 #[test]
 fn a_new_drive_has_no_writer_and_everyone_reads() {
-    let drive = Drive::new(
-        DriveId::new(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let drive = Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free);
     assert!(drive.writers.is_empty());
     assert_eq!(drive.readers, Readers::Everyone);
     for role in Role::ALL {
@@ -95,13 +83,7 @@ fn the_mission_drive_follows_dec_0004() {
 /// test, from the same constructor any drive uses.
 #[test]
 fn the_notebook_is_a_plain_drive_value() {
-    let mut notebook = Drive::new(
-        DriveId::new(2),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut notebook = Drive::new(DriveId::new(2), "notebook", Scope::Project, Layout::Free);
     notebook.writers = vec![Role::Reviewer];
     assert_eq!(notebook.name, "notebook");
     assert!(notebook.may_write(Role::Reviewer));
@@ -199,13 +181,7 @@ fn drives_whose_writers_read_have_no_issue() {
         Drive::for_mission(DriveId::new(3), MissionId::new(1)).issues(),
         []
     );
-    let mut notebook = Drive::new(
-        DriveId::new(2),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut notebook = Drive::new(DriveId::new(2), "notebook", Scope::Project, Layout::Free);
     notebook.writers = vec![Role::Reviewer];
     assert_eq!(notebook.issues(), []);
 }
@@ -233,7 +209,7 @@ fn a_drive_round_trips_through_its_format() {
     ))
     .unwrap();
     assert!(text.contains("\"human\""), "{text}");
-    assert!(text.contains("\"shared\""), "{text}");
+    assert!(text.contains("\"project\""), "{text}");
     let text = text.replace("\"human\"", "\"robot\"");
     assert!(serde_json::from_str::<Drive>(&text).is_err());
 }
@@ -326,21 +302,9 @@ fn a_mission_drive_of_a_done_or_abandoned_mission_may_be_cleaned() {
             "{state}"
         );
     }
-    // A shared drive whose lifetime is the mission's follows the same rule.
-    let mut shared = Drive::new(
-        DriveId::new(2),
-        "shared",
-        Scope::Shared,
-        Lifetime::Mission,
-        Layout::Free,
-    );
-    shared.writers = vec![Role::Coder];
+    // A drive owned by two finished missions is cleaned.
     assert_eq!(
-        shared.may_clean(&owner(MissionState::Done), BoundState::None),
-        Ok(())
-    );
-    assert_eq!(
-        shared.may_clean(
+        drive.may_clean(
             &[
                 (MissionId::new(3), MissionState::Done),
                 (MissionId::new(4), MissionState::Abandoned),
@@ -353,13 +317,7 @@ fn a_mission_drive_of_a_done_or_abandoned_mission_may_be_cleaned() {
 
 #[test]
 fn a_permanent_drive_is_never_cleaned() {
-    let notebook = Drive::new(
-        DriveId::new(2),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let notebook = Drive::new(DriveId::new(2), "notebook", Scope::Project, Layout::Free);
     let refused = Err(CleanRefusal::Permanent {
         drive: DriveId::new(2),
     });
@@ -471,13 +429,7 @@ const FIFTY_MB: DriveCaps = DriveCaps {
 };
 
 fn named(name: &str) -> Drive {
-    Drive::new(
-        DriveId::new(4),
-        name,
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    )
+    Drive::new(DriveId::new(4), name, Scope::Project, Layout::Free)
 }
 
 /// The drive as a store written before caps existed holds it: the same JSON, no `caps`.
@@ -709,17 +661,11 @@ fn of_scope(scope: Scope) -> Drive {
         Scope::Initiative => Drive::for_initiative(DriveId::new(1), ini(1)),
         Scope::Session => Drive::for_session(DriveId::new(1), "work", ses(1), Role::Reviewer),
         Scope::Project => {
-            let mut drive = Drive::new(
-                DriveId::new(1),
-                "refs",
-                Scope::Project,
-                Lifetime::Permanent,
-                Layout::Free,
-            );
+            let mut drive = Drive::new(DriveId::new(1), "refs", Scope::Project, Layout::Free);
             drive.writers = Scope::Project.default_writers();
             drive
         }
-        Scope::Mission | Scope::Shared => mission_drive(),
+        Scope::Mission => mission_drive(),
     }
 }
 

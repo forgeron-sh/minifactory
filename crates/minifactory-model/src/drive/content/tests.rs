@@ -1,5 +1,5 @@
 use super::*;
-use crate::drive::{Drive, Layout, Lifetime, Readers, Scope};
+use crate::drive::{Drive, Layout, Readers, Scope};
 use crate::id::{DriveId, MissionId};
 use crate::progress::MAX_MERGE_ROUNDS;
 use crate::role::{HumanForm, Role};
@@ -382,13 +382,7 @@ fn a_drive_judges_its_content_by_its_layout_and_the_limits() {
 
 #[test]
 fn a_writer_or_the_human_may_save_and_a_reader_or_the_human_may_restore() {
-    let mut drive = Drive::new(
-        DriveId::new(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free);
     drive.writers = vec![Role::Coder];
     drive.readers = Readers::Only(vec![Role::Coder, Role::Reviewer]);
     let human = Role::Human(HumanForm::Terminal);
@@ -409,17 +403,11 @@ fn a_writer_or_the_human_may_save_and_a_reader_or_the_human_may_restore() {
 
 fn clashes(paths: &[&str]) -> Vec<ContentIssue> {
     let entries: Vec<DriveEntry> = paths.iter().map(|path| text(path, 1)).collect();
-    Drive::new(
-        DriveId::new(1),
-        "scratch",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    )
-    .content_issues(&entries)
-    .into_iter()
-    .filter(|issue| matches!(issue, ContentIssue::Clash { .. }))
-    .collect()
+    Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free)
+        .content_issues(&entries)
+        .into_iter()
+        .filter(|issue| matches!(issue, ContentIssue::Clash { .. }))
+        .collect()
 }
 
 fn clash(path: &str, other: &str) -> ContentIssue {

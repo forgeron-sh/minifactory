@@ -1,6 +1,6 @@
 //! MIS-0006 milestone 4: `inbox` lists what waits on a human, oldest first.
 
-use minifactory_model::{DecisionEvent, Declaration, Drive, DriveId, Layout, Lifetime, Scope};
+use minifactory_model::{DecisionEvent, Declaration, Drive, DriveId, Layout, Scope};
 use minifactory_store::Record;
 use serde_json::Value;
 
@@ -42,13 +42,7 @@ fn waiting() -> Repo {
         .append::<Drive>(
             drive,
             None,
-            &Record::Created(Drive::new(
-                drive,
-                "notes",
-                Scope::Shared,
-                Lifetime::Permanent,
-                Layout::Free,
-            )),
+            &Record::Created(Drive::new(drive, "notes", Scope::Project, Layout::Free)),
             HUMAN_ACTOR,
         )
         .unwrap();

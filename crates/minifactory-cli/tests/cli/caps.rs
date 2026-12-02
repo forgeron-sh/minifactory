@@ -13,16 +13,7 @@ fn create(dir: &Path, name: &str) {
     step(
         dir,
         &[
-            "drive",
-            "create",
-            "--name",
-            name,
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", name, "--scope", "shared", "--layout", "free",
         ],
     );
 }

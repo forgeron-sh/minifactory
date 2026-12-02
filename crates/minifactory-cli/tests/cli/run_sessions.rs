@@ -783,17 +783,7 @@ fn shared_drive(setup: &Setup, name: &str, writer: &str) {
     step(
         &setup.repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            name,
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-            "--writer",
+            "drive", "create", "--name", name, "--scope", "shared", "--layout", "free", "--writer",
             writer,
         ],
     );

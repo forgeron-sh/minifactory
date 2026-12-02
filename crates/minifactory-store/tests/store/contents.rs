@@ -5,9 +5,7 @@
 
 use std::path::Path;
 
-use minifactory_model::{
-    DecisionId, Drive, DriveId, FixId, Layout, Lifetime, MilestoneId, MissionId, Scope,
-};
+use minifactory_model::{DecisionId, Drive, DriveId, FixId, Layout, MilestoneId, MissionId, Scope};
 use minifactory_store::layout::{self, Named, content_ref, ref_of};
 use minifactory_store::{Flagged, Store, StoreError, Stray, StrayReason};
 
@@ -26,13 +24,7 @@ fn content_commit(path: &Path, files: &[(&str, &[u8])]) -> String {
 }
 
 fn free(n: u32) -> Drive {
-    Drive::new(
-        drv(n),
-        format!("drive {n}"),
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    )
+    Drive::new(drv(n), format!("drive {n}"), Scope::Project, Layout::Free)
 }
 
 /// MIS-0001 with two milestones, and drives DRV-0001 to DRV-0006: the first five free,

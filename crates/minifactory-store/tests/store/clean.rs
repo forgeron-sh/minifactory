@@ -202,22 +202,12 @@ fn every_refused_clean_writes_nothing() {
     // A permanent drive, the notebook among them, owned or not.
     let repo = Repo::new();
     let store = repo.store();
-    let notebook = Drive::new(
-        drv(1),
-        "notebook",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let notebook = Drive::new(drv(1), "notebook", Scope::Project, Layout::Free);
     create_drive(&store, notebook);
     refused(&repo, drv(1), &CleanRefusal::Permanent { drive: drv(1) });
-    let mut declared = Drive::new(
-        drv(2),
-        "kept",
-        Scope::Mission,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut declared = Drive::new(drv(2), "kept", Scope::Mission, Layout::Free);
+    // Stored with a lifetime its scope does not give: a stored `permanent` is never cleaned.
+    declared.lifetime = Lifetime::Permanent;
     declared.writers = vec![Role::Coder];
     create_drive(&store, declared);
     mission_owning(&repo.path, 2, drv(2), MissionState::Done);
@@ -779,13 +769,7 @@ fn append_refuses_cleaned_on_a_permanent_drive_and_on_the_drive_of_a_running_mis
     let permanent = drv(7);
     create_drive(
         &store,
-        Drive::new(
-            permanent,
-            "notes",
-            Scope::Shared,
-            Lifetime::Permanent,
-            Layout::Free,
-        ),
+        Drive::new(permanent, "notes", Scope::Project, Layout::Free),
     );
     let (running, _, _) = saved_mission_drive(&repo, 1, MissionState::Running);
     let before = repo.minifactory_refs();
@@ -827,13 +811,7 @@ fn a_drive_created_already_cleaned_is_refused_by_append() {
     let store = repo.store();
     allocated_up_to(&store, drv(3));
     let before = repo.minifactory_refs();
-    let mut drive = Drive::new(
-        drv(3),
-        "notes",
-        Scope::Shared,
-        Lifetime::Permanent,
-        Layout::Free,
-    );
+    let mut drive = Drive::new(drv(3), "notes", Scope::Project, Layout::Free);
     drive.cleaned = Some(at(1));
     let result = store.append::<Drive>(drv(3), None, &Record::Created(drive), HUMAN_ACTOR);
     assert!(
@@ -849,13 +827,7 @@ fn a_drive_created_already_cleaned_is_refused_by_append() {
 fn permanent(store: &Store, n: u32) {
     create_drive(
         store,
-        Drive::new(
-            drv(n),
-            "kept",
-            Scope::Shared,
-            Lifetime::Permanent,
-            Layout::Free,
-        ),
+        Drive::new(drv(n), "kept", Scope::Project, Layout::Free),
     );
 }
 

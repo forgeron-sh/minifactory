@@ -201,18 +201,8 @@ fn every_write_command_waits_for_the_store_lock() {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "notebook",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-            "--writer",
-            "reviewer",
+            "drive", "create", "--name", "notebook", "--scope", "shared", "--layout", "free",
+            "--writer", "reviewer",
         ],
     );
     // A lock left by a writer that crashed: every write waits for it, then names it.

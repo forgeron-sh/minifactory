@@ -20,16 +20,7 @@ fn setup() -> Repo {
         step(
             &repo.path,
             &[
-                "drive",
-                "create",
-                "--name",
-                name,
-                "--scope",
-                "shared",
-                "--lifetime",
-                "permanent",
-                "--layout",
-                "free",
+                "drive", "create", "--name", name, "--scope", "shared", "--layout", "free",
             ],
         );
     }
@@ -450,16 +441,7 @@ fn an_own_drive_also_declared_is_restored_once_and_listed_first_in_json() {
     step(
         &repo.path,
         &[
-            "drive",
-            "create",
-            "--name",
-            "shared",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "shared", "--scope", "shared", "--layout", "free",
         ],
     );
     let store = repo.store();

@@ -16,17 +16,7 @@ const AGENTS: [&str; 4] = ["author", "coder", "reviewer", "fixer"];
 /// when empty).
 fn create(dir: &Path, readers: &[&str]) {
     let mut args = vec![
-        "drive",
-        "create",
-        "--name",
-        "notes",
-        "--scope",
-        "shared",
-        "--lifetime",
-        "permanent",
-        "--layout",
-        "free",
-        "--writer",
+        "drive", "create", "--name", "notes", "--scope", "shared", "--layout", "free", "--writer",
         "coder",
     ];
     for reader in readers {

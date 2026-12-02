@@ -22,7 +22,7 @@ pub mod content;
 pub use caps::DriveCaps;
 
 macro_rules! text_enum {
-    ($(#[$doc:meta])* $name:ident, $kind:literal, { $($variant:ident => $text:literal),+ $(,)? }) => {
+    ($(#[$doc:meta])* $name:ident, $kind:literal, { $($variant:ident => $text:literal),+ $(,)? }, aliases { $($alias:literal => $target:ident),* $(,)? }) => {
         $(#[$doc])*
         ///
         /// Written as its text in a snapshot, and read back through the same parser.
@@ -66,6 +66,7 @@ macro_rules! text_enum {
             fn from_str(input: &str) -> Result<Self, DriveFieldError> {
                 match input {
                     $($text => Ok($name::$variant),)+
+                    $($alias => Ok($name::$target),)*
                     other => Err(DriveFieldError {
                         field: $kind,
                         input: other.to_owned(),
@@ -79,12 +80,20 @@ macro_rules! text_enum {
 impl Scope {
     /// The lifetime a drive of this scope is created with (DEC-0047).
     pub const fn lifetime(self) -> Lifetime {
-        Lifetime::Mission
+        match self {
+            Scope::Project => Lifetime::Permanent,
+            Scope::Initiative => Lifetime::Initiative,
+            Scope::Mission | Scope::Session => Lifetime::Mission,
+        }
     }
 
     /// The writers a drive of this scope has when none is given (DEC-0047).
     pub fn default_writers(self) -> Vec<Role> {
-        Vec::new()
+        match self {
+            Scope::Project => vec![Role::Reviewer],
+            Scope::Initiative => vec![Role::Author, Role::Reviewer],
+            Scope::Mission | Scope::Session => Vec::new(),
+        }
     }
 }
 
@@ -106,16 +115,30 @@ pub struct DriveFieldError {
 }
 
 text_enum!(
-    /// Bound to one mission, or usable by several.
-    Scope, "scope", { Mission => "mission", Shared => "shared", Project => "project", Initiative => "initiative", Session => "session" }
+    /// What a drive belongs to (DEC-0047). `shared`, the scope of DEC-0004, reads as
+    /// `project`, so a drive stored before it is read by the same parser.
+    Scope, "scope", {
+        Project => "project",
+        Initiative => "initiative",
+        Mission => "mission",
+        Session => "session",
+    },
+    aliases { "shared" => Project }
 );
 text_enum!(
-    /// Removed once the mission lands or is canceled, or kept.
-    Lifetime, "lifetime", { Mission => "mission", Permanent => "permanent", Initiative => "initiative" }
+    /// Removed once what the drive belongs to is over, or kept. Set from the scope when
+    /// the drive is created ([`Scope::lifetime`]).
+    Lifetime, "lifetime", {
+        Mission => "mission",
+        Permanent => "permanent",
+        Initiative => "initiative",
+    },
+    aliases {}
 );
 text_enum!(
     /// The CLI creates the structure, or the writers choose it.
-    Layout, "layout", { Imposed => "imposed", Free => "free" }
+    Layout, "layout", { Imposed => "imposed", Free => "free" },
+    aliases {}
 );
 
 /// Who may read. Unset means everyone, which is the default of DEC-0004.
@@ -154,22 +177,18 @@ pub struct Drive {
 }
 
 impl Drive {
-    /// A drive with the defaults of DEC-0004, no writer and everyone reads, and the caps
-    /// of its name (DEC-0018).
-    pub fn new(
-        id: DriveId,
-        name: impl Into<String>,
-        scope: Scope,
-        lifetime: Lifetime,
-        layout: Layout,
-    ) -> Self {
+    /// A drive with the defaults of DEC-0004, no writer and everyone reads, the lifetime
+    /// of its scope (DEC-0047) and the caps of its name (DEC-0018). The scope's default
+    /// writers and what it binds to are the caller's: see [`Drive::for_initiative`] and
+    /// [`Drive::for_session`].
+    pub fn new(id: DriveId, name: impl Into<String>, scope: Scope, layout: Layout) -> Self {
         let name = name.into();
         let caps = Some(DriveCaps::for_name(&name));
         Self {
             id,
             name,
             scope,
-            lifetime,
+            lifetime: scope.lifetime(),
             layout,
             writers: Vec::new(),
             readers: Readers::Everyone,
@@ -180,39 +199,52 @@ impl Drive {
         }
     }
 
-    /// The drive of an active initiative (DEC-0048).
+    /// The drive of an active initiative (DEC-0048): named after it, written by the
+    /// author and the reviewers of its missions.
     pub fn for_initiative(id: DriveId, initiative: InitiativeId) -> Self {
-        let _ = initiative;
-        Self::new(
-            id,
-            "initiative",
-            Scope::Mission,
-            Lifetime::Mission,
-            Layout::Free,
-        )
+        let mut drive = Self::new(id, initiative.to_string(), Scope::Initiative, Layout::Free);
+        drive.writers = Scope::Initiative.default_writers();
+        drive.initiative = Some(initiative);
+        drive
     }
 
-    /// A drive bound to one session, written by that session's role (DEC-0047).
+    /// A drive bound to one session, written by that session's role only (DEC-0047).
     pub fn for_session(
         id: DriveId,
         name: impl Into<String>,
         session: SessionId,
         role: Role,
     ) -> Self {
-        let _ = (session, role);
-        Self::new(id, name, Scope::Mission, Lifetime::Mission, Layout::Free)
+        let mut drive = Self::new(id, name, Scope::Session, Layout::Free);
+        drive.writers = vec![role];
+        drive.session = Some(session);
+        drive
     }
 
-    /// [`Drive::may_save`] with what binds an agent: its session, and the initiative of
-    /// that session's mission.
+    /// [`Drive::may_save`] for a caller bound by what it runs in: its `session`, and the
+    /// `initiative` of that session's mission. The human is bound by neither (DEC-0010).
+    /// A session drive is saved from its session only; an initiative drive by the
+    /// author, whose role alone binds it, and by another writer only for its own
+    /// initiative (DEC-0047).
     pub fn may_save_from(
         &self,
         role: Role,
         session: Option<SessionId>,
         initiative: Option<InitiativeId>,
     ) -> bool {
-        let _ = (session, initiative);
-        self.may_save(role)
+        if role.is_human() {
+            return true;
+        }
+        if !self.may_write(role) {
+            return false;
+        }
+        match self.scope {
+            Scope::Session => session.is_some() && self.session == session,
+            Scope::Initiative => {
+                role == Role::Author || (initiative.is_some() && self.initiative == initiative)
+            }
+            Scope::Project | Scope::Mission => true,
+        }
     }
 
     /// The caps its content is judged by.
@@ -223,13 +255,7 @@ impl Drive {
     /// The drive every mission gets automatically (DEC-0004). Its identifier comes from
     /// the drive counter like any other; its name is the mission's.
     pub fn for_mission(id: DriveId, mission: MissionId) -> Self {
-        let mut drive = Self::new(
-            id,
-            mission.to_string(),
-            Scope::Mission,
-            Lifetime::Mission,
-            Layout::Imposed,
-        );
+        let mut drive = Self::new(id, mission.to_string(), Scope::Mission, Layout::Imposed);
         drive.writers = vec![Role::Coder, Role::Fixer];
         drive
     }
@@ -266,22 +292,66 @@ impl Drive {
         owners: &[(MissionId, MissionState)],
         bound: BoundState,
     ) -> Result<(), CleanRefusal> {
-        let _ = bound;
         let drive = self.id;
         match self.lifetime {
             Lifetime::Permanent => return Err(CleanRefusal::Permanent { drive }),
             Lifetime::Mission | Lifetime::Initiative => {}
         }
+        match self.scope {
+            Scope::Project => return Err(CleanRefusal::Project { drive }),
+            Scope::Initiative | Scope::Mission | Scope::Session => {}
+        }
         if let Some(at) = self.cleaned {
             return Err(CleanRefusal::Cleaned { drive, at });
         }
-        if owners.is_empty() {
-            return Err(CleanRefusal::NoMission { drive });
+        match self.scope {
+            // Unreachable for a project drive, refused above; the arm keeps the match
+            // exhaustive without an answer of its own.
+            Scope::Project => Ok(()),
+            Scope::Mission => {
+                if owners.is_empty() {
+                    return Err(CleanRefusal::NoMission { drive });
+                }
+                self.owners_finished(owners)
+            }
+            Scope::Initiative => {
+                let (Some(initiative), BoundState::Initiative(status)) = (self.initiative, bound)
+                else {
+                    return Err(CleanRefusal::NoInitiative { drive });
+                };
+                match status {
+                    InitiativeStatus::Draft | InitiativeStatus::Active => {
+                        return Err(CleanRefusal::InitiativeOpen {
+                            drive,
+                            initiative,
+                            status,
+                        });
+                    }
+                    InitiativeStatus::Done | InitiativeStatus::Abandoned => {}
+                }
+                self.owners_finished(owners)
+            }
+            Scope::Session => {
+                let BoundState::Session(mission, state) = bound else {
+                    return Err(CleanRefusal::NoSession { drive });
+                };
+                if !finished(state) {
+                    return Err(CleanRefusal::Unfinished {
+                        drive,
+                        mission,
+                        state,
+                    });
+                }
+                self.owners_finished(owners)
+            }
         }
-        // Every owner must be finished: content a running mission still reads is kept.
+    }
+
+    /// Every owner must be finished: content a running mission still reads is kept.
+    fn owners_finished(&self, owners: &[(MissionId, MissionState)]) -> Result<(), CleanRefusal> {
         match owners.iter().find(|(_, state)| !finished(*state)) {
             Some(&(mission, state)) => Err(CleanRefusal::Unfinished {
-                drive,
+                drive: self.id,
                 mission,
                 state,
             }),
@@ -402,7 +472,22 @@ impl Snapshot for Drive {
         if caps.files == 0 {
             return zero("files");
         }
-        Ok(())
+        let drive = self.id;
+        match (self.scope, self.initiative, self.session) {
+            (Scope::Initiative, None, _) => Err(SnapshotIssue::DriveWithoutInitiative { drive }),
+            (Scope::Session, _, None) => Err(SnapshotIssue::DriveWithoutSession { drive }),
+            (Scope::Initiative, Some(_), None)
+            | (Scope::Session, None, Some(_))
+            | (Scope::Project | Scope::Mission, None, None) => Ok(()),
+            (Scope::Initiative, Some(_), Some(_))
+            | (Scope::Project | Scope::Mission, _, Some(_)) => {
+                Err(SnapshotIssue::DriveForeignSession { drive })
+            }
+            (Scope::Session, Some(_), Some(_))
+            | (Scope::Project | Scope::Mission, Some(_), None) => {
+                Err(SnapshotIssue::DriveForeignInitiative { drive })
+            }
+        }
     }
 }
 

@@ -209,11 +209,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DriveCommand::Create {
                 name,
                 scope,
-                lifetime,
                 layout,
                 writers,
                 readers,
-            } => drive::create(&name, scope, lifetime, layout, writers, readers),
+            } => drive::create(&name, scope, layout, writers, readers),
             DriveCommand::Save { id, message } => drive::save(&id, message.as_deref()),
             DriveCommand::Restore { id } => drive::restore(&id),
             DriveCommand::Status { id } => drive::status(&id),

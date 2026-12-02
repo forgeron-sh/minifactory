@@ -264,18 +264,8 @@ fn a_diverged_content_ref_is_reported_by_sync_and_left_alone() {
     step(
         &pair.a,
         &[
-            "drive",
-            "create",
-            "--name",
-            "shared",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
-            "--writer",
-            "coder",
+            "drive", "create", "--name", "shared", "--scope", "shared", "--layout", "free",
+            "--writer", "coder",
         ],
     );
     sync(&pair.a, false);
@@ -318,16 +308,7 @@ fn sync_reports_content_that_cannot_be_restored() {
     step(
         &pair.a,
         &[
-            "drive",
-            "create",
-            "--name",
-            "shared",
-            "--scope",
-            "shared",
-            "--lifetime",
-            "permanent",
-            "--layout",
-            "free",
+            "drive", "create", "--name", "shared", "--scope", "shared", "--layout", "free",
         ],
     );
     sync(&pair.a, false);
