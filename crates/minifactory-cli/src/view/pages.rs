@@ -13,19 +13,39 @@ use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 pub enum Page {
     Home,
     Inbox,
+    Initiatives,
     Missions,
     Sessions,
+    Drives,
+    Notebooks,
+    Decisions,
+    Questions,
 }
 
 impl Page {
-    pub const ALL: [Self; 4] = [Self::Home, Self::Inbox, Self::Missions, Self::Sessions];
+    pub const ALL: [Self; 9] = [
+        Self::Home,
+        Self::Inbox,
+        Self::Initiatives,
+        Self::Missions,
+        Self::Sessions,
+        Self::Drives,
+        Self::Notebooks,
+        Self::Decisions,
+        Self::Questions,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",
             Self::Inbox => "Inbox",
+            Self::Initiatives => "Initiatives",
             Self::Missions => "Missions",
             Self::Sessions => "Sessions",
+            Self::Drives => "Drives",
+            Self::Notebooks => "Notebooks",
+            Self::Decisions => "Decisions",
+            Self::Questions => "Questions",
         }
     }
 
@@ -34,19 +54,29 @@ impl Page {
         match self {
             Self::Home => "⌂",
             Self::Inbox => "◆",
+            Self::Initiatives => "▲",
             Self::Missions => "◍",
             Self::Sessions => "▸",
+            Self::Drives => "▣",
+            Self::Notebooks => "✎",
+            Self::Decisions => "◇",
+            Self::Questions => "◆",
         }
     }
 
-    /// The key that shows the page, with DEC-0060's numbers: the pages that wait for a
-    /// later mission leave their digits free.
+    /// The key that shows the page, with DEC-0060's numbers; `0` is Settings, which
+    /// waits for a later mission.
     pub const fn digit(self) -> char {
         match self {
             Self::Home => '1',
             Self::Inbox => '2',
+            Self::Initiatives => '3',
             Self::Missions => '4',
             Self::Sessions => '5',
+            Self::Drives => '6',
+            Self::Notebooks => '7',
+            Self::Decisions => '8',
+            Self::Questions => '9',
         }
     }
 
@@ -58,7 +88,13 @@ impl Page {
     pub const fn has_layouts(self) -> bool {
         match self {
             Self::Missions | Self::Sessions => true,
-            Self::Home | Self::Inbox => false,
+            Self::Home
+            | Self::Inbox
+            | Self::Initiatives
+            | Self::Drives
+            | Self::Notebooks
+            | Self::Decisions
+            | Self::Questions => false,
         }
     }
 
@@ -90,13 +126,14 @@ pub struct Entry {
     pub count: Option<usize>,
 }
 
-/// The sidebar below the project's name: the top pages, the Workshop pages, and the two
-/// counts at the bottom.
+/// The sidebar below the project's name: the top pages, the Workshop and Ledger pages, and
+/// the two counts at the bottom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sidebar {
     pub project: String,
     pub top: Vec<Entry>,
     pub workshop: Vec<Entry>,
+    pub ledger: Vec<Entry>,
     pub running: usize,
     pub queued: usize,
 }
@@ -110,8 +147,35 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
             entry(Page::Inbox, Some(count(snapshot, Section::Waiting))),
         ],
         workshop: vec![
+            entry(Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
             entry(Page::Missions, Some(snapshot.missions.len())),
             entry(Page::Sessions, Some(snapshot.sessions.len())),
+        ],
+        ledger: vec![
+            entry(Page::Drives, Some(snapshot.ledger.drives.len())),
+            entry(
+                Page::Notebooks,
+                Some(
+                    snapshot
+                        .ledger
+                        .notes
+                        .iter()
+                        .filter(|note| note.live)
+                        .count(),
+                ),
+            ),
+            entry(Page::Decisions, Some(snapshot.ledger.decisions.len())),
+            entry(
+                Page::Questions,
+                Some(
+                    snapshot
+                        .ledger
+                        .questions
+                        .iter()
+                        .filter(|question| question.answer.is_none())
+                        .count(),
+                ),
+            ),
         ],
         running: snapshot.running_count(),
         queued: snapshot.queued.len(),

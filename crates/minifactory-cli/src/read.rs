@@ -439,14 +439,25 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     Ok(links)
 }
 
+/// The missions of `missions` that name the initiative, in their order: what `show` of an
+/// initiative lists, and what the view counts for its progress.
+pub(crate) fn missions_of<'a>(
+    missions: impl IntoIterator<Item = &'a MissionSnapshot>,
+    initiative: InitiativeId,
+) -> Vec<&'a MissionSnapshot> {
+    missions
+        .into_iter()
+        .filter(|mission| mission.mission.initiative == Some(initiative))
+        .collect()
+}
+
 /// The missions that name an initiative, in identifier order, read from the missions (the
 /// initiative holds no list, DEC-0048), then the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
 fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
-    let missions = snapshots
-        .iter()
-        .filter(|mission| mission.mission.initiative == Some(snapshot.id))
+    let missions = missions_of(&snapshots, snapshot.id)
+        .into_iter()
         .map(|mission| Link {
             relation: "mission",
             row: Row::of(mission),

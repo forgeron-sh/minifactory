@@ -4,17 +4,25 @@
 pub(crate) mod act;
 mod app;
 mod draw;
+pub(crate) mod ledger;
 pub(crate) mod model;
 pub(crate) mod pages;
+pub(crate) mod selector;
 
 #[cfg(test)]
 mod act_tests;
+#[cfg(test)]
+mod ledger_draw_tests;
+#[cfg(test)]
+mod ledger_tests;
 #[cfg(test)]
 mod pages_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod selector_tests;
 #[cfg(test)]
 mod shell_tests;
 #[cfg(test)]
@@ -44,6 +52,7 @@ use self::act::{Act, result_line};
 use self::app::{App, Flow};
 use self::draw::draw;
 use self::model::Snapshot;
+use self::selector::{Choice, ProjectList, Switcher};
 
 /// How often the store is read again (DEC-0027).
 pub const REFRESH: Duration = Duration::from_secs(2);
@@ -136,6 +145,31 @@ pub trait World {
     fn carry(&mut self, act: &Act) -> Result<Output>;
     /// The signals the process has caught: the loop starts nothing new once one is.
     fn raised(&self) -> Raised;
+    /// Where the view runs: with a project selector, or inside the overview.
+    fn context(&self) -> Context {
+        Context::default()
+    }
+    /// What the project selector lists.
+    fn projects(&mut self, _now: Timestamp) -> ProjectList {
+        ProjectList::default()
+    }
+    /// Opens `choice` and reads it, or returns to the starting repository.
+    fn switch(&mut self, _choice: &Choice, _now: Timestamp) -> Result<Snapshot, Failure> {
+        Err(Failure::new(
+            "cannot open the project",
+            "this view has no selector",
+            None,
+        ))
+    }
+}
+
+/// Where the view runs, for what it offers and how it says quit (DEC-0060).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Context {
+    /// The project selector is bound: `view` alone has it, a project of `view --all` not.
+    pub selector: bool,
+    /// `q` goes back to the overview instead of quitting.
+    pub back: bool,
 }
 
 /// Whether `key` is Ctrl-C pressed, in the raw mode that makes it a key.
@@ -180,7 +214,7 @@ pub fn event_loop<B: Backend>(
     world: &mut impl World,
     read_only: bool,
 ) -> Result<Exit> {
-    let app = App::new(world.read(crate::write::now())?);
+    let app = App::new(world.read(crate::write::now())?).with_context(world.context());
     let mut app = if read_only { app.read_only() } else { app };
     let mut last = Instant::now();
     loop {
@@ -209,6 +243,14 @@ pub fn event_loop<B: Backend>(
                     app.finish(result_line(&world.carry(&act)));
                     reread = true;
                 }
+                Flow::Projects => app.list_projects(world.projects(crate::write::now())),
+                Flow::Switch(choice) => {
+                    match world.switch(&choice, crate::write::now()) {
+                        Ok(snapshot) => app.switched(snapshot, &choice),
+                        Err(failure) => app.finish(failure.to_string()),
+                    }
+                    last = Instant::now();
+                }
                 Flow::Continue => {}
             }
         }
@@ -220,23 +262,63 @@ pub fn event_loop<B: Backend>(
 }
 
 /// The store of the repository, and the actor the acts run as.
-struct Live<'a> {
-    store: &'a minifactory_store::Store,
+pub(crate) struct Live<'a> {
+    switcher: Switcher<'a>,
     actor: crate::actor::Actor,
-    watch: &'a Watch,
+    raised: &'a dyn Fn() -> Raised,
+}
+
+impl<'a> Live<'a> {
+    pub(crate) fn new(
+        store: &'a minifactory_store::Store,
+        actor: crate::actor::Actor,
+        file: Result<std::path::PathBuf, String>,
+        raised: &'a dyn Fn() -> Raised,
+    ) -> Self {
+        Self {
+            switcher: Switcher::new(store, file),
+            actor,
+            raised,
+        }
+    }
 }
 
 impl World for Live<'_> {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
-        model::read(self.store, now)
+        model::read(self.switcher.store(), now)
     }
 
     fn carry(&mut self, act: &Act) -> Result<Output> {
-        act.run(self.store, self.actor)
+        // No act key is bound on a project of the selector; this is the second lock.
+        if self.switcher.viewing() {
+            return Err(Failure::new(
+                "cannot act",
+                "a project opened from the selector is only read",
+                None,
+            )
+            .into());
+        }
+        act.run(self.switcher.store(), self.actor)
     }
 
     fn raised(&self) -> Raised {
-        self.watch.pending()
+        (self.raised)()
+    }
+
+    fn context(&self) -> Context {
+        Context {
+            selector: true,
+            back: false,
+        }
+    }
+
+    fn projects(&mut self, now: Timestamp) -> ProjectList {
+        self.switcher.list(now)
+    }
+
+    fn switch(&mut self, choice: &Choice, now: Timestamp) -> Result<Snapshot, Failure> {
+        self.switcher.switch(choice)?;
+        model::read(self.switcher.store(), now).inspect_err(|_| self.switcher.go_home())
     }
 }
 
@@ -268,11 +350,13 @@ pub fn run(read_only: bool) -> Result<Output> {
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        let mut world = Live {
-            store: &store,
+        let raised = || watch.pending();
+        let mut world = Live::new(
+            &store,
             actor,
-            watch: &watch,
-        };
+            crate::overview::projects::path().map_err(|why| why.to_string()),
+            &raised,
+        );
         event_loop(
             &mut terminal,
             &mut Keys::new(&|| watch.raised()),

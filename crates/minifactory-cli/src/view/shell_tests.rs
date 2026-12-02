@@ -19,7 +19,7 @@ use super::screen_tests::{key, refs, screen_of};
 use super::tests::{Fixture, seeded};
 use crate::actor::Actor;
 
-fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBackend> {
+pub(super) fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBackend> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
     terminal
         .draw(|frame| draw_with(frame, app, colour))
@@ -27,11 +27,11 @@ fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBack
     terminal
 }
 
-fn app_of(f: &Fixture) -> App {
+pub(super) fn app_of(f: &Fixture) -> App {
     App::new(read(&f.store, f.now).expect("reads"))
 }
 
-fn press_all(app: &mut App, keys: Vec<crossterm::event::KeyEvent>) {
+pub(super) fn press_all(app: &mut App, keys: Vec<crossterm::event::KeyEvent>) {
     for event in keys {
         app.press(event);
     }
@@ -121,15 +121,16 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
     }
     for word in [
         "Initiatives",
+        "Ledger",
         "Drives",
         "Notebooks",
         "Decisions",
         "Questions",
-        "Settings",
-        "Ledger",
     ] {
-        assert!(!screen.contains(word), "{word}:\n{screen}");
+        assert!(side.contains(word), "{word}:\n{side}");
     }
+    // Settings waits for MIS-0104.
+    assert!(!screen.contains("Settings"), "{screen}");
     // The counts: Inbox holds missions, Missions every mission, Sessions every session.
     assert_eq!(super::act_tests::waiting_count(&screen), "Inbox 2");
     let row = |name: &str| {
@@ -386,20 +387,25 @@ fn without_colour_the_layout_is_the_same_and_only_the_styles_go() {
 }
 
 #[test]
-fn digits_show_home_inbox_missions_and_sessions_and_the_other_digits_do_nothing() {
+fn digits_show_the_pages_and_zero_does_nothing_until_settings_exists() {
     use super::pages::Page;
     let f = seeded();
     for (digit, page) in [
         ('1', Page::Home),
         ('2', Page::Inbox),
+        ('3', Page::Initiatives),
         ('4', Page::Missions),
         ('5', Page::Sessions),
+        ('6', Page::Drives),
+        ('7', Page::Notebooks),
+        ('8', Page::Decisions),
+        ('9', Page::Questions),
     ] {
         let mut app = app_of(&f);
         assert_eq!(app.press(k(digit)), Flow::Continue);
         assert_eq!(app.page, page, "{digit}");
     }
-    for digit in ['3', '6', '7', '8', '9', '0'] {
+    for digit in ['0'] {
         for start in ['1', '2', '4', '5'] {
             let mut app = app_of(&f);
             app.press(k(start));
@@ -456,6 +462,9 @@ fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.focus, Focus::Sidebar);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Inbox);
+    // Initiatives sits between Inbox and Missions.
+    app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Initiatives);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Sessions);
@@ -906,7 +915,7 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "1 2 4 5 pages   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+        "1-9 pages   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
     );
     // The keys of the selected item come first, then the same order.
     let mut app = app_of(&f);
@@ -914,6 +923,6 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   1 2 4 5 pages   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+        "a answer   1-9 pages   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
     );
 }
