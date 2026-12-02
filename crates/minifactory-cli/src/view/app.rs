@@ -183,8 +183,13 @@ pub struct App {
     pub focus: Focus,
     pub home: Cursor,
     pub inbox: Cursor,
+    pub initiatives: Cursor,
     pub missions: Cursor,
     pub sessions: Cursor,
+    pub drives: Cursor,
+    pub notebooks: Cursor,
+    pub decisions: Cursor,
+    pub questions: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     pub detail: Option<Detail>,
@@ -215,8 +220,13 @@ impl App {
             focus: Focus::Content,
             home: Cursor::default(),
             inbox: Cursor::default(),
+            initiatives: Cursor::default(),
             missions: Cursor::default(),
             sessions: Cursor::default(),
+            drives: Cursor::default(),
+            notebooks: Cursor::default(),
+            decisions: Cursor::default(),
+            questions: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             detail: None,
@@ -245,8 +255,13 @@ impl App {
         match page {
             Page::Home => &self.home,
             Page::Inbox => &self.inbox,
+            Page::Initiatives => &self.initiatives,
             Page::Missions => &self.missions,
             Page::Sessions => &self.sessions,
+            Page::Drives => &self.drives,
+            Page::Notebooks => &self.notebooks,
+            Page::Decisions => &self.decisions,
+            Page::Questions => &self.questions,
         }
     }
 
@@ -254,8 +269,13 @@ impl App {
         match page {
             Page::Home => &mut self.home,
             Page::Inbox => &mut self.inbox,
+            Page::Initiatives => &mut self.initiatives,
             Page::Missions => &mut self.missions,
             Page::Sessions => &mut self.sessions,
+            Page::Drives => &mut self.drives,
+            Page::Notebooks => &mut self.notebooks,
+            Page::Decisions => &mut self.decisions,
+            Page::Questions => &mut self.questions,
         }
     }
 
@@ -279,6 +299,12 @@ impl App {
                 sessions(&self.snapshot, now).iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
+            // Declared for the tests of MIS-0101: the rows come with its code.
+            Page::Initiatives
+            | Page::Drives
+            | Page::Notebooks
+            | Page::Decisions
+            | Page::Questions => Shape::List(0),
         }
     }
 
@@ -324,6 +350,11 @@ impl App {
                     origin: Origin::Session,
                 })
             }
+            Page::Initiatives
+            | Page::Drives
+            | Page::Notebooks
+            | Page::Decisions
+            | Page::Questions => None,
         }
     }
 
@@ -607,7 +638,13 @@ impl App {
             Action::Layout => match self.page {
                 Page::Missions => self.missions_layout = self.missions_layout.other(),
                 Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
-                Page::Home | Page::Inbox => {}
+                Page::Home
+                | Page::Inbox
+                | Page::Initiatives
+                | Page::Drives
+                | Page::Notebooks
+                | Page::Decisions
+                | Page::Questions => {}
             },
             Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
         }

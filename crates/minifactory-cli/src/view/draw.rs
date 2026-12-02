@@ -399,6 +399,10 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                 }
             }
         }
+        // Declared for the tests of MIS-0101: the pages are drawn with its code.
+        Page::Initiatives | Page::Drives | Page::Notebooks | Page::Decisions | Page::Questions => {
+            topbar(frame, win, app.page.title(), None, pal);
+        }
         Page::Sessions => {
             let layout = app.sessions_layout;
             topbar(frame, win, "Sessions", Some(layout), pal);

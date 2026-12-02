@@ -4,11 +4,14 @@
 pub(crate) mod act;
 mod app;
 mod draw;
+pub(crate) mod ledger;
 pub(crate) mod model;
 pub(crate) mod pages;
 
 #[cfg(test)]
 mod act_tests;
+#[cfg(test)]
+mod ledger_tests;
 #[cfg(test)]
 mod pages_tests;
 #[cfg(test)]

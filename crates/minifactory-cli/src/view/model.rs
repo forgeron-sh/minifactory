@@ -78,6 +78,8 @@ pub struct Snapshot {
     /// How many missions are `done` or `abandoned` and placed under DONE, whatever the
     /// section lists of them.
     pub done_total: usize,
+    /// The records the ledger pages list.
+    pub ledger: super::ledger::Ledger,
 }
 
 /// What decides the section of a mission.
@@ -218,6 +220,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         missions,
         places,
         done_total,
+        ledger: super::ledger::Ledger::default(),
     })
 }
 
