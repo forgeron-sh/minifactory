@@ -1,7 +1,7 @@
 +++
 id = "MIS-0112"
 title = "Flow: the orchestrator runs up to three building agents, reuses the coder's record, launches nothing under nohup, and leaves no process behind"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
