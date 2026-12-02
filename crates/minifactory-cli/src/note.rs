@@ -16,8 +16,9 @@ use minifactory_model::plain_note::{Note, NoteEvent};
 use minifactory_model::risk::{Risk, RiskEvent};
 use minifactory_model::trap::{Trap, TrapEvent};
 use minifactory_model::{
-    Decision, Drive, DriveId, EntityId, FixSnapshot, Initiative, InitiativeId, MilestoneSnapshot,
-    MissionId, MissionSnapshot, NumberedId, Question, Refusal, Role, Session, SessionId, Timestamp,
+    Decision, Drive, DriveId, EntityId, FixSnapshot, Initiative, InitiativeId, InitiativeStatus,
+    MilestoneSnapshot, MissionId, MissionSnapshot, NumberedId, Question, Refusal, Role, Session,
+    SessionId, Timestamp,
 };
 use minifactory_store::{Record, Store, StoreError, Stored};
 use serde_json::json;
@@ -497,7 +498,9 @@ struct Draft {
 fn write_refusal(error: NoteError) -> Failure {
     let refused = matches!(
         error,
-        NoteError::NotItsMission { .. } | NoteError::ProjectScope { .. }
+        NoteError::NotItsMission { .. }
+            | NoteError::NotItsInitiative { .. }
+            | NoteError::ProjectScope { .. }
     );
     let failure = Failure::new(WRITE, error, Some(WRITE_FIX.to_owned()));
     if refused { failure.refused() } else { failure }
@@ -557,6 +560,48 @@ pub(crate) fn point_at(what: &str, store: &Store, link: &NoteLink, fix: &str) ->
     }
 }
 
+/// Fails when the mission or initiative a scope names is not in this clone, or when the
+/// initiative is not `active`: DEC-0048 gives notes to an active initiative, so a draft,
+/// done or abandoned one takes none, whoever writes. The project always exists.
+pub(crate) fn check_scope_exists(what: &str, store: &Store, scope: NoteScope) -> Result<(), Fault> {
+    match scope {
+        NoteScope::Project => Ok(()),
+        NoteScope::Mission(mission) => {
+            if present::<MissionSnapshot>(store, mission)? {
+                Ok(())
+            } else {
+                Err(Failure::new(
+                    what,
+                    format!("scope {mission} does not exist in this repository"),
+                    Some("minifactory list missions".to_owned()),
+                )
+                .into())
+            }
+        }
+        NoteScope::Initiative(initiative) => match store.read::<Initiative>(initiative)? {
+            None => Err(Failure::new(
+                what,
+                format!("scope {initiative} does not exist in this repository"),
+                Some("minifactory list initiatives".to_owned()),
+            )
+            .into()),
+            Some(entry) => match entry.snapshot.status {
+                InitiativeStatus::Active => Ok(()),
+                status @ (InitiativeStatus::Draft
+                | InitiativeStatus::Done
+                | InitiativeStatus::Abandoned) => Err(Failure::new(
+                    what,
+                    format!(
+                        "scope {initiative} is {status}: only an active initiative takes notes"
+                    ),
+                    Some(format!("minifactory show {initiative}")),
+                )
+                .into()),
+            },
+        },
+    }
+}
+
 /// Writes one note of type `K` for `actor`, which `make` builds from its identifier.
 fn create<K: Kind>(
     store: &Store,
@@ -596,16 +641,7 @@ fn create<K: Kind>(
         // known yet: the only check it changes is a link to the note itself, which names
         // an identifier no clone holds, so the existence checks below refuse it first.
         make(K::Id::from_number(u32::MAX), author, place).map_err(write_refusal)?;
-        if let NoteScope::Mission(mission) = draft.scope
-            && !present::<MissionSnapshot>(writer.store(), mission)?
-        {
-            return Err(Failure::new(
-                WRITE,
-                format!("scope {mission} does not exist in this repository"),
-                Some("minifactory list missions".to_owned()),
-            )
-            .into());
-        }
+        check_scope_exists(WRITE, writer.store(), draft.scope)?;
         for link in &draft.links {
             point_at(WRITE, writer.store(), link, "minifactory list missions")?;
         }

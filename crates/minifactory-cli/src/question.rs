@@ -4,8 +4,8 @@
 use anyhow::Result;
 use minifactory_model::note::{NoteAuthor, NoteError, NoteScope};
 use minifactory_model::{
-    EntityKind, MissionSnapshot, Question, QuestionError, QuestionEvent, QuestionId, Role, Session,
-    SessionEnd, SessionId, Snapshot,
+    EntityKind, Question, QuestionError, QuestionEvent, QuestionId, Role, Session, SessionEnd,
+    SessionId, Snapshot,
 };
 use minifactory_store::{Record, Store};
 use serde_json::json;
@@ -13,7 +13,9 @@ use serde_json::json;
 use crate::actor::{Actor, require_human};
 use crate::drive::role_of;
 use crate::failure::Failure;
-use crate::note::{parse_link, parse_scope, place_of, point_at, present, scope_text, usage_with};
+use crate::note::{
+    check_scope_exists, parse_link, parse_scope, place_of, point_at, scope_text, usage_with,
+};
 use crate::output::Output;
 use crate::run::SESSION_VAR;
 use crate::shown;
@@ -128,7 +130,11 @@ fn rule(error: QuestionError) -> Failure {
     let refused = matches!(
         error,
         QuestionError::NotAnAgent { .. }
-            | QuestionError::Note(NoteError::NotItsMission { .. } | NoteError::ProjectScope { .. })
+            | QuestionError::Note(
+                NoteError::NotItsMission { .. }
+                    | NoteError::NotItsInitiative { .. }
+                    | NoteError::ProjectScope { .. }
+            )
     );
     let failure = Failure::new(ASK, error, Some(ASK_FIX.to_owned()));
     if refused { failure.refused() } else { failure }
@@ -169,7 +175,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     if actor == Actor::Human && scope.is_none() {
         return Err(usage_with(
             ASK,
-            "the human asks at a scope: pass --scope project or --scope <MIS-ID>",
+            "the human asks at a scope: pass --scope project, --scope <MIS-ID> or --scope <INI-ID>",
             ASK_FIX,
         )
         .into());
@@ -231,16 +237,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
             now(),
         )
         .map_err(rule)?;
-        if let NoteScope::Mission(mission) = scope
-            && !present::<MissionSnapshot>(writer.store(), mission)?
-        {
-            return Err(Failure::new(
-                ASK,
-                format!("scope {mission} does not exist in this repository"),
-                Some("minifactory list missions".to_owned()),
-            )
-            .into());
-        }
+        check_scope_exists(ASK, writer.store(), scope)?;
         for link in &links {
             point_at(ASK, writer.store(), link, "minifactory list missions")?;
         }
