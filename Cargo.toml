@@ -26,3 +26,8 @@ unwrap_used = "deny"
 panic = "deny"
 indexing_slicing = "deny"
 allow_attributes = "deny"
+
+# Dependencies (gix, hashing, compression) built with optimisation in the dev
+# and test profiles; the workspace's own crates keep the default.
+[profile.dev.package."*"]
+opt-level = 2
