@@ -30,7 +30,7 @@ The two 60 s tests are under 20 s. My times were taken with ten processes in par
 
 ## Eight or nine
 
-The mission's eight is right for its scope. Callers: `with_ssh_authority` x7 (run_push 126, 160, 205; run_sessions 1086, 1126, plus none other), `with_slow_authority` x3, inline x1 in run.rs. That makes nine affected sites; the one at run_push.rs:160 is `an_interrupt_during_a_heartbeat_push_...`, which Scope names out of scope. The coder is right that nine tests run through the changed helper (the heartbeat test cannot be avoided, it shares the helper) and right to measure it; it passes at 12.34 s. The eight are the mission's.
+The mission's eight is right for its scope. Callers: `with_ssh_authority` x5 (run_push 126, 160, 205; run_sessions 1086, 1126), `with_slow_authority` x3, inline x1 in run.rs. That makes nine affected sites; the one at run_push.rs:160 is `an_interrupt_during_a_heartbeat_push_...`, which Scope names out of scope. The coder is right that nine tests run through the changed helper (the heartbeat test cannot be avoided, it shares the helper) and right to measure it; it passes at 12.34 s. The eight are the mission's.
 
 ## Checklist
 
@@ -49,7 +49,7 @@ Tests counting `minifactory sync` warnings or pushes: the heartbeat-push tests (
 
 ## Accepted risk (DEC-0066)
 
-Five tests stay over 10 s: 13.21, 29.09, 19.55, 11.34, 12.88, 13.11 s (six of the eight are over; the slow push they prove takes that long by design), listed here as the mission asks.
+Five tests stay over 10 s by design of the slow push they prove: the 6, 8 and 3 s tests at 13.21, 29.09, 19.55, 12.88 and 13.11 s (mine, under load), listed as the mission asks. The two 60 s tests and the creation-push test sit near 11 s, at the edge.
 
 ## Notebook candidates
 
