@@ -1,7 +1,7 @@
 +++
 id = "MIS-0090"
 title = "Drives: `init` creates the project drive, and each session `run` launches starts with its own drive"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

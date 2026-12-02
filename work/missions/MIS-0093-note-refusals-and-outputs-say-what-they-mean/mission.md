@@ -1,7 +1,7 @@
 +++
 id = "MIS-0093"
 title = "Notes and questions: refusals and outputs say what they mean, the six note types are written once, and nineteen notebook notes are closed"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
