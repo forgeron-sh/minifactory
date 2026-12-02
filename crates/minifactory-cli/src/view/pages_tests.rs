@@ -264,6 +264,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
         .top
         .iter()
         .chain(&side.workshop)
+        .chain(&side.ledger)
         .map(|entry| (entry.page, entry.count))
         .collect();
     assert_eq!(
@@ -271,8 +272,26 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
         [
             (Page::Home, None),
             (Page::Inbox, Some(n.need)),
+            (Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
             (Page::Missions, Some(snapshot.missions.len())),
             (Page::Sessions, Some(snapshot.sessions.len())),
+            (Page::Drives, Some(snapshot.ledger.drives.len())),
+            (
+                Page::Notebooks,
+                Some(snapshot.ledger.notes.iter().filter(|n| n.live).count())
+            ),
+            (Page::Decisions, Some(snapshot.ledger.decisions.len())),
+            (
+                Page::Questions,
+                Some(
+                    snapshot
+                        .ledger
+                        .questions
+                        .iter()
+                        .filter(|q| q.answer.is_none())
+                        .count()
+                )
+            ),
         ]
     );
 }

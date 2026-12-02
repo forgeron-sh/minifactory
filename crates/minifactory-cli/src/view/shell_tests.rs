@@ -462,6 +462,9 @@ fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.focus, Focus::Sidebar);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Inbox);
+    // Initiatives sits between Inbox and Missions.
+    app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Initiatives);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Sessions);

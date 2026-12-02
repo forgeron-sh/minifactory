@@ -1,9 +1,10 @@
 //! The state of the shell and what each key does to it. No terminal here.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use minifactory_model::{MissionState, Resolution, Timestamp};
+use minifactory_model::{DecisionStatus, MissionState, Resolution, Timestamp};
 
 use super::act::{Act, release_command};
+use super::ledger::{decisions, drives, initiatives, notes, questions};
 use super::model::Snapshot;
 use super::model::detail;
 use super::pages::{Layout, Page, inbox, missions, sessions};
@@ -145,6 +146,12 @@ pub enum Origin {
     Mission,
     /// A row or a card of Sessions: nothing there is an item of DEC-0028.
     Session,
+    /// A row of Decisions: a proposed one is accepted or rejected.
+    Decision,
+    /// A row of Questions: an open one is answered.
+    Question,
+    /// A row of Initiatives, Drives or Notebooks: nothing there is an item of DEC-0028.
+    Record,
 }
 
 /// An open detail: the text of `show` for one item, inside the content frame.
@@ -200,6 +207,13 @@ pub struct App {
     pub read_only: bool,
     /// The line of the last act's result, until the next key.
     pub result: Option<String>,
+}
+
+fn picked(id: &str, origin: Origin) -> Picked {
+    Picked {
+        id: id.to_owned(),
+        origin,
+    }
 }
 
 fn step(at: usize, len: usize, down: bool) -> usize {
@@ -299,12 +313,11 @@ impl App {
                 sessions(&self.snapshot, now).iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
-            // Declared for the tests of MIS-0101: the rows come with its code.
-            Page::Initiatives
-            | Page::Drives
-            | Page::Notebooks
-            | Page::Decisions
-            | Page::Questions => Shape::List(0),
+            Page::Initiatives => Shape::List(initiatives(&self.snapshot).len()),
+            Page::Drives => Shape::List(drives(&self.snapshot, now).len()),
+            Page::Notebooks => Shape::List(notes(&self.snapshot, now).len()),
+            Page::Decisions => Shape::List(decisions(&self.snapshot).len()),
+            Page::Questions => Shape::List(questions(&self.snapshot, now).len()),
         }
     }
 
@@ -350,11 +363,21 @@ impl App {
                     origin: Origin::Session,
                 })
             }
-            Page::Initiatives
-            | Page::Drives
-            | Page::Notebooks
-            | Page::Decisions
-            | Page::Questions => None,
+            Page::Initiatives => initiatives(&self.snapshot)
+                .get(cursor.list)
+                .map(|row| picked(&row.id, Origin::Record)),
+            Page::Drives => drives(&self.snapshot, now)
+                .get(cursor.list)
+                .map(|row| picked(&row.id, Origin::Record)),
+            Page::Notebooks => notes(&self.snapshot, now)
+                .get(cursor.list)
+                .map(|row| picked(&row.id, Origin::Record)),
+            Page::Decisions => decisions(&self.snapshot)
+                .get(cursor.list)
+                .map(|row| picked(&row.id, Origin::Decision)),
+            Page::Questions => questions(&self.snapshot, now)
+                .get(cursor.list)
+                .map(|row| picked(&row.id, Origin::Question)),
         }
     }
 
@@ -552,7 +575,23 @@ impl App {
                     _ => None,
                 })?,
             Origin::Mission => self.mission_kind(&id)?,
-            Origin::Session => return None,
+            Origin::Decision => self
+                .snapshot
+                .ledger
+                .decisions
+                .iter()
+                .find(|decision| decision.id.to_string() == id)
+                .filter(|decision| decision.status == DecisionStatus::Proposed)
+                .map(|_| Kind::Proposed)?,
+            Origin::Question => self
+                .snapshot
+                .ledger
+                .questions
+                .iter()
+                .find(|question| question.id.to_string() == id)
+                .filter(|question| question.answer.is_none())
+                .map(|_| Kind::Question)?,
+            Origin::Session | Origin::Record => return None,
         };
         Some((id, kind))
     }

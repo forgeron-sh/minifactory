@@ -14,6 +14,11 @@ use super::tests::Fixture;
 use crate::actor::Actor;
 use crossterm::event::KeyCode;
 
+/// The keys of each part, one after the other.
+fn keys_of(parts: &[Vec<crossterm::event::KeyEvent>]) -> Vec<crossterm::event::KeyEvent> {
+    parts.concat()
+}
+
 fn lines_of(screen: &str) -> Vec<&str> {
     screen.lines().collect()
 }
@@ -417,7 +422,7 @@ fn v_and_x_on_a_proposed_decision_confirm_as_on_inbox_and_write_the_same_records
             &f,
             Actor::Human,
             true,
-            vec![typed("8"), vec![k(key_of)]].concat(),
+            keys_of(&[typed("8"), vec![k(key_of)]]),
         );
         assert!(!screen.contains("[y] run"), "{screen}");
     }
@@ -459,7 +464,7 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     let before = refs(&f);
     // Decisions: the first row is accepted, the last proposed.
     for act in ['v', 'x', 'a', 'u', 'd', 'h'] {
-        let screen = play(&f, vec![typed("8"), vec![k(act)]].concat());
+        let screen = play(&f, keys_of(&[typed("8"), vec![k(act)]]));
         assert!(
             !screen.contains("[y] run"),
             "{act} on an accepted decision:\n{screen}"
@@ -469,7 +474,7 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     for act in ['a', 'u', 'd', 'h'] {
         let screen = play(
             &f,
-            vec![typed("8"), to_proposed.clone(), vec![k(act)]].concat(),
+            keys_of(&[typed("8"), to_proposed.clone(), vec![k(act)]]),
         );
         assert!(
             !screen.contains("[y] run"),
@@ -480,24 +485,24 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     for act in ['v', 'x'] {
         let screen = play(
             &f,
-            vec![typed("8"), to_proposed.clone(), vec![k(act)]].concat(),
+            keys_of(&[typed("8"), to_proposed.clone(), vec![k(act)]]),
         );
         assert!(screen.contains("[y] run"), "{act} on DEC-0001:\n{screen}");
     }
     // Questions: the first row is answered, the second open; no other key acts.
-    let screen = play(&f, vec![typed("9"), typed("a")].concat());
+    let screen = play(&f, keys_of(&[typed("9"), typed("a")]));
     assert!(
         !screen.contains("answer QST"),
         "a on an answered question:\n{screen}"
     );
     let down = vec![key(KeyCode::Down)];
-    let screen = play(&f, vec![typed("9"), down.clone(), typed("a")].concat());
+    let screen = play(&f, keys_of(&[typed("9"), down.clone(), typed("a")]));
     assert!(
         screen.contains("answer QST-0004"),
         "a on an open question:\n{screen}"
     );
     for act in ['v', 'x', 'u', 'd', 'h'] {
-        let screen = play(&f, vec![typed("9"), down.clone(), vec![k(act)]].concat());
+        let screen = play(&f, keys_of(&[typed("9"), down.clone(), vec![k(act)]]));
         assert!(
             !screen.contains("[y] run"),
             "{act} on a question:\n{screen}"
@@ -507,7 +512,7 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     // Initiatives, Drives and Notebooks have no act key at all.
     for digit in ["3", "6", "7"] {
         for act in ['a', 'v', 'x', 'u', 'd', 'h'] {
-            let screen = play(&f, vec![typed(digit), vec![k(act), k('y')]].concat());
+            let screen = play(&f, keys_of(&[typed(digit), vec![k(act), k('y')]]));
             assert!(
                 !screen.contains("[y] run"),
                 "{act} on page {digit}:\n{screen}"
