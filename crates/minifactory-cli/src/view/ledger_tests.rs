@@ -161,7 +161,7 @@ fn note(f: &Fixture, kind: NoteType, title: &str) -> String {
 
 /// The ledger of every kind: four initiatives (one of each status), seven drives, thirteen
 /// notes, five decisions and four questions. See the tests for the order.
-fn ledger() -> Fixture {
+pub(super) fn ledger() -> Fixture {
     let f = seeded();
     let draft = f.initiative("Draft initiative", vec![]);
     let active = f.initiative(

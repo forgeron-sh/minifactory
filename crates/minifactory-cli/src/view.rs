@@ -11,6 +11,8 @@ pub(crate) mod pages;
 #[cfg(test)]
 mod act_tests;
 #[cfg(test)]
+mod ledger_draw_tests;
+#[cfg(test)]
 mod ledger_tests;
 #[cfg(test)]
 mod pages_tests;
