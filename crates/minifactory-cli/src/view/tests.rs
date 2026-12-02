@@ -13,7 +13,7 @@ use minifactory_model::{
 use minifactory_store::{Record, Store};
 use serde_json::Value;
 
-use super::model::{Section, Selection, Snapshot, detail, items, read};
+use super::model::{Section, Selection, Snapshot, count, detail, items, read};
 
 /// `status`, `board` and `show` open the repository of the current directory: tests that
 /// use them take turns, each in its own repository.
@@ -208,6 +208,33 @@ impl Fixture {
                     &Record::Event(event.clone()),
                     crate::drive::role_of(crate::actor::Actor::Human),
                 )
+                .expect("event");
+        }
+        id
+    }
+
+    /// An initiative, created draft, then moved by `events`.
+    pub fn initiative(
+        &self,
+        title: &str,
+        events: Vec<minifactory_model::InitiativeEvent>,
+    ) -> minifactory_model::InitiativeId {
+        use minifactory_model::{Initiative, InitiativeId};
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<InitiativeId>(human).expect("id");
+        let mut head = self
+            .store
+            .append::<Initiative>(
+                id,
+                None,
+                &Record::Created(Initiative::new(id, title, "A goal.").expect("initiative")),
+                human,
+            )
+            .expect("created");
+        for event in events {
+            head = self
+                .store
+                .append::<Initiative>(id, Some(head), &Record::Event(event), human)
                 .expect("event");
         }
         id
@@ -1218,4 +1245,66 @@ fn the_view_lists_a_non_blocking_question_after_what_is_newer() {
         [draft.to_string().as_str(), "QST-0001"],
         "{waiting:?}"
     );
+}
+
+/// MIS-0083 milestone 4: a draft initiative is a row of NEEDS YOU, counted once, and no
+/// other status of an initiative is.
+#[test]
+fn a_draft_initiative_is_a_needs_you_row_counted_once() {
+    use minifactory_model::InitiativeEvent::{Abandoned, Activated, Done};
+    use minifactory_model::InitiativeId;
+
+    let f = seeded();
+    let before = count(&read_seeded(&f), Section::Waiting);
+    let draft = f.initiative("Typed notes", vec![]);
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Waiting, f.now);
+    let row = rows
+        .iter()
+        .find(|row| row.id == draft.to_string())
+        .expect("the draft initiative waits");
+    assert_eq!(row.state, "draft");
+    assert_eq!(row.title, "Typed notes");
+    assert!(row.text.contains("draft"), "{}", row.text);
+    assert_eq!(
+        rows.iter().filter(|row| row.id == "INI-0001").count(),
+        1,
+        "once in the rows"
+    );
+    assert_eq!(count(&snapshot, Section::Waiting), before + 1);
+
+    // An active, a done and an abandoned initiative wait on nobody.
+    let active = f.initiative(
+        "Active",
+        vec![Activated {
+            initiative: InitiativeId::new(2),
+        }],
+    );
+    f.initiative(
+        "Done",
+        vec![
+            Activated {
+                initiative: InitiativeId::new(3),
+            },
+            Done {
+                initiative: InitiativeId::new(3),
+            },
+        ],
+    );
+    f.initiative(
+        "Gone",
+        vec![Abandoned {
+            initiative: InitiativeId::new(4),
+        }],
+    );
+    assert_eq!(active.to_string(), "INI-0002");
+    let snapshot = read_seeded(&f);
+    let rows = items(&snapshot, Section::Waiting, f.now);
+    let initiatives: Vec<&str> = rows
+        .iter()
+        .map(|row| row.id.as_str())
+        .filter(|id| id.starts_with("INI-"))
+        .collect();
+    assert_eq!(initiatives, ["INI-0001"]);
+    assert_eq!(count(&snapshot, Section::Waiting), before + 1);
 }

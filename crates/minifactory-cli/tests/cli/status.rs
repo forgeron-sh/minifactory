@@ -618,3 +618,134 @@ fn a_human_question_at_the_project_waits_with_the_non_blocking_ones() {
 fn run_as_human(repo: &Repo, args: &[&str]) -> Run {
     repo.run(args)
 }
+
+// MIS-0083 milestone 4: a draft initiative waits on the human for `activate`.
+
+const GOAL: &str = "Notes keep their kind.";
+
+fn new_initiative(dir: &std::path::Path, title: &str) {
+    step(
+        dir,
+        &["initiative", "new", "--title", title, "--goal", GOAL],
+    );
+}
+
+#[test]
+fn a_draft_initiative_waits_beside_a_draft_mission_with_its_own_command() {
+    let repo = Repo::new();
+    step(&repo.path, &["init"]);
+    new_initiative(&repo.path, "Typed notes");
+    next_second();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("A draft mission", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    let initiative = lines
+        .iter()
+        .position(|line| *line == "waits INI-0001 draft activate Typed notes")
+        .unwrap_or_else(|| panic!("no waits line for the initiative in\n{}", run.stdout));
+    assert_eq!(
+        lines[initiative + 1],
+        "next minifactory initiative activate INI-0001"
+    );
+    let mission = lines
+        .iter()
+        .position(|line| line.starts_with("waits MIS-0001 draft"))
+        .unwrap_or_else(|| panic!("no waits line for the mission in\n{}", run.stdout));
+    assert_eq!(
+        lines[mission + 1],
+        "next minifactory mission ready MIS-0001"
+    );
+    assert!(initiative < mission, "oldest first");
+    // Counted once beside the mission; never sent to `mission ready`.
+    assert!(lines.contains(&"waiting 2"), "{}", run.stdout);
+    assert!(
+        !run.stdout.contains("mission ready INI-0001"),
+        "{}",
+        run.stdout
+    );
+
+    let json = items(&repo);
+    assert_eq!(item_ids(&json), ["INI-0001", "MIS-0001"]);
+    assert_eq!(json[0]["waits_for"], "activate");
+    assert_eq!(json[0]["state"], "draft");
+    assert_eq!(json[0]["title"], "Typed notes");
+}
+
+#[test]
+fn the_human_form_ends_the_row_of_a_draft_initiative_with_its_command() {
+    let repo = Repo::new();
+    step(&repo.path, &["init"]);
+    new_initiative(&repo.path, "Typed notes");
+    let run = run_form(&repo.path, "human", &["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().collect();
+    let row = lines
+        .iter()
+        .position(|line| line.contains("INI-0001") && line.contains("Typed notes"))
+        .unwrap_or_else(|| panic!("no row in\n{}", run.stdout));
+    assert!(
+        lines[row + 1].trim_start() == "→ minifactory initiative activate INI-0001",
+        "{}",
+        run.stdout
+    );
+    assert!(!run.stdout.contains("mission ready"), "{}", run.stdout);
+    assert!(
+        lines.iter().any(|line| line.contains("1 needs you")),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn an_active_a_done_and_an_abandoned_initiative_wait_on_nobody() {
+    let repo = Repo::new();
+    step(&repo.path, &["init"]);
+    for title in ["Active", "Done", "Gone"] {
+        new_initiative(&repo.path, title);
+    }
+    step(&repo.path, &["initiative", "activate", "INI-0001"]);
+    step(&repo.path, &["initiative", "activate", "INI-0002"]);
+    step(&repo.path, &["initiative", "done", "INI-0002"]);
+    step(&repo.path, &["initiative", "abandon", "INI-0003"]);
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.starts_with("waits none\n"), "{}", run.stdout);
+    assert!(!run.stdout.contains("INI-"), "{}", run.stdout);
+    assert_eq!(item_ids(&items(&repo)), Vec::<&str>::new());
+    // A draft one beside them is the only one listed.
+    new_initiative(&repo.path, "Still a draft");
+    let ids = items(&repo);
+    assert_eq!(item_ids(&ids), ["INI-0004"]);
+}
+
+#[test]
+fn a_draft_initiative_waits_before_a_non_blocking_question_asked_earlier() {
+    let repo = with_non_blocking_questions();
+    next_second();
+    new_initiative(&repo.path, "Typed notes");
+    let ids = item_ids(&items(&repo))
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        ids,
+        [
+            "DEC-0001", "QST-0003", "MIS-0002", "INI-0001", "QST-0001", "QST-0002"
+        ]
+    );
+    let run = repo.run(&["status"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let position = |prefix: &str| {
+        run.stdout
+            .lines()
+            .position(|line| line.starts_with(prefix))
+            .unwrap_or_else(|| panic!("no {prefix} in\n{}", run.stdout))
+    };
+    assert!(position("waits INI-0001") < position("waits QST-0001"));
+    // The decision, the blocking question, the draft mission, the initiative and the two
+    // non-blocking questions each count once; the mission that asked counts for itself.
+    assert!(run.stdout.contains("\nwaiting "), "{}", run.stdout);
+}
