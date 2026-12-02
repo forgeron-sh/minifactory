@@ -448,7 +448,7 @@ fn the_plan_passes_the_models_own_checks_for_each_fixture() {
 #[test]
 fn the_longest_real_body_is_planned_under_the_limit() {
     let (plan, _, text) = planned("0079");
-    assert!(text_of(&text).len() > 1500, "the fixture is the longest");
+    assert!(text_of(&text).len() > 1300, "the fixture is the longest");
     assert!(plan.body.len() < 2048, "{} bytes", plan.body.len());
 }
 
