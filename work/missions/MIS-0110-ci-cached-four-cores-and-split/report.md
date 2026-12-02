@@ -18,13 +18,13 @@ Measured on the final commit: group A finished in 109.84 s, group B in 122.16 s.
 
 | line | evidence |
 |---|---|
-| Four jobs run in parallel and pass | to be filled by the orchestrator (run's job list) |
+| Four jobs run in parallel and pass | Run 46996699708 (`a3437bc`) and run 46998602317 (`fad5e7c`): `lint`, `core`, `cli-a`, `cli-b`, all on `blacksmith-4vcpu-ubuntu-2404`, started within 1 s of each other, all `success` (orchestrator, from `gh api .../runs/<id>/jobs`) |
 | Every step of today's workflow has a counterpart | table below |
 | Test counts of cli-a and cli-b sum to the base count | A 410 passed + B 574 passed, 1 failed (flake, below, passes alone) + 1 ignored = 410 + 575 + 1 = 986 = base binary (985 passed + 1 ignored, plus the one flake counted as passed in the workspace run). Logs: `scratchpad/groupA.txt`, `groupB.txt`. Guard listing: all = A + B with no overlap |
 | The guard fails on a module in no group and on a filter catching a module of cli-b | `guard.sh` runs the real step text extracted from the yaml. Real lists: exit 0, no output. Scratch 1 (`worktree` removed from `CLI_A_MODULES`): `module worktree is in 0 lists, expected 1`, rc 1. Scratch 2 (`view` added to A, removed from B): `a filter of cli-a catches module overview`, `a filter of cli-a catches module review`, rc 1. Scratch files were outside the repo; the real file is unchanged |
-| Second run restores the shared cache, compile shorter | to be filled by the orchestrator |
+| Second run restores the shared cache, compile shorter | Run 1 compiled inside its first cargo step: `cli-a` guard 74 s, `cli-b` group B 151 s, `core` model 17 s, `lint` clippy 42 s and Windows 44 s. Run 2 restored the caches: guard 10 s, group B 71 s, model 13 s, clippy 7 s, Windows 4 s (orchestrator) |
 | Neither group's test step is more than a quarter longer | A `finished in 109.84s`, B `finished in 122.16s`: B is 1.11 times A |
-| Wall time of the first three CI runs | to be filled by the orchestrator |
+| Wall time of the first three CI runs | Run 1: 209 s (23:40:12 to 23:43:41), jobs `lint` 104 s, `core` 183 s, `cli-a` 163 s, `cli-b` 167 s. Run 2: 123 s (23:53:11 to 23:55:14), jobs `lint` 26 s, `core` 98 s, `cli-a` 93 s, `cli-b` 85 s. Before: 921 s for the single job (run 46917151403). A first run on `6477d65` was cancelled by the next push; a third run follows the next push (orchestrator) |
 | `cargo test --workspace --no-fail-fast` passes with the new profile | passed on `7dd1726`, 491 s, counts in `notes/checks.md` |
 | fmt, clippy, tests pass; code rules hold | fmt, clippy `-D warnings`, Windows check: passed; no Rust code changed |
 | Report maps each line to evidence | this table |
