@@ -153,6 +153,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
+            ("steward", STEWARD),
         ] {
             assert_eq!(wrong(text), Vec::<String>::new(), "{role}");
         }
@@ -217,7 +218,29 @@ mod tests {
         "Notebook",
     ];
 
+    /// What the steward's text names: the commands it reads with, and its two writes.
+    const STEWARD_REQUIRED: [&str; 14] = [
+        "minifactory notes",
+        "minifactory list initiatives",
+        "minifactory show <INI-ID>",
+        "minifactory list decisions",
+        "minifactory show <DEC-ID>",
+        "AGENTS.md",
+        "minifactory initiative new",
+        "--title",
+        "--goal",
+        "--link <ID>",
+        "minifactory question ask",
+        "--scope project --blocking false",
+        "minifactory mission ready",
+        "minifactory run",
+    ];
+
     fn required(role: &str) -> Vec<&'static str> {
+        // The steward is no mission's role: it has no options, answers or notes to write.
+        if role == "steward" {
+            return STEWARD_REQUIRED.to_vec();
+        }
         let own: &[&str] = match role {
             "coder" => &[
                 "minifactory show",
@@ -290,6 +313,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
+            ("steward", STEWARD),
         ] {
             for needed in required(role) {
                 assert!(text.contains(needed), "{role} lacks {needed:?}");
@@ -304,6 +328,7 @@ mod tests {
             ("coder", CODER),
             ("reviewer", REVIEWER),
             ("fixer", FIXER),
+            ("steward", STEWARD),
         ] {
             for banned in FORBIDDEN {
                 assert!(!text.contains(banned), "{role} holds {banned:?}");
@@ -481,13 +506,46 @@ mod tests {
     fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
         assert!(AUTHOR.contains("minifactory notes"));
         let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "2.0.0");
+        assert_eq!(version, "2.1.0");
         let changelog = include_str!("../../../instructions/CHANGELOG.md");
         assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 2.1.0")
+                .is_some_and(|at| changelog.find("## 2.0.0").is_some_and(|older| at < older))
+        );
         assert!(
             changelog
                 .find("## 2.0.0")
                 .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
         );
+    }
+
+    /// The steward's two writes, and no other command of the writing kind.
+    #[test]
+    fn the_steward_writes_an_initiative_with_links_and_a_non_blocking_project_question_only() {
+        let line = line_with(STEWARD, "minifactory initiative new");
+        assert!(line.contains("--link <ID>"), "{line}");
+        let question = line_with(STEWARD, "minifactory question ask");
+        assert!(
+            question.contains("--scope project --blocking false"),
+            "{question}"
+        );
+        for never in [
+            "minifactory note write",
+            "minifactory mission new",
+            "minifactory decision propose",
+            "minifactory note fix",
+            "minifactory initiative activate",
+        ] {
+            assert!(!STEWARD.contains(never), "the steward names {never:?}");
+        }
+        for word in [
+            "never moves a status",
+            "every other command is refused",
+            "end the session",
+        ] {
+            assert!(STEWARD.contains(word), "the steward lacks {word:?}");
+        }
     }
 }
