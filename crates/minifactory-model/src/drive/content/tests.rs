@@ -490,3 +490,201 @@ fn the_refusal_of_a_path_names_the_merge_round_folder() {
     let line = Layout::Imposed.allows("notes.md").unwrap_err().to_string();
     assert!(line.contains("fixes/merge-<n>/"), "{line}");
 }
+
+// Images (DEC-0047).
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
+const JPEG: &[u8] = b"\xff\xd8\xff";
+
+fn webp(form: &[u8; 4]) -> Vec<u8> {
+    let mut bytes = b"RIFF\x10\x00\x00\x00".to_vec();
+    bytes.extend_from_slice(form);
+    bytes.extend_from_slice(b"VP8 \0\0");
+    bytes
+}
+
+fn with(signature: &[u8], rest: &[u8]) -> Vec<u8> {
+    [signature, rest].concat()
+}
+
+fn kind(path: &str, bytes: &[u8]) -> EntryKind {
+    DriveEntry::file(path, bytes).kind
+}
+
+#[test]
+fn a_png_jpeg_or_webp_named_for_its_format_is_an_image() {
+    let png = with(PNG, b"\0\x01\xff any bytes");
+    for path in ["a.png", "A.PNG", "dir/Shot.Png"] {
+        assert_eq!(
+            kind(path, &png),
+            EntryKind::Image(ImageFormat::Png),
+            "{path}"
+        );
+    }
+    assert_eq!(kind("a.png", PNG), EntryKind::Image(ImageFormat::Png));
+    let jpeg = with(JPEG, b"\xe0\0\x10JFIF\0");
+    for path in ["b.jpg", "b.JPEG", "b.jpeg", "b.JPG"] {
+        assert_eq!(
+            kind(path, &jpeg),
+            EntryKind::Image(ImageFormat::Jpeg),
+            "{path}"
+        );
+    }
+    for path in ["c.webp", "C.WEBP", "c.WebP"] {
+        assert_eq!(
+            kind(path, &webp(b"WEBP")),
+            EntryKind::Image(ImageFormat::Webp),
+            "{path}"
+        );
+    }
+    let entry = DriveEntry::file("a.png", &png);
+    assert_eq!(entry.size, png.len() as u64);
+}
+
+#[test]
+fn a_signature_without_its_extension_is_judged_as_bytes() {
+    let png = with(PNG, b"\0data");
+    for path in [
+        "a.jpg",
+        "a.txt",
+        "a",
+        "a.png.txt",
+        "png",
+        "d.png/a",
+        "a.webp",
+    ] {
+        assert_eq!(kind(path, &png), EntryKind::NulByte, "{path}");
+    }
+    let png_no_nul = with(PNG, b"data");
+    // The PNG signature itself is not UTF-8 (0x89).
+    assert_eq!(kind("a.jpg", &png_no_nul), EntryKind::NotUtf8);
+    assert_eq!(kind("a.jpg", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
+    assert_eq!(kind("a.png", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
+    assert_eq!(kind("a.webp", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
+    assert_eq!(kind("a.jpg", &webp(b"WEBP")), EntryKind::NulByte);
+}
+
+#[test]
+fn a_near_miss_of_a_signature_is_not_an_image() {
+    assert_eq!(kind("b.jpg", b"\xff\xd8"), EntryKind::NotUtf8);
+    assert_eq!(kind("b.jpg", b"\xff\xd8\x00"), EntryKind::NulByte);
+    assert_eq!(kind("a.png", &PNG[..7]), EntryKind::NotUtf8);
+    assert_eq!(kind("c.webp", &webp(b"WAVE")), EntryKind::NulByte);
+    assert_eq!(kind("c.webp", b"RIFF"), EntryKind::Text);
+    assert_eq!(kind("c.webp", b"RIFF\0\0\0\0WEB"), EntryKind::NulByte);
+    assert_eq!(kind("c.webp", b""), EntryKind::Text);
+}
+
+#[test]
+fn every_other_binary_is_still_refused_whatever_its_name() {
+    let gif = b"GIF89a\x01\0\x01\0\x80\0\0";
+    assert_eq!(kind("d.gif", gif), EntryKind::NulByte);
+    assert_eq!(kind("d.png", gif), EntryKind::NulByte);
+    assert_eq!(kind("d.gif", b"GIF89a\xff"), EntryKind::NotUtf8);
+    assert_eq!(kind("d.png", b"GIF89a\xff"), EntryKind::NotUtf8);
+    assert_eq!(
+        kind("e.pdf", b"%PDF-1.7\n\xe2\xe3\xcf\xd3"),
+        EntryKind::NotUtf8
+    );
+    assert_eq!(
+        kind("e.png", b"%PDF-1.7\n\xe2\xe3\xcf\xd3"),
+        EntryKind::NotUtf8
+    );
+    assert_eq!(kind("f", b"\x7fELF\x02\x01\x01\0\0"), EntryKind::NulByte);
+    assert_eq!(
+        kind("f.png", b"\x7fELF\x02\x01\x01\0\0"),
+        EntryKind::NulByte
+    );
+    assert_eq!(kind("arbitrary.png", b"\xc3\x28"), EntryKind::NotUtf8);
+}
+
+#[test]
+fn a_utf8_text_named_for_an_image_is_still_text() {
+    assert_eq!(kind("g.png", b"not an image\n"), EntryKind::Text);
+    assert_eq!(kind("g.jpg", "é".as_bytes()), EntryKind::Text);
+    assert_eq!(kind("g.webp", b"<svg/>"), EntryKind::Text);
+    assert_eq!(kind("logo.svg", b"<svg/>"), EntryKind::Text);
+}
+
+fn image(path: &str, size: u64) -> DriveEntry {
+    DriveEntry {
+        path: path.to_owned(),
+        size,
+        kind: EntryKind::Image(ImageFormat::Png),
+    }
+}
+
+#[test]
+fn a_folder_of_images_and_text_within_the_caps_has_no_issue() {
+    let drive = Drive::new(DriveId::new(1), "scratch", Scope::Project, Layout::Free);
+    let entries = [
+        DriveEntry::file("a.png", &with(PNG, b"\0x")),
+        DriveEntry::file("b.jpg", &with(JPEG, b"\xe0")),
+        DriveEntry::file("c.webp", &webp(b"WEBP")),
+        DriveEntry::file("notes.md", b"text\n"),
+    ];
+    assert_eq!(drive.content_issues(&entries), []);
+}
+
+#[test]
+fn an_image_is_judged_as_any_file_by_secret_names_caps_and_layout() {
+    let limits = DriveLimits {
+        max_bytes: 10,
+        max_files: 2,
+    };
+    assert_eq!(
+        limits.check(&[image("id_rsa.png", 1)]),
+        [ContentIssue::Secret {
+            path: "id_rsa.png".to_owned()
+        }]
+    );
+    assert_eq!(
+        limits.check(&[image(".env.png", 1)]),
+        [ContentIssue::Secret {
+            path: ".env.png".to_owned()
+        }]
+    );
+    assert_eq!(
+        limits.check(&[image("a.png", 6), image("b.png", 5)]),
+        [ContentIssue::TooLarge { bytes: 11, max: 10 }]
+    );
+    assert_eq!(
+        limits.check(&[image("a.png", 1), image("b.png", 1), image("c.png", 1)]),
+        [ContentIssue::TooManyFiles { files: 3, max: 2 }]
+    );
+    let issues =
+        mission_drive().content_issues(&[image("notes.png", 1), image("findings/ok.png", 1)]);
+    assert_eq!(
+        issues,
+        [ContentIssue::OutsideLayout {
+            path: "notes.png".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn the_refusals_of_a_binary_name_the_accepted_images() {
+    for issue in [
+        ContentIssue::NotUtf8 {
+            path: "x".to_owned(),
+        },
+        ContentIssue::NulByte {
+            path: "x".to_owned(),
+        },
+    ] {
+        let message = issue.to_string();
+        assert!(message.contains("PNG, JPEG and WebP"), "{message}");
+    }
+    let message = ContentIssue::NotUtf8 {
+        path: "x".to_owned(),
+    }
+    .to_string();
+    assert!(message.contains("not valid UTF-8"), "{message}");
+    assert!(
+        ContentIssue::NulByte {
+            path: "x".to_owned()
+        }
+        .to_string()
+        .contains("holds a NUL byte")
+    );
+}

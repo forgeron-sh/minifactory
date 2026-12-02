@@ -107,10 +107,20 @@ impl Layout {
     }
 }
 
+/// The image formats a drive may hold beside text (DEC-0047).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageFormat {
+    Png,
+    Jpeg,
+    Webp,
+}
+
 /// What a file of the folder is, as far as the limits care.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
     Text,
+    /// A PNG, JPEG or WebP image, kept as bytes.
+    Image(ImageFormat),
     NotUtf8,
     NulByte,
     Symlink,
@@ -201,7 +211,7 @@ impl DriveLimits {
                 continue;
             }
             match entry.kind {
-                EntryKind::Text | EntryKind::Unread => {}
+                EntryKind::Text | EntryKind::Image(_) | EntryKind::Unread => {}
                 EntryKind::NotUtf8 => issues.push(ContentIssue::NotUtf8 { path: path() }),
                 EntryKind::NulByte => issues.push(ContentIssue::NulByte { path: path() }),
                 EntryKind::Symlink => issues.push(ContentIssue::Symlink { path: path() }),

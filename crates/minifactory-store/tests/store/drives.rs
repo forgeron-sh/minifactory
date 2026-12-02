@@ -1158,3 +1158,78 @@ fn a_drive_written_back_after_an_event_names_project() {
     assert_eq!(state["scope"], "project", "{text}");
     assert!(!text.contains("shared"), "{text}");
 }
+
+// Images (MIS-0086).
+
+const PNG_BYTES: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\xff\0";
+const JPEG_BYTES: &[u8] = b"\xff\xd8\xff\xe0\0\x10JFIF\0\xff\xd9";
+const WEBP_BYTES: &[u8] = b"RIFF\x0c\0\0\0WEBPVP8 \0\xff";
+
+#[test]
+fn a_folder_of_images_beside_text_is_saved_and_restored_byte_for_byte() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(
+        &folder.path,
+        &[
+            ("shots/a.png", PNG_BYTES),
+            ("shots/b.JPG", JPEG_BYTES),
+            ("c.webp", WEBP_BYTES),
+            ("notes.md", b"# Notes\n"),
+        ],
+    );
+    let saved = store
+        .save_drive(id, &folder.path, Role::Coder, None, "images")
+        .unwrap();
+    let reference = content_ref(id);
+    assert!(saved.written);
+    assert_eq!(count_commits(&repo.path, &reference), 1);
+    assert_eq!(files_at(&repo.path, &reference), files_of(&folder.path));
+
+    let destination = folder.sibling("restored");
+    assert_eq!(
+        store
+            .restore_drive(id, &destination, Role::Coder, false)
+            .unwrap(),
+        Some(saved.head)
+    );
+    let restored = files_of(&destination);
+    assert_eq!(restored, files_of(&folder.path));
+    assert_eq!(
+        restored.get("shots/a.png").map(Vec::as_slice),
+        Some(PNG_BYTES)
+    );
+    assert_eq!(
+        restored.get("shots/b.JPG").map(Vec::as_slice),
+        Some(JPEG_BYTES)
+    );
+    assert_eq!(restored.get("c.webp").map(Vec::as_slice), Some(WEBP_BYTES));
+}
+
+#[test]
+fn a_folder_holding_a_gif_is_refused_naming_it_and_writes_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let id = free_drive(&store);
+    let folder = Folder::new();
+    fill(
+        &folder.path,
+        &[
+            ("shots/a.png", PNG_BYTES),
+            ("anim.gif", b"GIF89a\x01\0\x01\0\x80\0\0"),
+            ("fake.png", b"GIF89a\x01\0\x01\0\x80\0\0"),
+        ],
+    );
+    let issues = refused(&repo, &store, id, &folder.path);
+    assert!(issues.contains(&ContentIssue::NulByte {
+        path: "anim.gif".to_owned()
+    }));
+    assert!(issues.contains(&ContentIssue::NulByte {
+        path: "fake.png".to_owned()
+    }));
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert_eq!(store.drive_head(id).unwrap(), None);
+    assert_eq!(repo.ref_target(&content_ref(id)), None);
+}
