@@ -1,7 +1,7 @@
 +++
 id = "MIS-0101"
 title = "View: the Initiatives, Drives, Notebooks, Decisions and Questions pages, and the project selector"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
