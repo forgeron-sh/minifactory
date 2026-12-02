@@ -1,7 +1,7 @@
 +++
 id = "MIS-0087"
 title = "Rules: a rule file is read into a closed model, and evaluating it over notes and missions proposes actions, with no I/O"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
