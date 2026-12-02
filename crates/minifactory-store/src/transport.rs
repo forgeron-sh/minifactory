@@ -14,8 +14,8 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, MilestoneId, MilestoneSnapshot, MissionId, MissionSnapshot, NoteId, NumberedId,
-    Question, QuestionId, RiskId, Session, SessionId, TrapId,
+    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
+    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Session, SessionId, TrapId,
 };
 
 use crate::layout::{self, Named};
@@ -582,6 +582,7 @@ impl Store {
             Named::Entity(EntityId::Note(id)) => self.mismatch::<Note>(id),
             Named::Entity(EntityId::Trap(id)) => self.mismatch::<Trap>(id),
             Named::Entity(EntityId::Alert(id)) => self.mismatch::<Alert>(id),
+            Named::Entity(EntityId::Initiative(id)) => self.mismatch::<Initiative>(id),
             Named::Counter(EntityKind::Mission) => self.counter_moved_back::<MissionId>(),
             Named::Counter(EntityKind::Milestone) => self.counter_moved_back::<MilestoneId>(),
             Named::Counter(EntityKind::Fix) => self.counter_moved_back::<FixId>(),
@@ -595,6 +596,7 @@ impl Store {
             Named::Counter(EntityKind::Note) => self.counter_moved_back::<NoteId>(),
             Named::Counter(EntityKind::Trap) => self.counter_moved_back::<TrapId>(),
             Named::Counter(EntityKind::Alert) => self.counter_moved_back::<AlertId>(),
+            Named::Counter(EntityKind::Initiative) => self.counter_moved_back::<InitiativeId>(),
             Named::Content(_) => Ok(None),
         }
     }
@@ -636,7 +638,8 @@ impl Store {
             | EntityId::Risk(_)
             | EntityId::Note(_)
             | EntityId::Trap(_)
-            | EntityId::Alert(_) => None,
+            | EntityId::Alert(_)
+            | EntityId::Initiative(_) => None,
         })
     }
 

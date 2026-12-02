@@ -23,6 +23,7 @@ pub const fn folder(kind: EntityKind) -> &'static str {
         EntityKind::Note => "notes",
         EntityKind::Trap => "traps",
         EntityKind::Alert => "alerts",
+        EntityKind::Initiative => "initiatives",
     }
 }
 

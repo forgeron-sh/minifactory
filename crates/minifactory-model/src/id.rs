@@ -67,10 +67,11 @@ pub enum EntityKind {
     Note,
     Trap,
     Alert,
+    Initiative,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 13] = [
+    pub const ALL: [EntityKind; 14] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -84,6 +85,7 @@ impl EntityKind {
         EntityKind::Note,
         EntityKind::Trap,
         EntityKind::Alert,
+        EntityKind::Initiative,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -101,6 +103,7 @@ impl EntityKind {
             EntityKind::Note => "NTE",
             EntityKind::Trap => "TRP",
             EntityKind::Alert => "ALR",
+            EntityKind::Initiative => "INI",
         }
     }
 
@@ -119,6 +122,7 @@ impl EntityKind {
             EntityKind::Note => "note",
             EntityKind::Trap => "trap",
             EntityKind::Alert => "alert",
+            EntityKind::Initiative => "initiative",
         }
     }
 }
@@ -305,6 +309,12 @@ numbered_id!(
     AlertId,
     EntityKind::Alert
 );
+numbered_id!(
+    /// `INI-0001`. An initiative groups missions under one goal (DEC-0048); a mission
+    /// names it, and it holds no list of missions.
+    InitiativeId,
+    EntityKind::Initiative
+);
 
 /// Any global identifier, read by its prefix. Written as its text, so a link to any
 /// entity is one string in a snapshot.
@@ -324,6 +334,7 @@ pub enum EntityId {
     Note(NoteId),
     Trap(TrapId),
     Alert(AlertId),
+    Initiative(InitiativeId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -356,6 +367,7 @@ impl EntityId {
             EntityId::Note(_) => EntityKind::Note,
             EntityId::Trap(_) => EntityKind::Trap,
             EntityId::Alert(_) => EntityKind::Alert,
+            EntityId::Initiative(_) => EntityKind::Initiative,
         }
     }
 }
@@ -376,6 +388,7 @@ impl fmt::Display for EntityId {
             EntityId::Note(id) => id.fmt(f),
             EntityId::Trap(id) => id.fmt(f),
             EntityId::Alert(id) => id.fmt(f),
+            EntityId::Initiative(id) => id.fmt(f),
         }
     }
 }
@@ -403,6 +416,7 @@ impl FromStr for EntityId {
             EntityKind::Note => EntityId::Note(NoteId(number)),
             EntityKind::Trap => EntityId::Trap(TrapId(number)),
             EntityKind::Alert => EntityId::Alert(AlertId(number)),
+            EntityKind::Initiative => EntityId::Initiative(InitiativeId(number)),
         })
     }
 }
@@ -453,7 +467,8 @@ impl FromStr for WorkItemId {
                 | EntityId::Risk(_)
                 | EntityId::Note(_)
                 | EntityId::Trap(_)
-                | EntityId::Alert(_),
+                | EntityId::Alert(_)
+                | EntityId::Initiative(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

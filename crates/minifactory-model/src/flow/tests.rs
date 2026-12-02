@@ -3163,3 +3163,18 @@ fn an_alert_has_the_states_raised_acknowledged_and_closed() {
     }
     assert!(parse_state(EntityKind::Alert, "open").is_err());
 }
+
+#[test]
+fn an_initiative_has_the_states_draft_active_done_and_abandoned() {
+    assert_eq!(
+        state_names(EntityKind::Initiative),
+        ["draft", "active", "done", "abandoned"]
+    );
+    for name in ["draft", "active", "done", "abandoned"] {
+        assert_eq!(parse_state(EntityKind::Initiative, name), Ok(name));
+    }
+    assert!(parse_state(EntityKind::Initiative, "open").is_err());
+    // Every other kind keeps its names.
+    assert_eq!(state_names(EntityKind::Decision).len(), 4);
+    assert_eq!(state_names(EntityKind::Alert).len(), 3);
+}
