@@ -85,7 +85,7 @@ Twenty-two notes of `work/notebook/` describe weak spots around `run`, its sessi
 ## Scope
 
 **Out of scope.**
-- NB-0186 (abandoning a `running` mission): DEC-0040 lets a human abandon any open mission with no live session, which MIS-0061 built and `tests/cli/abandon.rs` asserts; DEC-0053 answers "draft, ready, held or problem; a running mission is held first" without saying it amends DEC-0040. The human settles the contradiction first; this mission does not touch `mission abandon`.
+- NB-0186 (abandoning a `running` mission): closed before this mission by DEC-0053, which defers to DEC-0040 (built by MIS-0061). This mission does not touch `mission abandon`.
 - NB-0187 (a background descendant loses its output): what `run` does with a descendant that outlives its agent (wait for it, stop it, or keep forwarding) is a design no decision settles.
 - NB-0226 (the NEEDS YOU count told by the `MIS-` prefix; a live session of another phase places a mission under RUNNING): its second point needs a placement rule for a session of another phase (a reviewer ending after its verdict) that no decision gives, and the first alone is a refactor with no observable result.
 - The plain-form lines and JSON keys of every command, apart from the changes the milestones name: the plain form changes only with a decision (DEC-0041).
