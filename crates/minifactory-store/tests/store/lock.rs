@@ -250,7 +250,9 @@ fn a_stale_store_lock_is_reported_with_its_file() {
         .into_iter()
         .map(|call| {
             let path = pair.clone.clone();
-            thread::spawn(move || call(&Store::open(&path).unwrap()))
+            thread::spawn(move || {
+                call(&Store::open(&path).unwrap().with_lock_wait(SHORT_LOCK_WAIT))
+            })
         })
         .collect();
     for handle in handles {
@@ -269,7 +271,7 @@ fn a_stale_store_lock_is_reported_with_its_file() {
 #[test]
 fn a_stale_ref_lock_is_reported_with_its_file() {
     let repo = Repo::new();
-    let store = repo.store();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
     let id = store.allocate::<DecisionId>(HUMAN_ACTOR).unwrap();
     let file = repo.path.join(".git").join(format!("{}.lock", ref_of(id)));
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -348,7 +350,7 @@ fn a_sync_tells_the_hook_when_it_holds_the_lock_and_when_the_file_is_gone() {
 fn a_store_that_waits_for_the_lock_does_not_tell_the_hook() {
     minifactory_store::set_lock_hook(record);
     let repo = Repo::new();
-    let store = repo.store();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
     let file = repo.path.join(".git/minifactory.lock");
     std::fs::write(&file, b"").unwrap();
     assert!(store.writer().is_err());
