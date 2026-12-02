@@ -25,6 +25,8 @@ touches = [
   "crates/minifactory-cli/src/initiative.rs",
   "crates/minifactory-cli/src/overview.rs",
   "crates/minifactory-cli/src/overview/**",
+  "crates/minifactory-cli/tests/cli/view.rs",
+  "crates/minifactory-cli/tests/cli/overview.rs",
   "docs/getting-started.md",
 ]
 drives = []
@@ -80,7 +82,8 @@ Each page lists every record of its kind in the Linear row form of DEC-0060, wit
    - Choosing another project shows its pages read-only: no act key bound, and the key line names the project and says read-only. Choosing the starting repository restores its acts.
    - A missing `projects.toml` lists only the starting repository, with one line naming the file's path.
    - An unreadable project is listed with `unreadable` and its error, and does not open.
-   - A project opened from `view --all` shows no selector (DEC-0060): moving between projects there stays the overview's.
+   - A project opened from `view --all` shows no selector (DEC-0060): moving between projects there stays the overview's. Its key line says `q back`, not `q quit` (NB-0151).
+   - The overview's Ctrl-C confirmation and its exit through a real terminal get a pty test, with the harness `tests/cli/view.rs` already uses for `view` (exists, reuse) (NB-0150).
    - Scripted-key tests on a temporary configuration directory.
 4. **Guide.** The `view` paragraph names the new pages and the selector.
 
@@ -97,13 +100,16 @@ Each page lists every record of its kind in the Linear row form of DEC-0060, wit
 - [ ] In that project none of the act keys `a`, `v`, `x`, `u`, `d` and `h` writes anything. Shown by the same test.
 - [ ] Coming back to the starting repository makes `v` on a draft mission confirm and act again, shown by the same test.
 - [ ] Without `projects.toml`, the selector lists the starting repository and one line naming the expected path, shown by a scripted-key test.
-- [ ] A project opened from `view --all` draws no selector, shown by a TestBackend test.
+- [ ] A project opened from `view --all` draws no selector, and its key line shows `q back`, shown by a TestBackend test (NB-0151).
+- [ ] Through a pty, `view --all` answers Ctrl-C with its confirmation line, a second Ctrl-C ends it with code 0, and the terminal is restored, shown by a pty test (NB-0150).
 - [ ] An unreadable entry in `projects.toml` is listed with `unreadable` and does not open on Enter, shown by a scripted-key test.
 - [ ] MIS-0100's tests pass unmodified, apart from the sidebar's expected lines, which gain the new entries.
 - [ ] `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
+
+- NB-0150 and NB-0151 come to this mission by agreement with the session that hardens `run` (its MIS-0096 left them); mark both `fixed` in the report's notes.
 
 - **Context.**
   - MIS-0100's report says how the pages' model and the shell were built: extend them, do not start another structure.
