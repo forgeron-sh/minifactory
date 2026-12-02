@@ -105,8 +105,11 @@ fn with_ssh_authority(setup: &Setup, transport: &str) {
         "origin",
         "ssh://unreachable.invalid/repo.git",
     ]);
-    setup.repo.git(&["config", "core.sshCommand", transport]);
+    // `init` contacts the authority twice: it must meet a transport that fails at once,
+    // and the slow one is set after it.
+    setup.repo.git(&["config", "core.sshCommand", "false"]);
     step(&setup.repo.path, &["init", "--authority", "origin"]);
+    setup.repo.git(&["config", "core.sshCommand", transport]);
 }
 
 /// The lines of stderr that name `minifactory sync`.

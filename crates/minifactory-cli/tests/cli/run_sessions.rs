@@ -404,10 +404,13 @@ fn with_slow_authority(setup: &Setup) {
         "origin",
         "ssh://unreachable.invalid/repo.git",
     ]);
+    // `init` contacts the authority twice: it must meet a transport that fails at once,
+    // and the slow one is set after it.
+    setup.repo.git(&["config", "core.sshCommand", "false"]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
     setup
         .repo
         .git(&["config", "core.sshCommand", "sleep 3; false"]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
 }
 
 #[test]
@@ -1070,8 +1073,11 @@ fn with_ssh_authority(setup: &Setup, transport: &str) {
         "origin",
         "ssh://unreachable.invalid/repo.git",
     ]);
-    setup.repo.git(&["config", "core.sshCommand", transport]);
+    // `init` contacts the authority twice: it must meet a transport that fails at once,
+    // and the slow one is set after it.
+    setup.repo.git(&["config", "core.sshCommand", "false"]);
     step(&setup.repo.path, &["init", "--authority", "origin"]);
+    setup.repo.git(&["config", "core.sshCommand", transport]);
 }
 
 #[test]

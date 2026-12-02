@@ -1659,10 +1659,13 @@ fn a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code() {
         "origin",
         "ssh://unreachable.invalid/repo.git",
     ]);
+    // `init` contacts the authority twice: it must meet a transport that fails at once,
+    // and the slow one is set after it.
+    setup.repo.git(&["config", "core.sshCommand", "false"]);
+    step(&setup.repo.path, &["init", "--authority", "origin"]);
     setup
         .repo
         .git(&["config", "core.sshCommand", "sleep 60; false"]);
-    step(&setup.repo.path, &["init", "--authority", "origin"]);
     let started = Instant::now();
     let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
         .current_dir(&setup.repo.path)
