@@ -10,7 +10,7 @@ use crate::id::{AlertId, EntityId};
 use crate::note::{Level, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
-use crate::rule::RuleName;
+use crate::rule::{Action, Proposal, ProposalError, RuleName};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -93,6 +93,42 @@ impl Alert {
 
     pub const fn entity(&self) -> EntityId {
         EntityId::Alert(self.id)
+    }
+
+    /// The alert a rule of DEC-0050 proposes: `raised` at the rule's level, at the project
+    /// scope whatever the author's role, since the rule, a file of the repository, decides
+    /// and not the role. It checks the content and the author, not the scope rule.
+    pub fn raise_by_rule(
+        id: AlertId,
+        proposal: &Proposal,
+        author: NoteAuthor,
+        written_at: Timestamp,
+    ) -> Result<Self, ProposalError> {
+        // Any other action is refused, so a new one needs no answer here.
+        let Action::Alert { level, .. } = &proposal.action else {
+            return Err(proposal.wrong_action("alert"));
+        };
+        let base = NoteBase {
+            title: proposal.title.clone(),
+            body: proposal.body.clone(),
+            scope: NoteScope::Project,
+            author,
+            links: proposal.links(),
+            written_at,
+        };
+        base.check_content()?;
+        let note = EntityId::Alert(id);
+        base.check_not_linked_to(note)?;
+        base.check_entity_link(note)?;
+        Ok(Self {
+            id,
+            base,
+            status: AlertStatus::Raised,
+            level: *level,
+            acknowledged: None,
+            closed: None,
+            rule: Some(proposal.rule.clone()),
+        })
     }
 }
 

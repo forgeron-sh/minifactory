@@ -317,7 +317,7 @@ pub enum RuleError {
 /// Why a proposal cannot build an entity.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ProposalError {
-    #[error("rule {rule} proposes an {found}, not a {expected}: it cannot build one")]
+    #[error("rule {rule} proposes `{found}`, not `{expected}`: it cannot build that entity")]
     WrongAction {
         rule: RuleName,
         expected: &'static str,
@@ -327,8 +327,6 @@ pub enum ProposalError {
     Note(#[from] NoteError),
     #[error(transparent)]
     Question(#[from] QuestionError),
-    #[error("not built yet")]
-    Todo,
 }
 
 #[cfg(test)]
