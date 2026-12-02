@@ -1,7 +1,7 @@
 +++
 id = "MIS-0111"
 title = "Skills 2.2.0: the coder tests each commit in full once and records it, the reviewer reuses it, the author lists the tests a mission makes false, the reviewer checks the time budget"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
@@ -40,7 +40,7 @@ The skills of `.claude/skills/` make the coder run the whole crate after each mi
 
 ## Milestones
 
-1. **Coder and fixer.** `implement-mission`: after each milestone, the milestone's tests and the test modules of the files it changed, by `cargo test` filter, in place of "the crate's"; at the end, one run of fmt, clippy and `cargo test --workspace --no-fail-fast` on the final commit, recorded in `notes/checks.md` (commit, command, counts per binary, wall time); a flaky test named in an open notebook note rerun alone once, both results recorded; a tests-only commit after the record followed by the binaries it touched. `apply-fixes`: the same record for the fix round's final commit.
+1. **Coder and fixer.** `implement-mission`: after each milestone, the milestone's tests and the narrowest test modules of the files it changed, by `cargo test` filter (the skill's example is a narrow module such as `view::ticket_draw`, not `view::`, which is as slow as the whole binary), in place of "the crate's"; at the end, one run of fmt, clippy and `cargo test --workspace --no-fail-fast` on the final commit, recorded in `notes/checks.md` (commit, command, counts per binary, wall time); a flaky test named in an open notebook note rerun alone once, both results recorded; a tests-only commit after the record followed by the binaries it touched. `apply-fixes`: the same record for the fix round's final commit.
 2. **Reviewer.** `review-mission`: when the head is the commit of `notes/checks.md`, fmt, clippy, the tests the mission adds or changes, the old-code runs and the attacks, and no rerun of the whole suite; the whole suite when the head differs, the record is missing or incomplete, or CI on that commit is red. The review states which case applied. The time budget of DEC-0066: the reviewer measures the tests the mission adds and writes a finding for each over 10 s with no reason in the mission or report.
 3. **Author, version and changelog.** `write-mission`: before the checklist, the search of DEC-0064 and its outcome in Notes; the self-check gains its line. `instructions/VERSION` reads 2.2.0; `instructions/CHANGELOG.md` gains a 2.2.0 entry in the form of 2.1.0's (Added, Changed, Not changed, Expected effect, Measure); the version assertion of `the_author_reads_notes_and_the_changelog_opens_with_the_major_version` in `instructions.rs` reads 2.2.0 and checks that 2.2.0 comes before 2.1.0.
 

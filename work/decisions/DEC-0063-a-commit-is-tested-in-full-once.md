@@ -1,7 +1,7 @@
 +++
 id = "DEC-0063"
 title = "A commit is tested in full once; the reviewer, the fixer and the orchestrator reuse the recorded result, and CI is the run of record of a merge"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 
@@ -18,7 +18,7 @@ The checks are not useless: they caught a CI-only failure (a missing git identit
 
 ## Choice
 
-1. **Coder and fixer, during the milestones.** After each milestone, the milestone's tests and the test modules of the files the milestone changed, selected by `cargo test` filters (for example `cargo test -p minifactory-cli --bin minifactory view::`). Not the whole crate.
+1. **Coder and fixer, during the milestones.** After each milestone, the milestone's tests and the narrowest test modules of the files the milestone changed, selected by `cargo test` filters (for example `cargo test -p minifactory-cli --bin minifactory view::ticket_draw`, 6 s, where `view::` alone takes 104 s). Not the whole crate (353 s for `minifactory-cli`).
 2. **Coder and fixer, at the end.** One full run on the final commit: `cargo fmt --check`, clippy with warnings denied, and `cargo test --workspace --no-fail-fast`. Its result is written to `notes/checks.md` in the mission folder: the commit, each command, the passed, failed and ignored counts per binary, the wall time. A failing test named in an open notebook note as flaky is rerun alone once, and both results are written. A commit that only adds or changes tests is followed by the test binaries it touched, not by a new full run.
 3. **Reviewer.** When the reviewed head is the commit of `notes/checks.md`, the reviewer does not rerun the whole suite. It runs fmt and clippy, the tests the mission adds or changes, the old-code runs the review asks for, and its own attacks, and it reads `notes/checks.md`. It runs the whole suite when the head differs from that commit, when `notes/checks.md` is missing or incomplete, or when CI on that commit is red.
 4. **Orchestrator.** After a merge with no conflict, no local test run: CI on the pushed head is the full run of the merge. After a merge with a conflict, the tests of every crate that holds a conflicted file, before the push. Bookkeeping (status, flow log, notebook) travels in the same push as the merge, one push per merged mission.
@@ -29,5 +29,5 @@ The checks are not useless: they caught a CI-only failure (a missing git identit
 - `implement-mission`, `apply-fixes` and `review-mission` change; the instructions set takes a minor version (MIS-0111). `work/FLOW.md` and the prompts change (MIS-0112).
 - A mission's report keeps mapping each checklist line to its proof; `notes/checks.md` becomes the proof of the two standard lines.
 - Risk: a coder writes a `checks.md` for a commit it did not run. The reviewer still runs fmt, clippy and the mission's tests, and CI runs everything on the merged head, so a false record is caught before the next merge at the latest.
-- Expected effect, from the measures above: 10 to 20 minutes less per mission on the coder's side, 8 to 10 on the reviewer's, and no local full run on the orchestrator's side.
+- Expected effect, measured by the spike of 2026-12-02 (`work/spikes/2026-12-02/SPK-DEC-0063-0067.md`): about 8 minutes less per mission on the coder's side (0 to 18), 5 to 7 on the reviewer's (its run falls from about 430 s to 12 to 142 s), and 7 minutes of machine time on the orchestrator's side. The gain comes from removing repeated full runs; filtering by module saves about 4 minutes per milestone only where the coder ran the whole crate.
 - Measure: `work/flow-log.md` gains no column; the elapsed minutes per mission are compared before and after.

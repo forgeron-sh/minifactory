@@ -1,7 +1,7 @@
 +++
 id = "DEC-0065"
 title = "CI: a cached build on a 4-vCPU Blacksmith runner, the tests split into parallel jobs, and dependencies built with optimisation in the dev and test profiles"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
@@ -35,19 +35,20 @@ The CLI end-to-end binary took 285 s of wall time on 4 cores against 424 s on th
 
 ## Choice
 
-1. **Cache.** `Swatinem/rust-cache@v2` after the toolchain step, in every job that compiles. No sticky disk for now: the cache action is enough to remove most of the 131 s, and a sticky disk is a paid volume to manage. It is reconsidered if the cached compile stays above 60 s.
-2. **Runner.** `blacksmith-4vcpu-ubuntu-2404` for every job.
+1. **Cache.** `Swatinem/rust-cache@v2` after the toolchain step, in every job that compiles. `core`, `cli-a` and `cli-b` compile the same test build and share one cache key (`shared-key`), saved by one of them; `lint` keeps its own (clippy and the Windows target). No sticky disk for now: the cache action brings the compile to 17 to 48 s per job. A sticky disk is reconsidered for a job whose cached compile stays above 60 s.
+2. **Runner.** `blacksmith-4vcpu-ubuntu-2404` for every job (measured to get a runner on 2026-12-02).
 3. **Jobs in parallel.**
    - `lint`: fmt, clippy, the Windows check.
    - `core`: the model, the store and the binary's unit tests.
-   - `cli-a` and `cli-b`: the CLI end-to-end binary split by test module into two groups of similar measured time, each group named as a list of module filters in the workflow. A step fails when a module of `tests/cli/` is in neither group or in both.
+   - `cli-a` and `cli-b`: the CLI end-to-end binary split by test module into two groups of similar measured time. `cli-a` runs its modules by filters ending in `::`; `cli-b` runs the rest of the binary with `--skip <module>::` for each module of `cli-a`, since a libtest filter is a substring (`sessions::` also matches `run_sessions::`). Each family of modules whose names contain one another (`sessions` and `run_sessions`; `questions` and `run_questions`; `view`, `overview` and `review`) stays in one group. A guard step lists the binary's tests and fails when a test is run by neither group or by both, or when a filter of `cli-a` catches a module outside `cli-a`; helper modules without tests (`common`) are in no group.
    The workflow's per-step `timeout` wrappers stay.
 4. **Profile.** `[profile.dev.package."*"] opt-level = 2` in the workspace `Cargo.toml`: dependencies (gix, its hashing and compression) are built with optimisation in the dev and test profiles; the workspace's own crates stay at the default.
 5. `concurrency` with `cancel-in-progress` stays.
 
 ## Consequences
 
-- MIS-0110 changes `.github/workflows/ci.yml` and `Cargo.toml`.
-- A 4-vCPU runner costs about twice the minutes of a 2-vCPU one; with four shorter jobs the billed minutes stay of the same order and the wall time falls.
-- Expected wall time of CI: about 5 minutes, bounded by the slower of `cli-a` and `cli-b` plus a cached compile. Measured after the change on three runs.
+- MIS-0110 changes `.github/workflows/ci.yml` and `Cargo.toml`. It is merged after MIS-0106, which removes about 270 s from the `run`, `run_push` and `run_sessions` modules; the groups are balanced on the times measured after MIS-0106.
+- Measured by a throwaway CI run on 2026-12-02 (`work/spikes/2026-12-02/SPK-CI.md`): wall time 921 s for the single job, 302 s with a cold cache, 205 to 213 s with a warm one. Billed at 4-vCPU price, a warm run costs about 1.25 to 1.3 times today's and a cold run about 1.9 times. Every test ran once: 985 passed and 1 ignored across `cli-a` and `cli-b`.
+- After MIS-0106 the slowest job is expected to be `core` (store then binary units, about 120 s of tests), not a CLI group.
+- `opt-level = 2` on dependencies (`work/spikes/2026-12-02/SPK-DEC-0065.md`): tests 397 s to 341 s locally, a cold build 55 s to 111 s, an incremental rebuild after one edit unchanged (about 3 s).
 - Debugging a dependency in a debugger is less precise with optimisation on; accepted, the project debugs its own crates.
