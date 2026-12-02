@@ -521,16 +521,18 @@ mod tests {
         );
     }
 
-    /// The steward's two writes, and no other command of the writing kind.
+    /// The steward's two writes, and no other command of the writing kind in its
+    /// procedure: the rules name the refused commands, the procedure runs none of them.
     #[test]
     fn the_steward_writes_an_initiative_with_links_and_a_non_blocking_project_question_only() {
-        let line = line_with(STEWARD, "minifactory initiative new");
+        let line = line_with(STEWARD, "minifactory initiative new --title");
         assert!(line.contains("--link <ID>"), "{line}");
-        let question = line_with(STEWARD, "minifactory question ask");
-        assert!(
-            question.contains("--scope project --blocking false"),
-            "{question}"
-        );
+        let question = line_with(STEWARD, "--scope project --blocking false");
+        assert!(question.contains("minifactory question ask"), "{question}");
+        let procedure = STEWARD
+            .split_once("## Procedure")
+            .map(|(_, procedure)| procedure)
+            .expect("a procedure");
         for never in [
             "minifactory note write",
             "minifactory mission new",
@@ -538,12 +540,13 @@ mod tests {
             "minifactory note fix",
             "minifactory initiative activate",
         ] {
-            assert!(!STEWARD.contains(never), "the steward names {never:?}");
+            assert!(!procedure.contains(never), "the procedure runs {never:?}");
+            assert!(STEWARD.contains(never), "the rules lack {never:?}");
         }
         for word in [
-            "never moves a status",
-            "every other command is refused",
-            "end the session",
+            "never move a status of any entity",
+            "Every other command is refused to you",
+            "End the session",
         ] {
             assert!(STEWARD.contains(word), "the steward lacks {word:?}");
         }

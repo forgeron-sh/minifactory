@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.1.0 (2026-12-02)
+
+A fifth role, the steward (DEC-0051), is added to the set. No existing role behaves differently, so the version is minor.
+
+Added:
+- `steward`: launched by `minifactory run --steward`, bound to the project and not to a mission. Reads `minifactory notes`, `minifactory list initiatives`, `minifactory list decisions` and the project's `AGENTS.md`; groups the live notes that no draft or active initiative gathers into draft initiatives with `minifactory initiative new --title --goal --link <ID>...`; asks one non-blocking question at the project (`minifactory question ask --scope project --blocking false`) where the course and an accepted decision or the direction disagree. Every other command is refused to it, and it never moves a status.
+
+Not changed: `author`, `coder`, `reviewer` and `fixer`. The skills of `.claude/skills/` and `work/` do not gain a steward, because this repository does not run on Minifactory (DEC-0001) and has no store for a steward to read.
+
+Expected effect: the notes agents write are grouped into proposals a human can activate, instead of waiting until a hardening mission is written by hand.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 2.0.0 (2026-12-02)
 
 The notebook of DEC-0005 is replaced by the typed notes of DEC-0046 and DEC-0049. The channel between coder and reviewer changes, so the version is major.
