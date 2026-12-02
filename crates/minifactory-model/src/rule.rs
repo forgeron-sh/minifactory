@@ -115,6 +115,19 @@ impl NoteType {
         }
     }
 
+    /// The properties a rule may filter this type on (DEC-0046's table). A match with no
+    /// `_`, so a new type must say which it has.
+    pub const fn properties(self) -> &'static [&'static str] {
+        match self {
+            NoteType::Debt => &["priority", "effort"],
+            NoteType::Defect => &["severity", "effort", "evidence", "actor"],
+            NoteType::Risk => &["severity", "actor"],
+            NoteType::Note | NoteType::Trap => &[],
+            NoteType::Alert => &["level"],
+            NoteType::Question => &["blocking"],
+        }
+    }
+
     /// The words of the type's statuses, from the type's own list.
     pub fn statuses(self) -> Vec<&'static str> {
         use crate::alert::AlertStatus;
