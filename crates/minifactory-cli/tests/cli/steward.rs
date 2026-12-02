@@ -186,3 +186,258 @@ fn a_steward_session_leaves_every_mission_reader_unchanged() {
         "{with}\n{without}"
     );
 }
+
+// Milestone 2: the gate. Under the steward's marker every writing command but
+// `initiative new` and `question ask` exits 3 (DEC-0051).
+
+use crate::drive::agent;
+use crate::marker::{WRITING, repository};
+use minifactory_model::Ending;
+
+/// The words of a command as the refusal names them: the subcommand path.
+fn words(args: &[&str]) -> String {
+    let nested = [
+        "decision",
+        "initiative",
+        "mission",
+        "milestone",
+        "review",
+        "fix",
+        "drive",
+        "question",
+        "note",
+        "rules",
+    ];
+    let count = if nested.contains(&args[0]) { 2 } else { 1 };
+    args[..count].join(" ")
+}
+
+/// The repository of `marker.rs` and a steward session (SES-0001) that heartbeats now.
+fn with_steward() -> (Repo, SessionId) {
+    let repo = repository();
+    let id = steward_session(&repo.store(), "desk", now(), &[]);
+    (repo, id)
+}
+
+fn steward(repo: &Repo, session: SessionId, args: &[&str]) -> Run {
+    agent(&repo.path, "steward", Some(&session.to_string()), args)
+}
+
+#[test]
+fn every_writing_command_but_two_exits_3_under_the_steward_and_writes_nothing() {
+    let (repo, session) = with_steward();
+    let mut refused = 0;
+    let mut commands: Vec<&[&str]> = WRITING.to_vec();
+    commands.push(&["mission", "abandon", "MIS-0001"]);
+    for args in commands {
+        if matches!(args[..2], ["initiative", "new"] | ["question", "ask"]) {
+            continue;
+        }
+        let before = state_of(&repo.path);
+        let run = steward(&repo, session, args);
+        let line = run.assert_one_line_refusal();
+        assert!(
+            line.contains(&format!(
+                "cannot run minifactory {} as agent:steward",
+                words(args)
+            )),
+            "{args:?}: {line}"
+        );
+        assert!(
+            line.contains("the steward writes only draft initiatives and non-blocking questions at the project (DEC-0051)"),
+            "{args:?}: {line}"
+        );
+        assert!(line.contains("fix: the human runs"), "{args:?}: {line}");
+        assert_eq!(run.stdout, "", "{args:?}");
+        assert_eq!(state_of(&repo.path), before, "{args:?} wrote");
+        refused += 1;
+    }
+    // 47 listed, two allowed, one added.
+    assert_eq!(refused, 46);
+}
+
+#[test]
+fn the_refusal_is_the_same_with_json() {
+    let (repo, session) = with_steward();
+    let before = state_of(&repo.path);
+    let run = steward(
+        &repo,
+        session,
+        &["--json", "decision", "accept", "DEC-0001"],
+    );
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert!(run.stdout.contains("agent:steward"), "{}", run.stdout);
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn the_read_commands_exit_0_under_the_steward() {
+    let (repo, session) = with_steward();
+    let before = state_of(&repo.path);
+    for args in [
+        &["list", "missions"][..],
+        &["show", "MIS-0001"],
+        &["search", "Marked"],
+        &["log"],
+        &["notes"],
+        &["status"],
+        &["rules", "check"],
+        &["instructions", "steward"],
+        &["agents", "--check"],
+    ] {
+        let run = steward(&repo, session, args);
+        assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
+    }
+    assert!(
+        steward(&repo, session, &["instructions", "steward"])
+            .stdout
+            .starts_with("# Steward")
+    );
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn the_steward_still_writes_an_initiative_and_a_question() {
+    let (repo, session) = with_steward();
+    let run = steward(
+        &repo,
+        session,
+        &["initiative", "new", "--title", "T", "--goal", "G"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = steward(
+        &repo,
+        session,
+        &["question", "ask", "Why?", "--scope", "project"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+/// What a question of the steward is, read back as JSON.
+fn question_json(repo: &Repo, id: &str) -> Value {
+    ok(repo, &["show", id, "--json"]).json()
+}
+
+#[test]
+fn a_steward_asks_an_open_non_blocking_question_at_the_project() {
+    let (repo, session) = with_steward();
+    let run = steward(
+        &repo,
+        session,
+        &[
+            "question",
+            "ask",
+            "Does the course follow DEC-0001?",
+            "--scope",
+            "project",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(run.stdout.contains("QST-0001"), "{}", run.stdout);
+    let shown = question_json(&repo, "QST-0001");
+    let snapshot = &shown["snapshot"];
+    assert_eq!(snapshot["role"], "steward", "{shown}");
+    assert_eq!(snapshot["session"], session.to_string(), "{shown}");
+    assert_eq!(snapshot["blocking"], false, "{shown}");
+    assert!(
+        snapshot.get("mission").is_none_or(Value::is_null),
+        "{shown}"
+    );
+    assert!(snapshot.get("answer").is_none_or(Value::is_null), "{shown}");
+    let listed = ok(&repo, &["list", "questions"]).stdout;
+    assert!(
+        listed.contains("QST-0001") && listed.contains("open"),
+        "{listed}"
+    );
+}
+
+#[test]
+fn a_steward_question_that_the_model_refuses_exits_1_and_writes_nothing() {
+    let (repo, session) = with_steward();
+    step(
+        &repo.path,
+        &["initiative", "new", "--title", "T", "--goal", "G"],
+    );
+    for args in [
+        &[
+            "question",
+            "ask",
+            "Q",
+            "--scope",
+            "project",
+            "--blocking",
+            "true",
+        ][..],
+        &["question", "ask", "Q", "--scope", "MIS-0001"],
+        &["question", "ask", "Q", "--scope", "INI-0001"],
+        &[
+            "question",
+            "ask",
+            "Q",
+            "--scope",
+            "MIS-0001",
+            "--blocking",
+            "true",
+        ],
+    ] {
+        let before = state_of(&repo.path);
+        let run = steward(&repo, session, args);
+        let line = run.assert_one_line_error();
+        // A blocking question names its own rule; a scope the steward lacks names it.
+        if !args.contains(&"project") {
+            assert!(line.contains("steward"), "{args:?}: {line}");
+        }
+        assert_eq!(state_of(&repo.path), before, "{args:?} wrote");
+    }
+    let scoped = steward(
+        &repo,
+        session,
+        &["question", "ask", "Q", "--scope", "MIS-0001"],
+    );
+    let line = scoped.assert_one_line_error();
+    assert!(line.contains("project scope"), "{line}");
+}
+
+#[test]
+fn a_steward_question_with_no_scope_is_a_usage_error() {
+    let (repo, session) = with_steward();
+    let before = state_of(&repo.path);
+    let run = steward(&repo, session, &["question", "ask", "Q"]);
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn a_steward_question_needs_a_live_steward_session_as_a_coders_needs_its_own() {
+    let (repo, _) = with_steward();
+    let store = repo.store();
+    let ended = steward_session(
+        &store,
+        "desk",
+        now() - 60,
+        &[SessionEvent::Ended {
+            at: at(now() - 30),
+            how: Ending::Exited { code: 0 },
+        }],
+    );
+    let coder = crate::questions::session(&store, MissionId::new(1), Role::Coder, &[]);
+    let ask = ["question", "ask", "Q", "--scope", "project"];
+    let before = state_of(&repo.path);
+    let cases = [
+        agent(&repo.path, "steward", None, &ask),
+        steward(&repo, ended, &ask),
+        steward(&repo, coder, &ask),
+    ];
+    for (index, run) in cases.iter().enumerate() {
+        // The same refusal a coder gets for the same fault: its code and its shape.
+        let reference = match index {
+            0 => agent(&repo.path, "coder", None, &ask),
+            1 => agent(&repo.path, "coder", Some(&ended.to_string()), &ask),
+            _ => agent(&repo.path, "reviewer", Some(&coder.to_string()), &ask),
+        };
+        assert_ne!(run.code, 0, "{index}");
+        assert_eq!(run.code, reference.code, "{index}: {}", run.stderr);
+        assert_eq!(run.stderr.lines().count(), 1, "{index}: {}", run.stderr);
+    }
+    assert_eq!(state_of(&repo.path), before);
+}
