@@ -177,7 +177,10 @@ fn the_human_activates_then_finishes_and_abandons() {
     let repo = repo();
     let first = new(&repo, "Typed notes");
     let run = step(&repo.path, &["initiative", "activate", &first]);
-    assert_eq!(run.stdout, "initiative INI-0001 active Typed notes\n");
+    assert_eq!(
+        run.stdout,
+        "initiative INI-0001 active Typed notes\ndrive DRV-0001 INI-0001\n"
+    );
     assert_eq!(status_of(&repo, &first), "active");
     let run = step(&repo.path, &["initiative", "done", &first]);
     assert_eq!(run.stdout, "initiative INI-0001 done Typed notes\n");
@@ -217,7 +220,10 @@ fn with_an_authority_a_gate_ends_with_the_unsent_lines() {
         .unwrap()
         .to_owned();
     for (gate, line) in [
-        ("activate", "initiative INI-0001 active T"),
+        (
+            "activate",
+            "initiative INI-0001 active T\ndrive DRV-0001 INI-0001",
+        ),
         ("done", "initiative INI-0001 done T"),
     ] {
         let run = step(&pair.a, &["initiative", gate, &id]);
@@ -790,7 +796,7 @@ fn a_plan_naming_nothing_creates_the_mission_as_before() {
     let run = step(&repo.path, &["mission", "new", "--from", &plan]);
     assert_eq!(
         run.stdout,
-        "mission MIS-0001 draft DRV-0001 Plain\nnext minifactory mission ready MIS-0001\n"
+        "mission MIS-0001 draft DRV-0003 Plain\nnext minifactory mission ready MIS-0001\n"
     );
     let plan = plan_file(&repo.outside(), "plan", &plan_text("Plain", &[]));
     let run = step(&repo.path, &["mission", "new", "--from", &plan, "--json"]);
@@ -864,6 +870,7 @@ fn show_of_an_initiative_lists_the_missions_naming_it_in_identifier_order() {
         [
             format!("link mission {first} running running"),
             format!("link mission {third} done done"),
+            "link drive DRV-0001 - INI-0001".to_owned(),
         ]
     );
     // The initiative's own text is still there.
@@ -878,12 +885,16 @@ fn show_of_an_initiative_lists_the_missions_naming_it_in_identifier_order() {
         .iter()
         .map(|link| link["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, [first.to_string(), third.to_string()]);
+    assert_eq!(
+        ids,
+        [first.to_string(), third.to_string(), "DRV-0001".to_owned()]
+    );
     assert!(
         json["links"]
             .as_array()
             .unwrap()
             .iter()
+            .take(2)
             .all(|link| link["relation"] == "mission")
     );
     // The other initiative lists its one.
@@ -1017,7 +1028,9 @@ fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missi
 
     let lines = link_lines(&repo, "INI-0001");
     assert!(lines[0].starts_with("link mission MIS-0001 "), "{lines:?}");
-    let notes: Vec<&String> = lines[1..].iter().collect();
+    // The drive made with the activation comes after the missions.
+    assert!(lines[1].starts_with("link drive DRV-0001 "), "{lines:?}");
+    let notes: Vec<&String> = lines[2..].iter().collect();
     // The set, then the order of `notes`.
     let mut listed: Vec<String> = notes.iter().map(|line| (*line).clone()).collect();
     listed.sort();
@@ -1049,9 +1062,10 @@ fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missi
     // JSON links: the missions, then the notes, with id, title and state.
     let json = repo.run(&["show", "INI-0001", "--json"]).json();
     let links = json["links"].as_array().unwrap();
-    assert_eq!(links.len(), 1 + 4);
+    assert_eq!(links.len(), 1 + 1 + 4);
     assert_eq!(links[0]["relation"], "mission");
-    let json_ids: Vec<&str> = links[1..]
+    assert_eq!(links[1]["relation"], "drive");
+    let json_ids: Vec<&str> = links[2..]
         .iter()
         .map(|link| link["id"].as_str().unwrap())
         .collect();
@@ -1063,8 +1077,12 @@ fn show_of_an_initiative_lists_its_live_notes_and_open_questions_after_its_missi
     // The other initiative lists its own, and a draft one with nothing lists nothing.
     let other = link_lines(&repo, "INI-0002");
     assert!(other[0].starts_with("link mission MIS-0002 "), "{other:?}");
-    assert_eq!(other.len(), 1 + 2, "{other:?}");
-    assert!(link_lines(&repo, "INI-0004").is_empty());
+    assert!(other[1].starts_with("link drive DRV-0002 "), "{other:?}");
+    assert_eq!(other.len(), 1 + 1 + 2, "{other:?}");
+    // An initiative with no mission lists its drive only.
+    let alone = link_lines(&repo, "INI-0004");
+    assert_eq!(alone.len(), 1, "{alone:?}");
+    assert!(alone[0].starts_with("link drive "), "{alone:?}");
 }
 
 #[test]
@@ -1079,8 +1097,9 @@ fn a_note_written_at_an_initiative_is_still_listed_when_it_is_done() {
     step(&repo.path, &["mission", "abandon", "MIS-0002"]);
     step(&repo.path, &["initiative", "done", "INI-0002"]);
     let lines = link_lines(&repo, "INI-0002");
-    assert_eq!(lines.len(), 2, "{lines:?}");
-    assert_eq!(lines[1], "link trap TRP-0001 active Kept");
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines[1].starts_with("link drive DRV-0002 "), "{lines:?}");
+    assert_eq!(lines[2], "link trap TRP-0001 active Kept");
     let listed = repo.run(&["notes", "--scope", "INI-0002"]).stdout;
     assert!(listed.contains("TRP-0001"), "{listed}");
 }

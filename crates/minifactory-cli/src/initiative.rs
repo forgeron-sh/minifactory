@@ -3,7 +3,8 @@
 
 use anyhow::Result;
 use minifactory_model::{
-    EntityKind, Initiative, InitiativeEvent, InitiativeId, MissionSnapshot, MissionState, Snapshot,
+    Drive, DriveId, EntityKind, Initiative, InitiativeEvent, InitiativeId, MissionSnapshot,
+    MissionState, Snapshot,
 };
 use minifactory_store::{Head, Record, Store};
 use serde_json::json;
@@ -102,12 +103,42 @@ fn gate(
     Ok(crate::sync::unsent(written(&after)))
 }
 
+/// `initiative activate`: appends `Activated` and creates the initiative's drive in one ref
+/// transaction (DEC-0048). The event is checked against the initiative before a drive
+/// number is allocated, so a refused activation moves no counter. An initiative that
+/// already has a drive keeps it: none is created, and the output names it.
 pub fn activate(input: &str) -> Result<Output> {
-    gate(input, "initiative activate", "activate", |_, initiative| {
-        Ok(InitiativeEvent::Activated {
-            initiative: initiative.id,
-        })
-    })
+    let actor = Actor::from_env()?;
+    require_human(actor, "initiative activate")?;
+    let id: InitiativeId = shown::parse(input, EntityKind::Initiative)?;
+    let store = crate::init::open()?;
+    let writer = writer(&store)?;
+    let what = format!("cannot activate {id}");
+    let (after, drive) = retried(&what, &format!("minifactory show {id}"), || {
+        let (head, initiative) = read(writer.store(), id)?;
+        let event = InitiativeEvent::Activated { initiative: id };
+        let after = initiative.apply(&event)?;
+        let (drive, created) = match writer.store().initiative_drive(id)? {
+            Some(existing) => (existing, None),
+            None => {
+                let number = writer.allocate::<DriveId>(role_of(actor))?;
+                (number, Some(Drive::for_initiative(number, id)))
+            }
+        };
+        writer.activate_initiative(id, head, created.as_ref(), role_of(actor))?;
+        Ok((after, drive))
+    })?;
+    let mut output = written(&after);
+    let line = format!("drive {drive} {id}");
+    let mut human: Vec<String> = output
+        .render(crate::form::Form::Human)
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    human.push(crate::ui::note(&format!("{drive} is the drive of {id}")));
+    output.push_line(line);
+    output.insert("drive", json!(drive.to_string()));
+    Ok(crate::sync::unsent(output.with_human(human)))
 }
 
 pub fn done(input: &str) -> Result<Output> {

@@ -10,8 +10,8 @@ use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
     FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Session, SessionId, TrapId,
-    parse_state,
+    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
+    TrapId, parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -443,6 +443,16 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
             relation: "mission",
             row: Row::of(mission),
         });
+    // Then each drive of scope initiative that names it, in identifier order (DEC-0048).
+    let Listed { snapshots, .. } = listed::<Drive>(store)?;
+    let drives = snapshots
+        .iter()
+        .filter(|drive| drive.scope == Scope::Initiative && drive.initiative == Some(snapshot.id))
+        .map(|drive| Link {
+            relation: "drive",
+            row: Row::of(drive),
+        })
+        .collect::<Vec<_>>();
     // Then its live notes and open questions, in the order of `notes` (DEC-0048).
     let notes = crate::notes::live_at(
         store,
@@ -454,7 +464,7 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
         Link { relation, row }
     })
     .collect::<Vec<_>>();
-    Ok(missions.chain(notes).collect())
+    Ok(missions.chain(drives).chain(notes).collect())
 }
 
 fn shown<S: Shown>(
