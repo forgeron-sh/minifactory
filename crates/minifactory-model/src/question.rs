@@ -217,7 +217,25 @@ impl Question {
         let text = text.into();
         Self::check_content(&text, &options)?;
         author.check()?;
-        note::check_scope(&author, place, &scope)?;
+        // The steward has no session mission to match, so the scope rule would name the
+        // wrong cause: the question's own rule says where it may ask.
+        if author.role == Role::Steward {
+            match scope {
+                NoteScope::Project => {}
+                NoteScope::Mission(mission) => {
+                    return Err(QuestionError::StewardScope {
+                        scope: mission.to_string(),
+                    });
+                }
+                NoteScope::Initiative(initiative) => {
+                    return Err(QuestionError::StewardScope {
+                        scope: initiative.to_string(),
+                    });
+                }
+            }
+        } else {
+            note::check_scope(&author, place, &scope)?;
+        }
         note::check_links(&links)?;
         let (mission, initiative) = match scope {
             NoteScope::Mission(mission) => (Some(mission), None),

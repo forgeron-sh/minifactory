@@ -207,6 +207,9 @@ impl Session {
         if role.is_human() {
             return Err(SessionError::NotAnAgent { role });
         }
+        if role == Role::Steward {
+            return Err(SessionError::StewardHasNoMission);
+        }
         Self::build(
             id,
             Some(mission),
@@ -355,6 +358,18 @@ impl Snapshot for Session {
         }
         if self.interval_seconds == 0 {
             return Err(SnapshotIssue::SessionZeroInterval { session });
+        }
+        // Only the steward is bound to the project; the role's own variant is tested, not
+        // the others, so a new role starts as a mission's role.
+        match (self.role == Role::Steward, self.mission.is_some()) {
+            (true, true) => return Err(SnapshotIssue::SessionStewardWithMission { session }),
+            (false, false) => {
+                return Err(SnapshotIssue::SessionWithoutMission {
+                    session,
+                    role: self.role,
+                });
+            }
+            (true, false) | (false, true) => {}
         }
         one_line(EntityId::Session(session), "host", &self.host)?;
         let ends_before = self.end.is_some_and(|end| end.at() < self.last_heartbeat);

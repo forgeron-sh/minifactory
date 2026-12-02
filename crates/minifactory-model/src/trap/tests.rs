@@ -622,7 +622,6 @@ fn a_steward_writes_no_trap_at_the_project_a_mission_or_an_initiative() {
     // A steward's session has no mission; a place given anyway changes nothing.
     for place in [None, place(7), placed(7, 1)] {
         let refused = |scope: NoteScope| {
-            let place = place;
             write_with(scope, agent(Role::Steward), place, "t", "", vec![]).unwrap_err()
         };
         assert_eq!(

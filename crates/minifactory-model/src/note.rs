@@ -586,6 +586,9 @@ pub fn check_scope(
     scope: &NoteScope,
 ) -> Result<(), NoteError> {
     let role = author.role;
+    // The steward's session is bound to the project and has no mission or initiative: a
+    // place given for it changes nothing (DEC-0051).
+    let place = if role == Role::Steward { None } else { place };
     match scope {
         NoteScope::Initiative(initiative) => {
             if role.is_human() || place.and_then(|place| place.initiative) == Some(*initiative) {

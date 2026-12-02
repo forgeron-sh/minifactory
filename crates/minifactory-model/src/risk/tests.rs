@@ -803,7 +803,6 @@ fn a_steward_writes_no_risk_at_the_project_a_mission_or_an_initiative() {
     // A steward's session has no mission; a place given anyway changes nothing.
     for place in [None, place(7), placed(7, 1)] {
         let refused = |scope: NoteScope| {
-            let place = place;
             Risk::write(
                 rsk(),
                 "t",
