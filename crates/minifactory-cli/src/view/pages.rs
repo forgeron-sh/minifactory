@@ -143,6 +143,9 @@ pub struct InboxRow {
     pub title: String,
     /// The state and what the row waits for, as `status` says them.
     pub reason: String,
+    /// The short fact of Home's card: the mission of a question, `proposed`, `draft to
+    /// validate`, `held: ` and its reason.
+    pub short: String,
     pub age: String,
     pub mission: Option<String>,
 }
@@ -154,8 +157,24 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
             .held
             .as_ref()
             .map_or_else(String::new, |hold| format!(": {}", hold.reason));
+        let state = item.row.state_text();
+        let short = match crate::ui::kind_word(&item.row.id) {
+            "question" => item
+                .mission
+                .map_or_else(|| "question".to_owned(), |mission| mission.to_string()),
+            "decision" => "proposed".to_owned(),
+            "mission" => match (state, &item.held) {
+                ("draft", _) => "draft to validate".to_owned(),
+                (_, Some(hold)) => format!("held: {}", hold.reason),
+                ("problem", _) => "needs a decision".to_owned(),
+                _ => state.to_owned(),
+            },
+            "initiative" => "draft initiative".to_owned(),
+            _ => state.to_owned(),
+        };
         InboxRow {
             id: item.row.id.clone(),
+            short,
             title: item.row.title.clone(),
             reason: format!(
                 "{} · waits for {}{held}",
@@ -173,6 +192,7 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
         id: mission.mission.id.to_string(),
         title: mission.mission.title.clone(),
         reason: orphan_note(mission),
+        short: orphan_note(mission),
         age: String::new(),
         mission: Some(mission.mission.id.to_string()),
     });
@@ -268,6 +288,8 @@ pub struct MissionCard {
     pub asked: bool,
     /// A session of the mission is live.
     pub live: bool,
+    /// The milestones done and all of them, for a mission that is not closed.
+    pub progress: Option<(usize, usize)>,
 }
 
 /// `1st`, `2nd`, `3rd`, `4th`, ...
@@ -284,6 +306,7 @@ fn ordinal(n: usize) -> String {
 
 fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> MissionCard {
     let id = mission.mission.id.to_string();
+    let mission_id = id.clone();
     let at = now.as_unix_seconds();
     let live = snapshot
         .running
@@ -376,6 +399,7 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
         age,
         asked: question.is_some(),
         live: live.is_some(),
+        progress: snapshot.milestones.get(&mission_id).copied(),
     }
 }
 
@@ -483,7 +507,12 @@ fn session_card(snapshot: &Snapshot, session: &Session, now: Timestamp) -> Sessi
             ),
             SessionState::Running | SessionState::Ended | SessionState::Lost => title.clone(),
         },
-        SessionColumn::Waiting | SessionColumn::Ended => title.clone(),
+        // What it waits on: the question it asked, when it is still open.
+        SessionColumn::Waiting => snapshot
+            .asked_by
+            .get(&session.id.to_string())
+            .map_or_else(|| title.clone(), |question| format!("on {question}")),
+        SessionColumn::Ended => title.clone(),
     };
     SessionCard {
         id: session.id.to_string(),

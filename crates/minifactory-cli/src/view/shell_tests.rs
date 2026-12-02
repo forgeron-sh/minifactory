@@ -285,7 +285,8 @@ fn a_session_card_in_the_running_column_does_not_say_running_and_holds_its_durat
     let left = nw + 2 + 1;
     let card: Vec<String> = lines
         .iter()
-        .skip(4)
+        // Under the title bar, the rule, a blank row and the head of the columns.
+        .skip(5)
         .map(|line| line.iter().skip(left).take(cw - 1).collect::<String>())
         .collect();
     let text = card.join("\n");
@@ -749,11 +750,15 @@ fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts()
         "row {top}:\n{}",
         lines.join("\n")
     );
+    let content = |line: &str| {
+        line.chars()
+            .skip(usize::from(sidebar_width(140)) + 1)
+            .collect::<String>()
+    };
     assert!(
-        lines[top - 1]
+        content(&lines[top - 1])
             .trim_matches(|c| c == '│' || c == ' ')
             .is_empty()
-            || top == 1
     );
     // The card's right column is a short fact, whole: the mission of a question, `proposed`,
     // `draft to validate`, `held: ` and its reason.
@@ -805,10 +810,11 @@ fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
         let _ = first;
         let content = row
             .chars()
-            .skip(24)
+            .skip(usize::from(sidebar_width(140)) + 1)
             .position(|c| c != ' ')
             .expect("a glyph")
-            + 24;
+            + usize::from(sidebar_width(140))
+            + 1;
         assert_eq!(title, content, "{name}: {}\n{row}", lines[1]);
     }
 }
@@ -834,7 +840,11 @@ fn a_pill_has_the_grey_cell_behind_it_and_none_without_colour() {
         )
     };
     let bg = |terminal: &Terminal<TestBackend>, x: u16, y: u16| {
-        terminal.backend().buffer()[(x, y)].style().bg
+        // A cell nobody painted reads as the terminal's own background.
+        terminal.backend().buffer()[(x, y)]
+            .style()
+            .bg
+            .filter(|colour| *colour != Color::Reset)
     };
     let (x, y) = find(&on, "MIS-0007", "round 3");
     let pill = Some(Color::Indexed(236));

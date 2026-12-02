@@ -52,6 +52,12 @@ pub struct Snapshot {
     pub waiting: Vec<Waiting>,
     /// What the agent proposed for each open question waiting, by question identifier.
     pub proposals: std::collections::BTreeMap<String, Vec<String>>,
+    /// The open question each session asked, by session identifier: what a session that
+    /// ended `waiting` waits on. The oldest when it asked several.
+    pub asked_by: std::collections::BTreeMap<String, String>,
+    /// How many milestones are done and how many a mission has, by mission identifier, for
+    /// the missions that are not closed.
+    pub milestones: std::collections::BTreeMap<String, (usize, usize)>,
     /// The entities `status` could not read, as it prints them after its items.
     pub strays: Vec<String>,
     /// The missions of the queue of `orchestrate`, in its order.
@@ -146,7 +152,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .collect();
     let gathered = crate::status::gather(store)?;
     let (waiting, strays) = (gathered.found, gathered.strays);
-    let proposals = proposals_of(store, &waiting)?;
+    let (proposals, asked_by) = proposals_of(store, &waiting)?;
     let questions = crate::orchestrate::questions_of(store);
     let queue =
         crate::orchestrate::queue_of(store, &questions).map_err(|err| Failure::from_error(&err))?;
@@ -181,6 +187,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             queued.push(entry.snapshot);
         }
     }
+    let milestones = milestone_counts(store, &missions)?;
     let orphans = orphans_of(&missions, &running, &waiting);
     let unattended = unattended_of(&missions, &running, &places);
     let mut done: Vec<Finished> = finished
@@ -201,6 +208,8 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         running,
         waiting,
         proposals,
+        asked_by,
+        milestones,
         strays,
         queued,
         done,
@@ -278,12 +287,18 @@ pub(crate) fn orphan_note(mission: &MissionSnapshot) -> String {
     format!("{role} ended mid-way")
 }
 
-/// The answers proposed for the open questions in `waiting`.
-fn proposals_of(
-    store: &Store,
-    waiting: &[Waiting],
-) -> Result<std::collections::BTreeMap<String, Vec<String>>, Failure> {
+/// What the open questions in `waiting` give: the answers each proposed, by question, and
+/// the question each session asked, by session.
+type Asked = (
+    std::collections::BTreeMap<String, Vec<String>>,
+    std::collections::BTreeMap<String, String>,
+);
+
+/// The answers proposed for the open questions in `waiting`, and the question each
+/// session asked.
+fn proposals_of(store: &Store, waiting: &[Waiting]) -> Result<Asked, Failure> {
     let mut proposals = std::collections::BTreeMap::new();
+    let mut asked_by = std::collections::BTreeMap::new();
     for item in waiting {
         let Ok(id) = item.row.id.parse::<QuestionId>() else {
             continue;
@@ -292,10 +307,50 @@ fn proposals_of(
             .read::<Question>(id)
             .map_err(|err| Failure::store("cannot read the questions", &err))?
         {
+            if let Some(session) = entry.snapshot.session {
+                asked_by
+                    .entry(session.to_string())
+                    .or_insert_with(|| item.row.id.clone());
+            }
             proposals.insert(item.row.id.clone(), entry.snapshot.options);
         }
     }
-    Ok(proposals)
+    Ok((proposals, asked_by))
+}
+
+/// The milestones done and the milestones of each mission that is not `done` or
+/// `abandoned`: the card of a closed mission does not show them.
+fn milestone_counts(
+    store: &Store,
+    missions: &std::collections::BTreeMap<String, MissionSnapshot>,
+) -> Result<std::collections::BTreeMap<String, (usize, usize)>, Failure> {
+    let mut counts = std::collections::BTreeMap::new();
+    for (id, mission) in missions {
+        match mission.state {
+            MissionState::Done | MissionState::Abandoned => continue,
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Problem
+            | MissionState::Held => {}
+        }
+        let mut done = 0;
+        for milestone in &mission.mission.milestones {
+            if let Some(entry) = store
+                .read::<minifactory_model::MilestoneSnapshot>(*milestone)
+                .map_err(|err| Failure::store("cannot read the milestones", &err))?
+                && matches!(
+                    entry.snapshot.state,
+                    minifactory_model::MilestoneState::Done { .. }
+                )
+            {
+                done += 1;
+            }
+        }
+        counts.insert(id.clone(), (done, mission.mission.milestones.len()));
+    }
+    Ok(counts)
 }
 
 /// Every mission by identifier, and every one `done` or `abandoned` with the time of its

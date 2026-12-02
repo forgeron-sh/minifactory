@@ -96,6 +96,16 @@ impl Pal {
         }
     }
 
+    /// The grey cell behind a pill; none without colour.
+    fn pill(&self, tone: Tone) -> Style {
+        let style = self.tone(tone);
+        if self.colour {
+            style.bg(Color::Indexed(236))
+        } else {
+            style
+        }
+    }
+
     fn tone(&self, tone: Tone) -> Style {
         match tone {
             Tone::Dim => self.dim(),
@@ -418,7 +428,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
 /// The title on the left, and on the right the layouts the page has, the current one
 /// highlighted, then the key that switches them.
 fn topbar(frame: &mut Frame<'_>, win: Rect, title: &str, layout: Option<Layout>, pal: Pal) {
-    put(frame, win, 0, 0, title, pal.bold());
+    put(frame, win, 2, 0, title, pal.bold());
     let Some(layout) = layout else {
         return;
     };
@@ -428,7 +438,7 @@ fn topbar(frame: &mut Frame<'_>, win: Rect, title: &str, layout: Option<Layout>,
         (" t", false),
     ];
     let total: u16 = parts.iter().map(|(text, _)| width_of(text)).sum();
-    let mut x = win.width.saturating_sub(total + 1);
+    let mut x = win.width.saturating_sub(2 + total);
     for (text, on) in parts {
         let style = if on {
             pal.sel().add_modifier(Modifier::BOLD)
@@ -441,6 +451,10 @@ fn topbar(frame: &mut Frame<'_>, win: Rect, title: &str, layout: Option<Layout>,
         x += width_of(text);
     }
 }
+
+/// The first row under the rule and its blank row: where the rows and the heads of a page
+/// start (the prototype's).
+const TOP: u16 = 3;
 
 /// The first row of a window of `rows` rows that keeps `selected` in sight.
 const fn first_of(selected: usize, rows: usize) -> usize {
@@ -460,23 +474,27 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         (format!("○ {} queued", n.queued), pal.dim()),
         (format!("● {} done", n.done), pal.green()),
     ];
+    let rows = inbox(snapshot, app.now());
+    let live = running_now(snapshot, app.now());
+    // The rows the two cards can show: the counts line, a blank row, the two cards with four
+    // rows of their own, and a blank row between them take the rest.
+    let budget = usize::from(win.height).saturating_sub(12);
+    let live_shown = live.len().min(2.max(budget.saturating_sub(rows.len())));
+    let needs_shown = rows.len().min(budget.saturating_sub(live_shown).max(1));
+    let needs_h = u16::try_from(needs_shown.max(1) + 4).unwrap_or(5);
+    let live_h = u16::try_from(live_shown.max(1) + 4).unwrap_or(5);
+    // Centred as the prototype's Home: the block of the line and the cards in the window.
+    let block = 2 + needs_h + 1 + live_h;
+    let y0 = std::cmp::max(1, win.height.saturating_sub(block) / 2);
     let total: u16 = stats.iter().map(|(text, _)| width_of(text)).sum::<u16>() + 4 * 3;
     let mut x = win.width.saturating_sub(total) / 2;
     for (text, style) in &stats {
-        put(frame, win, x, 1, text, *style);
+        put(frame, win, x, y0, text, *style);
         x += width_of(text) + 4;
     }
     let cw = win.width.saturating_sub(8).min(72);
     let cx = win.width.saturating_sub(cw) / 2;
-    let rows = inbox(snapshot, app.now());
-    let live = running_now(snapshot, app.now());
-    let avail = usize::from(win.height).saturating_sub(3);
-    // Each card takes its rows and four more; when both do not fit, the running card
-    // keeps up to two rows and the first one the rest.
-    let live_shown = live.len().min(2.max(avail.saturating_sub(rows.len() + 8)));
-    let needs_shown = rows.len().min(avail.saturating_sub(live_shown + 8).max(1));
-    let needs_h = u16::try_from(needs_shown.max(1) + 4).unwrap_or(5);
-    let card = within(win, Rect::new(win.x + cx, win.y + 3, cw, needs_h));
+    let card = within(win, Rect::new(win.x + cx, win.y + y0 + 2, cw, needs_h));
     let focus = app.focus == Focus::Content;
     boxed(
         frame,
@@ -489,12 +507,8 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     if rows.is_empty() {
         put(frame, card, 2, 2, "Nothing waits on you.", pal.dim());
     }
-    let id_w = rows
-        .iter()
-        .map(|row| row.id.chars().count())
-        .max()
-        .unwrap_or(8)
-        .max(8);
+    // The prototype's columns: the glyph at 2, the identifier at 4, the text at 14, and a
+    // short fact flush right, cut at 16.
     for (i, row) in rows.iter().skip(first).take(needs_shown).enumerate() {
         let y = u16::try_from(2 + i).unwrap_or(2);
         let on = first + i == selected && focus;
@@ -515,12 +529,18 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         };
         put(frame, card, 2, y, "◆", glyph);
         put(frame, card, 4, y, &row.id, id);
-        let title_x = 4 + u16::try_from(id_w).unwrap_or(8) + 2;
-        let sub_text = clip(&row.reason, 18);
-        let sub_x = card.width.saturating_sub(2 + width_of(&sub_text));
-        let room = usize::from(sub_x.saturating_sub(title_x + 2));
-        put(frame, card, title_x, y, &clip(&row.title, room), title);
-        put(frame, card, sub_x, y, &sub_text, sub);
+        // The short fact is flush right and whole up to 24 cells; the title keeps what is left.
+        let short = clip(&row.short, 24);
+        let short_x = card.width.saturating_sub(2 + width_of(&short));
+        put(
+            frame,
+            card,
+            14,
+            y,
+            &clip(&row.title, usize::from(short_x.saturating_sub(16))),
+            title,
+        );
+        put(frame, card, short_x, y, &short, sub);
     }
     if rows.len() > needs_shown + first {
         let y = u16::try_from(2 + needs_shown).unwrap_or(2);
@@ -533,11 +553,10 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             pal.faint(),
         );
     }
-    let top = 3 + needs_h + 1;
+    let top = y0 + 2 + needs_h + 1;
     if top + 4 > win.height {
         return;
     }
-    let live_h = u16::try_from(live_shown.max(1) + 4).unwrap_or(5);
     let card2 = within(win, Rect::new(win.x + cx, win.y + top, cw, live_h));
     boxed(frame, card2, pal.faint(), Some("Running now"));
     if live.is_empty() {
@@ -547,28 +566,41 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         let y = u16::try_from(2 + i).unwrap_or(2);
         put(frame, card2, 2, y, "◍", pal.yellow());
         put(frame, card2, 4, y, &session.mission, pal.dim());
-        let right = format!("{}  {:>5}", session.id, session.duration);
-        let right_x = card2.width.saturating_sub(2 + width_of(&right));
         let text = format!("{} · {}", session.role, session.title);
         put(
             frame,
             card2,
             14,
             y,
-            &clip(&text, usize::from(right_x.saturating_sub(16))),
+            &clip(&text, usize::from(cw).saturating_sub(32)),
             pal.fg(),
         );
-        put(frame, card2, right_x, y, &right, pal.faint());
+        put(
+            frame,
+            card2,
+            cw.saturating_sub(18),
+            y,
+            &session.id,
+            pal.faint(),
+        );
+        put(
+            frame,
+            card2,
+            cw.saturating_sub(8),
+            y,
+            &format!("{:>5}", session.duration),
+            pal.faint(),
+        );
     }
 }
 
 fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     let rows: Vec<InboxRow> = inbox(&app.snapshot, app.now());
     if rows.is_empty() {
-        put(frame, win, 2, 3, "Nothing waits on you.", pal.dim());
+        put(frame, win, 2, TOP, "Nothing waits on you.", pal.dim());
         return;
     }
-    let room = usize::from(win.height).saturating_sub(2);
+    let room = usize::from(win.height).saturating_sub(usize::from(TOP));
     let selected = app.cursor_of(Page::Inbox).list;
     let first = first_of(selected, room);
     let id_w = rows
@@ -579,7 +611,7 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         .max(8);
     let title_x = 4 + u16::try_from(id_w).unwrap_or(8) + 2;
     for (i, row) in rows.iter().skip(first).take(room).enumerate() {
-        let y = u16::try_from(2 + i).unwrap_or(2);
+        let y = TOP + u16::try_from(i).unwrap_or(0);
         let on = first + i == selected && app.focus == Focus::Content;
         if on {
             fill(
@@ -622,7 +654,7 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         }
     }
     if rows.len() > first + room {
-        let y = u16::try_from(2 + room).unwrap_or(2);
+        let y = TOP + u16::try_from(room).unwrap_or(0);
         put(
             frame,
             win,
@@ -682,6 +714,13 @@ fn mission_view(card: &MissionCard) -> CardView {
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect();
+    let mut foot_text = foot.join(" ");
+    if let Some((done, total)) = card.progress {
+        if !foot_text.is_empty() {
+            foot_text.push_str(" · ");
+        }
+        foot_text.push_str(&format!("{done}/{total}"));
+    }
     CardView {
         id: card.id.clone(),
         corner: card.corner.clone(),
@@ -691,7 +730,7 @@ fn mission_view(card: &MissionCard) -> CardView {
         title: card.title.clone(),
         line: card.line.clone(),
         line_tone,
-        foot: foot.join(" "),
+        foot: foot_text,
     }
 }
 
@@ -725,7 +764,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
     let cw = win.width.saturating_sub(2) / n;
     let cursor = app.cursor();
     let focus_content = app.focus == Focus::Content;
-    let visible = usize::from(win.height.saturating_sub(4) / CARD_H);
+    let visible = usize::from(win.height.saturating_sub(TOP + 2) / CARD_H);
     for (ci, column) in columns.iter().enumerate() {
         let x = 1 + u16::try_from(ci).unwrap_or(0) * cw;
         let focus = ci == cursor.col && focus_content;
@@ -734,7 +773,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             frame,
             win,
             x + 1,
-            2,
+            TOP,
             &head,
             if focus { pal.bold() } else { pal.dim() },
         );
@@ -742,7 +781,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             frame,
             win,
             x + 2 + width_of(&head),
-            2,
+            TOP,
             &column.cards.len().to_string(),
             pal.faint(),
         );
@@ -753,7 +792,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             0
         };
         for (ri, card) in column.cards.iter().enumerate().skip(first).take(visible) {
-            let y = 4 + u16::try_from(ri - first).unwrap_or(0) * CARD_H;
+            let y = TOP + 2 + u16::try_from(ri - first).unwrap_or(0) * CARD_H;
             let rect = within(
                 win,
                 Rect::new(win.x + x, win.y + y, cw.saturating_sub(1), CARD_H),
@@ -773,7 +812,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
         let shown = column.cards.len().saturating_sub(first).min(visible);
         let hidden = column.cards.len().saturating_sub(first + shown);
         if hidden > 0 {
-            let y = 4 + u16::try_from(shown).unwrap_or(0) * CARD_H;
+            let y = TOP + 2 + u16::try_from(shown).unwrap_or(0) * CARD_H;
             put(
                 frame,
                 win,
@@ -788,16 +827,32 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
 
 fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: Pal) {
     let iw = usize::from(card.width.saturating_sub(5));
-    put(frame, card, 2, 1, &clip(&view.id, iw), pal.dim());
-    let corner_w = width_of(&view.corner);
-    // The corner is a short fact: with no room beside the identifier it is left out.
-    if corner_w > 0 && usize::from(corner_w) + view.id.chars().count() < iw {
+    // The corner fact is whole at every width the card has room for it; the identifier
+    // gives way to it first.
+    let inner = card.width.saturating_sub(4);
+    let corner = clip(&view.corner, usize::from(inner));
+    let corner_w = width_of(&corner);
+    let corner_x = card.width.saturating_sub(2 + corner_w);
+    let id_room = if corner_w > 0 {
+        usize::from(corner_x.saturating_sub(3))
+    } else {
+        iw
+    };
+    put(
+        frame,
+        card,
+        2,
+        1,
+        &clip(&view.id, id_room.min(iw)),
+        pal.dim(),
+    );
+    if corner_w > 0 {
         put(
             frame,
             card,
-            card.width.saturating_sub(2 + corner_w),
+            corner_x,
             1,
-            &view.corner,
+            &corner,
             pal.tone(view.corner_tone),
         );
     }
@@ -900,10 +955,10 @@ fn capitalised(word: &str) -> String {
 
 fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal: Pal) {
     if rows.is_empty() {
-        put(frame, win, 2, 3, "Nothing here yet.", pal.dim());
+        put(frame, win, 2, TOP, "Nothing here yet.", pal.dim());
         return;
     }
-    let room = usize::from(win.height).saturating_sub(2);
+    let room = usize::from(win.height).saturating_sub(usize::from(TOP));
     let selected = app.cursor().list;
     let first = first_of(selected, room);
     let id_w = u16::try_from(
@@ -916,7 +971,7 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
     .max(8);
     let title_x = 4 + id_w + 2;
     for (i, row) in rows.iter().skip(first).take(room).enumerate() {
-        let y = u16::try_from(2 + i).unwrap_or(2);
+        let y = TOP + u16::try_from(i).unwrap_or(0);
         let on = first + i == selected && app.focus == Focus::Content;
         if on {
             fill(
@@ -940,8 +995,25 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
                 break;
             }
             x -= width;
-            put(frame, win, x + 1, y, dot, sel(pal.tone(*tone)));
-            put(frame, win, x + 2 + width_of(dot), y, text, sel(pal.dim()));
+            // The grey cell of the pill, the dot in its tone and the word, as the prototype.
+            put(
+                frame,
+                win,
+                x,
+                y,
+                &" ".repeat(usize::from(width)),
+                pal.pill(Tone::Dim),
+            );
+            put(frame, win, x + 1, y, dot, pal.pill(*tone));
+            put(
+                frame,
+                win,
+                x + 2 + width_of(dot),
+                y,
+                text,
+                pal.pill(Tone::Dim),
+            );
+            x = x.saturating_sub(1);
         }
         put(
             frame,
@@ -968,7 +1040,12 @@ fn draw_detail(frame: &mut Frame<'_>, win: Rect, app: &App) {
     let Some(open) = &app.detail else {
         return;
     };
-    let body = Rect::new(win.x, win.y + 2, win.width, win.height.saturating_sub(2));
+    let body = Rect::new(
+        win.x,
+        win.y + TOP,
+        win.width,
+        win.height.saturating_sub(TOP),
+    );
     let (shown, log) = split_log(&open.text);
     let mut text = shown.to_owned();
     let commands = app.commands();
@@ -1069,16 +1146,16 @@ fn keys_of(app: &App) -> Vec<(String, String)> {
             ("q", "quit"),
         ]
     } else {
-        let mut keys = vec![("↑↓←→", "move"), ("⏎", "open")];
-        if app.page.has_layouts() {
-            keys.push(("t", "board/list"));
-        }
-        keys.extend([
+        let mut keys = vec![
             ("1 2 4 5", "pages"),
-            ("?", "help"),
             ("Tab", "sidebar"),
-            ("q", "quit"),
-        ]);
+            ("↑↓←→", "move"),
+            ("⏎", "open"),
+        ];
+        if app.page.has_layouts() {
+            keys.push(("t", "list/board"));
+        }
+        keys.extend([("?", "help"), ("q", "quit")]);
         keys
     };
     hints.extend(
@@ -1108,15 +1185,16 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     }
     for note in notes {
         put(frame, area, x, y, &note, pal.dim());
-        x += width_of(&note) + 2;
+        x += width_of(&note) + 3;
     }
     // The last hint is the way out: it is kept, and the others give way to it.
     let hints = keys_of(app);
     let (quit, rest) = hints
         .split_last()
         .map_or((None, &[][..]), |(last, rest)| (Some(last), rest));
-    let hint_w = |key: &str, what: &str| width_of(key) + width_of(what) + 3;
-    let reserved = quit.map_or(0, |(key, what)| hint_w(key, what));
+    // A hint is its key, a space and its word, and three spaces follow it.
+    let hint_w = |key: &str, what: &str| width_of(key) + width_of(what) + 4;
+    let reserved = quit.map_or(0, |(key, what)| hint_w(key, what) - 3);
     for (key, what) in rest {
         if x + hint_w(key, what) + reserved > area.width {
             continue;
