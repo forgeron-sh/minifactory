@@ -265,21 +265,24 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
         );
     }
 
-    // `view`: the header and the title of each section.
+    // `view`: Home's counts line, and the sidebar's Inbox count and its two counts.
     let snapshot = read(&f.store, f.now).expect("reads");
     let screen = rendered(&App::new(snapshot));
-    let header =
-        format!("{running} running  ◆ {waiting} need you  ○ {queued} queued  ✓ {done} done");
+    let header = format!(
+        "◆ {waiting} need you    ◍ {running} running    ○ {queued} queued    ● {done} done"
+    );
     assert!(screen.contains(&header), "{header}\n{screen}");
-    for (title, number) in [
-        ("NEEDS YOU", waiting),
-        ("RUNNING", running),
-        ("QUEUED", queued),
-        ("DONE", done),
-    ] {
+    assert_eq!(
+        super::act_tests::waiting_count(&screen),
+        format!("Inbox {waiting}"),
+        "{screen}"
+    );
+    for side in [format!("◍ {running} running"), format!("○ {queued} queued")] {
         assert!(
-            screen.contains(&format!("{title} · {number}")),
-            "{title}\n{screen}"
+            screen
+                .lines()
+                .any(|line| line.trim_start().starts_with(&side)),
+            "{side}\n{screen}"
         );
     }
 

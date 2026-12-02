@@ -388,8 +388,15 @@ fn enter_opens_the_project_read_only_q_comes_back_and_q_quits() {
     let screen = &opened.screen;
     assert!(!screen.contains("view --all"), "{screen}");
     assert!(screen.contains(&repo_name(&three.alpha)), "{screen}");
-    for section in ["RUNNING · ", "NEEDS YOU · ", "QUEUED · ", "DONE · "] {
-        assert!(screen.contains(section), "{section}:\n{screen}");
+    for word in [
+        "Minifactory",
+        "Inbox",
+        "need you",
+        "running",
+        "queued",
+        "done",
+    ] {
+        assert!(screen.contains(word), "{word}:\n{screen}");
     }
     assert!(screen.contains("read-only"), "{screen}");
     let back = play(&projects, vec![key(KeyCode::Enter), ch('q')]);
@@ -651,8 +658,10 @@ fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_pro
             &projects,
             vec![
                 key(KeyCode::Enter),
-                key(KeyCode::Tab),
-                key(KeyCode::Tab),
+                // MIS-0006 is the second of the Ready column of the Missions board.
+                ch('4'),
+                key(KeyCode::Right),
+                key(KeyCode::Down),
                 key(KeyCode::Enter),
             ],
         )

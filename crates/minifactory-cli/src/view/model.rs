@@ -10,6 +10,7 @@ use minifactory_store::Store;
 use crate::failure::Failure;
 use crate::run::{Turn, turn};
 use crate::status::Waiting;
+#[cfg(test)]
 use crate::time::utc;
 
 /// How many finished missions the last section lists (DEC-0027).
@@ -25,16 +26,8 @@ pub enum Section {
 }
 
 impl Section {
+    #[cfg(test)]
     pub const ALL: [Self; 4] = [Self::Waiting, Self::Running, Self::Queued, Self::Done];
-
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Running => "RUNNING",
-            Self::Waiting => "NEEDS YOU",
-            Self::Queued => "QUEUED",
-            Self::Done => "DONE",
-        }
-    }
 }
 
 /// A mission that is `done` or `abandoned`, and when its last event was written.
@@ -51,13 +44,20 @@ pub struct Snapshot {
     /// Where the store was opened from, so a detail is read from the same repository.
     pub repository: std::path::PathBuf,
     pub repo: String,
-    pub base: String,
     pub read_at: Timestamp,
+    /// Every session, in identifier order.
+    pub sessions: Vec<Session>,
     /// Sessions in state `running` or `stale`, in identifier order.
     pub running: Vec<Session>,
     pub waiting: Vec<Waiting>,
     /// What the agent proposed for each open question waiting, by question identifier.
     pub proposals: std::collections::BTreeMap<String, Vec<String>>,
+    /// The open question each session asked, by session identifier: what a session that
+    /// ended `waiting` waits on. The oldest when it asked several.
+    pub asked_by: std::collections::BTreeMap<String, String>,
+    /// How many milestones are done and how many a mission has, by mission identifier, for
+    /// the missions that are not closed.
+    pub milestones: std::collections::BTreeMap<String, (usize, usize)>,
     /// The entities `status` could not read, as it prints them after its items.
     pub strays: Vec<String>,
     /// The missions of the queue of `orchestrate`, in its order.
@@ -119,6 +119,7 @@ pub const fn place(facts: Facts) -> Section {
     }
 }
 
+#[cfg(test)]
 /// One row of a section: the entity its detail is about, and the text drawn.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -142,15 +143,16 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let sessions = crate::run::sessions(store)
         .map_err(|err| Failure::store("cannot read the sessions", &err))?;
     let running: Vec<Session> = sessions
-        .into_iter()
+        .iter()
         .filter(|session| match session.state(now) {
             SessionState::Running | SessionState::Stale => true,
             SessionState::Ended | SessionState::Lost => false,
         })
+        .cloned()
         .collect();
     let gathered = crate::status::gather(store)?;
     let (waiting, strays) = (gathered.found, gathered.strays);
-    let proposals = proposals_of(store, &waiting)?;
+    let (proposals, asked_by) = proposals_of(store, &waiting)?;
     let questions = crate::orchestrate::questions_of(store);
     let queue =
         crate::orchestrate::queue_of(store, &questions).map_err(|err| Failure::from_error(&err))?;
@@ -185,6 +187,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             queued.push(entry.snapshot);
         }
     }
+    let milestones = milestone_counts(store, &missions)?;
     let orphans = orphans_of(&missions, &running, &waiting);
     let unattended = unattended_of(&missions, &running, &places);
     let mut done: Vec<Finished> = finished
@@ -200,11 +203,13 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
             .unwrap_or_else(|| store.common_dir())
             .to_path_buf(),
         repo: repo_name(store),
-        base: base_branch(store),
         read_at: now,
+        sessions,
         running,
         waiting,
         proposals,
+        asked_by,
+        milestones,
         strays,
         queued,
         done,
@@ -282,12 +287,18 @@ pub(crate) fn orphan_note(mission: &MissionSnapshot) -> String {
     format!("{role} ended mid-way")
 }
 
-/// The answers proposed for the open questions in `waiting`.
-fn proposals_of(
-    store: &Store,
-    waiting: &[Waiting],
-) -> Result<std::collections::BTreeMap<String, Vec<String>>, Failure> {
+/// What the open questions in `waiting` give: the answers each proposed, by question, and
+/// the question each session asked, by session.
+type Asked = (
+    std::collections::BTreeMap<String, Vec<String>>,
+    std::collections::BTreeMap<String, String>,
+);
+
+/// The answers proposed for the open questions in `waiting`, and the question each
+/// session asked.
+fn proposals_of(store: &Store, waiting: &[Waiting]) -> Result<Asked, Failure> {
     let mut proposals = std::collections::BTreeMap::new();
+    let mut asked_by = std::collections::BTreeMap::new();
     for item in waiting {
         let Ok(id) = item.row.id.parse::<QuestionId>() else {
             continue;
@@ -296,10 +307,50 @@ fn proposals_of(
             .read::<Question>(id)
             .map_err(|err| Failure::store("cannot read the questions", &err))?
         {
+            if let Some(session) = entry.snapshot.session {
+                asked_by
+                    .entry(session.to_string())
+                    .or_insert_with(|| item.row.id.clone());
+            }
             proposals.insert(item.row.id.clone(), entry.snapshot.options);
         }
     }
-    Ok(proposals)
+    Ok((proposals, asked_by))
+}
+
+/// The milestones done and the milestones of each mission that is not `done` or
+/// `abandoned`: the card of a closed mission does not show them.
+fn milestone_counts(
+    store: &Store,
+    missions: &std::collections::BTreeMap<String, MissionSnapshot>,
+) -> Result<std::collections::BTreeMap<String, (usize, usize)>, Failure> {
+    let mut counts = std::collections::BTreeMap::new();
+    for (id, mission) in missions {
+        match mission.state {
+            MissionState::Done | MissionState::Abandoned => continue,
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Problem
+            | MissionState::Held => {}
+        }
+        let mut done = 0;
+        for milestone in &mission.mission.milestones {
+            if let Some(entry) = store
+                .read::<minifactory_model::MilestoneSnapshot>(*milestone)
+                .map_err(|err| Failure::store("cannot read the milestones", &err))?
+                && matches!(
+                    entry.snapshot.state,
+                    minifactory_model::MilestoneState::Done { .. }
+                )
+            {
+                done += 1;
+            }
+        }
+        counts.insert(id.clone(), (done, mission.mission.milestones.len()));
+    }
+    Ok(counts)
 }
 
 /// Every mission by identifier, and every one `done` or `abandoned` with the time of its
@@ -360,25 +411,8 @@ fn repo_name(store: &Store) -> String {
         )
 }
 
-/// The branch checked out where the store was opened, which is the base of the merges.
-fn base_branch(store: &Store) -> String {
-    let Some(dir) = store.workdir() else {
-        return "-".to_owned();
-    };
-    std::process::Command::new("git")
-        .args(["rev-parse", "--abbrev-ref", "HEAD"])
-        .current_dir(dir)
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map_or_else(
-            || "-".to_owned(),
-            |output| String::from_utf8_lossy(&output.stdout).trim().to_owned(),
-        )
-}
-
 /// A duration as a few characters: `45s`, `3m05s`, `2h00m`.
-fn span(seconds: u64) -> String {
+pub(crate) fn span(seconds: u64) -> String {
     let (hours, minutes, rest) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
     if hours > 0 {
         format!("{hours}h{minutes:02}m")
@@ -389,6 +423,7 @@ fn span(seconds: u64) -> String {
     }
 }
 
+#[cfg(test)]
 fn running_text(session: &Session, now: Timestamp) -> String {
     let at = now.as_unix_seconds();
     format!(
@@ -403,6 +438,7 @@ fn running_text(session: &Session, now: Timestamp) -> String {
     )
 }
 
+#[cfg(test)]
 /// Whose turn it is, in a few words.
 fn turn_text(snapshot: &MissionSnapshot) -> String {
     match turn(snapshot) {
@@ -414,6 +450,7 @@ fn turn_text(snapshot: &MissionSnapshot) -> String {
     }
 }
 
+#[cfg(test)]
 /// Whose turn it is, for the right column: the role, `you` or `closed`.
 fn turn_short(snapshot: &MissionSnapshot) -> String {
     match turn(snapshot) {
@@ -424,6 +461,7 @@ fn turn_short(snapshot: &MissionSnapshot) -> String {
     }
 }
 
+#[cfg(test)]
 fn mission_text(snapshot: &MissionSnapshot) -> String {
     // A mission that had a merge round says so where its round is shown.
     let round = if snapshot.merge_rounds > 0 {
@@ -443,6 +481,7 @@ fn mission_text(snapshot: &MissionSnapshot) -> String {
     )
 }
 
+#[cfg(test)]
 /// The rows of `section` at the clock `now`.
 pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item> {
     let at = now.as_unix_seconds();
@@ -606,83 +645,6 @@ fn length(snapshot: &Snapshot, section: Section) -> usize {
     }
 }
 
-/// The selected item: a section and a row in it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Selection {
-    pub section: Section,
-    pub row: usize,
-}
-
-impl Selection {
-    pub const fn first() -> Self {
-        Self {
-            section: Section::Waiting,
-            row: 0,
-        }
-    }
-
-    /// Where the view opens: the first row of the first section that has one, and the
-    /// first section when none has (NB-0204).
-    pub fn opening(snapshot: &Snapshot) -> Self {
-        Section::ALL
-            .iter()
-            .find(|section| length(snapshot, **section) > 0)
-            .map_or_else(Self::first, |section| Self {
-                section: *section,
-                row: 0,
-            })
-    }
-
-    /// One row up in the section, from the first to the last.
-    pub fn up(self, snapshot: &Snapshot) -> Self {
-        let len = length(snapshot, self.section);
-        Self {
-            row: if len == 0 {
-                0
-            } else {
-                (self.row + len - 1) % len
-            },
-            ..self
-        }
-    }
-
-    /// One row down in the section, from the last to the first.
-    pub fn down(self, snapshot: &Snapshot) -> Self {
-        let len = length(snapshot, self.section);
-        Self {
-            row: if len == 0 { 0 } else { (self.row + 1) % len },
-            ..self
-        }
-    }
-
-    /// The first row of the next section that has one, after the last back to the first.
-    /// With every section empty the selection stays where it is.
-    pub fn tab(self, snapshot: &Snapshot) -> Self {
-        let all = Section::ALL;
-        let start = all
-            .iter()
-            .position(|section| *section == self.section)
-            .unwrap_or(0);
-        (1..=all.len())
-            .filter_map(|step| all.get((start + step) % all.len()).copied())
-            .find(|section| length(snapshot, *section) > 0)
-            .map_or(self, |section| Self { section, row: 0 })
-    }
-
-    /// The same place after a new reading: the row is kept when it still exists, the
-    /// last one when it does not, and the next section with a row when its own is empty.
-    pub fn settle(self, snapshot: &Snapshot) -> Self {
-        let len = length(snapshot, self.section);
-        if len > 0 {
-            return Self {
-                row: self.row.min(len - 1),
-                ..self
-            };
-        }
-        self.tab(snapshot)
-    }
-}
-
 /// How many lines of a running session's log a detail holds at most (DEC-0038).
 pub const LOG_LINES: usize = 10;
 
@@ -749,56 +711,8 @@ pub fn detail(snapshot: &Snapshot, id: &str) -> String {
     }
 }
 
-/// How many lines of a running session's log the right panel reads at most; the drawing
-/// keeps as many as it has rows for.
-const LIVE_READ: usize = 100;
-
-/// One milestone of the right panel.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PanelMilestone {
-    pub id: String,
-    pub title: String,
-    pub state: &'static str,
-}
-
-/// One session of the right panel.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PanelSession {
-    pub id: String,
-    pub role: String,
-    pub state: &'static str,
-    /// `running`, `stale`, `lost`, or how it ended.
-    pub how: String,
-    pub span: String,
-}
-
-/// The newest lines of the log of the running session of the mission.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Live {
-    pub session: String,
-    pub role: String,
-    pub lines: Vec<String>,
-}
-
-/// What the right panel shows about the selected item.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Panel {
-    pub id: String,
-    pub title: String,
-    pub state: &'static str,
-    /// What follows the state on its line: the round, the lane, the difficulty, the model.
-    pub facts: Vec<String>,
-    /// What is wrong, for a mission whose agent ended mid-way.
-    pub note: Option<String>,
-    /// The command that settles what waits.
-    pub command: Option<String>,
-    pub milestones: Vec<PanelMilestone>,
-    pub sessions: Vec<PanelSession>,
-    pub live: Option<Live>,
-}
-
 /// How a session ended, in a few words.
-fn how_text(session: &Session, state: SessionState) -> String {
+pub(crate) fn how_text(session: &Session, state: SessionState) -> String {
     match session.end {
         None => state.as_str().to_owned(),
         Some(SessionEnd::Lost { .. }) => "lost".to_owned(),
@@ -810,109 +724,6 @@ fn how_text(session: &Session, state: SessionState) -> String {
             Ending::Failed => "failed".to_owned(),
         },
     }
-}
-
-/// A log line on one row: control characters become spaces.
-fn flat_line(line: &str) -> String {
-    line.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
-}
-
-/// What the right panel shows for `item`: its mission, read from the repository the
-/// snapshot was read from; the item itself when it has none. Nothing when the repository
-/// cannot be read, as the detail does.
-pub fn panel(snapshot: &Snapshot, item: &Item, now: Timestamp) -> Option<Panel> {
-    let command = snapshot
-        .waiting
-        .iter()
-        .find(|waiting| waiting.row.id == item.id)
-        .map(Waiting::command);
-    let orphan = snapshot
-        .orphans
-        .iter()
-        .find(|orphan| orphan.mission.id.to_string() == item.id);
-    let command =
-        command.or_else(|| orphan.map(|mission| format!("minifactory run {}", mission.mission.id)));
-    let note = orphan.map(orphan_note);
-    let Some(mission) = item.mission.as_deref() else {
-        return Some(Panel {
-            id: item.label.clone(),
-            title: item.title.clone(),
-            state: item.state,
-            facts: Vec::new(),
-            note,
-            command,
-            milestones: Vec::new(),
-            sessions: Vec::new(),
-            live: None,
-        });
-    };
-    let store = Store::discover(&snapshot.repository).ok()?;
-    let id: MissionId = mission.parse().ok()?;
-    let read = store.read_board(id).ok()?;
-    let board = read.board();
-    let head = board.mission();
-    let mut facts = vec![format!("round {}", head.round)];
-    if head.merge_rounds > 0 {
-        facts.push(format!("merge round {}", head.merge_rounds));
-    }
-    facts.extend(head.mission.lane.map(|lane| lane.to_string()));
-    facts.extend(
-        head.mission
-            .difficulty
-            .map(|difficulty| difficulty.to_string()),
-    );
-    facts.extend(head.mission.model.as_ref().map(ToString::to_string));
-    let at = now.as_unix_seconds();
-    let sessions = crate::run::sessions(&store).unwrap_or_default();
-    let rows = sessions
-        .iter()
-        .filter(|session| session.mission == id)
-        .map(|session| {
-            let state = session.state(now);
-            let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
-            PanelSession {
-                id: session.id.to_string(),
-                role: session.role.to_string(),
-                state: state.as_str(),
-                how: how_text(session, state),
-                span: span(ended.saturating_sub(session.started_at.as_unix_seconds())),
-            }
-        })
-        .collect();
-    let live = snapshot
-        .running
-        .iter()
-        .filter(|session| session.mission == id)
-        .max_by_key(|session| (session.started_at, session.id))
-        .map(|session| Live {
-            session: session.id.to_string(),
-            role: session.role.to_string(),
-            lines: crate::logs::last_lines(&store, session.id, LIVE_READ)
-                .iter()
-                .map(|line| flat_line(line))
-                .collect(),
-        });
-    Some(Panel {
-        id: mission.to_owned(),
-        title: head.mission.title.clone(),
-        state: head.state.as_str(),
-        facts,
-        note,
-        command,
-        milestones: board
-            .milestones()
-            .iter()
-            .map(|milestone| PanelMilestone {
-                id: milestone.milestone.id.to_string(),
-                title: milestone.milestone.title.clone(),
-                state: milestone.state.name(),
-            })
-            .collect(),
-        sessions: rows,
-        live,
-    })
 }
 
 #[cfg(test)]

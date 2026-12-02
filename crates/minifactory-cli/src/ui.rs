@@ -49,15 +49,6 @@ pub fn dim(colour: bool) -> ratatui::style::Style {
     style(colour, Tone::Dim)
 }
 
-/// The glyph of a state, in the style of its tone.
-pub fn mark_span(colour: bool, state: &str) -> ratatui::text::Span<'static> {
-    let (glyph, tone) = mark(state);
-    ratatui::text::Span::styled(
-        glyph,
-        tone.map_or_else(ratatui::style::Style::new, |tone| style(colour, tone)),
-    )
-}
-
 /// Key hints on a line: each key in normal text and its word secondary, two spaces apart.
 pub fn hints(colour: bool, hints: &[(String, String)]) -> Vec<ratatui::text::Span<'static>> {
     use ratatui::text::Span;
