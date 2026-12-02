@@ -183,7 +183,9 @@ fn the_title_is_one_line_of_at_most_120_characters() {
         ("two\nlines".to_owned(), "title"),
     ] {
         let err = Initiative::new(ini(), title.clone(), goal).unwrap_err();
-        let InitiativeError::Note(note) = err;
+        let InitiativeError::Note(note) = err else {
+            panic!("{err:?}")
+        };
         assert!(
             matches!(
                 note,
@@ -304,4 +306,105 @@ fn the_kind_has_its_prefix_word_folder_and_states() {
         );
     }
     assert!(parse_state(EntityKind::Initiative, "open").is_err());
+}
+
+// MIS-0091 milestone 3: an initiative gathers notes by link (DEC-0051).
+
+fn link(text: &str) -> EntityId {
+    text.parse().unwrap()
+}
+
+const NOTE_LINKS: [&str; 7] = [
+    "NTE-0001", "DBT-0001", "DEF-0001", "RSK-0001", "TRP-0001", "QST-0001", "ALR-0001",
+];
+
+#[test]
+fn a_new_initiative_gathers_nothing() {
+    assert_eq!(draft().links, []);
+}
+
+#[test]
+fn with_links_keeps_the_links_in_the_order_given_for_each_of_the_seven_note_kinds() {
+    let mut links: Vec<EntityId> = NOTE_LINKS.iter().map(|text| link(text)).collect();
+    links.reverse();
+    let initiative = draft().with_links(links.clone()).unwrap();
+    assert_eq!(initiative.links, links);
+    assert_eq!(initiative.validate(), Ok(()));
+    for text in NOTE_LINKS {
+        let one = draft().with_links(vec![link(text)]).unwrap();
+        assert_eq!(one.links, [link(text)], "{text}");
+    }
+}
+
+#[test]
+fn with_links_refuses_an_entity_that_is_no_note() {
+    for text in [
+        "MIS-0001", "MIL-0001", "FIX-0001", "DEC-0001", "DRV-0001", "SES-0001", "INI-0002",
+    ] {
+        assert_eq!(
+            draft().with_links(vec![link("DBT-0001"), link(text)]),
+            Err(InitiativeError::LinkNotANote { link: link(text) }),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn with_links_refuses_a_link_given_twice() {
+    assert_eq!(
+        draft().with_links(vec![link("DBT-0001"), link("QST-0001"), link("DBT-0001")]),
+        Err(InitiativeError::LinkTwice {
+            link: link("DBT-0001")
+        })
+    );
+}
+
+#[test]
+fn validate_refuses_the_same_links() {
+    let mut stored = draft();
+    stored.links = vec![link("MIS-0001")];
+    assert!(matches!(
+        stored.validate(),
+        Err(SnapshotIssue::InitiativeLinks {
+            error: InitiativeError::LinkNotANote { .. },
+            ..
+        })
+    ));
+    stored.links = vec![link("DBT-0001"), link("DBT-0001")];
+    assert!(matches!(
+        stored.validate(),
+        Err(SnapshotIssue::InitiativeLinks {
+            error: InitiativeError::LinkTwice { .. },
+            ..
+        })
+    ));
+    let text = stored.validate().unwrap_err().to_string();
+    assert!(
+        text.contains("INI-0001") && text.contains("DBT-0001"),
+        "{text}"
+    );
+    assert!(!text.contains('\n'), "{text}");
+}
+
+#[test]
+fn the_links_survive_each_event_and_a_round_trip() {
+    let gathering = draft()
+        .with_links(vec![link("DBT-0001"), link("QST-0001")])
+        .unwrap();
+    let active = gathering
+        .apply(&InitiativeEvent::Activated { initiative: ini() })
+        .unwrap();
+    assert_eq!(active.links, gathering.links);
+    let json = serde_json::to_value(&active).unwrap();
+    assert_eq!(json["links"], serde_json::json!(["DBT-0001", "QST-0001"]));
+    assert_eq!(serde_json::from_value::<Initiative>(json).unwrap(), active);
+}
+
+#[test]
+fn an_initiative_stored_before_links_reads_back_equal_and_writes_the_same_bytes() {
+    let before = r#"{"id":"INI-0001","title":"Typed notes","goal":"G","status":"draft"}"#;
+    let initiative: Initiative = serde_json::from_str(before).unwrap();
+    assert_eq!(initiative.links, []);
+    assert_eq!(initiative.validate(), Ok(()));
+    assert_eq!(serde_json::to_string(&initiative).unwrap(), before);
 }

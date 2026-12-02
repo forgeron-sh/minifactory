@@ -41,6 +41,10 @@ impl fmt::Display for InitiativeStatus {
 pub enum InitiativeError {
     #[error(transparent)]
     Note(#[from] NoteError),
+    #[error("{link} is not a note: an initiative gathers notes, questions and alerts only")]
+    LinkNotANote { link: EntityId },
+    #[error("{link} is linked twice: a note is gathered once")]
+    LinkTwice { link: EntityId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +54,11 @@ pub struct Initiative {
     /// What the initiative is for, in a few lines.
     pub goal: String,
     pub status: InitiativeStatus,
+    /// The notes it gathers (DEC-0051), written once at creation. An initiative stored
+    /// before has none, and its snapshot does not write the field, so it reads back the
+    /// same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<EntityId>,
 }
 
 /// The title and goal rules, those of a note: a title is one line, a goal is a few lines
@@ -82,7 +91,13 @@ impl Initiative {
             title,
             goal,
             status: InitiativeStatus::Draft,
+            links: Vec::new(),
         })
+    }
+
+    /// The same initiative gathering `links`, in the order given.
+    pub fn with_links(self, links: Vec<EntityId>) -> Result<Self, InitiativeError> {
+        Ok(Self { links, ..self })
     }
 }
 

@@ -466,6 +466,11 @@ pub enum SnapshotIssue {
     SessionStewardWithMission { session: SessionId },
     #[error("{session} is run by {role} and names no mission: only the steward has none")]
     SessionWithoutMission { session: SessionId, role: Role },
+    #[error("{initiative}: {error}")]
+    InitiativeLinks {
+        initiative: InitiativeId,
+        error: crate::initiative::InitiativeError,
+    },
     #[error("{session} has a heartbeat interval of 0 seconds")]
     SessionZeroInterval { session: SessionId },
     #[error("{session} has a time earlier than the one before it")]

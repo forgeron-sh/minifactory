@@ -441,3 +441,77 @@ fn a_steward_question_needs_a_live_steward_session_as_a_coders_needs_its_own() {
     }
     assert_eq!(state_of(&repo.path), before);
 }
+
+// Milestone 3: the steward's initiative gathers notes.
+
+const LIVE_DEBT: [&str; 11] = [
+    "note",
+    "write",
+    "debt",
+    "--title",
+    "Rename",
+    "--scope",
+    "project",
+    "--priority",
+    "high",
+    "--effort",
+    "S",
+];
+
+#[test]
+fn the_stewards_initiative_with_a_link_writes_a_draft_and_without_one_exits_3() {
+    let (repo, session) = with_steward();
+    step(&repo.path, &LIVE_DEBT);
+    let before = state_of(&repo.path);
+    let run = steward(
+        &repo,
+        session,
+        &["initiative", "new", "--title", "T", "--goal", "G"],
+    );
+    let line = run.assert_one_line_refusal();
+    assert!(line.contains("gathers notes"), "{line}");
+    assert!(line.contains("DEC-0051"), "{line}");
+    assert_eq!(run.stdout, "");
+    assert_eq!(state_of(&repo.path), before);
+    let run = steward(
+        &repo,
+        session,
+        &[
+            "initiative",
+            "new",
+            "--title",
+            "T",
+            "--goal",
+            "G",
+            "--link",
+            "DBT-0001",
+            "--json",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let value = run.json();
+    assert_eq!(value["state"], "draft", "{value}");
+    assert_eq!(value["links"], serde_json::json!(["DBT-0001"]), "{value}");
+}
+
+#[test]
+fn the_stewards_refused_link_still_writes_nothing() {
+    let (repo, session) = with_steward();
+    let before = state_of(&repo.path);
+    let run = steward(
+        &repo,
+        session,
+        &[
+            "initiative",
+            "new",
+            "--title",
+            "T",
+            "--goal",
+            "G",
+            "--link",
+            "DBT-0001",
+        ],
+    );
+    run.assert_one_line_error();
+    assert_eq!(state_of(&repo.path), before);
+}
