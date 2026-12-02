@@ -7,10 +7,10 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::debt::{FixClaim, StatusRecord, is_claim_link, is_reviewer_or_human};
-use crate::id::{DefectId, EntityId, MissionId};
+use crate::id::{DefectId, EntityId};
 use crate::note::{
-    Actor, Effort, Evidence, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Severity,
-    check_line, check_link,
+    Actor, Effort, Evidence, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, SessionPlace,
+    Severity, check_line, check_link,
 };
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
@@ -61,7 +61,7 @@ pub struct Defect {
 }
 
 impl Defect {
-    /// A defect as its author writes it: open, with no claim. `session_mission` is the
+    /// A defect as its author writes it: open, with no claim. `place` is the
     /// mission of the author's session, or `None` for the human.
     #[expect(
         clippy::too_many_arguments,
@@ -73,7 +73,7 @@ impl Defect {
         body: impl Into<String>,
         scope: NoteScope,
         author: NoteAuthor,
-        session_mission: Option<MissionId>,
+        place: Option<SessionPlace>,
         links: Vec<NoteLink>,
         severity: Severity,
         effort: Effort,
@@ -81,15 +81,7 @@ impl Defect {
         actor: Actor,
         written_at: Timestamp,
     ) -> Result<Self, NoteError> {
-        let base = NoteBase::new(
-            title,
-            body,
-            scope,
-            author,
-            session_mission,
-            links,
-            written_at,
-        )?;
+        let base = NoteBase::new(title, body, scope, author, place, links, written_at)?;
         base.check_not_linked_to(EntityId::Defect(id))?;
         Ok(Self {
             id,
@@ -247,7 +239,7 @@ impl Snapshot for Defect {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if self.base.scope == NoteScope::Initiative {
+        if matches!(self.base.scope, NoteScope::Initiative(_)) {
             return Err(issue(NoteError::InitiativeScope));
         }
         self.base.check_not_linked_to(note).map_err(issue)?;

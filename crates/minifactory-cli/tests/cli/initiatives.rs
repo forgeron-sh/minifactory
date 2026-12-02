@@ -469,7 +469,7 @@ fn the_generic_reads_and_note_moves_know_the_initiative_kind() {
         line.contains("only a session or a mission has a log"),
         "{line}"
     );
-    // `--scope initiative` is still refused, naming DEC-0048.
+    // The bare word `initiative` names no initiative: a usage error.
     let scope = repo.run(&[
         "note",
         "write",
@@ -479,11 +479,7 @@ fn the_generic_reads_and_note_moves_know_the_initiative_kind() {
         "--scope",
         "initiative",
     ]);
-    assert!(
-        scope.code != 0 && scope.stderr.contains("DEC-0048"),
-        "{}",
-        scope.stderr
-    );
+    assert!(scope.assert_usage_error().contains("INI-0001"));
 }
 
 // MIS-0083 milestone 3: a mission names one initiative, which lists it and cannot be

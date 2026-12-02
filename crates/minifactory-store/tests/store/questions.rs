@@ -330,6 +330,7 @@ fn a_question_ref_in_the_old_shape_reads_back_blocking_at_its_mission_with_no_li
     assert_eq!(read.snapshot.session, Some(SessionId::new(2)));
     assert!(read.snapshot.blocking);
     assert!(read.snapshot.links.is_empty());
+    assert_eq!(read.snapshot.initiative, None);
     assert_eq!(read.snapshot.scope(), NoteScope::Mission(mis(1)));
     assert_eq!(store.replay::<Question>(qst(1)).unwrap(), Some(question(1)));
     assert_eq!(store.verify::<Question>(qst(1)).unwrap(), None);
@@ -413,5 +414,43 @@ fn a_question_of_the_new_shape_is_stored_and_replayed_equal() {
     let read = store.read::<Question>(qst(1)).unwrap().unwrap().snapshot;
     assert_eq!(read, written);
     assert_eq!(store.replay::<Question>(qst(1)).unwrap(), Some(written));
+    assert_eq!(store.verify::<Question>(qst(1)).unwrap(), None);
+}
+
+#[test]
+fn a_question_at_an_initiative_is_stored_with_no_mission_replayed_equal_and_answered() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, qst(1));
+    let initiative = minifactory_model::InitiativeId::new(1);
+    let written = Question::write(
+        qst(1),
+        NoteAuthor {
+            role: Role::Human(HumanForm::Terminal),
+            session: None,
+        },
+        None,
+        NoteScope::Initiative(initiative),
+        false,
+        Vec::new(),
+        "Which way?",
+        Vec::new(),
+        at(ASKED),
+    )
+    .unwrap();
+    let head = store
+        .append::<Question>(qst(1), None, &Record::Created(written.clone()), HUMAN_ACTOR)
+        .unwrap();
+    let read = store.read::<Question>(qst(1)).unwrap().unwrap().snapshot;
+    assert_eq!(read, written);
+    assert_eq!(read.mission, None);
+    assert_eq!(read.initiative, Some(initiative));
+    assert_eq!(read.scope(), NoteScope::Initiative(initiative));
+    store
+        .append::<Question>(qst(1), Some(head), &answer(ASKED + 60, "yes"), HUMAN_ACTOR)
+        .unwrap();
+    let answered = store.read::<Question>(qst(1)).unwrap().unwrap().snapshot;
+    assert_eq!(answered.state(), QuestionState::Answered);
+    assert_eq!(answered.initiative, Some(initiative));
     assert_eq!(store.verify::<Question>(qst(1)).unwrap(), None);
 }

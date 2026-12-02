@@ -562,6 +562,9 @@ fn a_command_line_that_makes_no_sense_is_a_usage_error() {
             usage(&args);
         }
         usage(&write_args(kind, "elsewhere", "T"));
+        // The bare word and a malformed identifier name no initiative.
+        usage(&write_args(kind, "initiative", "T"));
+        usage(&write_args(kind, "INI-1", "T"));
     }
     let mut args = write_args(&TYPES[0], "project", "T");
     args.extend(["--priority", "huge"]);
@@ -576,12 +579,11 @@ fn a_command_line_that_makes_no_sense_is_a_usage_error() {
 #[test]
 fn a_write_the_model_or_the_clone_refuses_fails_and_moves_no_counter() {
     let repo = seeded();
-    let cases: [(Vec<&str>, &str); 5] = [
+    let cases: [(Vec<&str>, &str); 4] = [
         (vec!["--title", " "], "blank"),
         (vec!["--link", "MIS-0099"], "MIS-0099"),
         (vec!["--link", "DRV-0099:a.md"], "DRV-0099"),
         (vec!["--scope", "MIS-0099"], "MIS-0099"),
-        (vec!["--scope", "initiative"], "DEC-0048"),
     ];
     for kind in &TYPES {
         for (extra, expected) in &cases {
@@ -693,7 +695,7 @@ fn each_move_is_accepted_on_each_type_that_has_it_and_follows_the_roles() {
                     let shown = match scope {
                         NoteScope::Project => "project".to_owned(),
                         NoteScope::Mission(mission) => mission.to_string(),
-                        NoteScope::Initiative => panic!("initiative"),
+                        NoteScope::Initiative(initiative) => initiative.to_string(),
                     };
                     let first = run.stdout.lines().next().unwrap();
                     assert!(

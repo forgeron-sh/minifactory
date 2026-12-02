@@ -278,7 +278,10 @@ impl Fixture {
                 role: Role::Coder,
                 session: Some(session),
             },
-            Some(mission),
+            Some(minifactory_model::note::SessionPlace {
+                mission,
+                initiative: None,
+            }),
             minifactory_model::note::NoteScope::Mission(mission),
             false,
             Vec::new(),

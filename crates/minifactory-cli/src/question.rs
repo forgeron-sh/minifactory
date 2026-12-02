@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::actor::{Actor, require_human};
 use crate::drive::role_of;
 use crate::failure::Failure;
-use crate::note::{parse_link, parse_scope, point_at, present, scope_text, usage_with};
+use crate::note::{parse_link, parse_scope, place_of, point_at, present, scope_text, usage_with};
 use crate::output::Output;
 use crate::run::SESSION_VAR;
 use crate::shown;
@@ -185,7 +185,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let question = retried(ASK, "minifactory list questions", || {
-        let (author, session_mission) = match session {
+        let (author, place) = match session {
             Some(id) => {
                 let live = live_session(writer.store(), id, role, &from)?;
                 (
@@ -193,7 +193,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
                         role,
                         session: Some(id),
                     },
-                    Some(live.mission),
+                    Some(place_of(writer.store(), live.mission)?),
                 )
             }
             None => (
@@ -204,9 +204,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
                 None,
             ),
         };
-        let scope = match (scope, session_mission) {
+        let scope = match (scope, place) {
             (Some(scope), _) => scope,
-            (None, Some(mission)) => NoteScope::Mission(mission),
+            (None, Some(place)) => NoteScope::Mission(place.mission),
             (None, None) => {
                 return Err(
                     usage_with(ASK, "a question needs a scope: pass --scope", ASK_FIX).into(),
@@ -216,13 +216,13 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         // What can block is an agent at its own mission: its calls from before this
         // option keep their meaning.
         let blocking = blocking.unwrap_or_else(|| {
-            session_mission.is_some_and(|mission| scope == NoteScope::Mission(mission))
+            place.is_some_and(|place| scope == NoteScope::Mission(place.mission))
         });
         // Everything the model checks, before the counter moves.
         Question::write(
             QuestionId::new(u32::MAX),
             author,
-            session_mission,
+            place,
             scope,
             blocking,
             links.clone(),
@@ -248,7 +248,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
         let question = Question::write(
             id,
             author,
-            session_mission,
+            place,
             scope,
             blocking,
             links.clone(),

@@ -20,8 +20,26 @@ fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
-fn mis(n: u32) -> MissionId {
-    MissionId::new(n)
+fn mis(n: u32) -> crate::id::MissionId {
+    crate::id::MissionId::new(n)
+}
+
+fn place(n: u32) -> Option<SessionPlace> {
+    Some(SessionPlace {
+        mission: mis(n),
+        initiative: None,
+    })
+}
+
+fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
+    Some(SessionPlace {
+        mission: mis(n),
+        initiative: Some(ini(initiative)),
+    })
+}
+
+fn ini(n: u32) -> crate::id::InitiativeId {
+    crate::id::InitiativeId::new(n)
 }
 
 fn agent(role: Role) -> NoteAuthor {
@@ -63,7 +81,7 @@ fn me() -> EntityId {
 fn write_with(
     scope: NoteScope,
     author: NoteAuthor,
-    mission: Option<MissionId>,
+    mission: Option<SessionPlace>,
     title: &str,
     body: &str,
     links: Vec<NoteLink>,
@@ -84,7 +102,7 @@ fn written(title: &str, body: &str, links: Vec<NoteLink>) -> Result<Note, NoteEr
     write_with(
         NoteScope::Mission(mis(7)),
         agent(Role::Coder),
-        Some(mis(7)),
+        place(7),
         title,
         body,
         links,
@@ -117,7 +135,7 @@ fn writing_runs_every_check_of_the_note_base() {
         write_with(
             NoteScope::Mission(mis(7)),
             author,
-            Some(mis(7)),
+            place(7),
             title,
             body,
             links,
@@ -185,19 +203,25 @@ fn writing_runs_every_check_of_the_note_base() {
 fn writing_applies_the_scope_rules_of_the_note_base() {
     let write = |scope, author, mission| write_with(scope, author, mission, "t", "", vec![]);
     for role in AGENTS {
-        assert!(write(NoteScope::Mission(mis(7)), agent(role), Some(mis(7))).is_ok());
+        assert!(write(NoteScope::Mission(mis(7)), agent(role), place(7)).is_ok());
         assert_eq!(
-            write(NoteScope::Mission(mis(8)), agent(role), Some(mis(7))).unwrap_err(),
+            write(NoteScope::Mission(mis(8)), agent(role), place(7)).unwrap_err(),
             NoteError::NotItsMission {
                 role,
                 mission: mis(8)
             }
         );
-        assert_eq!(
-            write(NoteScope::Initiative, agent(role), Some(mis(7))).unwrap_err(),
-            NoteError::InitiativeScope
-        );
-        let project = write(NoteScope::Project, agent(role), Some(mis(7)));
+        for own in [place(7), placed(7, 2)] {
+            assert_eq!(
+                write(NoteScope::Initiative(ini(1)), agent(role), own).unwrap_err(),
+                NoteError::NotItsInitiative {
+                    role,
+                    initiative: ini(1)
+                }
+            );
+        }
+        assert!(write(NoteScope::Initiative(ini(1)), agent(role), placed(7, 1)).is_ok());
+        let project = write(NoteScope::Project, agent(role), place(7));
         match role {
             Role::Reviewer => assert!(project.is_ok()),
             Role::Author | Role::Coder | Role::Fixer => {
@@ -208,10 +232,7 @@ fn writing_applies_the_scope_rules_of_the_note_base() {
     }
     assert!(write(NoteScope::Mission(mis(8)), human(), None).is_ok());
     assert!(write(NoteScope::Project, human(), None).is_ok());
-    assert_eq!(
-        write(NoteScope::Initiative, human(), None).unwrap_err(),
-        NoteError::InitiativeScope
-    );
+    assert!(write(NoteScope::Initiative(ini(1)), human(), None).is_ok());
 }
 
 #[test]
@@ -263,8 +284,8 @@ fn a_stored_one_that_breaks_a_rule_of_its_writing_is_invalid() {
         NoteError::LinkToItself { note: me() }
     );
     assert_eq!(
-        note_error(&stored(|r| r.base.scope = NoteScope::Initiative)),
-        NoteError::InitiativeScope
+        stored(|r| r.base.scope = NoteScope::Initiative(ini(1))).validate(),
+        Ok(())
     );
     // A drive link is a link like any other.
     assert_eq!(

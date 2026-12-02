@@ -7,9 +7,9 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::debt::{StatusRecord, is_reviewer_or_human};
-use crate::id::{EntityId, MissionId, RiskId};
+use crate::id::{EntityId, RiskId};
 use crate::note::{
-    Actor, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, Severity, check_line,
+    Actor, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, SessionPlace, Severity, check_line,
 };
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
@@ -60,7 +60,7 @@ pub struct Risk {
 }
 
 impl Risk {
-    /// A risk as its author writes it: open. `session_mission` is the mission of the
+    /// A risk as its author writes it: open. `place` is the mission of the
     /// author's session, or `None` for the human.
     #[expect(
         clippy::too_many_arguments,
@@ -72,21 +72,13 @@ impl Risk {
         body: impl Into<String>,
         scope: NoteScope,
         author: NoteAuthor,
-        session_mission: Option<MissionId>,
+        place: Option<SessionPlace>,
         links: Vec<NoteLink>,
         severity: Severity,
         actor: Actor,
         written_at: Timestamp,
     ) -> Result<Self, NoteError> {
-        let base = NoteBase::new(
-            title,
-            body,
-            scope,
-            author,
-            session_mission,
-            links,
-            written_at,
-        )?;
+        let base = NoteBase::new(title, body, scope, author, place, links, written_at)?;
         base.check_not_linked_to(EntityId::Risk(id))?;
         Ok(Self {
             id,
@@ -236,7 +228,7 @@ impl Snapshot for Risk {
         let note = self.entity();
         let issue = |error| SnapshotIssue::Note { note, error };
         self.base.check_content().map_err(issue)?;
-        if self.base.scope == NoteScope::Initiative {
+        if matches!(self.base.scope, NoteScope::Initiative(_)) {
             return Err(issue(NoteError::InitiativeScope));
         }
         self.base.check_not_linked_to(note).map_err(issue)?;

@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::drive::content::{PathIssue, check_path};
-use crate::id::{DriveId, EntityId, MissionId, SessionId};
+use crate::id::{DriveId, EntityId, InitiativeId, MissionId, SessionId};
 use crate::progress::Timestamp;
 use crate::role::Role;
 
@@ -68,6 +68,13 @@ pub enum NoteError {
     ProjectScope { role: Role },
     #[error("nobody can write at the initiative scope yet: initiatives are not built (DEC-0048)")]
     InitiativeScope,
+    #[error(
+        "{role} cannot write at the scope of {initiative}: it is not the initiative of its session's mission"
+    )]
+    NotItsInitiative {
+        role: Role,
+        initiative: InitiativeId,
+    },
     #[error("unknown priority {input:?}: expected urgent, high, medium or low")]
     UnknownPriority { input: String },
     #[error("unknown effort {input:?}: expected XS, S, M, L or XL")]
@@ -84,14 +91,22 @@ pub enum NoteError {
     UnknownActor { input: String },
 }
 
-/// Where a note applies (DEC-0047). The initiative has no identifier because initiatives
-/// are not built (DEC-0048): writing at it is refused.
+/// Where a note applies (DEC-0047).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoteScope {
     Project,
     Mission(MissionId),
-    Initiative,
+    Initiative(InitiativeId),
+}
+
+/// What an agent's session says about where it works: its mission, and the initiative that
+/// mission names (DEC-0046). The CLI reads both from the stored mission, so an agent cannot
+/// claim an initiative its mission does not name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionPlace {
+    pub mission: MissionId,
+    pub initiative: Option<InitiativeId>,
 }
 
 /// Who wrote a note: an agent role and its session, or the human and no session.
@@ -557,24 +572,27 @@ pub fn check_links(links: &[NoteLink]) -> Result<(), NoteError> {
     Ok(())
 }
 
-/// Whether `author` may write at `scope`. `session_mission` is the mission of the
-/// author's session, which only an agent has. The human writes at any mission and at the
-/// project; an agent at its own mission, and a reviewer also at the project; nobody at the
-/// initiative.
+/// Whether `author` may write at `scope`. `place` is the mission of the author's session
+/// and its initiative, which only an agent has. The human writes at any mission, at any
+/// initiative and at the project; an agent at its own mission and at its mission's
+/// initiative, and a reviewer also at the project.
 pub fn check_scope(
     author: &NoteAuthor,
-    session_mission: Option<MissionId>,
+    place: Option<SessionPlace>,
     scope: &NoteScope,
 ) -> Result<(), NoteError> {
     let role = author.role;
     match scope {
-        NoteScope::Initiative => Err(NoteError::InitiativeScope),
+        NoteScope::Initiative(initiative) => Err(NoteError::NotItsInitiative {
+            role,
+            initiative: *initiative,
+        }),
         NoteScope::Project => match role {
             Role::Reviewer | Role::Human(_) => Ok(()),
             Role::Author | Role::Coder | Role::Fixer => Err(NoteError::ProjectScope { role }),
         },
         NoteScope::Mission(mission) => {
-            if role.is_human() || session_mission == Some(*mission) {
+            if role.is_human() || place.map(|place| place.mission) == Some(*mission) {
                 Ok(())
             } else {
                 Err(NoteError::NotItsMission {
@@ -598,14 +616,14 @@ pub struct NoteBase {
 }
 
 impl NoteBase {
-    /// A base as its author writes it, after every check of writing. `session_mission` is
-    /// the mission of the author's session, or `None` for the human.
+    /// A base as its author writes it, after every check of writing. `place` is the
+    /// mission of the author's session and its initiative, or `None` for the human.
     pub fn new(
         title: impl Into<String>,
         body: impl Into<String>,
         scope: NoteScope,
         author: NoteAuthor,
-        session_mission: Option<MissionId>,
+        place: Option<SessionPlace>,
         links: Vec<NoteLink>,
         written_at: Timestamp,
     ) -> Result<Self, NoteError> {
@@ -618,7 +636,7 @@ impl NoteBase {
             written_at,
         };
         base.check_content()?;
-        check_scope(&base.author, session_mission, &base.scope)?;
+        check_scope(&base.author, place, &base.scope)?;
         Ok(base)
     }
 

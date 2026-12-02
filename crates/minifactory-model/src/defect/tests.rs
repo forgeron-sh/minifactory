@@ -21,6 +21,24 @@ fn mis(n: u32) -> MissionId {
     MissionId::new(n)
 }
 
+fn place(n: u32) -> Option<SessionPlace> {
+    Some(SessionPlace {
+        mission: mis(n),
+        initiative: None,
+    })
+}
+
+fn placed(n: u32, initiative: u32) -> Option<SessionPlace> {
+    Some(SessionPlace {
+        mission: mis(n),
+        initiative: Some(ini(initiative)),
+    })
+}
+
+fn ini(n: u32) -> crate::id::InitiativeId {
+    crate::id::InitiativeId::new(n)
+}
+
 fn agent(role: Role) -> NoteAuthor {
     NoteAuthor {
         role,
@@ -54,7 +72,7 @@ fn written(title: &str, body: &str, links: Vec<NoteLink>) -> Result<Defect, Note
         body,
         NoteScope::Mission(mis(7)),
         agent(Role::Coder),
-        Some(mis(7)),
+        place(7),
         links,
         Severity::High,
         Effort::M,
@@ -149,7 +167,7 @@ fn writing_runs_every_check_of_the_note_base() {
             "",
             NoteScope::Mission(mis(7)),
             no_session,
-            Some(mis(7)),
+            place(7),
             vec![],
             Severity::Low,
             Effort::Xs,
@@ -181,30 +199,33 @@ fn writing_applies_the_scope_rules_of_the_note_base() {
         )
     };
     for role in AGENTS {
-        assert!(write(NoteScope::Mission(mis(7)), agent(role), Some(mis(7))).is_ok());
+        assert!(write(NoteScope::Mission(mis(7)), agent(role), place(7)).is_ok());
         assert_eq!(
-            write(NoteScope::Mission(mis(8)), agent(role), Some(mis(7))).unwrap_err(),
+            write(NoteScope::Mission(mis(8)), agent(role), place(7)).unwrap_err(),
             NoteError::NotItsMission {
                 role,
                 mission: mis(8)
             }
         );
-        assert_eq!(
-            write(NoteScope::Initiative, agent(role), Some(mis(7))).unwrap_err(),
-            NoteError::InitiativeScope
-        );
+        for own in [place(7), placed(7, 2)] {
+            assert_eq!(
+                write(NoteScope::Initiative(ini(1)), agent(role), own).unwrap_err(),
+                NoteError::NotItsInitiative {
+                    role,
+                    initiative: ini(1)
+                }
+            );
+        }
+        assert!(write(NoteScope::Initiative(ini(1)), agent(role), placed(7, 1)).is_ok());
     }
-    assert!(write(NoteScope::Project, agent(Role::Reviewer), Some(mis(7))).is_ok());
+    assert!(write(NoteScope::Project, agent(Role::Reviewer), place(7)).is_ok());
     assert_eq!(
-        write(NoteScope::Project, agent(Role::Coder), Some(mis(7))).unwrap_err(),
+        write(NoteScope::Project, agent(Role::Coder), place(7)).unwrap_err(),
         NoteError::ProjectScope { role: Role::Coder }
     );
     assert!(write(NoteScope::Mission(mis(8)), human(), None).is_ok());
     assert!(write(NoteScope::Project, human(), None).is_ok());
-    assert_eq!(
-        write(NoteScope::Initiative, human(), None).unwrap_err(),
-        NoteError::InitiativeScope
-    );
+    assert!(write(NoteScope::Initiative(ini(1)), human(), None).is_ok());
 }
 
 #[test]
@@ -403,11 +424,11 @@ fn human_with_session() -> NoteAuthor {
 }
 
 #[test]
-fn a_stored_defect_at_the_initiative_scope_is_invalid() {
-    let defect = stored(|defect| defect.base.scope = NoteScope::Initiative);
-    assert_eq!(note_error(&defect), NoteError::InitiativeScope);
-    // The other scopes need the author's session and the moves: the entity alone accepts
-    // them.
+fn a_stored_defect_at_an_initiative_is_valid() {
+    let defect = stored(|defect| defect.base.scope = NoteScope::Initiative(ini(1)));
+    assert_eq!(defect.validate(), Ok(()));
+    // The scope rules need the author's session and the moves: the entity alone accepts
+    // every scope.
     for scope in [NoteScope::Project, NoteScope::Mission(mis(99))] {
         assert_eq!(
             stored(|defect| defect.base.scope = scope).validate(),

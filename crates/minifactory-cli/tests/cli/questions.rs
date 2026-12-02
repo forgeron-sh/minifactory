@@ -851,7 +851,7 @@ fn the_project_scope_is_refused_to_author_coder_and_fixer_and_another_mission_to
 }
 
 #[test]
-fn a_question_that_cannot_block_is_refused_and_the_initiative_names_its_decision() {
+fn a_question_that_cannot_block_is_refused_and_the_bare_word_initiative_is_a_usage_error() {
     let (repo, sessions) = with_every_role();
     let (_, _, reviewer) = sessions[2];
     let line = refused(
@@ -862,21 +862,23 @@ fn a_question_that_cannot_block_is_refused_and_the_initiative_names_its_decision
     );
     assert!(line.contains("can block"), "{line}");
     for (marker, _, id) in &sessions {
-        let line = refused(
-            &repo.path,
-            Some(marker),
-            Some(&id.to_string()),
-            &ask_args("Which?", &["--scope", "initiative"]),
-        );
-        assert!(line.contains("DEC-0048"), "{marker}: {line}");
+        for scope in ["initiative", "INI-1"] {
+            let before = state_of(&repo.path);
+            let run = with(
+                &repo.path,
+                Some(marker),
+                Some(&id.to_string()),
+                &ask_args("Which?", &["--scope", scope]),
+            );
+            let line = run.assert_usage_error();
+            assert!(line.contains("INI-0001"), "{marker}: {line}");
+            assert_eq!(state_of(&repo.path), before, "{marker} {scope}");
+        }
     }
-    let line = refused(
-        &repo.path,
-        None,
-        None,
-        &ask_args("Which?", &["--scope", "initiative"]),
-    );
-    assert!(line.contains("DEC-0048"), "{line}");
+    let before = state_of(&repo.path);
+    let run = human(&repo.path, &ask_args("Which?", &["--scope", "initiative"]));
+    assert!(run.assert_usage_error().contains("INI-0001"));
+    assert_eq!(state_of(&repo.path), before);
 }
 
 #[test]
@@ -964,13 +966,15 @@ fn a_malformed_command_line_of_the_human_is_a_usage_error_that_writes_nothing() 
     let (repo, sessions) = with_every_role();
     let (_, _, coder) = sessions[1];
     let coder = coder.to_string();
-    let human_cases: [Vec<&str>; 6] = [
+    let human_cases: [Vec<&str>; 8] = [
         ask_args("Which?", &[]),
         ask_args("Which?", &["--scope", "somewhere"]),
         ask_args("Which?", &["--scope", "project", "--link", "nonsense"]),
         ask_args("Which?", &["--scope", "project", "--blocking", "maybe"]),
         ask_args("Which?", &["--scope", "project", "--blocking", ""]),
         ask_args("Which?", &["--scope", "mis-0001"]),
+        ask_args("Which?", &["--scope", "initiative"]),
+        ask_args("Which?", &["--scope", "INI-1"]),
     ];
     for args in &human_cases {
         let before = state_of(&repo.path);

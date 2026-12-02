@@ -1,0 +1,1 @@
+ruling: stub commit keeps NoteError::InitiativeScope and makes check_scope refuse every initiative write, so the new tests fail for the stated reason; the code commit removes both; why: tests commit must compile alone
