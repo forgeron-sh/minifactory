@@ -1,11 +1,18 @@
 //! The tickets of DEC-0060 as data: what a record opens into, its tabs, and what each tab
 //! reads from the store. No terminal here, so it is tested without one.
 
-use std::collections::BTreeSet;
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
 
-use minifactory_model::EntityId;
+use minifactory_model::{
+    EntityId, FixState, MilestoneSnapshot, MilestoneState, MissionSnapshot, SessionId,
+};
+use minifactory_store::Store;
 
 use super::model::{Snapshot, detail};
+use super::pages::{SessionCard, sessions};
+use crate::failure::Failure;
+use crate::read::{EventLine, events_in, missions_of};
 
 /// What a ticket is about. Each kind has its own tabs and properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +77,51 @@ impl Kind {
     }
 }
 
+/// How many lines of a log a ticket keeps to scroll through.
+const LOG_KEPT: usize = 500;
+
+/// A milestone or a fix item and whether it is done: a line of the Overview.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub id: String,
+    pub title: String,
+    pub done: bool,
+}
+
+/// The fix items of one round of fix or one merge round, under the round's name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub name: String,
+    pub items: Vec<Checked>,
+}
+
+/// The live session of a mission and the end of its log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Live {
+    pub session: String,
+    pub lines: Vec<String>,
+}
+
+/// What a mission ticket reads from the store.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MissionBody {
+    pub milestones: Vec<Checked>,
+    pub rounds: Vec<Round>,
+    /// The events of `minifactory log`, newest first.
+    pub events: Vec<EventLine>,
+    pub live: Option<Live>,
+    /// Why the reading stopped, when it did.
+    pub problem: Option<String>,
+}
+
+/// What a session ticket reads from the store.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionBody {
+    /// The end of the log as `minifactory logs` shows it; none when it has no log.
+    pub lines: Option<Vec<String>>,
+    pub problem: Option<String>,
+}
+
 /// What a ticket reads from the store besides the snapshot.
 #[derive(Debug, Clone, Default)]
 pub enum Body {
@@ -77,6 +129,8 @@ pub enum Body {
     Nothing,
     /// The `show` of a record that has no ticket of its own.
     Text(String),
+    Mission(Box<MissionBody>),
+    Session(SessionBody),
 }
 
 /// An open ticket and the place in it.
@@ -92,6 +146,9 @@ pub struct Ticket {
     /// The file of a drive tree that is shown instead of the tree.
     pub file: Option<String>,
     pub body: Body,
+    /// How far the tab can be scrolled, as the last drawing found: the drawing knows the
+    /// room, the keys need the bound.
+    pub reach: Cell<usize>,
 }
 
 /// Whether the snapshot holds the record `id` of `kind`.
@@ -141,6 +198,7 @@ impl Ticket {
             open: BTreeSet::new(),
             file: None,
             body: Body::Nothing,
+            reach: Cell::new(0),
         };
         ticket.reread(snapshot);
         Some(ticket)
@@ -150,14 +208,14 @@ impl Ticket {
     pub fn reread(&mut self, snapshot: &Snapshot) {
         self.body = match self.kind {
             Kind::Other => Body::Text(detail(snapshot, &self.id)),
-            Kind::Mission
-            | Kind::Session
-            | Kind::Drive
-            | Kind::Decision
-            | Kind::Question
-            | Kind::Initiative
-            | Kind::Note => Body::Nothing,
+            Kind::Mission => Body::Mission(Box::new(read_mission(snapshot, &self.id))),
+            Kind::Session => Body::Session(read_session(snapshot, &self.id)),
+            Kind::Drive | Kind::Decision | Kind::Question | Kind::Initiative | Kind::Note => {
+                Body::Nothing
+            }
         };
+        let rows = self.picks(snapshot).len();
+        self.sel = self.sel.min(rows.saturating_sub(1));
     }
 
     pub fn tabs(&self) -> &'static [&'static str] {
@@ -181,5 +239,224 @@ impl Ticket {
         self.sel = 0;
         self.scroll = 0;
         self.file = None;
+    }
+}
+
+impl Ticket {
+    /// The name of the tab shown.
+    pub fn tab_name(&self) -> &'static str {
+        self.tabs().get(self.tab).copied().unwrap_or_default()
+    }
+
+    /// The records the selection of the tab picks among, which Enter opens.
+    pub fn picks(&self, snapshot: &Snapshot) -> Vec<String> {
+        match (self.kind, self.tab_name()) {
+            (Kind::Mission, "Sessions") => mission_sessions(snapshot, &self.id)
+                .into_iter()
+                .flatten()
+                .map(|card| card.id)
+                .collect(),
+            (Kind::Initiative, "Missions") => initiative_missions(snapshot, &self.id),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether Up and Down move a selection in the tab, and not the text.
+    pub fn selects(&self) -> bool {
+        matches!(
+            (self.kind, self.tab_name()),
+            (Kind::Mission, "Sessions") | (Kind::Initiative, "Missions")
+        )
+    }
+
+    /// Whether the tab shows the end of a log, which Up scrolls back from.
+    pub fn is_log(&self) -> bool {
+        matches!(
+            (self.kind, self.tab_name()),
+            (Kind::Mission, "Live") | (Kind::Session, _)
+        )
+    }
+
+    pub fn up(&mut self) {
+        if self.selects() {
+            self.sel = self.sel.saturating_sub(1);
+        } else if self.is_log() {
+            self.scroll = (self.scroll + 1).min(self.reach.get());
+        } else {
+            self.scroll = self.scroll.saturating_sub(1);
+        }
+    }
+
+    pub fn down(&mut self, snapshot: &Snapshot) {
+        if self.selects() {
+            let rows = self.picks(snapshot).len();
+            self.sel = (self.sel + 1).min(rows.saturating_sub(1));
+        } else if self.is_log() {
+            self.scroll = self.scroll.saturating_sub(1);
+        } else {
+            self.scroll = (self.scroll + 1).min(self.reach.get());
+        }
+    }
+
+    /// Enter: the record to open over this ticket, when the selection is on one.
+    pub fn enter(&mut self, snapshot: &Snapshot) -> Option<String> {
+        self.picks(snapshot).into_iter().nth(self.sel)
+    }
+}
+
+/// The sessions of a mission in the four columns of the Sessions page.
+pub fn mission_sessions(snapshot: &Snapshot, mission: &str) -> Vec<Vec<SessionCard>> {
+    sessions(snapshot, snapshot.read_at)
+        .into_iter()
+        .map(|column| {
+            column
+                .into_iter()
+                .filter(|card| card.mission == mission)
+                .collect()
+        })
+        .collect()
+}
+
+/// The missions of an initiative, in identifier order.
+pub fn initiative_missions(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
+    snapshot
+        .ledger
+        .initiatives
+        .iter()
+        .find(|found| found.id.to_string() == initiative)
+        .map(|found| {
+            missions_of(snapshot.missions.values(), found.id)
+                .into_iter()
+                .map(|mission| mission.mission.id.to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The first line of a failure: what a ticket says when it could not read.
+fn said(failure: &Failure) -> String {
+    failure
+        .to_string()
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn store_of(snapshot: &Snapshot) -> Result<Store, Failure> {
+    Store::discover(&snapshot.repository)
+        .map_err(|err| Failure::store("cannot open the git repository", &err))
+}
+
+fn read_mission(snapshot: &Snapshot, id: &str) -> MissionBody {
+    mission_body(snapshot, id).unwrap_or_else(|failure| MissionBody {
+        problem: Some(said(&failure)),
+        ..MissionBody::default()
+    })
+}
+
+fn mission_body(snapshot: &Snapshot, id: &str) -> Result<MissionBody, Failure> {
+    let Some(mission) = snapshot.missions.get(id) else {
+        return Ok(MissionBody::default());
+    };
+    let store = store_of(snapshot)?;
+    let definition = &mission.mission;
+    let mut milestones = Vec::new();
+    for milestone in &definition.milestones {
+        let entry = store
+            .read::<MilestoneSnapshot>(*milestone)
+            .map_err(|err| Failure::store("cannot read the milestones", &err))?;
+        if let Some(entry) = entry {
+            milestones.push(Checked {
+                id: milestone.to_string(),
+                title: entry.snapshot.milestone.title.clone(),
+                done: matches!(entry.snapshot.state, MilestoneState::Done { .. }),
+            });
+        }
+    }
+    Ok(MissionBody {
+        milestones,
+        rounds: rounds_of(&store, mission)?,
+        events: newest_first(events_in(&store, EntityId::Mission(definition.id))?),
+        live: live_of(snapshot, &store, definition.id)?,
+        problem: None,
+    })
+}
+
+fn newest_first(mut events: Vec<EventLine>) -> Vec<EventLine> {
+    events.reverse();
+    events
+}
+
+/// The fix items of the mission by round of fix, then by merge round, as `show` groups
+/// them (DEC-0042).
+fn rounds_of(store: &Store, mission: &MissionSnapshot) -> Result<Vec<Round>, Failure> {
+    let fixes = store.fixes_of(mission.mission.id).map_err(|err| {
+        Failure::store(
+            format!("cannot read the fix items of {}", mission.mission.id),
+            &err,
+        )
+    })?;
+    // Merge rounds sort after the rounds of fix.
+    let mut rounds: BTreeMap<(bool, u8), Vec<Checked>> = BTreeMap::new();
+    for fix in fixes {
+        let item = &fix.snapshot.item;
+        let key = if item.merge_round > 0 {
+            (true, item.merge_round)
+        } else {
+            (false, item.round)
+        };
+        rounds.entry(key).or_default().push(Checked {
+            id: item.id.to_string(),
+            title: item.title.clone(),
+            done: matches!(fix.snapshot.state, FixState::Done { .. }),
+        });
+    }
+    Ok(rounds
+        .into_iter()
+        .map(|((merge, number), mut items)| {
+            items.sort_by(|a, b| a.id.cmp(&b.id));
+            Round {
+                name: format!("{} round {number}", if merge { "Merge" } else { "Fix" }),
+                items,
+            }
+        })
+        .collect())
+}
+
+/// The mission's latest live session, which `logs MIS-ID` follows, and its log.
+fn live_of(
+    snapshot: &Snapshot,
+    store: &Store,
+    mission: minifactory_model::MissionId,
+) -> Result<Option<Live>, Failure> {
+    let Some(session) = snapshot
+        .running
+        .iter()
+        .filter(|session| session.mission == mission)
+        .max_by_key(|session| (session.started_at, session.id))
+    else {
+        return Ok(None);
+    };
+    let lines = crate::logs::shown(store, session.id, LOG_KEPT)?.unwrap_or_default();
+    Ok(Some(Live {
+        session: session.id.to_string(),
+        lines,
+    }))
+}
+
+fn read_session(snapshot: &Snapshot, id: &str) -> SessionBody {
+    let Ok(session) = id.parse::<SessionId>() else {
+        return SessionBody::default();
+    };
+    match store_of(snapshot).and_then(|store| crate::logs::shown(&store, session, LOG_KEPT)) {
+        Ok(lines) => SessionBody {
+            lines,
+            problem: None,
+        },
+        Err(failure) => SessionBody {
+            lines: None,
+            problem: Some(said(&failure)),
+        },
     }
 }

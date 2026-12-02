@@ -12,7 +12,7 @@ use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
     FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
     MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
-    TrapId, parse_state,
+    Timestamp, TrapId, parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -969,6 +969,29 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Alert(id) => events_of::<Alert>(store, id),
         EntityId::Initiative(id) => events_of::<Initiative>(store, id),
     }
+}
+
+/// An event of one entity as the view's Activity tab shows it: the fields of the line `log`
+/// prints for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EventLine {
+    pub(crate) name: String,
+    pub(crate) at: Timestamp,
+    pub(crate) head: String,
+    pub(crate) actor: String,
+}
+
+/// The events of the entity `id`, oldest first, as `log` reads them.
+pub(crate) fn events_in(store: &Store, id: EntityId) -> Result<Vec<EventLine>, Failure> {
+    Ok(events_of_any(store, id)?
+        .into_iter()
+        .map(|event| EventLine {
+            name: event.name(),
+            actor: event.actor(),
+            at: event.logged.at,
+            head: event.logged.head.to_string(),
+        })
+        .collect())
 }
 
 /// Every entity of every type, skipping the refs the store skips.

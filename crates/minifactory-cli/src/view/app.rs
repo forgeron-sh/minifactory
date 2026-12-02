@@ -1,7 +1,7 @@
 //! The state of the shell and what each key does to it. No terminal here.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use minifactory_model::{DecisionStatus, MissionState, Resolution, Timestamp};
+use minifactory_model::{DecisionStatus, MissionState, NumberedId, Resolution, Timestamp};
 
 use super::Context;
 use super::act::Act;
@@ -608,7 +608,12 @@ impl App {
         let KeyCode::Char(c) = key.code else {
             return None;
         };
-        let (id, kind) = self.target()?;
+        // On a mission's ticket `a` answers the mission's oldest open question, whatever
+        // else the mission is for the acts.
+        let (id, kind) = match (c, self.oldest_open_question()) {
+            ('a', Some(question)) => (question, Kind::Question),
+            _ => self.target()?,
+        };
         let ask = |ask| {
             Some(Mode::Typing(Typing {
                 ask,
@@ -720,8 +725,36 @@ impl App {
         if self.read_only {
             return Vec::new();
         }
-        self.target()
-            .map_or_else(Vec::new, |(_, kind)| kind.keys().to_vec())
+        let mut keys = self
+            .target()
+            .map_or_else(Vec::new, |(_, kind)| kind.keys().to_vec());
+        if self.oldest_open_question().is_some() && !keys.iter().any(|(key, _)| *key == 'a') {
+            keys.insert(0, ('a', "answer"));
+        }
+        keys
+    }
+
+    /// The open question `a` answers on the ticket of a mission: the oldest asked on it,
+    /// the lower identifier when two were asked together.
+    fn oldest_open_question(&self) -> Option<String> {
+        let ticket = self
+            .tickets
+            .last()
+            .filter(|ticket| ticket.kind == TicketKind::Mission)?;
+        self.snapshot
+            .ledger
+            .questions
+            .iter()
+            .filter(|question| {
+                question.answer.is_none()
+                    && question
+                        .mission
+                        .map(|mission| mission.to_string())
+                        .as_deref()
+                        == Some(ticket.id.as_str())
+            })
+            .min_by_key(|question| (question.asked_at, question.id.to_number()))
+            .map(|question| question.id.to_string())
     }
 
     /// Shows the result of the act just carried out.
@@ -893,11 +926,18 @@ impl App {
             }
             Action::Tab => ticket.next_tab(),
             Action::BackTab => ticket.previous_tab(),
-            Action::Up
-            | Action::Down
-            | Action::Left
+            Action::Up => ticket.up(),
+            Action::Down => ticket.down(&self.snapshot),
+            // Another record opens over this ticket, which stays under it.
+            Action::Enter => {
+                if let Some(id) = ticket.enter(&self.snapshot)
+                    && let Some(next) = Ticket::open(&self.snapshot, &id)
+                {
+                    self.tickets.push(next);
+                }
+            }
+            Action::Left
             | Action::Right
-            | Action::Enter
             | Action::Layout
             | Action::Quit
             | Action::Refresh

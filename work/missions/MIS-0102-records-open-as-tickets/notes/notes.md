@@ -15,3 +15,9 @@ status: tests committed
 surprise: tab_and_shift_tab_wrap_on_a_mission_ticket, the_current_tab_is_the_one_highlighted, a_mission_ticket_has_its_eight_properties_*, acts_from_a_ticket_write_what_the_pages_write pass before the milestone's code: the frame (milestone 1) already carries the tabs, the properties and the acts of the record; they guard that behaviour
 surprise: the result line of an act carries the clock to the second; the test leaves the time out
 next: milestone 2 code
+counts: 15 new tests, 15 pass; the other four-eleven split is in the commit message of the tests
+ruling: Activity shows the mission's own events as `log MIS-ID` prints them (name, actor, time, head), without the findings lines of a verdict; why: the mission asks for the events
+ruling: a scroll bound is kept by the drawing (`Ticket.reach`, a Cell): only the drawing knows the room; keys pressed before any drawing scroll nowhere
+ruling: `a` on a mission ticket answers its oldest open question by (asked_at, identifier) whether it blocks or not; why: DEC-0060 says "the mission's oldest open question"
+ruling: Live follows the mission's latest live session (running or stale), as `logs MIS-ID` resolves it, reading the end of its log at each reading (500 lines kept)
+next: milestone 3 tests

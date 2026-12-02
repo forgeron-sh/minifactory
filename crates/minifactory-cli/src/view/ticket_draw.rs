@@ -4,17 +4,19 @@
 use minifactory_model::{MissionSnapshot, MissionState, Question, Session, Timestamp};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier};
+use ratatui::style::{Color, Modifier, Style};
 
 use super::app::App;
 use super::draw::{
     Pal, Tone, boxed, capitalised, clip, decision_tone, initiative_tone, keys_of, mission_tone,
     put, put_hints, session_tone, width_of,
 };
-use super::ledger::initiative_glyph;
+use super::ledger::{bar, initiative_glyph};
 use super::model::{Snapshot, how_text, span};
-use super::pages::{mission_glyph, session_column};
-use super::ticket::{Body, Kind, Ticket};
+use super::pages::{SessionColumn, mission_glyph, session_column};
+use super::ticket::{
+    Body, Checked, Kind, MissionBody, SessionBody, Ticket, initiative_missions, mission_sessions,
+};
 use crate::read::missions_of;
 use crate::time::utc;
 
@@ -596,6 +598,385 @@ fn draw_crumb(
     put(frame, inner, leave_x, 0, leave, pal.faint());
 }
 
+/// One line of a body: pieces in a tone, bold or not, drawn one after the other.
+type Line = Vec<(String, Tone, bool)>;
+
+fn text_line(text: impl Into<String>, tone: Tone) -> Line {
+    vec![(text.into(), tone, false)]
+}
+
+fn heading(text: &str) -> Line {
+    vec![(text.to_owned(), Tone::Fg, true)]
+}
+
+/// Draws `lines` from the first one `scroll` lines down, and tells the ticket how far it
+/// can go.
+fn draw_lines(frame: &mut Frame<'_>, main: Rect, lines: &[Line], ticket: &Ticket, pal: Pal) {
+    let room = usize::from(main.height);
+    ticket.reach.set(lines.len().saturating_sub(room));
+    let first = ticket.scroll.min(ticket.reach.get());
+    for (i, line) in lines.iter().skip(first).take(room).enumerate() {
+        let y = u16::try_from(i).unwrap_or(u16::MAX);
+        let mut x = 0;
+        for (text, tone, bold) in line {
+            let style = if *bold {
+                pal.tone(*tone).add_modifier(Modifier::BOLD)
+            } else {
+                pal.tone(*tone)
+            };
+            put(frame, main, x, y, text, style);
+            x += width_of(text);
+        }
+    }
+}
+
+fn wrapped(text: &str, width: u16, tone: Tone) -> Vec<Line> {
+    wrap(text, usize::from(width))
+        .into_iter()
+        .map(|line| text_line(line, tone))
+        .collect()
+}
+
+/// A milestone or a fix item with its box, its title and its identifier.
+fn checked_line(item: &Checked, width: u16) -> Line {
+    let (mark, mark_tone, title_tone) = if item.done {
+        ("☑", Tone::Green, Tone::Dim)
+    } else {
+        ("☐", Tone::Dim, Tone::Fg)
+    };
+    let room = usize::from(width).saturating_sub(item.id.chars().count() + 4);
+    vec![
+        (format!("{mark} "), mark_tone, false),
+        (clip(&item.title, room), title_tone, false),
+        (format!(" {}", item.id), Tone::Faint, false),
+    ]
+}
+
+fn overview_lines(mission: &MissionSnapshot, body: &MissionBody, width: u16) -> Vec<Line> {
+    let mut lines = wrapped(&mission.mission.body, width, Tone::Fg);
+    lines.push(Vec::new());
+    lines.push(heading("Done when"));
+    lines.extend(body.milestones.iter().map(|item| checked_line(item, width)));
+    for round in &body.rounds {
+        lines.push(Vec::new());
+        lines.push(heading(&round.name));
+        lines.extend(round.items.iter().map(|item| checked_line(item, width)));
+    }
+    if let Some(problem) = &body.problem {
+        lines.push(Vec::new());
+        lines.push(text_line(problem.clone(), Tone::Red));
+    }
+    lines
+}
+
+fn activity_lines(body: &MissionBody) -> Vec<Line> {
+    if body.events.is_empty() {
+        return vec![text_line(
+            body.problem
+                .clone()
+                .unwrap_or_else(|| "No events.".to_owned()),
+            Tone::Dim,
+        )];
+    }
+    body.events
+        .iter()
+        .map(|event| {
+            vec![
+                ("◦ ".to_owned(), Tone::Faint, false),
+                (format!("{:<22}", event.name), Tone::Fg, false),
+                (format!("{:<10}", event.actor), Tone::Dim, false),
+                (utc(event.at), Tone::Faint, false),
+                (format!("  {}", event.head), Tone::Faint, false),
+            ]
+        })
+        .collect()
+}
+
+/// The end of a log, under `header` when it has one, from `scroll` lines back.
+fn draw_log(
+    frame: &mut Frame<'_>,
+    main: Rect,
+    header: Option<Line>,
+    lines: &[String],
+    ticket: &Ticket,
+    pal: Pal,
+) {
+    let top = if header.is_some() { 2 } else { 0 };
+    if let Some(header) = header {
+        let mut x = 0;
+        for (text, tone, bold) in header {
+            let style = if bold {
+                pal.tone(tone).add_modifier(Modifier::BOLD)
+            } else {
+                pal.tone(tone)
+            };
+            put(frame, main, x, 0, &text, style);
+            x += width_of(&text);
+        }
+    }
+    let room = usize::from(main.height).saturating_sub(top);
+    ticket.reach.set(lines.len().saturating_sub(room));
+    let back = ticket.scroll.min(ticket.reach.get());
+    let end = lines.len() - back;
+    let start = end.saturating_sub(room);
+    for (i, line) in lines.get(start..end).unwrap_or_default().iter().enumerate() {
+        let y = u16::try_from(i + usize::from(top)).unwrap_or(u16::MAX);
+        put(
+            frame,
+            main,
+            0,
+            y,
+            &clip(line, usize::from(main.width)),
+            pal.fg(),
+        );
+    }
+}
+
+/// A small board of the four columns of the Sessions page, for one mission's sessions.
+fn draw_sessions(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
+    let columns = mission_sessions(&app.snapshot, &ticket.id);
+    if columns.iter().all(Vec::is_empty) {
+        put(frame, main, 0, 0, "No session yet.", pal.dim());
+        return;
+    }
+    let width = (main.width / 4).max(10);
+    let mut flat = 0;
+    for (column, cards) in SessionColumn::ALL.iter().zip(&columns) {
+        let Ok(at) = u16::try_from(column_index(*column)) else {
+            continue;
+        };
+        let x = at * width;
+        let tone = session_tone(*column);
+        put(frame, main, x, 0, column.glyph(), pal.tone(tone));
+        put(frame, main, x + 2, 0, column.title(), pal.dim());
+        put(
+            frame,
+            main,
+            x + 3 + width_of(column.title()),
+            0,
+            &cards.len().to_string(),
+            pal.faint(),
+        );
+        for (i, card) in cards.iter().enumerate() {
+            let on = flat == ticket.sel;
+            flat += 1;
+            let Ok(y) = u16::try_from(2 + 3 * i) else {
+                break;
+            };
+            let room = usize::from(width.saturating_sub(2));
+            if on {
+                for row in [y, y + 1] {
+                    put(
+                        frame,
+                        main,
+                        x,
+                        row,
+                        &" ".repeat(usize::from(width - 1)),
+                        pal.sel(),
+                    );
+                }
+            }
+            let sel = |style: Style| if on { pal.sel() } else { style };
+            put(frame, main, x, y, column.glyph(), sel(pal.tone(tone)));
+            put(frame, main, x + 2, y, &clip(&card.id, room), sel(pal.fg()));
+            let how = format!("{} · {}", card.role, card.corner);
+            put(
+                frame,
+                main,
+                x + 2,
+                y + 1,
+                &clip(&how, room),
+                sel(pal.faint()),
+            );
+        }
+    }
+}
+
+fn column_index(column: SessionColumn) -> usize {
+    SessionColumn::ALL
+        .iter()
+        .position(|found| *found == column)
+        .unwrap_or(0)
+}
+
+fn draw_live(
+    frame: &mut Frame<'_>,
+    main: Rect,
+    app: &App,
+    ticket: &Ticket,
+    body: &MissionBody,
+    pal: Pal,
+) {
+    let Some(live) = &body.live else {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            "No session is running for this mission.",
+            pal.dim(),
+        );
+        return;
+    };
+    let facts = app
+        .snapshot
+        .running
+        .iter()
+        .find(|session| session.id.to_string() == live.session)
+        .map_or(String::new(), |session| {
+            format!(
+                " · {} · {}",
+                session.role,
+                span(
+                    app.now()
+                        .as_unix_seconds()
+                        .saturating_sub(session.started_at.as_unix_seconds())
+                )
+            )
+        });
+    let header = vec![
+        ("◍ ".to_owned(), Tone::Yellow, false),
+        (format!("{}{facts}", live.session), Tone::Dim, false),
+    ];
+    draw_log(frame, main, Some(header), &live.lines, ticket, pal);
+}
+
+fn draw_session_log(
+    frame: &mut Frame<'_>,
+    main: Rect,
+    ticket: &Ticket,
+    body: &SessionBody,
+    pal: Pal,
+) {
+    if let Some(problem) = &body.problem {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            &clip(problem, usize::from(main.width)),
+            pal.red(),
+        );
+        return;
+    }
+    match &body.lines {
+        None => put(
+            frame,
+            main,
+            0,
+            0,
+            &format!("{} has no log on this machine or in the store.", ticket.id),
+            pal.dim(),
+        ),
+        Some(lines) if lines.is_empty() => put(frame, main, 0, 0, "The log is empty.", pal.dim()),
+        Some(lines) => draw_log(frame, main, None, lines, ticket, pal),
+    }
+}
+
+/// How many of an initiative's missions are done and how many it has.
+fn progress(snapshot: &Snapshot, initiative: &str) -> (usize, usize) {
+    let ids = initiative_missions(snapshot, initiative);
+    let done = ids
+        .iter()
+        .filter(|id| {
+            snapshot
+                .missions
+                .get(*id)
+                .is_some_and(|mission| mission.state == MissionState::Done)
+        })
+        .count();
+    (done, ids.len())
+}
+
+fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16) -> Vec<Line> {
+    let goal = snapshot
+        .ledger
+        .initiatives
+        .iter()
+        .find(|found| found.id.to_string() == ticket.id)
+        .map_or(String::new(), |found| found.goal.clone());
+    let (done, total) = progress(snapshot, &ticket.id);
+    let tone = if done == total {
+        Tone::Green
+    } else {
+        Tone::Accent
+    };
+    let mut lines = wrapped(&goal, width, Tone::Fg);
+    lines.push(Vec::new());
+    lines.push(heading("Progress"));
+    lines.push(vec![
+        (bar(done, total), tone, false),
+        (
+            format!("  {done} of {total} missions merged"),
+            Tone::Dim,
+            false,
+        ),
+    ]);
+    lines
+}
+
+fn draw_initiative_missions(
+    frame: &mut Frame<'_>,
+    main: Rect,
+    app: &App,
+    ticket: &Ticket,
+    pal: Pal,
+) {
+    let ids = initiative_missions(&app.snapshot, &ticket.id);
+    if ids.is_empty() {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            "No mission belongs to this initiative.",
+            pal.dim(),
+        );
+        return;
+    }
+    for (i, id) in ids.iter().enumerate() {
+        let Some(mission) = app.snapshot.missions.get(id) else {
+            continue;
+        };
+        let Ok(y) = u16::try_from(i) else { break };
+        let on = i == ticket.sel;
+        if on {
+            put(
+                frame,
+                main,
+                0,
+                y,
+                &" ".repeat(usize::from(main.width)),
+                pal.sel(),
+            );
+        }
+        let sel = |style: Style| if on { pal.sel() } else { style };
+        put(
+            frame,
+            main,
+            1,
+            y,
+            mission_glyph(mission.state),
+            sel(pal.tone(mission_tone(mission.state))),
+        );
+        put(frame, main, 3, y, id, sel(pal.dim()));
+        let state = mission.state.as_str();
+        let state_x = main.width.saturating_sub(width_of(state) + 1);
+        put(frame, main, state_x, y, state, sel(pal.faint()));
+        put(
+            frame,
+            main,
+            14,
+            y,
+            &clip(
+                &mission.mission.title,
+                usize::from(state_x.saturating_sub(15)),
+            ),
+            sel(pal.fg()),
+        );
+    }
+}
+
 fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head: &Head, pal: Pal) {
     if head.gone {
         put(
@@ -608,24 +989,44 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
         );
         return;
     }
-    if let Body::Text(text) = &ticket.body {
-        for (i, line) in wrap(text, usize::from(main.width))
-            .iter()
-            .skip(ticket.scroll)
-            .take(usize::from(main.height))
-            .enumerate()
-        {
-            put(
-                frame,
-                main,
-                0,
-                u16::try_from(i).unwrap_or(0),
-                line,
-                pal.fg(),
-            );
+    let snapshot = &app.snapshot;
+    match (&ticket.body, ticket.kind, ticket.tab_name()) {
+        (Body::Text(text), _, _) => {
+            let lines = wrapped(text, main.width, Tone::Fg);
+            draw_lines(frame, main, &lines, ticket, pal);
         }
+        (Body::Mission(body), Kind::Mission, tab) => {
+            let Some(mission) = snapshot.missions.get(&ticket.id) else {
+                return;
+            };
+            match tab {
+                "Overview" => {
+                    draw_lines(
+                        frame,
+                        main,
+                        &overview_lines(mission, body, main.width),
+                        ticket,
+                        pal,
+                    );
+                }
+                "Activity" => draw_lines(frame, main, &activity_lines(body), ticket, pal),
+                "Sessions" => draw_sessions(frame, main, app, ticket, pal),
+                "Live" => draw_live(frame, main, app, ticket, body, pal),
+                // The tree of the mission's drive comes with the drive tickets.
+                _ => {}
+            }
+        }
+        (Body::Session(body), Kind::Session, _) => {
+            draw_session_log(frame, main, ticket, body, pal);
+        }
+        (_, Kind::Initiative, "Overview") => {
+            let lines = initiative_overview(snapshot, ticket, main.width);
+            draw_lines(frame, main, &lines, ticket, pal);
+        }
+        (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),
+        // The other kinds have their tabs drawn by the drive and record tickets.
+        (_, _, _) => {}
     }
-    let _ = app;
 }
 
 /// The keys of the open ticket, after the acts of its record: tabs, moving, leaving.
@@ -638,7 +1039,12 @@ pub(super) fn keys_of_ticket(
     if ticket.tabs().len() > 1 {
         keys.push(("Tab", "next tab"));
     }
-    keys.push(("↑↓", "move"));
+    if ticket.selects() {
+        keys.push(("↑↓", "select"));
+        keys.push(("⏎", "open"));
+    } else {
+        keys.push(("↑↓", "scroll"));
+    }
     keys.push((
         "Esc",
         if app.tickets.len() > 1 {

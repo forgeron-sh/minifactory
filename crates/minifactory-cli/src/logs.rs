@@ -70,6 +70,33 @@ fn tail_within(file: &mut File, length: u64, count: usize) -> io::Result<Vec<Str
         .collect())
 }
 
+/// The last `count` lines of the log of `session` as `minifactory logs` shows them: the
+/// file on this machine, else the log kept in the store (DEC-0039). `None` when there is
+/// neither.
+pub(crate) fn shown(
+    store: &Store,
+    session: SessionId,
+    count: usize,
+) -> Result<Option<Vec<String>>, Failure> {
+    let path = path(store.common_dir(), session);
+    match tail(&path, count) {
+        Ok(lines) => Ok(Some(lines)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => match store.read_log(session) {
+            Ok(Some(bytes)) => Ok(Some(tail_of(&bytes, count))),
+            Ok(None) => Ok(None),
+            Err(err) => Err(Failure::store(
+                format!("cannot read the log of {session} in the store"),
+                &err,
+            )),
+        },
+        Err(err) => Err(Failure::new(
+            format!("cannot read the log {}", path.display()),
+            err,
+            None,
+        )),
+    }
+}
+
 /// The last `count` lines of the log of `session`; nothing when it has none or it cannot
 /// be read, for a view that shows what there is.
 pub fn last_lines(store: &Store, session: SessionId, count: usize) -> Vec<String> {
