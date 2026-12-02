@@ -1,7 +1,7 @@
 +++
 id = "MIS-0111"
 title = "Skills 2.2.0: the coder tests each commit in full once and records it, the reviewer reuses it, the author lists the tests a mission makes false, the reviewer checks the time budget"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
