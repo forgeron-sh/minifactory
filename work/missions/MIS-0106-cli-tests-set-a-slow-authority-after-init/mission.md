@@ -1,7 +1,7 @@
 +++
 id = "MIS-0106"
 title = "CLI tests: a slow fake authority is set after init, so no test waits out a slow transport in its setup"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
