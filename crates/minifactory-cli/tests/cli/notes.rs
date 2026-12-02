@@ -480,35 +480,42 @@ fn an_agent_is_refused_another_mission_and_the_project_unless_a_reviewer() {
 fn an_agent_without_a_live_session_of_its_role_is_refused_as_question_ask_is() {
     let repo = seeded();
     let store = repo.store();
-    let ended = session(
-        &store,
-        MissionId::new(2),
-        Role::Coder,
-        &[minifactory_model::SessionEvent::Ended {
-            at: at(now()),
-            how: minifactory_model::Ending::Exited { code: 0 },
-        }],
-    );
-    let coder = session(&store, MissionId::new(2), Role::Coder, &[]);
     let args = write_args(&TYPES[3], "MIS-0002", "Nobody");
-    let line = fails(&repo, 1, Some("coder"), None, &args);
-    assert!(
-        line.contains(SESSION_VAR) && line.contains("not set"),
-        "{line}"
-    );
-    for malformed in ["SES-1", "MIS-0001", "", "ses-0001"] {
-        let line = fails(&repo, 1, Some("coder"), Some(malformed), &args);
-        assert!(line.contains(SESSION_VAR), "{malformed:?}: {line}");
+    for (index, (marker, role)) in AGENTS.iter().enumerate() {
+        let ended = session(
+            &store,
+            MissionId::new(2),
+            *role,
+            &[minifactory_model::SessionEvent::Ended {
+                at: at(now()),
+                how: minifactory_model::Ending::Exited { code: 0 },
+            }],
+        );
+        let live = session(&store, MissionId::new(2), *role, &[]);
+        let line = fails(&repo, 1, Some(marker), None, &args);
+        assert!(
+            line.contains(SESSION_VAR) && line.contains("not set"),
+            "{marker}: {line}"
+        );
+        for malformed in ["SES-1", "MIS-0001", "", "ses-0001"] {
+            let line = fails(&repo, 1, Some(marker), Some(malformed), &args);
+            assert!(line.contains(SESSION_VAR), "{marker} {malformed:?}: {line}");
+        }
+        let line = fails(&repo, 1, Some(marker), Some("SES-0099"), &args);
+        assert!(line.contains("does not exist"), "{marker}: {line}");
+        let line = fails(&repo, 1, Some(marker), Some(&ended.to_string()), &args);
+        assert!(line.contains("has ended"), "{marker}: {line}");
+        // A live session of another role: the next role of the list holds the marker.
+        let (other, _) = AGENTS[(index + 1) % AGENTS.len()];
+        let line = fails(&repo, 3, Some(other), Some(&live.to_string()), &args);
+        assert!(
+            line.contains(marker),
+            "{marker} session, {other} marker: {line}"
+        );
+        // The words are those of a note, not of a question.
+        let line = fails(&repo, 1, Some(marker), None, &args);
+        assert!(!line.contains("question"), "{marker}: {line}");
     }
-    let line = fails(&repo, 1, Some("coder"), Some("SES-0099"), &args);
-    assert!(line.contains("does not exist"), "{line}");
-    let line = fails(&repo, 1, Some("coder"), Some(&ended.to_string()), &args);
-    assert!(line.contains("has ended"), "{line}");
-    let line = fails(&repo, 3, Some("reviewer"), Some(&coder.to_string()), &args);
-    assert!(line.contains("coder"), "{line}");
-    // The words are those of a note, not of a question.
-    let line = fails(&repo, 1, Some("coder"), None, &args);
-    assert!(!line.contains("question"), "{line}");
 }
 
 #[test]
@@ -1021,6 +1028,24 @@ fn a_gate_with_an_authority_ends_with_what_sends_it() {
     assert_eq!(json.code, 0, "{}", json.stderr);
     let run = step(&pair.a, &["note", "acknowledge", "ALR-0001", "--json"]);
     assert_eq!(run.json()["sent"], false);
+    // The plain forms of the two gates on an alert end as `accept` does.
+    let json = with(
+        &pair.a,
+        None,
+        None,
+        &[
+            "note", "write", "alert", "--title", "B", "--scope", "project", "--level", "critical",
+            "--link", "MIS-0001",
+        ],
+    );
+    assert_eq!(json.code, 0, "{}", json.stderr);
+    for gate in ["acknowledge", "close"] {
+        let run = step(&pair.a, &["note", gate, "ALR-0002"]);
+        let lines: Vec<&str> = run.stdout.lines().collect();
+        assert_eq!(lines.len(), 3, "{gate}: {}", run.stdout);
+        assert_eq!(lines[1], "unsent origin", "{gate}");
+        assert_eq!(lines[2], "next minifactory sync", "{gate}");
+    }
 }
 
 #[test]

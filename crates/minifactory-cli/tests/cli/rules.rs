@@ -1158,3 +1158,24 @@ fn a_note_that_cannot_be_set_fixed_is_named_and_the_verdict_stands() {
         run.stdout
     );
 }
+
+#[test]
+fn a_valid_verdict_recorded_by_the_human_sets_the_open_debt_fixed_by_the_human() {
+    let repo = rule_mission();
+    step(&repo.path, &["mission", "ready", "MIS-0001"]);
+    write_file(&repo.path, "tests/a.rs", "#[test] fn a() {}\n");
+    run_milestone(&repo.path, "MIL-0001", "tests");
+    let run = repo.run(&["review", "valid", "MIS-0001", "--json"]);
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(
+        run.json()["fixed"],
+        json!(["DBT-0001", "DBT-0002", "DBT-0003", "DEF-0001", "DEF-0002"])
+    );
+    let shown = repo.run(&["show", "DBT-0001", "--json"]).json();
+    assert_eq!(shown["state"], "fixed");
+    let log = repo.run(&["log", "DBT-0001"]);
+    assert_eq!(log.code, 0, "{}", log.stderr);
+    let last = log.stdout.lines().last().unwrap();
+    assert!(last.contains("fixed") && last.contains("human"), "{last}");
+    assert_eq!(actors(&repo.path, "DBT-0001").last().unwrap(), "human");
+}
