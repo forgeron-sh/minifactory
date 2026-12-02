@@ -9,8 +9,8 @@ use minifactory_model::trap::{Trap, TrapStatus};
 use minifactory_model::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
-    InitiativeId, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId, MissionSnapshot,
-    NumberedId, Question, QuestionId, Session, SessionId, Snapshot,
+    InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId,
+    MissionSnapshot, NumberedId, Question, QuestionId, Session, SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -256,8 +256,13 @@ impl Stored for Initiative {
         definition.id
     }
 
+    /// An initiative is created draft whatever its definition says: only an event, which
+    /// the CLI lets a human alone send, moves it.
     fn create(definition: Initiative) -> Self {
-        definition
+        Initiative {
+            status: InitiativeStatus::Draft,
+            ..definition
+        }
     }
 
     /// An initiative belongs to no board.

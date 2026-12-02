@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::id::{EntityId, InitiativeId};
-use crate::note::NoteError;
+use crate::note::{self, NoteError};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,8 +52,14 @@ pub struct Initiative {
     pub status: InitiativeStatus,
 }
 
-fn check(_title: &str, _goal: &str) -> Result<(), NoteError> {
-    Ok(())
+/// The title and goal rules, those of a note: a title is one line, a goal is a few lines
+/// with the cap of a note's body (DEC-0046).
+fn check(title: &str, goal: &str) -> Result<(), NoteError> {
+    note::check_line("title", title)?;
+    if goal.trim().is_empty() {
+        return Err(NoteError::BlankLine { field: "goal" });
+    }
+    note::check_body(goal)
 }
 
 impl Initiative {
@@ -105,13 +111,47 @@ impl InitiativeEvent {
 impl Snapshot for Initiative {
     type Event = InitiativeEvent;
 
-    fn apply(&self, _event: &InitiativeEvent) -> Result<Self, Refusal> {
-        Ok(self.clone())
+    fn apply(&self, event: &InitiativeEvent) -> Result<Self, Refusal> {
+        if event.initiative() != self.id {
+            return Err(Refusal::OtherInitiative {
+                expected: self.id,
+                got: event.initiative(),
+            });
+        }
+        let allowed = match (self.status, event) {
+            (InitiativeStatus::Draft, InitiativeEvent::Activated { .. })
+            | (InitiativeStatus::Active, InitiativeEvent::Done { .. })
+            | (
+                InitiativeStatus::Draft | InitiativeStatus::Active,
+                InitiativeEvent::Abandoned { .. },
+            ) => true,
+            (InitiativeStatus::Active, InitiativeEvent::Activated { .. })
+            | (InitiativeStatus::Draft, InitiativeEvent::Done { .. })
+            | (
+                InitiativeStatus::Done | InitiativeStatus::Abandoned,
+                InitiativeEvent::Activated { .. }
+                | InitiativeEvent::Done { .. }
+                | InitiativeEvent::Abandoned { .. },
+            ) => false,
+        };
+        if !allowed {
+            return Err(Refusal::InitiativeOutOfOrder {
+                initiative: self.id,
+                status: self.status,
+                got: event.status(),
+            });
+        }
+        Ok(Self {
+            status: event.status(),
+            ..self.clone()
+        })
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
-        let _ = EntityId::Initiative(self.id);
-        Ok(())
+        check(&self.title, &self.goal).map_err(|error| SnapshotIssue::Note {
+            note: EntityId::Initiative(self.id),
+            error,
+        })
     }
 }
 
