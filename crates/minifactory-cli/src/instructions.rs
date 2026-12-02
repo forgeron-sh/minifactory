@@ -8,7 +8,10 @@
 //! - `fixer.md`: `apply-fixes`.
 //!
 //! The texts and the skills are two sets kept in line by hand: a change of method touches
-//! both.
+//! both. They differ in one place only, where a note goes: the texts write typed notes
+//! with `minifactory note` and read them with `minifactory notes`, while the skills keep
+//! writing `work/notebook/` files, because this repository does not run on Minifactory
+//! (DEC-0001) and has no store to write notes in.
 
 use anyhow::Result;
 #[cfg(test)]

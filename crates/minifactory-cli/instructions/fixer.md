@@ -83,7 +83,7 @@ minifactory note write note --scope <MIS-ID> --title "<one line, at most 120 cha
 A question is what waits on the human's answer.
 
 ```
-minifactory question ask "<the question>" --option "<a full answer>" --option "<another full answer>" --scope --scope <MIS-ID> --blocking false
+minifactory question ask "<the question>" --option "<a full answer>" --option "<another full answer>" --scope <MIS-ID> --blocking false
 ```
 
 - A question written with `--blocking false` stops nothing: you go on. A blocking question is not written here: it stays the question you ask to stop the work, where this text tells you to ask the human, without `--blocking false`.
