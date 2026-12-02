@@ -461,3 +461,39 @@ fn an_unreadable_drive_beside_a_readable_notebook_leaves_the_notes_listed() {
     let (lines, _) = listed(&repo, &[]);
     assert_eq!(notes(&lines), OPEN, "{lines:?}");
 }
+
+// MIS-0095 milestone 4 (NB-0157): a ref the layout would not name as a drive is not the
+// notebook, so it does not stop the search for it.
+
+/// A ref under the drives' folder whose name is no drive's.
+fn misnamed_drive(repo: &Repo) {
+    let tree = repo.git(&["mktree"]);
+    let commit = repo.git(&["commit-tree", &tree, "-m", "not a drive"]);
+    repo.git(&["update-ref", "refs/minifactory/drives/notebook", &commit]);
+}
+
+#[test]
+fn a_misnamed_drive_ref_alone_answers_as_with_no_notebook() {
+    let repo = Repo::new();
+    code_commit(&repo);
+    step(&repo.path, &["init"]);
+    misnamed_drive(&repo);
+    let run = notebook_as(&repo, None, &["notebook"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("no drive named notebook"),
+        "{}",
+        run.stdout
+    );
+    let run = notebook_as(&repo, None, &["notebook", "--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.json()["drive"], Value::Null);
+}
+
+#[test]
+fn a_misnamed_drive_ref_beside_a_notebook_leaves_the_notes_listed() {
+    let repo = with_notebook(&[]);
+    misnamed_drive(&repo);
+    let (lines, _) = listed(&repo, &[]);
+    assert_eq!(notes(&lines), OPEN, "{lines:?}");
+}

@@ -31,7 +31,7 @@ use gix::ObjectId;
 pub use config::AUTHORITY_KEY;
 pub use drive::{Changes, DriveRead, DriveSave, DriveSize, Saved, fit_folder};
 pub use error::StoreError;
-pub use lock::Writer;
+pub use lock::{Writer, set_lock_hook};
 pub use log::LogKept;
 pub use merge::{Prepared, PreparedMerge};
 pub use read::{BoardRead, Entry, Listing, Logged, Mismatch, Stray, StrayReason};

@@ -166,8 +166,12 @@ fn restore_failure(what: &str, id: DriveId, err: &StoreError) -> Failure {
     }
 }
 
-/// Whether the folder holds any entry at all.
+/// Whether the folder holds any entry at all. Something that is not a directory is an
+/// entry itself, the human's own (DEC-0053).
 fn has_entry(folder: &Path) -> Result<bool, Failure> {
+    if !folder.is_dir() {
+        return Ok(true);
+    }
     let mut entries = std::fs::read_dir(folder)
         .map_err(|err| Failure::new(format!("cannot read {}", folder.display()), err, None))?;
     Ok(entries.next().is_some())

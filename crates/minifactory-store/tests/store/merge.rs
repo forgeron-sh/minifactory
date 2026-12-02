@@ -747,3 +747,14 @@ fn on_a_detached_head_or_a_mission_branch_there_is_no_base_and_nothing_is_merged
     detach(&repo);
     assert!(!repo.store().branch_merged(mission()).unwrap(), "detached");
 }
+
+#[test]
+fn an_unborn_base_is_not_merged_and_is_no_error() {
+    let repo = Repo::new();
+    write_and_commit(&repo.path, "README.md", "code\n");
+    repo.store().add_mission_worktree(mission()).unwrap();
+    repo.store().remove_mission_worktree(mission()).unwrap();
+    // The mission's branch exists and HEAD names a branch with no commit.
+    repo.git(&["checkout", "-q", "--orphan", "unborn"]);
+    assert!(!repo.store().branch_merged(mission()).unwrap());
+}

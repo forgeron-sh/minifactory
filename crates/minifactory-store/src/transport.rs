@@ -449,7 +449,9 @@ impl Store {
         let mut deletions = Vec::new();
         for id in self.cleaned_drives()? {
             let reference = layout::content_ref(id);
-            if let Some(head) = self.head_of(&reference)? {
+            // A ref that cannot be read has no head to delete by: it is left as it is,
+            // and blocks nothing (DEC-0053).
+            if let Ok(Some(head)) = self.head_of(&reference) {
                 deletions.push((reference, head));
             }
         }
@@ -500,8 +502,12 @@ impl Store {
             .map_err(not_pushed(true))?;
         // The content of the other cleaned drives, in a push of its own. The next push or
         // sync deletes what stays, so a refusal is not reported here.
-        let others: Vec<DriveId> = self
-            .cleaned_drives()?
+        // Both pushes succeeded, so a drive that cannot be listed here is no failure of
+        // this clean: the next push or sync deletes what stays (NB-0153).
+        let Ok(cleaned) = self.cleaned_drives() else {
+            return Ok(());
+        };
+        let others: Vec<DriveId> = cleaned
             .into_iter()
             .filter(|cleaned| *cleaned != id)
             .collect();
@@ -828,9 +834,8 @@ impl Store {
             .map(layout::content_ref)
             .collect();
         Ok(self
-            .readable_refs()?
+            .readable_refs(&cleaned)?
             .into_iter()
-            .filter(|(name, _)| !cleaned.contains(name))
             .map(|(name, id)| format!("{id}:{name}"))
             .collect())
     }
@@ -838,8 +843,13 @@ impl Store {
     /// Every ref under `refs/minifactory/` here with the object it leads to, or the
     /// error of the first that cannot be read; the error names it. A symbolic ref is
     /// followed, as git's own push of a pattern sends it as the object it leads to; an
-    /// annotated tag is not peeled.
-    fn readable_refs(&self) -> Result<Vec<(String, gix::ObjectId)>, StoreError> {
+    /// annotated tag is not peeled. The refs named in `skip`, the content of the cleaned
+    /// drives, are neither read nor listed: they are never sent (DEC-0014), so one that
+    /// cannot be read blocks nothing (DEC-0053).
+    fn readable_refs(
+        &self,
+        skip: &BTreeSet<String>,
+    ) -> Result<Vec<(String, gix::ObjectId)>, StoreError> {
         let platform = self
             .repo
             .references()
@@ -849,8 +859,17 @@ impl Store {
             .map_err(StoreError::git("cannot list refs"))?;
         let mut readable = Vec::new();
         for found in refs {
-            let mut found = found.map_err(StoreError::git("cannot read a ref"))?;
+            let mut found = match found {
+                Ok(found) => found,
+                // A ref that cannot be parsed is reported with its path, which is how a
+                // skipped one is recognised.
+                Err(err) if skip.iter().any(|name| err.to_string().contains(name)) => continue,
+                Err(err) => return Err(StoreError::git("cannot read a ref")(err)),
+            };
             let name = found.name().as_bstr().to_string();
+            if skip.contains(&name) {
+                continue;
+            }
             let id = found
                 .follow_to_object()
                 .map_err(StoreError::git("cannot read a ref"))?;
@@ -871,7 +890,12 @@ impl Store {
         // The pattern below is sent as git reads it, and git turns a loose ref whose
         // file is no object id into a deletion on the authority: nothing is sent while
         // a ref cannot be read.
-        self.readable_refs()?;
+        let cleaned: BTreeSet<String> = self
+            .cleaned_drives()?
+            .into_iter()
+            .map(layout::content_ref)
+            .collect();
+        self.readable_refs(&cleaned)?;
         // No `+`: a ref that does not move forward is refused.
         let mut refspecs = vec![format!("{root}*:{root}*", root = layout::ROOT)];
         // The content of a cleaned drive is never sent (DEC-0014). A deletion rides in
@@ -879,7 +903,9 @@ impl Store {
         // content gone without the event that says why.
         for id in self.cleaned_drives()? {
             let content = layout::content_ref(id);
-            if self.head_of(&content)?.is_some() {
+            // A content ref that cannot be read is left out like one that can: it is not
+            // read, so it blocks nothing.
+            if !matches!(self.head_of(&content), Ok(None)) {
                 refspecs.push(format!("^{content}"));
             } else if after_fetch && self.head_of(&tracking_ref(remote, &content))?.is_some() {
                 refspecs.push(format!(":{content}"));
