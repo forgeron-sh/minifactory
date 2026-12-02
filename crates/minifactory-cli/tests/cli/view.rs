@@ -49,6 +49,7 @@ mod pty {
     use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
     use std::process::{Child, Stdio};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
@@ -70,6 +71,7 @@ mod pty {
         slave: File,
         output: Arc<Mutex<Vec<u8>>>,
         drain: JoinHandle<()>,
+        stop: Arc<AtomicBool>,
         _repo: Repo,
         _config: Option<tempfile::TempDir>,
     }
@@ -142,16 +144,32 @@ mod pty {
                 .expect("the binary runs");
             let master = File::from(master);
             let output = Arc::new(Mutex::new(Vec::new()));
+            let stop = Arc::new(AtomicBool::new(false));
             let drain = {
                 let (output, mut master) = (Arc::clone(&output), master.try_clone().expect("dup"));
+                let stop = Arc::clone(&stop);
                 thread::spawn(move || {
                     let mut buffer = [0u8; 4096];
-                    // The read ends in an error once the slave is closed everywhere.
-                    while let Ok(n) = master.read(&mut buffer) {
-                        if n == 0 {
-                            break;
+                    // Polled, so `stop` is seen and the read never blocks; the read ends in
+                    // an error once the slave is closed everywhere.
+                    while !stop.load(Ordering::SeqCst) {
+                        let mut fds = [rustix::event::PollFd::new(
+                            &master,
+                            rustix::event::PollFlags::IN,
+                        )];
+                        let timeout = rustix::event::Timespec {
+                            tv_sec: 0,
+                            tv_nsec: 10_000_000,
+                        };
+                        if rustix::event::poll(&mut fds, Some(&timeout)).unwrap_or(0) == 0 {
+                            continue;
                         }
-                        output.lock().unwrap().extend_from_slice(&buffer[..n]);
+                        match master.read(&mut buffer) {
+                            Ok(n) if n > 0 => {
+                                output.lock().unwrap().extend_from_slice(&buffer[..n]);
+                            }
+                            _ => break,
+                        }
                     }
                 })
             };
@@ -161,6 +179,7 @@ mod pty {
                 slave,
                 output,
                 drain,
+                stop,
                 _repo: repo,
                 _config: config,
             };
@@ -207,6 +226,28 @@ mod pty {
         fn signal(&self, signal: Signal) {
             let pid = Pid::from_raw(i32::try_from(self.child.id()).unwrap()).unwrap();
             kill_process(pid, signal).expect("the signal is sent");
+        }
+
+        /// Closes the controller side, with the slave left open here as a tmux kill-session
+        /// leaves it: no SIGHUP comes. Returns how long the child took to end, and its code.
+        fn close_controller(mut self) -> (Duration, Option<i32>) {
+            self.stop.store(true, Ordering::SeqCst);
+            self.drain.join().unwrap();
+            drop(self.master);
+            let start = Instant::now();
+            let result = loop {
+                if let Some(status) = self.child.try_wait().unwrap() {
+                    break (start.elapsed(), status.code());
+                }
+                if start.elapsed() > Duration::from_secs(5) {
+                    self.child.kill().unwrap();
+                    self.child.wait().unwrap();
+                    break (start.elapsed(), None);
+                }
+                thread::sleep(Duration::from_millis(5));
+            };
+            drop(self.slave);
+            result
         }
 
         /// Waits for the exit, then checks what the terminal was left in. Returns the code.
@@ -297,5 +338,29 @@ mod pty {
         assert!(viewer.child.try_wait().unwrap().is_none());
         viewer.master.write_all(b"q").unwrap();
         assert_eq!(viewer.finish(), 0);
+    }
+
+    #[test]
+    fn closing_the_controller_ends_the_view_with_129_within_1s() {
+        let (took, code) = Viewer::start().close_controller();
+        assert_eq!(code, Some(129));
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+
+    #[test]
+    fn closing_the_controller_ends_view_all_with_129_within_1s() {
+        let (took, code) = Viewer::start_overview().close_controller();
+        assert_eq!(code, Some(129));
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+
+    #[test]
+    fn an_open_idle_terminal_keeps_the_view_running() {
+        let mut viewer = Viewer::start();
+        thread::sleep(Duration::from_secs(3));
+        let running = viewer.child.try_wait().unwrap().is_none();
+        viewer.child.kill().unwrap();
+        viewer.child.wait().unwrap();
+        assert!(running, "an idle terminal is not a dead one");
     }
 }

@@ -81,6 +81,8 @@ pub enum Next {
     Timeout,
     /// Something that is not a key, a resize for one: the screen is drawn again.
     Other,
+    /// The terminal is gone: its other end is closed.
+    Hangup,
 }
 
 /// Where the loop gets its keys.
@@ -120,6 +122,11 @@ impl Input for Keys<'_> {
             Next::Timeout
         })
     }
+}
+
+/// Whether the flags `poll(2)` reported on the terminal say it is gone.
+fn is_gone(_flags: rustix::event::PollFlags) -> bool {
+    false
 }
 
 /// Writes what puts the terminal back as it was found.
@@ -217,6 +224,8 @@ pub enum Exit {
     Interrupt,
     /// A signal was caught: the exit code of a process it ended, as `run`'s.
     Signal(u8),
+    /// The terminal went away: nothing can be written to it, so nothing is restored.
+    Hangup,
 }
 
 /// The longest the loop waits for a key before it looks at the signals again (DEC-0026).
@@ -402,5 +411,6 @@ pub fn run(read_only: bool) -> Result<Output> {
         Exit::Quit | Exit::Interrupt => output,
         // The exit code of a process the signal ended, as `run` gives it.
         Exit::Signal(code) => output.with_code(code),
+        Exit::Hangup => output.with_code(129),
     })
 }

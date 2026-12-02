@@ -263,6 +263,7 @@ pub fn overview_loop<B: Backend>(
                             Ok(Exit::Quit) => {}
                             Ok(Exit::Interrupt) => screen.confirming = true,
                             Ok(Exit::Signal(code)) => return Ok(Exit::Signal(code)),
+                            Ok(Exit::Hangup) => return Ok(Exit::Hangup),
                             Err(err) => {
                                 screen.status = Failure::from_error(&err).to_string();
                             }

@@ -82,5 +82,6 @@ fn screen(projects: &[Project]) -> Result<Output> {
         Exit::Quit | Exit::Interrupt => output,
         // The exit code of a process the signal ended, as `run` gives it.
         Exit::Signal(code) => output.with_code(code),
+        Exit::Hangup => output.with_code(129),
     })
 }

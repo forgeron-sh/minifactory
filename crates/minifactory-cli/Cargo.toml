@@ -43,7 +43,7 @@ getrandom = "0.4"
 # Signals the process group of a session that timed out, with no unsafe code. Already in
 # the dependency tree through tempfile. `system` gives the machine's name (uname) that a
 # session records as its host, also without unsafe code.
-rustix = { version = "1", features = ["process", "system"] }
+rustix = { version = "1", features = ["process", "system", "event"] }
 # Catches an interrupt while a session runs, so run outlives it and passes it on.
 signal-hook = "0.3"
 
