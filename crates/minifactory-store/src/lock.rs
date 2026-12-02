@@ -9,6 +9,7 @@
 
 use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -34,19 +35,38 @@ const POLL: Duration = Duration::from_millis(2);
 /// The resource the store-wide lock guards; its lock file adds `.lock`.
 const RESOURCE: &str = "minifactory";
 
-/// Stub: declared so the tests compile; the hook is not called yet.
-pub fn set_lock_hook(_hook: fn(&Path, bool)) {}
+/// What a process does when it takes or gives back the store lock, set once by the
+/// binary. It stands in for signal handling, which the store does not do: the binary
+/// holds its signals while the lock is held (DEC-0053).
+static LOCK_HOOK: OnceLock<fn(&Path, bool)> = OnceLock::new();
+
+/// Sets the hook the store calls with the lock file and `true` once this process holds
+/// the store lock, and with `false` once that file has been removed, never before. Only
+/// the first call counts.
+pub fn set_lock_hook(hook: fn(&Path, bool)) {
+    LOCK_HOOK.get_or_init(|| hook);
+}
+
+fn call_hook(file: &Path, held: bool) {
+    if let Some(hook) = LOCK_HOOK.get() {
+        hook(file, held);
+    }
+}
 
 /// Held while it lives; the lock file is removed when it is dropped, and the store that
 /// took it no longer holds it.
 pub(crate) struct StoreLock<'a> {
     holds_lock: &'a Cell<bool>,
-    _marker: Marker,
+    file: PathBuf,
+    // Taken out in `drop`, so the file is gone before the hook hears of the release.
+    marker: Option<Marker>,
 }
 
 impl Drop for StoreLock<'_> {
     fn drop(&mut self) {
         self.holds_lock.set(false);
+        drop(self.marker.take());
+        call_hook(&self.file, false);
     }
 }
 
@@ -75,9 +95,12 @@ impl Store {
             match Marker::acquire_to_hold_resource(&resource, Fail::Immediately, None, 0) {
                 Ok(marker) => {
                     self.holds_lock.set(true);
+                    let file = self.lock_file(RESOURCE);
+                    call_hook(&file, true);
                     return Ok(StoreLock {
                         holds_lock: &self.holds_lock,
-                        _marker: marker,
+                        file,
+                        marker: Some(marker),
                     });
                 }
                 Err(source) if Instant::now() >= deadline => {

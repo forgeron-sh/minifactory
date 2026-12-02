@@ -63,6 +63,7 @@ use crate::question::Asking;
 const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
+    minifactory_store::set_lock_hook(session::lock_hook);
     run(std::env::args_os())
 }
 
