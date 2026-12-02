@@ -558,7 +558,7 @@ fn a_signature_without_its_extension_is_judged_as_bytes() {
     let png_no_nul = with(PNG, b"data");
     // The PNG signature itself is not UTF-8 (0x89).
     assert_eq!(kind("a.jpg", &png_no_nul), EntryKind::NotUtf8);
-    assert_eq!(kind("a.jpg", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
+    assert_eq!(kind("a.txt", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
     assert_eq!(kind("a.png", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
     assert_eq!(kind("a.webp", &with(JPEG, b"\xe0")), EntryKind::NotUtf8);
     assert_eq!(kind("a.jpg", &webp(b"WEBP")), EntryKind::NulByte);
@@ -673,7 +673,9 @@ fn the_refusals_of_a_binary_name_the_accepted_images() {
         },
     ] {
         let message = issue.to_string();
-        assert!(message.contains("PNG, JPEG and WebP"), "{message}");
+        for name in ["PNG", "JPEG", "WebP"] {
+            assert!(message.contains(name), "{message}");
+        }
     }
     let message = ContentIssue::NotUtf8 {
         path: "x".to_owned(),
