@@ -4,7 +4,7 @@ use anyhow::Result;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
-use minifactory_model::note::NoteLink;
+use minifactory_model::note::{NoteBase, NoteLink};
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
@@ -12,7 +12,7 @@ use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
     FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
     MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
-    TrapId, parse_state,
+    Timestamp, TrapId, parse_state,
 };
 use minifactory_store::{Logged, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
@@ -737,6 +737,115 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
     }
 }
 
+/// A note as the view's ticket shows it: its body, who wrote it, the properties of its
+/// type and what it links to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteView {
+    pub(crate) body: String,
+    pub(crate) author: String,
+    /// The type's properties in the order of DEC-0046, `none` where the note has no value.
+    pub(crate) properties: Vec<(&'static str, String)>,
+    pub(crate) links: Vec<NoteLinkView>,
+}
+
+/// One link of a note, as a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteLinkView {
+    pub(crate) text: String,
+    /// The record whose ticket the link opens, when it names one.
+    pub(crate) opens: Option<String>,
+}
+
+fn note_view(
+    store: &Store,
+    base: &NoteBase,
+    properties: Vec<(&'static str, Option<&'static str>)>,
+) -> NoteView {
+    NoteView {
+        body: base.body.clone(),
+        author: base.author.role.as_str().to_owned(),
+        properties: properties
+            .into_iter()
+            .map(|(name, value)| (name, value.unwrap_or("none").to_owned()))
+            .collect(),
+        links: base
+            .links
+            .iter()
+            .map(|link| match link {
+                NoteLink::Entity(entity) => {
+                    let row = entity_link(store, "about", *entity).row;
+                    NoteLinkView {
+                        text: format!("{}  {}", row.id, row.title),
+                        opens: Some(entity.to_string()),
+                    }
+                }
+                NoteLink::Drive { drive, path } => NoteLinkView {
+                    text: format!("{drive}:{path}"),
+                    opens: Some(drive.to_string()),
+                },
+                NoteLink::Code { path, commit } => NoteLinkView {
+                    text: format!("{path} at {commit}"),
+                    opens: None,
+                },
+            })
+            .collect(),
+    }
+}
+
+/// The note `id` as its ticket shows it; none when `id` is not a note of one of the six
+/// types. The properties are those `notes` lists for each type (DEC-0046).
+pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteView>, Failure> {
+    Ok(match id {
+        EntityId::Debt(id) => {
+            let note = shown::read::<Debt>(store, id)?;
+            let properties = vec![
+                ("priority", note.priority.map(|value| value.as_str())),
+                ("effort", note.effort.map(|value| value.as_str())),
+            ];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Defect(id) => {
+            let note = shown::read::<Defect>(store, id)?;
+            let properties = vec![
+                ("severity", note.severity.map(|value| value.as_str())),
+                ("effort", note.effort.map(|value| value.as_str())),
+                ("evidence", note.evidence.map(|value| value.as_str())),
+                ("actor", note.actor.map(|value| value.as_str())),
+            ];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Risk(id) => {
+            let note = shown::read::<Risk>(store, id)?;
+            let properties = vec![
+                ("severity", note.severity.map(|value| value.as_str())),
+                ("actor", note.actor.map(|value| value.as_str())),
+            ];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Note(id) => {
+            let note = shown::read::<Note>(store, id)?;
+            Some(note_view(store, &note.base, Vec::new()))
+        }
+        EntityId::Trap(id) => {
+            let note = shown::read::<Trap>(store, id)?;
+            Some(note_view(store, &note.base, Vec::new()))
+        }
+        EntityId::Alert(id) => {
+            let note = shown::read::<Alert>(store, id)?;
+            let properties = vec![("level", Some(note.level.as_str()))];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Mission(_)
+        | EntityId::Milestone(_)
+        | EntityId::Fix(_)
+        | EntityId::Decision(_)
+        | EntityId::Drive(_)
+        | EntityId::Session(_)
+        | EntityId::Question(_)
+        | EntityId::Initiative(_) => None,
+    })
+}
+
 /// `show` of a note: its fields, and a `link` line for each entity it is about.
 fn note_shown<S: crate::notes::Noted>(store: &Store, id: S::Id) -> Result<Output> {
     shown::<S>(
@@ -988,6 +1097,29 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Alert(id) => events_of::<Alert>(store, id),
         EntityId::Initiative(id) => events_of::<Initiative>(store, id),
     }
+}
+
+/// An event of one entity as the view's Activity tab shows it: the fields of the line `log`
+/// prints for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EventLine {
+    pub(crate) name: String,
+    pub(crate) at: Timestamp,
+    pub(crate) head: String,
+    pub(crate) actor: String,
+}
+
+/// The events of the entity `id`, oldest first, as `log` reads them.
+pub(crate) fn events_in(store: &Store, id: EntityId) -> Result<Vec<EventLine>, Failure> {
+    Ok(events_of_any(store, id)?
+        .into_iter()
+        .map(|event| EventLine {
+            name: event.name(),
+            actor: event.actor(),
+            at: event.logged.at,
+            head: event.logged.head.to_string(),
+        })
+        .collect())
 }
 
 /// Every entity of every type, skipping the refs the store skips.

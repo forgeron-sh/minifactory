@@ -486,22 +486,18 @@ fn enter_opens_the_detail_inside_the_frame_esc_closes_it_and_the_help_closes_on_
     let f = seeded();
     let mut app = app_of(&f);
     press_all(&mut app, typed("2"));
-    let show = f.here(|| {
-        app.press(key(KeyCode::Enter));
-        crate::read::show("QST-0001").expect("show").text()
-    });
+    f.here(|| app.press(key(KeyCode::Enter)));
     let screen = screen_of(&render(&app, 140, 40, false));
     let lines: Vec<&str> = screen.lines().collect();
+    // The page stays behind the card: its frame on the first row, the mark of the sidebar
+    // on the second, which the card (4 columns in) leaves visible.
     assert!(
-        lines[0].contains('╭') && screen.contains("Minifactory"),
+        lines[0].contains('╭') && lines[1].trim_start().starts_with('▟'),
         "{screen}"
     );
-    for line in show.lines() {
-        assert!(screen.contains(line.trim()), "{line:?}:\n{screen}");
-    }
-    assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
+    assert!(screen.contains("QST-0001  Which parser?"), "{screen}");
     app.press(key(KeyCode::Esc));
-    assert!(app.detail.is_none());
+    assert!(app.tickets.is_empty());
     let screen = screen_of(&render(&app, 140, 40, false));
     assert!(screen.contains("MIS-0003"), "{screen}");
     app.press(k('?'));

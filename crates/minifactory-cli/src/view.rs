@@ -8,6 +8,8 @@ pub(crate) mod ledger;
 pub(crate) mod model;
 pub(crate) mod pages;
 pub(crate) mod selector;
+pub(crate) mod ticket;
+mod ticket_draw;
 
 #[cfg(test)]
 mod act_tests;
@@ -29,6 +31,10 @@ mod shell_tests;
 mod signal_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod ticket_draw_tests;
+#[cfg(test)]
+mod ticket_tests;
 
 use std::io::{self, IsTerminal, Write};
 use std::panic::{self, AssertUnwindSafe};

@@ -697,11 +697,25 @@ fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_pro
             ],
         )
     });
-    for line in board.lines().take(4) {
+    // The ticket of MIS-0006 is the one of project alpha: its crumb and title come from the
+    // snapshot, and its milestones are read from alpha's store, not from the directory the
+    // screen runs in.
+    let first = board.lines().nth(1).expect("a title line");
+    let milestones: Vec<&str> = board
+        .split_whitespace()
+        .filter(|word| word.starts_with("MIL-"))
+        .collect();
+    assert!(!milestones.is_empty(), "{board}");
+    for milestone in milestones {
         assert!(
-            played.screen.contains(line.trim()),
-            "{line:?} missing:\n{}",
+            played.screen.contains(milestone),
+            "{milestone} missing:\n{}",
             played.screen
         );
     }
+    assert!(
+        played.screen.contains("MIS-0006  Ready one") && first.contains("Ready one"),
+        "{first:?} missing:\n{}",
+        played.screen
+    );
 }

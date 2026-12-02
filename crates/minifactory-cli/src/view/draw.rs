@@ -6,14 +6,13 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Clear};
 
 use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
 use super::ledger::{
     DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow, decisions, drives, initiatives,
     notes, questions,
 };
-use super::model::split_log;
 use super::pages::{
     InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
     mission_glyph, missions, running_now, sessions, sidebar,
@@ -38,12 +37,12 @@ pub const fn sidebar_width(terminal: u16) -> u16 {
 
 /// The styles of the shell, none of them when colour is off.
 #[derive(Clone, Copy)]
-struct Pal {
-    colour: bool,
+pub(super) struct Pal {
+    pub(super) colour: bool,
 }
 
 impl Pal {
-    fn of(&self, code: u8) -> Style {
+    pub(super) fn of(&self, code: u8) -> Style {
         if self.colour {
             Style::new().fg(Color::Indexed(code))
         } else {
@@ -51,48 +50,48 @@ impl Pal {
         }
     }
 
-    fn fg(&self) -> Style {
+    pub(super) fn fg(&self) -> Style {
         Style::new()
     }
 
-    fn bold(&self) -> Style {
+    pub(super) fn bold(&self) -> Style {
         Style::new().add_modifier(Modifier::BOLD)
     }
 
-    fn dim(&self) -> Style {
+    pub(super) fn dim(&self) -> Style {
         self.of(245)
     }
 
-    fn faint(&self) -> Style {
+    pub(super) fn faint(&self) -> Style {
         self.of(239)
     }
 
-    fn accent(&self) -> Style {
+    pub(super) fn accent(&self) -> Style {
         self.of(208)
     }
 
-    fn yellow(&self) -> Style {
+    pub(super) fn yellow(&self) -> Style {
         self.of(214)
     }
 
-    fn green(&self) -> Style {
+    pub(super) fn green(&self) -> Style {
         self.of(78)
     }
 
-    fn red(&self) -> Style {
+    pub(super) fn red(&self) -> Style {
         self.of(203)
     }
 
-    fn violet(&self) -> Style {
+    pub(super) fn violet(&self) -> Style {
         self.of(141)
     }
 
-    fn orange(&self) -> Style {
+    pub(super) fn orange(&self) -> Style {
         self.of(209)
     }
 
     /// The selection: a grey background, or reverse video without colour.
-    fn sel(&self) -> Style {
+    pub(super) fn sel(&self) -> Style {
         if self.colour {
             Style::new().fg(Color::Indexed(255)).bg(Color::Indexed(237))
         } else {
@@ -100,8 +99,17 @@ impl Pal {
         }
     }
 
+    /// The colour of the page behind a ticket: the faint one, or dim without colour.
+    pub(super) fn backdrop(&self) -> Style {
+        if self.colour {
+            self.faint()
+        } else {
+            Style::new().add_modifier(Modifier::DIM)
+        }
+    }
+
     /// The grey cell behind a pill; none without colour.
-    fn pill(&self, tone: Tone) -> Style {
+    pub(super) fn pill(&self, tone: Tone) -> Style {
         let style = self.tone(tone);
         if self.colour {
             style.bg(Color::Indexed(236))
@@ -110,7 +118,7 @@ impl Pal {
         }
     }
 
-    fn tone(&self, tone: Tone) -> Style {
+    pub(super) fn tone(&self, tone: Tone) -> Style {
         match tone {
             Tone::Fg => self.fg(),
             Tone::Dim => self.dim(),
@@ -126,7 +134,7 @@ impl Pal {
 }
 
 #[derive(Clone, Copy)]
-enum Tone {
+pub(super) enum Tone {
     Fg,
     Dim,
     Faint,
@@ -138,7 +146,7 @@ enum Tone {
     Orange,
 }
 
-const fn mission_tone(state: MissionState) -> Tone {
+pub(super) const fn mission_tone(state: MissionState) -> Tone {
     match state {
         MissionState::Draft | MissionState::Ready => Tone::Dim,
         MissionState::Running => Tone::Yellow,
@@ -150,7 +158,7 @@ const fn mission_tone(state: MissionState) -> Tone {
     }
 }
 
-const fn session_tone(column: SessionColumn) -> Tone {
+pub(super) const fn session_tone(column: SessionColumn) -> Tone {
     match column {
         SessionColumn::Running => Tone::Yellow,
         SessionColumn::Waiting => Tone::Accent,
@@ -160,7 +168,7 @@ const fn session_tone(column: SessionColumn) -> Tone {
 }
 
 /// `text` cut to `n` characters, with `…` where it was cut.
-fn clip(text: &str, n: usize) -> String {
+pub(super) fn clip(text: &str, n: usize) -> String {
     if text.chars().count() <= n {
         text.to_owned()
     } else {
@@ -170,7 +178,7 @@ fn clip(text: &str, n: usize) -> String {
 }
 
 /// Writes `text` at (`x`, `y`) of `area`, cut at its edge.
-fn put(frame: &mut Frame<'_>, area: Rect, x: u16, y: u16, text: &str, style: Style) {
+pub(super) fn put(frame: &mut Frame<'_>, area: Rect, x: u16, y: u16, text: &str, style: Style) {
     if x >= area.width || y >= area.height {
         return;
     }
@@ -195,12 +203,12 @@ fn fill(frame: &mut Frame<'_>, area: Rect, y: u16, style: Style) {
     );
 }
 
-fn width_of(text: &str) -> u16 {
+pub(super) fn width_of(text: &str) -> u16 {
     u16::try_from(text.chars().count()).unwrap_or(u16::MAX)
 }
 
 /// A rounded frame over `area`, cleared first.
-fn boxed(frame: &mut Frame<'_>, area: Rect, style: Style, title: Option<&str>) {
+pub(super) fn boxed(frame: &mut Frame<'_>, area: Rect, style: Style, title: Option<&str>) {
     frame.render_widget(Clear, area);
     let mut block = Block::new()
         .borders(Borders::ALL)
@@ -252,7 +260,7 @@ pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
         shell.height.saturating_sub(2),
     );
     draw_content(frame, win, app, pal);
-    if app.page != Page::Home || app.detail.is_some() {
+    if app.page != Page::Home {
         // The rule touches the frame on both sides.
         let rule = format!(
             "├{}┤",
@@ -260,7 +268,12 @@ pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
         );
         put(frame, shell, 0, 2, &rule, pal.faint());
     }
-    draw_bottom(frame, area, nw, app, pal);
+    if app.tickets.is_empty() {
+        draw_bottom(frame, area, nw, app, pal);
+    } else {
+        super::ticket_draw::draw_ticket(frame, area, app, pal);
+        draw_status(frame, area, app, pal);
+    }
     if let Some(chooser) = &app.chooser {
         draw_chooser(frame, area, chooser, app, pal);
     }
@@ -411,17 +424,6 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
 }
 
 fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
-    if let Some(open) = &app.detail {
-        topbar(
-            frame,
-            win,
-            &format!("{} › {}", app.page.title(), open.id),
-            None,
-            pal,
-        );
-        draw_detail(frame, win, app);
-        return;
-    }
     match app.page {
         Page::Home => draw_home(frame, win, app, pal),
         Page::Inbox => {
@@ -775,7 +777,7 @@ struct BoardColumn {
 }
 
 /// `▮▮▯` for a difficulty.
-fn bars(difficulty: &str) -> String {
+pub(super) fn bars(difficulty: &str) -> String {
     let n = match difficulty {
         "low" => 1,
         "medium" => 2,
@@ -1035,7 +1037,7 @@ fn session_row(card: &SessionCard) -> ListRow {
     }
 }
 
-const fn initiative_tone(status: InitiativeStatus) -> Tone {
+pub(super) const fn initiative_tone(status: InitiativeStatus) -> Tone {
     match status {
         InitiativeStatus::Draft => Tone::Dim,
         InitiativeStatus::Active => Tone::Yellow,
@@ -1113,7 +1115,7 @@ fn note_row(row: &NoteRow) -> ListRow {
     }
 }
 
-const fn decision_tone(status: DecisionStatus) -> Tone {
+pub(super) const fn decision_tone(status: DecisionStatus) -> Tone {
     match status {
         DecisionStatus::Proposed => Tone::Accent,
         DecisionStatus::Accepted => Tone::Green,
@@ -1155,7 +1157,7 @@ fn question_row(row: &QuestionRow) -> ListRow {
     }
 }
 
-fn capitalised(word: &str) -> String {
+pub(super) fn capitalised(word: &str) -> String {
     let mut chars = word.chars();
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
@@ -1245,59 +1247,6 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
     }
 }
 
-fn draw_detail(frame: &mut Frame<'_>, win: Rect, app: &App) {
-    let Some(open) = &app.detail else {
-        return;
-    };
-    let body = Rect::new(
-        win.x,
-        win.y + TOP,
-        win.width,
-        win.height.saturating_sub(TOP),
-    );
-    let (shown, log) = split_log(&open.text);
-    let mut text = shown.to_owned();
-    let commands = app.commands();
-    if !commands.is_empty() {
-        if app.read_only {
-            text.push_str("\nTo act, from your terminal (the view only reads):\n");
-            for (_, command) in commands {
-                text.push_str(&format!("  {command}\n"));
-            }
-        } else {
-            text.push_str("\nKeys, each asks you to confirm first:\n");
-            for (key, command) in commands {
-                text.push_str(&format!("  {key}  {command}\n"));
-            }
-        }
-    }
-    let outside = app.outside();
-    if !outside.is_empty() {
-        text.push_str("\nFrom your terminal, outside the view:\n");
-        for command in outside {
-            text.push_str(&format!("  {command}\n"));
-        }
-    }
-    // The log goes last, as many of its newest lines as the screen has room for.
-    if let Some((title, lines)) = log {
-        let used = text.lines().count();
-        let room = usize::from(body.height).saturating_sub(used + 3);
-        let first = lines.len().saturating_sub(room);
-        if let Some(kept) = lines.get(first..).filter(|kept| !kept.is_empty()) {
-            text.push_str(&format!("\n{title}\n"));
-            for line in kept {
-                text.push_str(&format!("{line}\n"));
-            }
-        }
-    }
-    frame.render_widget(
-        Paragraph::new(text)
-            .wrap(Wrap { trim: false })
-            .scroll((open.scroll, 0)),
-        body,
-    );
-}
-
 /// A text on one line, whatever it holds.
 fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -1341,7 +1290,7 @@ fn typing_text(typing: &Typing) -> String {
 
 /// The key line of the screen: the keys of the selected item first, then those of the
 /// screen, under the frame.
-fn keys_of(app: &App) -> Vec<(String, String)> {
+pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
     let mut hints: Vec<(String, String)> = app
         .keys()
         .into_iter()
@@ -1357,13 +1306,8 @@ fn keys_of(app: &App) -> Vec<(String, String)> {
             ("Tab", "content"),
             ("q", quit),
         ]
-    } else if app.detail.is_some() {
-        vec![
-            ("↑↓", "scroll"),
-            ("Esc", "back"),
-            ("r", "read now"),
-            ("q", quit),
-        ]
+    } else if let Some(ticket) = app.tickets.last() {
+        super::ticket_draw::keys_of_ticket(app, ticket, quit)
     } else {
         let mut keys = vec![
             ("1-9", "pages"),
@@ -1408,8 +1352,32 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
         put(frame, area, x, y, &note, pal.dim());
         x += width_of(&note) + 3;
     }
-    // The last hint is the way out: it is kept, and the others give way to it.
-    let hints = keys_of(app);
+    put_hints(frame, area, x, y, area.width, &keys_of(app), pal);
+}
+
+/// The status line over the last row of the screen, when there is one: the confirmation,
+/// the input line or the last result.
+pub(super) fn draw_status(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal) {
+    let line = status_text(app);
+    if line.is_empty() {
+        return;
+    }
+    let y = area.height.saturating_sub(1);
+    fill(frame, area, y, pal.fg());
+    put(frame, area, 0, y, &line, pal.fg());
+}
+
+/// The key hints from column `x` of row `y`, none going past `right`. The last hint is the
+/// way out: it is kept, and the others give way to it.
+pub(super) fn put_hints(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    mut x: u16,
+    y: u16,
+    right: u16,
+    hints: &[(String, String)],
+    pal: Pal,
+) {
     let (quit, rest) = hints
         .split_last()
         .map_or((None, &[][..]), |(last, rest)| (Some(last), rest));
@@ -1417,7 +1385,7 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
     let hint_w = |key: &str, what: &str| width_of(key) + width_of(what) + 4;
     let reserved = quit.map_or(0, |(key, what)| hint_w(key, what) - 3);
     for (key, what) in rest {
-        if x + hint_w(key, what) + reserved > area.width {
+        if x + hint_w(key, what) + reserved > right {
             continue;
         }
         put(frame, area, x, y, key, pal.fg());
@@ -1509,7 +1477,8 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "Tab       sidebar / content",
         "Up from the first page: the project selector (⏎ lists the projects)",
         "↑↓ j k    move          ←→  columns of a board",
-        "⏎         open the detail        Esc  close it",
+        "⏎         open the ticket        Esc  close it",
+        "Tab ⇧Tab  next / previous tab of a ticket",
         "t         board / list, on Missions and Sessions",
         "a v x u d h   the acts of the selected item, each asks first",
         "r         read now       q  quit",

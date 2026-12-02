@@ -674,7 +674,7 @@ fn act_keys_work_from_the_detail_on_the_item_it_shows() {
         app.press(event);
     }
     f.here(|| app.press(key(ENTER)));
-    assert!(app.detail.is_some());
+    assert!(!app.tickets.is_empty());
     app.press(k('v'));
     assert_eq!(
         app.press(k('y')),
