@@ -354,7 +354,8 @@ fn sync_reports_content_that_cannot_be_restored() {
 
     // A clone joining now is told by `init`, whose fetch forwards the ref: a later `sync`
     // has nothing left to forward. Another joining clone gets it in JSON.
-    let init = step(&pair.b, &["init"]);
+    let init = run(&pair.b, &["init"]);
+    assert_eq!(init.code, 0, "{}", init.stderr);
     assert!(
         init.stdout.lines().any(|line| line
             .starts_with(&format!("content {CONTENT} cannot be restored: "))

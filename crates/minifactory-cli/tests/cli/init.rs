@@ -889,7 +889,8 @@ fn init_reports_a_tampered_ref_its_fetch_forwarded() {
     step(&pair.a, &["sync"]);
 
     let b = joining(&pair, "b2");
-    let run = step(&b, &["init"]);
+    let run = crate::common::run(&b, &["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
     let line = run
         .stdout
         .lines()
@@ -942,7 +943,8 @@ fn init_reports_a_board_that_does_not_read_back_yet() {
     step(&pair.a, &["sync"]);
 
     let b = joining(&pair, "b2");
-    let run = step(&b, &["init"]);
+    let run = crate::common::run(&b, &["init"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(
         run.stdout
             .lines()

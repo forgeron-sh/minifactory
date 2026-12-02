@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use minifactory_model::{Drive, DriveId, Layout, Role, Scope};
-use minifactory_store::{Record, Store, StoreError};
+use minifactory_store::{Fetched, Record, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -107,6 +107,9 @@ struct ProjectDrive {
     human: Vec<String>,
     /// Why the drive was not created, or not sent.
     error: Option<String>,
+    /// What the fetch moved and flagged: `init` reports the flags as `sync` does, since its
+    /// fetch forwards the refs a later `sync` would have reported.
+    fetched: Fetched,
 }
 
 struct Placed {
@@ -120,6 +123,14 @@ impl ProjectDrive {
     fn note(&mut self, text: &str) {
         self.plain.push(format!("note {text}"));
         self.human.push(crate::ui::note(text));
+    }
+
+    /// The lines of what the fetch flagged, after the drive's own.
+    fn report_flags(&mut self) {
+        for line in crate::sync::flag_lines(&self.fetched) {
+            self.human.push(crate::sync::human_line(&line));
+            self.plain.push(line);
+        }
     }
 
     fn json(&self) -> Value {
@@ -149,20 +160,25 @@ fn project_drive(store: &Store, authority: Option<String>, role: Role) -> Projec
         plain: Vec::new(),
         human: Vec::new(),
         error: None,
+        fetched: Fetched::default(),
     };
-    if let Some(remote) = &authority
-        && let Err(err) = store.fetch(remote)
-    {
-        let cause = format!("cannot fetch from {remote}: {}", flat(&err.to_string()));
-        outcome.note(&format!("project drive not created: {cause}"));
-        outcome.error = Some(cause);
-        return outcome;
+    if let Some(remote) = &authority {
+        match store.fetch(remote) {
+            Ok(fetched) => outcome.fetched = fetched,
+            Err(err) => {
+                let cause = format!("cannot fetch from {remote}: {}", flat(&err.to_string()));
+                outcome.note(&format!("project drive not created: {cause}"));
+                outcome.error = Some(cause);
+                return outcome;
+            }
+        }
     }
     let drive = match keep_or_create(store, role) {
         Ok(found) => found,
         Err(cause) => {
             outcome.note(&format!("project drive not created: {cause}"));
             outcome.error = Some(cause);
+            outcome.report_flags();
             return outcome;
         }
     };
@@ -211,6 +227,7 @@ fn project_drive(store: &Store, authority: Option<String>, role: Role) -> Projec
         }
     }
     outcome.placed = Some(placed);
+    outcome.report_flags();
     outcome
 }
 
@@ -332,6 +349,7 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
     let drive = project_drive(&store, authority, crate::drive::role_of(Actor::from_env()?));
     lines.splice(1..1, drive.plain.iter().cloned());
     human.splice(2..2, drive.human.iter().cloned());
+    let flags = crate::sync::flags_json(&drive.fetched);
     Ok(Output::new(
         lines,
         json!({
@@ -343,6 +361,9 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
             "rules": rules.map(Rules::as_str),
             "drive": drive.json(),
             "drive_error": drive.error,
+            "tampered": flags[0].1,
+            "boards": flags[1].1,
+            "contents": flags[2].1,
         }),
     )
     .with_human(human))

@@ -6,7 +6,7 @@ use minifactory_model::{
     DecisionId, DriveId, EntityId, FixId, MilestoneId, MissionId, NumberedId, Question,
 };
 use minifactory_store::layout::{self, Named};
-use minifactory_store::{Flagged, Pushed, Store, Stray, Synced};
+use minifactory_store::{Fetched, Flagged, Pushed, Store, Stray, Synced};
 use serde_json::{Value, json};
 
 use crate::failure::Failure;
@@ -157,6 +157,46 @@ fn quoted(answer: Option<&String>) -> String {
     answer.map_or_else(|| "not answered".to_owned(), |text| format!("{text:?}"))
 }
 
+/// The lines for the refs a fetch flagged, in the order `sync` prints them: tampered, then
+/// boards, then content that cannot be restored. `init` prints the same lines.
+pub fn flag_lines(fetched: &Fetched) -> Vec<String> {
+    let mut text = Vec::new();
+    text.extend(fetched.tampered.iter().map(|flag| {
+        format!(
+            "tampered {} {}; minifactory log {} shows its history",
+            flag.reference,
+            flag.reason,
+            id_of(&flag.reference)
+        )
+    }));
+    // A mission whose creation group another clone is still writing reads this way too,
+    // so this is a state to wait on before it is a fault (NB-0024).
+    text.extend(fetched.boards.iter().map(|flag| {
+        format!(
+            "board {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory show {}",
+            id_of(&flag.reference),
+            flag.reason,
+            id_of(&flag.reference)
+        )
+    }));
+    text.extend(fetched.contents.iter().map(|flag| {
+        format!(
+            "content {} cannot be restored: {}; it is kept as fetched, and minifactory list drives reports it",
+            flag.reference, flag.reason
+        )
+    }));
+    text
+}
+
+/// The JSON keys `tampered`, `boards` and `contents` of a fetch, as `sync` gives them.
+pub fn flags_json(fetched: &Fetched) -> [(&'static str, Value); 3] {
+    [
+        ("tampered", Value::Array(flagged_json(&fetched.tampered))),
+        ("boards", Value::Array(flagged_json(&fetched.boards))),
+        ("contents", Value::Array(flagged_json(&fetched.contents))),
+    ]
+}
+
 fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers]) -> Output {
     let fetched = &synced.fetched;
     let mut text = Vec::new();
@@ -185,30 +225,7 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
             .iter()
             .map(|stray| format!("refused {} {}", stray.reference, stray_reason(stray.reason))),
     );
-    text.extend(fetched.tampered.iter().map(|flag| {
-        format!(
-            "tampered {} {}; minifactory log {} shows its history",
-            flag.reference,
-            flag.reason,
-            id_of(&flag.reference)
-        )
-    }));
-    // A mission whose creation group another clone is still writing reads this way too,
-    // so this is a state to wait on before it is a fault (NB-0024).
-    text.extend(fetched.boards.iter().map(|flag| {
-        format!(
-            "board {} does not read back yet: {}; a creation still being written by another clone reads this way, so sync again, and if it stays, minifactory show {}",
-            id_of(&flag.reference),
-            flag.reason,
-            id_of(&flag.reference)
-        )
-    }));
-    text.extend(fetched.contents.iter().map(|flag| {
-        format!(
-            "content {} cannot be restored: {}; it is kept as fetched, and minifactory list drives reports it",
-            flag.reference, flag.reason
-        )
-    }));
+    text.extend(flag_lines(fetched));
     text.extend(fetched.dropped.iter().map(|reference| {
         format!("dropped {reference} its drive was cleaned, so its content is deleted here too")
     }));
@@ -263,7 +280,7 @@ fn report(authority: &str, synced: &Synced, junk: &[Stray], answers: &[Answers])
 
 /// The human form of one line of the report: what moved is `✓`, what needs a look `!`,
 /// what was left as it was dim, a refused push `✗`.
-fn human_line(line: &str) -> String {
+pub fn human_line(line: &str) -> String {
     use crate::ui::{Tone, note, ok, paint};
     match line.split_once(' ') {
         Some(("fetched", reference)) => ok(&format!("fetched {reference}")),
