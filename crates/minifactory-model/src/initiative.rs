@@ -63,6 +63,12 @@ fn check(title: &str, goal: &str) -> Result<(), NoteError> {
 }
 
 impl Initiative {
+    /// The rules on the title and the goal, for a caller that checks them before it
+    /// allocates an identifier.
+    pub fn check(title: &str, goal: &str) -> Result<(), InitiativeError> {
+        Ok(check(title, goal)?)
+    }
+
     /// A new initiative is `draft`: only a human activates it.
     pub fn new(
         id: InitiativeId,

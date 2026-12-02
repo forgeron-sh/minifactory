@@ -81,7 +81,8 @@ fn the_human_creates_a_draft_initiative_and_is_told_what_to_run_next() {
 fn each_agent_role_creates_an_initiative_under_its_marker() {
     let repo = repo();
     for (index, role) in AGENTS.iter().enumerate() {
-        let id = format!("INI-{:04}", index + 1);
+        // Each role creates two: the plain run, then the JSON one.
+        let id = format!("INI-{:04}", index * 2 + 1);
         let args = [
             "initiative",
             "new",
