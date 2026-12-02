@@ -293,6 +293,50 @@ fn a_resume_that_fails_without_moving_the_mission_is_followed_by_one_fresh_launc
     );
 }
 
+/// MIS-0090 milestone 3: a resume that failed and the fresh launch after it are two
+/// sessions, each with its own drive.
+#[test]
+fn a_failed_resume_and_the_fresh_launch_after_it_each_have_their_own_drive() {
+    let fx = Resuming::new(true);
+    fx.run("coder", &[]);
+    fx.milestones_under_way();
+    let run = fx.run("coder", &[("RESUME_EXIT", "3")]);
+    assert_eq!(run.code, 0, "the fresh launch's status: {}", run.stderr);
+    let sessions = fx.sessions();
+    assert_eq!(sessions.len(), 3);
+    let store = fx.setup.repo.store();
+    let drives: Vec<minifactory_model::Drive> = store
+        .list::<minifactory_model::DriveId>()
+        .unwrap()
+        .ids
+        .into_iter()
+        .map(|id| {
+            store
+                .read::<minifactory_model::Drive>(id)
+                .unwrap()
+                .unwrap()
+                .snapshot
+        })
+        .filter(|drive| drive.scope == minifactory_model::Scope::Session)
+        .collect();
+    assert_eq!(drives.len(), 3, "{drives:?}");
+    for session in &sessions {
+        let own: Vec<_> = drives
+            .iter()
+            .filter(|drive| drive.session == Some(session.id))
+            .collect();
+        assert_eq!(own.len(), 1, "{}: {drives:?}", session.id);
+    }
+    // The mission's own drive is DRV-0001; the sessions' follow, one after the other.
+    assert_eq!(
+        drives
+            .iter()
+            .map(|drive| drive.id.to_string())
+            .collect::<Vec<_>>(),
+        ["DRV-0002", "DRV-0003", "DRV-0004"]
+    );
+}
+
 #[test]
 fn the_fresh_launch_after_a_failed_resume_is_the_last_and_gives_its_status() {
     let fx = Resuming::new(true);

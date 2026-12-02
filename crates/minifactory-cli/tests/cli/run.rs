@@ -13,6 +13,9 @@ use crate::drive::code_commit;
 /// session refs of its directory to; `AGENT_AUTHORITY` a bare repository whose session
 /// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping;
 /// `AGENT_PAUSE` a number of seconds it sleeps before it exits with `AGENT_EXIT`.
+/// `AGENT_LOOK_DIRS` lists folders, separated by spaces, whose mode (or `missing`) it
+/// appends to the file `AGENT_LOOK` names, first of all, so a test learns what the agent
+/// found when it started.
 /// `AGENT_WRITE` lists files, separated by spaces, it writes first, before it touches
 /// `AGENT_MARK`; `AGENT_SAVED` names a file where, once DRV-0001's content ref exists (and
 /// the authority's when `AGENT_AUTHORITY` is set; thirty seconds at most), it lists the
@@ -21,6 +24,11 @@ const AGENT: &str = r#"#!/bin/sh
 printf 'role=[%s]\n' "${MINIFACTORY_ROLE-unset}"
 for arg in "$@"; do printf 'arg=[%s]\n' "$arg"; done
 printf 'pwd=[%s]\n' "$(pwd -P)"
+if [ -n "$AGENT_LOOK" ]; then
+    for folder in $AGENT_LOOK_DIRS; do
+        printf '%s %s\n' "$(stat -c %a "$folder" 2>/dev/null || echo missing)" "$folder" >> "$AGENT_LOOK"
+    done
+fi
 for file in $AGENT_WRITE; do
     mkdir -p "$(dirname "$file")"
     printf 'written\n' > "$file"

@@ -1633,3 +1633,275 @@ fn a_coder_or_a_fixer_session_finds_the_initiatives_drive_read_only_and_saves_no
         );
     }
 }
+
+// MIS-0090 milestone 3: each session `run` records is created with its own drive, which
+// is restored and watched for that session only (DEC-0052, DEC-0047).
+
+/// Every drive of scope `session`, in identifier order.
+fn session_drives(setup: &Setup) -> Vec<Drive> {
+    let store = setup.repo.store();
+    store
+        .list::<DriveId>()
+        .unwrap()
+        .ids
+        .into_iter()
+        .map(|id| store.read::<Drive>(id).unwrap().unwrap().snapshot)
+        .filter(|drive| drive.scope == minifactory_model::Scope::Session)
+        .collect()
+}
+
+/// The identifiers of the drives of scope `session` that name `session`.
+fn drives_naming(setup: &Setup, session: SessionId) -> Vec<DriveId> {
+    session_drives(setup)
+        .into_iter()
+        .filter(|drive| drive.session == Some(session))
+        .map(|drive| drive.id)
+        .collect()
+}
+
+/// The lines the agent wrote with `AGENT_LOOK`: the mode found, and the folder.
+fn looked_at(file: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(file)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let (mode, folder) = line.split_once(' ').unwrap();
+            (mode.to_owned(), folder.to_owned())
+        })
+        .collect()
+}
+
+/// Whether the owner of a folder whose mode is `mode` may write it.
+fn owner_writes(mode: &str) -> bool {
+    u32::from_str_radix(mode, 8).is_ok_and(|bits| bits & 0o200 != 0)
+}
+
+#[test]
+fn a_session_that_writes_nothing_leaves_one_drive_of_its_scope_never_saved() {
+    let setup = sessioned();
+    let folder = drive_folder(&setup, "DRV-0002");
+    let look = setup.repo.outside().join("look");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_LOOK", path(&look)),
+            ("AGENT_LOOK_DIRS", path(&folder)),
+        ],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let drives = session_drives(&setup);
+    assert_eq!(drives.len(), 1, "{drives:?}");
+    let drive = &drives[0];
+    assert_eq!(drive.id, drv(2), "after the mission's own drive");
+    assert_eq!(drive.session, Some(ses(1)));
+    assert_eq!(drive.name, "SES-0001");
+    assert_eq!(drive.writers, vec![Role::Coder]);
+    assert_eq!(drive.lifetime, minifactory_model::Lifetime::Mission);
+    assert_eq!(drive.layout, minifactory_model::Layout::Free);
+    assert_eq!(drive.cleaned, None);
+    // Never saved: no content ref.
+    assert!(!has_ref(
+        &setup.repo.path,
+        "refs/minifactory/drive-content/DRV-0002"
+    ));
+    // The folder was there, and writable, when the agent started.
+    let seen = looked_at(&look);
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(owner_writes(&seen[0].0), "{seen:?}");
+    assert!(folder.is_dir());
+    assert!(all_writable(&folder));
+    assert_eq!(files_of_folder(&folder), Vec::<String>::new());
+    // The session names its drive in the refs it left.
+    let store = setup.repo.store();
+    assert!(store.read::<Session>(ses(1)).unwrap().is_some());
+    assert_eq!(drives_naming(&setup, ses(1)), [drv(2)]);
+}
+
+/// The paths of the files under `folder`, from it.
+fn files_of_folder(folder: &Path) -> Vec<String> {
+    crate::drive::files_of(folder).into_keys().collect()
+}
+
+#[test]
+fn a_file_the_agent_writes_in_its_drive_is_the_drives_last_save_under_its_role() {
+    let setup = sessioned();
+    let folder = drive_folder(&setup, "DRV-0002");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_WRITE", path(&folder.join("hello.txt")))],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let content = "refs/minifactory/drive-content/DRV-0002";
+    assert_eq!(files_at(&setup.repo.path, content), ["hello.txt"]);
+    assert_eq!(
+        subjects(&setup.repo.path, content),
+        ["DRV-0002: SES-0001 at its end"]
+    );
+    assert!(
+        last_paragraph(&setup.repo.path, content).starts_with("Saved-by: coder\nNonce: "),
+        "{}",
+        last_paragraph(&setup.repo.path, content)
+    );
+    // The mission's own drive was not touched.
+    assert!(!has_ref(&setup.repo.path, CONTENT));
+}
+
+/// MIS-0001 in review, after its coder session: the coder's milestones done.
+fn after_the_coders_session(setup: &Setup, written: &[&str]) {
+    let folder = drive_folder(setup, "DRV-0002");
+    let joined: Vec<String> = written
+        .iter()
+        .map(|file| path(&folder.join(file)).to_owned())
+        .collect();
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_WRITE", &joined.join(" "))],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    write_file(&setup.repo.path, "tests/a.rs", "#[test] fn a() {}\n");
+    run_milestone(&setup.repo.path, "MIL-0001", "tests");
+    run_milestone(&setup.repo.path, "MIL-0002", "tests");
+}
+
+const REVIEW: [&str; 6] = ["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"];
+
+#[test]
+fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchanged() {
+    let setup = sessioned();
+    after_the_coders_session(&setup, &["coder.txt"]);
+    let earlier = "refs/minifactory/drive-content/DRV-0002";
+    let head = git(&setup.repo.path, &["rev-parse", earlier]);
+    let coders = drive_folder(&setup, "DRV-0002");
+    let reviewers = drive_folder(&setup, "DRV-0003");
+    assert!(all_writable(&coders), "the coder's own session left it so");
+    let look = setup.repo.outside().join("look");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_LOOK", path(&look)),
+            (
+                "AGENT_LOOK_DIRS",
+                &format!("{} {}", path(&coders), path(&reviewers)),
+            ),
+            // The reviewer writes in both folders: only its own is saved. Where a user
+            // may not write the coder's folder at all, the write fails and changes nothing.
+            (
+                "AGENT_WRITE",
+                &format!(
+                    "{} {}",
+                    path(&coders.join("intruder.txt")),
+                    path(&reviewers.join("mine.txt"))
+                ),
+            ),
+        ],
+        &REVIEW,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // At its start the earlier drive was read-only and its own drive writable.
+    let seen = looked_at(&look);
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    assert!(!owner_writes(&seen[0].0), "{seen:?}");
+    assert!(owner_writes(&seen[1].0), "{seen:?}");
+    assert!(all_readonly(&coders.join("coder.txt")));
+    assert!(
+        std::fs::metadata(&coders).unwrap().permissions().readonly(),
+        "the coder's folder is read-only"
+    );
+    // Its head is where the coder's session left it, with no file of the reviewer's.
+    assert_eq!(git(&setup.repo.path, &["rev-parse", earlier]), head);
+    assert_eq!(files_at(&setup.repo.path, earlier), ["coder.txt"]);
+    assert_eq!(
+        subjects(&setup.repo.path, earlier),
+        ["DRV-0002: SES-0001 at its end"]
+    );
+    // Its own drive is writable and saved under its role.
+    let own = "refs/minifactory/drive-content/DRV-0003";
+    assert!(all_writable(&reviewers));
+    assert_eq!(files_at(&setup.repo.path, own), ["mine.txt"]);
+    assert_eq!(
+        subjects(&setup.repo.path, own),
+        ["DRV-0003: SES-0002 at its end"]
+    );
+    assert!(
+        last_paragraph(&setup.repo.path, own).starts_with("Saved-by: reviewer\nNonce: "),
+        "{}",
+        last_paragraph(&setup.repo.path, own)
+    );
+    // Each session has exactly one drive.
+    assert_eq!(drives_naming(&setup, ses(1)), [drv(2)]);
+    assert_eq!(drives_naming(&setup, ses(2)), [drv(3)]);
+}
+
+#[test]
+fn a_refused_run_and_a_dry_run_allocate_no_drive_and_write_nothing() {
+    let setup = sessioned();
+    let store = setup.repo.store();
+    // A session of the coder that is running, as far as the store can tell.
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let running = Session::start(
+        id,
+        mis1(),
+        Role::Coder,
+        "box",
+        Timestamp::from_unix_seconds(unix_now()),
+        300,
+    )
+    .unwrap();
+    store
+        .append::<Session>(id, None, &Record::Created(running), HUMAN_ACTOR)
+        .unwrap();
+    let before = state_of(&setup.repo.path);
+    for args in [
+        &CODER[..],
+        &[
+            "run", "MIS-0001", "--launch", "coder", "--lane", "full", "--json",
+        ][..],
+    ] {
+        let run = setup.run(args);
+        let line = run.assert_one_line_error();
+        assert!(
+            line.contains("SES-0001") && line.contains("running"),
+            "{line}"
+        );
+        assert_eq!(state_of(&setup.repo.path), before);
+        assert!(!drive_folder(&setup, "DRV-0002").exists());
+    }
+    assert!(session_drives(&setup).is_empty());
+
+    // A dry run, on a repository where nothing runs.
+    let fresh = sessioned();
+    let before = state_of(&fresh.repo.path);
+    let mut args = CODER.to_vec();
+    args.push("--dry-run");
+    let run = fresh.run(&args);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(state_of(&fresh.repo.path), before);
+    assert!(session_drives(&fresh).is_empty());
+    assert!(!drive_folder(&fresh, "DRV-0002").exists());
+}
+
+#[test]
+fn a_launch_after_a_lost_session_gives_the_new_session_alone_a_drive() {
+    let setup = sessioned();
+    let store = setup.repo.store();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let old = Timestamp::from_unix_seconds(unix_now() - 10_000);
+    let stale = Session::start(id, mis1(), Role::Coder, "dead-box", old, 300).unwrap();
+    store
+        .append::<Session>(id, None, &Record::Created(stale), HUMAN_ACTOR)
+        .unwrap();
+    let run = setup.run(&CODER);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(drives_naming(&setup, ses(1)), Vec::<DriveId>::new());
+    assert_eq!(drives_naming(&setup, ses(2)), [drv(2)]);
+    assert_eq!(session_drives(&setup).len(), 1);
+}
