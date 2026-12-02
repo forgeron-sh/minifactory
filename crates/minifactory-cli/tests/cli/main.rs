@@ -59,6 +59,8 @@ mod merge;
 #[cfg(unix)]
 mod merge_round;
 #[cfg(test)]
+mod note_import;
+#[cfg(test)]
 mod notebook;
 #[cfg(test)]
 mod notes;
