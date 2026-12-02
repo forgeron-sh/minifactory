@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crossterm::event::{KeyCode, KeyEvent};
 use minifactory_model::Timestamp;
@@ -15,7 +15,7 @@ use super::act_tests::{Seen, k, typed};
 use super::app::App;
 use super::ledger_tests::ledger;
 use super::model::{Snapshot, read};
-use super::saved::{FILE, SavedViews, location, parse, render};
+use super::saved::{FILE, SavedViews, parse, render};
 use super::screen_tests::{Script, key, screen_of};
 use super::selector::Choice;
 use super::shell_tests::render as drawn;
@@ -25,7 +25,13 @@ use super::{Next, World, event_loop};
 use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
+use crate::overview::projects::location_of;
 use crate::run::{ConfigVars, Platform, config_location};
+
+/// Where `views.toml` is, as the view places it.
+fn location(platform: Platform, vars: &ConfigVars<'_>) -> Result<PathBuf, String> {
+    location_of(platform, vars, FILE)
+}
 use crate::session::Raised;
 
 /// A configuration directory: `views.toml` goes in its `minifactory` folder.
@@ -223,12 +229,12 @@ fn read_only_refuses_n_e_and_d_with_one_line_and_moving_between_views_still_work
     let mut app = app_with(&f, config.saved()).read_only();
     // The human's own view is shown, and the views can be moved between.
     press(&mut app, typed("8"));
-    press(&mut app, typed("[[["));
+    press(&mut app, typed("["));
     assert!(screen(&app).contains(" Mine to read "));
     assert_eq!(app.current_index(ViewPage::Decisions), 5);
     assert_refused(&mut app, &config, Some(MINE));
     // `d` on the view of the human's is refused too: it is still there.
-    press(&mut app, typed("8"));
+    press(&mut app, typed("d"));
     assert_eq!(app.views_of(ViewPage::Decisions).len(), 6);
     assert!(screen(&app).contains("--read-only"), "{}", screen(&app));
     // And with no file at all, none is created.
@@ -295,8 +301,10 @@ fn with_the_configuration_inside_the_working_tree_nothing_is_read_or_written() {
             .expect("a line")
             .trim()
             .to_owned();
-        assert!(line.starts_with("cannot change views"), "{keys}: {line}");
-        assert!(line.contains("inside"), "{keys}: {line}");
+        assert!(
+            line.contains("inside") && line.contains(FILE),
+            "{keys}: {line}"
+        );
     }
     assert_eq!(std::fs::read(&config).expect("read"), before);
     // Moving between views works.
