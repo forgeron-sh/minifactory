@@ -15,3 +15,5 @@ The frozen contract and checks, the tiers, the scoring grid and model routing, t
 ## Size, for planning
 
 At the split: `minifactory-cli` about 21,800 lines, `minifactory-model` about 10,000 (about 2,500 of them lifecycle guards), `minifactory-store` about 3,300.
+
+Spike note.
