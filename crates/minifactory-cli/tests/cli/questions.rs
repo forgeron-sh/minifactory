@@ -1329,3 +1329,160 @@ fn the_board_of_a_mission_lists_a_non_blocking_question_asked_at_it() {
     let value = ok(&repo, &["show", "MIS-0002", "--json"]).json();
     assert_eq!(ids(&value["questions"]), ["QST-0001", "QST-0002"]);
 }
+
+// MIS-0084 milestone 2: asking at an initiative.
+
+/// `with_initiatives` and a live session of each role on MIS-0001, which names INI-0001.
+fn at_initiatives() -> (Repo, Vec<(&'static str, Role, SessionId)>) {
+    let repo = with_initiatives();
+    let store = repo.store();
+    let sessions = AGENTS
+        .iter()
+        .map(|(marker, role)| {
+            (
+                *marker,
+                *role,
+                session(&store, MissionId::new(1), *role, &[]),
+            )
+        })
+        .collect();
+    (repo, sessions)
+}
+
+#[test]
+fn the_human_and_each_agent_of_its_missions_initiative_ask_there_without_blocking() {
+    let (repo, sessions) = at_initiatives();
+    let ini: minifactory_model::InitiativeId = "INI-0001".parse().unwrap();
+    let run = human(
+        &repo.path,
+        &ask_args("Which way?", &["--scope", "INI-0001", "--json"]),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let value = run.json();
+    assert_eq!(value["id"], "QST-0001");
+    assert_eq!(value["mission"], serde_json::Value::Null);
+    assert_eq!(value["scope"], "INI-0001");
+    assert_eq!(value["blocking"], false);
+    assert_eq!(value["session"], serde_json::Value::Null);
+    let question = read(&repo, "QST-0001");
+    assert_eq!(question.mission, None);
+    assert_eq!(question.initiative, Some(ini));
+    assert!(!question.blocking);
+    let run = human(
+        &repo.path,
+        &ask_args("Plain line?", &["--scope", "INI-0002"]),
+    );
+    assert_eq!(
+        run.stdout.trim_end(),
+        "question QST-0002 asked INI-0002 - Plain line?"
+    );
+    for (number, (marker, role, id)) in sessions.iter().enumerate() {
+        let run = ask(
+            &repo.path,
+            marker,
+            *id,
+            &["--json", "Which?", "--scope", "INI-0001"],
+        );
+        let value = run.json();
+        assert_eq!(value["mission"], serde_json::Value::Null, "{marker}");
+        assert_eq!(value["scope"], "INI-0001");
+        assert_eq!(value["blocking"], false);
+        assert_eq!(value["session"], id.to_string());
+        let qst = format!("QST-{:04}", number + 3);
+        assert_eq!(value["id"], qst);
+        let question = read(&repo, &qst);
+        assert_eq!(question.mission, None);
+        assert_eq!(question.initiative, Some(ini));
+        assert_eq!(question.role, *role);
+        assert!(!question.blocking);
+    }
+    // The human answers it, and it is answered.
+    let run = human(&repo.path, &["answer", "QST-0001", "Go"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(read(&repo, "QST-0001").state(), QuestionState::Answered);
+    assert_eq!(read(&repo, "QST-0001").initiative, Some(ini));
+}
+
+#[test]
+fn a_question_at_an_initiative_cannot_block() {
+    let (repo, sessions) = at_initiatives();
+    for (marker, _, id) in &sessions {
+        let line = refused(
+            &repo.path,
+            Some(marker),
+            Some(&id.to_string()),
+            &ask_args("Which?", &["--scope", "INI-0001", "--blocking", "true"]),
+        );
+        assert!(line.contains("can block"), "{marker}: {line}");
+    }
+    let line = refused(
+        &repo.path,
+        None,
+        None,
+        &ask_args("Which?", &["--scope", "INI-0001", "--blocking", "true"]),
+    );
+    assert!(line.contains("can block"), "{line}");
+    // `--blocking false` is the default said out loud.
+    let run = human(
+        &repo.path,
+        &ask_args("Which?", &["--scope", "INI-0001", "--blocking", "false"]),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
+fn a_question_at_another_initiative_or_by_a_mission_naming_none_is_refused() {
+    let (repo, sessions) = at_initiatives();
+    let store = repo.store();
+    for (marker, role, id) in &sessions {
+        let line = refused_for_who(
+            &repo.path,
+            Some(marker),
+            Some(&id.to_string()),
+            &ask_args("Which?", &["--scope", "INI-0002"]),
+        );
+        assert!(line.contains("INI-0002"), "{marker}: {line}");
+        for mission in [3, 4] {
+            let own = session(&store, MissionId::new(mission), *role, &[]).to_string();
+            let line = refused_for_who(
+                &repo.path,
+                Some(marker),
+                Some(&own),
+                &ask_args("Which?", &["--scope", "INI-0001"]),
+            );
+            assert!(line.contains("INI-0001"), "{marker} {mission}: {line}");
+        }
+    }
+}
+
+#[test]
+fn a_question_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter() {
+    let (repo, _) = at_initiatives();
+    let store = repo.store();
+    let fourth = session(&store, MissionId::new(4), Role::Coder, &[]).to_string();
+    for (initiative, expected) in [
+        ("INI-0099", "minifactory list initiatives"),
+        ("INI-0003", "draft"),
+        ("INI-0004", "done"),
+        ("INI-0005", "abandoned"),
+    ] {
+        let line = refused(
+            &repo.path,
+            None,
+            None,
+            &ask_args("Which?", &["--scope", initiative]),
+        );
+        assert!(line.contains(expected), "{initiative}: {line}");
+    }
+    // An agent at the draft initiative its own mission names.
+    let line = refused(
+        &repo.path,
+        Some("coder"),
+        Some(&fourth),
+        &ask_args("Which?", &["--scope", "INI-0003"]),
+    );
+    assert!(line.contains("draft"), "{line}");
+    assert!(repo.store().list::<QuestionId>().unwrap().ids.is_empty());
+    let run = human(&repo.path, &ask_args("First?", &["--scope", "INI-0001"]));
+    assert!(run.stdout.contains("QST-0001"), "{}", run.stdout);
+}

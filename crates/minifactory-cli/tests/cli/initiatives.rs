@@ -935,3 +935,33 @@ fn a_mission_ref_naming_an_initiative_that_does_not_exist_shows_it_as_missing() 
         "{text}"
     );
 }
+
+// MIS-0084 milestone 2: the status of an initiative is checked when a note is written.
+
+#[test]
+fn a_note_at_an_initiative_stays_when_it_is_done_and_no_other_is_written_there() {
+    let repo = with_initiatives();
+    step(
+        &repo.path,
+        &[
+            "note", "write", "trap", "--title", "Kept", "--scope", "INI-0002",
+        ],
+    );
+    // MIS-0002 is a draft: an initiative with only draft missions can be finished.
+    step(&repo.path, &["mission", "abandon", "MIS-0002"]);
+    step(&repo.path, &["initiative", "done", "INI-0002"]);
+    let before = state_of(&repo.path);
+    let run = repo.run(&[
+        "note", "write", "trap", "--title", "Late", "--scope", "INI-0002",
+    ]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("done"), "{line}");
+    let run = repo.run(&["question", "ask", "Late?", "--scope", "INI-0002"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("done"), "{line}");
+    assert_eq!(state_of(&repo.path), before);
+    // The note written while it was active is still there.
+    let shown = repo.run(&["show", "TRP-0001"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(shown.stdout.contains("INI-0002"), "{}", shown.stdout);
+}
