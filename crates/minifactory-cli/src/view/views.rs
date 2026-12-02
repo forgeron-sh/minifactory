@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
-use super::model::Snapshot;
+use super::model::{Section, Snapshot};
 use super::pages::{MissionCard, Page, SessionCard};
 
 /// The pages that have views: every page with rows of its own (DEC-0061).
@@ -212,39 +212,242 @@ impl View {
     }
 }
 
-/// The default views of `page`, the same for everyone.
-pub fn defaults(_page: ViewPage) -> Vec<View> {
-    Vec::new()
+/// The default views of `page`, the same for everyone (DEC-0061's second table).
+pub fn defaults(page: ViewPage) -> Vec<View> {
+    let named = |name: &str, sets: &[(Field, &[&'static str])]| View {
+        name: name.to_owned(),
+        filter: Filter::of(sets),
+        needs_you: false,
+        own: false,
+    };
+    let state = |name: &str, values: &[&'static str]| named(name, &[(Field::State, values)]);
+    let all = named("All", &[]);
+    match page {
+        ViewPage::Initiatives => vec![
+            all,
+            state("Active", &["active"]),
+            state("Planned", &["draft"]),
+            state("Done", &["done"]),
+        ],
+        ViewPage::Missions => vec![
+            all,
+            state("Active", &["running", "review"]),
+            state("Backlog", &["draft", "ready"]),
+            // A rule of `status`, not a field: it cannot be copied into a filter.
+            View {
+                needs_you: true,
+                ..named("Needs you", &[])
+            },
+            state("Done", &["done"]),
+        ],
+        ViewPage::Sessions => vec![
+            all,
+            state("Running", &["running"]),
+            state("Waiting", &["waiting"]),
+            state("Ended", &["ended"]),
+            state("Failed", &["failed"]),
+        ],
+        ViewPage::Drives => vec![
+            all,
+            state("Active", &["active"]),
+            named("Shared", &[(Field::Scope, &["project"])]),
+            state("Cleaned", &["cleaned"]),
+        ],
+        ViewPage::Notebooks => vec![
+            all,
+            named(
+                "Open",
+                &[(Field::Status, &["open", "active", "raised", "acknowledged"])],
+            ),
+            named("Fixed", &[(Field::Status, &["fixed"])]),
+        ],
+        ViewPage::Decisions => vec![
+            all,
+            state("Accepted", &["accepted"]),
+            state("Pending", &["proposed"]),
+            state("Expired", &["superseded"]),
+            state("Rejected", &["rejected"]),
+        ],
+        ViewPage::Questions => vec![
+            all,
+            state("Open", &["open"]),
+            state("Answered", &["answered"]),
+        ],
+    }
 }
 
+impl Filter {
+    /// Whether a row is kept: for every field with a set, `value` of the row is in it. A row
+    /// with no value for a field with a set is not kept.
+    fn keeps<'a>(&self, value: impl Fn(Field) -> Option<&'a str>) -> bool {
+        self.0
+            .iter()
+            .all(|(field, set)| value(*field).is_some_and(|value| set.contains(value)))
+    }
+}
+
+/// `text` as a value, when there is one.
+fn some(text: &str) -> Option<&str> {
+    (!text.is_empty()).then_some(text)
+}
+
+fn mission_value(card: &MissionCard, field: Field) -> Option<&str> {
+    match field {
+        Field::State => Some(card.state.as_str()),
+        Field::Lane => some(&card.lane),
+        Field::Difficulty => some(&card.difficulty),
+        Field::Role
+        | Field::Scope
+        | Field::Type
+        | Field::Status
+        | Field::Blocking
+        | Field::AskedBy => None,
+    }
+}
+
+fn session_value(card: &SessionCard, field: Field) -> Option<&str> {
+    match field {
+        Field::State => Some(card.column.word()),
+        Field::Role => some(&card.role),
+        Field::Lane
+        | Field::Difficulty
+        | Field::Scope
+        | Field::Type
+        | Field::Status
+        | Field::Blocking
+        | Field::AskedBy => None,
+    }
+}
+
+fn initiative_value(row: &InitiativeRow, field: Field) -> Option<&str> {
+    match field {
+        Field::State => Some(row.status.as_str()),
+        Field::Lane
+        | Field::Difficulty
+        | Field::Role
+        | Field::Scope
+        | Field::Type
+        | Field::Status
+        | Field::Blocking
+        | Field::AskedBy => None,
+    }
+}
+
+fn drive_value(row: &DriveRow, field: Field) -> Option<&str> {
+    match field {
+        Field::State => Some(row.state),
+        Field::Scope => Some(row.scope),
+        Field::Lane
+        | Field::Difficulty
+        | Field::Role
+        | Field::Type
+        | Field::Status
+        | Field::Blocking
+        | Field::AskedBy => None,
+    }
+}
+
+fn note_value(row: &NoteRow, field: Field) -> Option<&str> {
+    match field {
+        Field::Type => Some(row.word),
+        Field::Status => Some(row.status),
+        Field::Scope => Some(row.scope_kind),
+        Field::State
+        | Field::Lane
+        | Field::Difficulty
+        | Field::Role
+        | Field::Blocking
+        | Field::AskedBy => None,
+    }
+}
+
+fn decision_value(row: &DecisionRow, field: Field) -> Option<&str> {
+    match field {
+        Field::State => Some(row.status.as_str()),
+        Field::Lane
+        | Field::Difficulty
+        | Field::Role
+        | Field::Scope
+        | Field::Type
+        | Field::Status
+        | Field::Blocking
+        | Field::AskedBy => None,
+    }
+}
+
+fn question_value(row: &QuestionRow, field: Field) -> Option<&str> {
+    match field {
+        Field::State => Some(if row.open { "open" } else { "answered" }),
+        Field::Blocking => Some(if row.blocking { "yes" } else { "no" }),
+        Field::AskedBy => Some(row.asked_by),
+        Field::Lane
+        | Field::Difficulty
+        | Field::Role
+        | Field::Scope
+        | Field::Type
+        | Field::Status => None,
+    }
+}
+
+/// The missions of each column that `view` keeps: a board shows the same filter as the
+/// list, column by column. "Needs you" is the missions the Needs-you section holds.
 pub fn filter_missions(
     columns: Vec<Vec<MissionCard>>,
-    _view: &View,
-    _snapshot: &Snapshot,
+    view: &View,
+    snapshot: &Snapshot,
 ) -> Vec<Vec<MissionCard>> {
     columns
+        .into_iter()
+        .map(|cards| {
+            cards
+                .into_iter()
+                .filter(|card| {
+                    (!view.needs_you || snapshot.places.get(&card.id) == Some(&Section::Waiting))
+                        && view.filter.keeps(|field| mission_value(card, field))
+                })
+                .collect()
+        })
+        .collect()
 }
 
-pub fn filter_sessions(columns: Vec<Vec<SessionCard>>, _view: &View) -> Vec<Vec<SessionCard>> {
+pub fn filter_sessions(columns: Vec<Vec<SessionCard>>, view: &View) -> Vec<Vec<SessionCard>> {
     columns
+        .into_iter()
+        .map(|cards| {
+            cards
+                .into_iter()
+                .filter(|card| view.filter.keeps(|field| session_value(card, field)))
+                .collect()
+        })
+        .collect()
 }
 
-pub fn filter_initiatives(rows: Vec<InitiativeRow>, _view: &View) -> Vec<InitiativeRow> {
-    rows
+pub fn filter_initiatives(rows: Vec<InitiativeRow>, view: &View) -> Vec<InitiativeRow> {
+    rows.into_iter()
+        .filter(|row| view.filter.keeps(|field| initiative_value(row, field)))
+        .collect()
 }
 
-pub fn filter_drives(rows: Vec<DriveRow>, _view: &View) -> Vec<DriveRow> {
-    rows
+pub fn filter_drives(rows: Vec<DriveRow>, view: &View) -> Vec<DriveRow> {
+    rows.into_iter()
+        .filter(|row| view.filter.keeps(|field| drive_value(row, field)))
+        .collect()
 }
 
-pub fn filter_notes(rows: Vec<NoteRow>, _view: &View) -> Vec<NoteRow> {
-    rows
+pub fn filter_notes(rows: Vec<NoteRow>, view: &View) -> Vec<NoteRow> {
+    rows.into_iter()
+        .filter(|row| view.filter.keeps(|field| note_value(row, field)))
+        .collect()
 }
 
-pub fn filter_decisions(rows: Vec<DecisionRow>, _view: &View) -> Vec<DecisionRow> {
-    rows
+pub fn filter_decisions(rows: Vec<DecisionRow>, view: &View) -> Vec<DecisionRow> {
+    rows.into_iter()
+        .filter(|row| view.filter.keeps(|field| decision_value(row, field)))
+        .collect()
 }
 
-pub fn filter_questions(rows: Vec<QuestionRow>, _view: &View) -> Vec<QuestionRow> {
-    rows
+pub fn filter_questions(rows: Vec<QuestionRow>, view: &View) -> Vec<QuestionRow> {
+    rows.into_iter()
+        .filter(|row| view.filter.keeps(|field| question_value(row, field)))
+        .collect()
 }

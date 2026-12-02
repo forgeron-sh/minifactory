@@ -508,6 +508,16 @@ impl SessionColumn {
         }
     }
 
+    /// The state this column holds, as a view's filter names it.
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Waiting => "waiting",
+            Self::Ended => "ended",
+            Self::Failed => "failed",
+        }
+    }
+
     pub const fn glyph(self) -> &'static str {
         match self {
             Self::Running => "◍",

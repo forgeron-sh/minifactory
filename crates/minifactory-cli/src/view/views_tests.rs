@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use minifactory_model::{Ending, MissionId, Role, SessionEvent, Timestamp};
+use minifactory_model::{Ending, MissionId, Role, SessionEnd, SessionEvent, Timestamp};
 
 use super::ledger_tests::ledger;
 use super::model::{Snapshot, read};
@@ -279,22 +279,45 @@ fn the_default_views_of_sessions_keep_one_state_each_and_the_board_keeps_its_col
             .map(|cards| cards.into_iter().map(|card| card.id).collect())
             .collect()
     };
-    // SES-0001 and SES-0002 are live, SES-0003 exited 0, SES-0004 waits, SES-0005 failed,
-    // SES-0006 exited 3.
-    let columns = |running: &[&str], waiting: &[&str], ended: &[&str], failed: &[&str]| {
-        [running, waiting, ended, failed]
-            .map(|ids| ids.iter().map(|id| (*id).to_owned()).collect::<Vec<_>>())
-            .to_vec()
-    };
-    assert_eq!(ids_of("Running").len(), 4);
     let ids = |view: &str| -> BTreeSet<String> { ids_of(view).into_iter().flatten().collect() };
-    assert_eq!(ids("All").len(), 6);
-    assert_eq!(ids("Running"), set(&["SES-0001", "SES-0002"]));
-    assert_eq!(ids("Waiting"), set(&["SES-0004"]));
-    assert_eq!(ids("Ended"), set(&["SES-0003"]));
-    assert_eq!(ids("Failed"), set(&["SES-0005", "SES-0006"]));
+    // The state of each session, from how it ended: live, waiting, exited 0, or the rest.
+    let by_state = |word: &str| -> BTreeSet<String> {
+        snapshot
+            .sessions
+            .iter()
+            .filter(|session| {
+                let state = match session.end {
+                    None => "running",
+                    Some(SessionEnd::Ended {
+                        how: Ending::Waiting,
+                        ..
+                    }) => "waiting",
+                    Some(SessionEnd::Ended {
+                        how: Ending::Exited { code: 0 },
+                        ..
+                    }) => "ended",
+                    Some(_) => "failed",
+                };
+                state == word
+            })
+            .map(|session| session.id.to_string())
+            .collect()
+    };
+    assert_eq!(ids("All").len(), snapshot.sessions.len());
+    for (name, word) in [
+        ("Running", "running"),
+        ("Waiting", "waiting"),
+        ("Ended", "ended"),
+        ("Failed", "failed"),
+    ] {
+        assert_eq!(ids(name), by_state(word), "{name}");
+        assert!(!ids(name).is_empty(), "{name}");
+    }
+    // The board keeps its four columns, a session in its own.
     let waiting = ids_of("Waiting");
-    assert_eq!(waiting, columns(&[], &["SES-0004"], &[], &[]));
+    assert_eq!(waiting.len(), 4);
+    assert!(waiting[0].is_empty() && waiting[2].is_empty() && waiting[3].is_empty());
+    assert_eq!(waiting[1].len(), by_state("waiting").len());
 }
 
 #[test]
@@ -322,7 +345,7 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
         assert_eq!(found.len(), 1, "{name}");
     }
     let all = view_of(ViewPage::Initiatives, "All");
-    assert_eq!(filter_initiatives(rows(), &all).len(), 4);
+    assert_eq!(filter_initiatives(rows(), &all).len(), rows().len());
 
     let drive_rows = || drives(&snapshot, f.now);
     let view = |name: &str| view_of(ViewPage::Drives, name);
@@ -417,10 +440,20 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
 
     let view = |name: &str| view_of(ViewPage::Questions, name);
     let q_rows = || questions(&snapshot, f.now);
-    assert_eq!(filter_questions(q_rows(), &view("All")).len(), 4);
+    assert_eq!(
+        filter_questions(q_rows(), &view("All")).len(),
+        q_rows().len()
+    );
     let open = filter_questions(q_rows(), &view("Open"));
     let answered = filter_questions(q_rows(), &view("Answered"));
-    assert_eq!((open.len(), answered.len()), (2, 2));
+    assert_eq!(
+        (open.len(), answered.len()),
+        (
+            q_rows().iter().filter(|row| row.open).count(),
+            q_rows().iter().filter(|row| !row.open).count()
+        )
+    );
+    assert!(!open.is_empty() && !answered.is_empty());
     assert!(open.iter().all(|row| row.open));
     assert!(answered.iter().all(|row| !row.open));
 }
@@ -440,7 +473,13 @@ fn a_row_is_kept_when_every_field_with_a_set_has_its_value_in_it() {
     assert_eq!(everything.len(), snapshot.missions.len());
     // One field: the states in the set, whatever the other fields hold.
     let states = cards(Filter::of(&[(Field::State, &["draft", "held"])]));
-    assert_eq!(states.len(), 2, "{states:?}");
+    let wanted = snapshot
+        .missions
+        .values()
+        .filter(|mission| matches!(mission.state.as_str(), "draft" | "held"))
+        .count();
+    assert!(wanted >= 2);
+    assert_eq!(states.len(), wanted, "{states:?}");
     // Two fields: both must hold. The fixture's missions have no lane, so a lane that
     // none has leaves nothing, though the state alone would keep some.
     let both = cards(Filter::of(&[
@@ -470,7 +509,7 @@ fn a_row_with_no_value_for_a_field_with_a_set_is_dropped() {
 fn the_questions_and_notes_filters_read_who_asked_whether_it_blocks_and_the_scope() {
     let (f, snapshot) = world();
     let rows = || questions(&snapshot, f.now);
-    // Every question of the fixture is asked by a coder, and two of them do not block.
+    // Every question of the fixture is asked by a coder, and some do not block.
     let by = |who: &'static str| {
         filter_questions(
             rows(),
@@ -478,7 +517,10 @@ fn the_questions_and_notes_filters_read_who_asked_whether_it_blocks_and_the_scop
         )
         .len()
     };
-    assert_eq!((by("coder"), by("reviewer"), by("human")), (4, 0, 0));
+    assert_eq!(
+        (by("coder"), by("reviewer"), by("human")),
+        (rows().len(), 0, 0)
+    );
     let blocking = |value: &'static str| {
         filter_questions(
             rows(),
@@ -486,7 +528,10 @@ fn the_questions_and_notes_filters_read_who_asked_whether_it_blocks_and_the_scop
         )
         .len()
     };
-    assert_eq!((blocking("yes"), blocking("no")), (2, 2));
+    let (yes, no) = (blocking("yes"), blocking("no"));
+    assert_eq!(yes + no, rows().len());
+    assert_eq!(yes, rows().iter().filter(|row| row.blocking).count());
+    assert!(yes > 0 && no > 0);
     let scoped = |scope: &'static str| {
         filter_notes(
             notes(&snapshot, f.now),
