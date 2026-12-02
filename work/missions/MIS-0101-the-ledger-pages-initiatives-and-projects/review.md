@@ -32,8 +32,8 @@ Reviewed head: `933e05e`, on base `e02dc1c`. Lane `light`.
 
 - `cargo fmt --all -- --check`: clean.
 - `cargo clippy --workspace --all-targets -- -D warnings`: no warning.
-- `cargo test --workspace`: cli unit 547 passed, cli integration 929 passed and 1 ignored, model 677 passed, 0 failed. The store targets were still running when I wrote this; see the line added at the end of this file.
-- The cli test binary as uid 65534: run from `/tmp` with `setpriv --reuid=65534 --regid=65534 --clear-groups` and `HOME=/tmp/nobodyhome`. Filter `view::`: 26 passed. Whole binary: one failure, `checks::an_interrupt_just_after_a_check_ends_prints_the_summary_and_exits_130` (`tests/cli/checks.rs:435`, a timing test of 20 rounds of a SIGINT race). It passed alone as uid 65534 and failed once with the `checks::` filter; it passes as root in the full run. `checks.rs` is not in this mission's diff (NB-0304).
+- `cargo test --workspace`: cli unit 547 passed, cli integration 929 passed and 1 ignored, model 677 passed, 0 failed. store 401 passed, doctests 1 and 2 passed, 0 failed. Every target passes.
+- The cli test binary as uid 65534: run from `/tmp` with `setpriv --reuid=65534 --regid=65534 --clear-groups` and `HOME=/tmp/nobodyhome`. Filter `view::`: 26 passed. Whole binary: I stopped waiting at 512 of 930 tests; one failure so far, `checks::an_interrupt_just_after_a_check_ends_prints_the_summary_and_exits_130` (`tests/cli/checks.rs:435`, a timing test of 20 rounds of a SIGINT race). It passed alone as uid 65534 and failed once with the `checks::` filter; it passes as root in the full run. `checks.rs` is not in this mission's diff (NB-0304).
 - Output: no test added by the mission calls `println!`, `eprintln!`, `print!` or `dbg!`. The pty tests write to a pseudo-terminal drained by a thread, not to the runner's streams.
 - Order of commits: tests before code in each milestone (`28ffbc8` before `4dc5168`; `11176ae` before `a33b934` and `9619612`; `d1bf803` before `e1fe162` and `288c13e`). Every changed file is inside `touches` (plus the mission's own folder). No dependency was added.
 
