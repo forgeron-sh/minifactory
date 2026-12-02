@@ -83,8 +83,14 @@ impl fmt::Display for InitiativeProgress {
 }
 
 impl Initiative {
+    /// The rule on a title, checked before an identifier is allocated: one line, not blank.
     pub fn check(title: &str) -> Result<(), InitiativeError> {
-        let _ = title;
+        if title.trim().is_empty() {
+            return Err(InitiativeError::BlankTitle);
+        }
+        if title.chars().any(char::is_control) {
+            return Err(InitiativeError::ControlInTitle);
+        }
         Ok(())
     }
 
@@ -106,15 +112,56 @@ impl Initiative {
     }
 
     /// The state and the progress of an initiative whose missions are in `states`, one
-    /// each, `None` for a mission that cannot be read.
+    /// each, `None` for a mission that cannot be read: it is neither unstarted nor
+    /// finished, so it keeps the initiative active.
     pub fn derive(
         states: impl IntoIterator<Item = Option<MissionState>>,
     ) -> (InitiativeState, InitiativeProgress) {
-        let _ = states.into_iter().count();
-        (
-            InitiativeState::Planned,
-            InitiativeProgress { done: 0, total: 0 },
-        )
+        let (mut total, mut done) = (0, 0);
+        let (mut all_unstarted, mut all_finished) = (true, true);
+        for state in states {
+            total += 1;
+            if state == Some(MissionState::Done) {
+                done += 1;
+            }
+            all_unstarted &= state.is_some_and(unstarted);
+            all_finished &= state.is_some_and(finished);
+        }
+        let state = if all_unstarted {
+            // No mission is also here: nothing has started.
+            InitiativeState::Planned
+        } else if all_finished {
+            InitiativeState::Done
+        } else {
+            InitiativeState::Active
+        };
+        (state, InitiativeProgress { done, total })
+    }
+}
+
+/// A mission nobody has started: it counts as planned work.
+const fn unstarted(state: MissionState) -> bool {
+    match state {
+        MissionState::Draft | MissionState::Ready => true,
+        MissionState::Running
+        | MissionState::Review
+        | MissionState::Done
+        | MissionState::Problem
+        | MissionState::Abandoned
+        | MissionState::Held => false,
+    }
+}
+
+/// A mission that needs nothing more: done, or given up.
+const fn finished(state: MissionState) -> bool {
+    match state {
+        MissionState::Done | MissionState::Abandoned => true,
+        MissionState::Draft
+        | MissionState::Ready
+        | MissionState::Running
+        | MissionState::Review
+        | MissionState::Problem
+        | MissionState::Held => false,
     }
 }
 
@@ -122,11 +169,43 @@ impl Snapshot for Initiative {
     type Event = InitiativeEvent;
 
     fn apply(&self, event: &InitiativeEvent) -> Result<Self, Refusal> {
-        let _ = event;
-        Ok(self.clone())
+        let initiative = self.id;
+        let mut next = self.clone();
+        match event {
+            InitiativeEvent::MissionAdded { mission } => {
+                if self.missions.contains(mission) {
+                    return Err(Refusal::InitiativeHoldsMission {
+                        initiative,
+                        mission: *mission,
+                    });
+                }
+                next.missions.push(*mission);
+            }
+            InitiativeEvent::MissionRemoved { mission } => {
+                let Some(position) = self.missions.iter().position(|held| held == mission) else {
+                    return Err(Refusal::InitiativeLacksMission {
+                        initiative,
+                        mission: *mission,
+                    });
+                };
+                next.missions.remove(position);
+            }
+        }
+        Ok(next)
     }
 
     fn validate(&self) -> Result<(), SnapshotIssue> {
+        let initiative = self.id;
+        Self::check(&self.title)
+            .map_err(|error| SnapshotIssue::Initiative { initiative, error })?;
+        for (index, mission) in self.missions.iter().enumerate() {
+            if self.missions.iter().take(index).any(|held| held == mission) {
+                return Err(SnapshotIssue::InitiativeMissionTwice {
+                    initiative,
+                    mission: *mission,
+                });
+            }
+        }
         Ok(())
     }
 }
