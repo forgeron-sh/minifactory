@@ -25,14 +25,14 @@ const FENCE: &str = "+++";
 
 /// A note's status (DEC-0005).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Status {
+pub(crate) enum Status {
     Open,
     Fixed,
     Obsolete,
 }
 
 impl Status {
-    const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Status::Open => "open",
             Status::Fixed => "fixed",
@@ -40,7 +40,7 @@ impl Status {
         }
     }
 
-    fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         [Status::Open, Status::Fixed, Status::Obsolete]
             .into_iter()
             .find(|status| status.as_str() == text)
@@ -110,7 +110,7 @@ impl Unreadable {
 }
 
 /// The front matter of `text` and the text after it, or why there is none.
-fn split(text: &str) -> Result<(&str, &str), String> {
+pub(crate) fn split(text: &str) -> Result<(&str, &str), String> {
     let no_front_matter = || format!("no front matter between {FENCE} lines");
     // A byte order mark is not part of the first line.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -131,7 +131,7 @@ fn split(text: &str) -> Result<(&str, &str), String> {
 }
 
 /// A string field of the front matter, or why it cannot be used.
-fn field<'a>(table: &'a toml::Table, key: &str) -> Result<&'a str, String> {
+pub(crate) fn field<'a>(table: &'a toml::Table, key: &str) -> Result<&'a str, String> {
     match table.get(key) {
         None => Err(format!("no {key} in its front matter")),
         Some(toml::Value::String(value)) => Ok(value),
@@ -179,7 +179,7 @@ fn parse(path: &str, bytes: &[u8]) -> Result<Note, Unreadable> {
 /// The readable drive named `notebook`, the one with the lowest identifier if several
 /// are. With none, a drive that cannot be read might be the notebook, so it is a
 /// failure: creating a second one would hide it.
-fn find(store: &Store) -> Result<Option<DriveId>, Failure> {
+pub(crate) fn find(store: &Store) -> Result<Option<DriveId>, Failure> {
     let listing = store
         .list::<DriveId>()
         .map_err(|err| Failure::store("cannot list drives", &err))?;

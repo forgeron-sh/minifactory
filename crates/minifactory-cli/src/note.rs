@@ -32,6 +32,8 @@ use crate::question::{FromSession, live_session, session_of_env};
 use crate::shown;
 use crate::write::{Fault, now, retried, writer};
 
+mod import;
+
 const WRITE: &str = "cannot write a note";
 const WRITE_FIX: &str = "minifactory note write --help";
 
