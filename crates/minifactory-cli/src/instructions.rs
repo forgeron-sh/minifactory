@@ -190,8 +190,9 @@ mod tests {
 
     /// What every text names: how to read the work, how to ask, the notebook, and the
     /// commands it never runs.
-    const COMMON: [&str; 7] = [
+    const COMMON: [&str; 8] = [
         "minifactory show",
+        "minifactory notes",
         "minifactory question ask",
         "--option",
         "MINIFACTORY_ANSWERS",
@@ -201,7 +202,15 @@ mod tests {
     ];
 
     /// A project on Minifactory has no such files and may not use Rust.
-    const FORBIDDEN: [&str; 5] = ["work/", "mission.md", ".claude/", "fix-brief", "cargo"];
+    const FORBIDDEN: [&str; 7] = [
+        "work/",
+        "mission.md",
+        ".claude/",
+        "fix-brief",
+        "cargo",
+        "notebook",
+        "Notebook",
+    ];
 
     fn required(role: &str) -> Vec<&'static str> {
         let own: &[&str] = match role {
@@ -248,6 +257,15 @@ mod tests {
                 "minifactory drive save",
                 "minifactory show <FIX-ID>",
                 "git worktree list",
+                "minifactory notes --scope <MIS-ID>",
+                "minifactory notes --for <MIS-ID>",
+                "minifactory note move-to-project",
+                "minifactory note obsolete",
+                "minifactory note archive",
+                "minifactory note fix",
+                "minifactory note mitigate",
+                "minifactory note write",
+                "--scope project",
             ],
             "author" => &[
                 "minifactory mission new --from",
@@ -382,6 +400,7 @@ mod tests {
             let line = line_with(section, "minifactory question ask");
             assert!(line.contains("--option \"<a full answer>\""), "{role}");
             assert!(line.contains("--blocking false"), "{role}");
+            assert_eq!(line.matches("--scope ").count(), 1, "{role}: {line}");
             assert!(section.contains("stops nothing"), "{role}");
             assert!(section.contains("blocking question"), "{role}");
         }
@@ -432,5 +451,38 @@ mod tests {
             assert!(claim.contains(item), "{role}: {claim}");
             assert!(text.contains("sets it fixed"), "{role}");
         }
+    }
+
+    /// The reviewer rules on every note the coder and the fixer wrote at the mission's scope.
+    #[test]
+    fn the_reviewer_rules_on_the_notes_of_the_mission_scope() {
+        let text = REVIEWER;
+        for word in [
+            "## The notes",
+            "every live note",
+            "before the verdict",
+            "a question is left for the human",
+            "minifactory note obsolete <ID> \"<reason>\"",
+            "minifactory note move-to-project <ID>",
+            "minifactory note fix <ID>",
+            "minifactory note mitigate <ID>",
+            "Non-goals name note identifiers",
+        ] {
+            assert!(text.contains(word), "reviewer lacks {word:?}");
+        }
+    }
+
+    #[test]
+    fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
+        assert!(AUTHOR.contains("minifactory notes"));
+        let version = include_str!("../../../instructions/VERSION").trim();
+        assert_eq!(version, "2.0.0");
+        let changelog = include_str!("../../../instructions/CHANGELOG.md");
+        assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 2.0.0")
+                .is_some_and(|at| changelog.find("## 1.4.0").is_some_and(|older| at < older))
+        );
     }
 }
