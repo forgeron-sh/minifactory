@@ -18,6 +18,11 @@ tempfile = "3"
 thiserror = "2"
 toml = "1"
 
+# Dependencies are built optimised in the dev and test profiles: the tests spend
+# their time in them (DEC-0065); the workspace crates stay at opt-level 0.
+[profile.dev.package."*"]
+opt-level = 2
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
