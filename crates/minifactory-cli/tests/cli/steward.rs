@@ -291,7 +291,7 @@ fn the_read_commands_exit_0_under_the_steward() {
     assert!(
         steward(&repo, session, &["instructions", "steward"])
             .stdout
-            .starts_with("# Steward")
+            .starts_with("# Instructions for the steward")
     );
     assert_eq!(state_of(&repo.path), before);
 }
