@@ -11,6 +11,7 @@ use minifactory_model::{
 use minifactory_store::Record;
 
 use super::act::Act;
+use super::icons::IconSet;
 use super::ledger::{decisions, drives, initiatives, notes, questions};
 use super::model::{Snapshot, read};
 use super::pages::{Page, sidebar};
@@ -317,7 +318,7 @@ fn an_initiative_row_has_the_glyph_of_its_status_its_progress_bar_and_its_counts
         ("INI-0004", InitiativeStatus::Abandoned, "⊘"),
     ] {
         assert_eq!(by(id).status, status, "{id}");
-        assert_eq!(by(id).glyph, glyph, "{id}");
+        assert_eq!(by(id).glyph.glyph(IconSet::Unicode), glyph, "{id}");
     }
     assert_eq!(by("INI-0002").title, "Active initiative");
     // Two of its four missions are done: half the ten cells, and `2/4`.
@@ -543,9 +544,10 @@ fn the_pages_have_the_digits_of_dec_0060() {
         (Page::Notebooks, '7'),
         (Page::Decisions, '8'),
         (Page::Questions, '9'),
+        (Page::Settings, '0'),
     ] {
         assert_eq!(page.digit(), digit);
         assert_eq!(Page::from_digit(digit), Some(page));
     }
-    assert_eq!(Page::from_digit('0'), None);
+    assert_eq!(Page::from_digit('x'), None);
 }

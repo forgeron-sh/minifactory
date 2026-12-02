@@ -11,6 +11,7 @@ use ratatui::backend::TestBackend;
 
 use super::act_tests::{goto, k, state_of, typed};
 use super::app::App;
+use super::look::Look;
 use super::model::{Section, read};
 use super::screen_tests::{Script, key, refs, screen_of};
 use super::shell_tests::{press_all, render};
@@ -63,6 +64,12 @@ impl Config {
 fn play_live(f: &Fixture, config: &Config, read_only: bool, keys: Vec<KeyEvent>) -> String {
     let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
     let mut input = Script(VecDeque::from_iter(keys.into_iter().map(Next::Key)));
+    // The look the screens of these tests assume, in `view.toml` beside `projects.toml`.
+    std::fs::write(
+        config.file().with_file_name("view.toml"),
+        "icons = \"unicode\"\nmotion = false\n",
+    )
+    .expect("written");
     let raised = || Raised::NONE;
     let mut world = Live::new(&f.store, Actor::Human, Ok(config.file()), &raised);
     event_loop(&mut terminal, &mut input, &mut world, read_only).expect("quits");
@@ -342,7 +349,10 @@ fn a_project_of_view_all_has_no_selector_and_its_key_line_says_q_back() {
         selector: false,
         back: true,
     };
-    let mut app = App::new(snapshot).with_context(nested).read_only();
+    let mut app = App::new(snapshot)
+        .with_look(Look::still())
+        .with_context(nested)
+        .read_only();
     let at_rest = screen_of(&render(&app, 140, 40, false));
     let keys = last_line(&at_rest);
     assert!(keys.contains("q back"), "{keys}");
@@ -353,10 +363,12 @@ fn a_project_of_view_all_has_no_selector_and_its_key_line_says_q_back() {
     assert!(!screen.contains('⌄'), "{screen}");
     // A view of the repository itself has the selector and says quit.
     let snapshot = read(&f.store, f.now).expect("reads");
-    let mut own = App::new(snapshot).with_context(Context {
-        selector: true,
-        back: false,
-    });
+    let mut own = App::new(snapshot)
+        .with_look(Look::still())
+        .with_context(Context {
+            selector: true,
+            back: false,
+        });
     let screen = screen_of(&render(&own, 140, 40, false));
     assert!(last_line(&screen).contains("q quit"), "{screen}");
     press_all(&mut own, vec![tab(), up()]);

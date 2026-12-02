@@ -13,6 +13,7 @@ use super::act_tests::{
 };
 use super::app::{App, Flow, Mode};
 use super::draw::{draw_with, sidebar_width};
+use super::look::Look;
 use super::model::{Section, read};
 use super::pages::{missions, sessions};
 use super::screen_tests::{key, refs, screen_of};
@@ -28,7 +29,7 @@ pub(super) fn render(app: &App, width: u16, height: u16, colour: bool) -> Termin
 }
 
 pub(super) fn app_of(f: &Fixture) -> App {
-    App::new(read(&f.store, f.now).expect("reads"))
+    App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still())
 }
 
 pub(super) fn press_all(app: &mut App, keys: Vec<crossterm::event::KeyEvent>) {
@@ -129,8 +130,7 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
     ] {
         assert!(side.contains(word), "{word}:\n{side}");
     }
-    // Settings waits for MIS-0104.
-    assert!(!screen.contains("Settings"), "{screen}");
+    assert!(side.contains("Settings"), "{side}");
     // The counts: Inbox holds missions, Missions every mission, Sessions every session.
     assert_eq!(super::act_tests::waiting_count(&screen), "Inbox 2");
     let row = |name: &str| {
@@ -335,7 +335,7 @@ fn rows_and_cards_show_the_prototypes_state_glyphs_in_both_layouts() {
     ];
     let mut seen = std::collections::BTreeSet::new();
     for list in [false, true] {
-        let mut app = App::new(snapshot_again(&f));
+        let mut app = App::new(snapshot_again(&f)).with_look(Look::still());
         press_all(&mut app, page_keys('4', list));
         let screen = screen_of(&render(&app, 200, 50, false));
         for card in missions(&snapshot, f.now).iter().flatten() {
@@ -388,7 +388,7 @@ fn without_colour_the_layout_is_the_same_and_only_the_styles_go() {
 }
 
 #[test]
-fn digits_show_the_pages_and_zero_does_nothing_until_settings_exists() {
+fn digits_show_the_pages_and_zero_shows_settings() {
     use super::pages::Page;
     let f = seeded();
     for (digit, page) in [
@@ -401,20 +401,18 @@ fn digits_show_the_pages_and_zero_does_nothing_until_settings_exists() {
         ('7', Page::Notebooks),
         ('8', Page::Decisions),
         ('9', Page::Questions),
+        ('0', Page::Settings),
     ] {
         let mut app = app_of(&f);
         assert_eq!(app.press(k(digit)), Flow::Continue);
         assert_eq!(app.page, page, "{digit}");
     }
-    for digit in ['0'] {
-        for start in ['1', '2', '4', '5'] {
-            let mut app = app_of(&f);
-            app.press(k(start));
-            let before = app.page;
-            assert_eq!(app.press(k(digit)), Flow::Continue, "{digit}");
-            assert_eq!(app.page, before, "{digit} from {start}");
-            assert!(matches!(app.mode, Mode::Browse), "{digit}");
-        }
+    for start in ['1', '2', '4', '5'] {
+        let mut app = app_of(&f);
+        app.press(k(start));
+        assert_eq!(app.press(k('0')), Flow::Continue, "0 from {start}");
+        assert_eq!(app.page, Page::Settings, "0 from {start}");
+        assert!(matches!(app.mode, Mode::Browse), "0 from {start}");
     }
 }
 
@@ -719,7 +717,8 @@ fn every_mission_card_shows_its_corner_fact_whole_at_120_and_140_columns() {
         let lines = lines_at(&app, width, 40);
         for card in cards.iter().filter(|card| !card.corner.is_empty()) {
             let title: String = card.title.chars().take(8).collect();
-            let glyph = super::pages::mission_glyph(card.state);
+            let glyph =
+                super::pages::mission_glyph(card.state).glyph(super::icons::IconSet::Unicode);
             // The card's second inner row holds the glyph and the title; the first, the fact.
             let found = lines.iter().enumerate().any(|(y, line)| {
                 y > 0
@@ -916,7 +915,7 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "1-9 pages   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+        "1-9 pages   0 settings   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
     );
     // The keys of the selected item come first, then the same order.
     let mut app = app_of(&f);
@@ -924,6 +923,6 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   1-9 pages   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+        "a answer   1-9 pages   0 settings   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
     );
 }

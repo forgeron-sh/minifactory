@@ -6,6 +6,7 @@ use minifactory_model::{
 };
 
 use super::act_tests::acting;
+use super::icons::IconSet;
 use super::model::{Section, count, read};
 use super::pages::{
     MissionColumn, Page, SessionColumn, counts, inbox, mission_column, mission_glyph, missions,
@@ -38,7 +39,11 @@ fn every_mission_state_lands_in_its_column_with_its_own_glyph() {
             .find(|(listed, _, _)| *listed == state)
             .unwrap_or_else(|| panic!("{state:?} has no row"));
         assert_eq!(mission_column(state), *column, "{state:?}");
-        assert_eq!(mission_glyph(state), *glyph, "{state:?}");
+        assert_eq!(
+            mission_glyph(state).glyph(IconSet::Unicode),
+            *glyph,
+            "{state:?}"
+        );
     }
 }
 
@@ -75,7 +80,7 @@ fn the_missions_board_puts_each_mission_in_its_column_with_its_state_glyph() {
                 .expect("a row");
             assert_eq!(MissionColumn::ALL.get(index), Some(column), "{}", card.id);
             assert_eq!(card.column, *column, "{}", card.id);
-            assert_eq!(mission_glyph(card.state), *glyph);
+            assert_eq!(mission_glyph(card.state).glyph(IconSet::Unicode), *glyph);
             states.insert(card.state.as_str());
         }
     }

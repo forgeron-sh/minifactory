@@ -4,6 +4,7 @@
 use minifactory_model::{Decision, DecisionId, DecisionStatus, Question, QuestionId};
 
 use super::act_tests::{acting, k, play, play_as, typed, with_y};
+use super::icons::IconSet;
 use super::ledger::{DecisionRow, decisions, drives, initiatives, notes, questions};
 use super::ledger_tests::ledger;
 use super::model::read;
@@ -81,6 +82,7 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
             "Notebooks",
             "Decisions",
             "Questions",
+            "Settings",
         ];
         for pair in order.windows(2) {
             assert!(at(pair[0]) < at(pair[1]), "{pair:?} at {width}:\n{side}");
@@ -99,7 +101,13 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
             let row = side.lines().nth(at(word)).expect(word).trim_end();
             assert!(row.ends_with(count), "{word} at {width}: {row}");
         }
-        assert!(!screen.contains("Settings"), "{width}");
+        // Settings closes the list, with no count.
+        let settings = side
+            .lines()
+            .nth(at("Settings"))
+            .expect("Settings")
+            .trim_end();
+        assert!(settings.ends_with("Settings"), "{width}: {settings}");
     }
 }
 
@@ -182,7 +190,13 @@ fn initiatives_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
             in_order(
                 &screen,
                 &row.id,
-                &[row.glyph, &row.id, &row.title, &row.bar, &count],
+                &[
+                    row.glyph.glyph(IconSet::Unicode),
+                    &row.id,
+                    &row.title,
+                    &row.bar,
+                    &count,
+                ],
             );
             let (index, _) = row_of(&screen, &row.id);
             assert!(index > previous, "{} is below the one before it", row.id);

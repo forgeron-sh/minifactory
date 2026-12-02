@@ -5,10 +5,13 @@
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, BorderType, Borders, Clear};
+use ratatui::symbols::border::Set;
+use ratatui::widgets::{Block, Borders, Clear};
 
 use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
+use super::icons::{Icon, IconSet, ascii_of, spinner};
 use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
+use super::look::Look;
 use super::pages::{
     InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
     mission_glyph, running_now, sidebar,
@@ -39,11 +42,67 @@ pub const fn sidebar_width(terminal: u16) -> u16 {
 pub(super) struct Pal {
     pub(super) depth: Depth,
     pub(super) theme: Theme,
+    pub(super) icons: IconSet,
+    pub(super) motion: bool,
+    /// The clock in tenths of a second: what the spinner turns with.
+    pub(super) tick: u64,
 }
 
 impl Pal {
-    pub(super) const fn new(depth: Depth, theme: Theme) -> Self {
-        Self { depth, theme }
+    pub(super) const fn new(depth: Depth, look: Look, tick: u64) -> Self {
+        Self {
+            depth,
+            theme: look.theme,
+            icons: look.icons,
+            motion: look.motion,
+            tick,
+        }
+    }
+
+    /// The glyph of `icon` in the current set.
+    pub(super) const fn icon(&self, icon: Icon) -> &'static str {
+        icon.glyph(self.icons)
+    }
+
+    /// The lines of a frame in the current set: rounded, or `+-|` in ASCII.
+    pub(super) fn frame(&self) -> Set<'static> {
+        Set {
+            top_left: self.icon(Icon::Tl),
+            top_right: self.icon(Icon::Tr),
+            bottom_left: self.icon(Icon::Bl),
+            bottom_right: self.icon(Icon::Br),
+            vertical_left: self.icon(Icon::V),
+            vertical_right: self.icon(Icon::V),
+            horizontal_top: self.icon(Icon::H),
+            horizontal_bottom: self.icon(Icon::H),
+        }
+    }
+
+    /// `text`, whose `▮` and `▯` are the filled and the empty cell of a bar, in the
+    /// current set.
+    pub(super) fn bars(&self, text: &str) -> String {
+        let mut shown = String::new();
+        for c in text.chars() {
+            match c {
+                '▮' => shown.push_str(self.icon(Icon::On)),
+                '▯' => shown.push_str(self.icon(Icon::Off)),
+                other => shown.push(other),
+            }
+        }
+        shown
+    }
+
+    /// The caps of a pill take the colour of its grey cell, on the page's own background.
+    pub(super) fn pill_cap(&self) -> Style {
+        match pill_background(self.depth) {
+            Some(bg) => Style::new().fg(bg),
+            None => Style::new(),
+        }
+    }
+
+    /// The mark of a live session.
+    pub(super) fn spin(&self) -> &'static str {
+        spinner(self.icons, self.motion, self.tick)
     }
 
     pub(super) fn colour(&self) -> bool {
@@ -153,6 +212,42 @@ pub(super) enum Tone {
     Orange,
 }
 
+/// A mark in front of a text: a glyph of the current set, the spinner of a live session, or
+/// a text of its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Mark {
+    Icon(Icon),
+    Spin,
+    /// Filled and empty cells of a bar, as `▮` and `▯`: the set draws them.
+    Bars(String),
+}
+
+impl From<Icon> for Mark {
+    fn from(icon: Icon) -> Self {
+        Self::Icon(icon)
+    }
+}
+
+impl Mark {
+    pub(super) fn show(&self, pal: &Pal) -> String {
+        match self {
+            Self::Icon(icon) => pal.icon(*icon).to_owned(),
+            Self::Spin => pal.spin().to_owned(),
+            Self::Bars(text) => pal.bars(text),
+        }
+    }
+}
+
+/// The mark of a session's column: a running one spins.
+pub(super) fn column_mark(column: SessionColumn) -> Mark {
+    match column {
+        SessionColumn::Running => Mark::Spin,
+        SessionColumn::Waiting | SessionColumn::Ended | SessionColumn::Failed => {
+            Mark::Icon(column.glyph())
+        }
+    }
+}
+
 pub(super) const fn mission_tone(state: MissionState) -> Tone {
     match state {
         MissionState::Draft | MissionState::Ready => Tone::Dim,
@@ -214,12 +309,18 @@ pub(super) fn width_of(text: &str) -> u16 {
     u16::try_from(text.chars().count()).unwrap_or(u16::MAX)
 }
 
-/// A rounded frame over `area`, cleared first.
-pub(super) fn boxed(frame: &mut Frame<'_>, area: Rect, style: Style, title: Option<&str>) {
+/// A frame over `area` in the current set, cleared first.
+pub(super) fn boxed(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    pal: Pal,
+    style: Style,
+    title: Option<&str>,
+) {
     frame.render_widget(Clear, area);
     let mut block = Block::new()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
+        .border_set(pal.frame())
         .border_style(style);
     if let Some(title) = title {
         block = block.title(format!(" {title} "));
@@ -244,13 +345,14 @@ pub fn draw(frame: &mut Frame<'_>, app: &App) {
 }
 
 /// Draws the screen, with the app's depth when `colour` is on and none otherwise.
+#[cfg(test)]
 pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
     draw_at(frame, app, if colour { app.depth } else { Depth::Off });
 }
 
 /// Draws the screen at `depth`.
 pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
-    let pal = Pal::new(depth, app.theme());
+    let pal = Pal::new(depth, app.look, app.tick());
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
         put(
@@ -271,7 +373,7 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
         area.width - nw - 1,
         area.height.saturating_sub(1),
     );
-    boxed(frame, shell, pal.faint(), None);
+    boxed(frame, shell, pal, pal.faint(), None);
     let win = Rect::new(
         shell.x + 2,
         shell.y + 1,
@@ -281,10 +383,7 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
     draw_content(frame, win, app, pal);
     if app.page != Page::Home {
         // The rule touches the frame on both sides.
-        let rule = format!(
-            "├{}┤",
-            "─".repeat(usize::from(shell.width.saturating_sub(2)))
-        );
+        let rule = rule_of(pal, shell.width);
         put(frame, shell, 0, 2, &rule, pal.faint());
     }
     if app.tickets.is_empty() {
@@ -302,6 +401,31 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
     if app.help {
         draw_help(frame, area, pal);
     }
+    if pal.icons == IconSet::Ascii {
+        fold_ascii(frame);
+    }
+}
+
+/// Turns what is left outside ASCII on the screen into ASCII: the typographic characters
+/// of the texts, and any other character of a record's own words.
+fn fold_ascii(frame: &mut Frame<'_>) {
+    for cell in &mut frame.buffer_mut().content {
+        if !cell.symbol().is_ascii() {
+            let folded = ascii_of(cell.symbol());
+            cell.set_symbol(&folded);
+        }
+    }
+}
+
+/// A rule that touches the frame on both sides, `width` columns wide.
+pub(super) fn rule_of(pal: Pal, width: u16) -> String {
+    format!(
+        "{}{}{}",
+        pal.icon(Icon::Lt),
+        pal.icon(Icon::H)
+            .repeat(usize::from(width.saturating_sub(2))),
+        pal.icon(Icon::Rt)
+    )
 }
 
 fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
@@ -312,7 +436,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         bar,
         2,
         1,
-        "▟",
+        pal.icon(Icon::Logo),
         pal.accent().add_modifier(Modifier::BOLD),
     );
     put(frame, bar, 4, 1, "Minifactory", pal.bold());
@@ -333,7 +457,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         bar,
         2,
         3,
-        "▣",
+        pal.icon(Icon::Drive),
         if on_project { pal.sel() } else { pal.faint() },
     );
     put(
@@ -345,19 +469,27 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         if on_project { pal.sel() } else { pal.dim() },
     );
     if on_project {
-        put(frame, bar, nw.saturating_sub(3), 3, "⌄", pal.sel());
+        put(
+            frame,
+            bar,
+            nw.saturating_sub(3),
+            3,
+            pal.icon(Icon::Chevron),
+            pal.sel(),
+        );
     }
     let low = area.height;
     // Entries and section names take rows 5 on, the two counts the third and second rows
     // from the bottom. When they do not all fit, the blank rows before the section names
     // give way first: at the 20 rows DEC-0060 allows, that is enough to keep the counts.
     let rows = |gaps: u16| {
-        let entries = side.top.len() + side.workshop.len() + side.ledger.len();
+        // The pages of the three lists, and Settings under them.
+        let entries = side.top.len() + side.workshop.len() + side.ledger.len() + 1;
         u16::try_from(entries)
             .unwrap_or(u16::MAX)
             .saturating_add(2 + gaps)
     };
-    let gap = u16::from(5 + rows(2) <= low.saturating_sub(3));
+    let gap = u16::from(5 + rows(3) <= low.saturating_sub(3));
     let mut y = 5;
     let entry = |frame: &mut Frame<'_>, y: u16, page: Page, count: Option<usize>| {
         let on = page == app.page;
@@ -384,7 +516,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         } else {
             attr
         };
-        put(frame, bar, 2, y, page.glyph(), glyph);
+        put(frame, bar, 2, y, pal.icon(page.glyph()), glyph);
         put(frame, bar, 4, y, page.title(), attr);
         if let Some(n) = count.filter(|n| *n > 0) {
             let text = n.to_string();
@@ -423,6 +555,10 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
         entry(frame, y, e.page, e.count);
         y += 1;
     }
+    // Settings closes the list of pages, a blank row under the last of them when there is room.
+    y += gap;
+    entry(frame, y, Page::Settings, None);
+    y += 1;
     // Below the 20 rows the view asks for, the counts give way to the last entry (Home
     // and `status` carry them).
     if y <= low.saturating_sub(3) {
@@ -431,7 +567,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             bar,
             2,
             low.saturating_sub(3),
-            &format!("◍ {} running", side.running),
+            &format!("{} {} running", pal.icon(Icon::Running), side.running),
             pal.yellow(),
         );
         put(
@@ -439,7 +575,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             bar,
             2,
             low.saturating_sub(2),
-            &format!("○ {} queued", side.queued),
+            &format!("{} {} queued", pal.icon(Icon::Ready), side.queued),
             pal.dim(),
         );
     }
@@ -465,7 +601,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                         .iter()
                         .zip(&columns)
                         .map(|(column, cards)| BoardColumn {
-                            glyph: column.glyph(),
+                            glyph: column.glyph().into(),
                             title: column.title(),
                             cards: cards.iter().map(mission_view).collect(),
                         })
@@ -498,6 +634,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
+        Page::Settings => super::settings_draw::draw_settings(frame, win, app, pal),
         Page::Questions => {
             topbar(frame, win, "Questions", None, pal);
             let rows: Vec<ListRow> = app.questions_shown().iter().map(question_row).collect();
@@ -513,7 +650,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                         .iter()
                         .zip(&columns)
                         .map(|(column, cards)| BoardColumn {
-                            glyph: column.glyph(),
+                            glyph: column_mark(*column),
                             title: column.title(),
                             cards: cards.iter().map(session_view).collect(),
                         })
@@ -531,7 +668,13 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
 
 /// The title on the left, and on the right the layouts the page has, the current one
 /// highlighted, then the key that switches them.
-fn topbar(frame: &mut Frame<'_>, win: Rect, title: &str, layout: Option<Layout>, pal: Pal) {
+pub(super) fn topbar(
+    frame: &mut Frame<'_>,
+    win: Rect,
+    title: &str,
+    layout: Option<Layout>,
+    pal: Pal,
+) {
     put(frame, win, 2, 0, title, pal.bold());
     let Some(layout) = layout else {
         return;
@@ -579,10 +722,22 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     let snapshot = &app.snapshot;
     let n = counts(snapshot);
     let stats = [
-        (format!("◆ {} need you", n.need), pal.accent()),
-        (format!("◍ {} running", n.running), pal.yellow()),
-        (format!("○ {} queued", n.queued), pal.dim()),
-        (format!("● {} done", n.done), pal.green()),
+        (
+            format!("{} {} need you", pal.icon(Icon::Needs), n.need),
+            pal.accent(),
+        ),
+        (
+            format!("{} {} running", pal.icon(Icon::Running), n.running),
+            pal.yellow(),
+        ),
+        (
+            format!("{} {} queued", pal.icon(Icon::Ready), n.queued),
+            pal.dim(),
+        ),
+        (
+            format!("{} {} done", pal.icon(Icon::Done), n.done),
+            pal.green(),
+        ),
     ];
     let rows = inbox(snapshot, app.now());
     let live = running_now(snapshot, app.now());
@@ -609,6 +764,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     boxed(
         frame,
         card,
+        pal,
         if focus { pal.accent() } else { pal.faint() },
         Some("Needs you"),
     );
@@ -637,7 +793,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         } else {
             (pal.accent(), pal.dim(), pal.fg(), pal.faint())
         };
-        put(frame, card, 2, y, "◆", glyph);
+        put(frame, card, 2, y, pal.icon(Icon::Needs), glyph);
         put(frame, card, 4, y, &row.id, id);
         // The short fact is flush right and whole up to 24 cells; the title keeps what is left.
         let short = clip(&row.short, 24);
@@ -668,13 +824,13 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         return;
     }
     let card2 = within(win, Rect::new(win.x + cx, win.y + top, cw, live_h));
-    boxed(frame, card2, pal.faint(), Some("Running now"));
+    boxed(frame, card2, pal, pal.faint(), Some("Running now"));
     if live.is_empty() {
         put(frame, card2, 2, 2, "Nothing runs.", pal.dim());
     }
     for (i, session) in live.iter().take(live_shown).enumerate() {
         let y = u16::try_from(2 + i).unwrap_or(2);
-        put(frame, card2, 2, y, "◍", pal.yellow());
+        put(frame, card2, 2, y, pal.spin(), pal.yellow());
         put(frame, card2, 4, y, &session.mission, pal.dim());
         let text = format!("{} · {}", session.role, session.title);
         put(
@@ -732,7 +888,7 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             );
         }
         let sel = |style: Style| if on { pal.sel() } else { style };
-        put(frame, win, 2, y, "◆", sel(pal.accent()));
+        put(frame, win, 2, y, pal.icon(Icon::Needs), sel(pal.accent()));
         put(frame, win, 4, y, &row.id, sel(pal.dim()));
         let age_w = 6;
         let age = format!("{:>age_w$}", row.age);
@@ -781,7 +937,7 @@ struct CardView {
     id: String,
     corner: String,
     corner_tone: Tone,
-    glyph: &'static str,
+    glyph: Mark,
     glyph_tone: Tone,
     title: String,
     line: String,
@@ -790,7 +946,7 @@ struct CardView {
 }
 
 struct BoardColumn {
-    glyph: &'static str,
+    glyph: Mark,
     title: &'static str,
     cards: Vec<CardView>,
 }
@@ -835,7 +991,7 @@ fn mission_view(card: &MissionCard) -> CardView {
         id: card.id.clone(),
         corner: card.corner.clone(),
         corner_tone: if card.live { Tone::Yellow } else { Tone::Faint },
-        glyph: mission_glyph(card.state),
+        glyph: mission_glyph(card.state).into(),
         glyph_tone: mission_tone(card.state),
         title: card.title.clone(),
         line: card.line.clone(),
@@ -853,7 +1009,7 @@ fn session_view(card: &SessionCard) -> CardView {
         } else {
             Tone::Faint
         },
-        glyph: card.column.glyph(),
+        glyph: column_mark(card.column),
         glyph_tone: session_tone(card.column),
         title: format!("{} · {}", card.role, card.mission),
         line: card.line.clone(),
@@ -879,7 +1035,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
     for (ci, column) in columns.iter().enumerate() {
         let x = 1 + u16::try_from(ci).unwrap_or(0) * cw;
         let focus = ci == cursor.col && focus_content;
-        let head = format!("{} {}", column.glyph, column.title);
+        let head = format!("{} {}", column.glyph.show(&pal), column.title);
         put(
             frame,
             win,
@@ -915,6 +1071,7 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
             boxed(
                 frame,
                 rect,
+                pal,
                 if on { pal.accent() } else { pal.faint() },
                 None,
             );
@@ -967,7 +1124,14 @@ fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: 
             pal.tone(view.corner_tone),
         );
     }
-    put(frame, card, 2, 2, view.glyph, pal.tone(view.glyph_tone));
+    put(
+        frame,
+        card,
+        2,
+        2,
+        &view.glyph.show(&pal),
+        pal.tone(view.glyph_tone),
+    );
     let title = if on { pal.bold() } else { pal.fg() };
     put(
         frame,
@@ -985,30 +1149,37 @@ fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: 
         &clip(&view.line, iw),
         pal.tone(view.line_tone),
     );
-    put(frame, card, 2, 4, &clip(&view.foot, iw), pal.faint());
+    put(
+        frame,
+        card,
+        2,
+        4,
+        &clip(&pal.bars(&view.foot), iw),
+        pal.faint(),
+    );
 }
 
 /// A row of a list: its glyph, identifier and title, the pills on the right and the age.
 struct ListRow {
-    glyph: &'static str,
+    glyph: Mark,
     glyph_tone: Tone,
     id: String,
     title: String,
-    pills: Vec<(String, Tone, String)>,
+    pills: Vec<(Mark, Tone, String)>,
     age: String,
 }
 
 fn mission_row(card: &MissionCard) -> ListRow {
     let mut pills = Vec::new();
     if card.asked {
-        pills.push(("◆".to_owned(), Tone::Accent, "needs you".to_owned()));
+        pills.push((Icon::Needs.into(), Tone::Accent, "needs you".to_owned()));
     }
     if card.state == MissionState::Held {
-        pills.push(("‖".to_owned(), Tone::Orange, "held".to_owned()));
+        pills.push((Icon::Held.into(), Tone::Orange, "held".to_owned()));
     }
     if card.round > 0 {
         pills.push((
-            "·".to_owned(),
+            Icon::Dot.into(),
             Tone::Violet,
             format!("round {}", card.round),
         ));
@@ -1019,13 +1190,17 @@ fn mission_row(card: &MissionCard) -> ListRow {
         } else {
             Tone::Violet
         };
-        pills.push(("·".to_owned(), tone, card.lane.clone()));
+        pills.push((Icon::Dot.into(), tone, card.lane.clone()));
     }
     if !card.difficulty.is_empty() {
-        pills.push((bars(&card.difficulty), Tone::Dim, card.difficulty.clone()));
+        pills.push((
+            Mark::Bars(bars(&card.difficulty)),
+            Tone::Dim,
+            card.difficulty.clone(),
+        ));
     }
     ListRow {
-        glyph: mission_glyph(card.state),
+        glyph: mission_glyph(card.state).into(),
         glyph_tone: mission_tone(card.state),
         id: card.id.clone(),
         title: card.title.clone(),
@@ -1035,7 +1210,7 @@ fn mission_row(card: &MissionCard) -> ListRow {
 }
 
 fn session_row(card: &SessionCard) -> ListRow {
-    let (glyph, tone) = card.mission_state.map_or(("·", Tone::Dim), |state| {
+    let (glyph, tone) = card.mission_state.map_or((Icon::Dot, Tone::Dim), |state| {
         (mission_glyph(state), mission_tone(state))
     });
     let how = if card.line == card.mission_title {
@@ -1044,14 +1219,14 @@ fn session_row(card: &SessionCard) -> ListRow {
         format!(" · {}", card.line)
     };
     ListRow {
-        glyph: card.column.glyph(),
+        glyph: column_mark(card.column),
         glyph_tone: session_tone(card.column),
         id: card.id.clone(),
         title: format!("{} of {}{how}", capitalised(&card.role), card.mission_title),
         pills: vec![
-            (glyph.to_owned(), tone, card.mission.clone()),
-            ("▸".to_owned(), Tone::Dim, card.role.clone()),
-            ("·".to_owned(), Tone::Dim, card.host.clone()),
+            (glyph.into(), tone, card.mission.clone()),
+            (Icon::Session.into(), Tone::Dim, card.role.clone()),
+            (Icon::Host.into(), Tone::Dim, card.host.clone()),
         ],
         age: card.corner.clone(),
     }
@@ -1074,11 +1249,15 @@ fn initiative_row(row: &InitiativeRow) -> ListRow {
         Tone::Accent
     };
     ListRow {
-        glyph: row.glyph,
+        glyph: row.glyph.into(),
         glyph_tone: initiative_tone(row.status),
         id: row.id.clone(),
         title: row.title.clone(),
-        pills: vec![(row.bar.clone(), tone, format!("{}/{}", row.done, row.total))],
+        pills: vec![(
+            Mark::Bars(row.bar.clone()),
+            tone,
+            format!("{}/{}", row.done, row.total),
+        )],
         age: String::new(),
     }
 }
@@ -1091,14 +1270,14 @@ fn drive_row(row: &DriveRow) -> ListRow {
         Tone::Dim
     };
     ListRow {
-        glyph: "▣",
+        glyph: Icon::Drive.into(),
         glyph_tone: if cleaned { Tone::Faint } else { Tone::Fg },
         id: row.id.clone(),
         title: row.name.clone(),
         pills: vec![
-            ("·".to_owned(), scope, row.scope.to_owned()),
+            (Icon::Dot.into(), scope, row.scope.to_owned()),
             (
-                "·".to_owned(),
+                Icon::Dot.into(),
                 if cleaned { Tone::Faint } else { Tone::Green },
                 row.state.to_owned(),
             ),
@@ -1118,18 +1297,18 @@ fn note_row(row: &NoteRow) -> ListRow {
         _ => Tone::Dim,
     };
     ListRow {
-        glyph: "✎",
+        glyph: Icon::Note.into(),
         glyph_tone: if row.live { Tone::Fg } else { Tone::Dim },
         id: row.id.clone(),
         title: row.title.clone(),
         pills: vec![
-            ("·".to_owned(), kind, row.word.to_owned()),
+            (Icon::Dot.into(), kind, row.word.to_owned()),
             (
-                "·".to_owned(),
+                Icon::Dot.into(),
                 if row.live { Tone::Dim } else { Tone::Green },
                 row.status.to_owned(),
             ),
-            ("·".to_owned(), Tone::Dim, row.scope.clone()),
+            (Icon::Dot.into(), Tone::Dim, row.scope.clone()),
         ],
         age: row.age.clone(),
     }
@@ -1147,11 +1326,11 @@ pub(super) const fn decision_tone(status: DecisionStatus) -> Tone {
 fn decision_row(row: &DecisionRow) -> ListRow {
     let tone = decision_tone(row.status);
     ListRow {
-        glyph: "◇",
+        glyph: Icon::Decision.into(),
         glyph_tone: tone,
         id: row.id.clone(),
         title: row.title.clone(),
-        pills: vec![("·".to_owned(), tone, row.status.as_str().to_owned())],
+        pills: vec![(Icon::Dot.into(), tone, row.status.as_str().to_owned())],
         age: String::new(),
     }
 }
@@ -1159,16 +1338,16 @@ fn decision_row(row: &DecisionRow) -> ListRow {
 fn question_row(row: &QuestionRow) -> ListRow {
     let mut pills = Vec::new();
     if row.blocking {
-        pills.push(("·".to_owned(), Tone::Accent, "blocking".to_owned()));
+        pills.push((Icon::Dot.into(), Tone::Accent, "blocking".to_owned()));
     }
-    pills.push(("·".to_owned(), Tone::Dim, row.scope.clone()));
+    pills.push((Icon::Dot.into(), Tone::Dim, row.scope.clone()));
     pills.push(if row.open {
-        ("◆".to_owned(), Tone::Accent, "open".to_owned())
+        (Icon::Needs.into(), Tone::Accent, "open".to_owned())
     } else {
-        ("✓".to_owned(), Tone::Green, "answered".to_owned())
+        (Icon::Check.into(), Tone::Green, "answered".to_owned())
     });
     ListRow {
-        glyph: if row.open { "◆" } else { "✓" },
+        glyph: if row.open { Icon::Wait } else { Icon::Check }.into(),
         glyph_tone: if row.open { Tone::Accent } else { Tone::Green },
         id: row.id.clone(),
         title: row.title.clone(),
@@ -1214,33 +1393,51 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
             );
         }
         let sel = |style: Style| if on { pal.sel() } else { style };
-        put(frame, win, 2, y, row.glyph, sel(pal.tone(row.glyph_tone)));
+        put(
+            frame,
+            win,
+            2,
+            y,
+            &row.glyph.show(&pal),
+            sel(pal.tone(row.glyph_tone)),
+        );
         put(frame, win, 4, y, &row.id, sel(pal.dim()));
         let age = format!("{:>7}", row.age);
         let mut x = win.width.saturating_sub(2 + width_of(&age));
         put(frame, win, x, y, &age, sel(pal.faint()));
         x = x.saturating_sub(2);
         // Pills from the right edge leftwards, while the title keeps room.
-        for (dot, tone, text) in row.pills.iter().rev() {
-            let width = width_of(dot) + width_of(text) + 3;
+        for (mark, tone, text) in row.pills.iter().rev() {
+            let dot = mark.show(&pal);
+            // The Powerline caps of Nerd Font round the grey cell, one column each.
+            let caps = pal.icons.caps();
+            let round = if caps.is_some() { 2 } else { 0 };
+            let width = width_of(&dot) + width_of(text) + 3 + round;
             if x.saturating_sub(width) < title_x + 20 {
                 break;
             }
             x -= width;
+            let inner = x + round / 2;
+            let body = width - round;
+            if let Some((left, right)) = caps {
+                let cap = pal.pill_cap();
+                put(frame, win, x, y, left, cap);
+                put(frame, win, x + width - 1, y, right, cap);
+            }
             // The grey cell of the pill, the dot in its tone and the word, as the prototype.
             put(
                 frame,
                 win,
-                x,
+                inner,
                 y,
-                &" ".repeat(usize::from(width)),
+                &" ".repeat(usize::from(body)),
                 pal.pill(Tone::Dim),
             );
-            put(frame, win, x + 1, y, dot, pal.pill(*tone));
+            put(frame, win, inner + 1, y, &dot, pal.pill(*tone));
             put(
                 frame,
                 win,
-                x + 2 + width_of(dot),
+                inner + 2 + width_of(&dot),
                 y,
                 text,
                 pal.pill(Tone::Dim),
@@ -1332,9 +1529,17 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
     } else {
         let mut keys = vec![
             ("1-9", "pages"),
+            ("0", "settings"),
             ("Tab", "sidebar"),
             ("↑↓←→", "move"),
-            ("⏎", "open"),
+            (
+                "⏎",
+                if app.page == Page::Settings {
+                    "change"
+                } else {
+                    "open"
+                },
+            ),
         ];
         if app.page.has_layouts() {
             keys.push(("t", "list/board"));
@@ -1365,6 +1570,9 @@ fn draw_bottom(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) 
         notes.push("read-only".to_owned());
     }
     if let Some(note) = app.saved.note() {
+        notes.push(one_line(note));
+    }
+    if let Some(note) = app.settings.note() {
         notes.push(one_line(note));
     }
     let strays = app.snapshot.strays.len();
@@ -1436,7 +1644,7 @@ fn draw_chooser(frame: &mut Frame<'_>, area: Rect, chooser: &Chooser, app: &App,
             } else {
                 app.viewing.as_ref() == Some(&choice.name)
             };
-            let mark = if shown { "●" } else { " " };
+            let mark = if shown { pal.icon(Icon::Done) } else { " " };
             let text = match &choice.error {
                 Some(error) => format!(
                     "{mark} {}  unreadable: {error}  {}",
@@ -1467,7 +1675,7 @@ fn draw_chooser(frame: &mut Frame<'_>, area: Rect, chooser: &Chooser, app: &App,
         height,
     );
     frame.render_widget(Clear, rect);
-    boxed(frame, rect, pal.accent(), None);
+    boxed(frame, rect, pal, pal.accent(), None);
     let room = usize::from(width.saturating_sub(6));
     put(frame, rect, 3, 1, "Projects", pal.bold());
     let mut y = 2;
@@ -1498,6 +1706,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "",
         "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
         "          Drives, Notebooks, Decisions, Questions",
+        "0         Settings: theme, icons, motion",
         "Tab       sidebar / content",
         "Up from the first page: the project selector (⏎ lists the projects)",
         "↑↓ j k    move          ←→  columns of a board",
@@ -1525,7 +1734,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         width,
         height,
     );
-    boxed(frame, rect, pal.accent(), None);
+    boxed(frame, rect, pal, pal.accent(), None);
     for (i, line) in lines.iter().enumerate() {
         let style = if i == 0 { pal.fg() } else { pal.dim() };
         put(

@@ -2,11 +2,12 @@
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 
 use super::app::App;
 use super::draw::{Pal, boxed, put, width_of};
 use super::editor::Editor;
+use super::icons::Icon;
 use super::views::ViewPage;
 
 /// The row of the tabs, in the window under the title bar and its blank row.
@@ -115,12 +116,12 @@ pub(super) fn draw_editor(frame: &mut Frame<'_>, area: Rect, editor: &Editor, pa
         },
         editor.page.key()
     );
-    boxed(frame, rect, pal.accent(), Some(&title));
+    boxed(frame, rect, pal, pal.accent(), Some(&title));
     let on_name = editor.at == 0;
     put(frame, rect, 3, 2, "Name", pal.dim());
     let inner = usize::from(width.saturating_sub(15));
     let shown: String = editor.name.chars().take(inner.saturating_sub(1)).collect();
-    let cursor = if on_name { "▏" } else { "" };
+    let cursor = if on_name { pal.icon(Icon::Caret) } else { "" };
     put(
         frame,
         rect,

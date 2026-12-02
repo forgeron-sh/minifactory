@@ -1,5 +1,7 @@
 //! The state of the shell and what each key does to it. No terminal here.
 
+use std::time::Duration;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use minifactory_model::{DecisionStatus, MissionState, NumberedId, Resolution, Timestamp};
 
@@ -10,10 +12,12 @@ use super::ledger::{
     DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow, decisions, drives, initiatives,
     notes, questions,
 };
+use super::look::Look;
 use super::model::Snapshot;
 use super::pages::{Layout, MissionCard, Page, SessionCard, inbox, missions, sessions};
 use super::saved::SavedViews;
 use super::selector::{Choice, ProjectList};
+use super::settings::{Refusal, Settings, Values};
 use super::theme::{Depth, Theme};
 use super::ticket::{Kind as TicketKind, Ticket};
 use super::views::{
@@ -215,6 +219,7 @@ pub struct App {
     pub notebooks: Cursor,
     pub decisions: Cursor,
     pub questions: Cursor,
+    pub settings_page: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
@@ -242,6 +247,12 @@ pub struct App {
     own_read_only: bool,
     /// How many colours the terminal shows.
     pub depth: Depth,
+    /// The theme, the icon set and the switches of the Settings page.
+    pub look: Look,
+    /// Where they are kept, in `view.toml`, with the layout of each page.
+    pub settings: Settings,
+    /// The time since the view started, which the spinner turns with.
+    pub clock: Duration,
 }
 
 /// Where a record opened as a ticket stands for the acts: what a page would say of it.
@@ -289,6 +300,7 @@ impl App {
             notebooks: Cursor::default(),
             decisions: Cursor::default(),
             questions: Cursor::default(),
+            settings_page: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             tickets: Vec::new(),
@@ -304,12 +316,36 @@ impl App {
             editor: None,
             own_read_only: false,
             depth: Depth::Rich,
+            look: Look::default(),
+            settings: Settings::none(),
+            clock: Duration::ZERO,
         }
     }
 
-    /// The theme the screen is drawn in.
-    pub const fn theme(&self) -> Theme {
-        Theme::Ember
+    /// The clock in tenths of a second, which every motion follows.
+    pub fn tick(&self) -> u64 {
+        u64::try_from(self.clock.as_millis() / 100).unwrap_or(u64::MAX)
+    }
+
+    /// The same app, drawn with `look`.
+    #[cfg(test)]
+    #[must_use]
+    pub fn with_look(self, look: Look) -> Self {
+        Self { look, ..self }
+    }
+
+    /// The same app, with the choices that `settings` holds: the look and the layout of
+    /// each page.
+    #[must_use]
+    pub fn with_settings(self, settings: Settings) -> Self {
+        let values = settings.values();
+        Self {
+            look: values.look,
+            missions_layout: values.missions,
+            sessions_layout: values.sessions,
+            settings,
+            ..self
+        }
     }
 
     /// The same app, on a terminal with `depth` colours.
@@ -505,6 +541,7 @@ impl App {
             Page::Notebooks => &self.notebooks,
             Page::Decisions => &self.decisions,
             Page::Questions => &self.questions,
+            Page::Settings => &self.settings_page,
         }
     }
 
@@ -519,6 +556,7 @@ impl App {
             Page::Notebooks => &mut self.notebooks,
             Page::Decisions => &mut self.decisions,
             Page::Questions => &mut self.questions,
+            Page::Settings => &mut self.settings_page,
         }
     }
 
@@ -547,6 +585,7 @@ impl App {
             Page::Notebooks => Shape::List(self.notes_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Questions => Shape::List(self.questions_shown().len()),
+            Page::Settings => Shape::List(super::settings_draw::ROWS),
         }
     }
 
@@ -612,6 +651,7 @@ impl App {
                 .questions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Question)),
+            Page::Settings => None,
         }
     }
 
@@ -1169,21 +1209,123 @@ impl App {
             Action::Left => self.move_col(false),
             Action::Right => self.move_col(true),
             Action::Tab => self.focus = Focus::Sidebar,
+            Action::Enter if self.page == Page::Settings => self.apply_row(),
             Action::Enter => self.open(),
             Action::Layout => match self.page {
-                Page::Missions => self.missions_layout = self.missions_layout.other(),
-                Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
+                Page::Missions | Page::Sessions => self.switch_layout(),
                 Page::Home
                 | Page::Inbox
                 | Page::Initiatives
                 | Page::Drives
                 | Page::Notebooks
                 | Page::Decisions
-                | Page::Questions => {}
+                | Page::Questions
+                | Page::Settings => {}
             },
             Action::BackTab | Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
         }
         self.clamp();
+    }
+
+    /// What `view.toml` holds as the app stands now.
+    const fn values(&self) -> Values {
+        Values {
+            look: self.look,
+            missions: self.missions_layout,
+            sessions: self.sessions_layout,
+        }
+    }
+
+    /// Why a setting cannot be changed now, when that is so: one line.
+    fn settings_refusal(&self) -> Option<String> {
+        if self.viewing.is_some() {
+            Some(
+                "cannot change settings: a project opened from the selector is only read"
+                    .to_owned(),
+            )
+        } else if self.read_only && self.context.back {
+            Some("cannot change settings: a project opened from view --all is only read".to_owned())
+        } else if self.read_only {
+            Some("cannot change settings: the view is read-only".to_owned())
+        } else {
+            self.settings
+                .refusal()
+                .map(|refusal| refusal.line().to_owned())
+        }
+    }
+
+    /// `t`: the other layout of the current page, kept in `view.toml` unless nothing may be
+    /// written, and then for the session only. A file that was refused refuses the change
+    /// too, so it is never overwritten.
+    fn switch_layout(&mut self) {
+        if let Some(Refusal::File(line)) = self.settings.refusal() {
+            self.result = Some(line.clone());
+            return;
+        }
+        let before = self.values();
+        match self.page {
+            Page::Missions => self.missions_layout = self.missions_layout.other(),
+            Page::Sessions => self.sessions_layout = self.sessions_layout.other(),
+            Page::Home
+            | Page::Inbox
+            | Page::Initiatives
+            | Page::Drives
+            | Page::Notebooks
+            | Page::Decisions
+            | Page::Questions
+            | Page::Settings => return,
+        }
+        if self.read_only || self.settings.refusal().is_some() {
+            return;
+        }
+        if let Err(why) = self.settings.save(self.values()) {
+            self.missions_layout = before.missions;
+            self.sessions_layout = before.sessions;
+            self.result = Some(why);
+        }
+    }
+
+    /// Enter on a row of the Settings page: a theme applies at once, a switch toggles and
+    /// Icons cycles. The change is kept in `view.toml`, or refused with one line.
+    fn apply_row(&mut self) {
+        if let Some(line) = self.settings_refusal() {
+            self.result = Some(line);
+            return;
+        }
+        let mut look = self.look;
+        let said = match self.cursor_of(Page::Settings).list {
+            at @ 0..=5 => {
+                let Some(theme) = Theme::ALL.get(at).copied() else {
+                    return;
+                };
+                look.theme = theme;
+                format!("theme {}", theme.name())
+            }
+            6 => {
+                look.motion = !look.motion;
+                format!("motion {}", on_off(look.motion))
+            }
+            7 => {
+                look.backdrop = !look.backdrop;
+                format!("forge background {}", on_off(look.backdrop))
+            }
+            8 => {
+                look.icons = look.icons.next();
+                format!("icons {}", look.icons.label())
+            }
+            _ => return,
+        };
+        let values = Values {
+            look,
+            ..self.values()
+        };
+        match self.settings.save(values) {
+            Ok(()) => {
+                self.look = look;
+                self.result = Some(said);
+            }
+            Err(why) => self.result = Some(why),
+        }
     }
 
     fn move_row(&mut self, down: bool) {
@@ -1278,4 +1420,8 @@ impl App {
             ticket.reread(&self.snapshot);
         }
     }
+}
+
+const fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
 }

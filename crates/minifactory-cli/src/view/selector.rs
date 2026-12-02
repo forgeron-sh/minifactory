@@ -46,6 +46,12 @@ impl<'a> Switcher<'a> {
     }
 
     /// The store being read now.
+    /// Where `projects.toml` is, or why it has no place: the other files of the view sit
+    /// beside it.
+    pub fn file(&self) -> &Result<PathBuf, String> {
+        &self.file
+    }
+
     pub fn store(&self) -> &Store {
         self.other.as_ref().map_or(self.home, |(_, store)| store)
     }
