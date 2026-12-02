@@ -1,7 +1,7 @@
 +++
 id = "MIS-0095"
 title = "Hardening of the lock, sync, merge and worktree: a signal releases the store lock, cleaned content and an unborn base block nothing, sync refuses the coder and the fixer"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

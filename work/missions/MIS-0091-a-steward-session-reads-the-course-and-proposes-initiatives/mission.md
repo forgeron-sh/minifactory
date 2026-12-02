@@ -1,7 +1,7 @@
 +++
 id = "MIS-0091"
 title = "Steward: a fifth role, launched by `run --steward`, writes only draft initiatives that gather notes and non-blocking project questions"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
