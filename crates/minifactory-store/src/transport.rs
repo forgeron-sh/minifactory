@@ -706,9 +706,34 @@ impl Store {
         self.run_git("push", &args)
     }
 
-    /// Pushes the ref of drive `id` and the drive counter ref, in one atomic push.
-    pub fn push_drive(&self, _remote: &str, _id: DriveId) -> Result<(), StoreError> {
-        Ok(())
+    /// Pushes the ref of drive `id` and the drive counter ref, in one atomic push, under
+    /// the rules of [`Self::push_one`]: nothing else is sent, so a ref diverged elsewhere
+    /// stops nothing, and a counter another clone moved makes the push fail whole, the
+    /// authority's refs unchanged. The drive's content ref is not sent: a drive created
+    /// here has none.
+    pub fn push_drive(&self, remote: &str, id: DriveId) -> Result<(), StoreError> {
+        let reference = layout::ref_of(id);
+        let counter = layout::counter_ref(EntityKind::Drive);
+        let refspecs = {
+            let _held = self.lock()?;
+            let mut refspecs = Vec::new();
+            for name in [&reference, &counter] {
+                let head = self
+                    .head_of(name)
+                    .map_err(|err| match err {
+                        StoreError::Git { .. } => StoreError::corrupt(name, err.to_string()),
+                        other => other,
+                    })?
+                    .ok_or_else(|| StoreError::Missing {
+                        reference: name.clone(),
+                    })?;
+                refspecs.push(format!("{head}:{name}"));
+            }
+            refspecs
+        };
+        let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
+        args.extend(refspecs.iter().map(String::as_str));
+        self.run_git("push", &args)
     }
 
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote

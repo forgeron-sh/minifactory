@@ -1321,8 +1321,17 @@ fn project_drive_fails_on_a_drive_ref_it_cannot_read() {
         &store,
         Drive::new(drv(2), "project", Scope::Project, Layout::Free),
     );
-    // DRV-0001 is damaged: a commit with no state in it.
-    repo.write_commit(&ref_of(drv(1)), None, "{}", "not json");
+    // DRV-0001 is a drive the model refuses: a project drive naming a session. It is
+    // listed, since it is a drive's state, but cannot be read.
+    let mut damaged = Drive::new(drv(1), "project", Scope::Project, Layout::Free);
+    damaged.session = Some(ses(1));
+    let state = serde_json::to_string(&damaged).unwrap();
+    let event = serde_json::to_string(&Record::<Drive, minifactory_model::DriveEvent>::Created(
+        damaged,
+    ))
+    .unwrap();
+    repo.write_commit(&ref_of(drv(1)), None, &event, &state);
+    assert_eq!(store.list::<DriveId>().unwrap().ids, [drv(1), drv(2)]);
     let err = store.project_drive().unwrap_err();
     assert!(err.to_string().contains("DRV-0001"), "{err}");
 }
