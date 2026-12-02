@@ -11,6 +11,7 @@ use crate::id::{InitiativeId, MissionId, QuestionId, SessionId};
 use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
+use crate::rule::RuleName;
 
 /// Options are numbered from 1 so the human can name one: one digit each.
 pub const MAX_OPTIONS: usize = 9;
@@ -48,6 +49,10 @@ pub struct Question {
     pub blocking: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<NoteLink>,
+    /// The rule of DEC-0050 that asked it. A question written before rules has none, and
+    /// its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<RuleName>,
 }
 
 /// The serde default of `blocking`: a question stored before DEC-0049 blocks.
@@ -185,6 +190,7 @@ impl Question {
             answer: None,
             blocking: true,
             links: Vec::new(),
+            rule: None,
         })
     }
 
@@ -231,6 +237,7 @@ impl Question {
             answer: None,
             blocking,
             links,
+            rule: None,
         })
     }
 

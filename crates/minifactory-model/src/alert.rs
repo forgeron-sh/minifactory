@@ -10,6 +10,7 @@ use crate::id::{AlertId, EntityId};
 use crate::note::{Level, NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
+use crate::rule::RuleName;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +52,10 @@ pub struct Alert {
     pub level: Level,
     pub acknowledged: Option<StatusRecord>,
     pub closed: Option<StatusRecord>,
+    /// The rule of DEC-0050 that raised it. An alert written before rules has none, and
+    /// its snapshot does not write the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<RuleName>,
 }
 
 impl Alert {
@@ -82,6 +87,7 @@ impl Alert {
             level,
             acknowledged: None,
             closed: None,
+            rule: None,
         })
     }
 

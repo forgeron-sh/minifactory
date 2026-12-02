@@ -16,6 +16,9 @@ thiserror.workspace = true
 # Derive only: the snapshot an entity ref holds must have a stable format, which the
 # store writes and a reader parses back without replaying events.
 serde.workspace = true
+# Reads the text of `.minifactory/rules.toml` (DEC-0050) into a closed `RuleSet`: parsing a
+# text is not I/O, and keeping every refusal of the file here tests them in one place.
+toml.workspace = true
 
 [dev-dependencies]
 # Tests read and write snapshots in a concrete format; the library does not pick one.
