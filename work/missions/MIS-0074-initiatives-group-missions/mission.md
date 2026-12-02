@@ -1,7 +1,7 @@
 +++
 id = "MIS-0074"
 title = "Initiatives: the INI record, its commands, and list and show"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
