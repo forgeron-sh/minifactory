@@ -1,7 +1,7 @@
 +++
 id = "MIS-0083"
 title = "Initiatives: an initiative groups missions under one goal, and the human moves its status"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"

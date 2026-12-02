@@ -1,7 +1,7 @@
 +++
 id = "MIS-0084"
 title = "Notes: notes and questions are written and read at an initiative's scope"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
