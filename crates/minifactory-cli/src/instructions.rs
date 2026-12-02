@@ -190,12 +190,11 @@ mod tests {
 
     /// What every text names: how to read the work, how to ask, the notebook, and the
     /// commands it never runs.
-    const COMMON: [&str; 8] = [
+    const COMMON: [&str; 7] = [
         "minifactory show",
         "minifactory question ask",
         "--option",
         "MINIFACTORY_ANSWERS",
-        "minifactory notebook",
         "minifactory mission ready",
         "minifactory merge",
         "minifactory orchestrate",
@@ -218,6 +217,11 @@ mod tests {
                 "milestones/",
                 "minifactory show <MIL-ID>",
                 "git worktree list",
+                "minifactory notes --for",
+                "minifactory notes --scope",
+                "minifactory note claim",
+                "--blocking false",
+                "Notes written",
             ],
             "fixer" => &[
                 "minifactory show",
@@ -227,6 +231,11 @@ mod tests {
                 "minifactory checks",
                 "fixes/",
                 "minifactory show <FIX-ID>",
+                "minifactory notes --for",
+                "minifactory notes --scope",
+                "minifactory note claim",
+                "--blocking false",
+                "Notes written",
             ],
             "reviewer" => &[
                 "minifactory show",
@@ -407,5 +416,21 @@ mod tests {
         };
         assert_eq!(flatten(CODER), flatten(FIXER));
         assert_eq!(flatten(CODER), flatten(REVIEWER));
+    }
+
+    /// The coder and the fixer write notes and claim fixes; the drive holds only detail.
+    #[test]
+    fn the_coder_and_the_fixer_name_no_notebook_and_claim_with_their_item() {
+        for (role, text, item) in [
+            ("coder", CODER, "--link <MIL-ID>"),
+            ("fixer", FIXER, "--link <FIX-ID>"),
+        ] {
+            assert!(!text.to_lowercase().contains("notebook"), "{role}");
+            assert!(!text.contains("findings/<MIS-ID>"), "{role}");
+            assert!(!text.contains("Notebook candidates"), "{role}");
+            let claim = line_with(text, "minifactory note claim <ID>");
+            assert!(claim.contains(item), "{role}: {claim}");
+            assert!(text.contains("sets it fixed"), "{role}");
+        }
     }
 }
