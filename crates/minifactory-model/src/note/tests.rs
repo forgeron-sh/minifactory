@@ -744,7 +744,7 @@ fn each_refusal_of_a_value_lists_the_accepted_values() {
 
 #[test]
 fn a_line_refuses_the_unicode_line_and_paragraph_separators_and_accepts_a_space() {
-    for separator in ["t\u{2028}x", "t\u{2029}x", "\u{2028}", "title\u{2029}"] {
+    for separator in ["t\u{2028}x", "t\u{2029}x", "title\u{2029}", "\u{2028}x"] {
         assert_eq!(
             check_line("title", separator),
             Err(NoteError::LineControl { field: "title" }),
