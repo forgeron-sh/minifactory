@@ -17,7 +17,11 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 ## Check
 
-4. Run the repository's checks (format, lint with warnings denied, tests). Record exact results and counts.
+4. Read `notes/checks.md` in the mission folder and compare the commit it names with the reviewed head. Run the repository's checks by case, and state in `review.md` which case applied (DEC-0063):
+   - **Head is the recorded commit, the record is complete, CI on it is not red:** run format, lint with warnings denied, the tests the mission adds or changes, the old-code runs this review asks for, and your own attacks. Do not rerun the whole suite: the record stands in for it.
+   - **Head differs from the recorded commit, `notes/checks.md` is missing or incomplete, or CI on the commit is red:** run the whole suite (`cargo test --workspace --no-fail-fast`) too.
+   Record exact results and counts.
+   Measure the tests the mission adds (`--report-time` on the binary with a filter, or the time the runner prints). A test over 10 seconds with no reason in the mission or the report is a finding (DEC-0066); one with a reason is listed in the review.
 5. For each checklist line, find the test that makes it true by reading it, and name it. A line with no test, or with a test that cannot fail, is a finding.
 6. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, and that no existing assertion was weakened.
 7. Try to break the one or two riskiest invariants, starting from the mission's Review focus, with inputs from the classes the mission names, plus normal use and plausible misuse. A failed attempt is a result: record it and move on. Do not keep searching for an input that works.
@@ -50,7 +54,7 @@ Three more rules:
 Your standard is the previous fix brief, not the mission read again from the start.
 
 1. Run each item's proof of done at the new head. Verdict per item: `fixed` or `not fixed`, with output.
-2. Run the repository's checks. Check that the fix commits stay inside each item's scope and that no assertion was weakened. List every commit since the reviewed head.
+2. Run the repository's checks by the case of step 4 above, against the fixer's `notes/checks.md`. Check that the fix commits stay inside each item's scope and that no assertion was weakened. List every commit since the reviewed head.
 3. Inspect the fix diff only. A new problem inside it that passes the blocking tests blocks.
 4. A variant outside the input class the previous brief named is a note: the brief missed it, not the fixer. It blocks only when normal use produces it, or when the fix diff caused it. Everything else outside the fix diff is a note and never extends the loop.
 

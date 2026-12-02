@@ -506,9 +506,14 @@ mod tests {
     fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
         assert!(AUTHOR.contains("minifactory notes"));
         let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "2.1.0");
+        assert_eq!(version, "2.2.0");
         let changelog = include_str!("../../../instructions/CHANGELOG.md");
         assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 2.2.0")
+                .is_some_and(|at| changelog.find("## 2.1.0").is_some_and(|older| at < older))
+        );
         assert!(
             changelog
                 .find("## 2.1.0")
