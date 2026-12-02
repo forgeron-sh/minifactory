@@ -43,7 +43,8 @@ fn the_help_lists_work_then_read_in_their_order() {
     assert_eq!(
         under(&run.stdout, "Read"),
         [
-            "status", "view", "show", "logs", "log", "list", "search", "notes", "notebook", "diff"
+            "status", "view", "show", "logs", "log", "list", "search", "notes", "notebook", "diff",
+            "rules"
         ]
     );
     let all = headings(&run.stdout);

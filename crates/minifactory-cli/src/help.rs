@@ -55,6 +55,10 @@ const READ: Circle = Circle {
         ("notes", "The notes of every type, with filters"),
         ("notebook", "The open notes of the archive drive; see notes"),
         ("diff", "What changed between two saves of a drive"),
+        (
+            "rules",
+            "What each rule of .minifactory/rules.toml would do; writes nothing",
+        ),
     ],
 };
 
