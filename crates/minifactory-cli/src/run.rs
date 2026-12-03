@@ -1281,6 +1281,30 @@ fn outside_worktree_line(store: &Store, id: MissionId, role: Role) -> Option<Str
     ))
 }
 
+/// Why `run` could not launch a role now, and what to change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CannotLaunch {
+    pub why: String,
+    pub fix: Option<String>,
+}
+
+/// Whether `run` could launch each role now, and the file it judged them by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentReadiness {
+    pub file: Result<PathBuf, String>,
+    /// Author, coder, reviewer, fixer and steward, in that order.
+    pub roles: Vec<(Role, Result<(), CannotLaunch>)>,
+}
+
+/// Whether `run` could launch each role now, judged as `run --dry-run` judges a launch,
+/// by the configuration at `file`.
+pub fn agent_readiness(_store: &Store, file: Result<&Path, &str>) -> AgentReadiness {
+    AgentReadiness {
+        file: file.map(Path::to_path_buf).map_err(str::to_owned),
+        roles: Vec::new(),
+    }
+}
+
 /// What `minifactory run` was asked.
 pub struct Request<'a> {
     pub mission: &'a str,
