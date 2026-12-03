@@ -5,6 +5,7 @@ pub(crate) mod act;
 mod app;
 mod draw;
 mod editor;
+mod forge;
 pub(crate) mod icons;
 pub(crate) mod ledger;
 pub(crate) mod look;
@@ -22,6 +23,8 @@ mod views_draw;
 
 #[cfg(test)]
 mod act_tests;
+#[cfg(test)]
+mod forge_tests;
 #[cfg(test)]
 mod icons_tests;
 #[cfg(test)]
