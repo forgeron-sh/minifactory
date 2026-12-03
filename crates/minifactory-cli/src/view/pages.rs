@@ -366,6 +366,8 @@ pub struct MissionCard {
     pub lane: String,
     pub difficulty: String,
     pub round: u8,
+    /// How many merge rounds the mission has had (DEC-0042).
+    pub merge_rounds: u8,
     /// The age at the far right of a row.
     pub age: String,
     /// The mission waits on its blocking question.
@@ -480,6 +482,7 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
             .difficulty
             .map_or_else(String::new, |difficulty| difficulty.to_string()),
         round: mission.round,
+        merge_rounds: 0,
         age,
         asked: question.is_some(),
         live: live.is_some(),

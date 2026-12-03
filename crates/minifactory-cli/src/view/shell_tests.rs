@@ -932,3 +932,42 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
         "a answer   1-9 pages   0 settings   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
     );
 }
+
+// MIS-0120 milestone 4: the merge round on the card's foot and the row's pills.
+
+#[test]
+fn a_mission_with_a_merge_round_says_so_on_its_card_foot_and_as_a_pill_on_its_row() {
+    let f = super::pages_tests::with_a_merge_round();
+    for list in [false, true] {
+        let mut app = app_of(&f);
+        press_all(&mut app, page_keys('4', list));
+        let lines = lines_at(&app, 170, 40);
+        let rows: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.contains("merge round"))
+            .map(|(y, _)| y)
+            .collect();
+        assert_eq!(rows.len(), 1, "list {list}:\n{}", lines.join("\n"));
+        let at = rows[0];
+        assert!(lines[at].contains("merge round 1"), "{}", lines[at]);
+        if list {
+            // The pill is on the row of the mission, after its `round` pill.
+            assert!(lines[at].contains("Conflicted"), "{}", lines[at]);
+        } else {
+            // On the foot of the card, two rows under its title.
+            assert!(lines[at - 2].contains("Conflicted"), "{}", lines[at - 2]);
+        }
+    }
+}
+
+#[test]
+fn a_mission_with_no_merge_round_shows_no_merge_round_on_board_or_list() {
+    let f = acting();
+    for list in [false, true] {
+        let mut app = app_of(&f);
+        press_all(&mut app, page_keys('4', list));
+        let screen = screen_of(&render(&app, 170, 40, false));
+        assert!(!screen.contains("merge round"), "list {list}:\n{screen}");
+    }
+}
