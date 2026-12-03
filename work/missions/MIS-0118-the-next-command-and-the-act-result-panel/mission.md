@@ -1,7 +1,7 @@
 +++
 id = "MIS-0118"
 title = "View: the next command on every record that waits on the human, and an act's whole result in a panel"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
