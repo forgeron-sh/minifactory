@@ -382,6 +382,8 @@ pub struct Screen {
     frame: Frame,
     drawn: usize,
     last: Option<Instant>,
+    /// The lines of the last drawing, so an equal one is not written again.
+    last_lines: Option<Vec<String>>,
 }
 
 impl Screen {
@@ -390,6 +392,7 @@ impl Screen {
             frame,
             drawn: 0,
             last: None,
+            last_lines: None,
         }
     }
 
@@ -412,8 +415,19 @@ impl Screen {
 
     /// Draws `frame` in place of the last drawing.
     pub fn draw_frame(&mut self, frame: &Frame) {
+        let mut stderr = std::io::stderr().lock();
+        self.draw_to(
+            &mut stderr,
+            frame,
+            reader().colour,
+            columns().saturating_sub(1).max(1),
+        );
+    }
+
+    /// [`Screen::draw_frame`] on `out`, with the colour and width given.
+    fn draw_to(&mut self, out: &mut impl Write, frame: &Frame, colour: bool, columns: usize) {
         self.last = Some(Instant::now());
-        let lines = render(frame, reader().colour, columns().saturating_sub(1).max(1));
+        let lines = render(frame, colour, columns);
         let mut text = String::new();
         if self.drawn > 0 {
             text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
@@ -423,11 +437,9 @@ impl Screen {
             text.push('\n');
         }
         self.drawn = lines.len();
-        let mut stderr = std::io::stderr().lock();
         // Nowhere left to say it: a closed terminal. The run goes on.
-        stderr
-            .write_all(text.as_bytes())
-            .and_then(|()| stderr.flush())
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
             .ok();
     }
 
@@ -489,6 +501,73 @@ mod tests {
             assert!(visible(line).chars().count() <= 80, "{line:?}");
         }
         assert!(visible(&lines[0]).starts_with("MIS-0001  TTT"));
+    }
+
+    #[test]
+    fn a_frame_drawn_again_unchanged_is_written_once() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        let frame = wide_frame(&["a tail line"]);
+        screen.draw_to(&mut out, &frame, false, 80);
+        let once = out.len();
+        assert!(once > 0);
+        screen.draw_to(&mut out, &frame, false, 80);
+        screen.draw_to(&mut out, &frame, false, 80);
+        assert_eq!(out.len(), once, "an unchanged frame was written again");
+    }
+
+    #[test]
+    fn a_frame_that_changed_is_written_in_place_of_the_last() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        screen.draw_to(&mut out, &wide_frame(&["one"]), false, 80);
+        let once = out.len();
+        screen.draw_to(&mut out, &wide_frame(&["two"]), false, 80);
+        let text = String::from_utf8(out.split_off(once)).unwrap();
+        // Erases the five lines drawn before, then draws the new ones.
+        assert!(text.starts_with("\u{1b}[5A\u{1b}[J"), "{text:?}");
+        assert!(text.contains("two") && !text.contains("one"), "{text:?}");
+    }
+
+    #[test]
+    fn a_frame_after_the_screen_was_finished_is_written_even_when_equal() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        let frame = wide_frame(&[]);
+        screen.draw_to(&mut out, &frame, false, 80);
+        screen.drawn = 0;
+        screen.last_lines = None;
+        let once = out.len();
+        screen.draw_to(&mut out, &frame, false, 80);
+        assert!(
+            out.len() > once,
+            "a drawing below a finished one was skipped"
+        );
+    }
+
+    #[test]
+    fn a_line_of_double_width_characters_takes_at_most_the_columns() {
+        use unicode_width::UnicodeWidthStr;
+        let wide = "日本語".repeat(20);
+        let lines = render(&wide_frame(&[&wide]), true, 40);
+        for line in &lines {
+            let width = UnicodeWidthStr::width(visible(line).as_str());
+            assert!(width <= 40, "{width} columns: {line:?}");
+        }
+        // Cut, not dropped: the line still shows its start and that it went on.
+        let tail = visible(lines.last().unwrap());
+        assert!(tail.contains("日本語") && tail.contains('…'), "{tail:?}");
+    }
+
+    #[test]
+    fn clip_counts_a_wide_character_as_two_columns_and_never_splits_one() {
+        use unicode_width::UnicodeWidthStr;
+        // Room for 9 columns then the ellipsis: four wide characters (8), not five.
+        let cut = clip(&"日".repeat(30), 10);
+        assert_eq!(UnicodeWidthStr::width(cut.as_str()), 9, "{cut:?}");
+        assert_eq!(cut, format!("{}…", "日".repeat(4)));
+        // A line that fits is returned whole.
+        assert_eq!(clip("日日日", 6), "日日日");
     }
 
     #[test]
