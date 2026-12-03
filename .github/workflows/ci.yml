@@ -23,7 +23,7 @@ env:
   # (sessions and run_sessions, questions and run_questions, view, overview
   # and review) stay in one group.
   CLI_A_MODULES: abandon caps clean drive errors exit_codes flow forms_commands help initiatives instructions logs marker merge_round notebook run_missions run_resume run_screen run_sessions search sessions status steward worktree
-  CLI_B_MODULES: agents boundary checks coder create diff forms held init merge note_import notes orchestrate orchestrate_queue overview pipe questions race read review roles rules run run_detached run_push run_questions sync view
+  CLI_B_MODULES: agents boundary checks coder common create diff forms held init merge note_import notes orchestrate orchestrate_queue overview pipe questions race read review roles rules run run_detached run_push run_questions sync view
 
 jobs:
   lint:
