@@ -145,11 +145,34 @@ pub fn history(
 /// [`history`] gives, then one running phase for each session live at `now`, oldest first,
 /// and `merge` last when `merged`. The caller keeps the sessions of one mission.
 pub fn phases(
-    _sessions: &[minifactory_model::Session],
-    _merged: bool,
-    _now: minifactory_model::Timestamp,
+    sessions: &[minifactory_model::Session],
+    merged: bool,
+    now: minifactory_model::Timestamp,
 ) -> Vec<Phase> {
-    Vec::new()
+    let mut phases = history(sessions, false, now);
+    let mut running: Vec<&minifactory_model::Session> = sessions
+        .iter()
+        .filter(|session| session.state(now) == minifactory_model::SessionState::Running)
+        .collect();
+    running.sort_by_key(|session| session.id);
+    phases.extend(running.into_iter().map(|session| {
+        Phase {
+            label: session.role.to_string(),
+            state: PhaseState::Running {
+                session: session.id.to_string(),
+                seconds: now
+                    .as_unix_seconds()
+                    .saturating_sub(session.started_at.as_unix_seconds()),
+            },
+        }
+    }));
+    if merged {
+        phases.push(Phase {
+            label: "merge".to_owned(),
+            state: PhaseState::Settled,
+        });
+    }
+    phases
 }
 
 /// `frame` with the phases still to come after those it has: `checks` and `merge`, and
