@@ -78,6 +78,26 @@ impl Store {
     /// line; the hash is that manifest's git blob id. Git computes the same value with
     /// `git hash-object`, so anyone can check a recorded hash without this crate.
     pub fn content_hash(&self, paths: &[impl AsRef<Path>]) -> Result<ContentHash, StoreError> {
+        self.hashed(paths, false)
+    }
+
+    /// [`Store::content_hash`] of files that are committed: each file's blob at `HEAD`
+    /// for the same path must equal the working tree's, so a file that is untracked, only
+    /// staged, or modified since its commit is refused, naming the first such path.
+    /// Tests are recorded by this hash, and a test the commit does not hold is a test the
+    /// reviewer cannot read at the hash (DEC-0053).
+    pub fn committed_content_hash(
+        &self,
+        paths: &[impl AsRef<Path>],
+    ) -> Result<ContentHash, StoreError> {
+        self.hashed(paths, true)
+    }
+
+    fn hashed(
+        &self,
+        paths: &[impl AsRef<Path>],
+        committed: bool,
+    ) -> Result<ContentHash, StoreError> {
         let root_given = self
             .repo
             .workdir()
@@ -130,6 +150,9 @@ impl Store {
             }
             files.extend(own);
         }
+        if committed {
+            self.require_committed(&root, &files)?;
+        }
         let mut manifest = Vec::new();
         for (path, blob) in &files {
             manifest.extend_from_slice(format!("{path}\0{blob}\n").as_bytes());
@@ -139,6 +162,40 @@ impl Store {
         hash.to_string()
             .parse()
             .map_err(|err: minifactory_model::IdError| unhashable(&root, err.to_string()))
+    }
+
+    /// Fails on the first of `files`, in path order, whose blob at `HEAD` is not the
+    /// working tree's: also when the repository has no commit yet.
+    fn require_committed(
+        &self,
+        root: &Path,
+        files: &BTreeMap<String, gix::ObjectId>,
+    ) -> Result<(), StoreError> {
+        let tree = self
+            .repo
+            .head_commit()
+            .ok()
+            .and_then(|commit| commit.tree().ok());
+        for (path, blob) in files {
+            let committed = match &tree {
+                Some(tree) => tree
+                    .lookup_entry_by_path(path)
+                    .map_err(|err| unhashable(&root.join(path), err.to_string()))?
+                    .map(|entry| entry.object_id()),
+                None => None,
+            };
+            if committed != Some(*blob) {
+                return Err(unhashable(
+                    Path::new(path),
+                    if committed.is_none() {
+                        "it is not committed"
+                    } else {
+                        "it differs from its commit at HEAD"
+                    },
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Adds the file at `path`, or every file under it, named by `relative`.

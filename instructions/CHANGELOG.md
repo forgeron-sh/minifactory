@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.2.1 (2026-12-03)
+
+`minifactory milestone tests-written` refuses a test file that is not committed (DEC-0053). No role gains or loses a duty, so the version is a patch.
+
+Changed:
+- `coder` (the text shipped by the binary): `git commit` the tests, then `minifactory milestone tests-written`, which refuses a file that is untracked or differs from `HEAD`.
+
+Not changed: the skills of `.claude/skills/`, which already say to commit the tests first.
+
+Expected effect: the hash recorded at `tests-written` names tests the commit holds, so a reviewer can read them at that hash.
+
+Measure: `tests-written` refusals per mission in the coder's logs.
+
 ## 2.2.0 (2026-12-02)
 
 A commit is tested in full once (DEC-0063), the author lists the tests a mission makes false (DEC-0064), and a test has a time budget (DEC-0066). No role gains or loses a duty it had, so the version is minor.

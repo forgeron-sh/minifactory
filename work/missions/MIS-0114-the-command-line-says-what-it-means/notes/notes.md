@@ -6,3 +6,6 @@
 - next: M2.
 - M2: done; 63 pass (run dry-run, merge, orchestrate modules). NB-0195 closed.
 - next: M3.
+- M3: done. committed_content_hash in hash.rs; milestone.rs uses it for tests-written only. Empty directory was already refused by content_hash.
+- review.rs, coder.rs step-out-of-order changed for exit 2 on a wrong-kind identifier (M1 effect, not listed in Notes).
+- next: M4.
