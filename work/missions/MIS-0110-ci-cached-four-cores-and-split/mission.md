@@ -1,7 +1,7 @@
 +++
 id = "MIS-0110"
 title = "CI: cached build on 4 vCPU, the tests in four parallel jobs, dependencies optimised in the dev profile"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
