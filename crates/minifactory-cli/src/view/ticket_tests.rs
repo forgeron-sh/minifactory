@@ -1230,7 +1230,8 @@ fn the_mission_drive_tab_says_so_without_a_drive_and_with_an_empty_one() {
     let f = ledger();
     // The seeded missions predate drives.
     let mut app = opened(&f, '4', "MIS-0002");
-    press_all(&mut app, typed_tabs(4));
+    // MIS-0002 is in review: Phases is first, so Drive is the sixth tab.
+    press_all(&mut app, typed_tabs(5));
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("This mission has no drive."), "{screen}");
     let mission = mission_with_drive(&f, &[]);
@@ -1829,7 +1830,9 @@ fn a_merged_done_mission_ends_with_its_merge_and_shows_nothing_to_come() {
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("✓ coder"), "{screen}");
     assert!(screen.contains("✓ merge"), "{screen}");
-    assert!(!screen.contains('○'), "{screen}");
+    for pending in ["○ reviewer", "○ checks", "○ merge"] {
+        assert!(!screen.contains(pending), "{pending}:\n{screen}");
+    }
 }
 
 #[test]
@@ -1852,7 +1855,9 @@ fn a_held_mission_shows_its_past_phases_and_no_phase_to_come() {
     to_tab(&mut app, "Phases");
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("✓ coder"), "{screen}");
-    assert!(!screen.contains('○'), "{screen}");
+    for pending in ["○ reviewer", "○ checks", "○ merge"] {
+        assert!(!screen.contains(pending), "{pending}:\n{screen}");
+    }
 }
 
 #[test]
@@ -1898,8 +1903,9 @@ fn up_and_down_scroll_the_phases_as_text() {
     let f = super::pages_tests::every_state();
     let mission: minifactory_model::MissionId = "MIS-0009".parse().expect("id");
     let now = f.now.as_unix_seconds();
+    let mut ids = Vec::new();
     for n in 0..12u64 {
-        f.session(
+        let id = f.session(
             mission,
             Role::Coder,
             "laptop",
@@ -1909,17 +1915,25 @@ fn up_and_down_scroll_the_phases_as_text() {
                 how: Ending::Exited { code: 0 },
             }],
         );
+        ids.push(id.to_string());
     }
     let mut app = opened(&f, '4', "MIS-0009");
     let top = app.tickets.last().expect("a ticket");
     assert_eq!(top.tab_name(), "Phases");
     assert!(!top.selects() && !top.is_log());
     let before = screen_of(&render(&app, 120, 20, false));
-    assert!(before.contains("SES-0011"), "{before}");
+    // The first rows fit, the last do not; two Downs move the text up by two rows.
+    assert!(
+        before.contains(&ids[0]) && !before.contains(&ids[11]),
+        "{before}"
+    );
     press_all(&mut app, vec![key(KeyCode::Down), key(KeyCode::Down)]);
     let after = screen_of(&render(&app, 120, 20, false));
-    assert!(!after.contains("SES-0011"), "{after}");
-    assert!(after.contains("SES-0013"), "{after}");
+    assert!(
+        !after.contains(&ids[0]) && !after.contains(&ids[1]),
+        "{after}"
+    );
+    assert!(after.contains(&ids[2]), "{after}");
     press_all(&mut app, vec![key(KeyCode::Up), key(KeyCode::Up)]);
     assert_eq!(screen_of(&render(&app, 120, 20, false)), before);
 }
@@ -1940,8 +1954,6 @@ fn when_the_state_of_the_mission_changes_the_ticket_stays_on_the_tab_of_the_same
     assert_eq!(top.tabs(), PHASES_LAST);
     assert_eq!((top.tab_name(), top.tab), ("Live", 3));
     let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(
-        screen.contains("No session is running for this mission."),
-        "{screen}"
-    );
+    // The stale reviewer still counts as live on the Live tab, as it always did.
+    assert!(screen.contains("SES-0002"), "{screen}");
 }

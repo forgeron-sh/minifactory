@@ -20,6 +20,7 @@ use super::ticket::{
     Body, Checked, DriveBody, Kind, MissionBody, SessionBody, Ticket, initiative_missions,
     mission_sessions,
 };
+use crate::live;
 use crate::read::{NoteView, missions_of};
 use crate::time::utc;
 
@@ -935,6 +936,96 @@ fn draw_live(
     draw_log(frame, main, Some(header), &live.lines, ticket, pal);
 }
 
+/// The phases of the mission as `run`'s screen draws them, from the sessions of the
+/// snapshot: the same lines, with the glyphs in the tones of the theme.
+fn draw_phases(
+    frame: &mut Frame<'_>,
+    main: Rect,
+    app: &App,
+    ticket: &Ticket,
+    body: &MissionBody,
+    pal: Pal,
+) {
+    let Some(mission) = app.snapshot.missions.get(&ticket.id) else {
+        return;
+    };
+    let sessions: Vec<_> = app
+        .snapshot
+        .sessions
+        .iter()
+        .filter(|session| session.mission == Some(mission.mission.id))
+        .cloned()
+        .collect();
+    let mut shown = live::Frame {
+        id: ticket.id.clone(),
+        phases: live::phases(&sessions, body.merged, app.now()),
+        ..live::Frame::default()
+    };
+    // What is still to come is drawn only where it follows by itself: a held, problem,
+    // abandoned, draft or ready mission needs a human first, and the others answer no.
+    if matches!(
+        mission.state,
+        MissionState::Running | MissionState::Review | MissionState::Done
+    ) {
+        shown = live::with_pending(shown);
+    }
+    if shown
+        .phases
+        .iter()
+        .any(|phase| matches!(phase.state, live::PhaseState::Running { .. }))
+        && let Some(log) = &body.live
+    {
+        let from = log.lines.len().saturating_sub(live::TAIL_LINES);
+        shown.tail = log.lines.get(from..).unwrap_or_default().to_vec();
+    }
+    if shown.phases.is_empty() {
+        let lines = [text_line("No phase yet.", Tone::Dim)];
+        draw_lines(frame, main, &lines, ticket, pal);
+        return;
+    }
+    // The first two lines are the identifier and the blank line under it.
+    let mut rows = live::render(&shown, false, usize::from(main.width))
+        .into_iter()
+        .skip(2);
+    let mut lines: Vec<Line> = Vec::new();
+    for phase in &shown.phases {
+        let Some(row) = rows.next() else {
+            break;
+        };
+        let tone = match phase.state {
+            live::PhaseState::Done { .. }
+            | live::PhaseState::Passed { .. }
+            | live::PhaseState::Settled => Tone::Green,
+            live::PhaseState::Running { .. } => Tone::Yellow,
+            live::PhaseState::Stopped { .. } | live::PhaseState::Failed { .. } => Tone::Red,
+            live::PhaseState::Pending => Tone::Dim,
+        };
+        let mut chars = row.chars();
+        let lead: String = chars.by_ref().take(2).collect();
+        let glyph: String = chars.by_ref().take(1).collect();
+        let rest: String = chars.collect();
+        // A phase to come is dim as a whole.
+        let rest_tone = if matches!(phase.state, live::PhaseState::Pending) {
+            Tone::Dim
+        } else {
+            Tone::Fg
+        };
+        lines.push(vec![
+            (lead, Tone::Fg, false),
+            (glyph, tone, false),
+            (rest, rest_tone, false),
+        ]);
+        if matches!(phase.state, live::PhaseState::Running { .. }) {
+            for _ in 0..shown.tail.len() {
+                if let Some(tail) = rows.next() {
+                    lines.push(vec![(tail, Tone::Dim, false)]);
+                }
+            }
+        }
+    }
+    draw_lines(frame, main, &lines, ticket, pal);
+}
+
 fn draw_session_log(
     frame: &mut Frame<'_>,
     main: Rect,
@@ -1367,6 +1458,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 "Activity" => draw_lines(frame, main, &activity_lines(body, pal), ticket, pal),
                 "Sessions" => draw_sessions(frame, main, app, ticket, pal),
                 "Live" => draw_live(frame, main, app, ticket, body, pal),
+                "Phases" => draw_phases(frame, main, app, ticket, body, pal),
                 "Drive" => {
                     let drive = snapshot
                         .missions

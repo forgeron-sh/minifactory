@@ -5,7 +5,8 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use minifactory_model::{
-    DriveId, EntityId, FixState, MilestoneSnapshot, MilestoneState, MissionSnapshot, SessionId,
+    DriveId, EntityId, FixState, MilestoneSnapshot, MilestoneState, MissionSnapshot, MissionState,
+    SessionId,
 };
 use minifactory_store::{DriveSave, Store};
 
@@ -51,10 +52,27 @@ impl Kind {
         }
     }
 
-    /// The tabs of the kind, in the order Tab goes through them (DEC-0060).
-    pub const fn tabs(self) -> &'static [&'static str] {
+    /// The tabs of the kind, in the order Tab goes through them (DEC-0060). A mission's
+    /// first tab is Phases while it is running or in review (DEC-0068), and its last
+    /// otherwise, so the other tabs keep their places; `state` is none for any other kind.
+    pub const fn tabs(self, state: Option<MissionState>) -> &'static [&'static str] {
         match self {
-            Self::Mission => &["Overview", "Activity", "Sessions", "Live", "Drive"],
+            Self::Mission => match state {
+                Some(MissionState::Running | MissionState::Review) => &[
+                    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+                ],
+                Some(
+                    MissionState::Draft
+                    | MissionState::Ready
+                    | MissionState::Done
+                    | MissionState::Problem
+                    | MissionState::Held
+                    | MissionState::Abandoned,
+                )
+                | None => &[
+                    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
+                ],
+            },
             Self::Session => &["Log"],
             Self::Drive => &["Files", "History"],
             Self::Initiative => &["Overview", "Missions"],
@@ -110,6 +128,8 @@ pub struct MissionBody {
     /// The events of `minifactory log`, newest first.
     pub events: Vec<EventLine>,
     pub live: Option<Live>,
+    /// The mission is done and its branch is merged, as `orchestrate` reads it.
+    pub merged: bool,
     /// What its own drive holds, when it has one.
     pub drive: Option<DriveBody>,
     /// Why the reading stopped, when it did.
@@ -154,6 +174,9 @@ pub struct Ticket {
     pub id: String,
     pub kind: Kind,
     pub tab: usize,
+    /// The tabs of the record as the last reading found them: a mission's depend on its
+    /// state.
+    tabs: &'static [&'static str],
     pub sel: usize,
     pub scroll: usize,
     /// The folders of a drive tree that are open: they start closed.
@@ -196,6 +219,20 @@ fn exists(snapshot: &Snapshot, kind: Kind, id: &str) -> bool {
     }
 }
 
+/// The state of the mission `id`, for the tabs of its ticket; none for any other kind.
+fn state_of(snapshot: &Snapshot, kind: Kind, id: &str) -> Option<MissionState> {
+    match kind {
+        Kind::Mission => snapshot.missions.get(id).map(|mission| mission.state),
+        Kind::Session
+        | Kind::Drive
+        | Kind::Decision
+        | Kind::Question
+        | Kind::Initiative
+        | Kind::Note
+        | Kind::Other => None,
+    }
+}
+
 impl Ticket {
     /// The ticket of the record `id`, read from the repository `snapshot` came from; none
     /// when the snapshot does not hold the record.
@@ -208,6 +245,7 @@ impl Ticket {
             id: id.to_owned(),
             kind,
             tab: 0,
+            tabs: kind.tabs(state_of(snapshot, kind, id)),
             sel: 0,
             scroll: 0,
             open: BTreeSet::new(),
@@ -221,6 +259,13 @@ impl Ticket {
 
     /// Reads again what the ticket shows from the store, keeping the place in it.
     pub fn reread(&mut self, snapshot: &Snapshot) {
+        // A change of state can reorder the tabs: the ticket stays on the one it shows.
+        let tabs = self.kind.tabs(state_of(snapshot, self.kind, &self.id));
+        if tabs != self.tabs {
+            let name = self.tab_name();
+            self.tab = tabs.iter().position(|found| *found == name).unwrap_or(0);
+            self.tabs = tabs;
+        }
         self.body = match self.kind {
             Kind::Other => Body::Text(detail(snapshot, &self.id)),
             Kind::Mission => Body::Mission(Box::new(read_mission(snapshot, &self.id))),
@@ -241,8 +286,8 @@ impl Ticket {
         }
     }
 
-    pub fn tabs(&self) -> &'static [&'static str] {
-        self.kind.tabs()
+    pub const fn tabs(&self) -> &'static [&'static str] {
+        self.tabs
     }
 
     /// The next tab, or the first after the last.
@@ -501,6 +546,9 @@ fn mission_body(snapshot: &Snapshot, id: &str) -> Result<MissionBody, Failure> {
         rounds: rounds_of(&store, mission)?,
         events: newest_first(events_in(&store, EntityId::Mission(definition.id))?),
         live: live_of(snapshot, &store, definition.id)?,
+        // Only a done mission can have been merged; a store that cannot say has not merged.
+        merged: mission.state == MissionState::Done
+            && store.branch_merged(definition.id).unwrap_or(false),
         drive: definition
             .drive
             .map(|drive| read_drive(snapshot, &store, drive)),
