@@ -11,7 +11,9 @@ use minifactory_model::defect::Defect;
 use minifactory_model::note::NoteAuthor;
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
-use minifactory_model::rule::{self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet};
+use minifactory_model::rule::{
+    self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet, Steward, StewardDue,
+};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId,
@@ -216,7 +218,41 @@ pub fn check() -> Result<Output> {
     if text.is_empty() {
         text.push("rules none".to_owned());
     }
-    Ok(Output::new(text, json!({ "rules": rules })))
+    let mut value = json!({ "rules": rules });
+    if let Some(steward) = set.steward() {
+        let due = steward_due_now(&store, steward)?;
+        text.push(steward_line(steward, &due));
+        value["steward"] = json!({
+            "every": steward.every.get(),
+            "done": due.done,
+            "launch": due.launch,
+            "running": due.running.map(|id| id.to_string()),
+        });
+    }
+    Ok(Output::new(text, value))
+}
+
+/// Whether a steward is due now, over every mission and session of the store: the answer
+/// of `rules check` and of `orchestrate` between two missions.
+pub(crate) fn steward_due_now(store: &Store, steward: Steward) -> Result<StewardDue, Failure> {
+    let missions = facts(store)?.missions;
+    let sessions = crate::run::sessions(store)
+        .map_err(|err| Failure::store("cannot read the steward sessions", &err))?;
+    Ok(rule::steward_due(&steward, &missions, &sessions, now()))
+}
+
+/// The `steward` line of `rules check`.
+fn steward_line(steward: Steward, due: &StewardDue) -> String {
+    let mut line = format!(
+        "steward every {} done {} launch {}",
+        steward.every,
+        due.done,
+        if due.launch { "yes" } else { "no" }
+    );
+    if let Some(running) = due.running {
+        line.push_str(&format!(" running {running}"));
+    }
+    line
 }
 
 /// What one run of the rules wrote, or why it stopped.
