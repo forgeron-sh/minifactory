@@ -10,16 +10,16 @@ use minifactory_model::{EntityKind, Lane, Layout, Resolution, Role, Scope};
 #[command(
     name = "minifactory",
     version,
-    about = "Missions, milestones, fix items and decisions, kept in git refs.",
-    arg_required_else_help = true
+    about = "Missions, milestones, fix items and decisions, kept in git refs."
 )]
 pub struct Cli {
     /// Print one JSON value instead of text.
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// None opens the view on a terminal, else prints the help (DEC-0068).
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]

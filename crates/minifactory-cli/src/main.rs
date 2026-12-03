@@ -88,9 +88,9 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     };
     let json = cli.json || form::reader().form == form::Form::Json;
     // Only `run` has a count of missions to check; any other command passes as it is.
-    if let Command::Run {
+    if let Some(Command::Run {
         ids, step: true, ..
-    } = &cli.command
+    }) = &cli.command
         && ids.len() != 1
     {
         let err = help::command().error(
@@ -99,9 +99,26 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         );
         return usage(&err);
     }
-    match execute(cli.command, json) {
+    let result = match cli.command {
+        Some(command) => execute(command, json),
+        // DEC-0068: the bare command opens the view on a terminal and prints the help
+        // anywhere else, without reading the store. `--json` asks for printed output.
+        None if !json && std::io::IsTerminal::is_terminal(&std::io::stdout()) => view::run(false),
+        None => return bare_help(),
+    };
+    match result {
         Ok(output) => print(&output, json),
         Err(err) => fail(&Failure::from_error(&err), json),
+    }
+}
+
+/// What `minifactory --help` prints, for the command with no subcommand.
+fn bare_help() -> ExitCode {
+    let mut command = help::command();
+    match command.try_get_matches_from_mut(["minifactory", "--help"]) {
+        Err(err) => usage(&err.format(&mut command)),
+        // `--help` always ends in a help error; with anything else there is nothing to print.
+        Ok(_) => ExitCode::SUCCESS,
     }
 }
 
