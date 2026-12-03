@@ -713,3 +713,112 @@ pub fn with_initiatives() -> Repo {
     }
     repo
 }
+
+/// Waits for `child` to end and returns its output, as `wait_with_output` does, but gives up
+/// at `deadline`: the child, and its process group when it leads one, are killed and the
+/// test panics with `label` and what the child had written to stdout and stderr.
+pub fn wait_with_deadline(
+    child: std::process::Child,
+    label: &str,
+    deadline: Duration,
+) -> std::process::Output {
+    let _ = (child, label, deadline);
+    panic!("wait_with_deadline is not written yet")
+}
+
+/// [`wait_with_deadline`] for a command that is run to its end with its output captured, as
+/// `Command::output` does.
+pub fn output_with_deadline(
+    command: &mut Process,
+    label: &str,
+    deadline: Duration,
+) -> std::process::Output {
+    let _ = (command, label, deadline);
+    panic!("output_with_deadline is not written yet")
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod deadline_tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    fn shell(script: &str) -> Process {
+        let mut command = Process::new("sh");
+        command
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn gone(pid: i32) -> bool {
+        // A killed process nobody has reaped yet is a zombie: it is stopped all the same.
+        for _ in 0..50 {
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Err(_) => return true,
+                Ok(stat)
+                    if stat
+                        .rsplit(')')
+                        .next()
+                        .is_some_and(|r| r.trim_start().starts_with('Z')) =>
+                {
+                    return true;
+                }
+                Ok(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_child_that_never_ends_is_killed_with_its_group_and_its_output_is_in_the_panic() {
+        let dir = TempDir::new().unwrap();
+        let pid_file = dir.path().join("grandchild");
+        let script = format!(
+            "sleep 1000 & echo $! > {}; echo out-line; echo err-line >&2; wait",
+            pid_file.display()
+        );
+        let child = shell(&script).process_group(0).spawn().unwrap();
+        let child_pid = i32::try_from(child.id()).unwrap();
+        let started = std::time::Instant::now();
+        let caught = std::panic::catch_unwind(|| {
+            wait_with_deadline(child, "the sleeper", Duration::from_secs(1))
+        });
+        let message = *caught
+            .expect_err("the wait must panic")
+            .downcast::<String>()
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5), "{message}");
+        for needed in ["the sleeper", "out-line", "err-line"] {
+            assert!(message.contains(needed), "{needed} missing from: {message}");
+        }
+        assert!(gone(child_pid), "the child is still running");
+        let grandchild: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone(grandchild), "the grandchild is still running");
+    }
+
+    #[test]
+    fn a_child_that_ends_in_time_gives_its_output_and_code() {
+        let child = shell("echo hello; echo oops >&2; exit 3").spawn().unwrap();
+        let output = wait_with_deadline(child, "the quick one", Duration::from_secs(30));
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "hello\n");
+        assert_eq!(String::from_utf8(output.stderr).unwrap(), "oops\n");
+    }
+
+    #[test]
+    fn output_with_deadline_runs_a_command_to_its_end() {
+        let output = output_with_deadline(
+            &mut shell("echo done; exit 2"),
+            "the command",
+            Duration::from_secs(30),
+        );
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "done\n");
+    }
+}
