@@ -17,11 +17,11 @@ use super::ledger::{bar, initiative_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
-    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted,
+    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted, gathered,
     initiative_missions, last_findings, mission_sessions, sentence, session_drive,
 };
 use crate::live;
-use crate::read::{NoteView, missions_of};
+use crate::read::{NoteLinkView, NoteView, missions_of};
 use crate::time::{readable, utc};
 
 /// The width of the properties card when the ticket is wide, and when it is not.
@@ -334,7 +334,8 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         | Body::Text(_)
                         | Body::Session(_)
                         | Body::Drive(_)
-                        | Body::Note(_) => None,
+                        | Body::Note(_)
+                        | Body::Links(_) => None,
                     },
                 ),
                 gone: false,
@@ -564,6 +565,9 @@ fn question_head(question: &Question, now: Timestamp) -> Head {
         Tone::Dim,
         format!("asked by the {}", question.role),
     ));
+    if let Some(rule) = &question.rule {
+        props.push(prop(Icon::Dot, Tone::Dim, format!("rule {rule}")));
+    }
     if let Some(session) = question.session {
         props.push(prop(Icon::Session, Tone::Dim, session.to_string()));
     }
@@ -1708,6 +1712,9 @@ fn question_lines(app: &App, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line>
             ]);
         }
     }
+    if let Body::Links(links) = &ticket.body {
+        lines.extend(link_lines(ticket, links, width, pal));
+    }
     lines.push(Vec::new());
     match &question.answer {
         Some(answer) => {
@@ -1733,16 +1740,15 @@ fn question_lines(app: &App, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line>
     lines
 }
 
-fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Line> {
-    let mut lines = wrapped(&view.body, width, Tone::Fg);
-    if view.links.is_empty() {
-        return lines;
+/// The Links section of a note or a question: each link on a line, the selected one marked.
+/// The selection goes through the links that open a ticket.
+fn link_lines(ticket: &Ticket, links: &[NoteLinkView], width: u16, pal: Pal) -> Vec<Line> {
+    if links.is_empty() {
+        return Vec::new();
     }
-    lines.push(Vec::new());
-    lines.push(heading("Links"));
-    // The selection goes through the links that open a ticket.
+    let mut lines = vec![Vec::new(), heading("Links")];
     let mut openable = 0;
-    for link in &view.links {
+    for link in links {
         let on = link.opens.is_some() && {
             openable += 1;
             openable - 1 == ticket.sel
@@ -1762,6 +1768,98 @@ fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Lin
         ]);
     }
     lines
+}
+
+fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Line> {
+    let mut lines = wrapped(&view.body, width, Tone::Fg);
+    lines.extend(link_lines(ticket, &view.links, width, pal));
+    lines
+}
+
+/// The records an initiative gathers, one row each: the id, the type word, the status and
+/// the title, the selected row highlighted. A link the ledger lacks is faint.
+fn draw_gathers(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
+    let ids = gathered(&app.snapshot, &ticket.id);
+    if ids.is_empty() {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            "This initiative gathers no note.",
+            pal.dim(),
+        );
+        return;
+    }
+    let ledger = &app.snapshot.ledger;
+    for (i, id) in ids.iter().enumerate() {
+        let Ok(y) = u16::try_from(i) else { break };
+        let on = i == ticket.sel;
+        if on {
+            put(
+                frame,
+                main,
+                0,
+                y,
+                &" ".repeat(usize::from(main.width)),
+                pal.sel(),
+            );
+        }
+        let sel = |style: Style| if on { pal.sel() } else { style };
+        // (type word, status, title) of the record, from the ledger.
+        let found: Option<(String, String, String)> = ledger
+            .notes
+            .iter()
+            .find(|note| note.id == *id)
+            .map(|note| {
+                (
+                    note.word.to_owned(),
+                    note.status.to_owned(),
+                    note.title.clone(),
+                )
+            })
+            .or_else(|| {
+                ledger
+                    .questions
+                    .iter()
+                    .find(|question| question.id.to_string() == *id)
+                    .map(|question| {
+                        let state = if question.answer.is_none() {
+                            "open"
+                        } else {
+                            "answered"
+                        };
+                        (
+                            "question".to_owned(),
+                            state.to_owned(),
+                            question.first_line().to_owned(),
+                        )
+                    })
+            });
+        match found {
+            Some((word, status, title)) => {
+                put(frame, main, 1, y, id, sel(pal.fg()));
+                put(frame, main, 11, y, &word, sel(pal.dim()));
+                put(frame, main, 21, y, &status, sel(pal.faint()));
+                put(
+                    frame,
+                    main,
+                    32,
+                    y,
+                    &clip(&title, usize::from(main.width.saturating_sub(33))),
+                    sel(pal.fg()),
+                );
+            }
+            None => put(
+                frame,
+                main,
+                1,
+                y,
+                &format!("{id}  not in the store"),
+                sel(pal.faint()),
+            ),
+        }
+    }
 }
 
 fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head: &Head, pal: Pal) {
@@ -1877,6 +1975,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
             let lines = initiative_overview(snapshot, ticket, main.width, pal);
             draw_lines(frame, main, &lines, ticket, pal);
         }
+        (_, Kind::Initiative, "Gathers") => draw_gathers(frame, main, app, ticket, pal),
         (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),
         // The other kinds have their tabs drawn by the drive and record tickets.
         (_, _, _) => {}

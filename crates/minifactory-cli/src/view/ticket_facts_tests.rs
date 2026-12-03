@@ -751,7 +751,15 @@ fn an_initiative_has_its_overview_gathers_and_missions_in_that_order() {
 fn gathers_lists_each_linked_record_and_enter_opens_it_but_not_one_the_ledger_lacks() {
     let f = ledger();
     let defect = id_of(&f, "a live defect");
-    f.initiative_gathering("Gathering one", &[&defect, "QST-0001", "DEF-0099"]);
+    let question = super::model::read(&f.store, f.now)
+        .expect("reads")
+        .ledger
+        .questions
+        .iter()
+        .find(|question| question.first_line() == "Which grammar?")
+        .map(|question| question.id.to_string())
+        .expect("the open question");
+    f.initiative_gathering("Gathering one", &[&defect, &question, "DEF-0099"]);
     let mut app = opened(&f, '3', "Gathering one");
     press_all(&mut app, tabs(1));
     assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Gathers");
@@ -776,7 +784,7 @@ fn gathers_lists_each_linked_record_and_enter_opens_it_but_not_one_the_ledger_la
             && at("open") < at("a live defect"),
         "{defect_row}"
     );
-    let question_row = row("QST-0001");
+    let question_row = row(&question);
     let at = |word: &str| {
         question_row
             .find(word)
@@ -797,7 +805,7 @@ fn gathers_lists_each_linked_record_and_enter_opens_it_but_not_one_the_ledger_la
         &mut app,
         vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
     );
-    assert_eq!(app.tickets.last().expect("a ticket").id, "QST-0001");
+    assert_eq!(app.tickets.last().expect("a ticket").id, question);
     press_all(
         &mut app,
         vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],

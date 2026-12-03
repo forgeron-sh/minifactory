@@ -13,7 +13,9 @@ use minifactory_store::{DriveSave, Record, Store};
 use super::model::{Snapshot, detail};
 use super::pages::{SessionCard, sessions};
 use crate::failure::Failure;
-use crate::read::{EventLine, NoteView, mission_events, missions_of, note_view_in};
+use crate::read::{
+    EventLine, NoteLinkView, NoteView, link_views, mission_events, missions_of, note_view_in,
+};
 
 /// What a ticket is about. Each kind has its own tabs and properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +77,7 @@ impl Kind {
             },
             Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
-            Self::Initiative => &["Overview", "Missions"],
+            Self::Initiative => &["Overview", "Gathers", "Missions"],
             Self::Decision | Self::Question | Self::Note | Self::Other => &["Text"],
         }
     }
@@ -285,6 +287,8 @@ pub enum Body {
     Session(SessionBody),
     Drive(Box<DriveBody>),
     Note(Box<NoteView>),
+    /// The links of a question, worded as a note's.
+    Links(Vec<NoteLinkView>),
 }
 
 /// An open ticket and the place in it.
@@ -391,7 +395,8 @@ impl Ticket {
             Kind::Session => Body::Session(read_session(snapshot, &self.id)),
             Kind::Drive => Body::Drive(Box::new(read_drive_ticket(snapshot, &self.id))),
             Kind::Note => read_note(snapshot, &self.id),
-            Kind::Decision | Kind::Question | Kind::Initiative => Body::Nothing,
+            Kind::Question => read_question(snapshot, &self.id),
+            Kind::Decision | Kind::Initiative => Body::Nothing,
         };
         let rows = self.rows(snapshot);
         self.sel = self.sel.min(rows.saturating_sub(1));
@@ -454,12 +459,15 @@ impl Ticket {
                 .filter(|mission| snapshot.missions.contains_key(mission))
                 .into_iter()
                 .collect(),
-            (Kind::Note, _) => match &self.body {
+            // Every record gathered: one the ledger lacks opens nothing when picked.
+            (Kind::Initiative, "Gathers") => gathered(snapshot, &self.id),
+            (Kind::Note | Kind::Question, _) => match &self.body {
                 Body::Note(view) => view
                     .links
                     .iter()
                     .filter_map(|link| link.opens.clone())
                     .collect(),
+                Body::Links(links) => links.iter().filter_map(|link| link.opens.clone()).collect(),
                 Body::Nothing
                 | Body::Text(_)
                 | Body::Mission(_)
@@ -467,6 +475,27 @@ impl Ticket {
                 | Body::Drive(_) => Vec::new(),
             },
             _ => Vec::new(),
+        }
+    }
+
+    /// The records the links of the body open, which the selection of a note or a question
+    /// goes through.
+    fn picks_in_body(&self) -> Vec<&str> {
+        match &self.body {
+            Body::Note(view) => view
+                .links
+                .iter()
+                .filter_map(|link| link.opens.as_deref())
+                .collect(),
+            Body::Links(links) => links
+                .iter()
+                .filter_map(|link| link.opens.as_deref())
+                .collect(),
+            Body::Nothing
+            | Body::Text(_)
+            | Body::Mission(_)
+            | Body::Session(_)
+            | Body::Drive(_) => Vec::new(),
         }
     }
 
@@ -510,11 +539,8 @@ impl Ticket {
             return self.file.is_none();
         }
         match (self.kind, self.tab_name()) {
-            (Kind::Mission, "Sessions") | (Kind::Initiative, "Missions") => true,
-            (Kind::Note, _) => matches!(
-                &self.body,
-                Body::Note(view) if view.links.iter().any(|link| link.opens.is_some())
-            ),
+            (Kind::Mission, "Sessions") | (Kind::Initiative, "Gathers" | "Missions") => true,
+            (Kind::Note | Kind::Question, _) => !self.picks_in_body().is_empty(),
             _ => false,
         }
     }
@@ -612,6 +638,17 @@ pub fn mission_sessions(snapshot: &Snapshot, mission: &str) -> Vec<Vec<SessionCa
                 .collect()
         })
         .collect()
+}
+
+/// The records an initiative gathers, in the order of its links.
+pub fn gathered(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
+    snapshot
+        .ledger
+        .initiatives
+        .iter()
+        .find(|found| found.id.to_string() == initiative)
+        .map(|found| found.links.iter().map(ToString::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// The missions of an initiative, in identifier order.
@@ -909,6 +946,22 @@ fn read_drive_ticket(snapshot: &Snapshot, id: &str) -> DriveBody {
             problem: Some(said(&failure)),
             ..DriveBody::default()
         },
+    }
+}
+
+fn read_question(snapshot: &Snapshot, id: &str) -> Body {
+    let Some(question) = snapshot
+        .ledger
+        .questions
+        .iter()
+        .find(|question| question.id.to_string() == id)
+        .filter(|question| !question.links.is_empty())
+    else {
+        return Body::Nothing;
+    };
+    match store_of(snapshot) {
+        Ok(store) => Body::Links(link_views(&store, &question.links)),
+        Err(failure) => Body::Text(said(&failure)),
     }
 }
 

@@ -798,28 +798,33 @@ fn note_view(
             .into_iter()
             .map(|(name, value)| (name, value.unwrap_or("none").to_owned()))
             .collect(),
-        links: base
-            .links
-            .iter()
-            .map(|link| match link {
-                NoteLink::Entity(entity) => {
-                    let row = entity_link(store, "about", *entity).row;
-                    NoteLinkView {
-                        text: format!("{}  {}", row.id, row.title),
-                        opens: Some(entity.to_string()),
-                    }
-                }
-                NoteLink::Drive { drive, path } => NoteLinkView {
-                    text: format!("{drive}:{path}"),
-                    opens: Some(drive.to_string()),
-                },
-                NoteLink::Code { path, commit } => NoteLinkView {
-                    text: format!("{path} at {commit}"),
-                    opens: None,
-                },
-            })
-            .collect(),
+        links: link_views(store, &base.links),
     }
+}
+
+/// The links of a note or of a question as the view's ticket words them, one line each: an
+/// entity as its row, a drive file as `DRV-ID:path`, a file of the code as `path at commit`.
+pub(crate) fn link_views(store: &Store, links: &[NoteLink]) -> Vec<NoteLinkView> {
+    links
+        .iter()
+        .map(|link| match link {
+            NoteLink::Entity(entity) => {
+                let row = entity_link(store, "about", *entity).row;
+                NoteLinkView {
+                    text: format!("{}  {}", row.id, row.title),
+                    opens: Some(entity.to_string()),
+                }
+            }
+            NoteLink::Drive { drive, path } => NoteLinkView {
+                text: format!("{drive}:{path}"),
+                opens: Some(drive.to_string()),
+            },
+            NoteLink::Code { path, commit } => NoteLinkView {
+                text: format!("{path} at {commit}"),
+                opens: None,
+            },
+        })
+        .collect()
 }
 
 /// The note `id` as its ticket shows it; none when `id` is not a note of one of the six
