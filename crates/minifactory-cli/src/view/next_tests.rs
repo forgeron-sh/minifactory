@@ -11,9 +11,16 @@ use minifactory_model::{
 };
 use minifactory_store::Record;
 
-use super::act_tests::acting;
-use super::model::read;
-use super::tests::Fixture;
+use crossterm::event::KeyCode;
+
+use super::act_tests::{acting, goto, k};
+use super::app::App;
+use super::draw::sidebar_width;
+use super::model::{Section, read};
+use super::pages::{Page, inbox};
+use super::screen_tests::{key, screen_of};
+use super::shell_tests::{app_of, press_all, render};
+use super::tests::{Fixture, seeded};
 use crate::actor::Actor;
 
 /// A raised alert on the project.
@@ -158,4 +165,350 @@ fn a_record_outside_the_next_set_has_no_next_command() {
         assert_eq!(snapshot.next_command(id), None, "{id}");
     }
     assert_eq!(snapshot.next_command("MIS-9999"), None);
+}
+
+/// The screen of `app` at `width` by 40, with colour, as the key line tests read it.
+fn shown(app: &App, width: u16) -> String {
+    screen_of(&render(app, width, 40, true))
+}
+
+fn last_line(screen: &str) -> String {
+    screen.lines().last().unwrap_or_default().trim().to_owned()
+}
+
+/// The page of `digit`, selecting `id` by moving down (every page but the boards).
+fn select(app: &mut App, digit: char, id: &str) {
+    app.press(k(digit));
+    for _ in 0..60 {
+        if app.selected().as_deref() == Some(id) {
+            return;
+        }
+        app.press(key(KeyCode::Down));
+    }
+    panic!("{id} cannot be selected on page {digit}");
+}
+
+/// Missions, on its board, with `id` selected.
+fn on_board(f: &Fixture, id: &str) -> App {
+    let mut app = app_of(f);
+    press_all(&mut app, goto(f, Section::Queued, id));
+    assert_eq!(app.selected().as_deref(), Some(id));
+    app
+}
+
+fn arrows(screen: &str) -> Vec<&str> {
+    screen.lines().filter(|line| line.contains('→')).collect()
+}
+
+#[test]
+fn each_inbox_row_has_its_next_command_on_the_line_under_its_title() {
+    let f = next_set();
+    let said = status_next(&f);
+    let mut app = app_of(&f);
+    app.press(k('2'));
+    let screen = shown(&app, 200);
+    let lines: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
+    // The window starts after the sidebar and two columns of frame; the title is after the
+    // glyph, the identifier and their gaps.
+    let left = usize::from(sidebar_width(200)) + 2;
+    for id in IN_THE_SET {
+        let command = &said[id];
+        let at = lines
+            .iter()
+            .position(|line| line.iter().skip(left + 4).take(8).collect::<String>() == id)
+            .unwrap_or_else(|| panic!("{id} has no row:\n{screen}"));
+        let under: String = lines[at + 1].iter().skip(left).collect();
+        assert_eq!(
+            under.trim_end(),
+            format!("{}→ {command}", " ".repeat(14)),
+            "{id}"
+        );
+    }
+    assert_eq!(arrows(&screen).len(), IN_THE_SET.len(), "{screen}");
+}
+
+#[test]
+fn the_inbox_still_moves_one_record_at_a_time_with_two_lines_a_row() {
+    let f = next_set();
+    let rows = inbox(&read(&f.store, f.now).expect("reads"), f.now);
+    assert_eq!(rows.len(), IN_THE_SET.len());
+    let mut app = app_of(&f);
+    app.press(k('2'));
+    for (at, row) in rows.iter().enumerate() {
+        assert_eq!(app.selected().as_deref(), Some(row.id.as_str()));
+        assert_eq!(app.cursor_of(Page::Inbox).list, at);
+        app.press(key(KeyCode::Down));
+    }
+    // The last record stays selected.
+    assert_eq!(
+        app.selected().as_deref(),
+        rows.last().map(|row| row.id.as_str())
+    );
+}
+
+#[test]
+fn the_selected_card_of_the_board_shows_its_next_command_and_only_while_selected() {
+    let f = next_set();
+    let said = status_next(&f);
+    for id in ["MIS-0005", "MIS-0007", "MIS-0003", "MIS-0009"] {
+        let app = on_board(&f, id);
+        let screen = shown(&app, 200);
+        assert_eq!(
+            arrows(&screen).len(),
+            1,
+            "{id} shows its command on its card:\n{screen}"
+        );
+        assert!(
+            arrows(&screen)[0].contains(&format!("→ {}", said[id])),
+            "{id}:\n{screen}"
+        );
+    }
+    // A ready mission is outside the set: no arrow anywhere. And once the selection
+    // moves off a card, the card has its last line again.
+    let app = on_board(&f, "MIS-0006");
+    let screen = shown(&app, 200);
+    assert!(arrows(&screen).is_empty(), "{screen}");
+    let mut app = on_board(&f, "MIS-0005");
+    press_all(&mut app, vec![key(KeyCode::Right)]);
+    let screen = screen_of(&render(&app, 200, 40, true));
+    assert!(arrows(&screen).is_empty(), "{screen}");
+}
+
+#[test]
+fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() {
+    let f = next_set();
+    let said = status_next(&f);
+    // Missions as a list, Decisions, Questions, Initiatives and Notes.
+    let cases = [
+        ('4', "MIS-0005"),
+        ('4', "MIS-0003"),
+        ('8', "DEC-0001"),
+        ('9', "QST-0001"),
+        ('9', "QST-0002"),
+        ('3', "INI-0001"),
+        ('7', "ALR-0001"),
+    ];
+    for (digit, id) in cases {
+        let mut app = app_of(&f);
+        if digit == '4' {
+            app.press(k('4'));
+            app.press(k('t'));
+        }
+        select(&mut app, digit, id);
+        let screen = shown(&app, 200);
+        let shown = arrows(&screen);
+        assert_eq!(shown.len(), 1, "{id}:\n{screen}");
+        assert!(
+            shown[0].contains(&format!("→ {}", said[id])),
+            "{id}: {}",
+            shown[0]
+        );
+        assert!(shown[0].contains(id), "{id}: {}", shown[0]);
+    }
+    // Outside the set: an arrow nowhere.
+    for (digit, id) in [
+        ('4', "MIS-0006"),
+        ('8', "DEC-0002"),
+        ('9', "QST-0003"),
+        ('3', "INI-0002"),
+        ('7', "ALR-0002"),
+    ] {
+        let mut app = app_of(&f);
+        if digit == '4' {
+            app.press(k('4'));
+            app.press(k('t'));
+        }
+        select(&mut app, digit, id);
+        let screen = shown(&app, 200);
+        assert!(arrows(&screen).is_empty(), "{id}:\n{screen}");
+    }
+}
+
+/// The rows of the properties card of the ticket on `screen`, from the one that says
+/// `next`, as one text. The card is `side` columns wide.
+fn next_property(screen: &str, side: usize) -> Option<String> {
+    let lines: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
+    let title: Vec<char> = " Properties ".chars().collect();
+    let (at, x) = lines.iter().enumerate().find_map(|(at, line)| {
+        line.windows(title.len())
+            .position(|window| window == title.as_slice())
+            .map(|x| (at, x.saturating_sub(1)))
+    })?;
+    let side_of =
+        |line: &Vec<char>| -> String { line.iter().skip(x + 1).take(side - 2).collect::<String>() };
+    let wall = *lines.get(at + 1)?.get(x)?;
+    let mut rows = Vec::new();
+    for line in &lines[at + 1..] {
+        if line.get(x) != Some(&wall) {
+            break;
+        }
+        rows.push(side_of(line).trim().to_owned());
+    }
+    let first = rows.iter().position(|row| row.contains("next "))?;
+    // The glyph of the row comes before the word.
+    let head = rows[first].split_once("next ").map(|(_, rest)| rest)?;
+    let mut text = format!("next {head}");
+    for row in &rows[first + 1..] {
+        text.push(' ');
+        text.push_str(row);
+    }
+    Some(text)
+}
+
+#[test]
+fn the_ticket_of_each_record_in_the_next_set_ends_its_properties_with_the_command_whole_at_the_narrow_width()
+ {
+    let f = next_set();
+    let said = status_next(&f);
+    for (digit, id) in [
+        ('2', "MIS-0005"),
+        ('2', "MIS-0007"),
+        ('2', "MIS-0003"),
+        ('2', "MIS-0009"),
+        ('2', "DEC-0001"),
+        ('2', "QST-0001"),
+        ('2', "INI-0001"),
+        ('2', "ALR-0001"),
+    ] {
+        let mut app = app_of(&f);
+        select(&mut app, digit, id);
+        f.here(|| app.press(key(KeyCode::Enter)));
+        assert_eq!(app.tickets.last().map(|t| t.id.as_str()), Some(id));
+        // 100 columns: the card is the narrow one, 28 columns.
+        let screen = shown(&app, 100);
+        let property = next_property(&screen, 28)
+            .unwrap_or_else(|| panic!("{id} has no next property:\n{screen}"));
+        assert_eq!(property, format!("next {}", said[id]), "{id}");
+    }
+}
+
+#[test]
+fn a_ticket_of_a_ready_mission_and_of_a_session_has_no_next_property() {
+    let f = next_set();
+    let mut app = app_of(&f);
+    press_all(&mut app, goto(&f, Section::Queued, "MIS-0006"));
+    f.here(|| app.press(key(KeyCode::Enter)));
+    assert_eq!(app.tickets.last().map(|t| t.id.as_str()), Some("MIS-0006"));
+    let screen = shown(&app, 100);
+    assert!(screen.contains("Properties"), "{screen}");
+    assert_eq!(next_property(&screen, 28), None, "{screen}");
+    assert!(!last_line(&screen).contains("next "), "{screen}");
+    let mut app = app_of(&f);
+    app.press(k('5'));
+    f.here(|| app.press(key(KeyCode::Enter)));
+    let screen = shown(&app, 100);
+    assert!(screen.contains("Properties"), "{screen}");
+    assert_eq!(next_property(&screen, 28), None, "{screen}");
+}
+
+#[test]
+fn the_key_line_shows_the_next_command_of_the_selected_record_after_the_act_keys() {
+    let f = next_set();
+    let said = status_next(&f);
+    for id in IN_THE_SET {
+        let mut app = app_of(&f);
+        select(&mut app, '2', id);
+        let line = last_line(&shown(&app, 200));
+        let command = &said[id];
+        assert!(line.contains(&format!("next {command}")), "{id}: {line}");
+        // After the act keys of the record, before the keys of the screen.
+        let at = line.find("next ").expect("next");
+        let pages = line.find("1-9 pages").expect("the keys of the screen");
+        assert!(at < pages, "{id}: {line}");
+        assert!(line.ends_with("q quit"), "{id}: {line}");
+    }
+    // Home's Needs you card: the selected row.
+    let mut app = app_of(&f);
+    app.press(k('1'));
+    let first = app.selected().expect("a row");
+    let line = last_line(&shown(&app, 200));
+    assert!(line.contains(&format!("next {}", said[&first])), "{line}");
+}
+
+#[test]
+fn the_key_line_shows_none_for_a_record_outside_the_next_set() {
+    let f = next_set();
+    let app = on_board(&f, "MIS-0006");
+    assert!(!last_line(&shown(&app, 200)).contains("next "));
+    let mut app = app_of(&f);
+    select(&mut app, '8', "DEC-0002");
+    assert!(!last_line(&shown(&app, 200)).contains("next "));
+}
+
+#[test]
+fn the_key_line_names_the_ticket_record_when_the_selection_is_another_record() {
+    let f = next_set();
+    let rows = inbox(&read(&f.store, f.now).expect("reads"), f.now);
+    // The oldest is the alert: acknowledging it moves what the selection points at.
+    assert_eq!(rows[0].id, "ALR-0001");
+    let (open, other) = (rows[1].id.clone(), rows[2].id.clone());
+    let mut app = app_of(&f);
+    select(&mut app, '2', &open);
+    f.here(|| app.press(key(KeyCode::Enter)));
+    f.here(|| crate::note::acknowledge("ALR-0001"))
+        .expect("acknowledged");
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    assert_eq!(app.tickets.last().map(|t| t.id.clone()), Some(open.clone()));
+    assert_eq!(app.selected(), Some(other.clone()));
+    let said = status_next(&f);
+    let line = last_line(&shown(&app, 200));
+    assert!(line.contains(&format!("next {}", said[&open])), "{line}");
+    assert!(!line.contains(&said[&other]), "{line}");
+}
+
+#[test]
+fn read_only_still_shows_the_next_command_and_binds_no_act() {
+    let f = next_set();
+    let said = status_next(&f);
+    let mut app = app_of(&f).read_only();
+    select(&mut app, '2', "MIS-0005");
+    assert!(app.keys().is_empty());
+    let line = last_line(&shown(&app, 200));
+    assert!(line.starts_with("next "), "{line}");
+    assert!(line.contains(&said["MIS-0005"]), "{line}");
+    assert!(!line.contains("validate"), "{line}");
+}
+
+/// `seeded()` with a held mission whose recorded command is long.
+fn long_hold() -> Fixture {
+    let f = seeded();
+    let (held, _) = f.mission("Held with a long command", 1);
+    f.declare(
+        held,
+        vec![
+            Declaration::Validate,
+            Declaration::Hold {
+                reason: "the merge needs a human".to_owned(),
+                next:
+                    "minifactory mission release MIS-0007 and then minifactory run MIS-0007 --step"
+                        .to_owned(),
+            },
+        ],
+    );
+    assert_eq!(held, MissionId::new(7));
+    f
+}
+
+#[test]
+fn a_long_command_is_whole_at_200_columns_and_left_off_the_key_line_when_it_does_not_fit() {
+    let f = long_hold();
+    let command = "minifactory mission release MIS-0007 and then minifactory run MIS-0007 --step";
+    let mut app = app_of(&f);
+    select(&mut app, '2', "MIS-0007");
+    let line = last_line(&shown(&app, 200));
+    assert!(line.contains(&format!("next {command}")), "{line}");
+    // At 100 columns it does not fit beside the keys: none of it is there, and the way out
+    // is.
+    let line = last_line(&shown(&app, 100));
+    assert!(!line.contains("next"), "{line}");
+    assert!(!line.contains("minifactory"), "{line}");
+    assert!(line.ends_with("q quit"), "{line}");
+    // The ticket's properties hold it whole at the narrow width.
+    f.here(|| app.press(key(KeyCode::Enter)));
+    let screen = shown(&app, 100);
+    assert_eq!(
+        next_property(&screen, 28),
+        Some(format!("next {command}")),
+        "{screen}"
+    );
 }
