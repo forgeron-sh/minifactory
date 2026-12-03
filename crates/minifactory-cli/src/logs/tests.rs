@@ -112,16 +112,17 @@ fn a_stdout_line_written_in_pieces_is_never_cut_by_stderr_lines() {
     let dir = temp();
     let log = dir.path().join("s.log");
     // Three pieces of one stdout line, a stderr line between each: the stdout line is not
-    // finished when the stderr lines arrive.
+    // finished when the stderr lines arrive. The whole line stays under `PIECE`: a longer
+    // one may be cut by design, and `err3` could then land between its pieces.
     let status = run_captured(
-        "head -c 30000 /dev/zero | tr '\\0' o; sleep 0.3; echo err1 >&2; sleep 0.3; \
-         head -c 30000 /dev/zero | tr '\\0' o; sleep 0.3; echo err2 >&2; sleep 0.3; \
-         head -c 30000 /dev/zero | tr '\\0' o; echo; echo err3 >&2",
+        "head -c 20000 /dev/zero | tr '\\0' o; sleep 0.3; echo err1 >&2; sleep 0.3; \
+         head -c 20000 /dev/zero | tr '\\0' o; sleep 0.3; echo err2 >&2; sleep 0.3; \
+         head -c 20000 /dev/zero | tr '\\0' o; echo; echo err3 >&2",
         &log,
     );
     assert!(status.success());
     let lines = log_lines(&log);
-    let whole = "o".repeat(90_000);
+    let whole = "o".repeat(60_000);
     assert_eq!(lines.len(), 4, "{}", lines.len());
     assert_eq!(lines.iter().filter(|line| **line == whole).count(), 1);
     let mut errors: Vec<&str> = lines
