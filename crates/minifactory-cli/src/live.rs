@@ -6,6 +6,8 @@
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::form::{Form, reader};
 use crate::ui::{Tone, paint_with};
 
@@ -257,10 +259,12 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// `line` cut to `columns` visible characters, ending in `…` when it was cut. The
-/// colour codes of this module's own painting are kept whole and do not count, and a
-/// reset follows a cut so no colour leaks into the next row.
+/// `line` cut to `columns` display columns, ending in `…` when it was cut. The colour
+/// codes of this module's own painting are kept whole and do not count, and a reset
+/// follows a cut so no colour leaks into the next row. A double-width character counts as
+/// two columns and is never split: it is dropped whole when only one column is left.
 pub fn clip(line: &str, columns: usize) -> String {
+    let width = |c: char| UnicodeWidthChar::width(c).unwrap_or(0);
     let visible = |text: &str| {
         let mut count = 0;
         let mut chars = text.chars();
@@ -272,7 +276,7 @@ pub fn clip(line: &str, columns: usize) -> String {
                     }
                 }
             } else {
-                count += 1;
+                count += width(c);
             }
         }
         count
@@ -293,9 +297,9 @@ pub fn clip(line: &str, columns: usize) -> String {
                     break;
                 }
             }
-        } else if count < keep {
+        } else if count + width(c) <= keep {
             out.push(c);
-            count += 1;
+            count += width(c);
         } else {
             break;
         }
@@ -428,6 +432,11 @@ impl Screen {
     fn draw_to(&mut self, out: &mut impl Write, frame: &Frame, colour: bool, columns: usize) {
         self.last = Some(Instant::now());
         let lines = render(frame, colour, columns);
+        // What is on the screen already is not written again: the refresh redraws a stopped
+        // frame every half second, and a terminal flickers on each erase.
+        if self.last_lines.as_ref() == Some(&lines) {
+            return;
+        }
         let mut text = String::new();
         if self.drawn > 0 {
             text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
@@ -437,6 +446,7 @@ impl Screen {
             text.push('\n');
         }
         self.drawn = lines.len();
+        self.last_lines = Some(lines);
         // Nowhere left to say it: a closed terminal. The run goes on.
         out.write_all(text.as_bytes())
             .and_then(|()| out.flush())
@@ -451,6 +461,22 @@ impl Screen {
             .and_then(|()| stderr.flush())
             .ok();
         self.drawn = 0;
+        self.last_lines = None;
+    }
+
+    /// Leaves the last drawing on the screen, drawn first when nothing was, and one blank
+    /// line under it: the stop the caller prints next has the blank line before its `✗`
+    /// as a success has before its `✓`. A drawing already there is left as it is: it may
+    /// hold what the frame does not (a merge that failed).
+    pub fn stop(&mut self) {
+        if self.last_lines.is_none() {
+            let frame = with_pending(self.frame.clone());
+            self.draw_frame(&frame);
+        }
+        let mut stderr = std::io::stderr().lock();
+        writeln!(stderr).and_then(|()| stderr.flush()).ok();
+        self.drawn = 0;
+        self.last_lines = None;
     }
 }
 
