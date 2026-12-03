@@ -75,6 +75,9 @@ mod orchestrate;
 #[cfg(unix)]
 mod orchestrate_queue;
 #[cfg(test)]
+#[cfg(unix)]
+mod orchestrate_steward;
+#[cfg(test)]
 mod overview;
 #[cfg(test)]
 mod pipe;
