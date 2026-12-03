@@ -169,7 +169,9 @@ fn follow_prints_what_is_appended_then_what_remains_when_the_session_ends() {
     let repo = Repo::new();
     let store = repo.store();
     let (mission, _) = mission(&store, "Logs", 1);
-    let id = session(&store, mission, 1_000, false);
+    // Started now: a session whose last heartbeat is old is stale, and `-f` stops on it.
+    let started = now_seconds();
+    let id = session(&store, mission, started, false);
     write_log(&repo, "SES-0001", "first\n");
     let mut child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
         .args(["logs", "SES-0001", "-f"])
@@ -188,12 +190,89 @@ fn follow_prints_what_is_appended_then_what_remains_when_the_session_ends() {
     std::thread::sleep(Duration::from_millis(1_200));
     append(&repo, "\nlast\n");
     let head = store.head(id).unwrap().unwrap();
-    end(&store, id, 1_100, head);
+    end(&store, id, started + 100, head);
     let output = wait(child);
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(output.stdout).unwrap(),
         "first\nsecond\nthird\nlast\n"
+    );
+}
+
+fn now_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+#[test]
+fn follow_on_a_stale_session_prints_its_lines_warns_once_and_returns() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = self::mission(&store, "Logs", 1);
+    // The last heartbeat is far older than three intervals, and no end is recorded.
+    let id = session(&store, mission, 1_000, false);
+    write_log(&repo, "SES-0001", &numbered(5));
+    let head = store.head(id).unwrap();
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    command
+        .args(["logs", "SES-0001", "-f", "-n", "3"])
+        .current_dir(&repo.path)
+        .env_remove("MINIFACTORY_ROLE");
+    let started = Instant::now();
+    let output = output_with_deadline(
+        &mut command,
+        "logs -f did not return on a stale session",
+        Duration::from_secs(20),
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "line 3\nline 4\nline 5\n"
+    );
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.contains("SES-0001"), "{stderr}");
+    // It reads and never writes: the session is not recorded lost.
+    assert_eq!(store.head(id).unwrap(), head);
+    assert!(
+        store
+            .read::<Session>(id)
+            .unwrap()
+            .unwrap()
+            .snapshot
+            .end
+            .is_none()
+    );
+}
+
+#[test]
+fn follow_prints_what_a_stale_session_appended_before_it_returned() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let (mission, _) = self::mission(&store, "Logs", 1);
+    session(&store, mission, 1_000, false);
+    write_log(&repo, "SES-0001", "a\nb\nlast with no newline");
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    command
+        .args(["logs", "SES-0001", "-f"])
+        .current_dir(&repo.path)
+        .env_remove("MINIFACTORY_ROLE");
+    let output = output_with_deadline(
+        &mut command,
+        "logs -f did not return on a stale session",
+        Duration::from_secs(20),
+    );
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "a\nb\nlast with no newline\n"
     );
 }
 

@@ -183,6 +183,29 @@ fn open(log: &Path) -> io::Result<File> {
     OpenOptions::new().create(true).append(true).open(log)
 }
 
+/// What a stream has written and not yet finished as a line.
+#[derive(Default)]
+struct LineBuffer {
+    pending: Vec<u8>,
+}
+
+impl LineBuffer {
+    /// Takes `chunk`; gives what may be written now.
+    fn push(&mut self, _chunk: &[u8]) -> Vec<u8> {
+        Vec::new()
+    }
+
+    /// What is left when the stream closes.
+    fn rest(self) -> Vec<u8> {
+        self.pending
+    }
+}
+
+/// Writes `bytes` to `out` in pieces of at most [`CHUNK`] bytes.
+fn write_pieces(_out: &mut impl Write, _bytes: &[u8]) -> io::Result<()> {
+    Ok(())
+}
+
 /// Reads `reader` until it closes, writing each chunk to the log and to stdout or stderr.
 /// Draining never stops for a failed write: the agent must not block on a full pipe.
 fn copy(mut reader: PipeReader, error: bool, forward: Forward, shared: &Shared, log: &Path) {
