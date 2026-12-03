@@ -377,6 +377,62 @@ fn a_save_of_a_folder_outside_the_rules_is_refused_naming_the_files() {
 }
 
 #[test]
+fn a_save_of_a_folder_holding_an_id_ed25519_key_is_refused_naming_it() {
+    let repo = Repo::new();
+    create(&repo.path, "notes", &["coder"], &[]);
+    let here = folder(&repo.path, "DRV-0001");
+    write_file(&here, "findings/id_ed25519", "key\n");
+    write_file(&here, "findings/a.md", "a\n");
+    let before = refs(&repo.path);
+    let run = run_as(&repo.path, "coder", &["drive", "save", "DRV-0001"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("findings/id_ed25519"), "{line}");
+    assert_eq!(refs(&repo.path), before);
+}
+
+#[test]
+fn a_reviewer_naming_another_roles_session_is_bound_to_nothing() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let initiative = bare_initiative(&repo);
+    let initiative_drive = create_scope(
+        &repo.path,
+        "goal",
+        "initiative",
+        &["--initiative", &initiative],
+    )
+    .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (mission, _) = mission_of(&store, "One", 1, Some(initiative.parse().unwrap()));
+    let coder_ses = session(&store, mission, Role::Coder, &[]).to_string();
+    let reviewer_ses = session(&store, mission, Role::Reviewer, &[]).to_string();
+    saves(
+        &repo,
+        &initiative_drive,
+        "reviewer",
+        Some(&coder_ses),
+        false,
+    );
+    saves(
+        &repo,
+        &initiative_drive,
+        "reviewer",
+        Some(&reviewer_ses),
+        true,
+    );
+
+    let session_drive = create_scope(&repo.path, "scratch", "session", &["--session", &coder_ses])
+        .json()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    saves(&repo, &session_drive, "reviewer", Some(&coder_ses), false);
+    saves(&repo, &session_drive, "coder", Some(&coder_ses), true);
+}
+
+#[test]
 fn a_restore_does_not_drop_changes_that_were_never_saved() {
     let repo = Repo::new();
     create(&repo.path, "notes", &["coder"], &[]);

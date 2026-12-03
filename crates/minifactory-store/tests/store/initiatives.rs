@@ -560,3 +560,116 @@ fn an_initiative_stored_before_links_reads_back_equal_and_is_rewritten_byte_for_
     let state = repo.git(&["show", &format!("{}:state.json", ref_of(ini(1)))]);
     assert!(!state.contains("links"), "{state}");
 }
+
+// ---------------------------------------------------------------------------------
+// MIS-0094: an initiative's human gates are held by the store (DEC-0010, NB-0248).
+
+const AGENTS: [Role; 5] = [
+    Role::Author,
+    Role::Coder,
+    Role::Reviewer,
+    Role::Fixer,
+    Role::Steward,
+];
+
+fn abandoned(n: u32) -> RecordOf<Initiative> {
+    event(|initiative| InitiativeEvent::Abandoned { initiative }, n)
+}
+
+#[track_caller]
+fn assert_gate(result: Result<impl std::fmt::Debug, StoreError>, role: Role) {
+    match result {
+        Err(StoreError::WrongRecord { reason, .. }) => {
+            assert!(reason.contains("DEC-0010"), "{role}: {reason}");
+        }
+        other => panic!("{role}: expected the gate, got {other:?}"),
+    }
+}
+
+#[test]
+fn an_agent_role_cannot_append_a_gate_event_of_an_initiative() {
+    for role in AGENTS {
+        let repo = Repo::new();
+        let store = repo.store();
+        let draft = created(&store);
+        let before = refs_of(&repo.path);
+        assert_gate(
+            store.append::<Initiative>(ini(1), Some(draft), &activated(1), role),
+            role,
+        );
+        assert_gate(
+            store.append::<Initiative>(ini(1), Some(draft), &abandoned(1), role),
+            role,
+        );
+        assert_eq!(refs_of(&repo.path), before, "{role}");
+
+        let active = store
+            .append::<Initiative>(ini(1), Some(draft), &activated(1), HUMAN_ACTOR)
+            .unwrap();
+        let before = refs_of(&repo.path);
+        assert_gate(
+            store.append::<Initiative>(ini(1), Some(active), &done(1), role),
+            role,
+        );
+        assert_eq!(refs_of(&repo.path), before, "{role}");
+    }
+}
+
+#[test]
+fn an_agent_role_cannot_activate_an_initiative_with_or_without_a_drive() {
+    for role in AGENTS {
+        let repo = Repo::new();
+        let store = repo.store();
+        let head = created(&store);
+        allocated_up_to(&store, DriveId::new(1));
+        let drive = initiative_drive_of(1, 1);
+        let before = refs_of(&repo.path);
+        assert_gate(
+            store
+                .writer()
+                .unwrap()
+                .activate_initiative(ini(1), head, Some(&drive), role),
+            role,
+        );
+        assert_gate(
+            store
+                .writer()
+                .unwrap()
+                .activate_initiative(ini(1), head, None, role),
+            role,
+        );
+        assert_eq!(refs_of(&repo.path), before, "{role}");
+        assert_eq!(repo.ref_target(&drive_ref(1)), None, "{role}");
+    }
+}
+
+#[test]
+fn the_human_still_moves_the_gates_and_every_role_still_creates_a_draft() {
+    let repo = Repo::new();
+    let store = repo.store();
+    let head = created(&store);
+    let active = store
+        .append::<Initiative>(ini(1), Some(head), &activated(1), HUMAN_ACTOR)
+        .unwrap();
+    store
+        .append::<Initiative>(ini(1), Some(active), &done(1), HUMAN_ACTOR)
+        .unwrap();
+    let head = {
+        allocated_up_to(&store, ini(2));
+        store
+            .append::<Initiative>(ini(2), None, &Record::Created(initiative(2)), HUMAN_ACTOR)
+            .unwrap()
+    };
+    store
+        .append::<Initiative>(ini(2), Some(head), &abandoned(2), HUMAN_ACTOR)
+        .unwrap();
+
+    for (n, role) in (3..).zip(AGENTS) {
+        allocated_up_to(&store, ini(n));
+        store
+            .append::<Initiative>(ini(n), None, &Record::Created(initiative(n)), role)
+            .unwrap();
+        let read = store.read::<Initiative>(ini(n)).unwrap().unwrap();
+        assert_eq!(read.snapshot.status, InitiativeStatus::Draft, "{role}");
+    }
+}

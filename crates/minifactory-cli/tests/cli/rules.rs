@@ -719,6 +719,75 @@ fn a_question_after_the_threshold_writes_one_open_non_blocking_inbox_question() 
     assert_eq!(again.stdout.lines().count(), 1, "{}", again.stdout);
 }
 
+/// NB-0258: the inbox entry a rule writes is a question too, and no rule counts it.
+#[test]
+fn an_inbox_rule_does_not_select_the_questions_it_wrote() {
+    let repo = repo();
+    set_rules(
+        &repo,
+        r#"
+[[rule]]
+name = "inbox-all"
+types = ["question"]
+status = ["open"]
+blocking = false
+missions_since = 1
+at_least = 1
+
+[rule.inbox]
+title = "A question waited a mission"
+"#,
+    );
+    step(
+        &repo.path,
+        &["question", "ask", "Which one?", "--scope", "project"],
+    );
+    let store = repo.store();
+    for title in ["One", "Two", "Three"] {
+        next_second();
+        let (id, milestones) = mission(&store, title, 1);
+        to_review(&store, id, &milestones);
+        let reviewer = session(&store, id, Role::Reviewer, &[]);
+        let run = as_agent(
+            &repo.path,
+            "reviewer",
+            reviewer,
+            &["review", "valid", &id.to_string()],
+        );
+        assert_eq!(run.code, 0, "{title}: {}", run.stderr);
+    }
+    let questions: Vec<String> = ref_map(&repo)
+        .into_keys()
+        .filter(|name| name.contains("/questions/QST-"))
+        .collect();
+    assert_eq!(questions.len(), 2, "{questions:?}");
+    let written = store
+        .read::<Question>(QuestionId::new(2))
+        .unwrap()
+        .unwrap()
+        .snapshot;
+    assert_eq!(written.rule.as_ref().unwrap().as_str(), "inbox-all");
+    assert_eq!(
+        written.links,
+        [NoteLink::Entity("QST-0001".parse::<EntityId>().unwrap())]
+    );
+    assert_eq!(
+        repo.run(&["rules", "check"]).stdout,
+        "rule inbox-all none\n"
+    );
+}
+
+#[test]
+fn a_rule_table_that_is_no_list_is_refused_naming_the_list_form() {
+    let repo = repo();
+    set_rules(&repo, "[rule]\nname = \"a\"\n");
+    let before = state_of(&repo.path);
+    let run = repo.run(&["rules", "check"]);
+    let line = run.assert_one_line_with_code(1);
+    assert!(line.contains("[[rule]]"), "{line}");
+    assert_eq!(state_of(&repo.path), before);
+}
+
 #[test]
 fn an_agent_question_writes_the_inbox_entry_authored_by_the_agent() {
     let repo = repo();

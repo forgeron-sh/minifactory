@@ -245,6 +245,8 @@ fn a_repository_with_no_working_tree_gets_no_line_and_null() {
     let run = run(&pair.authority, &["init", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let json = run.json();
+    let object = json.as_object().unwrap();
+    assert!(object.contains_key("checks_tracked"), "{json}");
     assert!(json["checks_tracked"].is_null(), "{json}");
     let text = crate::common::run(&pair.authority, &["init"]);
     // The `init` line and the project drive's.
@@ -390,7 +392,9 @@ fn a_bare_repository_gets_no_rules_file_and_the_json_says_null() {
     let pair = Pair::new();
     let run = run(&pair.authority, &["init", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(run.json()["rules"].is_null(), "{}", run.stdout);
+    let json = run.json();
+    assert!(json.as_object().unwrap().contains_key("rules"), "{json}");
+    assert!(json["rules"].is_null(), "{json}");
     assert!(!pair.authority.join(".minifactory").exists());
     let text = crate::common::run(&pair.authority, &["init"]);
     assert!(!text.stdout.contains("rules"), "{}", text.stdout);
