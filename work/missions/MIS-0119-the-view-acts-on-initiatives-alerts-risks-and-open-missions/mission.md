@@ -1,7 +1,7 @@
 +++
 id = "MIS-0119"
 title = "View: the acts of DEC-0068 on initiatives, alerts, risks and any open mission"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
