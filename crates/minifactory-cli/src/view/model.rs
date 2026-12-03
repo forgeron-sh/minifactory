@@ -571,12 +571,14 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .chain(snapshot.orphans.iter().map(|mission| Item {
                 id: mission.mission.id.to_string(),
                 text: format!(
-                    "{}  {:<9} {}  {}  minifactory run {}",
+                    "{}  {:<9} {}  {}  {}",
                     mission.mission.id,
                     mission.state,
                     orphan_note(mission),
                     mission.mission.title,
-                    mission.mission.id
+                    snapshot
+                        .next_command(&mission.mission.id.to_string())
+                        .unwrap_or_default()
                 ),
                 label: mission.mission.id.to_string(),
                 title: orphan_note(mission),

@@ -76,14 +76,24 @@ impl Waiting {
     }
 }
 
-/// The command that settles the record `id`, if `status` prints a `next` line for it.
+/// The command that settles the record `id`, if `status` prints a `next` line for it: an
+/// item of the gathering, or an orphan. The one source of the `next` and `→` lines of
+/// `status` and of what the view shows.
 pub(crate) fn next_command(
     found: &[Waiting],
     orphans: &[MissionSnapshot],
     id: &str,
 ) -> Option<String> {
-    let _ = (found, orphans, id);
-    None
+    found
+        .iter()
+        .find(|waiting| waiting.row.id == id)
+        .map(Waiting::command)
+        .or_else(|| {
+            orphans
+                .iter()
+                .find(|orphan| orphan.mission.id.to_string() == id)
+                .map(|orphan| format!("minifactory run {}", orphan.mission.id))
+        })
 }
 
 /// What waits on a human, oldest first, and the entities that could not be read.
@@ -304,7 +314,8 @@ pub(crate) fn waiting_output(store: &Store, orphans: &[MissionSnapshot]) -> Resu
             crate::ui::token(&crate::view::model::orphan_note(orphan)),
             orphan.mission.title
         ));
-        text.push(format!("next minifactory run {}", orphan.mission.id));
+        let command = next_command(&found, orphans, &orphan.mission.id.to_string());
+        text.push(format!("next {}", command.unwrap_or_default()));
     }
     if found.is_empty() && orphans.is_empty() {
         text.push("waits none".to_owned());
@@ -353,11 +364,12 @@ pub(crate) fn waiting_output(store: &Store, orphans: &[MissionSnapshot]) -> Resu
                 crate::view::model::orphan_note(orphan)
             ));
             let pad = " ".repeat(orphan.mission.id.to_string().chars().count() + 4);
+            let command = next_command(&found, orphans, &orphan.mission.id.to_string());
             human.push(format!(
                 "{pad}{}",
                 crate::ui::paint(
                     crate::ui::Tone::Dim,
-                    &format!("→ minifactory run {}", orphan.mission.id)
+                    &format!("→ {}", command.unwrap_or_default())
                 )
             ));
         }
