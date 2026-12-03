@@ -668,9 +668,11 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
         // The row shows the command that answers it, but no input line is open.
         assert!(!screen.contains("Enter submits"), "{act}:\n{screen}");
     }
-    // Initiatives, Drives and Notes have no act key at all.
-    for digit in ["3", "6", "7"] {
-        for act in ['a', 'v', 'x', 'u', 'd', 'h'] {
+    // The first row of Initiatives (abandoned) and of Drives has no act key at all; that
+    // of Notes is an acknowledged alert, which only `x` acts on (MIS-0119), and `x` is
+    // tried last, since carrying it out writes.
+    for (digit, acts) in [("3", "avxudh"), ("6", "avxudh"), ("7", "avudh")] {
+        for act in acts.chars() {
             let screen = play(&f, keys_of(&[typed(digit), vec![k(act), k('y')]]));
             assert!(
                 !screen.contains("[y] run"),
@@ -678,6 +680,11 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
             );
         }
     }
+    let screen = play(&f, keys_of(&[typed("7"), vec![k('x')]]));
+    assert!(
+        screen.contains("minifactory note close ALR-0003  [y] run"),
+        "{screen}"
+    );
     assert_eq!(refs(&f), before, "nothing was written");
 }
 
