@@ -847,18 +847,38 @@ fn note_of(what: &str, input: &str) -> Result<EntityId, Failure> {
 
 fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
     let actor = Actor::from_env()?;
+    let entity = checked(actor, input, mv, gate)?;
+    let output = applied(&crate::init::open()?, actor, entity, mv)?;
+    Ok(if gate {
+        crate::sync::unsent(output)
+    } else {
+        output
+    })
+}
+
+/// A human gate on a note on an opened store, for `actor`: what `minifactory view` calls
+/// for `note accept`, `acknowledge` and `close`.
+fn moved_in(store: &Store, actor: Actor, input: &str, mv: &Move) -> Result<Output> {
+    let entity = checked(actor, input, mv, true)?;
+    applied(store, actor, entity, mv)
+}
+
+/// The note a move names, once the gate is passed when `mv` is one.
+fn checked(actor: Actor, input: &str, mv: &Move, gate: bool) -> Result<EntityId> {
     if gate {
         require_human(actor, &format!("note {}", mv.name()))?;
     }
-    let entity = note_of(&format!("cannot {}", mv.name()), input)?;
-    let store = crate::init::open()?;
+    Ok(note_of(&format!("cannot {}", mv.name()), input)?)
+}
+
+fn applied(store: &Store, actor: Actor, entity: EntityId, mv: &Move) -> Result<Output> {
     let view = match entity {
-        EntityId::Debt(id) => apply::<Debt>(&store, actor, id, mv),
-        EntityId::Defect(id) => apply::<Defect>(&store, actor, id, mv),
-        EntityId::Risk(id) => apply::<Risk>(&store, actor, id, mv),
-        EntityId::Note(id) => apply::<Note>(&store, actor, id, mv),
-        EntityId::Trap(id) => apply::<Trap>(&store, actor, id, mv),
-        EntityId::Alert(id) => apply::<Alert>(&store, actor, id, mv),
+        EntityId::Debt(id) => apply::<Debt>(store, actor, id, mv),
+        EntityId::Defect(id) => apply::<Defect>(store, actor, id, mv),
+        EntityId::Risk(id) => apply::<Risk>(store, actor, id, mv),
+        EntityId::Note(id) => apply::<Note>(store, actor, id, mv),
+        EntityId::Trap(id) => apply::<Trap>(store, actor, id, mv),
+        EntityId::Alert(id) => apply::<Alert>(store, actor, id, mv),
         EntityId::Mission(_)
         | EntityId::Milestone(_)
         | EntityId::Fix(_)
@@ -872,12 +892,7 @@ fn moved(input: &str, mv: &Move, gate: bool) -> Result<Output> {
             None,
         )),
     }?;
-    let output = view.output();
-    Ok(if gate {
-        crate::sync::unsent(output)
-    } else {
-        output
-    })
+    Ok(view.output())
 }
 
 /// Sets the debt or the defect `id` fixed as `note fix` does, under the lock `writer`
@@ -934,12 +949,27 @@ pub fn accept(id: &str) -> Result<Output> {
     moved(id, &Move::Accept, true)
 }
 
+/// [`accept`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn accept_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
+    moved_in(store, actor, id, &Move::Accept)
+}
+
 pub fn acknowledge(id: &str) -> Result<Output> {
     moved(id, &Move::Acknowledge, true)
 }
 
+/// [`acknowledge`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn acknowledge_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
+    moved_in(store, actor, id, &Move::Acknowledge)
+}
+
 pub fn close(id: &str) -> Result<Output> {
     moved(id, &Move::Close, true)
+}
+
+/// [`close`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn close_in(store: &Store, actor: Actor, id: &str) -> Result<Output> {
+    moved_in(store, actor, id, &Move::Close)
 }
 
 pub fn import(dry_run: bool) -> Result<Output> {

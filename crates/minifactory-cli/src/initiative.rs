@@ -190,20 +190,22 @@ fn read(store: &Store, id: InitiativeId) -> Result<(Head, Initiative), Fault> {
     }
 }
 
+/// The initiative a human gate names: refused to an agent role, then parsed.
+fn gated(actor: Actor, command: &str, input: &str) -> Result<InitiativeId> {
+    require_human(actor, command)?;
+    Ok(shown::parse(input, EntityKind::Initiative)?)
+}
+
 /// A human gate on one initiative: the event `make` builds from it is appended to its
-/// ref, after the head is read under the store lock. The gate and the identifier are
-/// checked before the store is opened.
-fn gate(
-    input: &str,
-    command: &str,
+/// ref, after the head is read under the store lock.
+fn gate_of(
+    store: &Store,
+    actor: Actor,
+    id: InitiativeId,
     verb: &str,
     make: impl Fn(&Store, &Initiative) -> Result<InitiativeEvent, Fault>,
 ) -> Result<Output> {
-    let actor = Actor::from_env()?;
-    require_human(actor, command)?;
-    let id: InitiativeId = shown::parse(input, EntityKind::Initiative)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let writer = writer(store)?;
     let what = format!("cannot {verb} {id}");
     let after = retried(&what, &format!("minifactory show {id}"), || {
         let (head, initiative) = read(writer.store(), id)?;
@@ -212,7 +214,7 @@ fn gate(
         writer.append::<Initiative>(id, Some(head), &Record::Event(event), role_of(actor))?;
         Ok(after)
     })?;
-    Ok(crate::sync::unsent(written(&after)))
+    Ok(written(&after))
 }
 
 /// `initiative activate`: appends `Activated` and creates the initiative's drive in one ref
@@ -221,10 +223,17 @@ fn gate(
 /// already has a drive keeps it: none is created, and the output names it.
 pub fn activate(input: &str) -> Result<Output> {
     let actor = Actor::from_env()?;
-    require_human(actor, "initiative activate")?;
-    let id: InitiativeId = shown::parse(input, EntityKind::Initiative)?;
-    let store = crate::init::open()?;
-    let writer = writer(&store)?;
+    let id = gated(actor, "initiative activate", input)?;
+    activate_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+}
+
+/// [`activate`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn activate_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    activate_of(store, actor, gated(actor, "initiative activate", input)?)
+}
+
+fn activate_of(store: &Store, actor: Actor, id: InitiativeId) -> Result<Output> {
+    let writer = writer(store)?;
     let what = format!("cannot activate {id}");
     let (after, drive) = retried(&what, &format!("minifactory show {id}"), || {
         let (head, initiative) = read(writer.store(), id)?;
@@ -250,11 +259,22 @@ pub fn activate(input: &str) -> Result<Output> {
     human.push(crate::ui::note(&format!("{drive} is the drive of {id}")));
     output.push_line(line);
     output.insert("drive", json!(drive.to_string()));
-    Ok(crate::sync::unsent(output.with_human(human)))
+    Ok(output.with_human(human))
 }
 
 pub fn done(input: &str) -> Result<Output> {
-    gate(input, "initiative done", "finish", |store, initiative| {
+    let actor = Actor::from_env()?;
+    let id = gated(actor, "initiative done", input)?;
+    done_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+}
+
+/// [`done`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn done_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    done_of(store, actor, gated(actor, "initiative done", input)?)
+}
+
+fn done_of(store: &Store, actor: Actor, id: InitiativeId) -> Result<Output> {
+    gate_of(store, actor, id, "finish", |store, initiative| {
         let event = InitiativeEvent::Done {
             initiative: initiative.id,
         };
@@ -335,7 +355,18 @@ fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
 }
 
 pub fn abandon(input: &str) -> Result<Output> {
-    gate(input, "initiative abandon", "abandon", |_, initiative| {
+    let actor = Actor::from_env()?;
+    let id = gated(actor, "initiative abandon", input)?;
+    abandon_of(&crate::init::open()?, actor, id).map(crate::sync::unsent)
+}
+
+/// [`abandon`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn abandon_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    abandon_of(store, actor, gated(actor, "initiative abandon", input)?)
+}
+
+fn abandon_of(store: &Store, actor: Actor, id: InitiativeId) -> Result<Output> {
+    gate_of(store, actor, id, "abandon", |_, initiative| {
         Ok(InitiativeEvent::Abandoned {
             initiative: initiative.id,
         })

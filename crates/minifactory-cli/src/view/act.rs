@@ -66,13 +66,13 @@ impl Act {
                 quoted(reason),
                 quoted(&release_command(id))
             ),
-            Self::Activate { .. }
-            | Self::Finish { .. }
-            | Self::AbandonInitiative { .. }
-            | Self::Acknowledge { .. }
-            | Self::AcceptRisk { .. }
-            | Self::Close { .. }
-            | Self::AbandonMission { .. } => String::new(),
+            Self::Activate { id } => format!("minifactory initiative activate {id}"),
+            Self::Finish { id } => format!("minifactory initiative done {id}"),
+            Self::AbandonInitiative { id } => format!("minifactory initiative abandon {id}"),
+            Self::Acknowledge { id } => format!("minifactory note acknowledge {id}"),
+            Self::AcceptRisk { id } => format!("minifactory note accept {id}"),
+            Self::Close { id } => format!("minifactory note close {id}"),
+            Self::AbandonMission { id } => format!("minifactory mission abandon {id}"),
         }
     }
 
@@ -97,13 +97,13 @@ impl Act {
             Self::Hold { id, reason } => {
                 crate::mission::hold_in(store, actor, id, reason, &release_command(id))
             }
-            Self::Activate { .. }
-            | Self::Finish { .. }
-            | Self::AbandonInitiative { .. }
-            | Self::Acknowledge { .. }
-            | Self::AcceptRisk { .. }
-            | Self::Close { .. }
-            | Self::AbandonMission { .. } => Err(anyhow::anyhow!("not built yet")),
+            Self::Activate { id } => crate::initiative::activate_in(store, actor, id),
+            Self::Finish { id } => crate::initiative::done_in(store, actor, id),
+            Self::AbandonInitiative { id } => crate::initiative::abandon_in(store, actor, id),
+            Self::Acknowledge { id } => crate::note::acknowledge_in(store, actor, id),
+            Self::AcceptRisk { id } => crate::note::accept_in(store, actor, id),
+            Self::Close { id } => crate::note::close_in(store, actor, id),
+            Self::AbandonMission { id } => crate::mission::abandon_in(store, actor, id),
         }
     }
 }
