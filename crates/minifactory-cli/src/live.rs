@@ -141,6 +141,17 @@ pub fn history(
     phases
 }
 
+/// The phases of a mission's `sessions`, for a screen that is not `run`'s: those
+/// [`history`] gives, then one running phase for each session live at `now`, oldest first,
+/// and `merge` last when `merged`. The caller keeps the sessions of one mission.
+pub fn phases(
+    _sessions: &[minifactory_model::Session],
+    _merged: bool,
+    _now: minifactory_model::Timestamp,
+) -> Vec<Phase> {
+    Vec::new()
+}
+
 /// `frame` with the phases still to come after those it has: `checks` and `merge`, and
 /// before them the `reviewer` while the last phase is a coder or a fixer, whose work a
 /// review follows. They stay on the screen as `○` until the merge ends it.
@@ -845,6 +856,88 @@ mod tests {
         #[test]
         fn a_merge_done_before_the_call_is_the_last_line() {
             let phases = history(&[done(1, Role::Coder, 0, 10)], true, NOW);
+            assert_eq!(lines(phases), ["✓ coder  SES-0001  10s", "✓ merge"]);
+        }
+
+        #[test]
+        fn phases_of_no_session_is_empty() {
+            assert!(phases(&[], false, NOW).is_empty());
+        }
+
+        #[test]
+        fn phases_gives_a_session_exited_0_as_done_and_one_interrupted_as_stopped() {
+            let both = phases(
+                &[
+                    done(1, Role::Coder, 0, 58),
+                    session(2, Role::Reviewer, 100, ended(130, Ending::Interrupted)),
+                ],
+                false,
+                NOW,
+            );
+            assert_eq!(
+                both,
+                [
+                    Phase {
+                        label: "coder".to_owned(),
+                        state: PhaseState::Done {
+                            session: "SES-0001".to_owned(),
+                            seconds: 58
+                        }
+                    },
+                    Phase {
+                        label: "reviewer".to_owned(),
+                        state: PhaseState::Stopped {
+                            session: "SES-0002".to_owned(),
+                            seconds: 30,
+                            how: "interrupted".to_owned()
+                        }
+                    },
+                ]
+            );
+        }
+
+        #[test]
+        fn phases_gives_a_stale_session_as_lost_and_never_as_running() {
+            let phases = phases(&[silent(1, Role::Coder, 100, 160)], false, NOW);
+            assert_eq!(
+                phases,
+                [Phase {
+                    label: "coder".to_owned(),
+                    state: PhaseState::Stopped {
+                        session: "SES-0001".to_owned(),
+                        seconds: 60,
+                        how: "lost".to_owned()
+                    }
+                }]
+            );
+        }
+
+        #[test]
+        fn phases_ends_with_each_running_session_in_identifier_order() {
+            let beat = NOW.as_unix_seconds() - 1;
+            let start = NOW.as_unix_seconds() - 90;
+            let phases = phases(
+                &[
+                    silent(4, Role::Reviewer, start, beat),
+                    done(1, Role::Coder, 0, 10),
+                    silent(3, Role::Fixer, start - 10, beat),
+                ],
+                false,
+                NOW,
+            );
+            assert_eq!(
+                lines(phases),
+                [
+                    "✓ coder     SES-0001  10s",
+                    "● fixer     SES-0003  1:40 running",
+                    "● reviewer  SES-0004  1:30 running",
+                ]
+            );
+        }
+
+        #[test]
+        fn phases_of_a_merged_mission_ends_with_the_merge_after_the_past_phases() {
+            let phases = phases(&[done(1, Role::Coder, 0, 10)], true, NOW);
             assert_eq!(lines(phases), ["✓ coder  SES-0001  10s", "✓ merge"]);
         }
 
