@@ -299,6 +299,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
                         .count()
                 )
             ),
+            (Page::Project, None),
         ]
     );
 }

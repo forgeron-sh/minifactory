@@ -692,12 +692,11 @@ fn the_pages_have_the_keys_of_dec_0068() {
         (Page::Notes, '7'),
         (Page::Decisions, '8'),
         (Page::Questions, '9'),
+        (Page::Project, '0'),
         (Page::Settings, ','),
     ] {
         assert_eq!(page.key(), key);
         assert_eq!(Page::from_key(key), Some(page));
     }
-    // `0` is no page's key until the Project page has it.
-    assert_eq!(Page::from_key('0'), None);
     assert_eq!(Page::from_key('x'), None);
 }

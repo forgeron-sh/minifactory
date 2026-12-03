@@ -127,6 +127,7 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         "Notes",
         "Decisions",
         "Questions",
+        "Project",
     ] {
         assert!(side.contains(word), "{word}:\n{side}");
     }
@@ -414,11 +415,12 @@ fn digits_show_the_pages_and_the_comma_shows_settings_and_zero_changes_nothing()
         assert_eq!(app.press(k(',')), Flow::Continue, ", from {start}");
         assert_eq!(app.page, Page::Settings, ", from {start}");
         assert!(matches!(app.mode, Mode::Browse), ", from {start}");
-        // Another page again, then `0`: nothing moves.
+        // Another page again, then `0`: the Project page.
         let mut app = app_of(&f);
         app.press(k(start));
+        assert_ne!(app.page, Page::Project, "{at:?}");
         assert_eq!(app.press(k('0')), Flow::Continue, "0 from {start}");
-        assert_eq!(app.page, at, "0 from {start}");
+        assert_eq!(app.page, Page::Project, "0 from {start}");
         assert!(matches!(app.mode, Mode::Browse), "0 from {start}");
         assert!(app.tickets.is_empty(), "0 from {start}");
     }
@@ -488,6 +490,7 @@ fn a_page_key_over_one_ticket_or_two_closes_them_all_and_shows_the_page() {
             ('7', Page::Notes),
             ('8', Page::Decisions),
             ('9', Page::Questions),
+            ('0', Page::Project),
             (',', Page::Settings),
         ] {
             let mut app = with_tickets(&f, stacked);
@@ -497,18 +500,6 @@ fn a_page_key_over_one_ticket_or_two_closes_them_all_and_shows_the_page() {
             assert_eq!(app.focus, Focus::Content, "{key}");
             assert!(matches!(app.mode, Mode::Browse), "{key}");
         }
-    }
-}
-
-#[test]
-fn zero_over_a_ticket_does_nothing_and_the_tickets_stay() {
-    let f = seeded();
-    for stacked in [false, true] {
-        let mut app = with_tickets(&f, stacked);
-        let (page, depth) = (app.page, app.tickets.len());
-        assert_eq!(app.press(k('0')), Flow::Continue);
-        assert_eq!(app.tickets.len(), depth, "stacked {stacked}");
-        assert_eq!(app.page, page, "stacked {stacked}");
     }
 }
 

@@ -155,7 +155,9 @@ fn look_of(icons: IconSet) -> Look {
 }
 
 /// Every page and layout of the shell.
-const PAGES: [&str; 12] = ["1", "2", "3", "4", "4t", "5", "5t", "6", "7", "8", "9", ","];
+const PAGES: [&str; 13] = [
+    "1", "2", "3", "4", "4t", "5", "5t", "6", "7", "8", "9", "0", ",",
+];
 
 #[test]
 fn in_ascii_the_frames_are_plus_minus_and_bar_and_no_cell_holds_a_character_outside_ascii() {

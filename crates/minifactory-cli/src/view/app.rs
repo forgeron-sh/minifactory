@@ -220,6 +220,7 @@ pub struct App {
     pub decisions: Cursor,
     pub questions: Cursor,
     pub settings_page: Cursor,
+    pub project_page: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
@@ -301,6 +302,7 @@ impl App {
             decisions: Cursor::default(),
             questions: Cursor::default(),
             settings_page: Cursor::default(),
+            project_page: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             tickets: Vec::new(),
@@ -554,6 +556,7 @@ impl App {
             Page::Notes => &self.notes,
             Page::Decisions => &self.decisions,
             Page::Questions => &self.questions,
+            Page::Project => &self.project_page,
             Page::Settings => &self.settings_page,
         }
     }
@@ -569,6 +572,7 @@ impl App {
             Page::Notes => &mut self.notes,
             Page::Decisions => &mut self.decisions,
             Page::Questions => &mut self.questions,
+            Page::Project => &mut self.project_page,
             Page::Settings => &mut self.settings_page,
         }
     }
@@ -602,6 +606,7 @@ impl App {
             Page::Notes => Shape::List(self.notes_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Questions => Shape::List(self.questions_shown().len()),
+            Page::Project => Shape::List(1),
             Page::Settings => Shape::List(super::settings_draw::ROWS),
         }
     }
@@ -681,7 +686,7 @@ impl App {
                 .questions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Question)),
-            Page::Settings => None,
+            Page::Project | Page::Settings => None,
         }
     }
 
@@ -1249,6 +1254,7 @@ impl App {
                 | Page::Notes
                 | Page::Decisions
                 | Page::Questions
+                | Page::Project
                 | Page::Settings => {}
             },
             Action::BackTab | Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
@@ -1302,6 +1308,7 @@ impl App {
             | Page::Notes
             | Page::Decisions
             | Page::Questions
+            | Page::Project
             | Page::Settings => return,
         }
         if self.read_only || self.settings.refusal().is_some() {

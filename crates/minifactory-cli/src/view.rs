@@ -42,6 +42,8 @@ mod pages_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
+mod project_draw_tests;
+#[cfg(test)]
 mod project_tests;
 #[cfg(test)]
 mod saved_tests;

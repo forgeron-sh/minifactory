@@ -82,6 +82,7 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
             "Notes",
             "Decisions",
             "Questions",
+            "Project",
             "Settings",
         ];
         for pair in order.windows(2) {
@@ -91,6 +92,8 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
         assert_eq!(at("Initiatives"), at("Workshop") + 1, "{width}");
         assert_eq!(at("Drives"), at("Ledger") + 1, "{width}");
         assert_eq!(at("Questions"), at("Drives") + 3, "{width}");
+        // Project is the last entry of the Ledger, with no blank row before it.
+        assert_eq!(at("Project"), at("Questions") + 1, "{width}");
         for (word, count) in [
             ("Initiatives", "4"),
             ("Drives", "7"),
@@ -111,7 +114,7 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
     }
 }
 
-const SIDEBAR_WORDS: [&str; 11] = [
+const SIDEBAR_WORDS: [&str; 12] = [
     "Home",
     "Inbox",
     "Workshop",
@@ -123,6 +126,7 @@ const SIDEBAR_WORDS: [&str; 11] = [
     "Notes",
     "Decisions",
     "Questions",
+    "Project",
 ];
 
 #[test]

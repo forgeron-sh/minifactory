@@ -59,7 +59,7 @@ impl ViewPage {
             Page::Notes => Some(Self::Notes),
             Page::Decisions => Some(Self::Decisions),
             Page::Questions => Some(Self::Questions),
-            Page::Home | Page::Inbox | Page::Settings => None,
+            Page::Home | Page::Inbox | Page::Project | Page::Settings => None,
         }
     }
 

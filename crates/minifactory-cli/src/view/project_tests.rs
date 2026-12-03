@@ -13,7 +13,7 @@ use super::tests::Fixture;
 use crate::actor::Actor;
 use crate::cli::NoteType;
 
-fn human() -> Role {
+pub(super) fn human() -> Role {
     crate::drive::role_of(Actor::Human)
 }
 
@@ -26,7 +26,7 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-const TWO_SMALL_DEBTS: &str = r#"
+pub(super) const TWO_SMALL_DEBTS: &str = r#"
 [[rule]]
 name = "small-debts"
 types = ["debt"]
@@ -41,18 +41,18 @@ difficulty = "low"
 model = "sonnet"
 "#;
 
-const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
-const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"\n";
+pub(super) const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
+pub(super) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"\n";
 
 /// A repository, a folder for `agent.toml` outside it, and, once asked, an authority.
-struct Repo {
-    f: Fixture,
+pub(super) struct Repo {
+    pub(super) f: Fixture,
     config: tempfile::TempDir,
     authority: Option<tempfile::TempDir>,
 }
 
 impl Repo {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             f: Fixture::empty(),
             config: tempfile::tempdir().expect("tempdir"),
@@ -62,7 +62,7 @@ impl Repo {
 
     /// What `init --authority origin` and a first `sync` leave: the remote and the
     /// authority recorded, the exclusion, the rules file, the project drive, all sent.
-    fn initialised(rules: &str) -> Self {
+    pub(super) fn initialised(rules: &str) -> Self {
         let mut repo = Self::new();
         let bare = tempfile::tempdir().expect("tempdir");
         git(bare.path(), &["init", "-q", "--bare"]);
@@ -89,13 +89,13 @@ impl Repo {
         repo
     }
 
-    fn write(&self, relative: &str, text: &str) {
+    pub(super) fn write(&self, relative: &str, text: &str) {
         let path = self.f.path().join(relative);
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
         std::fs::write(path, text).expect("written");
     }
 
-    fn agent(&self, text: Option<&str>) -> PathBuf {
+    pub(super) fn agent(&self, text: Option<&str>) -> PathBuf {
         let path = self.config.path().join("agent.toml");
         if let Some(text) = text {
             std::fs::write(&path, text).expect("written");
@@ -104,15 +104,15 @@ impl Repo {
     }
 
     /// A store opened now: one opened before the configuration changed does not see it.
-    fn store(&self) -> Store {
+    pub(super) fn store(&self) -> Store {
         Store::open(self.f.path()).expect("opens")
     }
 
-    fn synced(&self) {
+    pub(super) fn synced(&self) {
         self.store().sync("origin").expect("synced");
     }
 
-    fn read(&self) -> Project {
+    pub(super) fn read(&self) -> Project {
         let agent = self.agent(None);
         read(&self.store(), Ok(&agent))
     }

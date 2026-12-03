@@ -645,6 +645,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
+        Page::Project => {}
         Page::Settings => super::settings_draw::draw_settings(frame, win, app, pal),
         Page::Questions => {
             topbar(frame, win, "Questions", None, pal);
