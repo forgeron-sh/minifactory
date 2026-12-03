@@ -1456,10 +1456,15 @@ fn local_names(path: &Path) -> Vec<String> {
     refs_of(path).into_iter().map(|(name, _)| name).collect()
 }
 
+/// The tracking ref of `origin` for `reference`.
+fn tracking_name(reference: &str) -> String {
+    let suffix = reference.strip_prefix("refs/minifactory/").unwrap();
+    format!("refs/remotes/origin/minifactory/{suffix}")
+}
+
 /// What the tracking ref of `origin` holds for `reference`, in the clone at `path`.
 fn tracked(path: &Path, reference: &str) -> Option<String> {
-    let suffix = reference.strip_prefix("refs/minifactory/").unwrap();
-    target(path, &format!("refs/remotes/origin/minifactory/{suffix}"))
+    target(path, &tracking_name(reference))
 }
 
 /// MIS-0001, MIL-0001, SES-0001 with its log, DEC-0001 and DRV-0001 with its counter in
@@ -1618,20 +1623,24 @@ fn a_push_refused_by_the_authority_leaves_the_tracking_refs_as_they_were() {
     let pair = Pair::new();
     let store = open(&pair.clone);
     let head = created(&store, &pair.clone);
-    session_written(&pair.clone);
     store.sync("origin").unwrap();
     let before = tracked(&pair.clone, &ref_of(mil(1)));
     start(&store, &pair.clone, head).unwrap();
+    session_written(&pair.clone);
     let flag = refusing_authority(&pair.authority);
     std::fs::write(&flag, "").unwrap();
 
     store.push("origin").unwrap_err();
-    store.push_one("origin", ses(1)).unwrap_err();
+    store.push_one("origin", mil(1)).unwrap_err();
     store.push_session("origin", ses(1)).unwrap_err();
     store.sync("origin").unwrap_err();
 
     assert_eq!(tracked(&pair.clone, &ref_of(mil(1))), before);
-    assert_eq!(store.unsent("origin").unwrap(), [ref_of(mil(1))]);
+    assert_eq!(tracked(&pair.clone, &ref_of(ses(1))), None);
+    assert_eq!(
+        store.unsent("origin").unwrap(),
+        [ref_of(mil(1)), ref_of(ses(1))]
+    );
 }
 
 #[test]
@@ -1664,10 +1673,13 @@ fn the_content_of_a_cleaned_drive_is_never_unsent() {
     // Not cleaned yet: the content was never sent, so it is unsent.
     assert!(store.unsent("origin").unwrap().contains(&content));
 
-    store
+    let head = store
         .clean_drive(id, at(500), None, HUMAN_ACTOR)
         .unwrap()
         .expect("the drive was saved");
+    // The clean deleted the content here; a copy that comes back, as from a clone that
+    // saved it before the clean, is still never sent.
+    git(&pair.clone, &["update-ref", &content, &head.to_string()]);
 
     let unsent = store.unsent("origin").unwrap();
     assert!(!unsent.contains(&content), "{unsent:?}");
@@ -1691,11 +1703,7 @@ fn a_push_that_deletes_cleaned_content_deletes_its_tracking_ref() {
     );
     git(
         &pair.clone,
-        &[
-            "update-ref",
-            "refs/remotes/origin/minifactory/contents/DRV-0001",
-            &head.to_string(),
-        ],
+        &["update-ref", &tracking_name(&content), &head.to_string()],
     );
     assert!(tracked(&pair.clone, &content).is_some());
 
