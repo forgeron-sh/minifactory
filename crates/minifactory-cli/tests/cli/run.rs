@@ -2277,3 +2277,65 @@ fn a_log_that_cannot_be_stored_still_leaves_the_end_recorded() {
     assert!(session_ended(&setup));
     assert_eq!(git(&setup.repo.path, &["rev-parse", LOG_REF]), commit);
 }
+
+/// MIS-0001 done, with a commit of its own on its branch, in a repository with a base
+/// commit. Nothing is merged yet.
+fn done_with_a_branch() -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Merge", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let store = repo.store();
+    let milestones = store
+        .read::<minifactory_model::MissionSnapshot>(minifactory_model::MissionId::new(1))
+        .unwrap()
+        .unwrap()
+        .snapshot
+        .mission
+        .milestones;
+    to_review(&store, minifactory_model::MissionId::new(1), &milestones);
+    declare(
+        &store,
+        minifactory_model::MissionId::new(1),
+        vec![minifactory_model::Declaration::Valid],
+    );
+    let added = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let worktree = repo.path.join(".minifactory/worktrees/MIS-0001");
+    write_file(&worktree, "work.txt", "work\n");
+    git(&worktree, &["add", "work.txt"]);
+    git(&worktree, &["commit", "-q", "-m", "work"]);
+    repo
+}
+
+/// NB-0195: the dry run of a done mission whose branch is merged says so, in the plain and
+/// the JSON form, and launches nothing; before the merge it still names the merge.
+#[test]
+fn a_dry_run_of_a_merged_mission_says_already_merged() {
+    let repo = done_with_a_branch();
+    let before = state_of(&repo.path);
+    let run = repo.run(&["run", "--dry-run", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.trim_end(), "minifactory run MIS-0001 --step");
+    let json = repo.run(&["run", "--dry-run", "MIS-0001", "--json"]).json();
+    assert_eq!(json["phase"], "merge", "{json}");
+    assert_eq!(state_of(&repo.path), before);
+
+    repo.git(&[
+        "merge",
+        "-q",
+        "--no-edit",
+        "refs/heads/minifactory/MIS-0001",
+    ]);
+    let before = state_of(&repo.path);
+    let run = repo.run(&["run", "--dry-run", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.trim_end(), "already-merged MIS-0001");
+    assert_eq!(run.stderr, "");
+    let json = repo.run(&["run", "--dry-run", "MIS-0001", "--json"]).json();
+    assert_eq!(
+        json,
+        serde_json::json!({ "mission": "MIS-0001", "phase": null, "already_merged": true })
+    );
+    assert_eq!(state_of(&repo.path), before, "a dry run writes nothing");
+}
