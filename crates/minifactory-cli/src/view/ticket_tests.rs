@@ -480,7 +480,7 @@ fn a_session_ticket_shows_its_log_and_its_facts() {
         "coder".to_owned(),
         "laptop".to_owned(),
         "MIS-0001".to_owned(),
-        crate::time::utc(facts.started_at),
+        format!("started {}", crate::time::readable(facts.started_at)),
         super::model::span(f.now.as_unix_seconds() - facts.started_at.as_unix_seconds()),
     ] {
         assert!(screen.contains(&word), "{word}:\n{screen}");

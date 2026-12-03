@@ -123,6 +123,64 @@ impl Fixture {
         id
     }
 
+    /// A session of `role` on `mission` that recorded a fix `round`, an `agent` session and
+    /// the agent session it `resumed`.
+    pub fn session_detailed(
+        &self,
+        mission: MissionId,
+        role: Role,
+        started: u64,
+        (agent, resumed, round): (Option<&str>, Option<&str>, Option<u8>),
+    ) -> SessionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<SessionId>(human).expect("id");
+        let mut definition =
+            Session::start(id, mission, role, "laptop", at(started), 300).expect("start");
+        definition.agent_session = agent.map(|text| text.parse().expect("a UUID"));
+        definition.resumed = resumed.map(|text| text.parse().expect("a UUID"));
+        definition.round = round;
+        self.store
+            .append::<Session>(id, None, &Record::Created(definition), human)
+            .expect("session");
+        id
+    }
+
+    /// The drive of `session`, written by its role, holding `files` (path, text) in one save.
+    pub fn session_drive(
+        &self,
+        session: SessionId,
+        files: &[(&str, &str)],
+    ) -> minifactory_model::DriveId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self
+            .store
+            .allocate::<minifactory_model::DriveId>(human)
+            .expect("id");
+        self.store
+            .append::<minifactory_model::Drive>(
+                id,
+                None,
+                &Record::Created(minifactory_model::Drive::for_session(
+                    id,
+                    "a session drive",
+                    session,
+                    Role::Coder,
+                )),
+                human,
+            )
+            .expect("drive");
+        if !files.is_empty() {
+            let folder = tempfile::tempdir().expect("folder");
+            for (path, text) in files {
+                std::fs::write(folder.path().join(path), text).expect("file");
+            }
+            self.store
+                .save_drive(id, folder.path(), Role::Coder, None, "a save")
+                .expect("saved");
+        }
+        id
+    }
+
     /// A branch for `mission` with nothing the base lacks: its merge is done.
     pub fn merge_branch(&self, mission: MissionId) {
         git(

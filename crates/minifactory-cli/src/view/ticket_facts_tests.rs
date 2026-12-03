@@ -520,3 +520,206 @@ fn a_line_of_activity_clips_its_sentence_and_keeps_the_time_and_the_commit_from_
     assert!(row.contains(&format!("{time}  {head}")), "{row}");
     assert!(row.contains('…'), "{row}");
 }
+
+// Milestone 2: the session ticket.
+
+const AGENT: &str = "123e4567-e89b-42d3-a456-426614174000";
+const EARLIER: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+const STRANGER: &str = "99999999-9999-4999-9999-999999999999";
+
+/// The rows of the properties card, with the glyph and the wrapped lines of a row as they
+/// are drawn.
+fn properties(screen: &str) -> Vec<String> {
+    card_rows(screen, "Properties")
+}
+
+/// Whether `words` come in this order among the rows.
+fn in_order(rows: &[String], words: &[String]) -> bool {
+    let mut after = 0;
+    for word in words {
+        let Some(at) = rows
+            .iter()
+            .enumerate()
+            .skip(after)
+            .find(|(_, row)| row.contains(word.as_str()))
+            .map(|(at, _)| at)
+        else {
+            return false;
+        };
+        after = at + 1;
+    }
+    true
+}
+
+/// MIS-0001 with an earlier coder session, and a coder session that resumed it, at round 2,
+/// with a drive holding one file and an open question. Gives the later one.
+fn resumed_pair(f: &Fixture) -> (String, String) {
+    let mission = mission_id("MIS-0001");
+    let now = f.now.as_unix_seconds();
+    let earlier = f.session_detailed(
+        mission,
+        Role::Coder,
+        now - 4000,
+        (Some(EARLIER), None, None),
+    );
+    let later = f.session_detailed(
+        mission,
+        Role::Coder,
+        now - 100,
+        (Some(AGENT), Some(EARLIER), Some(2)),
+    );
+    f.session_drive(later, &[("notes.md", "a saved note\n")]);
+    f.ask(mission, later, "Which parser?");
+    (earlier.to_string(), later.to_string())
+}
+
+#[test]
+fn a_session_ticket_shows_its_facts_in_order_with_readable_dates() {
+    let f = ledger();
+    let (earlier, later) = resumed_pair(&f);
+    let app = opened(&f, '5', &later);
+    let screen = shown(&app, 200, 50);
+    let rows = properties(&screen);
+    let session = f
+        .store
+        .read::<minifactory_model::Session>(later.parse().expect("id"))
+        .expect("reads")
+        .expect("exists")
+        .snapshot;
+    let drive = super::model::read(&f.store, f.now)
+        .expect("reads")
+        .ledger
+        .drives
+        .iter()
+        .find(|info| info.drive.session == Some(session.id))
+        .map(|info| info.drive.id.to_string())
+        .expect("its drive");
+    let words: Vec<String> = [
+        "coder",
+        "MIS-0001  Running one",
+        "round 2",
+        "agent ",
+        &format!("resumed from {earlier}"),
+        &format!("drive {drive}"),
+        "waits on QST-",
+        "laptop",
+        &format!("started {}", crate::time::readable(session.started_at)),
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert!(in_order(&rows, &words), "{rows:?}\n{screen}");
+    // The agent session id is long: it wraps in the card and is whole across its lines.
+    let joined: String = rows.join("").replace(' ', "");
+    assert!(joined.contains(AGENT), "{rows:?}");
+    // It has not ended: no `ended` row.
+    assert!(!rows.iter().any(|row| row.contains("ended ")), "{rows:?}");
+}
+
+#[test]
+fn an_ended_session_shows_when_it_ended_after_when_it_started() {
+    let f = ledger();
+    let app = opened(&f, '5', "SES-0003");
+    let rows = properties(&shown(&app, 200, 50));
+    let session = f
+        .store
+        .read::<minifactory_model::Session>("SES-0003".parse().expect("id"))
+        .expect("reads")
+        .expect("exists")
+        .snapshot;
+    let ended = session.end.expect("ended").at();
+    let words = [
+        format!("started {}", crate::time::readable(session.started_at)),
+        format!("ended {}", crate::time::readable(ended)),
+        "exit 0".to_owned(),
+    ];
+    assert!(in_order(&rows, &words), "{rows:?}");
+}
+
+#[test]
+fn a_session_without_round_agent_resume_drive_or_question_shows_none_of_those_rows() {
+    let f = ledger();
+    let app = opened(&f, '5', "SES-0002");
+    let rows = properties(&shown(&app, 200, 50));
+    for word in ["round ", "agent ", "resumed", "drive ", "waits on"] {
+        assert!(
+            !rows.iter().any(|row| row.contains(word)),
+            "{word}: {rows:?}"
+        );
+    }
+    assert!(
+        rows.iter().any(|row| row.contains("MIS-0002  In review")),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn a_resume_of_an_agent_session_no_session_has_names_the_agent_id() {
+    let f = ledger();
+    let later = f.session_detailed(
+        mission_id("MIS-0001"),
+        Role::Coder,
+        f.now.as_unix_seconds() - 100,
+        (None, Some(STRANGER), None),
+    );
+    let app = opened(&f, '5', &later.to_string());
+    let rows = properties(&shown(&app, 200, 50));
+    let joined: String = rows.join("").replace(' ', "");
+    assert!(
+        joined.contains(&format!("resumedfrom{STRANGER}")),
+        "{rows:?}"
+    );
+    assert!(
+        !rows.iter().any(|row| row.contains("resumed from SES-")),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn the_steward_session_is_bound_to_the_project() {
+    let f = ledger();
+    let steward = f.steward_session(f.now.as_unix_seconds() - 100, &[]);
+    let mut app = opened(&f, '5', &steward.to_string());
+    let rows = properties(&shown(&app, 200, 50));
+    assert!(rows.iter().any(|row| row.ends_with("project")), "{rows:?}");
+    // Enter opens nothing, and the key line offers nothing to open.
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.len(), 1);
+    let screen = shown(&app, 200, 50);
+    assert!(!screen.contains("⏎"), "{screen}");
+}
+
+#[test]
+fn a_session_ticket_has_a_log_tab_and_a_drive_tab() {
+    let f = ledger();
+    let (_, later) = resumed_pair(&f);
+    let mut app = opened(&f, '5', &later);
+    assert_eq!(
+        app.tickets.last().expect("a ticket").tabs(),
+        ["Log", "Drive"]
+    );
+    press_all(&mut app, tabs(1));
+    let screen = shown(&app, 200, 50);
+    assert!(screen.contains("notes.md"), "{screen}");
+    let mut app = opened(&f, '5', "SES-0002");
+    press_all(&mut app, tabs(1));
+    let screen = shown(&app, 200, 50);
+    assert!(screen.contains("This session has no drive."), "{screen}");
+}
+
+#[test]
+fn enter_on_the_log_of_a_session_opens_its_mission_and_esc_goes_back() {
+    let f = ledger();
+    let mut app = opened(&f, '5', "SES-0001");
+    let screen = shown(&app, 200, 50);
+    assert!(screen.contains("⏎ mission"), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.len(), 2);
+    assert_eq!(app.tickets.last().expect("a ticket").id, "MIS-0001");
+    press_all(&mut app, vec![key(KeyCode::Esc)]);
+    assert_eq!(app.tickets.last().expect("a ticket").id, "SES-0001");
+    // On the Drive tab Enter does not open the mission.
+    press_all(&mut app, tabs(1));
+    let screen = shown(&app, 200, 50);
+    assert!(!screen.contains("⏎ mission"), "{screen}");
+}
