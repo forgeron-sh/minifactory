@@ -1167,6 +1167,12 @@ fn mission_view(card: &MissionCard) -> CardView {
         }
         foot_text.push_str(&format!("{done}/{total}"));
     }
+    if card.merge_rounds > 0 {
+        if !foot_text.is_empty() {
+            foot_text.push_str(" · ");
+        }
+        foot_text.push_str(&format!("merge round {}", card.merge_rounds));
+    }
     CardView {
         id: card.id.clone(),
         corner: card.corner.clone(),
@@ -1276,8 +1282,9 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
 fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: Pal) {
     let iw = usize::from(card.width.saturating_sub(5));
     // The corner fact is whole at every width the card has room for it; the identifier
-    // gives way to it first.
-    let inner = card.width.saturating_sub(4);
+    // gives way to it first. It may start in the column after the border, which the
+    // identifier and the title do not use: `reviewer 2h00m` is whole in a 17-column card.
+    let inner = card.width.saturating_sub(3);
     let corner = clip(&view.corner, usize::from(inner));
     let corner_w = width_of(&corner);
     let corner_x = card.width.saturating_sub(2 + corner_w);
@@ -1362,6 +1369,13 @@ fn mission_row(card: &MissionCard) -> ListRow {
             Icon::Dot.into(),
             Tone::Violet,
             format!("round {}", card.round),
+        ));
+    }
+    if card.merge_rounds > 0 {
+        pills.push((
+            Icon::Dot.into(),
+            Tone::Violet,
+            format!("merge round {}", card.merge_rounds),
         ));
     }
     if !card.lane.is_empty() {

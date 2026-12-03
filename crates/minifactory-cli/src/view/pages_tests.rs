@@ -48,7 +48,7 @@ fn every_mission_state_lands_in_its_column_with_its_own_glyph() {
 }
 
 /// `acting()` and a running mission and an abandoned one: a mission in every state.
-fn every_state() -> Fixture {
+pub(super) fn every_state() -> Fixture {
     let f = acting();
     let (running, milestones) = f.mission("At work", 1);
     f.declare(
@@ -414,4 +414,72 @@ fn done_and_abandoned_missions_under_done_are_counted_apart_and_add_up_to_status
     assert_eq!(count(&snapshot, Section::Done), 3);
     let status = f.here(crate::status::run).expect("status").text();
     assert!(status.lines().any(|line| line == "done 3"), "{status}");
+}
+
+// MIS-0120 milestone 4: the corner names the phase, the card says the merge round.
+
+#[test]
+fn a_card_with_a_live_session_has_its_phase_and_its_span_in_the_corner() {
+    let f = seeded();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let cards: Vec<_> = missions(&snapshot, f.now).into_iter().flatten().collect();
+    let card = |id: &str| cards.iter().find(|card| card.id == id).expect(id);
+    // MIS-0001 runs a coder for two minutes; MIS-0002's reviewer is stale since two hours.
+    assert_eq!(card("MIS-0001").corner, "coder 2m00s");
+    assert_eq!(card("MIS-0002").corner, "reviewer 2h00m");
+    // With no live session the corner keeps its facts: the merge head, the queue.
+    assert_eq!(card("MIS-0004").corner, card_head(&snapshot, "MIS-0004"));
+    assert!(!card("MIS-0004").corner.is_empty());
+    assert!(
+        card("MIS-0006").corner.starts_with("queued "),
+        "{:?}",
+        card("MIS-0006")
+    );
+    assert_eq!(card("MIS-0005").corner, "");
+}
+
+/// The head of a merge as the snapshot records it.
+fn card_head(snapshot: &super::model::Snapshot, id: &str) -> String {
+    snapshot
+        .done
+        .iter()
+        .find(|finished| finished.snapshot.mission.id.to_string() == id)
+        .map(|finished| finished.head.clone())
+        .expect("a finished mission")
+}
+
+/// `acting()` and a done mission whose merge conflicted: its first merge round is open.
+pub(super) fn with_a_merge_round() -> Fixture {
+    let f = acting();
+    let done = f.done_mission("Conflicted");
+    let fix = f
+        .store
+        .allocate::<minifactory_model::FixId>(crate::drive::role_of(crate::actor::Actor::Human))
+        .expect("id");
+    f.declare(
+        done,
+        vec![Declaration::Conflict {
+            base: "abc1234".to_owned(),
+            paths: vec!["src/lib.rs".to_owned()],
+            fix,
+            title: "Merge main into the branch".to_owned(),
+            body: "body\n".to_owned(),
+        }],
+    );
+    f
+}
+
+#[test]
+fn a_card_carries_the_merge_rounds_of_its_mission_and_none_without() {
+    let f = with_a_merge_round();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let cards: Vec<_> = missions(&snapshot, f.now).into_iter().flatten().collect();
+    let conflicted = cards
+        .iter()
+        .find(|card| card.title == "Conflicted")
+        .expect("a card");
+    assert_eq!(conflicted.merge_rounds, 1);
+    for card in cards.iter().filter(|card| card.title != "Conflicted") {
+        assert_eq!(card.merge_rounds, 0, "{}", card.id);
+    }
 }

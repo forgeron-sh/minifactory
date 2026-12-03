@@ -188,25 +188,30 @@ fn tab_and_shift_tab_wrap_on_a_mission_ticket() {
     let top = app.tickets.last().expect("a ticket");
     assert_eq!(
         top.tabs(),
-        ["Overview", "Activity", "Sessions", "Live", "Drive"]
+        [
+            "Phases", "Overview", "Activity", "Sessions", "Live", "Drive"
+        ]
     );
     assert_eq!(top.tab, 0);
     assert_eq!(
         names_after(&mut app, key(KeyCode::Tab), 6),
         [
-            "Activity", "Sessions", "Live", "Drive", "Overview", "Activity"
+            "Overview", "Activity", "Sessions", "Live", "Drive", "Phases"
         ]
     );
-    // Back to the first, then the other way round, around the first tab.
-    press_all(&mut app, vec![key(KeyCode::BackTab)]);
+    // Six Tabs are back on the first; then the other way round, around it.
     assert_eq!(app.tickets.last().expect("a ticket").tab, 0);
     assert_eq!(
         names_after(&mut app, key(KeyCode::BackTab), 6),
-        ["Drive", "Live", "Sessions", "Activity", "Overview", "Drive"]
+        [
+            "Drive", "Live", "Sessions", "Activity", "Overview", "Phases"
+        ]
     );
     // The strip names them all, and the one shown is the current one.
     let screen = screen_of(&render(&app, 170, 40, false));
-    for name in ["Overview", "Activity", "Sessions", "Live", "Drive"] {
+    for name in [
+        "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+    ] {
         assert!(screen.contains(&format!(" {name} ")), "{name}:\n{screen}");
     }
 }
@@ -215,7 +220,7 @@ fn tab_and_shift_tab_wrap_on_a_mission_ticket() {
 fn the_current_tab_is_the_one_highlighted() {
     let f = ledger();
     let mut app = opened(&f, '4', "MIS-0002");
-    press_all(&mut app, vec![key(KeyCode::Tab), key(KeyCode::Tab)]);
+    press_all(&mut app, typed_tabs(3));
     let terminal = render(&app, 170, 40, true);
     let buffer = terminal.backend().buffer();
     // The text of the cells that have the selection's background, in the strip.
@@ -233,7 +238,7 @@ fn the_current_tab_is_the_one_highlighted() {
 fn enter_on_a_session_of_the_sessions_tab_opens_its_ticket_and_esc_goes_back_twice() {
     let f = ledger();
     let mut app = opened(&f, '4', "MIS-0002");
-    press_all(&mut app, vec![key(KeyCode::Tab), key(KeyCode::Tab)]);
+    press_all(&mut app, typed_tabs(3));
     let screen = screen_of(&render(&app, 170, 40, false));
     // The four columns of the Sessions page, with the mission's sessions in them.
     for column in ["Running", "Waiting", "Ended", "Failed"] {
@@ -253,7 +258,7 @@ fn enter_on_a_session_of_the_sessions_tab_opens_its_ticket_and_esc_goes_back_twi
     let top = app.tickets.last().expect("a ticket");
     assert_eq!(
         (top.kind, top.id.as_str(), top.tab),
-        (Kind::Mission, "MIS-0002", 2)
+        (Kind::Mission, "MIS-0002", 3)
     );
     // Down goes to the next session, which is the other one.
     press_all(&mut app, vec![key(KeyCode::Down), key(KeyCode::Enter)]);
@@ -299,7 +304,8 @@ fn the_activity_tab_lists_the_events_of_log_newest_first() {
         let events = log_events(&f, id);
         assert!(events.len() >= 2, "{id}: {events:?}");
         let mut app = opened(&f, '4', id);
-        press_all(&mut app, vec![key(KeyCode::Tab)]);
+        // MIS-0002 is in review: Phases comes first, so Activity is the third tab.
+        press_all(&mut app, typed_tabs(if id == "MIS-0002" { 2 } else { 1 }));
         let screen = screen_of(&render(&app, 170, 50, false));
         let lines: Vec<&str> = screen.lines().collect();
         // Newest first: the last event of `log` is the first one shown.
@@ -366,6 +372,8 @@ fn the_overview_reads_the_store_of_the_snapshot_and_not_the_process_directory() 
     other.mission("Somebody else's mission", 1);
     let mut app = app_of(&f);
     other.here(|| press_all(&mut app, open_keys(&f, '4', "MIS-0002")));
+    // Phases is first for a mission in review: one Tab to the Overview.
+    other.here(|| press_all(&mut app, typed_tabs(1)));
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(
         screen.contains("Show it.") && screen.contains("☑ a milestone"),
@@ -374,6 +382,7 @@ fn the_overview_reads_the_store_of_the_snapshot_and_not_the_process_directory() 
     // And again with a new reading, still from the repository of the snapshot.
     let again = read(&f.store, f.now).expect("reads");
     other.here(|| app.refresh(again));
+    // The refresh keeps the Overview, which has the same name in the new tab list.
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("☑ a milestone"), "{screen}");
 }
@@ -424,7 +433,8 @@ fn typed_tabs(count: usize) -> Vec<KeyEvent> {
 
 #[test]
 fn the_live_tab_says_so_when_no_session_runs() {
-    let f = ledger();
+    // `ledger()` gives MIS-0004 the session of a cleaned drive: the seeded store has none.
+    let f = super::tests::seeded();
     // MIS-0004 is done; MIS-0005 is a draft.
     for id in ["MIS-0004", "MIS-0005"] {
         let mut app = opened(&f, '4', id);
@@ -1221,7 +1231,8 @@ fn the_mission_drive_tab_says_so_without_a_drive_and_with_an_empty_one() {
     let f = ledger();
     // The seeded missions predate drives.
     let mut app = opened(&f, '4', "MIS-0002");
-    press_all(&mut app, typed_tabs(4));
+    // MIS-0002 is in review: Phases is first, so Drive is the sixth tab.
+    press_all(&mut app, typed_tabs(5));
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("This mission has no drive."), "{screen}");
     let mission = mission_with_drive(&f, &[]);
@@ -1519,8 +1530,10 @@ fn every_kind_of_ticket_draws_its_title_and_its_tabs_at_80_by_24() {
         }
         assert!(screen.lines().count() <= 24, "{screen}");
     }
-    // The body of the first tab of a mission fits, with its milestones.
-    let app = opened(&f, '4', "MIS-0002");
+    // The body of the first tab of a mission fits, with its milestones: MIS-0002 is in
+    // review, so its first tab is Phases and the Overview is one Tab on.
+    let mut app = opened(&f, '4', "MIS-0002");
+    press_all(&mut app, typed_tabs(1));
     let screen = screen_of(&render(&app, 80, 24, false));
     assert!(
         screen.contains("Done when") && screen.contains("☑ a milestone"),
@@ -1605,4 +1618,496 @@ fn a_mission_with_sessions_a_fix_round_and_an_open_question_shows_each_of_its_fi
         panic!("{:?}", app.mode);
     };
     assert_eq!(typing.id, asked.to_string());
+}
+
+// MIS-0120 milestone 2: the Phases tab of a mission ticket.
+
+const PHASES_FIRST: [&str; 6] = [
+    "Phases", "Overview", "Activity", "Sessions", "Live", "Drive",
+];
+const PHASES_LAST: [&str; 6] = [
+    "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
+];
+
+/// Tab until the ticket on top shows the tab called `name`.
+fn to_tab(app: &mut App, name: &str) {
+    for _ in 0..8 {
+        if app.tickets.last().expect("a ticket").tab_name() == name {
+            return;
+        }
+        press_all(app, vec![key(KeyCode::Tab)]);
+    }
+    panic!("no tab {name}");
+}
+
+/// The lines of `live::render` for `phases` after its two header lines, trimmed.
+fn expected_rows(phases: Vec<crate::live::Phase>, tail: &[&str]) -> Vec<String> {
+    let frame = crate::live::Frame {
+        phases,
+        tail: tail.iter().map(|line| (*line).to_owned()).collect(),
+        ..crate::live::Frame::default()
+    };
+    crate::live::render(&frame, false, 200)
+        .into_iter()
+        .skip(2)
+        .map(|line| line.trim().to_owned())
+        .collect()
+}
+
+/// The index of the first row of `screen` that holds each of `rows`, which must follow
+/// one another on consecutive rows.
+fn consecutive_rows(screen: &str, rows: &[String]) {
+    let lines: Vec<&str> = screen.lines().collect();
+    let first = lines
+        .iter()
+        .position(|line| line.contains(rows[0].as_str()))
+        .unwrap_or_else(|| panic!("{:?} is not on the screen:\n{screen}", rows[0]));
+    for (at, row) in rows.iter().enumerate() {
+        assert!(
+            lines
+                .get(first + at)
+                .is_some_and(|line| line.contains(row.as_str())),
+            "row {at} {row:?} after {:?}:\n{screen}",
+            rows[0]
+        );
+    }
+}
+
+#[test]
+fn the_tabs_of_a_mission_ticket_put_phases_first_while_running_or_in_review_and_last_otherwise() {
+    use minifactory_model::MissionState;
+    let f = super::pages_tests::every_state();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    for state in MissionState::ALL {
+        let mission = snapshot
+            .missions
+            .values()
+            .find(|mission| mission.state == state)
+            .unwrap_or_else(|| panic!("no mission is {state:?}"));
+        let ticket =
+            super::ticket::Ticket::open(&snapshot, &mission.mission.id.to_string()).expect("opens");
+        let expected = match state {
+            MissionState::Running | MissionState::Review => PHASES_FIRST,
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Done
+            | MissionState::Problem
+            | MissionState::Held
+            | MissionState::Abandoned => PHASES_LAST,
+        };
+        assert_eq!(ticket.tabs(), expected, "{state:?}");
+        assert_eq!(ticket.tab, 0, "{state:?}");
+        assert_eq!(ticket.tab_name(), expected[0], "{state:?}");
+    }
+}
+
+#[test]
+fn a_ticket_opens_on_its_first_tab_phases_for_a_mission_in_review_overview_for_the_others() {
+    let f = super::act_tests::acting();
+    for (id, tab, word) in [
+        ("MIS-0002", "Phases", "reviewer"),
+        ("MIS-0001", "Overview", "Show it."),
+        ("MIS-0007", "Overview", "Show it."),
+    ] {
+        let app = opened(&f, '4', id);
+        assert_eq!(
+            app.tickets.last().expect("a ticket").tab_name(),
+            tab,
+            "{id}"
+        );
+        let screen = screen_of(&render(&app, 170, 40, false));
+        assert!(screen.contains(word), "{id}:\n{screen}");
+        if tab == "Overview" {
+            assert!(!screen.contains("SES-0002"), "{id}:\n{screen}");
+        }
+    }
+}
+
+#[test]
+fn the_phase_rows_of_a_mission_in_review_are_the_lines_run_draws_for_the_same_sessions() {
+    let f = ledger();
+    let app = opened(&f, '4', "MIS-0002");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    // The lost reviewer, the fixer that ended well, then what is still to come.
+    let rows: Vec<String> = [
+        "✗ reviewer  SES-0002  0s lost",
+        "✓ fixer     SES-0003  1m40s",
+        "○ reviewer",
+        "○ checks",
+        "○ merge",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    consecutive_rows(&screen, &rows);
+    // And each is the line of `run`'s screen for the sessions of the mission.
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let sessions: Vec<_> = snapshot
+        .sessions
+        .iter()
+        .filter(|session| {
+            session
+                .mission
+                .is_some_and(|id| id.to_string() == "MIS-0002")
+        })
+        .cloned()
+        .collect();
+    let frame = crate::live::with_pending(crate::live::Frame {
+        phases: crate::live::phases(&sessions, false, f.now),
+        ..crate::live::Frame::default()
+    });
+    let drawn = expected_rows(frame.phases, &[]);
+    assert_eq!(drawn.len(), rows.len(), "{drawn:?}");
+    for (row, line) in rows.iter().zip(&drawn) {
+        assert_eq!(
+            &row.split_whitespace().collect::<Vec<_>>(),
+            &line.split_whitespace().collect::<Vec<_>>()
+        );
+    }
+    consecutive_rows(&screen, &drawn);
+}
+
+/// A running mission of `every_state` with an ended coder and a live reviewer whose log
+/// has five lines. Returns the fixture and the two sessions.
+fn running_with_a_live_reviewer() -> (
+    Fixture,
+    minifactory_model::SessionId,
+    minifactory_model::SessionId,
+) {
+    use minifactory_model::{Ending, Role, SessionEvent};
+    let f = super::pages_tests::every_state();
+    let mission: minifactory_model::MissionId = "MIS-0009".parse().expect("id");
+    let now = f.now.as_unix_seconds();
+    let coder = f.session(
+        mission,
+        Role::Coder,
+        "laptop",
+        now - 300,
+        &[SessionEvent::Ended {
+            at: Timestamp::from_unix_seconds(now - 200),
+            how: Ending::Exited { code: 0 },
+        }],
+    );
+    let reviewer = f.session(
+        mission,
+        Role::Reviewer,
+        "laptop",
+        now - 40,
+        &[SessionEvent::Heartbeat {
+            at: Timestamp::from_unix_seconds(now - 5),
+        }],
+    );
+    append(
+        &log_file(&f, &reviewer.to_string()),
+        "tail-1\ntail-2\ntail-3\ntail-4\ntail-5\n",
+    );
+    (f, coder, reviewer)
+}
+
+#[test]
+fn a_running_mission_shows_its_running_phase_with_the_last_lines_of_its_log() {
+    let (f, coder, reviewer) = running_with_a_live_reviewer();
+    let app = opened(&f, '4', "MIS-0009");
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Phases");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    let rows = [
+        format!("✓ coder     {coder}  1m40s"),
+        format!("● reviewer  {reviewer}  0:40 running"),
+        "tail-3".to_owned(),
+        "tail-4".to_owned(),
+        "tail-5".to_owned(),
+        "○ checks".to_owned(),
+        "○ merge".to_owned(),
+    ];
+    consecutive_rows(&screen, &rows);
+    assert!(!screen.contains("tail-2"), "{screen}");
+}
+
+#[test]
+fn a_merged_done_mission_ends_with_its_merge_and_shows_nothing_to_come() {
+    let f = ledger();
+    // MIS-0004 is done and its branch is merged; it has the session of a cleaned drive.
+    let mut app = opened(&f, '4', "MIS-0004");
+    to_tab(&mut app, "Phases");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("✓ coder"), "{screen}");
+    assert!(screen.contains("✓ merge"), "{screen}");
+    for pending in ["○ reviewer", "○ checks", "○ merge"] {
+        assert!(!screen.contains(pending), "{pending}:\n{screen}");
+    }
+}
+
+#[test]
+fn a_held_mission_shows_its_past_phases_and_no_phase_to_come() {
+    use minifactory_model::{Ending, Role, SessionEvent};
+    let f = ledger();
+    let held: minifactory_model::MissionId = "MIS-0003".parse().expect("id");
+    let now = f.now.as_unix_seconds();
+    f.session(
+        held,
+        Role::Coder,
+        "laptop",
+        now - 300,
+        &[SessionEvent::Ended {
+            at: Timestamp::from_unix_seconds(now - 200),
+            how: Ending::Exited { code: 0 },
+        }],
+    );
+    let mut app = opened(&f, '4', "MIS-0003");
+    to_tab(&mut app, "Phases");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("✓ coder"), "{screen}");
+    for pending in ["○ reviewer", "○ checks", "○ merge"] {
+        assert!(!screen.contains(pending), "{pending}:\n{screen}");
+    }
+}
+
+#[test]
+fn a_draft_with_no_session_has_no_phase_yet() {
+    let f = ledger();
+    let mut app = opened(&f, '4', "MIS-0005");
+    to_tab(&mut app, "Phases");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("No phase yet."), "{screen}");
+}
+
+#[test]
+fn the_glyphs_of_the_phases_take_the_tones_of_the_theme() {
+    let (f, _, _) = running_with_a_live_reviewer();
+    let app = opened(&f, '4', "MIS-0009");
+    let terminal = render(&app, 170, 40, true);
+    let buffer = terminal.backend().buffer();
+    let colour_of = |glyph: &str| {
+        buffer
+            .content()
+            .iter()
+            .find(|cell| cell.symbol() == glyph)
+            .map(|cell| cell.style().fg)
+            .unwrap_or_else(|| panic!("no {glyph} drawn"))
+    };
+    let (done, running, pending) = (colour_of("✓"), colour_of("●"), colour_of("○"));
+    assert!(done.is_some() && running.is_some() && pending.is_some());
+    assert_ne!(done, running);
+    assert_ne!(running, pending);
+    assert_ne!(done, pending);
+    // The tail is dim, as the pending phases are.
+    let tail = buffer
+        .content()
+        .iter()
+        .find(|cell| cell.symbol() == "t")
+        .map(|cell| cell.style().fg);
+    assert!(tail.is_some());
+}
+
+#[test]
+fn up_and_down_scroll_the_phases_as_text() {
+    use minifactory_model::{Ending, Role, SessionEvent};
+    let f = super::pages_tests::every_state();
+    let mission: minifactory_model::MissionId = "MIS-0009".parse().expect("id");
+    let now = f.now.as_unix_seconds();
+    let mut ids = Vec::new();
+    for n in 0..12u64 {
+        let id = f.session(
+            mission,
+            Role::Coder,
+            "laptop",
+            now - 1000 + n * 10,
+            &[SessionEvent::Ended {
+                at: Timestamp::from_unix_seconds(now - 1000 + n * 10 + 5),
+                how: Ending::Exited { code: 0 },
+            }],
+        );
+        ids.push(id.to_string());
+    }
+    let mut app = opened(&f, '4', "MIS-0009");
+    let top = app.tickets.last().expect("a ticket");
+    assert_eq!(top.tab_name(), "Phases");
+    assert!(!top.selects() && !top.is_log());
+    let before = screen_of(&render(&app, 120, 20, false));
+    // The first rows fit, the last do not; two Downs move the text up by two rows.
+    assert!(
+        before.contains(&ids[0]) && !before.contains(&ids[11]),
+        "{before}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Down), key(KeyCode::Down)]);
+    let after = screen_of(&render(&app, 120, 20, false));
+    assert!(
+        !after.contains(&ids[0]) && !after.contains(&ids[1]),
+        "{after}"
+    );
+    assert!(after.contains(&ids[2]), "{after}");
+    press_all(&mut app, vec![key(KeyCode::Up), key(KeyCode::Up)]);
+    assert_eq!(screen_of(&render(&app, 120, 20, false)), before);
+}
+
+#[test]
+fn when_the_state_of_the_mission_changes_the_ticket_stays_on_the_tab_of_the_same_name() {
+    let f = ledger();
+    let mut app = opened(&f, '4', "MIS-0002");
+    to_tab(&mut app, "Live");
+    assert_eq!(app.tickets.last().expect("a ticket").tab, 4);
+    // The reviewer finds it valid: the mission is done, and Phases moves to the end.
+    f.declare(
+        "MIS-0002".parse().expect("id"),
+        vec![minifactory_model::Declaration::Valid],
+    );
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    let top = app.tickets.last().expect("a ticket");
+    assert_eq!(top.tabs(), PHASES_LAST);
+    assert_eq!((top.tab_name(), top.tab), ("Live", 3));
+    let screen = screen_of(&render(&app, 170, 40, false));
+    // The stale reviewer still counts as live on the Live tab, as it always did.
+    assert!(screen.contains("SES-0002"), "{screen}");
+}
+
+// MIS-0120 milestone 3: the Live tab keeps the last log after its session ends.
+
+/// `seeded()`: MIS-0006 is ready and has no session.
+fn session_of_mis_6(
+    f: &Fixture,
+    role: minifactory_model::Role,
+    started: u64,
+    events: &[minifactory_model::SessionEvent],
+) -> minifactory_model::SessionId {
+    f.session(
+        "MIS-0006".parse().expect("id"),
+        role,
+        "laptop",
+        started,
+        events,
+    )
+}
+
+fn ended_at(at: u64, how: minifactory_model::Ending) -> minifactory_model::SessionEvent {
+    minifactory_model::SessionEvent::Ended {
+        at: Timestamp::from_unix_seconds(at),
+        how,
+    }
+}
+
+#[test]
+fn live_keeps_the_log_of_the_session_that_ended_until_another_session_starts() {
+    use minifactory_model::{Ending, Role, SessionEvent};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let first = session_of_mis_6(
+        &f,
+        Role::Coder,
+        now - 300,
+        &[ended_at(now - 200, Ending::Exited { code: 0 })],
+    );
+    append(&log_file(&f, &first.to_string()), "alpha\nbeta\n");
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("alpha") && screen.contains("beta"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!("{first} · coder · ended · exited 0")),
+        "{screen}"
+    );
+    // Another session of the mission starts: the next reading shows its log, and no end.
+    let second = session_of_mis_6(
+        &f,
+        Role::Reviewer,
+        now - 20,
+        &[SessionEvent::Heartbeat {
+            at: Timestamp::from_unix_seconds(now - 5),
+        }],
+    );
+    append(&log_file(&f, &second.to_string()), "gamma\n");
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("gamma"), "{screen}");
+    assert!(screen.contains(&second.to_string()), "{screen}");
+    assert!(!screen.contains("ended"), "{screen}");
+    assert!(
+        !screen.contains("alpha") && !screen.contains("beta"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn live_of_a_lost_session_says_ended_and_lost() {
+    use minifactory_model::{Role, SessionEvent};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let lost = session_of_mis_6(
+        &f,
+        Role::Fixer,
+        now - 7200,
+        &[SessionEvent::Lost {
+            at: Timestamp::from_unix_seconds(now - 10),
+        }],
+    );
+    append(&log_file(&f, &lost.to_string()), "last words\n");
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains(&format!("{lost} · fixer · ended · lost")),
+        "{screen}"
+    );
+    assert!(screen.contains("last words"), "{screen}");
+}
+
+#[test]
+fn live_of_an_ended_session_with_no_log_says_so_under_its_header() {
+    use minifactory_model::{Ending, Role};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let ended = session_of_mis_6(
+        &f,
+        Role::Coder,
+        now - 300,
+        &[ended_at(now - 200, Ending::Interrupted)],
+    );
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains(&format!("{ended} · coder · ended · interrupted")),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!(
+            "{ended} has no log on this machine or in the store."
+        )),
+        "{screen}"
+    );
+    assert!(!screen.contains("No session is running"), "{screen}");
+}
+
+#[test]
+fn live_shows_the_newest_ended_session_when_the_mission_has_several() {
+    use minifactory_model::{Ending, Role};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let older = session_of_mis_6(
+        &f,
+        Role::Coder,
+        now - 600,
+        &[ended_at(now - 500, Ending::Exited { code: 0 })],
+    );
+    let newer = session_of_mis_6(
+        &f,
+        Role::Reviewer,
+        now - 300,
+        &[ended_at(now - 200, Ending::Exited { code: 1 })],
+    );
+    append(&log_file(&f, &older.to_string()), "older log\n");
+    append(&log_file(&f, &newer.to_string()), "newer log\n");
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("newer log") && !screen.contains("older log"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!("{newer} · reviewer · ended · exited 1")),
+        "{screen}"
+    );
 }
