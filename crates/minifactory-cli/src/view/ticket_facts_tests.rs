@@ -917,3 +917,104 @@ fn a_question_with_no_rule_and_no_link_shows_neither_and_a_still_answers() {
         "{screen}"
     );
 }
+
+// Milestone 4: the drive ticket.
+
+/// A drive of `scope` named `name`, changed by `change` before it is stored.
+fn stored_drive(
+    f: &Fixture,
+    name: &str,
+    scope: minifactory_model::Scope,
+    change: impl FnOnce(&mut minifactory_model::Drive),
+) -> minifactory_model::DriveId {
+    use minifactory_model::{Drive, DriveId, Layout};
+    let human = crate::drive::role_of(crate::actor::Actor::Human);
+    let id = f.store.allocate::<DriveId>(human).expect("id");
+    let mut drive = Drive::new(id, name, scope, Layout::Free);
+    change(&mut drive);
+    f.store
+        .append::<Drive>(id, None, &Record::Created(drive), human)
+        .expect("drive");
+    id
+}
+
+fn drive_rows(f: &Fixture, name: &str) -> (Vec<String>, String) {
+    let app = opened(f, '6', name);
+    let screen = shown(&app, 170, 40);
+    assert!(!screen.contains("lifetime"), "{name}:\n{screen}");
+    (properties(&screen), screen)
+}
+
+#[test]
+fn a_drive_says_what_it_is_bound_to_by_its_scope_and_never_its_lifetime() {
+    let f = ledger();
+    // The project drive, the initiative drive of INI-0002 and the session drive of SES-0001.
+    for (name, bound) in [
+        ("project drive", "bound to the project"),
+        ("initiative drive", "bound to INI-0002"),
+        ("session drive", "bound to SES-0001"),
+    ] {
+        let (rows, screen) = drive_rows(&f, name);
+        let scope = rows
+            .iter()
+            .position(|row| row.contains(" scope"))
+            .expect(&screen);
+        assert!(rows[scope + 1].contains(bound), "{name}: {rows:?}");
+    }
+    // A mission drive that no mission owns.
+    let (rows, _) = drive_rows(&f, "mission drive");
+    assert!(
+        rows.iter().any(|row| row.contains("bound to no mission")),
+        "{rows:?}"
+    );
+    // One a mission owns.
+    let human = crate::drive::role_of(crate::actor::Actor::Human);
+    let mission = f.store.allocate::<MissionId>(human).expect("id");
+    let drive = f
+        .store
+        .allocate::<minifactory_model::DriveId>(human)
+        .expect("id");
+    let mut definition = Mission::new(mission, "Owner").with_body("Body.\n");
+    definition.drive = Some(drive);
+    f.store
+        .create_mission_with_drive(
+            &definition,
+            &minifactory_model::Drive::for_mission(drive, mission),
+            human,
+        )
+        .expect("created");
+    let (rows, _) = drive_rows(&f, &mission.to_string());
+    assert!(
+        rows.iter()
+            .any(|row| row.contains(&format!("bound to {mission}"))),
+        "{rows:?}"
+    );
+}
+
+#[test]
+fn a_drive_shows_its_caps_as_drive_caps_words_them() {
+    use minifactory_model::Scope;
+    use minifactory_model::drive::DriveCaps;
+    let f = ledger();
+    stored_drive(&f, "capped", Scope::Project, |drive| {
+        drive.caps = Some(DriveCaps {
+            bytes: 5000,
+            files: 7,
+        });
+    });
+    stored_drive(&f, "old stored", Scope::Project, |drive| drive.caps = None);
+    let (rows, _) = drive_rows(&f, "capped");
+    assert!(
+        rows.iter()
+            .any(|row| row.ends_with("caps 5000 bytes, 7 files")),
+        "{rows:?}"
+    );
+    // Stored before caps: those of its name.
+    let words = crate::drive::caps_text(DriveCaps::for_name("old stored"));
+    let (rows, _) = drive_rows(&f, "old stored");
+    assert!(
+        rows.iter()
+            .any(|row| row.ends_with(&format!("caps {words}"))),
+        "{rows:?}"
+    );
+}
