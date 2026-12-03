@@ -11,7 +11,7 @@ use std::thread;
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{Winsize, tcsetwinsize};
 
-use crate::common::HUMAN_ACTOR;
+use crate::common::{HUMAN_ACTOR, WAIT, wait_with_deadline};
 use crate::orchestrate::Fx;
 
 /// What `minifactory run MIS-0001 <args>` drew on a terminal of 100 columns, and its code.
@@ -66,7 +66,10 @@ fn on_a_terminal(fx: &Fx, args: &[&str]) -> (String, i32) {
         }
         bytes
     });
-    let code = child.wait().expect("the run ends").code().unwrap_or(-1);
+    let code = wait_with_deadline(&mut child, "on_a_terminal", WAIT)
+        .status
+        .code()
+        .unwrap_or(-1);
     drop(slave);
     let bytes = drain.join().expect("the drain ends");
     (String::from_utf8_lossy(&bytes).into_owned(), code)

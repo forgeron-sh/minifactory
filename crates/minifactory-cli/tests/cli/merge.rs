@@ -497,7 +497,11 @@ fn an_interrupt_during_a_check_leaves_the_base_and_says_interrupted() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_interrupt_during_a_check_leaves_the_base_and_says_interrupted",
+        WAIT,
+    );
     after_an_interrupt(&repo, &before, &output);
 }
 
@@ -511,7 +515,11 @@ fn an_interrupt_that_comes_with_a_check_stops_the_next_check_and_the_move() {
         check("after", "touch ../later-ran")
     ));
     let before = tip(&repo);
-    let output = merging(&repo).wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        merging(&repo),
+        "an_interrupt_that_comes_with_a_check_stops_the_next_check_and_the_move",
+        WAIT,
+    );
     after_an_interrupt(&repo, &before, &output);
     assert!(
         !temp_path(&repo)
@@ -528,7 +536,11 @@ fn an_interrupt_that_comes_with_the_last_check_leaves_the_base_unchanged() {
     // Between the last check and the move of the base: nothing moves.
     let repo = setup(&check("signalling", "kill -INT $PPID; exit 0"));
     let before = tip(&repo);
-    let output = merging(&repo).wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        merging(&repo),
+        "an_interrupt_that_comes_with_the_last_check_leaves_the_base_unchanged",
+        WAIT,
+    );
     after_an_interrupt(&repo, &before, &output);
 }
 

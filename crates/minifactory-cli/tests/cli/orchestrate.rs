@@ -60,7 +60,13 @@ main() {
         eval "mode=\${AGENT_CODER_$n:-\${AGENT_CODER:-all}}"
         # `gate` waits for the file `go` in AGENT_STATE, then does everything.
         if [ "$mode" = gate ]; then
-            while [ ! -e "$AGENT_STATE/go" ]; do sleep 0.05; done
+            # Bounded at 60 s: a test that never opens the gate must not leave this running.
+            waited=0
+            while [ ! -e "$AGENT_STATE/go" ]; do
+                [ "$waited" -ge 1200 ] && exit 99
+                sleep 0.05
+                waited=$((waited + 1))
+            done
             mode=all
         fi
         # A coder that already did all of a mission is back for a merge round.
@@ -262,7 +268,7 @@ impl Fx {
         command.envs(self.envs());
         command.envs(extra.iter().copied());
         command.arg("run").arg("MIS-0001").args(args);
-        let output = command.output().unwrap();
+        let output = command.timeout(WAIT).output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -280,7 +286,7 @@ impl Fx {
         command.envs(self.envs());
         command.envs(extra.iter().copied());
         command.arg("run").args(args);
-        let output = command.output().unwrap();
+        let output = command.timeout(WAIT).output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -657,7 +663,7 @@ fn an_interrupt_stops_the_session_and_the_run() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(child, "an_interrupt_stops_the_session_and_the_run", WAIT);
     let run = Run {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).unwrap(),
@@ -719,7 +725,11 @@ fn a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothin
             .status()
             .unwrap();
         assert!(sent.success());
-        let output = child.wait_with_output().unwrap();
+        let output = wait_with_deadline(
+            child,
+            "a_signal_sent_to_the_orchestrator_alone_reaches_the_agent_and_launches_nothing_after",
+            WAIT,
+        );
         let run = Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -767,7 +777,11 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
             .status()
             .unwrap();
         assert!(sent.success());
-        child.wait_with_output().unwrap();
+        wait_with_deadline(
+            child,
+            "one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time",
+            WAIT,
+        );
         let sessions = fx.sessions();
         if sessions.is_empty() || sessions.iter().any(|session| session.end.is_none()) {
             missing.push(round);
@@ -782,16 +796,18 @@ fn one_ctrl_c_on_the_orchestrator_leaves_the_coders_session_ended_every_time() {
 /// `orchestrate` in a process group of its own, as a terminal's foreground program is.
 fn in_a_group(fx: &Fx, envs: &[(&str, &str)]) -> Run {
     use std::os::unix::process::CommandExt;
-    let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-        .current_dir(&fx.repo.path)
-        .env_remove("MINIFACTORY_ROLE")
-        .env_remove("MINIFACTORY_SESSION")
-        .envs(fx.envs())
-        .envs(envs.iter().copied())
-        .args(["run", "MIS-0001"])
-        .process_group(0)
-        .output()
-        .unwrap();
+    let output = output_with_deadline(
+        std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+            .current_dir(&fx.repo.path)
+            .env_remove("MINIFACTORY_ROLE")
+            .env_remove("MINIFACTORY_SESSION")
+            .envs(fx.envs())
+            .envs(envs.iter().copied())
+            .args(["run", "MIS-0001"])
+            .process_group(0),
+        "in_a_group",
+        WAIT,
+    );
     Run {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).unwrap(),
@@ -927,7 +943,7 @@ fn a_mission_that_does_not_exist_is_refused() {
     let fx = Fx::new();
     let mut command = minifactory(&fx.repo.path);
     command.envs(fx.envs()).args(["run", "MIS-0009"]);
-    let output = command.output().unwrap();
+    let output = command.timeout(WAIT).output().unwrap();
     let run = Run {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).unwrap(),
@@ -947,7 +963,7 @@ fn an_agent_role_is_refused() {
             .envs(fx.envs())
             .env("MINIFACTORY_ROLE", role)
             .args(["run", "MIS-0001"]);
-        let output = command.output().unwrap();
+        let output = command.timeout(WAIT).output().unwrap();
         let run = Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),

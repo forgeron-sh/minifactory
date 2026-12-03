@@ -271,7 +271,11 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
         .status()
         .unwrap();
     assert!(killed.success());
-    let output = first.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        first,
+        "a_second_run_while_one_runs_is_refused_and_writes_nothing",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(143), "{output:?}");
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::Interrupted));
 }
@@ -472,7 +476,11 @@ fn an_agent_that_exits_while_the_store_lock_is_held_ends_exited() {
     let writer = store.writer().unwrap();
     std::thread::sleep(Duration::from_secs(3));
     drop(writer);
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_agent_that_exits_while_the_store_lock_is_held_ends_exited",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(5), "{output:?}");
     assert_eq!(
         end_of(&sessions(&setup)[0]),
@@ -702,7 +710,11 @@ fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
         .status()
         .unwrap();
     assert!(killed.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_file_written_before_an_interrupt_is_saved_at_the_end",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(143), "{output:?}");
     assert_eq!(
         subjects(&setup.repo.path, CONTENT),
@@ -1190,7 +1202,11 @@ fn a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code",
+        WAIT,
+    );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(5), "{stderr}");
     assert_eq!(
@@ -1380,7 +1396,11 @@ fn run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after
     let beats = heartbeats(&setup, ses(1));
     let lock_held = setup.repo.path.join(".git/minifactory.lock").exists();
     drop(writer);
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after",
+        WAIT,
+    );
     assert!(beats >= 3, "{beats} heartbeats while the lock was held");
     let end = end_of(&sessions(&setup)[0]);
     assert_eq!(end, Some(Ending::Exited { code: 5 }));

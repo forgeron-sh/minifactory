@@ -22,10 +22,10 @@ const AGENT: &str = r#"#!/bin/sh
 case "$AGENT_MODE" in
 hang)
     trap ': > "$AGENT_DIR/term"; exit 143' TERM
-    while :; do sleep 0.05; done ;;
+    waited=0; while [ "$waited" -lt 1200 ]; do sleep 0.05; waited=$((waited + 1)); done; exit 99 ;;
 int)
     trap ': > "$AGENT_DIR/int"; exit 130' INT
-    while :; do sleep 0.05; done ;;
+    waited=0; while [ "$waited" -lt 1200 ]; do sleep 0.05; waited=$((waited + 1)); done; exit 99 ;;
 pause)
     sleep "$AGENT_PAUSE" ;;
 esac
@@ -190,7 +190,11 @@ fn an_interrupt_during_a_heartbeat_push_reaches_the_agent_at_once() {
         .status()
         .unwrap();
     assert!(killed.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_interrupt_during_a_heartbeat_push_reaches_the_agent_at_once",
+        WAIT,
+    );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(130), "{stderr}");
     let waited = between(touched(&dir, "sent"), touched(&dir, "int"));
@@ -472,6 +476,7 @@ fn the_suite_helper_with_a_session_in_its_environment() {
     let output = minifactory(&repo.path)
         .env("MINIFACTORY_ROLE", "coder")
         .args(["question", "ask", "Which one?"])
+        .timeout(WAIT)
         .output()
         .unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -483,16 +488,18 @@ fn the_suite_helper_with_a_session_in_its_environment() {
 
 #[test]
 fn the_suite_helper_does_not_pass_an_inherited_session_on() {
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "run_push::the_suite_helper_with_a_session_in_its_environment",
-            "--ignored",
-            "--test-threads=1",
-        ])
-        .env("MINIFACTORY_SESSION", "SES-0001")
-        .output()
-        .unwrap();
+    let output = output_with_deadline(
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "run_push::the_suite_helper_with_a_session_in_its_environment",
+                "--ignored",
+                "--test-threads=1",
+            ])
+            .env("MINIFACTORY_SESSION", "SES-0001"),
+        "the_suite_helper_does_not_pass_an_inherited_session_on",
+        WAIT,
+    );
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(output.status.success(), "{stdout}");
     assert!(stdout.contains("1 passed"), "{stdout}");

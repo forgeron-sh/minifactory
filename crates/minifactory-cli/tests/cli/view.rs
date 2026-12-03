@@ -241,7 +241,7 @@ mod pty {
                 }
                 if start.elapsed() > Duration::from_secs(5) {
                     self.child.kill().unwrap();
-                    self.child.wait().unwrap();
+                    wait_with_deadline(&mut self.child, "close_controller", WAIT);
                     break (start.elapsed(), None);
                 }
                 thread::sleep(Duration::from_millis(5));
@@ -360,7 +360,11 @@ mod pty {
         thread::sleep(Duration::from_secs(3));
         let running = viewer.child.try_wait().unwrap().is_none();
         viewer.child.kill().unwrap();
-        viewer.child.wait().unwrap();
+        wait_with_deadline(
+            &mut viewer.child,
+            "an_open_idle_terminal_keeps_the_view_running",
+            Duration::from_secs(10),
+        );
         assert!(running, "an idle terminal is not a dead one");
     }
 }

@@ -714,16 +714,120 @@ pub fn with_initiatives() -> Repo {
     repo
 }
 
+/// The deadline of a wait on the whole of a `run`, or of any command that ends by itself.
+pub const WAIT: Duration = Duration::from_secs(60);
+
 /// Waits for `child` to end and returns its output, as `wait_with_output` does, but gives up
 /// at `deadline`: the child, and its process group when it leads one, are killed and the
 /// test panics with `label` and what the child had written to stdout and stderr.
 pub fn wait_with_deadline(
-    child: std::process::Child,
+    mut child: impl std::borrow::BorrowMut<std::process::Child>,
     label: &str,
     deadline: Duration,
 ) -> std::process::Output {
-    let _ = (child, label, deadline);
-    panic!("wait_with_deadline is not written yet")
+    use std::io::Read;
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    let child = child.borrow_mut();
+    let limit = Instant::now() + deadline;
+    // Closed, as `wait_with_output` does, so a child that reads its input sees the end.
+    drop(child.stdin.take());
+    // The readers keep what they have read in shared buffers, so the panic can show it even
+    // when a descendant holds a pipe open and the readers never see the end of it.
+    let buffers = [
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(Mutex::new(Vec::new())),
+    ];
+    let (done, readers_done) = mpsc::channel();
+    let mut readers = 0;
+    let pipes: [Option<Box<dyn Read + Send>>; 2] = [
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    ];
+    for (pipe, buffer) in pipes.into_iter().zip(&buffers) {
+        let Some(mut pipe) = pipe else { continue };
+        readers += 1;
+        let (buffer, done) = (Arc::clone(buffer), done.clone());
+        thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(read) = pipe.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                if let Ok(mut buffer) = buffer.lock() {
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+            }
+            done.send(()).ok();
+        });
+    }
+    drop(done);
+
+    let mut status = None;
+    while Instant::now() < limit {
+        match child.try_wait() {
+            Ok(Some(ended)) => {
+                status = Some(ended);
+                break;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(10)),
+            Err(error) => panic!("{label}: waiting for the child failed: {error}"),
+        }
+    }
+    if let Some(status) = status {
+        let mut finished = 0;
+        while finished < readers
+            && readers_done
+                .recv_timeout(limit.saturating_duration_since(Instant::now()))
+                .is_ok()
+        {
+            finished += 1;
+        }
+        if finished == readers {
+            let [stdout, stderr] = buffers.map(|b| b.lock().map(|b| b.clone()).unwrap_or_default());
+            return std::process::Output {
+                status,
+                stdout,
+                stderr,
+            };
+        }
+    }
+
+    kill_with_group(child);
+    // The readers end with the pipes; a moment lets them hand over the last bytes.
+    thread::sleep(Duration::from_millis(200));
+    let [stdout, stderr] = buffers.map(|b| {
+        let bytes = b.lock().map(|b| b.clone()).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    panic!(
+        "{label}: no end within {deadline:?}; the child and its group were killed\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
+    );
+}
+
+/// Kills `child`, and its process group when it leads one, then reaps it.
+fn kill_with_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        // A child that did not call `process_group(0)` shares the test's own group, which
+        // must stay alive.
+        if rustix::process::getpgid(Some(pid)) == Ok(pid) {
+            rustix::process::kill_process_group(pid, rustix::process::Signal::KILL).ok();
+        }
+    }
+    child.kill().ok();
+    child.wait().ok();
 }
 
 /// [`wait_with_deadline`] for a command that is run to its end with its output captured, as
@@ -733,8 +837,14 @@ pub fn output_with_deadline(
     label: &str,
     deadline: Duration,
 ) -> std::process::Output {
-    let _ = (command, label, deadline);
-    panic!("output_with_deadline is not written yet")
+    use std::process::Stdio;
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{label}: the command did not start: {error}"));
+    wait_with_deadline(child, label, deadline)
 }
 
 #[cfg(all(test, target_os = "linux"))]

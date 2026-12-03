@@ -207,12 +207,11 @@ fn append(repo: &Repo, text: &str) {
 }
 
 fn wait(child: std::process::Child) -> std::process::Output {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sender.send(child.wait_with_output()).ok());
-    receiver
-        .recv_timeout(Duration::from_secs(20))
-        .expect("logs -f did not return after the session ended")
-        .unwrap()
+    wait_with_deadline(
+        child,
+        "logs -f did not return after the session ended",
+        Duration::from_secs(20),
+    )
 }
 
 #[test]
