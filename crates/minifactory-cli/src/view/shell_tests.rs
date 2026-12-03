@@ -751,7 +751,7 @@ fn read_only_binds_no_act_key_on_any_of_the_four_pages_and_the_key_line_says_so(
 }
 
 #[test]
-fn a_draft_initiative_and_a_non_blocking_question_are_inbox_rows_with_no_act_but_the_questions() {
+fn a_draft_initiative_binds_activate_and_abandon_and_a_non_blocking_question_only_the_answer() {
     let f = seeded();
     f.initiative("Typed notes", vec![]);
     let free = f.ask_free(
@@ -762,8 +762,8 @@ fn a_draft_initiative_and_a_non_blocking_question_are_inbox_rows_with_no_act_but
     let before = refs(&f);
     let mut app = app_of(&f);
     press_all(&mut app, goto(&f, Section::Waiting, "INI-0001"));
-    assert!(app.keys().is_empty(), "{:?}", app.keys());
-    for c in ['v', 'x', 'h', 'u', 'd'] {
+    assert_eq!(app.keys(), [('v', "activate"), ('x', "abandon")]);
+    for c in ['h', 'u', 'd'] {
         assert_eq!(app.press(k(c)), Flow::Continue);
         assert!(matches!(app.mode, Mode::Browse), "{c}");
     }

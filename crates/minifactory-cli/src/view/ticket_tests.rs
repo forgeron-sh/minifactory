@@ -747,10 +747,10 @@ fn read_only_binds_no_act_key_on_any_ticket() {
     let acting = (
         super::act_tests::acting(),
         vec![
-            ('4', "MIS-0005", "v"),
-            ('4', "MIS-0003", "ua"),
+            ('4', "MIS-0005", "vx"),
+            ('4', "MIS-0003", "uax"),
             ('4', "MIS-0007", "dx"),
-            ('4', "MIS-0008", "h"),
+            ('4', "MIS-0008", "hx"),
             ('8', "DEC-0001", "vx"),
             ('9', "QST-0001", "a"),
             ('4', "MIS-0004", ""),
@@ -761,9 +761,9 @@ fn read_only_binds_no_act_key_on_any_ticket() {
         ledger(),
         vec![
             ('6', "project drive", ""),
-            ('3', "Active initiative", ""),
+            ('3', "Active initiative", "dx"),
             ('7', "a live debt", ""),
-            ('7', "a live alert", ""),
+            ('7', "a live alert", "v"),
         ],
     );
     for (f, cases) in [acting, ledger] {

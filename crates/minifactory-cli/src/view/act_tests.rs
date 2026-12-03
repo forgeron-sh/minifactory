@@ -378,16 +378,19 @@ fn the_command_line_of_each_act() {
     }
 }
 
-/// What the table of DEC-0028 binds: the keys of an item, by the section it is shown in
-/// and what it is.
-pub(super) fn bound(section: Section, id: &str) -> &'static str {
-    match (section, id) {
-        (Section::Waiting, "QST-0001") => "a",
-        (Section::Waiting, "MIS-0005") => "v",
-        (Section::Waiting, "DEC-0001") => "vx",
-        (Section::Waiting, "MIS-0003") => "u",
-        (Section::Waiting, "MIS-0007") => "dx",
-        (Section::Queued, _) => "h",
+/// What the tables of DEC-0028 and DEC-0068 bind to an item of `acting()`, by what it is,
+/// wherever it is picked: a mission's keys follow its state and its live session.
+pub(super) fn bound(id: &str) -> &'static str {
+    match id {
+        "QST-0001" => "a",
+        "DEC-0001" => "vx",
+        // Ready, with a live session: it can be held, not abandoned.
+        "MIS-0001" => "h",
+        // Ready, and in review with a stale session, which does not stop an abandon.
+        "MIS-0002" | "MIS-0006" | "MIS-0008" => "hx",
+        "MIS-0003" => "ux",
+        "MIS-0005" => "vx",
+        "MIS-0007" => "dx",
         _ => "",
     }
 }
@@ -396,17 +399,6 @@ pub(super) const ACT_KEYS: &str = "avxudh";
 
 pub(super) fn prompt_shown(screen: &str) -> bool {
     screen.contains("(Enter submits, Esc cancels)") || screen.contains("[y] run")
-}
-
-/// What the table of DEC-0028 binds to a mission on the board of Missions, by what it is.
-fn bound_mission(state: MissionState, queued: bool) -> &'static str {
-    match (state, queued) {
-        (MissionState::Draft, _) => "v",
-        (MissionState::Held, _) => "u",
-        (MissionState::Problem, _) => "dx",
-        (_, true) => "h",
-        _ => "",
-    }
 }
 
 #[test]
@@ -422,7 +414,7 @@ fn a_key_acts_only_on_the_item_kind_and_page_it_names() {
                 typed(&c.to_string()),
             ]);
             let screen = play(&f, keys);
-            let expected = bound(Section::Waiting, &item.id).contains(c);
+            let expected = bound(&item.id).contains(c);
             assert_eq!(
                 prompt_shown(&screen),
                 expected,
@@ -434,17 +426,13 @@ fn a_key_acts_only_on_the_item_kind_and_page_it_names() {
     }
     // The mission acts of DEC-0028, from the board of Missions: every mission, every key.
     for card in missions(&snapshot, f.now).iter().flatten() {
-        let queued = snapshot
-            .queued
-            .iter()
-            .any(|mission| mission.mission.id.to_string() == card.id);
         for c in ACT_KEYS.chars() {
             let keys = cat(vec![
                 goto(&f, Section::Queued, &card.id),
                 typed(&c.to_string()),
             ]);
             let screen = play(&f, keys);
-            let expected = bound_mission(card.state, queued).contains(c);
+            let expected = bound(&card.id).contains(c);
             assert_eq!(
                 prompt_shown(&screen),
                 expected,
@@ -735,10 +723,10 @@ fn a_done_mission_in_queued_is_held_from_the_view_and_released_back_to_done() {
     assert!(queued.iter().any(|item| item.id == "MIS-0004"));
 }
 
-/// MIS-0078 milestone 4: a raised alert is in the waiting section, and no key is bound
-/// for it: acknowledging stays `minifactory note acknowledge`.
+/// MIS-0078 milestone 4: a raised alert is in the waiting section. MIS-0119: `v` is the
+/// key that acknowledges it, and no other act key is bound for it.
 #[test]
-fn a_raised_alert_is_listed_in_waiting_and_the_act_keys_offer_nothing_for_it() {
+fn a_raised_alert_is_listed_in_waiting_and_v_acknowledges_it() {
     use minifactory_model::alert::Alert;
     use minifactory_model::note::{Level, NoteAuthor, NoteLink, NoteScope};
     use minifactory_model::{AlertId, EntityId};
@@ -778,30 +766,41 @@ fn a_raised_alert_is_listed_in_waiting_and_the_act_keys_offer_nothing_for_it() {
     for event in goto(&f, Section::Waiting, "ALR-0001") {
         app.press(event);
     }
-    assert!(app.keys().is_empty(), "{:?}", app.keys());
+    assert_eq!(app.keys(), [('v', "acknowledge")]);
     // The keys of the other acts do nothing on it, in the list and in its detail.
     for _ in 0..2 {
-        for c in ['v', 'x', 'a', 'h', 'u', 'd'] {
+        for c in ['x', 'a', 'h', 'u', 'd'] {
             assert!(matches!(app.press(k(c)), Flow::Continue), "{c}");
-            assert!(app.keys().is_empty(), "{c}: {:?}", app.keys());
+            assert_eq!(app.mode, super::app::Mode::Browse, "{c}");
+            assert_eq!(app.keys(), [('v', "acknowledge")], "{c}");
         }
         app.press(key(ENTER));
     }
-    // Nothing was carried out: the alert is raised still.
-    let kept = f
-        .store
-        .read::<Alert>(id)
-        .expect("reads")
-        .expect("exists")
-        .snapshot;
-    assert_eq!(kept.status.as_str(), "raised");
+    // Nothing was carried out yet: the alert is raised still.
+    let status = || {
+        f.store
+            .read::<Alert>(id)
+            .expect("reads")
+            .expect("exists")
+            .snapshot
+            .status
+            .as_str()
+    };
+    assert_eq!(status(), "raised");
+    play(
+        &f,
+        with_y(cat(vec![
+            goto(&f, Section::Waiting, "ALR-0001"),
+            typed("v"),
+        ])),
+    );
+    assert_eq!(status(), "acknowledged");
 }
 
-/// MIS-0083 milestone 4: a draft initiative is a row of Needs you with no key bound for
-/// it, since an act on it is a later change: `v` runs nothing, as it would run `mission
-/// ready` on a draft mission.
+/// MIS-0083 milestone 4, changed by MIS-0119: a draft initiative is a row of Needs you
+/// that `v` activates and `x` abandons, while a draft mission keeps `v validate`.
 #[test]
-fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_keeps_v() {
+fn a_draft_initiative_binds_activate_and_abandon_while_a_draft_mission_keeps_validate() {
     let f = seeded();
     f.initiative("Typed notes", vec![]);
     let before = refs(&f);
@@ -810,16 +809,17 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
     for event in goto(&f, Section::Waiting, "INI-0001") {
         app.press(event);
     }
-    assert!(app.keys().is_empty(), "{:?}", app.keys());
+    assert_eq!(app.keys(), [('v', "activate"), ('x', "abandon")]);
     for _ in 0..2 {
-        for c in ['v', 'x', 'a', 'h', 'u', 'd', 'y'] {
+        for c in ['a', 'h', 'u', 'd', 'y'] {
             assert!(matches!(app.press(k(c)), Flow::Continue), "{c}");
-            assert!(app.keys().is_empty(), "{c}: {:?}", app.keys());
+            assert_eq!(app.mode, super::app::Mode::Browse, "{c}");
         }
         app.press(key(ENTER));
     }
+    assert_eq!(refs(&f), before, "nothing is written before `y`");
 
-    // Through the loop: `v` and then `y` carry nothing out.
+    // Through the loop: `v` then `y` activates it, and no mission is validated.
     let screen = play(
         &f,
         with_y(cat(vec![
@@ -827,8 +827,12 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
             typed("v"),
         ])),
     );
+    assert!(screen.contains("initiative INI-0001 active"), "{screen}");
     assert!(!screen.contains("mission MIS-0005 ready"), "{screen}");
-    assert_eq!(refs(&f), before, "the store changed");
+    assert_eq!(
+        initiative_status(&f, 1),
+        minifactory_model::InitiativeStatus::Active
+    );
     assert_eq!(state_of(&f, 5), MissionState::Draft);
 
     // A draft mission selected the same way still offers `v`.
@@ -837,7 +841,7 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
         app.press(event);
     }
     let keys = app.keys();
-    assert!(keys.iter().any(|(c, _)| *c == 'v'), "{keys:?}");
+    assert!(keys.contains(&('v', "validate")), "{keys:?}");
 }
 
 /// The lines of the panel titled `title` on `screen`, without its frame, or none when no
@@ -1265,4 +1269,375 @@ fn each_new_act_is_refused_for_the_five_agent_roles_and_writes_nothing() {
             assert_eq!(refs(&f), before, "{command} as {role}");
         }
     }
+}
+
+// MIS-0119 milestone 2: the keys follow the record, wherever it is picked.
+
+use super::app::Mode;
+use super::ticket_tests::{ids_of, opened};
+
+type Keys<'a> = &'a [(char, &'a str)];
+
+fn downs(count: usize) -> Vec<KeyEvent> {
+    std::iter::repeat_n(key(KeyCode::Down), count).collect()
+}
+
+fn app_after(f: &Fixture, keys: Vec<KeyEvent>) -> App {
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
+    for event in keys {
+        app.press(event);
+    }
+    app
+}
+
+/// Every place the record `id` of the page `digit` is picked from, each as an app with it
+/// selected: Inbox and Home when it waits there, its page (the board and the list for
+/// Missions), and its ticket.
+fn places(f: &Fixture, digit: char, id: &str) -> Vec<(&'static str, App)> {
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let mut apps = Vec::new();
+    let row = inbox(&snapshot, f.now).iter().position(|row| row.id == id);
+    if let Some(row) = row {
+        apps.push(("Inbox", app_after(f, cat(vec![typed("2"), downs(row)]))));
+        apps.push(("Home", app_after(f, downs(row))));
+    }
+    let at = ids_of(&snapshot, f.now, digit)
+        .iter()
+        .position(|(row, _)| row == id)
+        .unwrap_or_else(|| panic!("{id} is not on page {digit}"));
+    if digit == '4' {
+        apps.push(("Missions board", app_after(f, goto(f, Section::Queued, id))));
+        apps.push((
+            "Missions list",
+            app_after(f, cat(vec![typed("4"), typed("t"), downs(at)])),
+        ));
+    } else {
+        apps.push((
+            "its page",
+            app_after(f, cat(vec![typed(&digit.to_string()), downs(at)])),
+        ));
+    }
+    apps.push(("ticket", opened(f, digit, id)));
+    apps
+}
+
+/// The key line of `app` is `expected`, and each key of `avxudh` starts something exactly
+/// when it is in it.
+fn assert_bound(app: &mut App, expected: Keys<'_>, what: &str) {
+    assert_eq!(app.keys(), expected, "{what}");
+    for c in ACT_KEYS.chars() {
+        app.mode = Mode::Browse;
+        app.press(k(c));
+        let started = app.mode != Mode::Browse;
+        assert_eq!(
+            started,
+            expected.iter().any(|(key, _)| *key == c),
+            "{what}: key {c}"
+        );
+    }
+    app.mode = Mode::Browse;
+}
+
+const HOLD: (char, &str) = ('h', "hold");
+const ABANDON: (char, &str) = ('x', "abandon");
+
+/// `acting()`, a running mission no session works on (MIS-0009, an orphan of the Inbox)
+/// and an abandoned one (MIS-0010).
+fn every_state() -> Fixture {
+    let f = acting();
+    let (running, milestones) = f.mission("Going", 1);
+    f.declare(
+        running,
+        vec![
+            Declaration::Validate,
+            Declaration::Milestone(minifactory_model::MilestoneEvent::Started {
+                milestone: milestones[0],
+            }),
+        ],
+    );
+    let (gone, _) = f.mission("Gone", 1);
+    f.declare(gone, vec![Declaration::Abandon]);
+    f
+}
+
+#[test]
+fn a_missions_keys_follow_its_state_and_its_live_session_wherever_it_is_picked() {
+    let f = every_state();
+    assert_eq!(state_of(&f, 9), MissionState::Running);
+    assert_eq!(state_of(&f, 10), MissionState::Abandoned);
+    let table: [(&str, Keys<'_>); 10] = [
+        // Ready with a live coder: held, never abandoned under its agent.
+        ("MIS-0001", &[HOLD]),
+        // In review, its reviewer stale: the session no longer stops an abandon.
+        ("MIS-0002", &[HOLD, ABANDON]),
+        ("MIS-0003", &[('u', "release"), ABANDON]),
+        // Done and merged, abandoned: nothing.
+        ("MIS-0004", &[]),
+        ("MIS-0005", &[('v', "validate"), ABANDON]),
+        ("MIS-0006", &[HOLD, ABANDON]),
+        ("MIS-0007", &[('d', "done"), ('x', "abandoned")]),
+        ("MIS-0008", &[HOLD, ABANDON]),
+        ("MIS-0009", &[HOLD, ABANDON]),
+        ("MIS-0010", &[]),
+    ];
+    let mut seen = Vec::new();
+    for (id, expected) in table {
+        for (place, mut app) in places(&f, '4', id) {
+            // The oldest open question of MIS-0003 is answered first, on its ticket.
+            let mut keys = expected.to_vec();
+            if place == "ticket" && id == "MIS-0003" {
+                keys.insert(0, ('a', "answer"));
+            }
+            assert_bound(&mut app, &keys, &format!("{id} from {place}"));
+            seen.push(place);
+        }
+    }
+    for place in ["Inbox", "Home", "Missions board", "Missions list", "ticket"] {
+        assert!(seen.contains(&place), "{place} was not tried: {seen:?}");
+    }
+    // The orphan is a row of the Inbox, with the keys of its card.
+    let rows: Vec<String> = inbox(&read(&f.store, f.now).expect("reads"), f.now)
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    assert!(rows.contains(&"MIS-0009".to_owned()), "{rows:?}");
+}
+
+#[test]
+fn a_done_mission_whose_merge_is_to_do_is_held_and_not_abandoned() {
+    let f = seeded();
+    f.unmerge(MissionId::new(4));
+    assert_eq!(state_of(&f, 4), MissionState::Done);
+    for (place, mut app) in places(&f, '4', "MIS-0004") {
+        assert_bound(&mut app, &[HOLD], &format!("MIS-0004 from {place}"));
+    }
+}
+
+#[test]
+fn x_abandons_a_stale_mission_session_and_is_not_bound_under_a_live_one() {
+    let f = acting();
+    // MIS-0002's reviewer is stale and MIS-0001's coder is live.
+    let abandon = |id: &str| play(&f, cat(vec![goto(&f, Section::Queued, id), typed("x")]));
+    let screen = abandon("MIS-0002");
+    assert!(
+        screen.contains("minifactory mission abandon MIS-0002  [y] run"),
+        "{screen}"
+    );
+    let screen = abandon("MIS-0001");
+    assert!(!prompt_shown(&screen), "{screen}");
+}
+
+#[test]
+fn h_holds_a_ready_a_running_and_a_review_mission_with_the_state_it_came_from() {
+    for (id, before) in [
+        (6, MissionState::Ready),
+        (9, MissionState::Running),
+        (2, MissionState::Review),
+    ] {
+        let f = every_state();
+        assert_eq!(state_of(&f, id), before);
+        let name = format!("MIS-{id:04}");
+        let keys = cat(vec![
+            goto(&f, Section::Queued, &name),
+            typed("h"),
+            typed("no budget"),
+            vec![key(ENTER)],
+        ]);
+        let screen = play(&f, keys.clone());
+        assert!(
+            screen.contains(&format!(
+                "minifactory mission hold {name} \"no budget\" --next \"minifactory mission release {name}\"  [y] run"
+            )),
+            "{name}:\n{screen}"
+        );
+        play(&f, with_y(keys));
+        let held = f
+            .store
+            .read::<MissionSnapshot>(MissionId::new(id))
+            .expect("reads")
+            .expect("exists")
+            .snapshot;
+        assert_eq!(held.state, MissionState::Held, "{name}");
+        let hold = held.held.expect("held");
+        assert_eq!(hold.from, before, "{name}");
+        assert_eq!(hold.reason, "no budget");
+        assert_eq!(hold.next, format!("minifactory mission release {name}"));
+    }
+}
+
+#[test]
+fn an_initiatives_keys_follow_its_status_wherever_it_is_picked() {
+    let f = super::ledger_tests::ledger();
+    let table: [(&str, Keys<'_>); 4] = [
+        ("INI-0001", &[('v', "activate"), ABANDON]),
+        ("INI-0002", &[('d', "done"), ABANDON]),
+        ("INI-0003", &[]),
+        ("INI-0004", &[]),
+    ];
+    let mut seen = Vec::new();
+    for (id, expected) in table {
+        for (place, mut app) in places(&f, '3', id) {
+            assert_bound(&mut app, expected, &format!("{id} from {place}"));
+            seen.push(place);
+        }
+    }
+    for place in ["Inbox", "Home", "its page", "ticket"] {
+        assert!(seen.contains(&place), "{place} was not tried: {seen:?}");
+    }
+}
+
+#[test]
+fn a_notes_keys_follow_its_type_and_status_wherever_it_is_picked() {
+    let f = super::ledger_tests::ledger();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let status = |id: &str| {
+        snapshot
+            .ledger
+            .notes
+            .iter()
+            .find(|note| note.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+            .status
+    };
+    for (id, expected) in [
+        ("ALR-0001", "raised"),
+        ("ALR-0002", "closed"),
+        ("ALR-0003", "acknowledged"),
+        ("RSK-0001", "open"),
+        ("RSK-0002", "accepted"),
+    ] {
+        assert_eq!(status(id), expected, "{id}");
+    }
+    let acknowledge: Keys<'_> = &[('v', "acknowledge")];
+    let close: Keys<'_> = &[('x', "close")];
+    let accept: Keys<'_> = &[('v', "accept")];
+    let mut seen = Vec::new();
+    for note in &snapshot.ledger.notes {
+        let expected: Keys<'_> = match note.id.as_str() {
+            "ALR-0001" => acknowledge,
+            "ALR-0003" => close,
+            "RSK-0001" => accept,
+            // A closed alert, an accepted risk, and every other type.
+            _ => &[],
+        };
+        for (place, mut app) in places(&f, '7', &note.id) {
+            assert_bound(&mut app, expected, &format!("{} from {place}", note.id));
+            seen.push(place);
+        }
+    }
+    for place in ["Inbox", "Home", "its page", "ticket"] {
+        assert!(seen.contains(&place), "{place} was not tried: {seen:?}");
+    }
+    // `x` on a raised alert starts nothing, and `v` on an acknowledged one neither.
+    for (id, key) in [("ALR-0001", 'x'), ("ALR-0003", 'v')] {
+        let mut app = places(&f, '7', id).remove(0).1;
+        app.press(k(key));
+        assert_eq!(app.mode, Mode::Browse, "{key} on {id}");
+    }
+}
+
+#[test]
+fn on_initiatives_d_finishes_an_active_initiative_and_deletes_a_view_on_any_other_row() {
+    let f = super::ledger_tests::ledger();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let at = |id: &str| {
+        ids_of(&snapshot, f.now, '3')
+            .iter()
+            .position(|(row, _)| row == id)
+            .expect(id)
+    };
+    let screen_of_app = |app: &App| screen_of(&super::shell_tests::render(app, 200, 40, true));
+
+    let mut active = app_after(&f, cat(vec![typed("3"), downs(at("INI-0002"))]));
+    assert!(active.d_acts());
+    assert!(screen_of_app(&active).contains("d done"));
+    active.press(k('d'));
+    assert_eq!(
+        active.mode,
+        Mode::Confirm(Act::Finish {
+            id: "INI-0002".to_owned()
+        })
+    );
+    let screen = play(&f, cat(vec![typed("3"), downs(at("INI-0002")), typed("d")]));
+    assert!(
+        screen.contains("minifactory initiative done INI-0002  [y] run, any other key cancels"),
+        "{screen}"
+    );
+
+    // On the draft initiative, `d` is the deletion of a view, as before (DEC-0061).
+    let mut draft = app_after(&f, cat(vec![typed("3"), downs(at("INI-0001"))]));
+    assert!(!draft.d_acts());
+    assert!(screen_of_app(&draft).contains("d delete"));
+    draft.press(k('d'));
+    assert_eq!(draft.mode, Mode::Browse);
+    assert!(draft.result.is_some(), "the deletion of a view was asked");
+}
+
+#[test]
+fn read_only_and_a_project_opened_from_the_selector_bind_none_of_the_new_keys() {
+    use super::selector::Choice;
+    let f = super::ledger_tests::ledger();
+    let before = refs(&f);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let ids = |digit| -> Vec<String> {
+        ids_of(&snapshot, f.now, digit)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    };
+    let other = Choice {
+        name: "other".to_owned(),
+        path: f.path().to_path_buf(),
+        home: false,
+        error: None,
+    };
+    let mut tried = 0;
+    for (digit, rows) in [('4', ids('4')), ('3', ids('3')), ('7', ids('7'))] {
+        for id in rows {
+            for from_selector in [false, true] {
+                // The page, then the ticket of the row.
+                for ticket in [false, true] {
+                    let mut app =
+                        App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
+                    if from_selector {
+                        app.switched(read(&f.store, f.now).expect("reads"), &other);
+                    } else {
+                        app = app.read_only();
+                    }
+                    let at = ids_of(&snapshot, f.now, digit)
+                        .iter()
+                        .position(|(row, _)| *row == id)
+                        .expect("row");
+                    for event in cat(vec![typed(&digit.to_string()), downs(at)]) {
+                        app.press(event);
+                    }
+                    if ticket {
+                        f.here(|| app.press(key(ENTER)));
+                        assert_eq!(app.tickets.len(), 1, "{id}");
+                    }
+                    assert!(app.keys().is_empty(), "{id}: the key line binds none");
+                    for c in "vdxh".chars() {
+                        assert_eq!(app.press(k(c)), Flow::Continue, "{id} {c}");
+                        assert_eq!(app.mode, Mode::Browse, "{id} {c}");
+                    }
+                    assert_eq!(app.press(k('y')), Flow::Continue, "{id} y");
+                    tried += 1;
+                }
+            }
+        }
+    }
+    assert!(tried > 60, "{tried}");
+    // The same through the loop, from the Inbox: nothing carried out.
+    let waiting = inbox(&snapshot, f.now);
+    for row in &waiting {
+        for c in "vdxh".chars() {
+            let keys = with_y(cat(vec![
+                goto(&f, Section::Waiting, &row.id),
+                typed(&c.to_string()),
+            ]));
+            let screen = play_as(&f, Actor::Human, true, keys);
+            assert!(!prompt_shown(&screen), "{} {c}:\n{screen}", row.id);
+        }
+    }
+    assert_eq!(refs(&f), before, "read-only writes nothing");
 }
