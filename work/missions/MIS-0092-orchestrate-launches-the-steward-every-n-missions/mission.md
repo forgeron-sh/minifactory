@@ -1,7 +1,7 @@
 +++
 id = "MIS-0092"
 title = "Steward: `orchestrate` launches a steward session every N done missions, set by `[steward]` in the rules file"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
