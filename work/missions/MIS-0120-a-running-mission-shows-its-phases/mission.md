@@ -1,7 +1,7 @@
 +++
 id = "MIS-0120"
 title = "View: a running mission shows its phases, its card names the phase and the merge round, Live keeps the last ended log"
-status = "draft"
+status = "ready"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
