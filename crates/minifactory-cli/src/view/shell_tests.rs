@@ -124,7 +124,7 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         "Initiatives",
         "Ledger",
         "Drives",
-        "Notebooks",
+        "Notes",
         "Decisions",
         "Questions",
     ] {
@@ -398,7 +398,7 @@ fn digits_show_the_pages_and_zero_shows_settings() {
         ('4', Page::Missions),
         ('5', Page::Sessions),
         ('6', Page::Drives),
-        ('7', Page::Notebooks),
+        ('7', Page::Notes),
         ('8', Page::Decisions),
         ('9', Page::Questions),
         ('0', Page::Settings),

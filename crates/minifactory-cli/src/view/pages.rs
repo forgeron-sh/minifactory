@@ -18,7 +18,7 @@ pub enum Page {
     Missions,
     Sessions,
     Drives,
-    Notebooks,
+    Notes,
     Decisions,
     Questions,
     Settings,
@@ -32,7 +32,7 @@ impl Page {
         Self::Missions,
         Self::Sessions,
         Self::Drives,
-        Self::Notebooks,
+        Self::Notes,
         Self::Decisions,
         Self::Questions,
         Self::Settings,
@@ -46,7 +46,7 @@ impl Page {
             Self::Missions => "Missions",
             Self::Sessions => "Sessions",
             Self::Drives => "Drives",
-            Self::Notebooks => "Notebooks",
+            Self::Notes => "Notebooks",
             Self::Decisions => "Decisions",
             Self::Questions => "Questions",
             Self::Settings => "Settings",
@@ -62,7 +62,7 @@ impl Page {
             Self::Missions => Icon::Running,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
-            Self::Notebooks => Icon::Note,
+            Self::Notes => Icon::Note,
             Self::Decisions => Icon::Decision,
             Self::Questions => Icon::Wait,
             Self::Settings => Icon::Settings,
@@ -78,7 +78,7 @@ impl Page {
             Self::Missions => '4',
             Self::Sessions => '5',
             Self::Drives => '6',
-            Self::Notebooks => '7',
+            Self::Notes => '7',
             Self::Decisions => '8',
             Self::Questions => '9',
             Self::Settings => '0',
@@ -97,7 +97,7 @@ impl Page {
             | Self::Inbox
             | Self::Initiatives
             | Self::Drives
-            | Self::Notebooks
+            | Self::Notes
             | Self::Decisions
             | Self::Questions
             | Self::Settings => false,
@@ -174,7 +174,7 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
         ledger: vec![
             entry(Page::Drives, Some(snapshot.ledger.drives.len())),
             entry(
-                Page::Notebooks,
+                Page::Notes,
                 Some(
                     snapshot
                         .ledger

@@ -511,7 +511,7 @@ fn the_file_is_written_whole_with_names_quoted_and_read_back_as_it_was() {
             ],
         ),
         (
-            ViewPage::Notebooks,
+            ViewPage::Notes,
             vec![View::own(
                 "Raised alerts",
                 Filter::of(&[(Field::Type, &["alert"]), (Field::Status, &["raised"])]),
@@ -527,7 +527,7 @@ fn the_file_is_written_whole_with_names_quoted_and_read_back_as_it_was() {
     assert!(text.contains("filter = {}"), "{text}");
     assert_eq!(parse(&text).expect("parses"), own);
     // Pages come in the order of the sidebar.
-    assert!(text.find("missions").expect("a page") < text.find("notebooks").expect("a page"));
+    assert!(text.find("missions").expect("a page") < text.find("notes").expect("a page"));
     assert_eq!(parse("").expect("empty"), std::collections::BTreeMap::new());
     assert_eq!(render(&std::collections::BTreeMap::new()), "");
 }
@@ -614,4 +614,55 @@ fn the_loop_asks_its_world_for_the_views_once_and_a_save_through_it_writes_the_f
         .map(|view| view.name.as_str())
         .collect();
     assert_eq!(names, ["Mine to read", "Second"]);
+}
+
+#[test]
+fn a_file_with_page_notes_and_a_level_is_read_and_one_with_notebooks_is_read_as_notes() {
+    let new =
+        "[[views]]\npage = \"notes\"\nname = \"Critical\"\nfilter = { level = [\"critical\"] }\n";
+    let own = parse(new).expect("parses");
+    let views = own.get(&ViewPage::Notes).expect("a view of Notes");
+    assert_eq!(views.len(), 1);
+    assert_eq!(
+        views[0].filter,
+        Filter::of(&[(Field::Level, &["critical"])])
+    );
+    // The word the first version wrote still names the page, and is never written again.
+    let old = new.replace("page = \"notes\"", "page = \"notebooks\"");
+    assert_eq!(parse(&old).expect("parses"), own);
+    let text = render(&own);
+    assert!(text.contains("page = \"notes\""), "{text}");
+    assert!(!text.contains("notebooks"), "{text}");
+}
+
+#[test]
+fn a_save_rewrites_a_notebooks_page_as_notes_and_a_level_value_of_another_field_is_refused() {
+    let (f, config) = (ledger(), Config::new());
+    config.put(
+        "[[views]]\npage = \"notebooks\"\nname = \"Alerts\"\nfilter = { type = [\"alert\"] }\n",
+    );
+    let mut app = app_with(&f, config.saved());
+    assert_eq!(app.saved.own(ViewPage::Notes).len(), 1);
+    press(&mut app, typed("7"));
+    press(&mut app, typed("n"));
+    press(&mut app, typed("Second"));
+    press(&mut app, vec![key(KeyCode::Enter)]);
+    let text = config.text();
+    assert!(text.contains("page = \"notes\""), "{text}");
+    assert!(!text.contains("notebooks"), "{text}");
+    assert_eq!(text.matches("[[views]]").count(), 2, "{text}");
+
+    // `high` is a severity and a priority, not a level.
+    let bad = "[[views]]\npage = \"notes\"\nname = \"A\"\nfilter = { level = [\"high\"] }\n";
+    let why = parse(bad).expect_err("refused whole");
+    for word in [
+        "view 1",
+        "unknown value",
+        "high",
+        "level",
+        "warning",
+        "critical",
+    ] {
+        assert!(why.contains(word), "{word}: {why}");
+    }
 }

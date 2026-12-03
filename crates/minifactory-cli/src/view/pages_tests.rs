@@ -282,7 +282,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
             (Page::Sessions, Some(snapshot.sessions.len())),
             (Page::Drives, Some(snapshot.ledger.drives.len())),
             (
-                Page::Notebooks,
+                Page::Notes,
                 Some(snapshot.ledger.notes.iter().filter(|n| n.live).count())
             ),
             (Page::Decisions, Some(snapshot.ledger.decisions.len())),

@@ -1,5 +1,5 @@
 //! The pages that list the records of the store (DEC-0060): Initiatives, Drives,
-//! Notebooks, Decisions and Questions, as data. Pure functions of a [`Snapshot`], so
+//! Notes, Decisions and Questions, as data. Pure functions of a [`Snapshot`], so
 //! they are tested without a terminal.
 
 use minifactory_model::note::NoteScope;
@@ -46,6 +46,12 @@ pub struct NoteInfo {
     pub written_at: Timestamp,
     /// Not closed: its status is open, active, raised or acknowledged.
     pub live: bool,
+    /// An alert's level.
+    pub level: Option<&'static str>,
+    /// A defect's or a risk's severity.
+    pub severity: Option<&'static str>,
+    /// A debt's priority.
+    pub priority: Option<&'static str>,
 }
 
 /// A row of Initiatives.
@@ -73,7 +79,7 @@ pub struct DriveRow {
     pub saved: String,
 }
 
-/// A row of Notebooks.
+/// A row of Notes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteRow {
     pub id: String,
@@ -85,6 +91,16 @@ pub struct NoteRow {
     pub title: String,
     pub live: bool,
     pub age: String,
+    pub level: Option<&'static str>,
+    pub severity: Option<&'static str>,
+    pub priority: Option<&'static str>,
+}
+
+impl NoteRow {
+    /// The grade the row's pill shows: the level, severity or priority its type has.
+    pub fn grade(&self) -> Option<&'static str> {
+        None
+    }
 }
 
 /// A row of Decisions.
@@ -145,6 +161,9 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
             scope_kind: scope_kind(entry.scope),
             written_at: entry.written_at,
             live: crate::notes::live(entry.status),
+            level: None,
+            severity: None,
+            priority: None,
         })
         .collect();
     let Listed {
@@ -271,6 +290,9 @@ pub fn notes(snapshot: &Snapshot, now: Timestamp) -> Vec<NoteRow> {
             title: info.title.clone(),
             live: info.live,
             age: span(at.saturating_sub(info.written_at.as_unix_seconds())),
+            level: info.level,
+            severity: info.severity,
+            priority: info.priority,
         })
         .collect()
 }

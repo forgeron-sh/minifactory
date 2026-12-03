@@ -181,7 +181,7 @@ pub enum Origin {
     Decision,
     /// A row of Questions: an open one is answered.
     Question,
-    /// A row of Initiatives, Drives or Notebooks: nothing there is an item of DEC-0028.
+    /// A row of Initiatives, Drives or Notes: nothing there is an item of DEC-0028.
     Record,
 }
 
@@ -216,7 +216,7 @@ pub struct App {
     pub missions: Cursor,
     pub sessions: Cursor,
     pub drives: Cursor,
-    pub notebooks: Cursor,
+    pub notes: Cursor,
     pub decisions: Cursor,
     pub questions: Cursor,
     pub settings_page: Cursor,
@@ -297,7 +297,7 @@ impl App {
             missions: Cursor::default(),
             sessions: Cursor::default(),
             drives: Cursor::default(),
-            notebooks: Cursor::default(),
+            notes: Cursor::default(),
             decisions: Cursor::default(),
             questions: Cursor::default(),
             settings_page: Cursor::default(),
@@ -418,7 +418,7 @@ impl App {
                 .map(Vec::len)
                 .sum(),
             ViewPage::Drives => filter_drives(drives(&self.snapshot, now), view).len(),
-            ViewPage::Notebooks => filter_notes(notes(&self.snapshot, now), view).len(),
+            ViewPage::Notes => filter_notes(notes(&self.snapshot, now), view).len(),
             ViewPage::Decisions => filter_decisions(decisions(&self.snapshot), view).len(),
             ViewPage::Questions => filter_questions(questions(&self.snapshot, now), view).len(),
         }
@@ -458,7 +458,7 @@ impl App {
     pub fn notes_shown(&self) -> Vec<NoteRow> {
         filter_notes(
             notes(&self.snapshot, self.now()),
-            &self.current_view(ViewPage::Notebooks),
+            &self.current_view(ViewPage::Notes),
         )
     }
 
@@ -551,7 +551,7 @@ impl App {
             Page::Missions => &self.missions,
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
-            Page::Notebooks => &self.notebooks,
+            Page::Notes => &self.notes,
             Page::Decisions => &self.decisions,
             Page::Questions => &self.questions,
             Page::Settings => &self.settings_page,
@@ -566,7 +566,7 @@ impl App {
             Page::Missions => &mut self.missions,
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
-            Page::Notebooks => &mut self.notebooks,
+            Page::Notes => &mut self.notes,
             Page::Decisions => &mut self.decisions,
             Page::Questions => &mut self.questions,
             Page::Settings => &mut self.settings_page,
@@ -595,7 +595,7 @@ impl App {
             ),
             Page::Initiatives => Shape::List(self.initiatives_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
-            Page::Notebooks => Shape::List(self.notes_shown().len()),
+            Page::Notes => Shape::List(self.notes_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Questions => Shape::List(self.questions_shown().len()),
             Page::Settings => Shape::List(super::settings_draw::ROWS),
@@ -652,7 +652,7 @@ impl App {
                 .drives_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
-            Page::Notebooks => self
+            Page::Notes => self
                 .notes_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
@@ -1230,7 +1230,7 @@ impl App {
                 | Page::Inbox
                 | Page::Initiatives
                 | Page::Drives
-                | Page::Notebooks
+                | Page::Notes
                 | Page::Decisions
                 | Page::Questions
                 | Page::Settings => {}
@@ -1283,7 +1283,7 @@ impl App {
             | Page::Inbox
             | Page::Initiatives
             | Page::Drives
-            | Page::Notebooks
+            | Page::Notes
             | Page::Decisions
             | Page::Questions
             | Page::Settings => return,

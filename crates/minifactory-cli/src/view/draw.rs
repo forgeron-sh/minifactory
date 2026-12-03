@@ -210,7 +210,7 @@ impl Pal {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tone {
     Fg,
     Dim,
@@ -635,7 +635,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.drives_shown().iter().map(drive_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
-        Page::Notebooks => {
+        Page::Notes => {
             topbar(frame, win, "Notebooks", None, pal);
             let rows: Vec<ListRow> = app.notes_shown().iter().map(note_row).collect();
             draw_list(frame, win, app, &rows, pal);
@@ -1381,6 +1381,11 @@ fn drive_row(row: &DriveRow) -> ListRow {
         ],
         age: row.saved.clone(),
     }
+}
+
+/// The tone of a grade pill: how urgent the level, severity or priority is.
+pub(super) const fn grade_tone(_grade: &str) -> Tone {
+    Tone::Fg
 }
 
 fn note_row(row: &NoteRow) -> ListRow {
