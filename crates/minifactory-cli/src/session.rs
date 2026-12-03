@@ -805,25 +805,16 @@ mod imp {
     /// for one grace.
     #[cfg(target_os = "linux")]
     fn sweep(group: Pid) -> io::Result<()> {
-        let mut quiet_since: Option<Instant> = None;
-        loop {
-            let found = adopted(None)?;
-            if found.is_empty() {
-                match test_kill_process_group(group) {
-                    Err(Errno::SRCH) => return Ok(()),
-                    Ok(()) => {}
-                    Err(err) => return Err(err.into()),
-                }
-                let since = *quiet_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= GRACE {
-                    return Ok(());
-                }
-                std::thread::sleep(POLL);
-                continue;
-            }
-            quiet_since = None;
-            stop_adopted(&found)?;
-        }
+        sweep_with(
+            GRACE,
+            || match test_kill_process_group(group) {
+                Err(Errno::SRCH) => Ok(false),
+                Ok(()) => Ok(true),
+                Err(err) => Err(err.into()),
+            },
+            || adopted(None),
+            stop_adopted,
+        )
     }
 
     /// The loop of [`sweep`], apart from the system: `grace` is how long a group that is not
@@ -836,8 +827,23 @@ mod imp {
         mut adopted: impl FnMut() -> io::Result<Vec<(Pid, char)>>,
         mut stop_found: impl FnMut(&[(Pid, char)]) -> io::Result<()>,
     ) -> io::Result<()> {
-        let _ = (&mut group_alive, &mut adopted, &mut stop_found, grace);
-        Ok(())
+        let mut quiet_since: Option<Instant> = None;
+        loop {
+            let found = adopted()?;
+            if found.is_empty() {
+                if !group_alive()? {
+                    return Ok(());
+                }
+                let since = *quiet_since.get_or_insert_with(Instant::now);
+                if since.elapsed() >= grace {
+                    return Ok(());
+                }
+                std::thread::sleep(POLL);
+                continue;
+            }
+            quiet_since = None;
+            stop_found(&found)?;
+        }
     }
 
     /// The order of [`stop_group`], apart from the system: `signal` sends to the group,
