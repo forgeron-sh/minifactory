@@ -35,6 +35,8 @@ mod ledger_draw_tests;
 #[cfg(test)]
 mod ledger_tests;
 #[cfg(test)]
+mod next_tests;
+#[cfg(test)]
 mod pacing_tests;
 #[cfg(test)]
 mod pages_tests;

@@ -264,6 +264,11 @@ impl Snapshot {
             .filter(|section| **section == Section::Running)
             .count()
     }
+
+    /// The command that settles the record `id`, when `status` prints a `next` line for it.
+    pub fn next_command(&self, id: &str) -> Option<String> {
+        crate::status::next_command(&self.waiting, &self.orphans, id)
+    }
 }
 
 /// The missions `running` with no live session, in identifier order. A session that is

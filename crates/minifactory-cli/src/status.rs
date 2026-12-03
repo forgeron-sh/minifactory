@@ -76,6 +76,16 @@ impl Waiting {
     }
 }
 
+/// The command that settles the record `id`, if `status` prints a `next` line for it.
+pub(crate) fn next_command(
+    found: &[Waiting],
+    orphans: &[MissionSnapshot],
+    id: &str,
+) -> Option<String> {
+    let _ = (found, orphans, id);
+    None
+}
+
 /// What waits on a human, oldest first, and the entities that could not be read.
 pub(crate) struct Gathered {
     pub(crate) found: Vec<Waiting>,
