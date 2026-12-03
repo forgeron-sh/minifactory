@@ -1416,6 +1416,7 @@ impl Live<'_> {
 }
 
 pub mod queue;
+mod steward;
 
 #[cfg(test)]
 mod tests;
