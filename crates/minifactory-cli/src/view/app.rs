@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use minifactory_model::{DecisionStatus, MissionState, NumberedId, Resolution, Timestamp};
+use minifactory_model::{
+    DecisionStatus, InitiativeStatus, MissionState, NumberedId, Resolution, SessionState, Timestamp,
+};
 
 use super::Context;
 use super::act::Act;
@@ -92,8 +94,16 @@ pub enum Kind {
     Proposed,
     Held,
     Problem,
-    /// A mission of the queue of `orchestrate`.
+    /// A done mission whose merge is still to do: the queue of `orchestrate` takes it, and
+    /// it can be held but not abandoned.
     Queued,
+    /// A ready, running or review mission: held or abandoned.
+    Underway,
+    DraftInitiative,
+    ActiveInitiative,
+    RaisedAlert,
+    AcknowledgedAlert,
+    OpenRisk,
 }
 
 impl Kind {
@@ -101,11 +111,18 @@ impl Kind {
     pub const fn keys(self) -> &'static [(char, &'static str)] {
         match self {
             Self::Question => &[('a', "answer")],
-            Self::Draft => &[('v', "validate")],
+            Self::Draft => &[('v', "validate"), ('x', "abandon")],
             Self::Proposed => &[('v', "accept"), ('x', "reject")],
-            Self::Held => &[('u', "release")],
+            Self::Held => &[('u', "release"), ('x', "abandon")],
             Self::Problem => &[('d', "done"), ('x', "abandoned")],
             Self::Queued => &[('h', "hold")],
+            Self::Underway => &[('h', "hold"), ('x', "abandon")],
+            Self::DraftInitiative => &[('v', "activate"), ('x', "abandon")],
+            Self::ActiveInitiative => &[('d', "done"), ('x', "abandon")],
+            Self::RaisedAlert => &[('v', "acknowledge")],
+            // A raised alert cannot be closed: the model refuses it.
+            Self::AcknowledgedAlert => &[('x', "close")],
+            Self::OpenRisk => &[('v', "accept")],
         }
     }
 }
@@ -188,7 +205,8 @@ pub enum Origin {
     Decision,
     /// A row of Questions: an open one is answered.
     Question,
-    /// A row of Initiatives, Drives or Notes: nothing there is an item of DEC-0028.
+    /// A row of Initiatives, Drives or Notes: an initiative, an alert and a risk have acts
+    /// (DEC-0068), a drive and the other notes none.
     Record,
 }
 
@@ -499,7 +517,7 @@ impl App {
             && self.tickets.is_empty()
             && self
                 .target()
-                .is_some_and(|(_, kind)| kind.keys().iter().any(|(key, _)| *key == 'd'))
+                .is_some_and(|(id, kind)| self.bound(&id, kind).iter().any(|(key, _)| *key == 'd'))
     }
 
     /// The same app, run where `context` says.
@@ -1058,13 +1076,17 @@ impl App {
             }))
         };
         let confirm = |act| Some(Mode::Confirm(act));
+        if !self.bound(&id, kind).iter().any(|(key, _)| *key == c) {
+            return None;
+        }
         match (kind, c) {
             (Kind::Question, 'a') => ask(Ask::Answer),
-            (Kind::Queued, 'h') => ask(Ask::Hold),
+            (Kind::Queued | Kind::Underway, 'h') => ask(Ask::Hold),
             (Kind::Draft, 'v') => confirm(Act::Ready { id }),
             (Kind::Proposed, 'v') => confirm(Act::Accept { id }),
             (Kind::Proposed, 'x') => confirm(Act::Reject { id }),
             (Kind::Held, 'u') => confirm(Act::Release { id }),
+            (Kind::Draft | Kind::Held | Kind::Underway, 'x') => confirm(Act::AbandonMission { id }),
             (Kind::Problem, 'd') => confirm(Act::Resolve {
                 id,
                 resolution: Resolution::Done,
@@ -1073,29 +1095,105 @@ impl App {
                 id,
                 resolution: Resolution::Abandoned,
             }),
+            (Kind::DraftInitiative, 'v') => confirm(Act::Activate { id }),
+            (Kind::ActiveInitiative, 'd') => confirm(Act::Finish { id }),
+            (Kind::DraftInitiative | Kind::ActiveInitiative, 'x') => {
+                confirm(Act::AbandonInitiative { id })
+            }
+            (Kind::RaisedAlert, 'v') => confirm(Act::Acknowledge { id }),
+            (Kind::AcknowledgedAlert, 'x') => confirm(Act::Close { id }),
+            (Kind::OpenRisk, 'v') => confirm(Act::AcceptRisk { id }),
             // A key this kind does not bind does nothing.
             _ => None,
         }
     }
 
-    /// The kind a mission is for the acts, from where Missions shows it.
+    /// The keys bound for `id` of `kind`: the kind's own, less `x abandon` of a mission
+    /// that a live session works on, as the command refuses it (`mission::live_session`),
+    /// judged at the time of the last reading.
+    fn bound(&self, id: &str, kind: Kind) -> Vec<(char, &'static str)> {
+        let mut keys = kind.keys().to_vec();
+        // Only these kinds abandon a mission through the command that checks the session;
+        // any other kind, present or future, keeps its keys.
+        if matches!(kind, Kind::Draft | Kind::Held | Kind::Underway) && self.live_session(id) {
+            keys.retain(|(key, _)| *key != 'x');
+        }
+        keys
+    }
+
+    /// Whether a session of mission `id` is `Running` at the time of the last reading.
+    fn live_session(&self, id: &str) -> bool {
+        self.snapshot.sessions.iter().any(|session| {
+            session
+                .mission
+                .map(|mission| mission.to_string())
+                .as_deref()
+                == Some(id)
+                && match session.state(self.now()) {
+                    SessionState::Running => true,
+                    SessionState::Stale | SessionState::Ended | SessionState::Lost => false,
+                }
+        })
+    }
+
+    /// The kind a mission is for the acts, from its state: the same wherever it is picked.
     fn mission_kind(&self, id: &str) -> Option<Kind> {
         let mission = self.snapshot.missions.get(id)?;
         match mission.state {
             MissionState::Draft => Some(Kind::Draft),
             MissionState::Held => Some(Kind::Held),
             MissionState::Problem => Some(Kind::Problem),
-            // Only a mission the queue of `orchestrate` takes can be held.
-            MissionState::Ready
-            | MissionState::Running
-            | MissionState::Review
-            | MissionState::Done
-            | MissionState::Abandoned => self
+            MissionState::Ready | MissionState::Running | MissionState::Review => {
+                Some(Kind::Underway)
+            }
+            // Held while its merge is still to do, which is when the queue takes it.
+            MissionState::Done => self
                 .snapshot
                 .queued
                 .iter()
                 .any(|queued| queued.mission.id.to_string() == id)
                 .then_some(Kind::Queued),
+            MissionState::Abandoned => None,
+        }
+    }
+
+    fn initiative_kind(&self, id: &str) -> Option<Kind> {
+        let initiative = self
+            .snapshot
+            .ledger
+            .initiatives
+            .iter()
+            .find(|initiative| initiative.id.to_string() == id)?;
+        match initiative.status {
+            InitiativeStatus::Draft => Some(Kind::DraftInitiative),
+            InitiativeStatus::Active => Some(Kind::ActiveInitiative),
+            InitiativeStatus::Done | InitiativeStatus::Abandoned => None,
+        }
+    }
+
+    /// The kind of an alert or a risk that waits on the human; the other notes have no act.
+    fn note_kind(&self, id: &str) -> Option<Kind> {
+        let note = self
+            .snapshot
+            .ledger
+            .notes
+            .iter()
+            .find(|note| note.id == id)?;
+        match (note.word, note.status) {
+            ("alert", "raised") => Some(Kind::RaisedAlert),
+            ("alert", "acknowledged") => Some(Kind::AcknowledgedAlert),
+            ("risk", "open") => Some(Kind::OpenRisk),
+            _ => None,
+        }
+    }
+
+    /// The kind of a mission, an initiative, an alert or a risk, from what the record is.
+    fn record_kind(&self, id: &str) -> Option<Kind> {
+        match crate::ui::kind_word(id) {
+            "mission" => self.mission_kind(id),
+            "initiative" => self.initiative_kind(id),
+            "alert" | "risk" => self.note_kind(id),
+            _ => None,
         }
     }
 
@@ -1111,23 +1209,20 @@ impl App {
             None => return None,
         };
         let kind = match origin {
-            Origin::Inbox => self
-                .snapshot
-                .waiting
-                .iter()
-                .find(|waiting| waiting.row.id == id)
-                // A draft initiative is a draft too, but an act on it is a later change
-                // (DEC-0028): it must not be taken for a draft mission.
-                .filter(|waiting| crate::ui::kind_word(&waiting.row.id) != "initiative")
-                .and_then(|waiting| match waiting.row.state_text() {
-                    "open" => Some(Kind::Question),
-                    "proposed" => Some(Kind::Proposed),
-                    "draft" => Some(Kind::Draft),
-                    "held" => Some(Kind::Held),
-                    "problem" => Some(Kind::Problem),
-                    // Anything else waits on nobody: there is no act.
-                    _ => None,
-                })?,
+            Origin::Inbox => match self.record_kind(&id) {
+                Some(kind) => kind,
+                None => self
+                    .snapshot
+                    .waiting
+                    .iter()
+                    .find(|waiting| waiting.row.id == id)
+                    .and_then(|waiting| match waiting.row.state_text() {
+                        "open" => Some(Kind::Question),
+                        "proposed" => Some(Kind::Proposed),
+                        // Anything else waits on nobody: there is no act.
+                        _ => None,
+                    })?,
+            },
             Origin::Mission => self.mission_kind(&id)?,
             Origin::Decision => self
                 .snapshot
@@ -1145,7 +1240,8 @@ impl App {
                 .find(|question| question.id.to_string() == id)
                 .filter(|question| question.answer.is_none())
                 .map(|_| Kind::Question)?,
-            Origin::Session | Origin::Record => return None,
+            Origin::Record => self.record_kind(&id)?,
+            Origin::Session => return None,
         };
         Some((id, kind))
     }
@@ -1157,7 +1253,7 @@ impl App {
         }
         let mut keys = self
             .target()
-            .map_or_else(Vec::new, |(_, kind)| kind.keys().to_vec());
+            .map_or_else(Vec::new, |(id, kind)| self.bound(&id, kind));
         if self.oldest_open_question().is_some() && !keys.iter().any(|(key, _)| *key == 'a') {
             keys.insert(0, ('a', "answer"));
         }

@@ -15,6 +15,7 @@ context = [
   "crates/minifactory-cli/src/view/act_tests.rs",
 ]
 touches = [
+  "crates/minifactory-cli/src/view/ledger_draw_tests.rs",
   "crates/minifactory-cli/src/view/act.rs",
   "crates/minifactory-cli/src/view/app.rs",
   "crates/minifactory-cli/src/view/act_tests.rs",
