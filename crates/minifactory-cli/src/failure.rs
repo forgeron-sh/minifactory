@@ -31,6 +31,9 @@ impl fmt::Display for Failure {
         if let Some(fix) = &self.fix {
             write!(f, "; fix: {fix}")?;
         }
+        if let Some(also) = &self.also {
+            write!(f, "; also: {also}")?;
+        }
         Ok(())
     }
 }
@@ -55,8 +58,11 @@ impl Failure {
 
     /// This failure with a second command after its fix.
     #[must_use]
-    pub fn with_also(self, _also: &str) -> Self {
-        Self { ..self }
+    pub fn with_also(self, also: &str) -> Self {
+        Self {
+            also: Some(one_line(also)),
+            ..self
+        }
     }
 
     /// This failure as a refusal, which exits 3.
@@ -194,6 +200,12 @@ impl Failure {
                 paint_with(colour, Tone::Dim, &format!("→ {fix}"))
             ));
         }
+        if let Some(also) = &self.also {
+            text.push_str(&format!(
+                "\n  {}",
+                paint_with(colour, Tone::Dim, &format!("→ {also}"))
+            ));
+        }
         text
     }
 
@@ -204,7 +216,9 @@ impl Failure {
 
     /// The failure for stderr in the JSON form: one flat object.
     pub fn json_flat(&self) -> String {
-        json!({ "error": self.what, "why": self.why, "fix": self.fix }).to_string()
+        let mut value = json!({ "error": self.what, "why": self.why, "fix": self.fix });
+        self.add_also(&mut value);
+        value.to_string()
     }
 
     /// The failure alone, as one JSON value.
@@ -213,11 +227,20 @@ impl Failure {
     }
 
     pub fn json_value(&self) -> serde_json::Value {
-        json!({
+        let mut value = json!({
             "what": self.what,
             "why": self.why,
             "fix": self.fix,
-        })
+        });
+        self.add_also(&mut value);
+        value
+    }
+
+    /// DEC-0041: the JSON only adds fields, so `also` is a key only when it is set.
+    fn add_also(&self, value: &mut serde_json::Value) {
+        if let (Some(also), Some(object)) = (&self.also, value.as_object_mut()) {
+            object.insert("also".to_owned(), json!(also));
+        }
     }
 }
 

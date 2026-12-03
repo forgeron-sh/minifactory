@@ -285,8 +285,24 @@ pub enum NoProject {
 
 /// The refusal of a command that needs a configured project. `listed` is whether
 /// `projects.toml` lists at least one project, which `view --all` opens.
-pub fn no_project(_why: NoProject, _listed: bool) -> Failure {
-    Failure::new("", "", None)
+pub fn no_project(why: NoProject, listed: bool) -> Failure {
+    let failure = match why {
+        NoProject::NoRepository => Failure::new(
+            "no project here",
+            "not a git repository",
+            Some("cd into a project, or git init then minifactory init".to_owned()),
+        ),
+        NoProject::NoProjectDrive => Failure::new(
+            "no project configured here",
+            "this repository has no project drive",
+            Some("minifactory init".to_owned()),
+        ),
+    };
+    if listed {
+        failure.with_also("minifactory view --all")
+    } else {
+        failure
+    }
 }
 
 pub fn run(authority: Option<&str>) -> Result<Output> {
