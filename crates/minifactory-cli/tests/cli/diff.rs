@@ -258,16 +258,16 @@ fn a_drive_never_saved_says_so_and_exits_zero() {
 }
 
 #[test]
-fn an_unknown_drive_and_a_malformed_identifier_exit_one_with_one_line() {
+fn an_unknown_drive_exits_one_and_a_malformed_identifier_two_with_one_line() {
     let repo = three_saves(&[]);
-    for (input, named) in [
-        ("DRV-0009", "DRV-0009"),
-        ("DRV-x", "DRV-x"),
-        ("MIS-0001", "MIS-0001"),
-        ("", "\"\""),
+    for (input, named, code) in [
+        ("DRV-0009", "DRV-0009", 1),
+        ("DRV-x", "DRV-x", 2),
+        ("MIS-0001", "MIS-0001", 2),
+        ("", "\"\"", 2),
     ] {
         let run = diff(&repo, &["diff", input]);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_with_code(code);
         assert!(line.contains(named), "{input:?}: {line}");
         assert_eq!(run.stdout, "", "{input:?}");
     }

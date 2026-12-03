@@ -215,7 +215,7 @@ fn list_filters_by_mission_the_types_that_link_to_one() {
     }
     // A mission that is not an identifier.
     let run = repo.run(&["list", "milestones", "--mission", "MIS-1"]);
-    run.assert_one_line_error();
+    run.assert_one_line_with_code(2);
 }
 
 #[test]
@@ -444,19 +444,21 @@ fn board_prints_the_mission_its_milestones_and_its_fix_items_by_round() {
 #[test]
 fn an_unknown_or_malformed_identifier_is_refused_on_one_line() {
     let repo = seeded();
-    for (args, named) in [
-        (&["show", "MIS-12x"][..], "MIS-12x"),
-        (&["show", "MIS-0099"], "MIS-0099"),
-        (&["show", "XYZ"], "XYZ"),
-        (&["show", "MIS-0000"], "MIS-0000"),
-        (&["show", ""], "identifier"),
-        (&["log", "MIL-0099"], "MIL-0099"),
-        (&["log", "nope"], "nope"),
-        (&["show", "MIS-0099"], "MIS-0099"),
-        (&["show", "junk"], "junk"),
+    // A malformed identifier is a usage error (DEC-0053); a well-formed one that names
+    // nothing is a failure.
+    for (args, named, code) in [
+        (&["show", "MIS-12x"][..], "MIS-12x", 2),
+        (&["show", "MIS-0099"], "MIS-0099", 1),
+        (&["show", "XYZ"], "XYZ", 2),
+        (&["show", "MIS-0000"], "MIS-0000", 2),
+        (&["show", ""], "identifier", 2),
+        (&["log", "MIL-0099"], "MIL-0099", 1),
+        (&["log", "nope"], "nope", 2),
+        (&["show", "MIS-0099"], "MIS-0099", 1),
+        (&["show", "junk"], "junk", 2),
     ] {
         let run = repo.run(args);
-        let line = run.assert_one_line_error();
+        let line = run.assert_one_line_with_code(code);
         assert!(line.contains(named), "{args:?}: {line}");
         assert!(line.contains("fix:"), "{args:?} names its fix: {line}");
     }
