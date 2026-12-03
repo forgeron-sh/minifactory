@@ -1,10 +1,10 @@
 //! When a steward session is due (DEC-0051): a pure count over the missions and sessions
 //! a caller read, so `rules check` and `orchestrate` give one answer.
 
-use crate::flow::MissionState;
 use crate::id::SessionId;
 use crate::progress::Timestamp;
-use crate::session::Session;
+use crate::role::Role;
+use crate::session::{Session, SessionEnd, SessionState};
 
 use super::{MissionFacts, Steward};
 
@@ -24,10 +24,28 @@ pub fn steward_due(
     sessions: &[Session],
     now: Timestamp,
 ) -> StewardDue {
-    let _ = (steward, missions, sessions, now, MissionState::Done);
+    let mut stewards = sessions
+        .iter()
+        .filter(|session| session.role == Role::Steward);
+    let base = stewards
+        .clone()
+        .filter_map(|session| session.end.map(SessionEnd::at))
+        .max();
+    let running = stewards
+        .by_ref()
+        .filter(|session| session.state(now) == SessionState::Running)
+        .map(|session| session.id)
+        .min();
+    // Strictly after, as `missions_since` counts: a mission is never on both sides of an end.
+    let done = missions
+        .iter()
+        .filter_map(|mission| mission.done_at)
+        .filter(|done_at| base.is_none_or(|base| *done_at > base))
+        .count();
+    let done = u32::try_from(done).unwrap_or(u32::MAX);
     StewardDue {
-        done: 0,
-        running: None,
-        launch: false,
+        done,
+        running,
+        launch: running.is_none() && done >= steward.every.get(),
     }
 }

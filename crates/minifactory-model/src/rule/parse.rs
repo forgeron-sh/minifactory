@@ -10,7 +10,9 @@ use toml::{Table, Value};
 use crate::entity::{Difficulty, Lane, ModelName};
 use crate::note::{Actor, Effort, Evidence, Level, NoteError, Priority, Severity, check_line};
 
-use super::{Action, Grouping, NoteType, Rule, RuleError, RuleName, RuleRef, RuleSet, ScopeKind};
+use super::{
+    Action, Grouping, NoteType, Rule, RuleError, RuleName, RuleRef, RuleSet, ScopeKind, Steward,
+};
 
 /// The keys of a rule, besides its action tables.
 const RULE_KEYS: [&str; 15] = [
@@ -34,21 +36,25 @@ const RULE_KEYS: [&str; 15] = [
 const ACTIONS: [&str; 3] = ["propose", "alert", "inbox"];
 
 /// Reads the whole file before returning anything: the first fault refuses the file, so
-/// no rule runs from a file that is refused. A file with no `[[rule]]` holds no rules.
+/// no rule runs from a file that is refused. A file with no `[[rule]]` holds no rules; its `[steward]` table, if any, is read
+/// after the rules.
 pub fn parse(text: &str) -> Result<RuleSet, RuleError> {
     let table: Table = text
         .parse()
         .map_err(|error: toml::de::Error| RuleError::NotToml {
             cause: error.message().to_owned(),
         })?;
-    if let Some(key) = table.keys().find(|key| key.as_str() != "rule") {
+    if let Some(key) = table
+        .keys()
+        .find(|key| !matches!(key.as_str(), "rule" | "steward"))
+    {
         return Err(RuleError::UnknownKey {
             rule: None,
             key: key.clone(),
         });
     }
     let entries = match table.get("rule") {
-        None => return Ok(RuleSet::default()),
+        None => &Vec::new(),
         Some(Value::Array(entries)) => entries,
         Some(Value::Table(_)) => {
             return Err(RuleError::NotAList {
@@ -67,10 +73,29 @@ pub fn parse(text: &str) -> Result<RuleSet, RuleError> {
         let rule = read_rule(index + 1, entry, &rules)?;
         rules.push(rule);
     }
-    Ok(RuleSet {
-        rules,
-        steward: None,
-    })
+    let steward = table.get("steward").map(read_steward).transpose()?;
+    Ok(RuleSet { rules, steward })
+}
+
+fn read_steward(value: &Value) -> Result<Steward, RuleError> {
+    let refuse = |key: &str, cause: String| RuleError::Steward {
+        key: key.to_owned(),
+        cause,
+    };
+    let Value::Table(table) = value else {
+        return Err(refuse("steward", "is not a table".to_owned()));
+    };
+    if let Some(key) = table.keys().find(|key| key.as_str() != "every") {
+        return Err(RuleError::UnknownKey {
+            rule: None,
+            key: format!("steward.{key}"),
+        });
+    }
+    let every = match table.get("every") {
+        None => return Err(refuse("steward.every", "is missing".to_owned())),
+        Some(value) => positive(value).map_err(|cause| refuse("steward.every", cause))?,
+    };
+    Ok(Steward { every })
 }
 
 fn read_rule(position: usize, entry: &Value, earlier: &[Rule]) -> Result<Rule, RuleError> {
