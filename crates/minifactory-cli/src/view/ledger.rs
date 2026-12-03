@@ -99,7 +99,7 @@ pub struct NoteRow {
 impl NoteRow {
     /// The grade the row's pill shows: the level, severity or priority its type has.
     pub fn grade(&self) -> Option<&'static str> {
-        None
+        self.level.or(self.severity).or(self.priority)
     }
 }
 
@@ -150,7 +150,7 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
             DriveInfo { drive, last_save }
         })
         .collect();
-    let notes = crate::notes::notebook(store)?
+    let notes = crate::notes::typed(store)?
         .iter()
         .map(|entry| NoteInfo {
             id: entry.id.clone(),
@@ -161,9 +161,9 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
             scope_kind: scope_kind(entry.scope),
             written_at: entry.written_at,
             live: crate::notes::live(entry.status),
-            level: None,
-            severity: None,
-            priority: None,
+            level: entry.property("level"),
+            severity: entry.property("severity"),
+            priority: entry.property("priority"),
         })
         .collect();
     let Listed {

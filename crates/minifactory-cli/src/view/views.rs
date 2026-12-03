@@ -38,7 +38,7 @@ impl ViewPage {
             Self::Missions => "missions",
             Self::Sessions => "sessions",
             Self::Drives => "drives",
-            Self::Notes => "notebooks",
+            Self::Notes => "notes",
             Self::Decisions => "decisions",
             Self::Questions => "questions",
         }
@@ -124,6 +124,9 @@ impl ViewPage {
                     ],
                 ),
                 (Field::Scope, &["project", "initiative", "mission"]),
+                (Field::Level, &["warning", "critical"]),
+                (Field::Severity, &["critical", "high", "medium", "low"]),
+                (Field::Priority, &["urgent", "high", "medium", "low"]),
             ],
             Self::Decisions => &[(
                 Field::State,
@@ -370,15 +373,15 @@ fn note_value(row: &NoteRow, field: Field) -> Option<&str> {
         Field::Type => Some(row.word),
         Field::Status => Some(row.status),
         Field::Scope => Some(row.scope_kind),
+        Field::Level => row.level,
+        Field::Severity => row.severity,
+        Field::Priority => row.priority,
         Field::State
         | Field::Lane
         | Field::Difficulty
         | Field::Role
         | Field::Blocking
-        | Field::AskedBy
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
+        | Field::AskedBy => None,
     }
 }
 

@@ -46,7 +46,7 @@ impl Page {
             Self::Missions => "Missions",
             Self::Sessions => "Sessions",
             Self::Drives => "Drives",
-            Self::Notes => "Notebooks",
+            Self::Notes => "Notes",
             Self::Decisions => "Decisions",
             Self::Questions => "Questions",
             Self::Settings => "Settings",

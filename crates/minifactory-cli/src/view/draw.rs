@@ -636,7 +636,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Notes => {
-            topbar(frame, win, "Notebooks", None, pal);
+            topbar(frame, win, "Notes · questions are on page 9", None, pal);
             let rows: Vec<ListRow> = app.notes_shown().iter().map(note_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
@@ -1384,8 +1384,14 @@ fn drive_row(row: &DriveRow) -> ListRow {
 }
 
 /// The tone of a grade pill: how urgent the level, severity or priority is.
-pub(super) const fn grade_tone(_grade: &str) -> Tone {
-    Tone::Fg
+pub(super) fn grade_tone(grade: &str) -> Tone {
+    match grade {
+        "critical" | "urgent" => Tone::Red,
+        "high" => Tone::Orange,
+        "warning" | "medium" => Tone::Yellow,
+        // `low`, and any grade a later decision adds.
+        _ => Tone::Dim,
+    }
 }
 
 fn note_row(row: &NoteRow) -> ListRow {
@@ -1398,20 +1404,22 @@ fn note_row(row: &NoteRow) -> ListRow {
         // A plain note, and any type a later decision adds.
         _ => Tone::Dim,
     };
+    let mut pills = vec![(Icon::Dot.into(), kind, row.word.to_owned())];
+    if let Some(grade) = row.grade() {
+        pills.push((Icon::Dot.into(), grade_tone(grade), grade.to_owned()));
+    }
+    pills.push((
+        Icon::Dot.into(),
+        if row.live { Tone::Dim } else { Tone::Green },
+        row.status.to_owned(),
+    ));
+    pills.push((Icon::Dot.into(), Tone::Dim, row.scope.clone()));
     ListRow {
         glyph: Icon::Note.into(),
         glyph_tone: if row.live { Tone::Fg } else { Tone::Dim },
         id: row.id.clone(),
         title: row.title.clone(),
-        pills: vec![
-            (Icon::Dot.into(), kind, row.word.to_owned()),
-            (
-                Icon::Dot.into(),
-                if row.live { Tone::Dim } else { Tone::Green },
-                row.status.to_owned(),
-            ),
-            (Icon::Dot.into(), Tone::Dim, row.scope.clone()),
-        ],
+        pills,
         age: row.age.clone(),
     }
 }
@@ -1807,7 +1815,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "Minifactory view",
         "",
         "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
-        "          Drives, Notebooks, Decisions, Questions",
+        "          Drives, Notes, Decisions, Questions",
         "0         Settings: theme, icons, motion",
         "Tab       sidebar / content",
         "Up from the first page: the project selector (⏎ lists the projects)",

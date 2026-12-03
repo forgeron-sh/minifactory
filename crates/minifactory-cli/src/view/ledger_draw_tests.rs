@@ -239,7 +239,7 @@ fn drives_are_listed_with_scope_state_and_last_save() {
 #[test]
 fn notes_are_listed_with_type_grade_status_scope_and_title() {
     let f = ledger();
-    for width in [120, 170] {
+    for width in [120, 140, 170] {
         let screen = page(&f, "7", width);
         assert!(
             lines_of(&screen)[1].contains("Notes · questions are on page 9"),
@@ -250,8 +250,13 @@ fn notes_are_listed_with_type_grade_status_scope_and_title() {
         assert_eq!(rows.len(), 13);
         let mut previous = 0;
         for row in &rows {
-            // The grade, when the row has one, sits between the type and the status.
-            let mut words = vec!["✎", &row.id, &row.title, row.word];
+            // The grade, when the row has one, sits between the type and the status. At 120
+            // columns the longest rows have no room for the first pill, which the list
+            // leaves out before the others.
+            let mut words = vec!["✎", &row.id, &row.title];
+            if width > 120 {
+                words.push(row.word);
+            }
             words.extend(row.grade());
             words.extend([row.status, &row.scope]);
             in_order(&screen, &row.id, &words);
