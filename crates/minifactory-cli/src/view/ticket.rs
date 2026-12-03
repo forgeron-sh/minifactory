@@ -113,11 +113,15 @@ pub struct Round {
     pub items: Vec<Checked>,
 }
 
-/// The live session of a mission and the end of its log.
+/// The session of a mission that Live shows and the end of its log: the newest live one,
+/// else the newest that ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Live {
     pub session: String,
-    pub lines: Vec<String>,
+    /// The end of the log; none when an ended session has no log anywhere.
+    pub lines: Option<Vec<String>>,
+    /// How the session ended, in words (`exited 0`, `lost`), when it is not live.
+    pub ended: Option<String>,
 }
 
 /// What a mission ticket reads from the store.
@@ -597,24 +601,36 @@ fn rounds_of(store: &Store, mission: &MissionSnapshot) -> Result<Vec<Round>, Fai
         .collect())
 }
 
-/// The mission's latest live session, which `logs MIS-ID` follows, and its log.
+/// The mission's latest live session, which `logs MIS-ID` follows, and its log; when none
+/// is live, the newest session of the mission, ended, so its log stays until another one
+/// starts.
 fn live_of(
     snapshot: &Snapshot,
     store: &Store,
     mission: minifactory_model::MissionId,
 ) -> Result<Option<Live>, Failure> {
-    let Some(session) = snapshot
-        .running
-        .iter()
-        .filter(|session| session.mission == Some(mission))
-        .max_by_key(|session| (session.started_at, session.id))
-    else {
+    let newest = |sessions: &[minifactory_model::Session]| {
+        sessions
+            .iter()
+            .filter(|session| session.mission == Some(mission))
+            .max_by_key(|session| (session.started_at, session.id))
+            .cloned()
+    };
+    if let Some(session) = newest(&snapshot.running) {
+        let lines = crate::logs::shown(store, session.id, LOG_KEPT)?.unwrap_or_default();
+        return Ok(Some(Live {
+            session: session.id.to_string(),
+            lines: Some(lines),
+            ended: None,
+        }));
+    }
+    let Some(session) = newest(&snapshot.sessions) else {
         return Ok(None);
     };
-    let lines = crate::logs::shown(store, session.id, LOG_KEPT)?.unwrap_or_default();
     Ok(Some(Live {
         session: session.id.to_string(),
-        lines,
+        lines: crate::logs::shown(store, session.id, LOG_KEPT)?,
+        ended: Some(crate::shown::session_words(&session)),
     }))
 }
 

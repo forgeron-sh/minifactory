@@ -913,6 +913,37 @@ fn draw_live(
         );
         return;
     };
+    let role = |sessions: &[Session]| {
+        sessions
+            .iter()
+            .find(|session| session.id.to_string() == live.session)
+            .map(|session| session.role.to_string())
+    };
+    // The session ended: its log stays, dim and with no spinner, until another starts.
+    if let Some(how) = &live.ended {
+        let role = role(&app.snapshot.sessions).unwrap_or_default();
+        let header = vec![(
+            format!("{} · {role} · ended · {how}", live.session),
+            Tone::Dim,
+            false,
+        )];
+        let lines = live.lines.as_deref().unwrap_or_default();
+        draw_log(frame, main, Some(header), lines, ticket, pal);
+        if live.lines.is_none() {
+            put(
+                frame,
+                main,
+                0,
+                2,
+                &format!(
+                    "{} has no log on this machine or in the store.",
+                    live.session
+                ),
+                pal.dim(),
+            );
+        }
+        return;
+    }
     let facts = app
         .snapshot
         .running
@@ -933,7 +964,8 @@ fn draw_live(
         (format!("{} ", pal.spin()), Tone::Yellow, false),
         (format!("{}{facts}", live.session), Tone::Dim, false),
     ];
-    draw_log(frame, main, Some(header), &live.lines, ticket, pal);
+    let lines = live.lines.as_deref().unwrap_or_default();
+    draw_log(frame, main, Some(header), lines, ticket, pal);
 }
 
 /// The phases of the mission as `run`'s screen draws them, from the sessions of the
@@ -973,10 +1005,11 @@ fn draw_phases(
         .phases
         .iter()
         .any(|phase| matches!(phase.state, live::PhaseState::Running { .. }))
-        && let Some(log) = &body.live
+        && let Some(log) = body.live.as_ref().filter(|log| log.ended.is_none())
     {
-        let from = log.lines.len().saturating_sub(live::TAIL_LINES);
-        shown.tail = log.lines.get(from..).unwrap_or_default().to_vec();
+        let lines = log.lines.as_deref().unwrap_or_default();
+        let from = lines.len().saturating_sub(live::TAIL_LINES);
+        shown.tail = lines.get(from..).unwrap_or_default().to_vec();
     }
     if shown.phases.is_empty() {
         let lines = [text_line("No phase yet.", Tone::Dim)];
