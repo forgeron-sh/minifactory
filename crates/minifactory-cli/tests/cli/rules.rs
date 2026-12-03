@@ -10,8 +10,8 @@ use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::{
-    AlertId, DebtId, Declaration, EntityId, MissionId, MissionSnapshot, MissionState, Question,
-    QuestionId, Role, SessionId,
+    AlertId, DebtId, Declaration, Ending, EntityId, MissionId, MissionSnapshot, MissionState,
+    Question, QuestionId, Role, SessionEvent, SessionId,
 };
 use serde_json::{Value, json};
 
@@ -1247,4 +1247,141 @@ fn a_valid_verdict_recorded_by_the_human_sets_the_open_debt_fixed_by_the_human()
     let last = log.stdout.lines().last().unwrap();
     assert!(last.contains("fixed") && last.contains("human"), "{last}");
     assert_eq!(actors(&repo.path, "DBT-0001").last().unwrap(), "human");
+}
+
+// MIS-0092: the `steward` line of `rules check`.
+
+const STEWARD_EVERY_2: &str = "[steward]\nevery = 2\n";
+
+/// A steward session that ended at `ended`, in seconds, by the clock of the test.
+fn steward_ended(repo: &Repo, ended: u64) -> SessionId {
+    let store = repo.store();
+    crate::steward::steward_session(
+        &store,
+        "desk",
+        crate::sessions::now() - 60,
+        &[SessionEvent::Ended {
+            at: at(ended),
+            how: Ending::Exited { code: 0 },
+        }],
+    )
+}
+
+#[test]
+fn rules_check_says_how_many_missions_are_done_and_whether_a_steward_is_due() {
+    let repo = repo();
+    set_rules(&repo, STEWARD_EVERY_2);
+    let before = state_of(&repo.path);
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout, "rules none\nsteward every 2 done 0 launch no\n");
+    assert_eq!(state_of(&repo.path), before);
+
+    done_mission(&repo, "One");
+    done_mission(&repo, "Two");
+    let before = state_of(&repo.path);
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(
+        run.stdout,
+        "rules none\nsteward every 2 done 2 launch yes\n"
+    );
+    let json = repo.run(&["rules", "check", "--json"]).json();
+    assert_eq!(
+        json["steward"],
+        json!({ "every": 2, "done": 2, "launch": true, "running": null })
+    );
+    assert_eq!(json["rules"], json!([]));
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn a_steward_session_that_ended_after_the_missions_resets_the_count() {
+    let repo = repo();
+    done_mission(&repo, "One");
+    done_mission(&repo, "Two");
+    steward_ended(&repo, crate::sessions::now() + 3600);
+    set_rules(&repo, STEWARD_EVERY_2);
+    let before = state_of(&repo.path);
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(run.stdout, "rules none\nsteward every 2 done 0 launch no\n");
+    let json = repo.run(&["rules", "check", "--json"]).json();
+    assert_eq!(
+        json["steward"],
+        json!({ "every": 2, "done": 0, "launch": false, "running": null })
+    );
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn a_running_steward_session_blocks_the_launch_and_is_named() {
+    let repo = repo();
+    done_mission(&repo, "One");
+    done_mission(&repo, "Two");
+    let store = repo.store();
+    let running = crate::steward::steward_session(&store, "desk", crate::sessions::now(), &[]);
+    set_rules(&repo, STEWARD_EVERY_2);
+    let before = state_of(&repo.path);
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(
+        run.stdout,
+        format!("rules none\nsteward every 2 done 2 launch no running {running}\n")
+    );
+    let json = repo.run(&["rules", "check", "--json"]).json();
+    assert_eq!(
+        json["steward"],
+        json!({ "every": 2, "done": 2, "launch": false, "running": running.to_string() })
+    );
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn the_steward_line_follows_the_rule_lines() {
+    let repo = repo();
+    set_rules(&repo, &format!("{INBOX_RULE}\n{STEWARD_EVERY_2}"));
+    let run = repo.run(&["rules", "check"]);
+    assert_eq!(
+        run.stdout,
+        "rule question-left-open none\nsteward every 2 done 0 launch no\n"
+    );
+}
+
+#[test]
+fn a_refused_steward_table_exits_1_naming_the_file_and_the_key_and_writes_nothing() {
+    let repo = repo();
+    for (text, cause) in [
+        ("[steward]\nevery = 0\n", "steward.every"),
+        ("[steward]\n", "steward.every is missing"),
+        ("steward = 3\n", "steward is not a table"),
+        ("[steward]\nevery = 2\ncolour = 1\n", "steward.colour"),
+    ] {
+        set_rules(&repo, text);
+        let before = state_of(&repo.path);
+        let run = repo.run(&["rules", "check"]);
+        let line = run.assert_one_line_error();
+        assert!(
+            line.contains("cannot use the rules in .minifactory/rules.toml"),
+            "{line}"
+        );
+        assert!(line.contains(cause), "{line}");
+        assert_eq!(run.stdout, "");
+        assert_eq!(state_of(&repo.path), before);
+    }
+}
+
+#[test]
+fn without_a_steward_table_the_text_and_the_json_have_no_steward() {
+    let repo = repo();
+    done_mission(&repo, "One");
+    set_rules(&repo, INBOX_RULE);
+    let run = repo.run(&["rules", "check"]);
+    assert!(!run.stdout.contains("steward"), "{}", run.stdout);
+    let json = repo.run(&["rules", "check", "--json"]).json();
+    assert!(json.get("steward").is_none(), "{json}");
+    let none = Repo::new();
+    assert!(
+        none.run(&["rules", "check", "--json"])
+            .json()
+            .get("steward")
+            .is_none()
+    );
 }

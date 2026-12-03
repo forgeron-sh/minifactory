@@ -50,6 +50,8 @@ Each rule is a `[[rule]]` table. `name` is unique. `types` lists the note types 
 
 The rules run once after `note write`, `question ask`, `review valid` and `review not-valid`, and nothing else. A note counts once: while a mission, an alert or a question of the same rule is open for it, it is not proposed again. The command's own write is never undone by a rule that fails: the output says which proposal did not run and why. `minifactory rules check` writes nothing and lists, for each rule, what it would do now. Rules are read from the worktree a command runs in, so `git add -f .minifactory/rules.toml` to give a mission's worktree the same rules. No rule validates a mission, acknowledges an alert or answers a question: those stay yours.
 
+A `[steward]` table with `every = N` in the same file makes `minifactory orchestrate` launch one steward session, as `minifactory run --steward` does, between two missions: once N missions have reached `done` since the last steward session ended, or since the first mission when none has. `every` is its only key. A steward session that runs blocks the launch, and the count starts again when it ends, whatever way it ends. `minifactory rules check` prints a `steward` line: `steward every <N> done <K> launch yes`, `launch no`, or `launch no running <session>`. Only `orchestrate` launches one by itself; `minifactory run --steward` launches one by hand. Without the table nothing is launched and the output is as it was.
+
 ### AGENTS.md
 
 `minifactory agents` writes `AGENTS.md` at the root of the working tree: the title and body of each accepted decision, in identifier order. It is what the agents read to know what is settled. It installs nothing else: no skill and no prompt. Run it after each accepted decision and commit the file, since a mission's worktree is made from the base branch and only sees what is committed. `minifactory agents --check` writes nothing and exits 1 when the file is missing or stale.
@@ -284,7 +286,7 @@ next minifactory log MIS-0002
 | `instructions` | the role's document, as it is, in every form |
 | `view --all` without a terminal | `project <name> running <n> waiting <n> queued <n> strays <n> <path>`, or `project <name> unreadable <path>` and `error <text>` |
 | `question ask`, `answer` | `question <id> asked <scope> <session or -> <first line>`, `question <id> answered <time>` |
-| `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `stopped <reason>` and `next <command>`, `queue empty` |
+| `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `steward <id> after <id>` and `steward not launched after <id>: <cause>` (queue, with a `[steward]` table), `stopped <reason>` and `next <command>`, `queue empty` |
 
 The fields of a `list` row, after the state and before the title (DEC-0043). Each is always present, `-` when it has no value, and has no space: a time is RFC 3339 in UTC, a size is in bytes, a hash is its first 7 characters, a host name has each space written `_`. Adding a field at the end of a list needs a decision; `--json` is the contract for scripts.
 

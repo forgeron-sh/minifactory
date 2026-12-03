@@ -324,8 +324,33 @@ fn the_written_file_without_its_prefixes_passes_rules_check_and_lists_the_three_
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "rule small-debts-on-one-file none\nrule critical-defect-or-risk none\nrule question-left-open none\n"
+        "rule small-debts-on-one-file none\nrule critical-defect-or-risk none\nrule question-left-open none\nsteward every 20 done 0 launch no\n"
     );
+}
+
+#[test]
+fn the_written_file_shows_the_steward_table_commented_out_after_the_header() {
+    let repo = Repo::new();
+    repo.run(&["init"]);
+    let text = std::fs::read_to_string(repo.path.join(RULES)).unwrap();
+    assert!(text.contains("# [steward]\n# every = 20\n"), "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    let table = lines
+        .iter()
+        .position(|line| *line == "# [steward]")
+        .unwrap();
+    let first_rule = lines.iter().position(|line| *line == "# [[rule]]").unwrap();
+    assert!(table < first_rule, "{text}");
+    let note = lines[..table]
+        .iter()
+        .rev()
+        .find(|line| line.starts_with("## "))
+        .unwrap();
+    assert!(
+        note.contains("DEC-0051") && note.contains("orchestrate"),
+        "{note}"
+    );
+    assert!(lines[3..table].iter().any(|line| line.contains("DEC-0051")));
 }
 
 #[test]
