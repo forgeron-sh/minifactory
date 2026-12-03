@@ -651,11 +651,12 @@ fn records(f: &Fixture) -> String {
 /// The confirmation or result line of the last row of the screen, with the time the act
 /// was written left out: it is the clock's, to the second.
 fn last_row(screen: &str) -> String {
-    screen
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .split_whitespace()
+    without_time(screen.lines().last().unwrap_or_default())
+}
+
+/// `row` with the time an act was written left out.
+fn without_time(row: &str) -> String {
+    row.split_whitespace()
         .filter(|word| !(word.ends_with('Z') && word.contains('T')))
         .collect::<Vec<_>>()
         .join(" ")
@@ -698,13 +699,23 @@ fn acts_from_a_ticket_write_what_the_pages_write() {
         // Nothing is written before `y`.
         let before = records(&from_ticket);
         assert_eq!(before, records(&from_page), "{name}");
+        // The panel of the result, titled with the command the confirmation showed.
+        let command = asked_page
+            .split("  [y] run")
+            .next()
+            .unwrap_or_default()
+            .to_owned();
         let confirmed = |f: &Fixture, mut keys: Vec<KeyEvent>| {
             keys.push(k('y'));
-            last_row(&play(f, keys))
+            let screen = play(f, keys);
+            let rows = super::act_tests::panel_of(&screen, &command)
+                .unwrap_or_else(|| panic!("{name}: no panel titled {command}:\n{screen}"));
+            rows.iter().map(|row| without_time(row)).collect::<Vec<_>>()
         };
         let line_page = confirmed(&from_page, page_keys);
         let line_ticket = confirmed(&from_ticket, ticket_keys);
-        assert_eq!(line_ticket, line_page, "{name}: the result line");
+        assert!(!line_page.is_empty(), "{name}");
+        assert_eq!(line_ticket, line_page, "{name}: the panel of the result");
         assert_eq!(
             records(&from_ticket),
             records(&from_page),

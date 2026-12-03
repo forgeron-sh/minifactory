@@ -296,7 +296,7 @@ fn validating_accepting_rejecting_releasing_resolving_and_holding_record_their_c
 }
 
 #[test]
-fn the_result_line_is_the_first_line_of_the_commands_output() {
+fn the_panel_holds_the_first_line_of_the_commands_output() {
     let expected = [
         ("ready", "mission MIS-0005 ready Draft one"),
         ("accept", "decision DEC-0001 accepted Use X"),
@@ -838,4 +838,188 @@ fn a_draft_initiative_offers_no_key_and_v_runs_nothing_while_a_draft_mission_kee
     }
     let keys = app.keys();
     assert!(keys.iter().any(|(c, _)| *c == 'v'), "{keys:?}");
+}
+
+/// The lines of the panel titled `title` on `screen`, without its frame, or none when no
+/// panel with that title is shown. A line that did not fit is on several rows.
+pub(super) fn panel_of(screen: &str, title: &str) -> Option<Vec<String>> {
+    let lines: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
+    let name: Vec<char> = format!(" {title} ").chars().collect();
+    let (top, at) = lines.iter().enumerate().find_map(|(top, line)| {
+        line.windows(name.len())
+            .position(|window| window == name.as_slice())
+            .map(|at| (top, at))
+    })?;
+    let left = at.checked_sub(1)?;
+    // The top edge runs on from the title to the corner on the right.
+    let right =
+        (at + name.len()..lines[top].len()).find(|x| !matches!(lines[top][*x], '─' | '-'))?;
+    let wall = *lines.get(top + 1)?.get(left)?;
+    let mut rows = Vec::new();
+    for line in &lines[top + 1..] {
+        if line.get(left) != Some(&wall) {
+            break;
+        }
+        let row: String = line[left + 1..right.min(line.len())].iter().collect();
+        rows.push(row.trim().to_owned());
+    }
+    Some(rows)
+}
+
+/// `acting()` with an authority: a remote is added, then recorded.
+fn with_authority() -> Fixture {
+    let f = acting();
+    let added = std::process::Command::new("git")
+        .args(["remote", "add", "origin", "/nonexistent/origin.git"])
+        .current_dir(f.path())
+        .status()
+        .expect("git runs");
+    assert!(added.success());
+    f.store.set_authority("origin").expect("an authority");
+    f
+}
+
+const ACCEPT: &str = "minifactory decision accept DEC-0001";
+const UNCOMMITTED: &str = "note AGENTS.md is not committed: mission worktrees start from the base and see it once it is; git add AGENTS.md, then git commit";
+
+fn accepting(f: &Fixture) -> Vec<KeyEvent> {
+    with_y(cat(vec![goto(f, Section::Waiting, "DEC-0001"), typed("v")]))
+}
+
+#[test]
+fn accepting_with_an_authority_shows_every_line_of_the_result_in_a_panel() {
+    let f = with_authority();
+    let screen = play(&f, accepting(&f));
+    assert_eq!(
+        panel_of(&screen, ACCEPT),
+        Some(vec![
+            "decision DEC-0001 accepted Use X".to_owned(),
+            UNCOMMITTED.to_owned(),
+            "unsent origin".to_owned(),
+            "next minifactory sync".to_owned(),
+        ]),
+        "{screen}"
+    );
+}
+
+#[test]
+fn accepting_without_an_authority_shows_the_first_two_lines_only() {
+    let f = acting();
+    let screen = play(&f, accepting(&f));
+    assert_eq!(
+        panel_of(&screen, ACCEPT),
+        Some(vec![
+            "decision DEC-0001 accepted Use X".to_owned(),
+            UNCOMMITTED.to_owned(),
+        ]),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_line_wider_than_the_panel_wraps_on_spaces_and_is_never_cut() {
+    let f = with_authority();
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("terminal");
+    let mut input = Script(accepting(&f).into_iter().map(Next::Key).collect());
+    let mut world = Seen {
+        f: &f,
+        actor: Actor::Human,
+        raised: Raised::NONE,
+        after_carry: Raised::NONE,
+    };
+    event_loop(&mut terminal, &mut input, &mut world, false).expect("quits");
+    let screen = screen_of(&terminal);
+    let rows = panel_of(&screen, ACCEPT).expect("a panel");
+    assert!(rows.len() > 4, "the note wraps:\n{screen}");
+    assert_eq!(
+        rows.join(" "),
+        format!(
+            "decision DEC-0001 accepted Use X {UNCOMMITTED} unsent origin next minifactory sync"
+        ),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_refused_act_shows_its_error_as_one_line() {
+    let f = acting();
+    let before = refs(&f);
+    let Err(error) = (Act::Accept {
+        id: "DEC-0001".to_owned(),
+    })
+    .run(&f.store, Actor::Agent(Role::Coder)) else {
+        panic!("an agent never accepts");
+    };
+    let line = Failure::from_error(&error).to_string();
+    assert_eq!(line.lines().count(), 1, "{line}");
+    let screen = play_as(&f, Actor::Agent(Role::Coder), false, accepting(&f));
+    let rows = panel_of(&screen, ACCEPT).expect("a panel");
+    assert_eq!(rows.join(" "), line, "{screen}");
+    assert_eq!(refs(&f), before);
+}
+
+#[test]
+fn the_next_key_removes_the_panel_and_does_what_it_does_today() {
+    let f = with_authority();
+    let shown = play(&f, accepting(&f));
+    assert!(panel_of(&shown, ACCEPT).is_some(), "{shown}");
+    // `4` goes to Missions: the panel is gone and the page changed.
+    let mut keys = accepting(&f);
+    keys.extend(typed("4"));
+    let screen = play(&f, keys);
+    assert_eq!(panel_of(&screen, ACCEPT), None, "{screen}");
+    assert!(screen.contains("Draft"), "the key acted:\n{screen}");
+    // Any other key too, a cancelling `n` among them.
+    let mut keys = accepting(&f);
+    keys.push(k('n'));
+    let screen = play(&f, keys);
+    assert_eq!(panel_of(&screen, ACCEPT), None, "{screen}");
+}
+
+/// The seven acts bound today, each on the store of `acting()`.
+fn the_seven_acts() -> Vec<Act> {
+    let id = |text: &str| text.to_owned();
+    vec![
+        Act::Answer {
+            id: id("QST-0001"),
+            text: id("yes"),
+        },
+        Act::Ready { id: id("MIS-0005") },
+        Act::Accept { id: id("DEC-0001") },
+        Act::Reject { id: id("DEC-0001") },
+        Act::Release { id: id("MIS-0003") },
+        Act::Resolve {
+            id: id("MIS-0007"),
+            resolution: Resolution::Done,
+        },
+        Act::Hold {
+            id: id("MIS-0008"),
+            reason: id("no budget"),
+        },
+    ]
+}
+
+#[test]
+fn each_act_ends_with_the_unsent_line_and_the_next_command_on_a_store_with_an_authority() {
+    for act in the_seven_acts() {
+        let plain = act.run(&acting().store, Actor::Human).expect("runs");
+        let sent = act
+            .run(&with_authority().store, Actor::Human)
+            .expect("runs");
+        let lines: Vec<String> = plain.text().lines().map(str::to_owned).collect();
+        let sent: Vec<String> = sent.text().lines().map(str::to_owned).collect();
+        // Without an authority neither line is there, with one both end the output.
+        assert!(
+            !lines.iter().any(|line| line.starts_with("unsent ")),
+            "{act:?}"
+        );
+        assert!(
+            !lines.iter().any(|line| line == "next minifactory sync"),
+            "{act:?}"
+        );
+        let (last_two, rest) = sent.split_at(sent.len() - 2);
+        assert_eq!(rest, ["unsent origin", "next minifactory sync"], "{act:?}");
+        assert_eq!(last_two.last(), lines.last(), "{act:?}");
+        assert_eq!(last_two, &lines[..], "{act:?}");
+    }
 }

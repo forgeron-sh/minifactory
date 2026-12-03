@@ -9,7 +9,7 @@ use ratatui::style::Color;
 
 use super::act::Act;
 use super::act_tests::{
-    ACT_KEYS, acting, cat, goto, k, play, play_as, prompt_shown, state_of, typed, with_y,
+    ACT_KEYS, acting, cat, goto, k, panel_of, play, play_as, prompt_shown, state_of, typed, with_y,
 };
 use super::app::{App, Flow, Mode};
 use super::draw::{draw_with, sidebar_width};
@@ -698,8 +698,10 @@ fn the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_comm
             );
             assert_eq!(refs(&f), before, "showing the confirmation writes nothing");
             let done = play(&f, with_y(go));
+            // The result is the first line of the panel the act's command titles.
+            let panel = panel_of(&done, &act.command()).unwrap_or_default();
             assert!(
-                done.lines().last().expect("a line").starts_with(result),
+                panel.first().is_some_and(|line| line.starts_with(result)),
                 "{id} {act_key} list {list}:\n{done}"
             );
             let number = id[4..].parse::<u32>().expect("a number");
