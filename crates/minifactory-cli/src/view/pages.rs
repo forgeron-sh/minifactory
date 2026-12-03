@@ -358,8 +358,8 @@ pub struct MissionCard {
     pub title: String,
     pub state: MissionState,
     pub column: MissionColumn,
-    /// The top-right fact of a card: the duration of a live session, `queued 1st`, the
-    /// round, or the head of a merge.
+    /// The top-right fact of a card: the phase and duration of a live session, `queued
+    /// 1st`, the round, or the head of a merge.
     pub corner: String,
     /// What the column does not already say.
     pub line: String,
@@ -419,8 +419,9 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
     });
     let live_span =
         live.map(|session| span(at.saturating_sub(session.started_at.as_unix_seconds())));
-    let corner = if let Some(span) = &live_span {
-        span.clone()
+    let corner = if let (Some(session), Some(span)) = (live, &live_span) {
+        // The phase is the role, as the Phases tab and `run` name it.
+        format!("{} {span}", session.role)
     } else if let Some(position) = queued {
         format!("queued {}", ordinal(position + 1))
     } else if let Some(finished) = finished {
@@ -482,7 +483,7 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
             .difficulty
             .map_or_else(String::new, |difficulty| difficulty.to_string()),
         round: mission.round,
-        merge_rounds: 0,
+        merge_rounds: mission.merge_rounds,
         age,
         asked: question.is_some(),
         live: live.is_some(),
