@@ -513,8 +513,9 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
         screen.contains("2/4 merged"),
         "progress in the properties:\n{screen}"
     );
-    press_all(&mut app, vec![key(KeyCode::Tab)]);
-    assert_eq!(app.tickets.last().expect("a ticket").tab, 1);
+    // Gathers is the second tab (MIS-0121): the missions are the third.
+    press_all(&mut app, vec![key(KeyCode::Tab), key(KeyCode::Tab)]);
+    assert_eq!(app.tickets.last().expect("a ticket").tab, 2);
     let screen = screen_of(&render(&app, 170, 40, false));
     // Four missions of the initiative, as rows with their glyph, id and title.
     let rows = screen

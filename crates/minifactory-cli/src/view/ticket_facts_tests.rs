@@ -723,3 +723,189 @@ fn enter_on_the_log_of_a_session_opens_its_mission_and_esc_goes_back() {
     let screen = shown(&app, 200, 50);
     assert!(!screen.contains("⏎ mission"), "{screen}");
 }
+
+// Milestone 3: the initiative's Gathers tab and the question's links and rule.
+
+fn id_of(f: &Fixture, title: &str) -> String {
+    super::model::read(&f.store, f.now)
+        .expect("reads")
+        .ledger
+        .notes
+        .iter()
+        .find(|note| note.title == title)
+        .map(|note| note.id.clone())
+        .unwrap_or_else(|| panic!("{title}"))
+}
+
+#[test]
+fn an_initiative_has_its_overview_gathers_and_missions_in_that_order() {
+    let f = ledger();
+    let app = opened(&f, '3', "Active initiative");
+    assert_eq!(
+        app.tickets.last().expect("a ticket").tabs(),
+        ["Overview", "Gathers", "Missions"]
+    );
+}
+
+#[test]
+fn gathers_lists_each_linked_record_and_enter_opens_it_but_not_one_the_ledger_lacks() {
+    let f = ledger();
+    let defect = id_of(&f, "a live defect");
+    f.initiative_gathering("Gathering one", &[&defect, "QST-0001", "DEF-0099"]);
+    let mut app = opened(&f, '3', "Gathering one");
+    press_all(&mut app, tabs(1));
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Gathers");
+    let screen = shown(&app, 170, 40);
+    let rows: Vec<&str> = screen.lines().collect();
+    let row = |id: &str| {
+        rows.iter()
+            .find(|row| row.contains(id))
+            .copied()
+            .unwrap_or_else(|| panic!("{id}:\n{screen}"))
+    };
+    // The id, the type word, the status and the title, in that order.
+    let defect_row = row(&defect);
+    let at = |word: &str| {
+        defect_row
+            .find(word)
+            .unwrap_or_else(|| panic!("{word}: {defect_row}"))
+    };
+    assert!(
+        at(&defect) < at("defect ")
+            && at("defect ") < at("open")
+            && at("open") < at("a live defect"),
+        "{defect_row}"
+    );
+    let question_row = row("QST-0001");
+    let at = |word: &str| {
+        question_row
+            .find(word)
+            .unwrap_or_else(|| panic!("{word}: {question_row}"))
+    };
+    assert!(
+        at("question") < at("open") && at("open") < at("Which grammar?"),
+        "{question_row}"
+    );
+    assert!(
+        row("DEF-0099").contains("DEF-0099  not in the store"),
+        "{screen}"
+    );
+    // Enter opens the selected record over the initiative, and Esc comes back.
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.last().expect("a ticket").id, defect);
+    press_all(
+        &mut app,
+        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
+    );
+    assert_eq!(app.tickets.last().expect("a ticket").id, "QST-0001");
+    press_all(
+        &mut app,
+        vec![key(KeyCode::Esc), key(KeyCode::Down), key(KeyCode::Enter)],
+    );
+    // The id the ledger lacks opens nothing.
+    assert_eq!(app.tickets.len(), 1);
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Gathers");
+}
+
+#[test]
+fn an_initiative_that_gathers_nothing_says_so() {
+    let f = ledger();
+    let mut app = opened(&f, '3', "Active initiative");
+    press_all(&mut app, tabs(1));
+    let screen = shown(&app, 170, 40);
+    assert!(
+        screen.contains("This initiative gathers no note."),
+        "{screen}"
+    );
+}
+
+fn linked_question(f: &Fixture) {
+    use minifactory_model::note::NoteLink;
+    f.question_linked(
+        mission_id("MIS-0001"),
+        "SES-0001".parse().expect("id"),
+        "Linked question?",
+        vec![
+            NoteLink::Entity("MIS-0001".parse().expect("id")),
+            NoteLink::Code {
+                path: "src/lib.rs".to_owned(),
+                commit: "abc1234".to_owned(),
+            },
+            NoteLink::Drive {
+                drive: "DRV-0001".parse().expect("id"),
+                path: "a.txt".to_owned(),
+            },
+        ],
+        Some("stale-notes"),
+    );
+}
+
+#[test]
+fn a_question_written_by_a_rule_shows_the_rule_and_its_links_and_enter_opens_one() {
+    let f = ledger();
+    linked_question(&f);
+    let mut app = opened(&f, '9', "Linked question?");
+    let screen = shown(&app, 170, 40);
+    let rows = properties(&screen);
+    assert!(
+        in_order(
+            &rows,
+            &[
+                "asked by the coder".to_owned(),
+                "rule stale-notes".to_owned()
+            ]
+        ),
+        "{rows:?}"
+    );
+    let lines: Vec<&str> = screen.lines().collect();
+    let at = |word: &str| {
+        lines
+            .iter()
+            .position(|line| line.contains(word))
+            .unwrap_or_else(|| panic!("{word}:\n{screen}"))
+    };
+    let links = at("Links");
+    assert!(at("Linked question?") < links, "{screen}");
+    assert!(links < at("MIS-0001  Running one"), "{screen}");
+    assert!(
+        at("MIS-0001  Running one") < at("src/lib.rs at abc1234"),
+        "{screen}"
+    );
+    assert!(at("DRV-0001:a.txt") > links, "{screen}");
+    // The answer line stays last, after the links.
+    assert!(
+        at("Answer QST-") > at("DRV-0001:a.txt").max(at("src/lib.rs at abc1234")),
+        "{screen}"
+    );
+    press_all(&mut app, vec![key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.last().expect("a ticket").id, "MIS-0001");
+    // Only the links that open a ticket are selected: the code link is skipped.
+    press_all(
+        &mut app,
+        vec![
+            key(KeyCode::Esc),
+            key(KeyCode::Down),
+            key(KeyCode::Down),
+            key(KeyCode::Enter),
+        ],
+    );
+    assert_eq!(app.tickets.last().expect("a ticket").id, "DRV-0001");
+}
+
+#[test]
+fn a_question_with_no_rule_and_no_link_shows_neither_and_a_still_answers() {
+    let f = ledger();
+    let mut app = opened(&f, '9', "Which grammar?");
+    let screen = shown(&app, 170, 40);
+    assert!(!screen.contains("rule "), "{screen}");
+    assert!(!screen.contains("Links"), "{screen}");
+    press_all(&mut app, vec![key(KeyCode::Char('a'))]);
+    press_all(&mut app, vec![key(KeyCode::Char('x'))]);
+    let screen = shown(&app, 170, 40);
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.contains('x') && line.contains('▏')),
+        "{screen}"
+    );
+}

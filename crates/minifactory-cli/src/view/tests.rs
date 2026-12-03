@@ -181,6 +181,70 @@ impl Fixture {
         id
     }
 
+    /// A draft initiative gathering the records `links` name, in that order; the store need
+    /// not hold them.
+    pub fn initiative_gathering(
+        &self,
+        title: &str,
+        links: &[&str],
+    ) -> minifactory_model::InitiativeId {
+        use minifactory_model::{Initiative, InitiativeId};
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<InitiativeId>(human).expect("id");
+        let definition = Initiative::new(id, title, "A goal.")
+            .expect("initiative")
+            .with_links(
+                links
+                    .iter()
+                    .map(|link| link.parse().expect("an entity id"))
+                    .collect(),
+            )
+            .expect("links");
+        self.store
+            .append::<Initiative>(id, None, &Record::Created(definition), human)
+            .expect("created");
+        id
+    }
+
+    /// A question asked on `mission` by `session` that holds `links`, written by the rule
+    /// `rule` when there is one.
+    pub fn question_linked(
+        &self,
+        mission: MissionId,
+        session: SessionId,
+        text: &str,
+        links: Vec<minifactory_model::note::NoteLink>,
+        rule: Option<&str>,
+    ) -> QuestionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<QuestionId>(human).expect("id");
+        let mut question = Question::write(
+            id,
+            minifactory_model::note::NoteAuthor {
+                role: Role::Coder,
+                session: Some(session),
+            },
+            Some(minifactory_model::note::SessionPlace {
+                mission,
+                initiative: None,
+            }),
+            minifactory_model::note::NoteScope::Mission(mission),
+            false,
+            links,
+            text,
+            Vec::new(),
+            at(self.now.as_unix_seconds() - 5),
+        )
+        .expect("question");
+        question.rule = rule.map(|name| {
+            minifactory_model::rule::RuleName::try_from(name.to_owned()).expect("a rule name")
+        });
+        self.store
+            .append::<Question>(id, None, &Record::Created(question), human)
+            .expect("asked");
+        id
+    }
+
     /// A branch for `mission` with nothing the base lacks: its merge is done.
     pub fn merge_branch(&self, mission: MissionId) {
         git(
