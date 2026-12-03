@@ -11,6 +11,8 @@ pub struct Failure {
     what: String,
     why: String,
     fix: Option<String>,
+    /// A second command that also helps, when the first fix is not the only way out.
+    also: Option<String>,
     /// The exit code: 1 for a stop or a failure, 3 for a refusal (DEC-0041).
     code: u8,
 }
@@ -46,8 +48,15 @@ impl Failure {
             what: one_line(&what.into()),
             why: one_line(&why.to_string()),
             fix: fix.map(|fix| one_line(&fix)),
+            also: None,
             code: FAILED,
         }
+    }
+
+    /// This failure with a second command after its fix.
+    #[must_use]
+    pub fn with_also(self, _also: &str) -> Self {
+        Self { ..self }
     }
 
     /// This failure as a refusal, which exits 3.
@@ -209,5 +218,69 @@ impl Failure {
             "why": self.why,
             "fix": self.fix,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn without() -> Failure {
+        Failure::new(
+            "no project",
+            "not a repository",
+            Some("minifactory init".into()),
+        )
+    }
+
+    fn with() -> Failure {
+        without().with_also("minifactory view --all")
+    }
+
+    #[test]
+    fn a_failure_without_also_prints_what_it_always_did() {
+        let failure = without();
+        assert_eq!(
+            failure.human(false),
+            "✗ no project\n  not a repository\n  → minifactory init"
+        );
+        assert_eq!(
+            failure.plain(),
+            "minifactory: no project: not a repository; fix: minifactory init"
+        );
+        assert_eq!(
+            failure.json_flat(),
+            r#"{"error":"no project","fix":"minifactory init","why":"not a repository"}"#
+        );
+        assert_eq!(
+            failure.json_value(),
+            serde_json::json!({"what":"no project","why":"not a repository","fix":"minifactory init"})
+        );
+    }
+
+    #[test]
+    fn also_is_one_more_arrow_line_in_the_human_form() {
+        assert_eq!(
+            with().human(false),
+            "✗ no project\n  not a repository\n  → minifactory init\n  → minifactory view --all"
+        );
+    }
+
+    #[test]
+    fn also_follows_the_fix_in_the_plain_form() {
+        assert_eq!(
+            with().plain(),
+            "minifactory: no project: not a repository; fix: minifactory init; also: minifactory view --all"
+        );
+    }
+
+    #[test]
+    fn also_is_a_key_of_both_json_forms_only_when_set() {
+        let flat: serde_json::Value = serde_json::from_str(&with().json_flat()).unwrap();
+        assert_eq!(flat["also"], "minifactory view --all");
+        assert_eq!(with().json_value()["also"], "minifactory view --all");
+        let flat: serde_json::Value = serde_json::from_str(&without().json_flat()).unwrap();
+        assert!(flat.get("also").is_none(), "{flat}");
+        assert!(without().json_value().get("also").is_none());
     }
 }
