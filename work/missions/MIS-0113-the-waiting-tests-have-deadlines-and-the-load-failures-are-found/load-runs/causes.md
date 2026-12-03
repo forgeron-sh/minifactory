@@ -22,3 +22,6 @@ Fix, shown to work: make the pipe with `std::io::pipe()`, drop the read end, and
 
 ## Failures of the twelve files
 None in runs 1 to 3: the deadlines of milestone 1 are all the change for NB-0146 and NB-0183.
+
+## Update: NB-0324 fixed, run 3 redone
+The `pipe-fix.patch` was applied to `tests/cli/pipe.rs` once the human added the file to the touches (commit a38cc19). Run 3 was redone with every fix in place: `run-3.txt`, 992 passed, 0 failed (load before the series 2.88). The earlier run 3 is kept as `run-3-before-pipe-fix.txt`; `run-4-with-pipe-patch.txt` is the same code as the new run 3 and is not one of the three.
