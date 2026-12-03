@@ -41,6 +41,7 @@ fn coded(dir: &std::path::Path, milestone: &str, tests: &str) -> String {
     write_file(dir, "tests/flow.rs", tests);
     write_file(dir, "src/flow.rs", &format!("// {milestone}\n"));
     as_role(dir, "coder", &["milestone", "start", milestone]);
+    commit_tests(dir);
     let written = as_role(
         dir,
         "coder",

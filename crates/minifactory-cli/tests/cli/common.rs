@@ -601,9 +601,17 @@ pub fn expected_hash(dir: &Path, files: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// Commits the test files under `tests` of the working tree at `dir`: `tests-written`
+/// hashes only what is committed (DEC-0053). Nothing new to commit is no failure.
+pub fn commit_tests(dir: &Path) {
+    git(dir, &["add", "tests"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "tests"]);
+}
+
 /// Every step of a milestone, run by the coder, with `tests` as its test files.
 pub fn run_milestone(dir: &Path, milestone: &str, tests: &str) {
     step_as(dir, "coder", &["milestone", "start", milestone]);
+    commit_tests(dir);
     step_as(
         dir,
         "coder",

@@ -503,12 +503,28 @@ mod tests {
     }
 
     #[test]
+    fn the_coder_commits_the_tests_before_it_declares_them() {
+        let declared = CODER
+            .find("minifactory milestone tests-written")
+            .expect("the coder declares its tests");
+        let committed = CODER
+            .find("`git commit` the tests")
+            .expect("the coder commits its tests");
+        assert!(committed < declared, "the commit comes first");
+    }
+
+    #[test]
     fn the_author_reads_notes_and_the_changelog_opens_with_the_major_version() {
         assert!(AUTHOR.contains("minifactory notes"));
         let version = include_str!("../../../instructions/VERSION").trim();
-        assert_eq!(version, "2.2.0");
+        assert_eq!(version, "2.2.1");
         let changelog = include_str!("../../../instructions/CHANGELOG.md");
         assert!(changelog.contains(&format!("## {version} (")));
+        assert!(
+            changelog
+                .find("## 2.2.1")
+                .is_some_and(|at| changelog.find("## 2.2.0").is_some_and(|older| at < older))
+        );
         assert!(
             changelog
                 .find("## 2.2.0")
