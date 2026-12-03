@@ -846,9 +846,11 @@ pub(super) fn panel_of(screen: &str, title: &str) -> Option<Vec<String>> {
     let lines: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
     let name: Vec<char> = format!(" {title} ").chars().collect();
     let (top, at) = lines.iter().enumerate().find_map(|(top, line)| {
-        line.windows(name.len())
-            .position(|window| window == name.as_slice())
-            .map(|at| (top, at))
+        // The title sits on the top edge, right of its corner: the same words elsewhere
+        // on the screen are not the panel.
+        line.windows(name.len() + 1)
+            .position(|window| matches!(window[0], '╭' | '+') && window[1..] == name[..])
+            .map(|at| (top, at + 1))
     })?;
     let left = at.checked_sub(1)?;
     // The top edge runs on from the title to the corner on the right.
@@ -868,14 +870,18 @@ pub(super) fn panel_of(screen: &str, title: &str) -> Option<Vec<String>> {
 
 /// `acting()` with an authority: a remote is added, then recorded.
 fn with_authority() -> Fixture {
-    let f = acting();
+    let mut f = acting();
     let added = std::process::Command::new("git")
         .args(["remote", "add", "origin", "/nonexistent/origin.git"])
         .current_dir(f.path())
         .status()
         .expect("git runs");
     assert!(added.success());
+    // The store reads the remotes when it is opened.
+    f.store = minifactory_store::Store::open(f.path()).expect("store opens");
     f.store.set_authority("origin").expect("an authority");
+    f.store = minifactory_store::Store::open(f.path()).expect("store opens");
+    assert_eq!(f.store.authority().as_deref(), Some("origin"));
     f
 }
 
@@ -964,12 +970,14 @@ fn the_next_key_removes_the_panel_and_does_what_it_does_today() {
     let shown = play(&f, accepting(&f));
     assert!(panel_of(&shown, ACCEPT).is_some(), "{shown}");
     // `4` goes to Missions: the panel is gone and the page changed.
+    let f = with_authority();
     let mut keys = accepting(&f);
     keys.extend(typed("4"));
     let screen = play(&f, keys);
     assert_eq!(panel_of(&screen, ACCEPT), None, "{screen}");
     assert!(screen.contains("Draft"), "the key acted:\n{screen}");
     // Any other key too, a cancelling `n` among them.
+    let f = with_authority();
     let mut keys = accepting(&f);
     keys.push(k('n'));
     let screen = play(&f, keys);
@@ -1006,8 +1014,19 @@ fn each_act_ends_with_the_unsent_line_and_the_next_command_on_a_store_with_an_au
         let sent = act
             .run(&with_authority().store, Actor::Human)
             .expect("runs");
-        let lines: Vec<String> = plain.text().lines().map(str::to_owned).collect();
-        let sent: Vec<String> = sent.text().lines().map(str::to_owned).collect();
+        // The time an act was written is the clock's, to the second.
+        let untimed = |text: String| -> Vec<String> {
+            text.lines()
+                .map(|line| {
+                    line.split(' ')
+                        .filter(|word| !(word.ends_with('Z') && word.contains('T')))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        let lines = untimed(plain.text());
+        let sent = untimed(sent.text());
         // Without an authority neither line is there, with one both end the output.
         assert!(
             !lines.iter().any(|line| line.starts_with("unsent ")),
@@ -1017,9 +1036,9 @@ fn each_act_ends_with_the_unsent_line_and_the_next_command_on_a_store_with_an_au
             !lines.iter().any(|line| line == "next minifactory sync"),
             "{act:?}"
         );
-        let (last_two, rest) = sent.split_at(sent.len() - 2);
-        assert_eq!(rest, ["unsent origin", "next minifactory sync"], "{act:?}");
-        assert_eq!(last_two.last(), lines.last(), "{act:?}");
-        assert_eq!(last_two, &lines[..], "{act:?}");
+        let (head, tail) = sent.split_at(sent.len().saturating_sub(2));
+        assert_eq!(tail, ["unsent origin", "next minifactory sync"], "{act:?}");
+        assert_eq!(head.last(), lines.last(), "{act:?}");
+        assert_eq!(head, &lines[..], "{act:?}");
     }
 }

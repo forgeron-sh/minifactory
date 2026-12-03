@@ -701,7 +701,7 @@ fn acts_from_a_ticket_write_what_the_pages_write() {
         assert_eq!(before, records(&from_page), "{name}");
         // The panel of the result, titled with the command the confirmation showed.
         let command = asked_page
-            .split("  [y] run")
+            .split(" [y] run")
             .next()
             .unwrap_or_default()
             .to_owned();
