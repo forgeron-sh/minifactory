@@ -463,8 +463,23 @@ fn is_note(line: &str) -> bool {
         || is_initiative_drive
         || line.starts_with("unsent ")
         || (line.starts_with("note ") && !line.starts_with("note NTE-"))
-        // What `init` says of the rules file.
-        || line.starts_with("rules ")
+        // What `init` says of the rules file, and nothing else that starts with the word.
+        || line == "rules written .minifactory/rules.toml"
+        || line == "rules kept .minifactory/rules.toml"
+}
+
+#[test]
+fn only_the_two_init_lines_about_the_rules_file_are_notes() {
+    assert!(is_note("rules written .minifactory/rules.toml"));
+    assert!(is_note("rules kept .minifactory/rules.toml"));
+    for line in [
+        "rules none",
+        "rules other",
+        "rules written elsewhere.toml",
+        "rules written .minifactory/rules.toml now",
+    ] {
+        assert!(!is_note(line), "{line}");
+    }
 }
 
 /// Asserts a write succeeded and printed one line, or one JSON value with `--json`. The
