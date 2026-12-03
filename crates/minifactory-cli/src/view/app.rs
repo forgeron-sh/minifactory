@@ -938,7 +938,7 @@ impl App {
             return false;
         }
         if self.tickets.is_empty()
-            && let Some(page) = Page::from_digit(c)
+            && let Some(page) = Page::from_key(c)
         {
             self.page = page;
             self.focus = Focus::Content;

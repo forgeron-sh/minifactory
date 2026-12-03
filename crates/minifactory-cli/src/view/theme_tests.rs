@@ -192,7 +192,7 @@ fn drawn_at(depth: Depth, keys: &str) -> Terminal<TestBackend> {
 #[test]
 fn at_16_colours_the_shell_uses_only_colours_0_to_15() {
     // Home, the Missions board and a list: every kind of cell the shell draws.
-    for keys in ["1", "2", "4", "4t", "5", "0"] {
+    for keys in ["1", "2", "4", "4t", "5", ","] {
         let terminal = drawn_at(Depth::Basic, keys);
         let mut seen = 0;
         for colour in colours_of(&terminal) {
@@ -226,7 +226,7 @@ fn at_16_colours_the_ember_accent_is_basic_colour_3() {
 fn with_colour_off_no_cell_has_a_colour_on_any_page_or_ticket() {
     // Home, a board, a list, and a ticket opened over a board.
     for keys in [
-        "1", "2", "4", "4t", "5", "5t", "6", "7", "8", "9", "0", "4\n",
+        "1", "2", "4", "4t", "5", "5t", "6", "7", "8", "9", ",", "4\n",
     ] {
         let terminal = drawn_at(Depth::Off, keys);
         for (at, cell) in terminal.backend().buffer().content().iter().enumerate() {

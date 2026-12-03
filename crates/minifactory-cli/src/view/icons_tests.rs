@@ -67,6 +67,10 @@ fn the_sets_give_the_glyphs_of_dec_0062_for_the_marks_of_the_sidebar() {
         (Icon::Wait, "\u{f059}", "◆", "w"),
         (Icon::Settings, "\u{f013}", "◈", "*"),
         (Icon::Abandoned, "⊘", "⊘", "x"),
+        (Icon::Mission, "\u{f0ae}", "◆", "M"),
+        (Icon::Question, "\u{f128}", "?", "?"),
+        (Icon::Alert, "\u{f071}", "!", "!"),
+        (Icon::Initiative, "\u{f135}", "▲", "%"),
         (Icon::Tl, "╭", "╭", "+"),
         (Icon::H, "─", "─", "-"),
         (Icon::V, "│", "│", "|"),
@@ -75,6 +79,28 @@ fn the_sets_give_the_glyphs_of_dec_0062_for_the_marks_of_the_sidebar() {
         assert_eq!(icon.glyph(IconSet::Nerd), nerd, "{icon:?}");
         assert_eq!(icon.glyph(IconSet::Unicode), unicode, "{icon:?}");
         assert_eq!(icon.glyph(IconSet::Ascii), ascii, "{icon:?}");
+    }
+}
+
+#[test]
+fn the_five_kind_glyphs_differ_pairwise_in_each_set() {
+    let kinds = [
+        Icon::Mission,
+        Icon::Question,
+        Icon::Alert,
+        Icon::Initiative,
+        Icon::Decision,
+    ];
+    for set in IconSet::ALL {
+        for (at, first) in kinds.iter().enumerate() {
+            for second in kinds.iter().skip(at + 1) {
+                assert_ne!(
+                    first.glyph(set),
+                    second.glyph(set),
+                    "{first:?} and {second:?} in {set:?}"
+                );
+            }
+        }
     }
 }
 
@@ -129,7 +155,7 @@ fn look_of(icons: IconSet) -> Look {
 }
 
 /// Every page and layout of the shell.
-const PAGES: [&str; 12] = ["1", "2", "3", "4", "4t", "5", "5t", "6", "7", "8", "9", "0"];
+const PAGES: [&str; 12] = ["1", "2", "3", "4", "4t", "5", "5t", "6", "7", "8", "9", ","];
 
 #[test]
 fn in_ascii_the_frames_are_plus_minus_and_bar_and_no_cell_holds_a_character_outside_ascii() {

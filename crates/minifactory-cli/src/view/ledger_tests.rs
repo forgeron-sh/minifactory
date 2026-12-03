@@ -681,8 +681,8 @@ fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_an
 }
 
 #[test]
-fn the_pages_have_the_digits_of_dec_0060() {
-    for (page, digit) in [
+fn the_pages_have_the_keys_of_dec_0068() {
+    for (page, key) in [
         (Page::Home, '1'),
         (Page::Inbox, '2'),
         (Page::Initiatives, '3'),
@@ -692,10 +692,12 @@ fn the_pages_have_the_digits_of_dec_0060() {
         (Page::Notes, '7'),
         (Page::Decisions, '8'),
         (Page::Questions, '9'),
-        (Page::Settings, '0'),
+        (Page::Settings, ','),
     ] {
-        assert_eq!(page.digit(), digit);
-        assert_eq!(Page::from_digit(digit), Some(page));
+        assert_eq!(page.key(), key);
+        assert_eq!(Page::from_key(key), Some(page));
     }
-    assert_eq!(Page::from_digit('x'), None);
+    // `0` is no page's key until the Project page has it.
+    assert_eq!(Page::from_key('0'), None);
+    assert_eq!(Page::from_key('x'), None);
 }

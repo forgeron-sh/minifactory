@@ -74,7 +74,7 @@ fn down(times: usize) -> Vec<KeyEvent> {
 /// The keys that put the selection on row `row` of the Settings page: a theme for 0 to 5,
 /// then Motion, Forge background and Icons.
 fn on_row(row: usize) -> Vec<KeyEvent> {
-    let mut keys = typed("0");
+    let mut keys = typed(",");
     keys.extend(down(row));
     keys
 }
@@ -427,7 +427,7 @@ fn a_write_that_fails_changes_nothing_says_why_and_leaves_no_temporary_file() {
 fn the_page_lists_the_themes_with_their_swatches_in_their_own_colours_and_the_three_sections() {
     let f = seeded();
     let mut app = app_of(&f);
-    press(&mut app, typed("0"));
+    press(&mut app, typed(","));
     let terminal = terminal_of(&app);
     let shown = screen_of(&terminal);
     for word in [
@@ -491,7 +491,7 @@ fn settings_closes_the_sidebar_and_the_key_line_names_it() {
     assert!(at("Questions") < at("Settings"), "{shown}");
     assert!(at("Settings") < at("queued"), "{shown}");
     assert!(
-        shown.lines().last().expect("a line").contains("0 settings"),
+        shown.lines().last().expect("a line").contains(", settings"),
         "{shown}"
     );
 }
@@ -521,7 +521,7 @@ fn the_loop_reads_the_file_once_and_draws_with_it() {
 fn the_page_fits_the_smallest_terminal_and_a_tall_one_with_every_row_in_order() {
     let f = seeded();
     let mut app = app_of(&f);
-    press(&mut app, typed("0"));
+    press(&mut app, typed(","));
     for (width, height) in [(80, 20), (120, 24), (200, 50)] {
         let shown = screen_of(&drawn(&app, width, height, true));
         let mut last = 0;

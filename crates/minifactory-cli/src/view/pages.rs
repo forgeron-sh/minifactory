@@ -70,7 +70,7 @@ impl Page {
     }
 
     /// The key that shows the page, with DEC-0060's numbers; `0` is Settings.
-    pub const fn digit(self) -> char {
+    pub const fn key(self) -> char {
         match self {
             Self::Home => '1',
             Self::Inbox => '2',
@@ -85,8 +85,8 @@ impl Page {
         }
     }
 
-    pub fn from_digit(c: char) -> Option<Self> {
-        Self::ALL.into_iter().find(|page| page.digit() == c)
+    pub fn from_key(c: char) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.key() == c)
     }
 
     /// Whether the page can be a board and a list (`t`).
@@ -232,6 +232,11 @@ pub struct InboxRow {
     pub short: String,
     pub age: String,
     pub mission: Option<String>,
+}
+
+/// The mark of an Inbox row, from the kind of its identifier.
+pub fn kind_icon(_id: &str) -> Icon {
+    Icon::Needs
 }
 
 pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {

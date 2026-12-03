@@ -89,6 +89,9 @@ pub enum Icon {
     Arrow,
     Lane,
     Initiative,
+    Mission,
+    Question,
+    Alert,
     Settings,
     Branch,
     Merge,
@@ -112,7 +115,7 @@ pub enum Icon {
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Self; 48] = [
+    pub const ALL: [Self; 51] = [
         Self::Draft,
         Self::Ready,
         Self::Running,
@@ -142,6 +145,9 @@ impl Icon {
         Self::Arrow,
         Self::Lane,
         Self::Initiative,
+        Self::Mission,
+        Self::Question,
+        Self::Alert,
         Self::Settings,
         Self::Branch,
         Self::Merge,
@@ -207,6 +213,7 @@ impl Icon {
             Self::Arrow => ("›", "›", ">"),
             Self::Lane => ("\u{f0c9}", "≡", "="),
             Self::Initiative => ("\u{f135}", "▲", "%"),
+            Self::Mission | Self::Question | Self::Alert => ("\u{f06a}", "◆", "!"),
             Self::Settings => ("\u{f013}", "◈", "*"),
             Self::Branch => ("\u{e0a0}", "·", "-"),
             Self::Merge => ("\u{f419}", "✓", "v"),

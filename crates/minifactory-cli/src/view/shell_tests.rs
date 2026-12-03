@@ -388,10 +388,10 @@ fn without_colour_the_layout_is_the_same_and_only_the_styles_go() {
 }
 
 #[test]
-fn digits_show_the_pages_and_zero_shows_settings() {
+fn digits_show_the_pages_and_the_comma_shows_settings_and_zero_changes_nothing() {
     use super::pages::Page;
     let f = seeded();
-    for (digit, page) in [
+    for (key, page) in [
         ('1', Page::Home),
         ('2', Page::Inbox),
         ('3', Page::Initiatives),
@@ -401,18 +401,26 @@ fn digits_show_the_pages_and_zero_shows_settings() {
         ('7', Page::Notes),
         ('8', Page::Decisions),
         ('9', Page::Questions),
-        ('0', Page::Settings),
+        (',', Page::Settings),
     ] {
         let mut app = app_of(&f);
-        assert_eq!(app.press(k(digit)), Flow::Continue);
-        assert_eq!(app.page, page, "{digit}");
+        assert_eq!(app.press(k(key)), Flow::Continue);
+        assert_eq!(app.page, page, "{key}");
     }
     for start in ['1', '2', '4', '5'] {
         let mut app = app_of(&f);
         app.press(k(start));
+        let at = app.page;
+        assert_eq!(app.press(k(',')), Flow::Continue, ", from {start}");
+        assert_eq!(app.page, Page::Settings, ", from {start}");
+        assert!(matches!(app.mode, Mode::Browse), ", from {start}");
+        // Another page again, then `0`: nothing moves.
+        let mut app = app_of(&f);
+        app.press(k(start));
         assert_eq!(app.press(k('0')), Flow::Continue, "0 from {start}");
-        assert_eq!(app.page, Page::Settings, "0 from {start}");
+        assert_eq!(app.page, at, "0 from {start}");
         assert!(matches!(app.mode, Mode::Browse), "0 from {start}");
+        assert!(app.tickets.is_empty(), "0 from {start}");
     }
 }
 
@@ -921,7 +929,7 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "1-9 pages   0 settings   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+        "1-9 pages   , settings   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
     );
     // The keys of the selected item come first, then the same order.
     let mut app = app_of(&f);
@@ -929,6 +937,6 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   1-9 pages   0 settings   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+        "a answer   1-9 pages   , settings   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
     );
 }

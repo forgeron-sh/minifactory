@@ -667,3 +667,70 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     }
     assert_eq!(refs(&f), before, "nothing was written");
 }
+
+/// The glyph of each kind, in Unicode, from the identifier's prefix.
+const KIND_GLYPHS: [(&str, &str); 5] = [
+    ("MIS-", "◆"),
+    ("QST-", "?"),
+    ("ALR-", "!"),
+    ("INI-", "▲"),
+    ("DEC-", "◇"),
+];
+
+#[test]
+fn an_inbox_row_and_the_same_row_of_homes_card_start_with_the_glyph_of_their_kind() {
+    let f = ledger();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let waiting: Vec<String> = super::pages::inbox(&snapshot, f.now)
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    for (prefix, _) in KIND_GLYPHS {
+        assert!(
+            waiting.iter().any(|id| id.starts_with(prefix)),
+            "the fixture waits on a {prefix}: {waiting:?}"
+        );
+    }
+    for keys in ["2", "1"] {
+        let mut app = app_of(&f);
+        press_all(&mut app, typed(keys));
+        // Tall enough for every row of Home's card.
+        let screen = screen_of(&render(&app, 200, 70, false));
+        for id in &waiting {
+            let (_, glyph) = KIND_GLYPHS
+                .iter()
+                .find(|(prefix, _)| id.starts_with(prefix))
+                .unwrap_or_else(|| panic!("an unexpected kind: {id}"));
+            // The first line with the id is the row; Home's second card comes after.
+            let (_, line) = lines_of(&screen)
+                .into_iter()
+                .enumerate()
+                .find(|(_, line)| line.contains(id.as_str()))
+                .unwrap_or_else(|| panic!("{id} on page {keys}:\n{screen}"));
+            let before = &line[..line.find(id.as_str()).expect("the id")];
+            assert!(
+                before.trim_end().ends_with(glyph),
+                "{id} on page {keys}: {line}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_kind_outside_the_five_keeps_the_mark_of_waiting() {
+    use super::icons::Icon;
+    use super::pages::kind_icon;
+    for (id, icon) in [
+        ("MIS-0001", Icon::Mission),
+        ("QST-0001", Icon::Question),
+        ("ALR-0001", Icon::Alert),
+        ("INI-0001", Icon::Initiative),
+        ("DEC-0001", Icon::Decision),
+        // A risk waits on the human too, and has no glyph of its own.
+        ("RSK-0001", Icon::Needs),
+        ("DRV-0001", Icon::Needs),
+        ("nothing", Icon::Needs),
+    ] {
+        assert_eq!(kind_icon(id), icon, "{id}");
+    }
+}
