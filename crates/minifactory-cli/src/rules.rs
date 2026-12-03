@@ -183,25 +183,25 @@ pub fn check() -> Result<Output> {
     let proposals = rule::evaluate(&set, &facts(&store)?);
     let mut text = Vec::new();
     let mut rules = Vec::new();
-    for rule in &set.rules {
-        let action = word(&rule.action);
+    for rule in set.rules() {
+        let action = word(rule.action());
         let own: Vec<&Proposal> = proposals
             .iter()
-            .filter(|proposal| proposal.rule == rule.name)
+            .filter(|proposal| proposal.rule == *rule.name())
             .collect();
         if own.is_empty() {
-            text.push(format!("rule {} none", rule.name));
+            text.push(format!("rule {} none", rule.name()));
         }
         for proposal in &own {
             let ids: Vec<String> = proposal.notes.iter().map(ToString::to_string).collect();
-            let mut line = format!("rule {} {action} {}", rule.name, ids.join(" "));
+            let mut line = format!("rule {} {action} {}", rule.name(), ids.join(" "));
             if let Some(file) = &proposal.file {
                 line.push_str(&format!(" file {file}"));
             }
             text.push(line);
         }
         rules.push(json!({
-            "name": rule.name.as_str(),
+            "name": rule.name().as_str(),
             "action": action,
             "proposals": own
                 .iter()
@@ -357,7 +357,7 @@ fn proposals(store: &Store) -> Result<Vec<Proposal>, Failure> {
     let Some(set) = read_set(root)? else {
         return Ok(Vec::new());
     };
-    if set.rules.is_empty() {
+    if set.rules().is_empty() {
         return Ok(Vec::new());
     }
     Ok(rule::evaluate(&set, &facts(store)?))

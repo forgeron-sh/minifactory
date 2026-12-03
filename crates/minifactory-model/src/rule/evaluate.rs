@@ -93,7 +93,10 @@ fn selected(rule: &Rule, note: &NoteFacts, facts: &Facts) -> bool {
     fn holds<T: PartialEq>(wanted: &[T], value: Option<T>) -> bool {
         wanted.is_empty() || value.is_some_and(|value| wanted.contains(&value))
     }
-    rule.types.contains(&note.note_type)
+    // An alert or a question a rule wrote is its output, not something to count: a rule
+    // that selected it would answer its own answer (DEC-0053).
+    note.rule.is_none()
+        && rule.types.contains(&note.note_type)
         && rule.status.iter().any(|status| status == note.status)
         && (rule.scope.is_empty() || rule.scope.contains(&ScopeKind::of(note.scope)))
         && holds(&rule.priority, note.priority)

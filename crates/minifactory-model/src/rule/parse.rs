@@ -50,9 +50,15 @@ pub fn parse(text: &str) -> Result<RuleSet, RuleError> {
     let entries = match table.get("rule") {
         None => return Ok(RuleSet::default()),
         Some(Value::Array(entries)) => entries,
+        Some(Value::Table(_)) => {
+            return Err(RuleError::NotAList {
+                found: "a [rule] table",
+            });
+        }
+        // Every other kind of value gets the same answer: it is no list of tables.
         Some(_) => {
-            return Err(RuleError::NotToml {
-                cause: "rule must be a list of [[rule]] tables".to_owned(),
+            return Err(RuleError::NotAList {
+                found: "a single value",
             });
         }
     };
