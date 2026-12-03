@@ -1856,6 +1856,36 @@ fn timed_out(
     (output, failure)
 }
 
+/// What refused the save of a drive folder, as far as a second warning is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SaveCause {
+    /// The folder cannot be listed.
+    Listing,
+    /// The store's writer cannot be taken.
+    Writer,
+    /// The save itself was refused, for this kind of reason.
+    Save(crate::drive::SaveClass),
+}
+
+/// The drives and causes already warned of: a save refused again for the same drive and
+/// kind of cause says nothing more, until a save of that drive has succeeded.
+#[derive(Default)]
+struct SaveWarned {
+    warned: Vec<(DriveId, SaveCause)>,
+}
+
+impl SaveWarned {
+    /// Whether a refusal of `id` for `cause` is new, and so warned of.
+    fn first(&mut self, _id: DriveId, _cause: SaveCause) -> bool {
+        true
+    }
+
+    /// A save of `id` succeeded: its next refusal is news again.
+    fn saved(&mut self, _id: DriveId) {
+        self.warned.clear();
+    }
+}
+
 /// A drive folder `run` saves while its session runs (DEC-0020).
 struct Watched {
     id: DriveId,

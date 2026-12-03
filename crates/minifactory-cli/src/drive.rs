@@ -434,6 +434,22 @@ pub fn read_failure(
     }
 }
 
+/// The kind of what refused a save, so a refusal repeated with other words (another list
+/// of files) is the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveClass {
+    Refused,
+    Moved,
+    Content,
+    Folder,
+    Missing,
+    Cleaned,
+    /// Any other store error.
+    Store,
+    /// What `save_folder` reads before it asks the store: the folder, its marker.
+    Setup,
+}
+
 /// Why a save failed, with the command that fixes it.
 pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     let what = format!("cannot save {id}");

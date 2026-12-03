@@ -2057,3 +2057,45 @@ fn the_last_coder_session_is_the_one_that_started_last() {
         Some(uuid(8))
     );
 }
+
+// MIS-0115 milestone 3 (NB-0095): one warning per drive and kind of cause.
+
+fn drive(number: u32) -> DriveId {
+    format!("DRV-{number:04}").parse().unwrap()
+}
+
+#[test]
+fn a_save_refused_again_for_the_same_kind_of_cause_warns_once() {
+    let mut warned = SaveWarned::default();
+    let content = SaveCause::Save(crate::drive::SaveClass::Content);
+    // Two scans, two file lists: the class is the same, the text is not.
+    assert!(warned.first(drive(2), content));
+    assert!(!warned.first(drive(2), content));
+    assert!(!warned.first(drive(2), content));
+}
+
+#[test]
+fn a_refusal_of_another_class_or_of_another_drive_warns_again() {
+    use crate::drive::SaveClass;
+    let mut warned = SaveWarned::default();
+    assert!(warned.first(drive(2), SaveCause::Save(SaveClass::Content)));
+    assert!(warned.first(drive(2), SaveCause::Save(SaveClass::Moved)));
+    assert!(warned.first(drive(2), SaveCause::Listing));
+    assert!(warned.first(drive(2), SaveCause::Writer));
+    assert!(warned.first(drive(3), SaveCause::Save(SaveClass::Content)));
+    // Each is now known.
+    assert!(!warned.first(drive(2), SaveCause::Save(SaveClass::Moved)));
+    assert!(!warned.first(drive(2), SaveCause::Listing));
+    assert!(!warned.first(drive(3), SaveCause::Save(SaveClass::Content)));
+}
+
+#[test]
+fn a_refusal_after_a_save_that_succeeded_is_new() {
+    let mut warned = SaveWarned::default();
+    let content = SaveCause::Save(crate::drive::SaveClass::Content);
+    assert!(warned.first(drive(2), content));
+    assert!(warned.first(drive(3), content));
+    warned.saved(drive(2));
+    assert!(warned.first(drive(2), content), "drive 2 saved in between");
+    assert!(!warned.first(drive(3), content), "drive 3 did not");
+}
