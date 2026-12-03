@@ -339,6 +339,11 @@ impl Store {
             reference: reference.clone(),
             reason,
         };
+        // Here and not in `append`, so that the commands which write a record themselves
+        // cannot skip it.
+        if let Some(reason) = S::refused_for(record, actor) {
+            return Err(wrong(reason));
+        }
         let snapshot = match (head, record) {
             (None, Record::Created(definition)) => {
                 if S::definition_id(definition) != id {
