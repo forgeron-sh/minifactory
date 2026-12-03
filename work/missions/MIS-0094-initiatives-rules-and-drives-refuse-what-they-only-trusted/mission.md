@@ -1,7 +1,7 @@
 +++
 id = "MIS-0094"
 title = "Hardening: initiative gates held by the store, rules that never select their own entities, drive names checked at every depth"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
