@@ -512,9 +512,9 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
 
 /// The session an agent runs in, from `MINIFACTORY_SESSION`, and the initiative of that
 /// session's mission. A variable that is missing, is no identifier, names no session or
-/// names a session whose mission cannot be read binds the agent to nothing, which is the
-/// safe answer: no session, no initiative.
-fn bound_to(store: &Store) -> (Option<SessionId>, Option<InitiativeId>) {
+/// names a session of another role or whose mission cannot be read binds the agent to
+/// nothing, which is the safe answer: no session, no initiative.
+fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<InitiativeId>) {
     let from = crate::question::FromSession {
         what: String::new(),
         subject: "a drive save",
@@ -526,6 +526,11 @@ fn bound_to(store: &Store) -> (Option<SessionId>, Option<InitiativeId>) {
     let Ok(Some(session)) = store.read::<Session>(id) else {
         return (None, None);
     };
+    // A session of another role is not this agent's: binding to it would lend the agent
+    // that session's drive and initiative (DEC-0053).
+    if session.snapshot.role != role {
+        return (None, None);
+    }
     // The steward's session has no mission, so no initiative either.
     let initiative = match session
         .snapshot
@@ -545,7 +550,7 @@ pub(crate) fn may_save_as(store: &Store, drive: &Drive, actor: Actor) -> bool {
     let role = role_of(actor);
     match drive.scope {
         Scope::Initiative | Scope::Session if !role.is_human() => {
-            let (session, initiative) = bound_to(store);
+            let (session, initiative) = bound_to(store, role);
             drive.may_save_from(role, session, initiative)
         }
         Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session => {
