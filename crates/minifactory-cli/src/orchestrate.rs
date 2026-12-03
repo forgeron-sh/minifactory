@@ -437,6 +437,10 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
             dry_run: true,
             warn_outside: false,
         }),
+        Step::Merge if branch_merged(id)? => Ok(crate::merge::already_merged_with(
+            id,
+            json!({ "mission": id.to_string(), "phase": null, "already_merged": true }),
+        )),
         Step::Merge => {
             let command = format!("minifactory run {id} --step");
             Ok(Output::new(
@@ -446,6 +450,14 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
         }
         Step::Stop(stop) => Ok(stopped_output(Verb::Run, id, &stop, &[])),
     }
+}
+
+/// Whether the mission's branch is already in the base, so a merge has nothing to do.
+fn branch_merged(id: MissionId) -> Result<bool> {
+    let store = crate::init::open()?;
+    store
+        .branch_merged(id)
+        .map_err(|err| Failure::store(format!("cannot read the branch of {id}"), &err).into())
 }
 
 /// The output of a mission that stopped: the stop line, and the failure that gives the exit.
