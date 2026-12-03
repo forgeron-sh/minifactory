@@ -1,4 +1,6 @@
-//! `minifactory init`: records the authority remote, and says where the CLI writes.
+//! `minifactory init`: sets a repository up for Minifactory: it records the authority
+//! remote, excludes `/.minifactory/` from the code, writes `.minifactory/rules.toml` when
+//! it is missing and creates the project drive. It says where the CLI writes.
 
 use std::io::Write;
 use std::path::Path;
@@ -276,6 +278,64 @@ pub fn open() -> Result<Store> {
         .map_err(|err| Failure::store("cannot open the git repository", &err).into())
 }
 
+/// Opens the repository that holds the current directory when it is a configured project
+/// (DEC-0052: its store holds the project drive), else the refusal of `no_project`. Only
+/// the view asks for it: every other command opens any repository.
+pub fn open_project() -> Result<Store> {
+    let dir = std::env::current_dir()
+        .map_err(|err| Failure::new("cannot read the current directory", err, None))?;
+    let store = match Store::discover(&dir) {
+        Ok(store) => store,
+        // Any other error is a repository that cannot be read, not a missing one.
+        Err(StoreError::NoRepository { .. }) => {
+            return Err(no_project(NoProject::NoRepository, projects_listed()).into());
+        }
+        Err(err) => return Err(Failure::store("cannot open the git repository", &err).into()),
+    };
+    match store.project_drive() {
+        Ok(Some(_)) => Ok(store),
+        Ok(None) => Err(no_project(NoProject::NoProjectDrive, projects_listed()).into()),
+        Err(err) => Err(Failure::store("cannot read the project drive", &err).into()),
+    }
+}
+
+/// Whether `projects.toml` lists a project. A file that is missing, unreadable or invalid
+/// says nothing here: the refusal is about this repository.
+fn projects_listed() -> bool {
+    crate::overview::projects::path()
+        .and_then(|file| crate::overview::projects::load(&file))
+        .is_ok_and(|projects| !projects.is_empty())
+}
+
+/// Why there is no project to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoProject {
+    NoRepository,
+    NoProjectDrive,
+}
+
+/// The refusal of a command that needs a configured project. `listed` is whether
+/// `projects.toml` lists at least one project, which `view --all` opens.
+pub fn no_project(why: NoProject, listed: bool) -> Failure {
+    let failure = match why {
+        NoProject::NoRepository => Failure::new(
+            "no project here",
+            "not a git repository",
+            Some("cd into a project, or git init then minifactory init".to_owned()),
+        ),
+        NoProject::NoProjectDrive => Failure::new(
+            "no project configured here",
+            "this repository has no project drive",
+            Some("minifactory init".to_owned()),
+        ),
+    };
+    if listed {
+        failure.with_also("minifactory view --all")
+    } else {
+        failure
+    }
+}
+
 pub fn run(authority: Option<&str>) -> Result<Output> {
     let store = open()?;
     let remotes = store.remotes();
@@ -429,4 +489,49 @@ fn refused(name: &str, err: &StoreError) -> anyhow::Error {
         }
     };
     failure.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_repository_and_no_project_listed() {
+        let failure = no_project(NoProject::NoRepository, false);
+        assert_eq!(
+            failure.plain(),
+            "minifactory: no project here: not a git repository; fix: cd into a project, or git init then minifactory init"
+        );
+        assert_eq!(failure.code(), 1);
+    }
+
+    #[test]
+    fn no_repository_and_a_project_listed() {
+        let failure = no_project(NoProject::NoRepository, true);
+        assert_eq!(
+            failure.plain(),
+            "minifactory: no project here: not a git repository; fix: cd into a project, or git init then minifactory init; also: minifactory view --all"
+        );
+        assert_eq!(failure.code(), 1);
+    }
+
+    #[test]
+    fn no_project_drive_and_no_project_listed() {
+        let failure = no_project(NoProject::NoProjectDrive, false);
+        assert_eq!(
+            failure.plain(),
+            "minifactory: no project configured here: this repository has no project drive; fix: minifactory init"
+        );
+        assert_eq!(failure.code(), 1);
+    }
+
+    #[test]
+    fn no_project_drive_and_a_project_listed() {
+        let failure = no_project(NoProject::NoProjectDrive, true);
+        assert_eq!(
+            failure.plain(),
+            "minifactory: no project configured here: this repository has no project drive; fix: minifactory init; also: minifactory view --all"
+        );
+        assert_eq!(failure.code(), 1);
+    }
 }

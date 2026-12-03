@@ -248,7 +248,7 @@ pub fn run(mission: Option<&str>, all: bool) -> Result<Output> {
     let Some(id) = find(&store)? else {
         return Ok(Output::new(
             vec![format!(
-                "no drive named {NAME}; a human creates it: {CREATE}"
+                "no drive named {NAME}: this project has no notebook archive; minifactory notes lists the notes"
             )],
             json!({
                 "drive": null,
