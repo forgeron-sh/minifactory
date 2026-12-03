@@ -681,41 +681,60 @@ fn entity_forms(
     (plain, human)
 }
 
-/// A mission's touches, as `show` prints them: always, so a mission without any says so.
-fn touches(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
-    let touches = &snapshot.mission.touches;
-    let line = if touches.is_empty() {
-        "none".to_owned()
-    } else {
-        touches.join(", ")
-    };
+/// A mission's touches as `show` has them in its plain and JSON forms: always, so a
+/// mission without any says so.
+fn touches(snapshot: &MissionSnapshot) -> serde_json::Map<String, Value> {
     let mut fields = serde_json::Map::new();
-    fields.insert("touches".to_owned(), json!(touches));
-    (format!("touches: {line}"), fields)
+    fields.insert("touches".to_owned(), json!(snapshot.mission.touches));
+    fields
 }
 
-/// A mission's lane, difficulty and model, as `show` prints them (DEC-0029): each `none`
-/// in the text and `null` in JSON when a mission created before them lacks it.
-fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
+/// A mission's lane, difficulty and model as `show` has them in its plain and JSON forms
+/// (DEC-0029): `null` when a mission created before them lacks it.
+fn mission_fields(snapshot: &MissionSnapshot) -> serde_json::Map<String, Value> {
     let mission = &snapshot.mission;
-    let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
-    let line = format!(
-        "lane: {}, difficulty: {}, model: {}",
-        word(mission.lane.map(|lane| lane.to_string())),
-        word(mission.difficulty.map(|difficulty| difficulty.to_string())),
-        word(mission.model.as_ref().map(ToString::to_string)),
-    );
     let mut fields = serde_json::Map::new();
     fields.insert("lane".to_owned(), json!(mission.lane));
     fields.insert("difficulty".to_owned(), json!(mission.difficulty));
     fields.insert("model".to_owned(), json!(mission.model));
-    (line, fields)
+    fields
 }
 
 /// The rows `show` prints for a mission in the human form: the name of each field and its
 /// value, as the prototype of DEC-0041 shows its properties.
-fn mission_rows(_snapshot: &MissionSnapshot) -> Vec<(&'static str, String)> {
-    Vec::new()
+fn mission_rows(snapshot: &MissionSnapshot) -> Vec<(&'static str, String)> {
+    let mission = &snapshot.mission;
+    let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
+    let touches = if mission.touches.is_empty() {
+        "none".to_owned()
+    } else {
+        mission.touches.join("  ")
+    };
+    vec![
+        ("touches", touches),
+        ("lane", word(mission.lane.map(|lane| lane.to_string()))),
+        (
+            "difficulty",
+            word(mission.difficulty.map(|difficulty| difficulty.to_string())),
+        ),
+        (
+            "model",
+            word(mission.model.as_ref().map(ToString::to_string)),
+        ),
+    ]
+}
+
+/// [`mission_rows`] as lines of the human form: the name dimmed in a column as wide as the
+/// longest name and two spaces, then the value in normal text.
+fn mission_row_lines(snapshot: &MissionSnapshot) -> Vec<String> {
+    let name_width = "difficulty".len();
+    mission_rows(snapshot)
+        .into_iter()
+        .map(|(name, value)| {
+            let cell = format!("{name:<name_width$}  ");
+            format!("{}{value}", crate::ui::paint(crate::ui::Tone::Dim, &cell))
+        })
+        .collect()
 }
 
 /// The failure for a note type given to `list` or `search --type`, which the parser does
@@ -885,18 +904,25 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     match id {
         EntityId::Mission(id) => {
+            let mut rows = Vec::new();
             let entity = shown::<MissionSnapshot>(store, id, links_of_mission, |_, snapshot| {
-                let (touches_line, mut fields) = touches(snapshot);
-                let (fields_line, more) = mission_fields(snapshot);
-                fields.extend(more);
-                let mut line = format!("{touches_line}\n{fields_line}");
+                let mut fields = touches(snapshot);
+                fields.extend(mission_fields(snapshot));
+                rows = mission_row_lines(snapshot);
                 // Only a mission a rule proposed has one: the others print what they did.
+                let mut line = String::new();
                 if let Some(rule) = &snapshot.mission.rule {
-                    line.push_str(&format!("\nrule: {rule}"));
+                    line = format!("rule: {rule}");
                     fields.insert("rule".to_owned(), json!(rule.as_str()));
                 }
                 Some((line, fields))
             })?;
+            // The rows go under the two header lines, before the rule's line and the body:
+            // the human form of the detail dims a whole line, and a row dims its name only.
+            let mut human = entity.human_lines().to_vec();
+            let at = human.len().min(2);
+            human.splice(at..at, rows);
+            let entity = entity.with_human(human);
             let board = board_in(store, &id.to_string())?;
             Ok(board_then_entity(board, &entity))
         }
@@ -1554,7 +1580,7 @@ mod tests {
     #[test]
     fn a_mission_without_the_fields_shows_none_and_null() {
         let snapshot = MissionSnapshot::new(Mission::new(MissionId::new(1), "Older"));
-        let (_, fields) = mission_fields(&snapshot);
+        let fields = mission_fields(&snapshot);
         assert_eq!(
             mission_rows(&snapshot),
             [
