@@ -437,10 +437,15 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
             dry_run: true,
             warn_outside: false,
         }),
-        Step::Merge if branch_merged(id)? => Ok(crate::merge::already_merged_with(
-            id,
+        // The wording of `merge` for the same case; `merge.rs` is not shared with this file.
+        Step::Merge if branch_merged(id)? => Ok(Output::new(
+            vec![format!("already-merged {id}")],
             json!({ "mission": id.to_string(), "phase": null, "already_merged": true }),
-        )),
+        )
+        .with_human(vec![
+            crate::ui::ok(&format!("{id} already merged")),
+            crate::ui::note("its branch is in the base, and nothing changed"),
+        ])),
         Step::Merge => {
             let command = format!("minifactory run {id} --step");
             Ok(Output::new(

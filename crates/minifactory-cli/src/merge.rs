@@ -327,15 +327,11 @@ pub(crate) fn proceed(steps: &mut impl Steps) -> Result<Course> {
 }
 
 fn already_merged(id: MissionId) -> Output {
-    already_merged_with(
-        id,
+    Output::new(
+        vec![format!("already-merged {id}")],
         json!({ "mission": id.to_string(), "merged": false, "already_merged": true }),
     )
-}
-
-/// The `already-merged` output with the JSON of the command that says it.
-pub(crate) fn already_merged_with(id: MissionId, value: serde_json::Value) -> Output {
-    Output::new(vec![format!("already-merged {id}")], value).with_human(vec![
+    .with_human(vec![
         crate::ui::ok(&format!("{id} already merged")),
         crate::ui::note("its branch is in the base, and nothing changed"),
     ])
