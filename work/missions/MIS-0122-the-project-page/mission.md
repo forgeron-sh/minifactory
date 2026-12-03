@@ -1,7 +1,7 @@
 +++
 id = "MIS-0122"
 title = "View: the Project page on `0` (configuration, authority and unsent writes, agent roles, rules and the steward) and the warning line under the project selector"
-status = "draft"
+status = "ready"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
