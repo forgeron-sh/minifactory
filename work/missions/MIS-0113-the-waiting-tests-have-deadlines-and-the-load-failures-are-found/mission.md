@@ -1,7 +1,7 @@
 +++
 id = "MIS-0113"
 title = "Waits and load: every test that waits on a child has a deadline, the load failures are found, and the sweep's grace and the end behind the lock have tests"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
