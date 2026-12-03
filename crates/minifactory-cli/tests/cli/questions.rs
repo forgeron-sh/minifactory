@@ -85,6 +85,15 @@ fn refused(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str])
     line
 }
 
+/// A command line that names a malformed identifier: exit 2, one line, nothing written.
+fn malformed(dir: &Path, args: &[&str]) -> String {
+    let before = state_of(dir);
+    let run = with(dir, None, None, args);
+    let line = run.assert_usage_error().to_owned();
+    assert_eq!(state_of(dir), before, "{args:?} wrote something");
+    line
+}
+
 /// A command refused for who runs it: exit 3, one line on stderr, nothing written.
 fn refused_for_who(dir: &Path, role: Option<&str>, session: Option<&str>, args: &[&str]) -> String {
     let before = state_of(dir);
@@ -346,7 +355,7 @@ fn answer_refuses_an_unknown_question_and_a_blank_answer() {
     let line = refused(&repo.path, None, None, &["answer", "QST-0009", "yes"]);
     assert!(line.contains("QST-0009"), "{line}");
     assert!(line.contains("does not exist"), "{line}");
-    let line = refused(&repo.path, None, None, &["answer", "QST-1", "yes"]);
+    let line = malformed(&repo.path, &["answer", "QST-1", "yes"]);
     assert!(line.contains("QST-1"), "{line}");
     for blank in ["", "  ", "\n"] {
         let line = refused(&repo.path, None, None, &["answer", "QST-0001", blank]);
@@ -479,12 +488,15 @@ fn list_filters_by_state_and_mission() {
             assert!(text.contains(&format!("question {id} {state}")), "{text}");
         }
     }
-    for bad in [&["--state", "closed"][..], &["--mission", "MIS-1"]] {
+    for (bad, code) in [
+        (&["--state", "closed"][..], 1),
+        (&["--mission", "MIS-1"], 2),
+    ] {
         let before = state_of(&repo.path);
         let mut args = vec!["list", "questions"];
         args.extend(bad);
         let run = repo.run(&args);
-        run.assert_one_line_error();
+        run.assert_one_line_with_code(code);
         assert_eq!(state_of(&repo.path), before);
     }
     // The old filter and a filter by role are the parser's refusals.

@@ -102,6 +102,7 @@ main() {
         half)
             mkdir -p tests
             printf 'test\n' > tests/a.rs
+            git add tests && git commit -q --allow-empty -m tests || exit 84
             mf milestone start "$first" || exit 80
             mf milestone tests-written "$first" --files tests || exit 81
             ;;
@@ -110,6 +111,7 @@ main() {
             mf milestone implementation-done "$first" --files . || exit 82
             mf milestone done "$first" || exit 83
             mf milestone start "$second" || exit 80
+            git add tests && git commit -q --allow-empty -m tests || exit 84
             mf milestone tests-written "$second" --files tests || exit 81
             printf '%s\n' "$second" >> work.txt
             mf milestone implementation-done "$second" --files . || exit 82
@@ -136,6 +138,7 @@ main() {
         all)
             mkdir -p tests
             printf 'test\n' > tests/a.rs
+            git add tests && git commit -q --allow-empty -m tests || exit 84
             for m in $first $second; do
                 mf milestone start "$m" || exit 80
                 mf milestone tests-written "$m" --files tests || exit 81

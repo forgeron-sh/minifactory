@@ -103,13 +103,16 @@ fn a_decision_step_the_model_refuses_writes_nothing_and_names_the_status() {
         assert!(line.contains(&id) && line.contains("accepted"), "{line}");
         assert_eq!(refs(&repo.path), before);
     }
-    for args in [
-        vec!["decision", "accept", "DEC-0009"],
-        vec!["decision", "accept", "MIS-0001"],
-        vec!["decision", "accept", "DEC-1"],
-        vec!["decision", "supersede", id.as_str(), "--by", "DEC-0009"],
+    for (args, code) in [
+        (vec!["decision", "accept", "DEC-0009"], 1),
+        (vec!["decision", "accept", "MIS-0001"], 2),
+        (vec!["decision", "accept", "DEC-1"], 2),
+        (
+            vec!["decision", "supersede", id.as_str(), "--by", "DEC-0009"],
+            1,
+        ),
     ] {
-        repo.run(&args).assert_one_line_error();
+        repo.run(&args).assert_one_line_with_code(code);
         assert_eq!(refs(&repo.path), before, "{args:?}");
     }
 }

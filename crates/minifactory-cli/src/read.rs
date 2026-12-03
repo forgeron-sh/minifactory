@@ -78,6 +78,7 @@ fn filters(
                     err,
                     Some(format!("minifactory list {list} --mission <MIS-ID>")),
                 )
+                .usage_error()
             })?)
         }
         Some(value) => {
@@ -178,6 +179,10 @@ pub fn list(
 ) -> Result<Output> {
     let filters = filters(kind, state, mission)?;
     let store = crate::init::open()?;
+    // A well-formed mission that does not exist is a failure, not an empty list.
+    if let Some(id) = filters.mission {
+        shown::read::<MissionSnapshot>(&store, id)?;
+    }
     let Listed {
         snapshots: rows,
         strays,

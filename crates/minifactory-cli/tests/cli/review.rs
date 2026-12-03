@@ -197,6 +197,13 @@ fn a_review_or_fix_step_the_model_refuses_names_the_expected_step_and_writes_not
         }
         assert_eq!(refs(&repo.path), before, "{args:?} wrote something");
     };
+    // An identifier of another kind is a usage error, not a refusal of the model.
+    let wrong_kind = |role: &str, args: &[&str], expected: &str| {
+        let before = refs(&repo.path);
+        let run = run_as(&repo.path, role, args);
+        assert!(run.assert_usage_error().contains(expected), "{args:?}");
+        assert_eq!(refs(&repo.path), before, "{args:?} wrote something");
+    };
     // Not in review yet: the verdict waits for the review request.
     refused(
         "reviewer",
@@ -217,7 +224,7 @@ fn a_review_or_fix_step_the_model_refuses_names_the_expected_step_and_writes_not
         &["review", "not-valid", "MIS-0001"],
         &["at least one"],
     );
-    refused("reviewer", &["review", "valid", "MIL-0001"], &["MIL-0001"]);
+    wrong_kind("reviewer", &["review", "valid", "MIL-0001"], "MIL-0001");
     refused("reviewer", &["review", "valid", "MIS-0009"], &["MIS-0009"]);
     reviewer(
         &repo,
@@ -244,7 +251,7 @@ fn a_review_or_fix_step_the_model_refuses_names_the_expected_step_and_writes_not
     );
     refused("fixer", &["fix", "start", "FIX-0001"], &["FIX-0001"]);
     refused("fixer", &["fix", "start", "FIX-0009"], &["FIX-0009"]);
-    refused("fixer", &["fix", "start", "MIL-0001"], &["MIL-0001"]);
+    wrong_kind("fixer", &["fix", "start", "MIL-0001"], "MIL-0001");
     refused("reviewer", &["review", "valid", "MIS-0001"], &["running"]);
 }
 

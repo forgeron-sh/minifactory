@@ -1,0 +1,15 @@
+# Notes, MIS-0114
+- M1: tests commit then code commit; 165 pass in exit_codes, read, diff, create, initiatives, questions modules.
+- ruling: `list <kind> --mission MIS` checks the mission exists for every kind that links to one.
+- ruling: `--state closed` on list questions stays exit 1 (it is a Failure today).
+- `empty directory` is already refused by `content_hash` ("it holds no file"); M3 test guards preserved behaviour.
+- next: M2.
+- M2: done; 63 pass (run dry-run, merge, orchestrate modules). NB-0195 closed.
+- next: M3.
+- M3: done. committed_content_hash in hash.rs; milestone.rs uses it for tests-written only. Empty directory was already refused by content_hash.
+- review.rs, coder.rs step-out-of-order changed for exit 2 on a wrong-kind identifier (M1 effect, not listed in Notes).
+- next: M4.
+- M4: done. require_launcher in run.rs, called from main.rs; variable set by orchestrate.rs; removed from the agent env in run.rs. resolve_lane lost its unused role parameter (tests call sites follow).
+- common.rs minifactory() and Setup::config_env set the variable to the test pid.
+- next: phase 3 full run.
+- full run on 11c72e6 failed 17 tests: 13 stand-in agent `git commit` with nothing new (fixed with --allow-empty), 3 exit 2 effects of M1 (run.rs, run_missions.rs, notes.rs). notes.rs is outside touches: one-line change flagged in the report.

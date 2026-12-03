@@ -301,10 +301,18 @@ fn an_identifier_that_names_nothing_or_another_kind_is_refused_and_writes_nothin
     let plan = plan_file(&repo.outside(), "plan", &plan_text("A mission", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
     for gate in ["activate", "done", "abandon"] {
-        for id in ["INI-0099", "MIS-0001", "DEC-0001", "INI-1", "nope"] {
+        // Another kind or a malformed identifier is a usage error; a well-formed one
+        // that names nothing is a failure.
+        for (id, code) in [
+            ("INI-0099", 1),
+            ("MIS-0001", 2),
+            ("DEC-0001", 2),
+            ("INI-1", 2),
+            ("nope", 2),
+        ] {
             let before = state_of(&repo.path);
             let run = repo.run(&["initiative", gate, id]);
-            run.assert_one_line_error();
+            run.assert_one_line_with_code(code);
             assert_eq!(state_of(&repo.path), before, "{gate} {id} wrote");
         }
     }

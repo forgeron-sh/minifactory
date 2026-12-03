@@ -139,12 +139,25 @@ impl Failure {
     /// A command line clap cannot parse.
     pub fn usage(err: &clap::Error) -> Self {
         let rendered = err.render().to_string();
-        let first = rendered
+        let mut lines = rendered
             .lines()
             .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("cannot parse the command line");
-        let why = first.strip_prefix("error:").unwrap_or(first).trim();
+            .filter(|line| !line.is_empty());
+        let first = lines.next().unwrap_or("cannot parse the command line");
+        let mut why = first
+            .strip_prefix("error:")
+            .unwrap_or(first)
+            .trim()
+            .to_owned();
+        // A missing argument says what it is on the lines after its first (`<MIS-ID>`),
+        // which end at clap's own `Usage:` line.
+        if why.ends_with(':') {
+            for line in lines.take_while(|line| !line.starts_with("Usage:")) {
+                why.push(' ');
+                why.push_str(line);
+            }
+        }
+        let why = why.as_str();
         Self::new(
             "invalid command line",
             why,

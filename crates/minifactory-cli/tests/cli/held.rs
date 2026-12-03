@@ -150,6 +150,7 @@ fn a_held_ready_and_a_held_running_mission_are_released_where_they_were() {
     step(dir, &["mission", "release", "MIS-0001"]);
     assert_eq!(current(&setup.repo).state, MissionState::Running);
     // The coder goes on where it was.
+    commit_tests(dir);
     step_as(
         dir,
         "coder",

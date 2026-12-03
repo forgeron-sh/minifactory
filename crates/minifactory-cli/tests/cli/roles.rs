@@ -110,6 +110,7 @@ fn the_coders_commands_are_refused_to_the_other_roles() {
     let repo = Repo::new();
     ready_mission(&repo.path);
     write_file(&repo.path, "tests/a.rs", "");
+    commit_tests(&repo.path);
     let start = ["milestone", "start", "MIL-0001"];
     for role in ["author", "reviewer", "fixer"] {
         refused_to(&repo, role, &start, "milestone start");
@@ -180,6 +181,7 @@ fn the_human_can_take_every_step() {
     let repo = Repo::new();
     ready_mission(&repo.path);
     write_file(&repo.path, "tests/a.rs", "");
+    commit_tests(&repo.path);
     for milestone in ["MIL-0001", "MIL-0002"] {
         step(&repo.path, &["milestone", "start", milestone]);
         step(

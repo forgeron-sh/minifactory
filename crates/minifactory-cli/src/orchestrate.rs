@@ -437,6 +437,15 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
             dry_run: true,
             warn_outside: false,
         }),
+        // The wording of `merge` for the same case; `merge.rs` is not shared with this file.
+        Step::Merge if branch_merged(id)? => Ok(Output::new(
+            vec![format!("already-merged {id}")],
+            json!({ "mission": id.to_string(), "phase": null, "already_merged": true }),
+        )
+        .with_human(vec![
+            crate::ui::ok(&format!("{id} already merged")),
+            crate::ui::note("its branch is in the base, and nothing changed"),
+        ])),
         Step::Merge => {
             let command = format!("minifactory run {id} --step");
             Ok(Output::new(
@@ -446,6 +455,14 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
         }
         Step::Stop(stop) => Ok(stopped_output(Verb::Run, id, &stop, &[])),
     }
+}
+
+/// Whether the mission's branch is already in the base, so a merge has nothing to do.
+fn branch_merged(id: MissionId) -> Result<bool> {
+    let store = crate::init::open()?;
+    store
+        .branch_merged(id)
+        .map_err(|err| Failure::store(format!("cannot read the branch of {id}"), &err).into())
 }
 
 /// The output of a mission that stopped: the stop line, and the failure that gives the exit.
@@ -1335,6 +1352,8 @@ impl Live<'_> {
             command.arg("--timeout").arg(seconds.to_string());
         }
         command.current_dir(&path);
+        // The launch is ours: `run --launch` refuses a caller that did not set this.
+        command.env(crate::run::LAUNCHED_BY_VAR, std::process::id().to_string());
         if self.screen.is_some() {
             command.env(crate::live::QUIET_VAR, "1");
         }

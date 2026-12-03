@@ -826,7 +826,9 @@ fn a_move_refuses_what_is_not_a_note() {
         ] {
             let args = move_args(name, id);
             let args = refs_of(&args);
-            let line = fails(&repo, 1, Some("reviewer"), None, &args);
+            // A malformed identifier is a usage error (DEC-0053), the rest a refusal.
+            let code = if id == "hello" { 2 } else { 1 };
+            let line = fails(&repo, code, Some("reviewer"), None, &args);
             assert!(!line.is_empty(), "{args:?}");
         }
     }

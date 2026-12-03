@@ -43,6 +43,7 @@ touches = [
   "crates/minifactory-cli/tests/cli/held.rs",
   "crates/minifactory-cli/tests/cli/initiatives.rs",
   "crates/minifactory-cli/tests/cli/marker.rs",
+  "crates/minifactory-cli/tests/cli/notes.rs",
   "crates/minifactory-cli/tests/cli/merge.rs",
   "crates/minifactory-cli/tests/cli/orchestrate.rs",
   "crates/minifactory-cli/tests/cli/orchestrate_steward.rs",

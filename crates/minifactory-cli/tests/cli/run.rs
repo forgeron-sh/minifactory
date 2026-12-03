@@ -13,6 +13,8 @@ use crate::drive::code_commit;
 /// session refs of its directory to; `AGENT_AUTHORITY` a bare repository whose session
 /// refs it adds there; `AGENT_SLEEP` a number of seconds it ends by sleeping;
 /// `AGENT_PAUSE` a number of seconds it sleeps before it exits with `AGENT_EXIT`.
+/// `AGENT_ENVDUMP` names a file it writes the value of `MINIFACTORY_LAUNCHED_BY` to, or
+/// `unset`.
 /// `AGENT_LOOK_DIRS` lists folders, separated by spaces, whose mode (or `missing`) it
 /// appends to the file `AGENT_LOOK` names, first of all, so a test learns what the agent
 /// found when it started.
@@ -33,6 +35,9 @@ for file in $AGENT_WRITE; do
     mkdir -p "$(dirname "$file")"
     printf 'written\n' > "$file"
 done
+if [ -n "$AGENT_ENVDUMP" ]; then
+    printf 'launched_by=[%s]\n' "${MINIFACTORY_LAUNCHED_BY-unset}" > "$AGENT_ENVDUMP"
+fi
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
 if [ -n "$AGENT_SAVED" ]; then
     # Waits for the save instead of guessing when it comes: DRV-0001's content ref, and
@@ -157,8 +162,14 @@ impl Setup {
     }
 
     /// The variables that place the configuration, for a child spawned by hand.
-    pub(crate) fn config_env(&self) -> [(&'static str, &Path); 2] {
-        [("HOME", &self.home), ("XDG_CONFIG_HOME", &self.xdg)]
+    /// The variables of every child: the configuration's folders, and the launcher of a
+    /// hand `run --launch`, which is this test process (`common::LAUNCHED_BY`).
+    pub(crate) fn config_env(&self) -> [(&'static str, std::ffi::OsString); 3] {
+        [
+            ("HOME", self.home.clone().into_os_string()),
+            ("XDG_CONFIG_HOME", self.xdg.clone().into_os_string()),
+            (LAUNCHED_BY, launched_by_tests().into()),
+        ]
     }
 
     pub(crate) fn agent(&self) -> &str {
@@ -565,8 +576,9 @@ fn run_on_a_mission_that_does_not_exist_launches_nothing() {
     let line = run.assert_one_line_error();
     assert!(line.contains("MIS-0001"), "{line}");
     assert!(!setup.ran());
+    // Another kind of identifier is a usage error (DEC-0053).
     let run = setup.run(&["run", "MIL-0001", "--launch", "coder", "--lane", "full"]);
-    run.assert_one_line_error();
+    run.assert_one_line_with_code(2);
     assert!(!setup.ran());
 }
 
@@ -1789,10 +1801,8 @@ fn a_lane_flag_that_differs_from_the_missions_is_refused_and_launches_nothing() 
     let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--lane", "light"]);
     let line = run.assert_one_line_error();
     assert!(line.contains("light") && line.contains("full"), "{line}");
-    assert!(
-        line.contains("minifactory run MIS-0001 --launch coder"),
-        "{line}"
-    );
+    assert!(line.contains("minifactory run MIS-0001 --step"), "{line}");
+    assert!(!line.contains("--launch"), "{line}");
     assert!(!setup.ran(), "the agent ran: {line}");
     let dry = setup.run(&[
         "run",
@@ -2303,4 +2313,164 @@ fn a_log_that_cannot_be_stored_still_leaves_the_end_recorded() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(session_ended(&setup));
     assert_eq!(git(&setup.repo.path, &["rev-parse", LOG_REF]), commit);
+}
+
+/// MIS-0001 done, with a commit of its own on its branch, in a repository with a base
+/// commit. Nothing is merged yet.
+fn done_with_a_branch() -> Repo {
+    let repo = Repo::new();
+    code_commit(&repo);
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Merge", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    let store = repo.store();
+    let milestones = store
+        .read::<minifactory_model::MissionSnapshot>(minifactory_model::MissionId::new(1))
+        .unwrap()
+        .unwrap()
+        .snapshot
+        .mission
+        .milestones;
+    to_review(&store, minifactory_model::MissionId::new(1), &milestones);
+    declare(
+        &store,
+        minifactory_model::MissionId::new(1),
+        vec![minifactory_model::Declaration::Valid],
+    );
+    let added = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    let worktree = repo.path.join(".minifactory/worktrees/MIS-0001");
+    write_file(&worktree, "work.txt", "work\n");
+    git(&worktree, &["add", "work.txt"]);
+    git(&worktree, &["commit", "-q", "-m", "work"]);
+    repo
+}
+
+/// NB-0195: the dry run of a done mission whose branch is merged says so, in the plain and
+/// the JSON form, and launches nothing; before the merge it still names the merge.
+#[test]
+fn a_dry_run_of_a_merged_mission_says_already_merged() {
+    let repo = done_with_a_branch();
+    let before = state_of(&repo.path);
+    let run = repo.run(&["run", "--dry-run", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.trim_end(), "minifactory run MIS-0001 --step");
+    let json = repo.run(&["run", "--dry-run", "MIS-0001", "--json"]).json();
+    assert_eq!(json["phase"], "merge", "{json}");
+    assert_eq!(state_of(&repo.path), before);
+
+    repo.git(&[
+        "merge",
+        "-q",
+        "--no-edit",
+        "refs/heads/minifactory/MIS-0001",
+    ]);
+    let before = state_of(&repo.path);
+    let run = repo.run(&["run", "--dry-run", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stdout.trim_end(), "already-merged MIS-0001");
+    assert_eq!(run.stderr, "");
+    let json = repo.run(&["run", "--dry-run", "MIS-0001", "--json"]).json();
+    assert_eq!(
+        json,
+        serde_json::json!({ "mission": "MIS-0001", "phase": null, "already_merged": true })
+    );
+    assert_eq!(state_of(&repo.path), before, "a dry run writes nothing");
+}
+
+/// NB-0191, DEC-0053: `run --launch` by hand is refused, with the variable missing or
+/// holding a process id that is not the parent's, for each role and with or without
+/// `--dry-run`; it names the command a human runs, reads no store and writes nothing.
+#[test]
+fn a_hand_launch_is_refused_and_writes_nothing() {
+    let setup = Setup::new();
+    let before = state_of(&setup.repo.path);
+    let wrong = "1";
+    for role in ["coder", "reviewer"] {
+        for dry in [false, true] {
+            for vars in [
+                [(LAUNCHED_BY, None)],
+                [(LAUNCHED_BY, Some(wrong))],
+                [(LAUNCHED_BY, Some("not-a-number"))],
+            ] {
+                let mut args = vec!["run", "MIS-0001", "--launch", role, "--lane", "full"];
+                if dry {
+                    args.push("--dry-run");
+                }
+                let run = setup.run_vars(&vars, &args);
+                let line = run.assert_one_line_refusal();
+                assert!(
+                    line.contains("minifactory run MIS-0001 --step"),
+                    "{role} {dry} {vars:?}: {line}"
+                );
+                assert_eq!(run.stdout, "", "{role} {dry} {vars:?}");
+                assert!(!setup.ran(), "{role} {dry} {vars:?}: the agent ran");
+                assert_eq!(state_of(&setup.repo.path), before, "{role} {dry} {vars:?}");
+            }
+        }
+    }
+    // Refused before the store is read: a mission that does not exist, and a directory
+    // that is no repository, get the same line.
+    let run = setup.run_vars(
+        &[(LAUNCHED_BY, None)],
+        &["run", "MIS-0099", "--launch", "coder"],
+    );
+    assert!(
+        run.assert_one_line_refusal()
+            .contains("minifactory run MIS-0099 --step")
+    );
+    let outside = setup.repo.outside();
+    let run = minifactory(&outside)
+        .env_remove(LAUNCHED_BY)
+        .args(["run", "MIS-0001", "--launch", "coder"])
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(3));
+    assert!(
+        String::from_utf8_lossy(&run.stderr).contains("minifactory run MIS-0001 --step"),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+}
+
+/// The launch that `run` and `orchestrate` make still works, and the agent it starts holds
+/// no variable, so nothing the agent runs can launch by hand.
+#[test]
+fn run_launches_each_phase_and_the_agent_holds_no_launch_variable() {
+    let setup = Setup::new();
+    let dump = setup.repo.outside().join("env-dump");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_ENVDUMP", dump.to_str().unwrap())],
+        &CODER,
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(setup.ran());
+    assert_eq!(
+        std::fs::read_to_string(&dump).unwrap(),
+        "launched_by=[unset]\n",
+        "a hand launch passes the variable to no agent"
+    );
+
+    std::fs::remove_file(&setup.mark).unwrap();
+    std::fs::remove_file(&dump).unwrap();
+    // `--step` makes the mission's worktree, which needs a commit to branch from.
+    code_commit(&setup.repo);
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[("AGENT_ENVDUMP", dump.to_str().unwrap())],
+        &["run", "MIS-0001", "--step"],
+    );
+    // The fake agent moves nothing, so `run` stops on it; what counts is that it launched.
+    assert!(
+        run.stderr.contains("ended without moving"),
+        "{}",
+        run.stderr
+    );
+    assert!(setup.ran(), "run --step launched through its own variable");
+    assert_eq!(
+        std::fs::read_to_string(&dump).unwrap(),
+        "launched_by=[unset]\n"
+    );
 }

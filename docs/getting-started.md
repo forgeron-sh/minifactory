@@ -267,7 +267,7 @@ next minifactory log MIS-0002
 | `log [id]` | `event <id> <name> <time> <head> <actor>`; a verdict's findings as `finding <n> <title>` and `finding-body <n> <text>` |
 | `logs` | the session's lines, as they are |
 | `notes` | `<type> <id> <status> <scope> <author> <written> <property>... <title>` per note (a question's property is `blocking`, `true` or `false`; properties in the order of DEC-0046, `-` when empty, spaces as `_`), `none notes` when empty, then `stray <ref>: <reason>`; with `--for` on a mission without touches, `<MIS-ID> has no touches: every note is listed` first |
-| `notebook` | `note <id> <status> <file> <text>`, then `unreadable <path> <reason>` |
+| `notebook` | `note <id> <status> <file> <text>`, then `unreadable <path> <reason>`; without the drive, `no drive named <name>; a human creates it: <command>` |
 | `note write`, `claim`, `fix`, `mitigate`, `obsolete`, `archive`, `move-to-project`, `accept`, `acknowledge`, `close` | one line: `<type> <id> <status> <scope> <title>` |
 | `note import` | `imported <path> <id> <type> <status>`, `completed <path> <id> <type> <status>`, `already <path> <id> <type> <status>` or `skipped <path> <reason>` per file in path order (`would-import <path> - <type> <status>` and `would-complete <path> <id> <type> <status>` with `--dry-run`), then `import <drive> done\|dry-run imported <n> completed <n> already <n> skipped <n>`, then the `unsent` lines when an authority is set (not with `--dry-run`); exit 0 when the run ends, skips included |
 | a human gate or a write | one line, `<kind> <id> <state> <title>` (`milestone <id> <step> <mission> <state>`, `review <mission> valid <state>`, `fix <id> <verb> <mission> <state>`), and `next <command>` where a command follows |
@@ -286,7 +286,7 @@ next minifactory log MIS-0002
 | `instructions` | the role's document, as it is, in every form |
 | `view --all` without a terminal | `project <name> running <n> waiting <n> queued <n> strays <n> <path>`, or `project <name> unreadable <path>` and `error <text>` |
 | `question ask`, `answer` | `question <id> asked <scope> <session or -> <first line>`, `question <id> answered <time>` |
-| `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `steward <id> after <id>` and `steward not launched after <id>: <cause>` (queue, with a `[steward]` table), `stopped <reason>` and `next <command>`, `queue empty` |
+| `run`, `orchestrate` | `carrying <id>`, `phase <role> <session> <how> <seconds>s`, `merged <id> into <branch> at <commit>`, `mission <id> <fate>` (queue), `steward <id> after <id>` and `steward not launched after <id>: <cause>` (queue, with a `[steward]` table), `stopped <reason>` and `next <command>`, `queue empty`; `already-merged <id>` for a dry run of a mission whose branch is merged |
 
 The fields of a `list` row, after the state and before the title (DEC-0043). Each is always present, `-` when it has no value, and has no space: a time is RFC 3339 in UTC, a size is in bytes, a hash is its first 7 characters, a host name has each space written `_`. Adding a field at the end of a list needs a decision; `--json` is the contract for scripts.
 
