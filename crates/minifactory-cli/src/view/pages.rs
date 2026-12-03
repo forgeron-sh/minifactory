@@ -209,6 +209,7 @@ pub struct Counts {
     pub running: usize,
     pub queued: usize,
     pub done: usize,
+    pub abandoned: usize,
 }
 
 pub fn counts(snapshot: &Snapshot) -> Counts {
@@ -217,6 +218,7 @@ pub fn counts(snapshot: &Snapshot) -> Counts {
         running: snapshot.running_count(),
         queued: snapshot.queued.len(),
         done: count(snapshot, Section::Done),
+        abandoned: 0,
     }
 }
 

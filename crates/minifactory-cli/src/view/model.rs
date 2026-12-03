@@ -78,6 +78,8 @@ pub struct Snapshot {
     /// How many missions are `done` or `abandoned` and placed under DONE, whatever the
     /// section lists of them.
     pub done_total: usize,
+    /// How many of them are `abandoned`: `done_total` less these are the `done` ones.
+    pub abandoned_total: usize,
     /// The records the ledger pages list.
     pub ledger: super::ledger::Ledger,
 }
@@ -200,6 +202,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .collect();
     done.sort_by_key(|finished| std::cmp::Reverse((finished.at, finished.snapshot.mission.id)));
     let done_total = done.len();
+    let abandoned_total = 0;
     done.truncate(DONE_SHOWN);
     Ok(Snapshot {
         repository: store
@@ -222,6 +225,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         missions,
         places,
         done_total,
+        abandoned_total,
         ledger: super::ledger::read(store)?,
     })
 }

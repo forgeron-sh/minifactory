@@ -266,3 +266,76 @@ fn with_motion_off_the_screen_is_frozen_and_with_motion_on_it_moves() {
         render(&shown, 200, 50).backend().buffer()
     );
 }
+
+/// Home with every count on two digits: twelve to wait, run and queue, thirteen done and
+/// twelve abandoned.
+fn crowded() -> App {
+    use minifactory_model::{Mission, MissionId, MissionSnapshot};
+    let mut app = app(look(false, false));
+    let snapshot = &mut app.snapshot;
+    for n in 0..12 {
+        snapshot.orphans.push(MissionSnapshot::new(Mission::new(
+            MissionId::new(100 + n),
+            "orphan",
+        )));
+    }
+    let session = snapshot.running.first().cloned().expect("a live session");
+    while snapshot.running.len() < 12 {
+        snapshot.running.push(session.clone());
+    }
+    let queued = snapshot.queued.first().cloned().expect("a queued mission");
+    while snapshot.queued.len() < 12 {
+        snapshot.queued.push(queued.clone());
+    }
+    snapshot.done_total = 25;
+    snapshot.abandoned_total = 12;
+    app
+}
+
+fn counts_text(app: &App, width: u16, height: u16) -> String {
+    let terminal = render(app, width, height);
+    let buffer = terminal.backend().buffer();
+    row_text(buffer, counts_row(buffer, window(width, height)))
+}
+
+#[test]
+fn home_counts_done_and_abandoned_apart_and_leaves_abandoned_out_when_there_is_none() {
+    let screen = screen_of(&render(&app(look(false, false)), 140, 40));
+    let counts = screen
+        .lines()
+        .find(|line| line.contains(" need you"))
+        .expect("the counts line");
+    assert!(counts.contains("● 1 done"), "{counts}");
+    assert!(!counts.contains("abandoned"), "{counts}");
+    assert!(!counts.contains('⊘'), "{counts}");
+}
+
+#[test]
+fn with_every_count_on_two_digits_the_five_counts_keep_four_spaces_when_they_fit() {
+    let text = counts_text(&crowded(), 140, 40);
+    for count in ["◆ 12 need you    ◍ 12 running    ○ 12 queued    ● 13 done    ⊘ 12 abandoned"]
+    {
+        assert!(text.contains(count), "{text}");
+    }
+}
+
+#[test]
+fn when_the_counts_are_wider_than_the_window_the_gaps_narrow_to_two_spaces() {
+    let text = counts_text(&crowded(), 100, 30);
+    assert!(
+        text.contains("◆ 12 need you  ◍ 12 running  ○ 12 queued  ● 13 done  ⊘ 12 abandoned"),
+        "{text}"
+    );
+}
+
+#[test]
+fn when_still_wider_counts_are_left_out_from_the_right_whole_and_never_cut() {
+    // 80x24: the window is 53 cells, and the five counts need 67 with two spaces.
+    let text = counts_text(&crowded(), 80, 24);
+    assert!(
+        text.contains("◆ 12 need you  ◍ 12 running  ○ 12 queued  ● 13 done"),
+        "{text}"
+    );
+    assert!(!text.contains('⊘'), "{text}");
+    assert!(!text.contains("aband"), "{text}");
+}

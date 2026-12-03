@@ -201,6 +201,9 @@ fn everything() -> Everything {
     let merged = f.done_mission("Merged");
     f.merge_branch(merged);
     expected.push((merged, Section::Done));
+    let (abandoned, _) = f.mission("Abandoned", 1);
+    f.declare(abandoned, vec![Declaration::Abandon]);
+    expected.push((abandoned, Section::Done));
     Everything { f, expected }
 }
 
@@ -269,8 +272,13 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
     // `view`: Home's counts line, and the sidebar's Inbox count and its two counts.
     let snapshot = read(&f.store, f.now).expect("reads");
     let screen = rendered(&App::new(snapshot).with_look(Look::still()));
+    // Home counts the live sessions, which are the three rows of "Running now": the review
+    // that asks, the coder at work, and the leftover of a done mission. Done and abandoned
+    // are told apart, and add up to `status`'s done.
+    let (live, abandoned) = (3, 1);
     let header = format!(
-        "◆ {waiting} need you    ◍ {running} running    ○ {queued} queued    ● {done} done"
+        "◆ {waiting} need you    ◍ {live} running    ○ {queued} queued    ● {} done    ⊘ {abandoned} abandoned",
+        done - abandoned
     );
     assert!(screen.contains(&header), "{header}\n{screen}");
     assert_eq!(
@@ -278,7 +286,7 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
         format!("Inbox {waiting}"),
         "{screen}"
     );
-    for side in [format!("◍ {running} running"), format!("○ {queued} queued")] {
+    for side in [format!("◍ {live} running"), format!("○ {queued} queued")] {
         assert!(
             screen
                 .lines()

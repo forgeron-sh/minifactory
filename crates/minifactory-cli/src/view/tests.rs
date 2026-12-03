@@ -215,6 +215,24 @@ impl Fixture {
         id
     }
 
+    /// The steward's session, bound to the project, started at `started`, then `events`.
+    pub fn steward_session(&self, started: u64, events: &[SessionEvent]) -> SessionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<SessionId>(human).expect("id");
+        let definition = Session::for_steward(id, "laptop", at(started), 300).expect("start");
+        let mut head = self
+            .store
+            .append::<Session>(id, None, &Record::Created(definition), human)
+            .expect("session");
+        for event in events {
+            head = self
+                .store
+                .append::<Session>(id, Some(head), &Record::Event(event.clone()), human)
+                .expect("event");
+        }
+        id
+    }
+
     /// An initiative, created draft, then moved by `events`.
     pub fn initiative(
         &self,
