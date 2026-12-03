@@ -1073,3 +1073,196 @@ fn the_panel_lists_the_warnings_of_a_result_after_its_lines() {
         ["first", "second", "warning: careful"]
     );
 }
+
+/// MIS-0119 milestone 1: the seven acts of DEC-0068, as values.
+#[test]
+fn the_command_line_of_each_new_act() {
+    let id = |s: &str| s.to_owned();
+    for (act, line) in [
+        (
+            Act::Activate { id: id("INI-0001") },
+            "minifactory initiative activate INI-0001",
+        ),
+        (
+            Act::Finish { id: id("INI-0002") },
+            "minifactory initiative done INI-0002",
+        ),
+        (
+            Act::AbandonInitiative { id: id("INI-0001") },
+            "minifactory initiative abandon INI-0001",
+        ),
+        (
+            Act::Acknowledge { id: id("ALR-0001") },
+            "minifactory note acknowledge ALR-0001",
+        ),
+        (
+            Act::AcceptRisk { id: id("RSK-0001") },
+            "minifactory note accept RSK-0001",
+        ),
+        (
+            Act::Close { id: id("ALR-0002") },
+            "minifactory note close ALR-0002",
+        ),
+        (
+            Act::AbandonMission { id: id("MIS-0005") },
+            "minifactory mission abandon MIS-0005",
+        ),
+    ] {
+        assert_eq!(act.command(), line);
+    }
+}
+
+fn initiative_status(f: &Fixture, id: u32) -> minifactory_model::InitiativeStatus {
+    f.store
+        .read::<minifactory_model::Initiative>(minifactory_model::InitiativeId::new(id))
+        .expect("reads")
+        .expect("exists")
+        .snapshot
+        .status
+}
+
+fn alert_status(f: &Fixture, id: u32) -> &'static str {
+    f.store
+        .read::<minifactory_model::alert::Alert>(minifactory_model::AlertId::new(id))
+        .expect("reads")
+        .expect("exists")
+        .snapshot
+        .status
+        .as_str()
+}
+
+fn risk_status(f: &Fixture, id: u32) -> &'static str {
+    f.store
+        .read::<minifactory_model::risk::Risk>(minifactory_model::RiskId::new(id))
+        .expect("reads")
+        .expect("exists")
+        .snapshot
+        .status
+        .as_str()
+}
+
+/// The ledger and an active initiative with no mission (INI-0005), which can be finished.
+fn ledger_and_a_free_initiative() -> Fixture {
+    let f = super::ledger_tests::ledger();
+    f.initiative(
+        "Free initiative",
+        vec![minifactory_model::InitiativeEvent::Activated {
+            initiative: minifactory_model::InitiativeId::new(5),
+        }],
+    );
+    f
+}
+
+#[test]
+fn each_new_act_moves_its_record_as_the_command_does() {
+    use minifactory_model::InitiativeStatus as S;
+    let f = ledger_and_a_free_initiative();
+    let run = |act: Act| act.run(&f.store, Actor::Human).expect("runs").text();
+    let id = |s: &str| s.to_owned();
+
+    // Draft to active, with the drive the command creates, named in its output.
+    assert_eq!(initiative_status(&f, 1), S::Draft);
+    let text = run(Act::Activate { id: id("INI-0001") });
+    assert_eq!(initiative_status(&f, 1), S::Active);
+    let drive = f
+        .store
+        .initiative_drive(minifactory_model::InitiativeId::new(1))
+        .expect("reads")
+        .expect("a drive");
+    assert!(
+        text.lines()
+            .any(|line| line == format!("drive {drive} INI-0001")),
+        "{text}"
+    );
+    assert!(text.contains("initiative INI-0001 active"), "{text}");
+
+    // Active to done, active to abandoned, and draft to abandoned.
+    let text = run(Act::Finish { id: id("INI-0005") });
+    assert_eq!(initiative_status(&f, 5), S::Done);
+    assert!(text.contains("initiative INI-0005 done"), "{text}");
+    let text = run(Act::AbandonInitiative { id: id("INI-0001") });
+    assert_eq!(initiative_status(&f, 1), S::Abandoned);
+    assert!(text.contains("initiative INI-0001 abandoned"), "{text}");
+    f.initiative("Another draft", vec![]);
+    run(Act::AbandonInitiative { id: id("INI-0006") });
+    assert_eq!(initiative_status(&f, 6), S::Abandoned);
+
+    // Raised to acknowledged, acknowledged to closed, open risk to accepted.
+    assert_eq!(alert_status(&f, 1), "raised");
+    let text = run(Act::Acknowledge { id: id("ALR-0001") });
+    assert_eq!(alert_status(&f, 1), "acknowledged");
+    assert!(text.contains("ALR-0001"), "{text}");
+    assert_eq!(alert_status(&f, 3), "acknowledged");
+    run(Act::Close { id: id("ALR-0003") });
+    assert_eq!(alert_status(&f, 3), "closed");
+    assert_eq!(risk_status(&f, 1), "open");
+    let text = run(Act::AcceptRisk { id: id("RSK-0001") });
+    assert_eq!(risk_status(&f, 1), "accepted");
+    assert!(text.contains("RSK-0001"), "{text}");
+}
+
+#[test]
+fn a_draft_a_ready_and_a_held_mission_are_abandoned_by_the_act() {
+    let f = acting();
+    for (mission, before) in [
+        (5, MissionState::Draft),
+        (8, MissionState::Ready),
+        (3, MissionState::Held),
+    ] {
+        assert_eq!(state_of(&f, mission), before);
+        let text = Act::AbandonMission {
+            id: format!("MIS-{mission:04}"),
+        }
+        .run(&f.store, Actor::Human)
+        .expect("runs")
+        .text();
+        assert_eq!(state_of(&f, mission), MissionState::Abandoned);
+        assert!(
+            text.starts_with(&format!("mission MIS-{mission:04} abandoned")),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn each_new_act_is_refused_for_the_five_agent_roles_and_writes_nothing() {
+    let id = |s: &str| s.to_owned();
+    let acts = [
+        (Act::Activate { id: id("INI-0001") }, "initiative activate"),
+        (Act::Finish { id: id("INI-0005") }, "initiative done"),
+        (
+            Act::AbandonInitiative { id: id("INI-0001") },
+            "initiative abandon",
+        ),
+        (Act::Acknowledge { id: id("ALR-0001") }, "note acknowledge"),
+        (Act::AcceptRisk { id: id("RSK-0001") }, "note accept"),
+        (Act::Close { id: id("ALR-0003") }, "note close"),
+        (
+            Act::AbandonMission { id: id("MIS-0005") },
+            "mission abandon",
+        ),
+    ];
+    for role in [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Steward,
+    ] {
+        let f = ledger_and_a_free_initiative();
+        let before = refs(&f);
+        for (act, command) in &acts {
+            let Err(error) = act.run(&f.store, Actor::Agent(role)) else {
+                panic!("{command} as {role} was not refused");
+            };
+            let line = Failure::from_error(&error).to_string();
+            assert!(
+                line.contains(&format!(
+                    "{command} is a human gate, which an agent session with a role never passes"
+                )),
+                "{command} as {role}: {line}"
+            );
+            assert_eq!(refs(&f), before, "{command} as {role}");
+        }
+    }
+}

@@ -20,6 +20,13 @@ pub enum Act {
     Release { id: String },
     Resolve { id: String, resolution: Resolution },
     Hold { id: String, reason: String },
+    Activate { id: String },
+    Finish { id: String },
+    AbandonInitiative { id: String },
+    Acknowledge { id: String },
+    AcceptRisk { id: String },
+    Close { id: String },
+    AbandonMission { id: String },
 }
 
 /// The command a hold gives to undo it: the same one `release` is.
@@ -59,6 +66,13 @@ impl Act {
                 quoted(reason),
                 quoted(&release_command(id))
             ),
+            Self::Activate { .. }
+            | Self::Finish { .. }
+            | Self::AbandonInitiative { .. }
+            | Self::Acknowledge { .. }
+            | Self::AcceptRisk { .. }
+            | Self::Close { .. }
+            | Self::AbandonMission { .. } => String::new(),
         }
     }
 
@@ -83,6 +97,13 @@ impl Act {
             Self::Hold { id, reason } => {
                 crate::mission::hold_in(store, actor, id, reason, &release_command(id))
             }
+            Self::Activate { .. }
+            | Self::Finish { .. }
+            | Self::AbandonInitiative { .. }
+            | Self::Acknowledge { .. }
+            | Self::AcceptRisk { .. }
+            | Self::Close { .. }
+            | Self::AbandonMission { .. } => Err(anyhow::anyhow!("not built yet")),
         }
     }
 }
