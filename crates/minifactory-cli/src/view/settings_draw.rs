@@ -1,4 +1,4 @@
-//! The Settings page of key `0`, drawn (DEC-0062): the six themes with a swatch of their
+//! The Settings page of key `,`, drawn (DEC-0062): the six themes with a swatch of their
 //! ten steps, the two switches of the home page, and the icon set.
 
 use ratatui::Frame;

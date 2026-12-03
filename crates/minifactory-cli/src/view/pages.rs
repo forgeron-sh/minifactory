@@ -18,7 +18,7 @@ pub enum Page {
     Missions,
     Sessions,
     Drives,
-    Notebooks,
+    Notes,
     Decisions,
     Questions,
     Settings,
@@ -32,7 +32,7 @@ impl Page {
         Self::Missions,
         Self::Sessions,
         Self::Drives,
-        Self::Notebooks,
+        Self::Notes,
         Self::Decisions,
         Self::Questions,
         Self::Settings,
@@ -46,7 +46,7 @@ impl Page {
             Self::Missions => "Missions",
             Self::Sessions => "Sessions",
             Self::Drives => "Drives",
-            Self::Notebooks => "Notebooks",
+            Self::Notes => "Notes",
             Self::Decisions => "Decisions",
             Self::Questions => "Questions",
             Self::Settings => "Settings",
@@ -62,15 +62,15 @@ impl Page {
             Self::Missions => Icon::Running,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
-            Self::Notebooks => Icon::Note,
+            Self::Notes => Icon::Note,
             Self::Decisions => Icon::Decision,
             Self::Questions => Icon::Wait,
             Self::Settings => Icon::Settings,
         }
     }
 
-    /// The key that shows the page, with DEC-0060's numbers; `0` is Settings.
-    pub const fn digit(self) -> char {
+    /// The key that shows the page: DEC-0060's numbers, and `,` for Settings (DEC-0068).
+    pub const fn key(self) -> char {
         match self {
             Self::Home => '1',
             Self::Inbox => '2',
@@ -78,15 +78,15 @@ impl Page {
             Self::Missions => '4',
             Self::Sessions => '5',
             Self::Drives => '6',
-            Self::Notebooks => '7',
+            Self::Notes => '7',
             Self::Decisions => '8',
             Self::Questions => '9',
-            Self::Settings => '0',
+            Self::Settings => ',',
         }
     }
 
-    pub fn from_digit(c: char) -> Option<Self> {
-        Self::ALL.into_iter().find(|page| page.digit() == c)
+    pub fn from_key(c: char) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.key() == c)
     }
 
     /// Whether the page can be a board and a list (`t`).
@@ -97,7 +97,7 @@ impl Page {
             | Self::Inbox
             | Self::Initiatives
             | Self::Drives
-            | Self::Notebooks
+            | Self::Notes
             | Self::Decisions
             | Self::Questions
             | Self::Settings => false,
@@ -174,7 +174,7 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
         ledger: vec![
             entry(Page::Drives, Some(snapshot.ledger.drives.len())),
             entry(
-                Page::Notebooks,
+                Page::Notes,
                 Some(
                     snapshot
                         .ledger
@@ -197,26 +197,31 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
                 ),
             ),
         ],
-        running: snapshot.running_count(),
+        running: snapshot.running.len(),
         queued: snapshot.queued.len(),
     }
 }
 
-/// Home's counts line: what `status` and `view --all` count.
+/// Home's counts line. `need you` and `queued` are what `status` and `view --all` count;
+/// `running` is the live sessions of "Running now", every role included, so the two agree
+/// (DEC-0068); `done` and `abandoned` split the Done section, so they add up to `status`'s
+/// `done`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {
     pub need: usize,
     pub running: usize,
     pub queued: usize,
     pub done: usize,
+    pub abandoned: usize,
 }
 
 pub fn counts(snapshot: &Snapshot) -> Counts {
     Counts {
         need: count(snapshot, Section::Waiting),
-        running: snapshot.running_count(),
+        running: snapshot.running.len(),
         queued: snapshot.queued.len(),
-        done: count(snapshot, Section::Done),
+        done: count(snapshot, Section::Done).saturating_sub(snapshot.abandoned_total),
+        abandoned: snapshot.abandoned_total,
     }
 }
 
@@ -232,6 +237,19 @@ pub struct InboxRow {
     pub short: String,
     pub age: String,
     pub mission: Option<String>,
+}
+
+/// The mark of an Inbox row, from the kind of its identifier.
+pub fn kind_icon(id: &str) -> Icon {
+    match crate::ui::kind_word(id) {
+        "mission" => Icon::Mission,
+        "question" => Icon::Question,
+        "alert" => Icon::Alert,
+        "initiative" => Icon::Initiative,
+        "decision" => Icon::Decision,
+        // What waits on the human and has no glyph of its own.
+        _ => Icon::Needs,
+    }
 }
 
 pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {

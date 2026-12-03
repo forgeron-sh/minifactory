@@ -3,6 +3,10 @@
 
 use std::num::NonZeroU32;
 
+use minifactory_model::debt::{Debt, DebtStatus};
+use minifactory_model::defect::{Defect, DefectStatus};
+use minifactory_model::note::{NoteAuthor, NoteBase, NoteScope};
+use minifactory_model::{DebtId, DefectId};
 use minifactory_model::{
     Decision, DecisionEvent, DecisionId, DecisionStatus, Declaration, Drive, DriveId, Ending,
     InitiativeEvent, InitiativeId, InitiativeStatus, Layout, Milestone, MilestoneId, Mission,
@@ -158,6 +162,119 @@ fn note(f: &Fixture, kind: NoteType, title: &str) -> String {
         .nth(1)
         .expect("an identifier")
         .to_owned()
+}
+
+/// A note of `kind` whose grade is `grade`: the level of an alert, the severity of a defect
+/// or a risk, the priority of a debt. None leaves the property unset.
+pub(super) fn graded(f: &Fixture, kind: NoteType, title: &str, grade: Option<&str>) -> String {
+    // The command always asks for the grade; a note without one is what `note import`
+    // writes, so it is written to the store the way the import does.
+    if grade.is_none() && matches!(kind, NoteType::Debt | NoteType::Defect) {
+        return unset_grade(f, kind, title);
+    }
+    let args = NoteWrite {
+        kind,
+        title: title.to_owned(),
+        body: None,
+        scope: "project".to_owned(),
+        links: if kind == NoteType::Alert {
+            vec!["MIS-0001".to_owned()]
+        } else {
+            Vec::new()
+        },
+        priority: grade.filter(|_| kind == NoteType::Debt).map(str::to_owned),
+        effort: matches!(kind, NoteType::Debt | NoteType::Defect).then(|| "S".to_owned()),
+        severity: grade
+            .filter(|_| matches!(kind, NoteType::Defect | NoteType::Risk))
+            .map(str::to_owned),
+        evidence: (kind == NoteType::Defect).then(|| "reproduced".to_owned()),
+        actor: matches!(kind, NoteType::Defect | NoteType::Risk).then(|| "normal use".to_owned()),
+        level: grade.filter(|_| kind == NoteType::Alert).map(str::to_owned),
+    };
+    let output = f
+        .here(|| crate::note::write(&args))
+        .unwrap_or_else(|err| panic!("{title}: {err:#}"));
+    output
+        .text()
+        .split_whitespace()
+        .nth(1)
+        .expect("an identifier")
+        .to_owned()
+}
+
+/// A debt or a defect whose priority or severity is not stored.
+fn unset_grade(f: &Fixture, kind: NoteType, title: &str) -> String {
+    let author = NoteAuthor {
+        role: human(),
+        session: None,
+    };
+    let base = || {
+        NoteBase::new(
+            title,
+            "",
+            NoteScope::Project,
+            author,
+            None,
+            Vec::new(),
+            f.now,
+        )
+        .expect("a base")
+    };
+    if kind == NoteType::Debt {
+        let id = f.store.allocate::<DebtId>(human()).expect("id");
+        let debt = Debt {
+            id,
+            base: base(),
+            status: DebtStatus::Open,
+            priority: None,
+            effort: None,
+            claims: Vec::new(),
+            record: None,
+        };
+        f.store
+            .append::<Debt>(id, None, &Record::Created(debt), human())
+            .expect("written");
+        id.to_string()
+    } else {
+        let id = f.store.allocate::<DefectId>(human()).expect("id");
+        let defect = Defect {
+            id,
+            base: base(),
+            status: DefectStatus::Open,
+            severity: None,
+            effort: None,
+            evidence: None,
+            actor: None,
+            claims: Vec::new(),
+            record: None,
+        };
+        f.store
+            .append::<Defect>(id, None, &Record::Created(defect), human())
+            .expect("written");
+        id.to_string()
+    }
+}
+
+/// Notes with every grade a row can show, and notes that have none: the titles say what
+/// each is.
+pub(super) fn graded_notes() -> Fixture {
+    let f = seeded();
+    for (kind, title, grade) in [
+        (NoteType::Alert, "critical alert", Some("critical")),
+        (NoteType::Alert, "warning alert", Some("warning")),
+        (NoteType::Defect, "high defect", Some("high")),
+        (NoteType::Defect, "ungraded defect", None),
+        (NoteType::Risk, "high risk", Some("high")),
+        (NoteType::Risk, "low risk", Some("low")),
+        (NoteType::Debt, "urgent debt", Some("urgent")),
+        (NoteType::Debt, "medium debt", Some("medium")),
+        (NoteType::Debt, "unprioritised debt", None),
+        (NoteType::Note, "plain note", None),
+        (NoteType::Trap, "a trap", None),
+    ] {
+        graded(&f, kind, title, grade);
+    }
+    f
 }
 
 /// The ledger of every kind: four initiatives (one of each status), seven drives, thirteen
@@ -450,6 +567,42 @@ fn notes_are_newest_first() {
 }
 
 #[test]
+fn a_note_row_has_the_grade_of_its_type_and_none_where_the_type_or_the_note_has_none() {
+    let f = graded_notes();
+    let rows = notes(&snapshot(&f), f.now);
+    let grade = |title: &str| {
+        rows.iter()
+            .find(|row| row.title == title)
+            .unwrap_or_else(|| panic!("{title}"))
+            .grade()
+    };
+    for (title, expected) in [
+        ("critical alert", Some("critical")),
+        ("warning alert", Some("warning")),
+        ("high defect", Some("high")),
+        ("high risk", Some("high")),
+        ("low risk", Some("low")),
+        ("urgent debt", Some("urgent")),
+        ("medium debt", Some("medium")),
+        // A stored value of none, and the types that have no such property.
+        ("ungraded defect", None),
+        ("unprioritised debt", None),
+        ("plain note", None),
+        ("a trap", None),
+    ] {
+        assert_eq!(grade(title), expected, "{title}");
+    }
+    // The property each grade comes from, so a filter on one field sees only its types.
+    let by = |title: &str| rows.iter().find(|row| row.title == title).expect(title);
+    assert_eq!(by("critical alert").level, Some("critical"));
+    assert_eq!(by("critical alert").severity, None);
+    assert_eq!(by("high risk").severity, Some("high"));
+    assert_eq!(by("high risk").priority, None);
+    assert_eq!(by("urgent debt").priority, Some("urgent"));
+    assert_eq!(by("urgent debt").level, None);
+}
+
+#[test]
 fn a_decision_row_has_its_state_and_decisions_are_ordered_by_identifier_highest_first() {
     let f = ledger();
     let rows = decisions(&snapshot(&f));
@@ -514,40 +667,37 @@ fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_an
     assert_eq!(count(Page::Initiatives), Some(4));
     assert_eq!(count(Page::Drives), Some(7));
     // Seven notes are not closed: open, active, raised and acknowledged.
-    assert_eq!(count(Page::Notebooks), Some(7));
+    assert_eq!(count(Page::Notes), Some(7));
     assert_eq!(count(Page::Decisions), Some(5));
     // Three are open: the two of this store, and the one `seeded()` asks.
     assert_eq!(count(Page::Questions), Some(3));
     let pages: Vec<Page> = side.ledger.iter().map(|entry| entry.page).collect();
     assert_eq!(
         pages,
-        [
-            Page::Drives,
-            Page::Notebooks,
-            Page::Decisions,
-            Page::Questions
-        ]
+        [Page::Drives, Page::Notes, Page::Decisions, Page::Questions]
     );
     let pages: Vec<Page> = side.workshop.iter().map(|entry| entry.page).collect();
     assert_eq!(pages, [Page::Initiatives, Page::Missions, Page::Sessions]);
 }
 
 #[test]
-fn the_pages_have_the_digits_of_dec_0060() {
-    for (page, digit) in [
+fn the_pages_have_the_keys_of_dec_0068() {
+    for (page, key) in [
         (Page::Home, '1'),
         (Page::Inbox, '2'),
         (Page::Initiatives, '3'),
         (Page::Missions, '4'),
         (Page::Sessions, '5'),
         (Page::Drives, '6'),
-        (Page::Notebooks, '7'),
+        (Page::Notes, '7'),
         (Page::Decisions, '8'),
         (Page::Questions, '9'),
-        (Page::Settings, '0'),
+        (Page::Settings, ','),
     ] {
-        assert_eq!(page.digit(), digit);
-        assert_eq!(Page::from_digit(digit), Some(page));
+        assert_eq!(page.key(), key);
+        assert_eq!(Page::from_key(key), Some(page));
     }
-    assert_eq!(Page::from_digit('x'), None);
+    // `0` is no page's key until the Project page has it.
+    assert_eq!(Page::from_key('0'), None);
+    assert_eq!(Page::from_key('x'), None);
 }

@@ -78,6 +78,15 @@ fn entry<I: NumberedId>(
 }
 
 impl Entry {
+    /// The value of the property `name` the type has, none when the type has no such
+    /// property or the stored note has no value.
+    pub(crate) fn property(&self, name: &str) -> Option<&'static str> {
+        self.properties
+            .iter()
+            .find(|(property, _)| *property == name)
+            .and_then(|(_, value)| *value)
+    }
+
     /// The entities the note links to, in the order of its links.
     pub(crate) fn entity_links(&self) -> Vec<EntityId> {
         self.links
@@ -578,9 +587,9 @@ pub(crate) fn live_at(store: &Store, scope: NoteScope) -> Result<Vec<Entry>, Fai
 }
 
 /// Every note of the six types, not the questions, in the order of `notes`: what the
-/// Notebooks page of the view lists. A ref that cannot be read is left to `notes`, which
+/// Notes page of the view lists. A ref that cannot be read is left to `notes`, which
 /// names it.
-pub(crate) fn notebook(store: &Store) -> Result<Vec<Entry>, Failure> {
+pub(crate) fn typed(store: &Store) -> Result<Vec<Entry>, Failure> {
     let mut entries = Vec::new();
     let mut strays = Vec::new();
     for kind in ListedType::value_variants() {

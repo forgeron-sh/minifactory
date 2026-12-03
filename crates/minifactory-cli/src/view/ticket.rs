@@ -71,7 +71,7 @@ impl Kind {
             Self::Decision => "Decisions",
             Self::Question => "Questions",
             Self::Initiative => "Initiatives",
-            Self::Note => "Notebooks",
+            Self::Note => "Notes",
             Self::Other => "Records",
         }
     }

@@ -10,7 +10,7 @@ use super::icons::IconSet;
 use super::model::{Section, count, read};
 use super::pages::{
     MissionColumn, Page, SessionColumn, counts, inbox, mission_column, mission_glyph, missions,
-    session_column, sessions, sidebar,
+    running_now, session_column, sessions, sidebar,
 };
 use super::tests::{Fixture, seeded};
 
@@ -259,12 +259,14 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
     let snapshot = read(&f.store, f.now).expect("reads");
     let side = sidebar(&snapshot);
     let n = counts(&snapshot);
-    assert_eq!(side.running, snapshot.running_count());
+    // What "Running now" lists, the stale session of the fixture included.
+    assert_eq!(side.running, running_now(&snapshot, snapshot.read_at).len());
     assert_eq!(side.queued, snapshot.queued.len());
     assert_eq!(n.running, side.running);
     assert_eq!(n.queued, side.queued);
     assert_eq!(n.need, count(&snapshot, Section::Waiting));
-    assert_eq!(n.done, count(&snapshot, Section::Done));
+    // Done and abandoned are the one count of `status` told apart.
+    assert_eq!(n.done + n.abandoned, count(&snapshot, Section::Done));
     let entries: Vec<(Page, Option<usize>)> = side
         .top
         .iter()
@@ -282,7 +284,7 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
             (Page::Sessions, Some(snapshot.sessions.len())),
             (Page::Drives, Some(snapshot.ledger.drives.len())),
             (
-                Page::Notebooks,
+                Page::Notes,
                 Some(snapshot.ledger.notes.iter().filter(|n| n.live).count())
             ),
             (Page::Decisions, Some(snapshot.ledger.decisions.len())),
@@ -333,4 +335,83 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
         count(&snapshot, Section::Waiting),
         "one count for the sidebar, Home and status"
     );
+}
+
+/// The three counts that must agree, and `status`'s own `running` line.
+fn running_counts(f: &Fixture) -> (usize, usize, usize, usize, String) {
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let status = f.here(crate::status::run).expect("status").text();
+    let line = status
+        .lines()
+        .find(|line| line.starts_with("running "))
+        .expect("a running line")
+        .to_owned();
+    (
+        sidebar(&snapshot).running,
+        counts(&snapshot).running,
+        running_now(&snapshot, snapshot.read_at).len(),
+        snapshot.running_count(),
+        line,
+    )
+}
+
+#[test]
+fn a_running_steward_with_no_running_mission_counts_one_and_status_still_counts_none() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    f.steward_session(now - 60, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
+    let (side, home, rows, missions, status) = running_counts(&f);
+    assert_eq!((side, home, rows), (1, 1, 1));
+    // The mission-placed count keeps its meaning for `status` and `view --all`.
+    assert_eq!(missions, 0);
+    assert_eq!(status, "running 0");
+}
+
+#[test]
+fn two_live_sessions_on_one_mission_and_a_stale_one_each_count_once_as_a_row() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let live = [SessionEvent::Heartbeat { at: at(now - 5) }];
+    let (working, milestones) = f.mission("Two sessions", 1);
+    f.declare(
+        working,
+        vec![
+            Declaration::Validate,
+            Declaration::Milestone(MilestoneEvent::Started {
+                milestone: milestones[0],
+            }),
+        ],
+    );
+    f.session(working, Role::Coder, "laptop", now - 60, &live);
+    f.session(working, Role::Reviewer, "desk", now - 50, &live);
+    let (side, home, rows, missions, status) = running_counts(&f);
+    assert_eq!((side, home, rows), (2, 2, 2));
+    assert_eq!(missions, 1);
+    assert_eq!(status, "running 1");
+
+    // A stale session is a row of "Running now" too, and counts as one.
+    let (silent, milestones) = f.mission("Silent", 1);
+    f.to_review(silent, &milestones);
+    f.session(silent, Role::Reviewer, "desk", now - 5000, &[]);
+    let (side, home, rows, missions, status) = running_counts(&f);
+    assert_eq!((side, home, rows), (3, 3, 3));
+    assert_eq!(missions, 2);
+    assert_eq!(status, "running 2");
+}
+
+#[test]
+fn done_and_abandoned_missions_under_done_are_counted_apart_and_add_up_to_status() {
+    let f = Fixture::empty();
+    let merged = f.done_mission("Merged");
+    f.merge_branch(merged);
+    let (dropped, _) = f.mission("Dropped", 1);
+    f.declare(dropped, vec![Declaration::Abandon]);
+    let (another, _) = f.mission("Dropped too", 1);
+    f.declare(another, vec![Declaration::Abandon]);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let n = counts(&snapshot);
+    assert_eq!((n.done, n.abandoned), (1, 2));
+    assert_eq!(count(&snapshot, Section::Done), 3);
+    let status = f.here(crate::status::run).expect("status").text();
+    assert!(status.lines().any(|line| line == "done 3"), "{status}");
 }

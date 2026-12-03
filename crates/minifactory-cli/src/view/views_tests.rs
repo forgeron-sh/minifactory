@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use minifactory_model::{Ending, MissionId, Role, SessionEnd, SessionEvent, Timestamp};
 
-use super::ledger_tests::ledger;
+use super::ledger_tests::{graded_notes, ledger};
 use super::model::{Snapshot, read};
 use super::pages::{missions, sessions};
 use super::tests::Fixture;
@@ -27,7 +27,7 @@ const DEFAULT_NAMES: [(ViewPage, &[&str]); 7] = [
         &["All", "Running", "Waiting", "Ended", "Failed"],
     ),
     (ViewPage::Drives, &["All", "Active", "Shared", "Cleaned"]),
-    (ViewPage::Notebooks, &["All", "Open", "Fixed"]),
+    (ViewPage::Notes, &["All", "Open", "Fixed"]),
     (
         ViewPage::Decisions,
         &["All", "Accepted", "Pending", "Expired", "Rejected"],
@@ -144,7 +144,7 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
             ],
         ),
         (
-            ViewPage::Notebooks,
+            ViewPage::Notes,
             &[
                 ("type", &["note", "defect", "debt", "risk", "trap", "alert"]),
                 (
@@ -163,6 +163,9 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
                     ],
                 ),
                 ("scope", &["project", "initiative", "mission"]),
+                ("level", &["warning", "critical"]),
+                ("severity", &["critical", "high", "medium", "low"]),
+                ("priority", &["urgent", "high", "medium", "low"]),
             ],
         ),
         (
@@ -374,7 +377,7 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
     assert!(shared.iter().all(|row| row.scope == "project"));
 
     let note_rows = || notes(&snapshot, f.now);
-    let view = |name: &str| view_of(ViewPage::Notebooks, name);
+    let view = |name: &str| view_of(ViewPage::Notes, name);
     assert_eq!(
         filter_notes(note_rows(), &view("All")).len(),
         note_rows().len()
@@ -548,4 +551,72 @@ fn the_questions_and_notes_filters_read_who_asked_whether_it_blocks_and_the_scop
     };
     assert_eq!(typed("defect"), 2);
     assert_eq!(typed("alert"), 3);
+}
+
+/// The titles of the notes `filter` keeps, over the notes of `graded_notes`.
+fn kept_by(filter: Filter) -> BTreeSet<String> {
+    let f = graded_notes();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    filter_notes(notes(&snapshot, f.now), &View::own("test", filter))
+        .into_iter()
+        .map(|row| row.title)
+        .collect()
+}
+
+fn titles(words: &[&str]) -> BTreeSet<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+#[test]
+fn a_view_on_level_keeps_the_alerts_of_that_level_and_drops_every_other_type() {
+    assert_eq!(
+        kept_by(Filter::of(&[(Field::Level, &["critical"])])),
+        titles(&["critical alert"])
+    );
+    assert_eq!(
+        kept_by(Filter::of(&[(Field::Level, &["warning", "critical"])])),
+        titles(&["critical alert", "warning alert"])
+    );
+}
+
+#[test]
+fn a_view_on_severity_keeps_the_defects_and_risks_of_that_severity_and_drops_the_debts() {
+    assert_eq!(
+        kept_by(Filter::of(&[(Field::Severity, &["high"])])),
+        titles(&["high defect", "high risk"])
+    );
+    // A defect whose severity is none is dropped by any set on the field.
+    assert_eq!(
+        kept_by(Filter::of(&[(
+            Field::Severity,
+            &["critical", "high", "medium", "low"]
+        )])),
+        titles(&["high defect", "high risk", "low risk"])
+    );
+}
+
+#[test]
+fn a_view_on_priority_keeps_the_debts_of_that_priority_and_drops_a_debt_with_none() {
+    assert_eq!(
+        kept_by(Filter::of(&[(Field::Priority, &["urgent"])])),
+        titles(&["urgent debt"])
+    );
+    assert_eq!(
+        kept_by(Filter::of(&[(
+            Field::Priority,
+            &["urgent", "high", "medium", "low"]
+        )])),
+        titles(&["urgent debt", "medium debt"])
+    );
+}
+
+#[test]
+fn the_new_fields_combine_with_the_type_by_intersection() {
+    assert_eq!(
+        kept_by(Filter::of(&[
+            (Field::Type, &["risk"]),
+            (Field::Severity, &["high"])
+        ])),
+        titles(&["high risk"])
+    );
 }

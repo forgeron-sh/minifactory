@@ -181,7 +181,7 @@ pub enum Origin {
     Decision,
     /// A row of Questions: an open one is answered.
     Question,
-    /// A row of Initiatives, Drives or Notebooks: nothing there is an item of DEC-0028.
+    /// A row of Initiatives, Drives or Notes: nothing there is an item of DEC-0028.
     Record,
 }
 
@@ -216,7 +216,7 @@ pub struct App {
     pub missions: Cursor,
     pub sessions: Cursor,
     pub drives: Cursor,
-    pub notebooks: Cursor,
+    pub notes: Cursor,
     pub decisions: Cursor,
     pub questions: Cursor,
     pub settings_page: Cursor,
@@ -297,7 +297,7 @@ impl App {
             missions: Cursor::default(),
             sessions: Cursor::default(),
             drives: Cursor::default(),
-            notebooks: Cursor::default(),
+            notes: Cursor::default(),
             decisions: Cursor::default(),
             questions: Cursor::default(),
             settings_page: Cursor::default(),
@@ -418,7 +418,7 @@ impl App {
                 .map(Vec::len)
                 .sum(),
             ViewPage::Drives => filter_drives(drives(&self.snapshot, now), view).len(),
-            ViewPage::Notebooks => filter_notes(notes(&self.snapshot, now), view).len(),
+            ViewPage::Notes => filter_notes(notes(&self.snapshot, now), view).len(),
             ViewPage::Decisions => filter_decisions(decisions(&self.snapshot), view).len(),
             ViewPage::Questions => filter_questions(questions(&self.snapshot, now), view).len(),
         }
@@ -458,7 +458,7 @@ impl App {
     pub fn notes_shown(&self) -> Vec<NoteRow> {
         filter_notes(
             notes(&self.snapshot, self.now()),
-            &self.current_view(ViewPage::Notebooks),
+            &self.current_view(ViewPage::Notes),
         )
     }
 
@@ -551,7 +551,7 @@ impl App {
             Page::Missions => &self.missions,
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
-            Page::Notebooks => &self.notebooks,
+            Page::Notes => &self.notes,
             Page::Decisions => &self.decisions,
             Page::Questions => &self.questions,
             Page::Settings => &self.settings_page,
@@ -566,7 +566,7 @@ impl App {
             Page::Missions => &mut self.missions,
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
-            Page::Notebooks => &mut self.notebooks,
+            Page::Notes => &mut self.notes,
             Page::Decisions => &mut self.decisions,
             Page::Questions => &mut self.questions,
             Page::Settings => &mut self.settings_page,
@@ -584,7 +584,11 @@ impl App {
             Layout::List => Shape::List(lens.iter().sum()),
         };
         match page {
-            Page::Home | Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
+            // Home's selection runs through "Needs you", then "Running now".
+            Page::Home => {
+                Shape::List(inbox(&self.snapshot, now).len() + self.snapshot.running.len())
+            }
+            Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
             Page::Missions => columns(
                 self.missions_shown().iter().map(Vec::len).collect(),
                 self.missions_layout,
@@ -595,7 +599,7 @@ impl App {
             ),
             Page::Initiatives => Shape::List(self.initiatives_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
-            Page::Notebooks => Shape::List(self.notes_shown().len()),
+            Page::Notes => Shape::List(self.notes_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Questions => Shape::List(self.questions_shown().len()),
             Page::Settings => Shape::List(super::settings_draw::ROWS),
@@ -613,7 +617,20 @@ impl App {
                 .then(|| lens.iter().take(cursor.col).sum::<usize>() + row)
         };
         match self.page {
-            Page::Home | Page::Inbox => {
+            Page::Home => {
+                let rows = inbox(&self.snapshot, now);
+                match rows.get(cursor.list) {
+                    Some(row) => Some(picked(&row.id, Origin::Inbox)),
+                    // A live session: its ticket opens, and none of the acts of DEC-0028
+                    // is for it.
+                    None => cursor
+                        .list
+                        .checked_sub(rows.len())
+                        .and_then(|at| self.snapshot.running.get(at))
+                        .map(|session| picked(&session.id.to_string(), Origin::Session)),
+                }
+            }
+            Page::Inbox => {
                 let rows = inbox(&self.snapshot, now);
                 rows.get(cursor.list).map(|row| Picked {
                     id: row.id.clone(),
@@ -652,7 +669,7 @@ impl App {
                 .drives_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
-            Page::Notebooks => self
+            Page::Notes => self
                 .notes_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
@@ -719,7 +736,7 @@ impl App {
                 if self.view_key(key) {
                     return Flow::Continue;
                 }
-                if self.digit(key) {
+                if self.page_key(key) {
                     return Flow::Continue;
                 }
                 action(key).map_or(Flow::Continue, |action| self.handle(action))
@@ -928,18 +945,17 @@ impl App {
         }
     }
 
-    /// A digit in browsing: it shows the page it numbers. The numbers of the pages that
-    /// do not exist yet do nothing. With a record open, no digit does anything.
-    fn digit(&mut self, key: KeyEvent) -> bool {
+    /// A page key in browsing, a digit or `,`: it closes every open ticket and shows the
+    /// page it names. `0` names no page yet and does nothing, the tickets staying.
+    fn page_key(&mut self, key: KeyEvent) -> bool {
         let KeyCode::Char(c) = key.code else {
             return false;
         };
-        if !c.is_ascii_digit() || !key.modifiers.is_empty() {
+        if !(c.is_ascii_digit() || c == ',') || !key.modifiers.is_empty() {
             return false;
         }
-        if self.tickets.is_empty()
-            && let Some(page) = Page::from_digit(c)
-        {
+        if let Some(page) = Page::from_key(c) {
+            self.tickets.clear();
             self.page = page;
             self.focus = Focus::Content;
         }
@@ -1230,7 +1246,7 @@ impl App {
                 | Page::Inbox
                 | Page::Initiatives
                 | Page::Drives
-                | Page::Notebooks
+                | Page::Notes
                 | Page::Decisions
                 | Page::Questions
                 | Page::Settings => {}
@@ -1283,7 +1299,7 @@ impl App {
             | Page::Inbox
             | Page::Initiatives
             | Page::Drives
-            | Page::Notebooks
+            | Page::Notes
             | Page::Decisions
             | Page::Questions
             | Page::Settings => return,

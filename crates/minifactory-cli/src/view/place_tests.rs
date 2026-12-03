@@ -201,6 +201,9 @@ fn everything() -> Everything {
     let merged = f.done_mission("Merged");
     f.merge_branch(merged);
     expected.push((merged, Section::Done));
+    let (abandoned, _) = f.mission("Abandoned", 1);
+    f.declare(abandoned, vec![Declaration::Abandon]);
+    expected.push((abandoned, Section::Done));
     Everything { f, expected }
 }
 
@@ -269,8 +272,13 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
     // `view`: Home's counts line, and the sidebar's Inbox count and its two counts.
     let snapshot = read(&f.store, f.now).expect("reads");
     let screen = rendered(&App::new(snapshot).with_look(Look::still()));
+    // Home counts the live sessions, which are the three rows of "Running now": the review
+    // that asks, the coder at work, and the leftover of a done mission. Done and abandoned
+    // are told apart, and add up to `status`'s done.
+    let (live, abandoned) = (3, 1);
     let header = format!(
-        "◆ {waiting} need you    ◍ {running} running    ○ {queued} queued    ● {done} done"
+        "◆ {waiting} need you    ◍ {live} running    ○ {queued} queued    ● {} done    ⊘ {abandoned} abandoned",
+        done - abandoned
     );
     assert!(screen.contains(&header), "{header}\n{screen}");
     assert_eq!(
@@ -278,7 +286,7 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
         format!("Inbox {waiting}"),
         "{screen}"
     );
-    for side in [format!("◍ {running} running"), format!("○ {queued} queued")] {
+    for side in [format!("◍ {live} running"), format!("○ {queued} queued")] {
         assert!(
             screen
                 .lines()
@@ -355,4 +363,37 @@ fn a_mission_counts_once_under_needs_you_however_many_questions_or_reasons_it_ha
     // Two questions, one held row and one question on the held mission: four rows, two missions.
     assert_eq!(items(&snapshot, Section::Waiting, f.now).len(), 4);
     assert_eq!(count(&snapshot, Section::Waiting), 2);
+}
+
+#[test]
+fn a_running_steward_shows_one_running_on_the_sidebar_and_on_home_and_one_row_of_running_now() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    f.steward_session(
+        now - 60,
+        &[SessionEvent::Heartbeat {
+            at: Timestamp::from_unix_seconds(now - 5),
+        }],
+    );
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let screen = rendered(&App::new(snapshot).with_look(Look::still()));
+    // Home's counts line and the sidebar's count both say 1.
+    assert!(screen.contains("◍ 1 running"), "{screen}");
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.trim_start().starts_with("◍ 1 running")),
+        "the sidebar:\n{screen}"
+    );
+    assert!(!screen.contains("◍ 0 running"), "{screen}");
+    // "Running now" holds the one row, which is the steward's, bound to the project.
+    let rows = screen
+        .lines()
+        .filter(|line| line.contains("steward") && line.contains("SES-0001"))
+        .count();
+    assert_eq!(rows, 1, "{screen}");
+    assert!(!screen.contains("Nothing runs."), "{screen}");
+    // `status` keeps counting missions.
+    let status = f.here(crate::status::run).expect("status").text();
+    assert!(status.lines().any(|line| line == "running 0"), "{status}");
 }

@@ -247,13 +247,17 @@ pub fn parse(text: &str) -> Result<BTreeMap<ViewPage, Vec<View>>, String> {
             None => Err(fault(format!("{key} is required"))),
         };
         let word = text_of("page")?;
-        let page = ViewPage::parse(word).ok_or_else(|| {
-            let known: Vec<&str> = ViewPage::ALL.iter().map(|page| page.key()).collect();
-            fault(format!(
-                "unknown page {word:?}, the pages are {}",
-                known.join(", ")
-            ))
-        })?;
+        // The first version of the file named the page `notebooks`: it is read as Notes and
+        // written as `notes` at the next save, so a human's views survive the rename.
+        let page = ViewPage::parse(word)
+            .or_else(|| (word == "notebooks").then_some(ViewPage::Notes))
+            .ok_or_else(|| {
+                let known: Vec<&str> = ViewPage::ALL.iter().map(|page| page.key()).collect();
+                fault(format!(
+                    "unknown page {word:?}, the pages are {}",
+                    known.join(", ")
+                ))
+            })?;
         let name = text_of("name")?.trim();
         if name.is_empty() {
             return Err(fault("name is empty".to_owned()));

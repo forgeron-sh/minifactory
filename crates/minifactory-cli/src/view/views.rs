@@ -15,7 +15,7 @@ pub enum ViewPage {
     Missions,
     Sessions,
     Drives,
-    Notebooks,
+    Notes,
     Decisions,
     Questions,
 }
@@ -26,7 +26,7 @@ impl ViewPage {
         Self::Missions,
         Self::Sessions,
         Self::Drives,
-        Self::Notebooks,
+        Self::Notes,
         Self::Decisions,
         Self::Questions,
     ];
@@ -38,7 +38,7 @@ impl ViewPage {
             Self::Missions => "missions",
             Self::Sessions => "sessions",
             Self::Drives => "drives",
-            Self::Notebooks => "notebooks",
+            Self::Notes => "notes",
             Self::Decisions => "decisions",
             Self::Questions => "questions",
         }
@@ -56,7 +56,7 @@ impl ViewPage {
             Page::Missions => Some(Self::Missions),
             Page::Sessions => Some(Self::Sessions),
             Page::Drives => Some(Self::Drives),
-            Page::Notebooks => Some(Self::Notebooks),
+            Page::Notes => Some(Self::Notes),
             Page::Decisions => Some(Self::Decisions),
             Page::Questions => Some(Self::Questions),
             Page::Home | Page::Inbox | Page::Settings => None,
@@ -103,7 +103,7 @@ impl ViewPage {
                 ),
                 (Field::State, &["active", "cleaned"]),
             ],
-            Self::Notebooks => &[
+            Self::Notes => &[
                 (
                     Field::Type,
                     &["note", "defect", "debt", "risk", "trap", "alert"],
@@ -124,6 +124,9 @@ impl ViewPage {
                     ],
                 ),
                 (Field::Scope, &["project", "initiative", "mission"]),
+                (Field::Level, &["warning", "critical"]),
+                (Field::Severity, &["critical", "high", "medium", "low"]),
+                (Field::Priority, &["urgent", "high", "medium", "low"]),
             ],
             Self::Decisions => &[(
                 Field::State,
@@ -153,6 +156,9 @@ pub enum Field {
     Status,
     Blocking,
     AskedBy,
+    Level,
+    Severity,
+    Priority,
 }
 
 impl Field {
@@ -168,6 +174,9 @@ impl Field {
             Self::Status => "status",
             Self::Blocking => "blocking",
             Self::AskedBy => "asked_by",
+            Self::Level => "level",
+            Self::Severity => "severity",
+            Self::Priority => "priority",
         }
     }
 }
@@ -253,7 +262,7 @@ pub fn defaults(page: ViewPage) -> Vec<View> {
             named("Shared", &[(Field::Scope, &["project"])]),
             state("Cleaned", &["cleaned"]),
         ],
-        ViewPage::Notebooks => vec![
+        ViewPage::Notes => vec![
             all,
             named(
                 "Open",
@@ -301,7 +310,10 @@ fn mission_value(card: &MissionCard, field: Field) -> Option<&str> {
         | Field::Type
         | Field::Status
         | Field::Blocking
-        | Field::AskedBy => None,
+        | Field::AskedBy
+        | Field::Level
+        | Field::Severity
+        | Field::Priority => None,
     }
 }
 
@@ -315,7 +327,10 @@ fn session_value(card: &SessionCard, field: Field) -> Option<&str> {
         | Field::Type
         | Field::Status
         | Field::Blocking
-        | Field::AskedBy => None,
+        | Field::AskedBy
+        | Field::Level
+        | Field::Severity
+        | Field::Priority => None,
     }
 }
 
@@ -329,7 +344,10 @@ fn initiative_value(row: &InitiativeRow, field: Field) -> Option<&str> {
         | Field::Type
         | Field::Status
         | Field::Blocking
-        | Field::AskedBy => None,
+        | Field::AskedBy
+        | Field::Level
+        | Field::Severity
+        | Field::Priority => None,
     }
 }
 
@@ -343,7 +361,10 @@ fn drive_value(row: &DriveRow, field: Field) -> Option<&str> {
         | Field::Type
         | Field::Status
         | Field::Blocking
-        | Field::AskedBy => None,
+        | Field::AskedBy
+        | Field::Level
+        | Field::Severity
+        | Field::Priority => None,
     }
 }
 
@@ -352,6 +373,9 @@ fn note_value(row: &NoteRow, field: Field) -> Option<&str> {
         Field::Type => Some(row.word),
         Field::Status => Some(row.status),
         Field::Scope => Some(row.scope_kind),
+        Field::Level => row.level,
+        Field::Severity => row.severity,
+        Field::Priority => row.priority,
         Field::State
         | Field::Lane
         | Field::Difficulty
@@ -371,7 +395,10 @@ fn decision_value(row: &DecisionRow, field: Field) -> Option<&str> {
         | Field::Type
         | Field::Status
         | Field::Blocking
-        | Field::AskedBy => None,
+        | Field::AskedBy
+        | Field::Level
+        | Field::Severity
+        | Field::Priority => None,
     }
 }
 
@@ -385,7 +412,10 @@ fn question_value(row: &QuestionRow, field: Field) -> Option<&str> {
         | Field::Role
         | Field::Scope
         | Field::Type
-        | Field::Status => None,
+        | Field::Status
+        | Field::Level
+        | Field::Severity
+        | Field::Priority => None,
     }
 }
 

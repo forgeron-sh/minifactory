@@ -6,7 +6,7 @@ use minifactory_model::{Decision, DecisionId, DecisionStatus, Question, Question
 use super::act_tests::{acting, k, play, play_as, typed, with_y};
 use super::icons::IconSet;
 use super::ledger::{DecisionRow, decisions, drives, initiatives, notes, questions};
-use super::ledger_tests::ledger;
+use super::ledger_tests::{graded_notes, ledger};
 use super::model::read;
 use super::pages::Page;
 use super::screen_tests::{key, refs, screen_of};
@@ -79,7 +79,7 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
             "Sessions",
             "Ledger",
             "Drives",
-            "Notebooks",
+            "Notes",
             "Decisions",
             "Questions",
             "Settings",
@@ -94,7 +94,7 @@ fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages
         for (word, count) in [
             ("Initiatives", "4"),
             ("Drives", "7"),
-            ("Notebooks", "7"),
+            ("Notes", "7"),
             ("Decisions", "5"),
             ("Questions", "3"),
         ] {
@@ -120,7 +120,7 @@ const SIDEBAR_WORDS: [&str; 11] = [
     "Sessions",
     "Ledger",
     "Drives",
-    "Notebooks",
+    "Notes",
     "Decisions",
     "Questions",
 ];
@@ -237,25 +237,122 @@ fn drives_are_listed_with_scope_state_and_last_save() {
 }
 
 #[test]
-fn notebooks_are_listed_with_type_status_scope_and_title() {
+fn notes_are_listed_with_type_grade_status_scope_and_title() {
     let f = ledger();
-    for width in [120, 170] {
+    for width in [120, 140, 170] {
         let screen = page(&f, "7", width);
-        assert!(lines_of(&screen)[1].contains("Notebooks"), "{screen}");
+        assert!(
+            lines_of(&screen)[1].contains("Notes · questions are on page 9"),
+            "{screen}"
+        );
         let snapshot = read(&f.store, f.now).expect("reads");
         let rows = notes(&snapshot, snapshot.read_at);
         assert_eq!(rows.len(), 13);
         let mut previous = 0;
         for row in &rows {
-            in_order(
-                &screen,
-                &row.id,
-                &["✎", &row.id, &row.title, row.word, row.status, &row.scope],
-            );
+            // The grade, when the row has one, sits between the type and the status. At 120
+            // columns the longest rows have no room for the first pill, which the list
+            // leaves out before the others.
+            let mut words = vec!["✎", &row.id, &row.title];
+            if width > 120 {
+                words.push(row.word);
+            }
+            words.extend(row.grade());
+            words.extend([row.status, &row.scope]);
+            in_order(&screen, &row.id, &words);
             let (index, _) = row_of(&screen, &row.id);
             assert!(index > previous, "{}", row.id);
             previous = index;
         }
+    }
+}
+
+const GRADES: [&str; 7] = [
+    "critical", "urgent", "high", "medium", "low", "warning", "none",
+];
+
+#[test]
+fn a_row_of_notes_shows_its_level_severity_or_priority_as_a_pill_between_type_and_status() {
+    let f = graded_notes();
+    let screen = page(&f, "7", 170);
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let rows = notes(&snapshot, snapshot.read_at);
+    let id_of = |title: &str| {
+        rows.iter()
+            .find(|row| row.title == title)
+            .map(|row| row.id.clone())
+            .expect(title)
+    };
+    for (title, word, grade, status) in [
+        ("critical alert", "alert", "critical", "raised"),
+        ("high defect", "defect", "high", "open"),
+        ("high risk", "risk", "high", "open"),
+        ("urgent debt", "debt", "urgent", "open"),
+    ] {
+        in_order(&screen, &id_of(title), &[title, word, grade, status]);
+    }
+    // A note, a trap, and a debt or a defect with no stored value have no grade pill.
+    for title in [
+        "plain note",
+        "a trap",
+        "unprioritised debt",
+        "ungraded defect",
+    ] {
+        let id = id_of(title);
+        let (_, line) = row_of(&screen, &id);
+        let after = &line[line.find(title).expect(title) + title.len()..];
+        for grade in GRADES {
+            assert!(!after.contains(grade), "{title}: {line}");
+        }
+    }
+}
+
+#[test]
+fn a_grade_is_red_when_critical_or_urgent_orange_when_high_yellow_when_warning_or_medium_and_dim_when_low()
+ {
+    use super::draw::{Tone, grade_tone};
+    for (grade, tone) in [
+        ("critical", Tone::Red),
+        ("urgent", Tone::Red),
+        ("high", Tone::Orange),
+        ("warning", Tone::Yellow),
+        ("medium", Tone::Yellow),
+        ("low", Tone::Dim),
+    ] {
+        assert_eq!(grade_tone(grade), tone, "{grade}");
+    }
+}
+
+/// The page's first name, spelled in two parts so the sources hold it nowhere.
+const OLD_WORD: &str = concat!("Note", "books");
+
+#[test]
+fn the_ticket_of_a_note_has_notes_in_its_breadcrumb_and_no_screen_says_notebooks() {
+    let f = ledger();
+    let mut app = app_of(&f);
+    press_all(&mut app, vec![k('7'), key(KeyCode::Enter)]);
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("Notes ›"), "{screen}");
+    assert!(!screen.contains(OLD_WORD), "{screen}");
+    // Every page, and the help, never use the word.
+    for digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9', ','] {
+        let mut app = app_of(&f);
+        press_all(&mut app, vec![k(digit)]);
+        let screen = screen_of(&render(&app, 170, 40, false));
+        assert!(!screen.contains(OLD_WORD), "{digit}:\n{screen}");
+        press_all(&mut app, vec![k('?')]);
+        let help = screen_of(&render(&app, 170, 40, false));
+        assert!(!help.contains(OLD_WORD), "help on {digit}:\n{help}");
+        assert!(help.contains("Notes"), "help on {digit}:\n{help}");
+        // Settings is on the comma, and no line of the help gives it the digit it had.
+        assert!(
+            help.lines().any(|line| line.contains(",         Settings")),
+            "help on {digit}:\n{help}"
+        );
+        assert!(
+            !help.contains("0         Settings"),
+            "help on {digit}:\n{help}"
+        );
     }
 }
 
@@ -325,7 +422,7 @@ fn keys_3_6_7_8_and_9_show_the_ledger_pages_from_every_page() {
     for (digit, page, title) in [
         ('3', Page::Initiatives, "Initiatives"),
         ('6', Page::Drives, "Drives"),
-        ('7', Page::Notebooks, "Notebooks"),
+        ('7', Page::Notes, "Notes"),
         ('8', Page::Decisions, "Decisions"),
         ('9', Page::Questions, "Questions"),
     ] {
@@ -403,7 +500,7 @@ fn the_pages_say_so_when_there_is_nothing_to_list() {
     for (digit, title) in [
         ("3", "Initiatives"),
         ("6", "Drives"),
-        ("7", "Notebooks"),
+        ("7", "Notes"),
         ("8", "Decisions"),
         ("9", "Questions"),
     ] {
@@ -570,7 +667,7 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
         );
         assert!(!screen.contains("answer QST"), "{act}:\n{screen}");
     }
-    // Initiatives, Drives and Notebooks have no act key at all.
+    // Initiatives, Drives and Notes have no act key at all.
     for digit in ["3", "6", "7"] {
         for act in ['a', 'v', 'x', 'u', 'd', 'h'] {
             let screen = play(&f, keys_of(&[typed(digit), vec![k(act), k('y')]]));
@@ -581,4 +678,66 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
         }
     }
     assert_eq!(refs(&f), before, "nothing was written");
+}
+
+/// The glyph of each kind, in Unicode, from the identifier's prefix.
+const KIND_GLYPHS: [(&str, &str); 5] = [
+    ("MIS-", "◆"),
+    ("QST-", "?"),
+    ("ALR-", "!"),
+    ("INI-", "▲"),
+    ("DEC-", "◇"),
+];
+
+#[test]
+fn an_inbox_row_and_the_same_row_of_homes_card_start_with_the_glyph_of_their_kind() {
+    let f = ledger();
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let waiting: Vec<String> = super::pages::inbox(&snapshot, f.now)
+        .into_iter()
+        .map(|row| row.id)
+        .collect();
+    for (prefix, _) in KIND_GLYPHS {
+        assert!(
+            waiting.iter().any(|id| id.starts_with(prefix)),
+            "the fixture waits on a {prefix}: {waiting:?}"
+        );
+    }
+    for keys in ["2", "1"] {
+        let mut app = app_of(&f);
+        press_all(&mut app, typed(keys));
+        // Tall enough for every row of Home's card.
+        let screen = screen_of(&render(&app, 200, 70, false));
+        for id in &waiting {
+            let (_, glyph) = KIND_GLYPHS
+                .iter()
+                .find(|(prefix, _)| id.starts_with(prefix))
+                .unwrap_or_else(|| panic!("an unexpected kind: {id}"));
+            // The row starts with the glyph, a space and the id; the id also ends the line
+            // of a question that waits on a mission, which is not the row of the mission.
+            assert!(
+                screen.contains(&format!("{glyph} {id}")),
+                "{id} on page {keys}:\n{screen}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_kind_outside_the_five_keeps_the_mark_of_waiting() {
+    use super::icons::Icon;
+    use super::pages::kind_icon;
+    for (id, icon) in [
+        ("MIS-0001", Icon::Mission),
+        ("QST-0001", Icon::Question),
+        ("ALR-0001", Icon::Alert),
+        ("INI-0001", Icon::Initiative),
+        ("DEC-0001", Icon::Decision),
+        // A risk waits on the human too, and has no glyph of its own.
+        ("RSK-0001", Icon::Needs),
+        ("DRV-0001", Icon::Needs),
+        ("nothing", Icon::Needs),
+    ] {
+        assert_eq!(kind_icon(id), icon, "{id}");
+    }
 }

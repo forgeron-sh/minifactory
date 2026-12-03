@@ -15,7 +15,7 @@ use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
 use super::look::Look;
 use super::pages::{
     InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
-    mission_glyph, running_now, sidebar,
+    kind_icon, mission_glyph, running_now, sidebar,
 };
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
@@ -210,7 +210,7 @@ impl Pal {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Tone {
     Fg,
     Dim,
@@ -635,8 +635,8 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.drives_shown().iter().map(drive_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
-        Page::Notebooks => {
-            topbar(frame, win, "Notebooks", None, pal);
+        Page::Notes => {
+            topbar(frame, win, "Notes · questions are on page 9", None, pal);
             let rows: Vec<ListRow> = app.notes_shown().iter().map(note_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
@@ -758,10 +758,35 @@ fn draw_forge(frame: &mut Frame<'_>, win: Rect, pal: Pal, moment: f64) {
     }
 }
 
+/// The width of the first `shown` counts with `gap` cells between them.
+fn counts_width(stats: &[(String, Style)], gap: u16, shown: usize) -> u16 {
+    let texts: u16 = stats
+        .iter()
+        .take(shown)
+        .map(|(text, _)| width_of(text))
+        .sum();
+    let gaps = u16::try_from(shown.saturating_sub(1)).unwrap_or(0);
+    texts.saturating_add(gap.saturating_mul(gaps))
+}
+
+/// The gap between the counts and how many of them show in `room` cells: four cells apart
+/// when they fit, else two, else counts are left out from the right, whole, so none is
+/// ever cut. The first always shows.
+fn fit_counts(stats: &[(String, Style)], room: u16) -> (u16, usize) {
+    if counts_width(stats, 4, stats.len()) <= room {
+        return (4, stats.len());
+    }
+    let shown = (1..=stats.len())
+        .rev()
+        .find(|shown| counts_width(stats, 2, *shown) <= room)
+        .unwrap_or(1);
+    (2, shown)
+}
+
 fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     let snapshot = &app.snapshot;
     let n = counts(snapshot);
-    let stats = [
+    let mut stats = vec![
         (
             format!("{} {} need you", pal.icon(Icon::Needs), n.need),
             pal.accent(),
@@ -779,6 +804,13 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             pal.green(),
         ),
     ];
+    // Abandoned missions are counted apart, and only when there are some.
+    if n.abandoned > 0 {
+        stats.push((
+            format!("{} {} abandoned", pal.icon(Icon::Abandoned), n.abandoned),
+            pal.faint(),
+        ));
+    }
     let rows = inbox(snapshot, app.now());
     let live = running_now(snapshot, app.now());
     let ascii = pal.icons == IconSet::Ascii;
@@ -846,27 +878,39 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         put(frame, win, x, y, text, pal.dim());
         y += 2;
     }
-    let total: u16 = stats.iter().map(|(text, _)| width_of(text)).sum::<u16>() + 4 * 3;
+    let (gap, shown) = fit_counts(&stats, win.width);
+    let total = counts_width(&stats, gap, shown);
     let mut x = win.width.saturating_sub(total) / 2;
     clear_around(frame, win, x, y, total);
-    for (text, style) in &stats {
+    for (text, style) in stats.iter().take(shown) {
         put(frame, win, x, y, text, *style);
-        x += width_of(text) + 4;
+        x += width_of(text) + gap;
     }
     let y0 = y;
     let cw = win.width.saturating_sub(8).min(72);
     let cx = win.width.saturating_sub(cw) / 2;
     let card = within(win, Rect::new(win.x + cx, win.y + y0 + 2, cw, needs_h));
     let focus = app.focus == Focus::Content;
+    // The selection runs through "Needs you", then "Running now"; with nothing to wait on,
+    // it starts on the first live session.
+    let selected = app.cursor_of(Page::Home).list;
+    let on_live = !live.is_empty() && selected >= rows.len();
     boxed(
         frame,
         card,
         pal,
-        if focus { pal.accent() } else { pal.faint() },
+        if focus && !on_live {
+            pal.accent()
+        } else {
+            pal.faint()
+        },
         Some("Needs you"),
     );
-    let selected = app.cursor_of(Page::Home).list;
-    let first = first_of(selected, needs_shown);
+    let first = if on_live {
+        0
+    } else {
+        first_of(selected, needs_shown)
+    };
     if rows.is_empty() {
         put(frame, card, 2, 2, "Nothing waits on you.", pal.dim());
     }
@@ -874,7 +918,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     // short fact flush right, cut at 16.
     for (i, row) in rows.iter().skip(first).take(needs_shown).enumerate() {
         let y = u16::try_from(2 + i).unwrap_or(2);
-        let on = first + i == selected && focus;
+        let on = first + i == selected && focus && !on_live;
         if on {
             put(
                 frame,
@@ -890,7 +934,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         } else {
             (pal.accent(), pal.dim(), pal.fg(), pal.faint())
         };
-        put(frame, card, 2, y, pal.icon(Icon::Needs), glyph);
+        put(frame, card, 2, y, pal.icon(kind_icon(&row.id)), glyph);
         put(frame, card, 4, y, &row.id, id);
         // The short fact is flush right and whole up to 24 cells; the title keeps what is left.
         let short = clip(&row.short, 24);
@@ -921,14 +965,42 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         return;
     }
     let card2 = within(win, Rect::new(win.x + cx, win.y + top, cw, live_h));
-    boxed(frame, card2, pal, pal.faint(), Some("Running now"));
+    boxed(
+        frame,
+        card2,
+        pal,
+        if focus && on_live {
+            pal.accent()
+        } else {
+            pal.faint()
+        },
+        Some("Running now"),
+    );
     if live.is_empty() {
         put(frame, card2, 2, 2, "Nothing runs.", pal.dim());
     }
-    for (i, session) in live.iter().take(live_shown).enumerate() {
+    let live_selected = selected.checked_sub(rows.len()).filter(|_| on_live);
+    let live_first = live_selected.map_or(0, |at| first_of(at, live_shown));
+    for (i, session) in live.iter().skip(live_first).take(live_shown).enumerate() {
         let y = u16::try_from(2 + i).unwrap_or(2);
-        put(frame, card2, 2, y, pal.spin(), pal.yellow());
-        put(frame, card2, 4, y, &session.mission, pal.dim());
+        let on = focus && live_selected == Some(live_first + i);
+        if on {
+            put(
+                frame,
+                card2,
+                1,
+                y,
+                &" ".repeat(usize::from(card2.width).saturating_sub(2)),
+                pal.sel(),
+            );
+        }
+        let (spin, mission, text_style, id, age) = if on {
+            (pal.sel(), pal.sel(), pal.sel(), pal.sel(), pal.sel())
+        } else {
+            (pal.yellow(), pal.dim(), pal.fg(), pal.faint(), pal.faint())
+        };
+        put(frame, card2, 2, y, pal.spin(), spin);
+        put(frame, card2, 4, y, &session.mission, mission);
         let text = format!("{} · {}", session.role, session.title);
         put(
             frame,
@@ -936,22 +1008,26 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             14,
             y,
             &clip(&text, usize::from(cw).saturating_sub(32)),
-            pal.fg(),
+            text_style,
         );
-        put(
-            frame,
-            card2,
-            cw.saturating_sub(18),
-            y,
-            &session.id,
-            pal.faint(),
-        );
+        put(frame, card2, cw.saturating_sub(18), y, &session.id, id);
         put(
             frame,
             card2,
             cw.saturating_sub(8),
             y,
             &format!("{:>5}", session.duration),
+            age,
+        );
+    }
+    if live.len() > live_shown + live_first {
+        let y = u16::try_from(2 + live_shown).unwrap_or(2);
+        put(
+            frame,
+            card2,
+            4,
+            y,
+            &format!("+{} more", live.len() - live_shown - live_first),
             pal.faint(),
         );
     }
@@ -985,7 +1061,14 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             );
         }
         let sel = |style: Style| if on { pal.sel() } else { style };
-        put(frame, win, 2, y, pal.icon(Icon::Needs), sel(pal.accent()));
+        put(
+            frame,
+            win,
+            2,
+            y,
+            pal.icon(kind_icon(&row.id)),
+            sel(pal.accent()),
+        );
         put(frame, win, 4, y, &row.id, sel(pal.dim()));
         let age_w = 6;
         let age = format!("{:>age_w$}", row.age);
@@ -1383,6 +1466,17 @@ fn drive_row(row: &DriveRow) -> ListRow {
     }
 }
 
+/// The tone of a grade pill: how urgent the level, severity or priority is.
+pub(super) fn grade_tone(grade: &str) -> Tone {
+    match grade {
+        "critical" | "urgent" => Tone::Red,
+        "high" => Tone::Orange,
+        "warning" | "medium" => Tone::Yellow,
+        // `low`, and any grade a later decision adds.
+        _ => Tone::Dim,
+    }
+}
+
 fn note_row(row: &NoteRow) -> ListRow {
     let kind = match row.word {
         "debt" => Tone::Yellow,
@@ -1393,20 +1487,22 @@ fn note_row(row: &NoteRow) -> ListRow {
         // A plain note, and any type a later decision adds.
         _ => Tone::Dim,
     };
+    let mut pills = vec![(Icon::Dot.into(), kind, row.word.to_owned())];
+    if let Some(grade) = row.grade() {
+        pills.push((Icon::Dot.into(), grade_tone(grade), grade.to_owned()));
+    }
+    pills.push((
+        Icon::Dot.into(),
+        if row.live { Tone::Dim } else { Tone::Green },
+        row.status.to_owned(),
+    ));
+    pills.push((Icon::Dot.into(), Tone::Dim, row.scope.clone()));
     ListRow {
         glyph: Icon::Note.into(),
         glyph_tone: if row.live { Tone::Fg } else { Tone::Dim },
         id: row.id.clone(),
         title: row.title.clone(),
-        pills: vec![
-            (Icon::Dot.into(), kind, row.word.to_owned()),
-            (
-                Icon::Dot.into(),
-                if row.live { Tone::Dim } else { Tone::Green },
-                row.status.to_owned(),
-            ),
-            (Icon::Dot.into(), Tone::Dim, row.scope.clone()),
-        ],
+        pills,
         age: row.age.clone(),
     }
 }
@@ -1626,7 +1722,7 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
     } else {
         let mut keys = vec![
             ("1-9", "pages"),
-            ("0", "settings"),
+            (",", "settings"),
             ("Tab", "sidebar"),
             ("↑↓←→", "move"),
             (
@@ -1802,8 +1898,8 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "Minifactory view",
         "",
         "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
-        "          Drives, Notebooks, Decisions, Questions",
-        "0         Settings: theme, icons, motion",
+        "          Drives, Notes, Decisions, Questions",
+        ",         Settings: theme, icons, motion",
         "Tab       sidebar / content",
         "Up from the first page: the project selector (⏎ lists the projects)",
         "↑↓ j k    move          ←→  columns of a board",
