@@ -1,7 +1,7 @@
 +++
 id = "MIS-0117"
 title = "View sidebar: Notes with level, severity and priority, Settings on `,`, kind glyphs in Inbox, counts that agree with Running now, and Running now and the digits reaching tickets"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
