@@ -364,3 +364,36 @@ fn a_mission_counts_once_under_needs_you_however_many_questions_or_reasons_it_ha
     assert_eq!(items(&snapshot, Section::Waiting, f.now).len(), 4);
     assert_eq!(count(&snapshot, Section::Waiting), 2);
 }
+
+#[test]
+fn a_running_steward_shows_one_running_on_the_sidebar_and_on_home_and_one_row_of_running_now() {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    f.steward_session(
+        now - 60,
+        &[SessionEvent::Heartbeat {
+            at: Timestamp::from_unix_seconds(now - 5),
+        }],
+    );
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let screen = rendered(&App::new(snapshot).with_look(Look::still()));
+    // Home's counts line and the sidebar's count both say 1.
+    assert!(screen.contains("◍ 1 running"), "{screen}");
+    assert!(
+        screen
+            .lines()
+            .any(|line| line.trim_start().starts_with("◍ 1 running")),
+        "the sidebar:\n{screen}"
+    );
+    assert!(!screen.contains("◍ 0 running"), "{screen}");
+    // "Running now" holds the one row, which is the steward's, bound to the project.
+    let rows = screen
+        .lines()
+        .filter(|line| line.contains("steward") && line.contains("SES-0001"))
+        .count();
+    assert_eq!(rows, 1, "{screen}");
+    assert!(!screen.contains("Nothing runs."), "{screen}");
+    // `status` keeps counting missions.
+    let status = f.here(crate::status::run).expect("status").text();
+    assert!(status.lines().any(|line| line == "running 0"), "{status}");
+}

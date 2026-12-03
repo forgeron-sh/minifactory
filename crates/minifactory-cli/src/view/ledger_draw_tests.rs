@@ -335,7 +335,7 @@ fn the_ticket_of_a_note_has_notes_in_its_breadcrumb_and_no_screen_says_notebooks
     assert!(screen.contains("Notes ›"), "{screen}");
     assert!(!screen.contains(OLD_WORD), "{screen}");
     // Every page, and the help, never use the word.
-    for digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9'] {
+    for digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9', ','] {
         let mut app = app_of(&f);
         press_all(&mut app, vec![k(digit)]);
         let screen = screen_of(&render(&app, 170, 40, false));
@@ -344,6 +344,15 @@ fn the_ticket_of_a_note_has_notes_in_its_breadcrumb_and_no_screen_says_notebooks
         let help = screen_of(&render(&app, 170, 40, false));
         assert!(!help.contains(OLD_WORD), "help on {digit}:\n{help}");
         assert!(help.contains("Notes"), "help on {digit}:\n{help}");
+        // Settings is on the comma, and no line of the help gives it the digit it had.
+        assert!(
+            help.lines().any(|line| line.contains(",         Settings")),
+            "help on {digit}:\n{help}"
+        );
+        assert!(
+            !help.contains("0         Settings"),
+            "help on {digit}:\n{help}"
+        );
     }
 }
 
