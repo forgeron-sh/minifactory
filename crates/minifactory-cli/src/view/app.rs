@@ -110,6 +110,13 @@ impl Kind {
     }
 }
 
+/// The result of an act: its command, and every line of what the command said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Panel {
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
 /// What `a` and `h` ask a line of text for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ask {
@@ -229,8 +236,10 @@ pub struct App {
     pub help: bool,
     /// With it no act key is bound.
     pub read_only: bool,
-    /// The line of the last act's result, until the next key.
+    /// The line of the last message that is not an act's result, until the next key.
     pub result: Option<String>,
+    /// The whole result of the last act, until the next key.
+    pub panel: Option<Panel>,
     /// Where the view runs: with a selector, or inside the overview.
     pub context: Context,
     /// The selector's list, when it is open.
@@ -308,6 +317,7 @@ impl App {
             help: false,
             read_only: false,
             result: None,
+            panel: None,
             context: Context::default(),
             chooser: None,
             viewing: None,
@@ -698,6 +708,7 @@ impl App {
             return Flow::Continue;
         }
         self.result = None;
+        self.panel = None;
         // Raw mode turns Ctrl-C into a key: it ends the view in every mode.
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Flow::Quit;
@@ -1166,9 +1177,14 @@ impl App {
             .map(|question| question.id.to_string())
     }
 
-    /// Shows the result of the act just carried out.
+    /// Shows a one-line message until the next key.
     pub fn finish(&mut self, line: String) {
         self.result = Some(line);
+    }
+
+    /// Shows the result of the act just carried out, whole, under the act's command.
+    pub fn show_panel(&mut self, title: String, lines: Vec<String>) {
+        self.panel = Some(Panel { title, lines });
     }
 
     pub fn handle(&mut self, action: Action) -> Flow {

@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::border::Set;
 use ratatui::widgets::{Block, Borders, Clear};
 
-use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
+use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
 use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
@@ -402,6 +402,9 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
     } else {
         super::ticket_draw::draw_ticket(frame, area, app, pal);
         draw_status(frame, area, app, pal);
+    }
+    if let Some(panel) = &app.panel {
+        draw_panel(frame, area, nw, app, panel, pal);
     }
     if let Some(chooser) = &app.chooser {
         draw_chooser(frame, area, chooser, app, pal);
@@ -1850,6 +1853,75 @@ pub(super) fn draw_status(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
     let y = area.height.saturating_sub(1);
     fill(frame, area, y, pal.fg());
     put(frame, area, 0, y, &line, pal.fg());
+}
+
+/// The whole result of an act over the bottom of the content, above the key line, under
+/// its command. A line wider than the panel wraps on spaces; when the panel is not tall
+/// enough for every row, the last one says how many are left out.
+fn draw_panel(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, panel: &Panel, pal: Pal) {
+    // The content of the page, or the card of the ticket that is open over it.
+    let (x, width, bottom, top) = if app.tickets.is_empty() {
+        let shell_h = area.height.saturating_sub(1);
+        (
+            area.x + nw + 2,
+            area.width.saturating_sub(nw + 5),
+            shell_h.saturating_sub(1),
+            // The page keeps its title row and the rule under it.
+            4,
+        )
+    } else {
+        let card = super::ticket_draw::card_of(area);
+        (
+            card.x + 2,
+            card.width.saturating_sub(4),
+            card.y + card.height.saturating_sub(2),
+            card.y + 4,
+        )
+    };
+    if width < 12 {
+        return;
+    }
+    let inner = usize::from(width.saturating_sub(4));
+    let rows: Vec<String> = panel
+        .lines
+        .iter()
+        .flat_map(|line| super::ticket_draw::wrap(line, inner))
+        .collect();
+    let room = usize::from(bottom.saturating_sub(top).saturating_sub(2)).max(1);
+    let shown = if rows.len() > room {
+        room.saturating_sub(1)
+    } else {
+        rows.len()
+    };
+    let height = u16::try_from(shown + usize::from(shown < rows.len()) + 2).unwrap_or(u16::MAX);
+    let rect = Rect::new(x, bottom.saturating_sub(height), width, height);
+    boxed(
+        frame,
+        rect,
+        pal,
+        pal.faint(),
+        Some(&clip(&panel.title, inner)),
+    );
+    for (i, row) in rows.iter().take(shown).enumerate() {
+        put(
+            frame,
+            rect,
+            2,
+            1 + u16::try_from(i).unwrap_or(0),
+            row,
+            pal.fg(),
+        );
+    }
+    if shown < rows.len() {
+        put(
+            frame,
+            rect,
+            2,
+            1 + u16::try_from(shown).unwrap_or(0),
+            &format!("+{} more", rows.len() - shown),
+            pal.faint(),
+        );
+    }
 }
 
 /// The key hints from column `x` of row `y`, none going past `right`. The last hint is the
