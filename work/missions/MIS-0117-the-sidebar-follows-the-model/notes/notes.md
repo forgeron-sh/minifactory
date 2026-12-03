@@ -16,3 +16,10 @@ ruling: the three glyphs are one cell wide in ratatui (the existing width test o
 ruling: `kind_icon(id)` in `pages.rs` maps the five kinds; anything else keeps `Needs` (a risk waiting, a drive).
 ruling: `view/act_tests.rs` asserts `? QST-0001` as the mission says; it passes before and after (a guard of preserved behaviour).
 next: milestone 3 tests.
+
+## Milestone 3: counts
+status: done
+ruling: `N running` is `snapshot.running.len()`, which is what `running_now` lists, so the two agree by construction; `Snapshot::running_count` and `count(_, Done)` are unchanged.
+ruling: the counts line limit is the window width exactly; the first count always shows.
+test fix: the crowded fixture has 14 need you (2 seeded and 12 orphans), noted in the test.
+next: milestone 4 tests.

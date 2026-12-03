@@ -202,7 +202,10 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .collect();
     done.sort_by_key(|finished| std::cmp::Reverse((finished.at, finished.snapshot.mission.id)));
     let done_total = done.len();
-    let abandoned_total = 0;
+    let abandoned_total = done
+        .iter()
+        .filter(|finished| finished.snapshot.state == MissionState::Abandoned)
+        .count();
     done.truncate(DONE_SHOWN);
     Ok(Snapshot {
         repository: store

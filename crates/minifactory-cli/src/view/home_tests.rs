@@ -267,7 +267,7 @@ fn with_motion_off_the_screen_is_frozen_and_with_motion_on_it_moves() {
     );
 }
 
-/// Home with every count on two digits: twelve to wait, run and queue, thirteen done and
+/// Home with every count on two digits: fourteen to wait, twelve to run and queue, thirteen done and
 /// twelve abandoned.
 fn crowded() -> App {
     use minifactory_model::{Mission, MissionId, MissionSnapshot};
@@ -313,7 +313,7 @@ fn home_counts_done_and_abandoned_apart_and_leaves_abandoned_out_when_there_is_n
 #[test]
 fn with_every_count_on_two_digits_the_five_counts_keep_four_spaces_when_they_fit() {
     let text = counts_text(&crowded(), 140, 40);
-    for count in ["◆ 12 need you    ◍ 12 running    ○ 12 queued    ● 13 done    ⊘ 12 abandoned"]
+    for count in ["◆ 14 need you    ◍ 12 running    ○ 12 queued    ● 13 done    ⊘ 12 abandoned"]
     {
         assert!(text.contains(count), "{text}");
     }
@@ -323,7 +323,7 @@ fn with_every_count_on_two_digits_the_five_counts_keep_four_spaces_when_they_fit
 fn when_the_counts_are_wider_than_the_window_the_gaps_narrow_to_two_spaces() {
     let text = counts_text(&crowded(), 100, 30);
     assert!(
-        text.contains("◆ 12 need you  ◍ 12 running  ○ 12 queued  ● 13 done  ⊘ 12 abandoned"),
+        text.contains("◆ 14 need you  ◍ 12 running  ○ 12 queued  ● 13 done  ⊘ 12 abandoned"),
         "{text}"
     );
 }
@@ -333,7 +333,7 @@ fn when_still_wider_counts_are_left_out_from_the_right_whole_and_never_cut() {
     // 80x24: the window is 53 cells, and the five counts need 67 with two spaces.
     let text = counts_text(&crowded(), 80, 24);
     assert!(
-        text.contains("◆ 12 need you  ◍ 12 running  ○ 12 queued  ● 13 done"),
+        text.contains("◆ 14 need you  ◍ 12 running  ○ 12 queued  ● 13 done"),
         "{text}"
     );
     assert!(!text.contains('⊘'), "{text}");

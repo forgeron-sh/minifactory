@@ -197,12 +197,15 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
                 ),
             ),
         ],
-        running: snapshot.running_count(),
+        running: snapshot.running.len(),
         queued: snapshot.queued.len(),
     }
 }
 
-/// Home's counts line: what `status` and `view --all` count.
+/// Home's counts line. `need you` and `queued` are what `status` and `view --all` count;
+/// `running` is the live sessions of "Running now", every role included, so the two agree
+/// (DEC-0068); `done` and `abandoned` split the Done section, so they add up to `status`'s
+/// `done`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {
     pub need: usize,
@@ -215,10 +218,10 @@ pub struct Counts {
 pub fn counts(snapshot: &Snapshot) -> Counts {
     Counts {
         need: count(snapshot, Section::Waiting),
-        running: snapshot.running_count(),
+        running: snapshot.running.len(),
         queued: snapshot.queued.len(),
-        done: count(snapshot, Section::Done),
-        abandoned: 0,
+        done: count(snapshot, Section::Done).saturating_sub(snapshot.abandoned_total),
+        abandoned: snapshot.abandoned_total,
     }
 }
 

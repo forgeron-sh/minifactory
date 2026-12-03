@@ -758,10 +758,35 @@ fn draw_forge(frame: &mut Frame<'_>, win: Rect, pal: Pal, moment: f64) {
     }
 }
 
+/// The width of the first `shown` counts with `gap` cells between them.
+fn counts_width(stats: &[(String, Style)], gap: u16, shown: usize) -> u16 {
+    let texts: u16 = stats
+        .iter()
+        .take(shown)
+        .map(|(text, _)| width_of(text))
+        .sum();
+    let gaps = u16::try_from(shown.saturating_sub(1)).unwrap_or(0);
+    texts.saturating_add(gap.saturating_mul(gaps))
+}
+
+/// The gap between the counts and how many of them show in `room` cells: four cells apart
+/// when they fit, else two, else counts are left out from the right, whole, so none is
+/// ever cut. The first always shows.
+fn fit_counts(stats: &[(String, Style)], room: u16) -> (u16, usize) {
+    if counts_width(stats, 4, stats.len()) <= room {
+        return (4, stats.len());
+    }
+    let shown = (1..=stats.len())
+        .rev()
+        .find(|shown| counts_width(stats, 2, *shown) <= room)
+        .unwrap_or(1);
+    (2, shown)
+}
+
 fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     let snapshot = &app.snapshot;
     let n = counts(snapshot);
-    let stats = [
+    let mut stats = vec![
         (
             format!("{} {} need you", pal.icon(Icon::Needs), n.need),
             pal.accent(),
@@ -779,6 +804,13 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             pal.green(),
         ),
     ];
+    // Abandoned missions are counted apart, and only when there are some.
+    if n.abandoned > 0 {
+        stats.push((
+            format!("{} {} abandoned", pal.icon(Icon::Abandoned), n.abandoned),
+            pal.faint(),
+        ));
+    }
     let rows = inbox(snapshot, app.now());
     let live = running_now(snapshot, app.now());
     let ascii = pal.icons == IconSet::Ascii;
@@ -846,12 +878,13 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         put(frame, win, x, y, text, pal.dim());
         y += 2;
     }
-    let total: u16 = stats.iter().map(|(text, _)| width_of(text)).sum::<u16>() + 4 * 3;
+    let (gap, shown) = fit_counts(&stats, win.width);
+    let total = counts_width(&stats, gap, shown);
     let mut x = win.width.saturating_sub(total) / 2;
     clear_around(frame, win, x, y, total);
-    for (text, style) in &stats {
+    for (text, style) in stats.iter().take(shown) {
         put(frame, win, x, y, text, *style);
-        x += width_of(text) + 4;
+        x += width_of(text) + gap;
     }
     let y0 = y;
     let cw = win.width.saturating_sub(8).min(72);
