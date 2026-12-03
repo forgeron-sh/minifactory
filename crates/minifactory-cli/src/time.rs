@@ -2,9 +2,10 @@
 
 use minifactory_model::Timestamp;
 
-/// `YYYY-MM-DDTHH:MM:SSZ`. The calendar is computed here so no date library is needed
-/// for one format (Howard Hinnant's days-to-civil algorithm).
-pub fn utc(at: Timestamp) -> String {
+/// The calendar date and the time of day of `at`, in UTC, as year, month, day, hour, minute
+/// and second. Computed here so no date library is needed for two formats (Howard
+/// Hinnant's days-to-civil algorithm).
+fn civil(at: Timestamp) -> (u64, u64, u64, u64, u64, u64) {
     let seconds = at.as_unix_seconds();
     let days = seconds / 86_400;
     let rest = seconds % 86_400;
@@ -18,13 +19,19 @@ pub fn utc(at: Timestamp) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + u64::from(month <= 2);
+    (year, month, day, hour, minute, second)
+}
+
+/// `YYYY-MM-DDTHH:MM:SSZ`.
+pub fn utc(at: Timestamp) -> String {
+    let (year, month, day, hour, minute, second) = civil(at);
     format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
 }
 
 /// `YYYY-MM-DD HH:MM UTC`: [`utc`] to the minute, for the places a human reads a date.
 pub fn readable(at: Timestamp) -> String {
-    let _ = at;
-    String::new()
+    let (year, month, day, hour, minute, _) = civil(at);
+    format!("{year:04}-{month:02}-{day:02} {hour:02}:{minute:02} UTC")
 }
 
 #[cfg(test)]

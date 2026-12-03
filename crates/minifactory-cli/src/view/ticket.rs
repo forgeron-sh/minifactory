@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use minifactory_model::{
     DriveId, EntityId, Finding, FixState, MilestoneSnapshot, MilestoneState, Mission, MissionEvent,
-    MissionSnapshot, MissionState, Resolution, Role, SessionId, Verdict,
+    MissionSnapshot, MissionState, Resolution, Role, Scope, SessionId, Verdict,
 };
 use minifactory_store::{DriveSave, Record, Store};
 
@@ -73,7 +73,7 @@ impl Kind {
                     "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
                 ],
             },
-            Self::Session => &["Log"],
+            Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
             Self::Initiative => &["Overview", "Missions"],
             Self::Decision | Self::Question | Self::Note | Self::Other => &["Text"],
@@ -258,6 +258,8 @@ pub struct MissionBody {
 pub struct SessionBody {
     /// The end of the log as `minifactory logs` shows it; none when it has no log.
     pub lines: Option<Vec<String>>,
+    /// What the drive bound to the session holds, when it has one.
+    pub drive: Option<DriveBody>,
     pub problem: Option<String>,
 }
 
@@ -442,6 +444,16 @@ impl Ticket {
                 .map(|card| card.id)
                 .collect(),
             (Kind::Initiative, "Missions") => initiative_missions(snapshot, &self.id),
+            // The session's mission: the one record a log has to open.
+            (Kind::Session, "Log") => snapshot
+                .sessions
+                .iter()
+                .find(|session| session.id.to_string() == self.id)
+                .and_then(|session| session.mission)
+                .map(|mission| mission.to_string())
+                .filter(|mission| snapshot.missions.contains_key(mission))
+                .into_iter()
+                .collect(),
             (Kind::Note, _) => match &self.body {
                 Body::Note(view) => view
                     .links
@@ -463,6 +475,7 @@ impl Ticket {
         match (&self.body, self.kind) {
             (Body::Drive(drive), Kind::Drive) => Some(drive),
             (Body::Mission(mission), Kind::Mission) => mission.drive.as_ref(),
+            (Body::Session(session), Kind::Session) => session.drive.as_ref(),
             _ => None,
         }
     }
@@ -471,7 +484,7 @@ impl Ticket {
     pub fn browses(&self) -> bool {
         matches!(
             (self.kind, self.tab_name()),
-            (Kind::Drive, "Files") | (Kind::Mission, "Drive")
+            (Kind::Drive, "Files") | (Kind::Mission | Kind::Session, "Drive")
         )
     }
 
@@ -510,7 +523,7 @@ impl Ticket {
     pub fn is_log(&self) -> bool {
         matches!(
             (self.kind, self.tab_name()),
-            (Kind::Mission, "Live") | (Kind::Session, _)
+            (Kind::Mission, "Live") | (Kind::Session, "Log")
         )
     }
 
@@ -747,17 +760,42 @@ fn live_of(
     }))
 }
 
+/// The drive of scope `session` bound to the session `id`: the lowest identifier when
+/// several are.
+pub fn session_drive(snapshot: &Snapshot, id: &str) -> Option<DriveId> {
+    snapshot
+        .ledger
+        .drives
+        .iter()
+        .filter(|info| {
+            info.drive.scope == Scope::Session
+                && info
+                    .drive
+                    .session
+                    .is_some_and(|session| session.to_string() == id)
+        })
+        .map(|info| info.drive.id)
+        .min()
+}
+
 fn read_session(snapshot: &Snapshot, id: &str) -> SessionBody {
     let Ok(session) = id.parse::<SessionId>() else {
         return SessionBody::default();
     };
-    match store_of(snapshot).and_then(|store| crate::logs::shown(&store, session, LOG_KEPT)) {
-        Ok(lines) => SessionBody {
+    let read = store_of(snapshot).and_then(|store| {
+        let lines = crate::logs::shown(&store, session, LOG_KEPT)?;
+        let drive = session_drive(snapshot, id).map(|drive| read_drive(snapshot, &store, drive));
+        Ok((lines, drive))
+    });
+    match read {
+        Ok((lines, drive)) => SessionBody {
             lines,
+            drive,
             problem: None,
         },
         Err(failure) => SessionBody {
             lines: None,
+            drive: None,
             problem: Some(said(&failure)),
         },
     }

@@ -598,7 +598,7 @@ fn a_session_ticket_shows_its_facts_in_order_with_readable_dates() {
         "coder",
         "MIS-0001  Running one",
         "round 2",
-        "agent ",
+        "agent",
         &format!("resumed from {earlier}"),
         &format!("drive {drive}"),
         "waits on QST-",

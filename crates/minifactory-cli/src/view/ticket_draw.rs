@@ -18,11 +18,11 @@ use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
     Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted,
-    initiative_missions, last_findings, mission_sessions, sentence,
+    initiative_missions, last_findings, mission_sessions, sentence, session_drive,
 };
 use crate::live;
 use crate::read::{NoteView, missions_of};
-use crate::time::utc;
+use crate::time::{readable, utc};
 
 /// The width of the properties card when the ticket is wide, and when it is not.
 const SIDE_WIDE: u16 = 38;
@@ -234,27 +234,72 @@ fn mission_cards(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Card> {
     ]
 }
 
-fn session_props(session: &Session, now: Timestamp) -> Vec<Prop> {
+fn session_props(snapshot: &Snapshot, session: &Session, now: Timestamp) -> Vec<Prop> {
     let state = session.state(now);
     let at = now.as_unix_seconds();
     let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
     let (glyph, tone) = session_glyph(session, now);
+    let id = session.id.to_string();
+    let mission = session.mission.map_or_else(
+        || crate::shown::mission_word(None),
+        |mission| {
+            snapshot.missions.get(&mission.to_string()).map_or_else(
+                || mission.to_string(),
+                |found| format!("{mission}  {}", found.mission.title),
+            )
+        },
+    );
     let mut props = vec![
         prop(glyph, tone, state.as_str()),
         prop(Icon::Session, Tone::Dim, session.role.to_string()),
-        prop(
-            Icon::Running,
-            Tone::Dim,
-            crate::shown::mission_word(session.mission),
-        ),
-        prop(Icon::Host, Tone::Dim, session.host.clone()),
-        prop(Icon::Clock, Tone::Dim, utc(session.started_at)),
-        prop(
+        prop(Icon::Running, Tone::Dim, mission),
+    ];
+    let wrapping = |text: String| Prop {
+        wraps: true,
+        ..prop(Icon::Dot, Tone::Dim, text)
+    };
+    if let Some(round) = session.round {
+        props.push(prop(Icon::Dot, Tone::Violet, format!("round {round}")));
+    }
+    if let Some(agent) = &session.agent_session {
+        props.push(wrapping(format!("agent {agent}")));
+    }
+    if let Some(resumed) = &session.resumed {
+        // The session of the snapshot that has that agent id, else the id itself.
+        let from = snapshot
+            .sessions
+            .iter()
+            .find(|found| found.agent_session.as_ref() == Some(resumed))
+            .map_or_else(|| resumed.to_string(), |found| found.id.to_string());
+        props.push(wrapping(format!("resumed from {from}")));
+    }
+    if let Some(drive) = session_drive(snapshot, &id) {
+        props.push(prop(Icon::Drive, Tone::Dim, format!("drive {drive}")));
+    }
+    if let Some(question) = snapshot.asked_by.get(&id) {
+        props.push(Prop {
+            text_tone: Tone::Accent,
+            ..prop(Icon::Wait, Tone::Accent, format!("waits on {question}"))
+        });
+    }
+    props.push(prop(Icon::Host, Tone::Dim, session.host.clone()));
+    props.push(prop(
+        Icon::Clock,
+        Tone::Dim,
+        format!("started {}", readable(session.started_at)),
+    ));
+    if let Some(end) = session.end {
+        props.push(prop(
             Icon::Clock,
             Tone::Dim,
-            span(ended.saturating_sub(session.started_at.as_unix_seconds())),
-        ),
-    ];
+            format!("ended {}", readable(end.at())),
+        ));
+    }
+    props.push(prop(
+        Icon::Clock,
+        Tone::Dim,
+        span(ended.saturating_sub(session.started_at.as_unix_seconds())),
+    ));
     // How it ended, only once it did.
     if session.end.is_some() {
         props.push(prop(Icon::Dot, Tone::Dim, how_text(session, state)));
@@ -311,7 +356,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         glyph,
                         tone,
                         title: format!("{} of {mission}", capitalised(&session.role.to_string())),
-                        props: session_props(session, now),
+                        props: session_props(snapshot, session, now),
                         gone: false,
                     }
                 },
@@ -1482,7 +1527,17 @@ fn draw_browser(
     pal: Pal,
 ) {
     let Some(id) = drive else {
-        put(frame, main, 0, 0, "This mission has no drive.", pal.dim());
+        let text = match ticket.kind {
+            Kind::Session => "This session has no drive.",
+            Kind::Mission
+            | Kind::Drive
+            | Kind::Decision
+            | Kind::Question
+            | Kind::Initiative
+            | Kind::Note
+            | Kind::Other => "This mission has no drive.",
+        };
+        put(frame, main, 0, 0, text, pal.dim());
         return;
     };
     let Some(info) = app
@@ -1805,6 +1860,16 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 pal,
             );
         }
+        (Body::Session(_), Kind::Session, "Drive") => {
+            draw_browser(
+                frame,
+                main,
+                app,
+                ticket,
+                session_drive(snapshot, &ticket.id),
+                pal,
+            );
+        }
         (Body::Session(body), Kind::Session, _) => {
             draw_session_log(frame, main, ticket, body, pal);
         }
@@ -1840,6 +1905,10 @@ pub(super) fn keys_of_ticket(
         ));
     } else {
         keys.push(("↑↓", "scroll"));
+        // A session's log selects nothing: Enter goes to its mission, when it has one.
+        if ticket.kind == Kind::Session && !ticket.picks(&app.snapshot).is_empty() {
+            keys.push(("⏎", "mission"));
+        }
     }
     let leave = if ticket.file.is_some() {
         "tree"
