@@ -5,15 +5,15 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use minifactory_model::{
-    DriveId, EntityId, FixState, MilestoneSnapshot, MilestoneState, Mission, MissionEvent,
-    MissionSnapshot, MissionState, Role, SessionId,
+    DriveId, EntityId, Finding, FixState, MilestoneSnapshot, MilestoneState, Mission, MissionEvent,
+    MissionSnapshot, MissionState, Resolution, Role, SessionId, Verdict,
 };
 use minifactory_store::{DriveSave, Record, Store};
 
 use super::model::{Snapshot, detail};
 use super::pages::{SessionCard, sessions};
 use crate::failure::Failure;
-use crate::read::{EventLine, NoteView, events_in, missions_of, note_view_in};
+use crate::read::{EventLine, NoteView, mission_events, missions_of, note_view_in};
 
 /// What a ticket is about. Each kind has its own tabs and properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,12 +111,100 @@ pub struct Sentence {
     pub mood: Mood,
 }
 
-/// The sentence of a record of a mission's log and who wrote it.
+/// The sentence of a record of a mission's log and who wrote it: the actor as `Role`
+/// displays it, `unknown` when the commit names none.
 pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> Sentence {
-    let _ = (record, actor);
-    Sentence {
-        text: String::new(),
+    let who = actor.map_or_else(|| "unknown".to_owned(), |role| role.to_string());
+    let plain = |text: String| Sentence {
+        text,
         mood: Mood::Plain,
+    };
+    let event = match record {
+        Record::Created(_) => return plain(format!("{who} created the mission")),
+        Record::Event(event) => event,
+    };
+    match event {
+        MissionEvent::Validated { .. } => plain(format!("{who} validated it")),
+        MissionEvent::Started { .. } => plain(format!("{who} started the first milestone")),
+        MissionEvent::ReviewRequested { .. } => plain(format!("{who} asked for a review")),
+        MissionEvent::Verdict {
+            verdict,
+            fixes,
+            findings,
+            ..
+        } => match verdict {
+            Verdict::Valid => Sentence {
+                text: format!("{who}: valid"),
+                mood: Mood::Good,
+            },
+            Verdict::NotValid => {
+                let text = if !fixes.is_empty() {
+                    format!(
+                        "{who}: not valid, a fix round of {}",
+                        counted(fixes.len(), "item")
+                    )
+                } else if !findings.is_empty() {
+                    format!(
+                        "{who}: not valid after the last round, {}",
+                        counted(findings.len(), "finding")
+                    )
+                } else {
+                    format!("{who}: not valid")
+                };
+                Sentence {
+                    text,
+                    mood: Mood::Bad,
+                }
+            }
+        },
+        MissionEvent::Resolved { resolution, .. } => match resolution {
+            Resolution::Done => Sentence {
+                text: format!("{who} resolved it: done"),
+                mood: Mood::Good,
+            },
+            Resolution::Abandoned => plain(format!("{who} resolved it: abandoned")),
+        },
+        MissionEvent::Held { reason, next, .. } => Sentence {
+            text: format!("{who} held it: {reason} · next {next}"),
+            mood: Mood::Held,
+        },
+        MissionEvent::Released { .. } => plain(format!("{who} released it")),
+        MissionEvent::Abandoned { .. } => plain(format!("{who} abandoned it")),
+        MissionEvent::Conflicted { paths, fix, .. } => {
+            let text = if paths.is_empty() {
+                format!("merge conflicted: merge round opened with {fix}")
+            } else {
+                format!(
+                    "merge conflicted in {}: merge round opened with {fix}",
+                    paths.join(", ")
+                )
+            };
+            Sentence {
+                text,
+                mood: Mood::Bad,
+            }
+        }
+    }
+}
+
+/// `1 item`, `2 items`.
+pub fn counted(count: usize, word: &str) -> String {
+    format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+}
+
+/// The findings the last `not valid` verdict kept, from `events` newest first: none when
+/// the last verdict is any other, or when the log holds no verdict.
+pub fn last_findings(events: &[EventLine]) -> Option<&[Finding]> {
+    let (verdict, findings) = events.iter().find_map(|line| match &line.record {
+        Record::Event(MissionEvent::Verdict {
+            verdict, findings, ..
+        }) => Some((verdict, findings)),
+        // Any other event is no verdict, which is all this looks for.
+        Record::Created(_) | Record::Event(_) => None,
+    })?;
+    match verdict {
+        Verdict::NotValid => Some(findings.as_slice()),
+        Verdict::Valid => None,
     }
 }
 
@@ -573,7 +661,7 @@ fn mission_body(snapshot: &Snapshot, id: &str) -> Result<MissionBody, Failure> {
     Ok(MissionBody {
         milestones,
         rounds: rounds_of(&store, mission)?,
-        events: newest_first(events_in(&store, EntityId::Mission(definition.id))?),
+        events: newest_first(mission_events(&store, definition.id)?),
         live: live_of(snapshot, &store, definition.id)?,
         // Only a done mission can have been merged; a store that cannot say has not merged.
         merged: mission.state == MissionState::Done

@@ -56,7 +56,13 @@ fn the_sentence_of_each_event_of_a_mission_log_is_the_one_of_the_table() {
             findings,
         })
     };
-    let cases: Vec<(Record<Mission, MissionEvent>, Option<Role>, &str, Mood)> = vec![
+    type Case = (
+        Record<Mission, MissionEvent>,
+        Option<Role>,
+        &'static str,
+        Mood,
+    );
+    let cases: Vec<Case> = vec![
         (
             Record::Created(Mission::new(mission, "A mission")),
             human,
@@ -270,13 +276,13 @@ fn a_card_that_does_not_fit_ends_with_the_count_left_and_one_with_no_room_is_not
     let refs: Vec<&str> = globs.iter().map(String::as_str).collect();
     f.mission_scoped("Wide", &refs, &["DEC-0002"]);
     let app = opened(&f, '4', "Wide");
-    // 170x32: the properties card leaves room for a card of eight rows and no more.
+    // 170x32: the properties card, with its next command, leaves room for a card of six rows.
     let screen = shown(&app, 170, 32);
     let touches = card_rows(&screen, "Touches");
-    assert_eq!(touches.len(), 8, "{screen}");
-    assert!(touches[6].ends_with("src/part07/**"), "{touches:?}");
-    assert_eq!(touches[7], "+6 more", "{touches:?}");
-    assert!(!screen.contains("src/part08/**"), "{screen}");
+    assert_eq!(touches.len(), 6, "{screen}");
+    assert!(touches[4].ends_with("src/part05/**"), "{touches:?}");
+    assert_eq!(touches[5], "+7 more", "{touches:?}");
+    assert!(!screen.contains("src/part06/**"), "{screen}");
     // Nothing is left for the second card, which is not drawn at all.
     assert!(!screen.contains(" Decided "), "{screen}");
     // 170x24 leaves the first card under 3 rows of room.
@@ -373,9 +379,10 @@ fn a_mission_in_problem_shows_its_last_verdict_and_its_findings_first_in_the_ove
             .unwrap_or_else(|| panic!("{word}:\n{screen}"))
     };
     // The verdict follows the state row, in the properties.
-    assert_eq!(
-        at("verdict not valid · 2 findings"),
-        at("  problem") + 1,
+    // The row wraps in the card: its second line is the word that did not fit.
+    assert_eq!(at("verdict not valid · 2"), at("  problem") + 1, "{screen}");
+    assert!(
+        rows[at("verdict not valid · 2") + 1].contains("findings"),
         "{screen}"
     );
     // Blocking starts the Overview, before the body of the mission and its milestones.
@@ -400,13 +407,13 @@ fn one_finding_is_said_in_the_singular_and_none_says_the_last_verdict_kept_none(
     let id = blocked(&f, &[("Only one", "Why.")]);
     let app = opened(&f, '4', &id.to_string());
     let one = shown(&app, 170, 40);
-    assert!(one.contains("verdict not valid · 1 finding "), "{one}");
+    assert!(one.contains("verdict not valid · 1 finding"), "{one}");
     assert!(!one.contains("1 findings"), "{one}");
     // `acting()`'s MIS-0007 went through the same rounds and its last verdict kept none.
     let f = acting();
     let app = opened(&f, '4', "MIS-0007");
     let none = shown(&app, 170, 40);
-    assert!(none.contains("verdict not valid · 0 findings"), "{none}");
+    assert!(none.contains("verdict not valid · 0"), "{none}");
     let rows: Vec<&str> = none.lines().collect();
     let heading = rows
         .iter()

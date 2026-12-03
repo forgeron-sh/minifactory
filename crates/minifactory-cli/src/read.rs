@@ -10,11 +10,11 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
-    Timestamp, TrapId, parse_state,
+    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, Mission, MissionEvent,
+    MissionId, MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Role, Scope,
+    Session, SessionId, Timestamp, TrapId, parse_state,
 };
-use minifactory_store::{Logged, RecordOf, Store, StoreError};
+use minifactory_store::{Logged, Record, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -1140,25 +1140,28 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
     }
 }
 
-/// An event of one entity as the view's Activity tab shows it: the fields of the line `log`
-/// prints for it.
+/// An event of a mission as the view's Activity tab shows it: its record as the model
+/// types it, so the tab can say it in words, and what `log` prints beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EventLine {
-    pub(crate) name: String,
     pub(crate) at: Timestamp,
     pub(crate) head: String,
-    pub(crate) actor: String,
+    /// Who wrote the commit; none when it names no role.
+    pub(crate) actor: Option<Role>,
+    pub(crate) record: Record<Mission, MissionEvent>,
 }
 
-/// The events of the entity `id`, oldest first, as `log` reads them.
-pub(crate) fn events_in(store: &Store, id: EntityId) -> Result<Vec<EventLine>, Failure> {
-    Ok(events_of_any(store, id)?
+/// The events of the mission `id`, oldest first, as `log MIS-ID` reads them.
+pub(crate) fn mission_events(store: &Store, id: MissionId) -> Result<Vec<EventLine>, Failure> {
+    Ok(store
+        .log::<MissionSnapshot>(id)
+        .map_err(|err| shown::unreadable(&id, &err))?
         .into_iter()
-        .map(|event| EventLine {
-            name: event.name(),
-            actor: event.actor(),
-            at: event.logged.at,
-            head: event.logged.head.to_string(),
+        .map(|logged| EventLine {
+            at: logged.at,
+            head: logged.head.to_string(),
+            actor: logged.actor,
+            record: logged.record,
         })
         .collect())
 }
