@@ -12,3 +12,4 @@
 - M4: done. require_launcher in run.rs, called from main.rs; variable set by orchestrate.rs; removed from the agent env in run.rs. resolve_lane lost its unused role parameter (tests call sites follow).
 - common.rs minifactory() and Setup::config_env set the variable to the test pid.
 - next: phase 3 full run.
+- full run on 11c72e6 failed 17 tests: 13 stand-in agent `git commit` with nothing new (fixed with --allow-empty), 3 exit 2 effects of M1 (run.rs, run_missions.rs, notes.rs). notes.rs is outside touches: one-line change flagged in the report.

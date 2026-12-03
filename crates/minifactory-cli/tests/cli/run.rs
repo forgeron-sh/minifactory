@@ -576,8 +576,9 @@ fn run_on_a_mission_that_does_not_exist_launches_nothing() {
     let line = run.assert_one_line_error();
     assert!(line.contains("MIS-0001"), "{line}");
     assert!(!setup.ran());
+    // Another kind of identifier is a usage error (DEC-0053).
     let run = setup.run(&["run", "MIL-0001", "--launch", "coder", "--lane", "full"]);
-    run.assert_one_line_error();
+    run.assert_one_line_with_code(2);
     assert!(!setup.ran());
 }
 
