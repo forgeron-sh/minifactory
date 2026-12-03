@@ -3,7 +3,7 @@
 ## Milestone 1: Notes, grade pills, filters
 status: done
 tests commit: cea0820 (18 new or changed tests failed there for their own reasons; the Notebooks identifiers were renamed to Notes in that commit so the tests compile)
-code commit: see git log
+code commit: c3c38ab
 ruling: `notes.rs` gets `Entry::property(name)`; the view reads level, severity and priority from it, no second read.
 ruling: at 120 columns the longest Notes rows (an acknowledged alert with a grade) have no room for the first pill, which `draw_list` drops before the others; the test checks the type pill from 140 columns and the grade, status and scope at 120.
 ruling: a note with a stored none (as `note import` writes) cannot be made by `note write`; the tests write it to the store directly.
@@ -11,7 +11,7 @@ next: milestone 2 tests.
 
 ## Milestone 2: `,` and kind glyphs
 status: done
-tests commit: 5 failing tests fixed by the code (18 failed at the tests commit, the other 13 are the Settings tests that type `,`)
+tests commit: de227f7 (18 tests failed there for their own reasons: the Settings tests that type `,`, the key line, the kind glyphs and the icon table)
 ruling: the three glyphs are one cell wide in ratatui (the existing width test over Icon::ALL passes with them), so no stop.
 ruling: `kind_icon(id)` in `pages.rs` maps the five kinds; anything else keeps `Needs` (a risk waiting, a drive).
 ruling: `view/act_tests.rs` asserts `? QST-0001` as the mission says; it passes before and after (a guard of preserved behaviour).
