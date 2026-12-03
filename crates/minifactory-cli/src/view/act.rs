@@ -63,8 +63,14 @@ impl Act {
     }
 
     /// Carries the act out as `actor`, through the function its command calls, so the
-    /// gate, the checks and the record are the command's.
+    /// gate, the checks and the record are the command's, and the command's own line that
+    /// says what was not sent, read on the store the act ran on.
     pub fn run(&self, store: &Store, actor: Actor) -> Result<Output> {
+        self.carried(store, actor)
+            .map(|output| crate::sync::unsent_in(output, store))
+    }
+
+    fn carried(&self, store: &Store, actor: Actor) -> Result<Output> {
         match self {
             Self::Answer { id, text } => crate::question::answer_in(store, actor, id, text),
             Self::Ready { id } => crate::mission::ready_in(store, actor, id),
@@ -81,11 +87,21 @@ impl Act {
     }
 }
 
-/// The line the view shows for a result: the first line of the command's output, or the
-/// error and its cause on one line.
-pub fn result_line(result: &Result<Output>) -> String {
+/// The lines the view shows for a result: every line of the command's output in order,
+/// then each warning, or the error and its cause on one line.
+pub fn result_lines(result: &Result<Output>) -> Vec<String> {
     match result {
-        Ok(output) => output.text().lines().next().unwrap_or("done").to_owned(),
-        Err(err) => Failure::from_error(err).to_string(),
+        Ok(output) => output
+            .text()
+            .lines()
+            .map(str::to_owned)
+            .chain(
+                output
+                    .warnings()
+                    .iter()
+                    .map(|warning| format!("warning: {warning}")),
+            )
+            .collect(),
+        Err(err) => vec![Failure::from_error(err).to_string()],
     }
 }

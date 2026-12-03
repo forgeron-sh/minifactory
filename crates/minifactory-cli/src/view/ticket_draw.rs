@@ -500,12 +500,24 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// The card of properties: its glyphs, then the text of every row from one column.
-fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], pal: Pal) {
+/// The card of properties: its glyphs, then the text of every row from one column, and
+/// last the command that settles the record, wrapped on spaces and never cut.
+fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], next: Option<&str>, pal: Pal) {
     if props.is_empty() || rect.width < 12 {
         return;
     }
-    let height = u16::try_from(props.len() + 2).unwrap_or(u16::MAX);
+    let glyphs: Vec<String> = props.iter().map(|prop| prop.glyph.show(&pal)).collect();
+    let next_glyph = pal.icon(Icon::Needs).to_owned();
+    let gw = glyphs
+        .iter()
+        .chain(next.map(|_| &next_glyph))
+        .map(|glyph| width_of(glyph))
+        .max()
+        .unwrap_or(1)
+        + 2;
+    let room = usize::from(rect.width.saturating_sub(gw + 4));
+    let wrapped = next.map_or_else(Vec::new, |command| wrap(&format!("next {command}"), room));
+    let height = u16::try_from(props.len() + wrapped.len() + 2).unwrap_or(u16::MAX);
     let rect = Rect {
         height: height.min(rect.height),
         ..rect
@@ -514,14 +526,6 @@ fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], pal: Pal) {
         return;
     }
     boxed(frame, rect, pal, pal.faint(), Some("Properties"));
-    let glyphs: Vec<String> = props.iter().map(|prop| prop.glyph.show(&pal)).collect();
-    let gw = glyphs
-        .iter()
-        .map(|glyph| width_of(glyph))
-        .max()
-        .unwrap_or(1)
-        + 2;
-    let room = usize::from(rect.width.saturating_sub(gw + 4));
     for (i, row) in props.iter().enumerate() {
         let Ok(y) = u16::try_from(i + 1) else { break };
         if y + 1 >= rect.height {
@@ -537,6 +541,18 @@ fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], pal: Pal) {
             &clip(&row.text, room),
             pal.tone(row.text_tone),
         );
+    }
+    for (i, line) in wrapped.iter().enumerate() {
+        let Ok(y) = u16::try_from(props.len() + i + 1) else {
+            break;
+        };
+        if y + 1 >= rect.height {
+            break;
+        }
+        if i == 0 {
+            put(frame, rect, 2, y, &next_glyph, pal.accent());
+        }
+        put(frame, rect, 2 + gw, y, line, pal.dim());
     }
 }
 
@@ -608,7 +624,8 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
         side.min(inner.width),
         room,
     );
-    draw_props(frame, props, &head.props, pal);
+    let next = app.snapshot.next_command(&ticket.id);
+    draw_props(frame, props, &head.props, next.as_deref(), pal);
     let main = Rect::new(
         inner.x,
         inner.y + top,

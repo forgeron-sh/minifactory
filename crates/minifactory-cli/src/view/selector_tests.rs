@@ -237,8 +237,9 @@ fn coming_back_to_the_starting_repository_restores_its_acts() {
     keys.extend(goto(&f, Section::Waiting, "MIS-0005"));
     keys.push(k('v'));
     let asked = play_live(&f, &config, false, keys.clone());
+    // The Inbox row shows the command too: the confirmation is the last row.
     assert!(
-        asked.contains("minifactory mission ready MIS-0005"),
+        last_line(&asked).contains("minifactory mission ready MIS-0005  [y] run"),
         "{asked}"
     );
     assert!(!last_line(&asked).contains("read-only"), "{asked}");
@@ -286,7 +287,7 @@ fn without_a_projects_file_the_list_has_the_starting_repository_and_one_line_nam
     keys.push(k('v'));
     let screen = play_live(&f, &config, false, keys);
     assert!(
-        screen.contains("minifactory mission ready MIS-0005"),
+        last_line(&screen).contains("minifactory mission ready MIS-0005  [y] run"),
         "{screen}"
     );
     assert!(

@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols::border::Set;
 use ratatui::widgets::{Block, Borders, Clear};
 
-use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
+use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
 use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
@@ -402,6 +402,9 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
     } else {
         super::ticket_draw::draw_ticket(frame, area, app, pal);
         draw_status(frame, area, app, pal);
+    }
+    if let Some(panel) = &app.panel {
+        draw_panel(frame, area, nw, app, panel, pal);
     }
     if let Some(chooser) = &app.chooser {
         draw_chooser(frame, area, chooser, app, pal);
@@ -1039,7 +1042,8 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         put(frame, win, 2, TOP, "Nothing waits on you.", pal.dim());
         return;
     }
-    let room = usize::from(win.height).saturating_sub(usize::from(TOP));
+    // Two lines a record: the row, then the command that settles it under the title.
+    let room = (usize::from(win.height).saturating_sub(usize::from(TOP)) / 2).max(1);
     let selected = app.cursor_of(Page::Inbox).list;
     let first = first_of(selected, room);
     let id_w = rows
@@ -1050,15 +1054,19 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         .max(8);
     let title_x = 4 + u16::try_from(id_w).unwrap_or(8) + 2;
     for (i, row) in rows.iter().skip(first).take(room).enumerate() {
-        let y = TOP + u16::try_from(i).unwrap_or(0);
+        let y = TOP + 2 * u16::try_from(i).unwrap_or(0);
         let on = first + i == selected && app.focus == Focus::Content;
+        let next = app.snapshot.next_command(&row.id);
         if on {
-            fill(
-                frame,
-                Rect::new(win.x, win.y + y, win.width, 1),
-                0,
-                pal.sel(),
-            );
+            let lines = if next.is_some() { 2 } else { 1 };
+            for line in 0..lines {
+                fill(
+                    frame,
+                    Rect::new(win.x, win.y + y + line, win.width, 1),
+                    0,
+                    pal.sel(),
+                );
+            }
         }
         let sel = |style: Style| if on { pal.sel() } else { style };
         put(
@@ -1098,9 +1106,20 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                 sel(pal.fg()),
             );
         }
+        if let Some(command) = next {
+            let room = usize::from(win.width.saturating_sub(title_x + 2));
+            put(
+                frame,
+                win,
+                title_x,
+                y + 1,
+                &clip(&format!("→ {command}"), room),
+                sel(pal.dim()),
+            );
+        }
     }
     if rows.len() > first + room {
-        let y = TOP + u16::try_from(room).unwrap_or(0);
+        let y = TOP + u16::try_from(2 * room).unwrap_or(0);
         put(
             frame,
             win,
@@ -1261,7 +1280,9 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
                 if on { pal.accent() } else { pal.faint() },
                 None,
             );
-            draw_card(frame, rect, card, on, pal);
+            // The selected card says what settles its record, in place of its last line.
+            let next = on.then(|| app.snapshot.next_command(&card.id)).flatten();
+            draw_card(frame, rect, card, on, next.as_deref(), pal);
         }
         let shown = column.cards.len().saturating_sub(first).min(visible);
         let hidden = column.cards.len().saturating_sub(first + shown);
@@ -1279,7 +1300,14 @@ fn draw_board(frame: &mut Frame<'_>, win: Rect, app: &App, columns: &[BoardColum
     }
 }
 
-fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: Pal) {
+fn draw_card(
+    frame: &mut Frame<'_>,
+    card: Rect,
+    view: &CardView,
+    on: bool,
+    next: Option<&str>,
+    pal: Pal,
+) {
     let iw = usize::from(card.width.saturating_sub(5));
     // The corner fact is whole at every width the card has room for it; the identifier
     // gives way to it first. It may start in the column after the border, which the
@@ -1336,14 +1364,24 @@ fn draw_card(frame: &mut Frame<'_>, card: Rect, view: &CardView, on: bool, pal: 
         &clip(&view.line, iw),
         pal.tone(view.line_tone),
     );
-    put(
-        frame,
-        card,
-        2,
-        4,
-        &clip(&pal.bars(&view.foot), iw),
-        pal.faint(),
-    );
+    match next {
+        Some(command) => put(
+            frame,
+            card,
+            2,
+            4,
+            &clip(&format!("→ {command}"), iw),
+            pal.dim(),
+        ),
+        None => put(
+            frame,
+            card,
+            2,
+            4,
+            &clip(&pal.bars(&view.foot), iw),
+            pal.faint(),
+        ),
+    }
 }
 
 /// A row of a list: its glyph, identifier and title, the pills on the right and the age.
@@ -1613,8 +1651,28 @@ fn draw_list(frame: &mut Frame<'_>, win: Rect, app: &App, rows: &[ListRow], pal:
         let mut x = win.width.saturating_sub(2 + width_of(&age));
         put(frame, win, x, y, &age, sel(pal.faint()));
         x = x.saturating_sub(2);
+        // The selected row says what settles its record, in place of its pills.
+        let next = on
+            .then(|| app.snapshot.next_command(&row.id))
+            .flatten()
+            .map(|command| {
+                clip(
+                    &format!("→ {command}"),
+                    usize::from(x.saturating_sub(title_x + 21)),
+                )
+            });
+        let pills = if next.is_some() {
+            &[][..]
+        } else {
+            &row.pills[..]
+        };
+        if let Some(text) = &next {
+            x = x.saturating_sub(width_of(text));
+            put(frame, win, x, y, text, sel(pal.dim()));
+            x = x.saturating_sub(1);
+        }
         // Pills from the right edge leftwards, while the title keeps room.
-        for (mark, tone, text) in row.pills.iter().rev() {
+        for (mark, tone, text) in pills.iter().rev() {
             let dot = mark.show(&pal);
             // The Powerline caps of Nerd Font round the grey cell, one column each.
             let caps = pal.icons.caps();
@@ -1721,6 +1779,11 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
         .into_iter()
         .map(|(key, what)| (key.to_string(), what.to_owned()))
         .collect();
+    // After the act keys: what settles the record, whole or left out by `put_hints`, and
+    // the keys of the screen give way to it.
+    if let (None, Some(command)) = (&app.chooser, app.next_command()) {
+        hints.push(("next".to_owned(), command));
+    }
     let quit = if app.context.back { "back" } else { "quit" };
     let screen: Vec<(&str, &str)> = if app.chooser.is_some() {
         vec![("↑↓", "move"), ("⏎", "open"), ("Esc", "close"), ("q", quit)]
@@ -1804,6 +1867,75 @@ pub(super) fn draw_status(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
     let y = area.height.saturating_sub(1);
     fill(frame, area, y, pal.fg());
     put(frame, area, 0, y, &line, pal.fg());
+}
+
+/// The whole result of an act over the bottom of the content, above the key line, under
+/// its command. A line wider than the panel wraps on spaces; when the panel is not tall
+/// enough for every row, the last one says how many are left out.
+fn draw_panel(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, panel: &Panel, pal: Pal) {
+    // The content of the page, or the card of the ticket that is open over it.
+    let (x, width, bottom, top) = if app.tickets.is_empty() {
+        let shell_h = area.height.saturating_sub(1);
+        (
+            area.x + nw + 2,
+            area.width.saturating_sub(nw + 5),
+            shell_h.saturating_sub(1),
+            // The page keeps its title row and the rule under it.
+            4,
+        )
+    } else {
+        let card = super::ticket_draw::card_of(area);
+        (
+            card.x + 2,
+            card.width.saturating_sub(4),
+            card.y + card.height.saturating_sub(2),
+            card.y + 4,
+        )
+    };
+    if width < 12 {
+        return;
+    }
+    let inner = usize::from(width.saturating_sub(4));
+    let rows: Vec<String> = panel
+        .lines
+        .iter()
+        .flat_map(|line| super::ticket_draw::wrap(line, inner))
+        .collect();
+    let room = usize::from(bottom.saturating_sub(top).saturating_sub(2)).max(1);
+    let shown = if rows.len() > room {
+        room.saturating_sub(1)
+    } else {
+        rows.len()
+    };
+    let height = u16::try_from(shown + usize::from(shown < rows.len()) + 2).unwrap_or(u16::MAX);
+    let rect = Rect::new(x, bottom.saturating_sub(height), width, height);
+    boxed(
+        frame,
+        rect,
+        pal,
+        pal.faint(),
+        Some(&clip(&panel.title, inner)),
+    );
+    for (i, row) in rows.iter().take(shown).enumerate() {
+        put(
+            frame,
+            rect,
+            2,
+            1 + u16::try_from(i).unwrap_or(0),
+            row,
+            pal.fg(),
+        );
+    }
+    if shown < rows.len() {
+        put(
+            frame,
+            rect,
+            2,
+            1 + u16::try_from(shown).unwrap_or(0),
+            &format!("+{} more", rows.len() - shown),
+            pal.faint(),
+        );
+    }
 }
 
 /// The key hints from column `x` of row `y`, none going past `right`. The last hint is the

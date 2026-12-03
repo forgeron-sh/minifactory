@@ -22,12 +22,18 @@ const SET_AUTHORITY: &str = "git remote add <name> <url>, then minifactory init 
 /// nothing gives gates a push, so the human is told what sends it. Without an authority,
 /// or for a failed output, `output` is returned as it is.
 pub fn unsent(output: Output) -> Output {
+    match crate::init::open() {
+        Ok(store) => unsent_in(output, &store),
+        Err(_) => output,
+    }
+}
+
+/// [`unsent`] on an opened store: what `minifactory view` calls, which runs in the store it
+/// shows and not in the working directory of the process.
+pub fn unsent_in(output: Output, store: &Store) -> Output {
     if output.failure().is_some() {
         return output;
     }
-    let Ok(store) = crate::init::open() else {
-        return output;
-    };
     let Some(authority) = store.authority() else {
         return output;
     };

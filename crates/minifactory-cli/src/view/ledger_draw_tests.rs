@@ -665,7 +665,8 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
             !screen.contains("[y] run"),
             "{act} on a question:\n{screen}"
         );
-        assert!(!screen.contains("answer QST"), "{act}:\n{screen}");
+        // The row shows the command that answers it, but no input line is open.
+        assert!(!screen.contains("Enter submits"), "{act}:\n{screen}");
     }
     // Initiatives, Drives and Notes have no act key at all.
     for digit in ["3", "6", "7"] {

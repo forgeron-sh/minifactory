@@ -264,6 +264,11 @@ impl Snapshot {
             .filter(|section| **section == Section::Running)
             .count()
     }
+
+    /// The command that settles the record `id`, when `status` prints a `next` line for it.
+    pub fn next_command(&self, id: &str) -> Option<String> {
+        crate::status::next_command(&self.waiting, &self.orphans, id)
+    }
 }
 
 /// The missions `running` with no live session, in identifier order. A session that is
@@ -566,12 +571,14 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .chain(snapshot.orphans.iter().map(|mission| Item {
                 id: mission.mission.id.to_string(),
                 text: format!(
-                    "{}  {:<9} {}  {}  minifactory run {}",
+                    "{}  {:<9} {}  {}  {}",
                     mission.mission.id,
                     mission.state,
                     orphan_note(mission),
                     mission.mission.title,
-                    mission.mission.id
+                    snapshot
+                        .next_command(&mission.mission.id.to_string())
+                        .unwrap_or_default()
                 ),
                 label: mission.mission.id.to_string(),
                 title: orphan_note(mission),

@@ -35,6 +35,8 @@ mod ledger_draw_tests;
 #[cfg(test)]
 mod ledger_tests;
 #[cfg(test)]
+mod next_tests;
+#[cfg(test)]
 mod pacing_tests;
 #[cfg(test)]
 mod pages_tests;
@@ -83,7 +85,7 @@ use crate::failure::Failure;
 use crate::output::Output;
 use crate::session::{Raised, Watch};
 
-use self::act::{Act, result_line};
+use self::act::{Act, result_lines};
 use self::app::{App, Flow};
 use self::draw::draw;
 use self::model::Snapshot;
@@ -468,7 +470,7 @@ pub fn event_loop_on<B: Backend>(
                 Flow::Quit => return Ok(Exit::Quit),
                 Flow::Reread => reread = true,
                 Flow::Carry(act) => {
-                    app.finish(result_line(&world.carry(&act)));
+                    app.show_panel(act.command(), result_lines(&world.carry(&act)));
                     reread = true;
                 }
                 Flow::Projects => app.list_projects(world.projects(crate::write::now())),
