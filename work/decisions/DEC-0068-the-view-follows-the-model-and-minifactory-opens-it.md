@@ -83,7 +83,7 @@ Added under DEC-0028's last consequence: each is a human gate of one item, runs 
 | `v` | open risk | `note accept` |
 | `d` | active initiative | `initiative done` |
 | `x` | draft or active initiative | `initiative abandon` |
-| `x` | raised or acknowledged alert | `note close` |
+| `x` | acknowledged alert (the model closes no raised alert: `v` acknowledges it first) | `note close` |
 | `x` | open mission with no live session, not in problem | `mission abandon` |
 | `h` | a mission the model can hold | `mission hold`, with the reason typed in, no longer queued missions only |
 
