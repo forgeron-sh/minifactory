@@ -246,21 +246,23 @@ fn when_the_block_does_not_fit_the_line_and_the_blank_rows_go() {
 
 #[test]
 fn with_motion_off_the_screen_is_frozen_and_with_motion_on_it_moves() {
-    let still = app(look(false, true));
-    let mut later = app(look(false, true));
-    later.clock = Duration::from_secs(7);
+    // One app, so the project's name in the sidebar is the same in every frame.
+    let mut shown = app(look(false, true));
+    let first = render(&shown, 200, 50);
+    shown.clock = Duration::from_secs(7);
     assert_eq!(
-        render(&still, 200, 50).backend().buffer(),
-        render(&later, 200, 50).backend().buffer()
+        first.backend().buffer(),
+        render(&shown, 200, 50).backend().buffer()
     );
-    let mut moving = app(look(true, true));
-    let before = render(&moving, 200, 50);
-    moving.clock = Duration::from_millis(3300);
-    let after = render(&moving, 200, 50);
+    shown.look.motion = true;
+    shown.clock = Duration::ZERO;
+    let before = render(&shown, 200, 50);
+    shown.clock = Duration::from_millis(3300);
+    let after = render(&shown, 200, 50);
     assert_ne!(before.backend().buffer(), after.backend().buffer());
     // The same moment gives the same screen.
     assert_eq!(
         after.backend().buffer(),
-        render(&moving, 200, 50).backend().buffer()
+        render(&shown, 200, 50).backend().buffer()
     );
 }

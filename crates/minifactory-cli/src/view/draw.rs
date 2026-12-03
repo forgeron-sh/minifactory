@@ -9,6 +9,7 @@ use ratatui::symbols::border::Set;
 use ratatui::widgets::{Block, Borders, Clear};
 
 use super::app::{App, Ask, Chooser, Focus, Mode, Typing};
+use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
 use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
 use super::look::Look;
@@ -163,6 +164,16 @@ impl Pal {
         match selection(self.depth) {
             Some((fg, bg)) => Style::new().fg(fg).bg(bg),
             None => Style::new().add_modifier(Modifier::REVERSED),
+        }
+    }
+
+    /// Step `step` of the theme's gradient, bold at the hot end; no colour without colour.
+    pub(super) fn gradient(&self, step: u8) -> Style {
+        let style = Self::painted(self.theme.step(self.depth, usize::from(step)));
+        if step >= 8 {
+            style.add_modifier(Modifier::BOLD)
+        } else {
+            style
         }
     }
 
@@ -718,6 +729,35 @@ const fn first_of(selected: usize, rows: usize) -> usize {
     }
 }
 
+/// Clears the cells of row `y` of `win` from two before `x` to two after `x + width`, so
+/// the forge stays off the text.
+fn clear_around(frame: &mut Frame<'_>, win: Rect, x: u16, y: u16, width: u16) {
+    let left = x.saturating_sub(2);
+    let area = Rect::new(
+        win.x + left,
+        win.y + y,
+        (width + 4).min(win.width.saturating_sub(left)),
+        1,
+    );
+    frame.render_widget(Clear, within(win, area));
+}
+
+/// The forge over all of `win` at `moment` seconds.
+fn draw_forge(frame: &mut Frame<'_>, win: Rect, pal: Pal, moment: f64) {
+    let cells = forge::forge(win.width, win.height, moment, pal.icons == IconSet::Ascii);
+    for (i, cell) in cells.iter().enumerate() {
+        let Some(cell) = cell else { continue };
+        let x = u16::try_from(i % usize::from(win.width)).unwrap_or(0);
+        let y = u16::try_from(i / usize::from(win.width)).unwrap_or(0);
+        let style = if cell.faint {
+            pal.backdrop()
+        } else {
+            pal.gradient(cell.step)
+        };
+        put(frame, win, x, y, &cell.ch.to_string(), style);
+    }
+}
+
 fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     let snapshot = &app.snapshot;
     let n = counts(snapshot);
@@ -741,22 +781,79 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     ];
     let rows = inbox(snapshot, app.now());
     let live = running_now(snapshot, app.now());
-    // The rows the two cards can show: the counts line, a blank row, the two cards with four
-    // rows of their own, and a blank row between them take the rest.
-    let budget = usize::from(win.height).saturating_sub(12);
-    let live_shown = live.len().min(2.max(budget.saturating_sub(rows.len())));
-    let needs_shown = rows.len().min(budget.saturating_sub(live_shown).max(1));
-    let needs_h = u16::try_from(needs_shown.max(1) + 4).unwrap_or(5);
-    let live_h = u16::try_from(live_shown.max(1) + 4).unwrap_or(5);
-    // Centred as the prototype's Home: the block of the line and the cards in the window.
-    let block = 2 + needs_h + 1 + live_h;
+    let ascii = pal.icons == IconSet::Ascii;
+    // What the block needs under a header of `header` rows: the counts line, a blank row,
+    // the two cards with four rows of their own, and a blank row between them take
+    // 11 rows and one more of margin; the cards share what is left.
+    let shape = |header: u16| {
+        let budget = usize::from(win.height).saturating_sub(12 + usize::from(header));
+        let live_shown = live.len().min(2.max(budget.saturating_sub(rows.len())));
+        let needs_shown = rows.len().min(budget.saturating_sub(live_shown).max(1));
+        let needs_h = u16::try_from(needs_shown.max(1) + 4).unwrap_or(5);
+        let live_h = u16::try_from(live_shown.max(1) + 4).unwrap_or(5);
+        (
+            needs_shown,
+            live_shown,
+            needs_h,
+            live_h,
+            header + 2 + needs_h + 1 + live_h,
+        )
+    };
+    // The whole name and its line when the block fits, then the name without its line, then
+    // the plain words, which take one row.
+    let large = forge::banner(win.width, ascii);
+    let fits = |header: u16| shape(header).4 + 2 <= win.height;
+    let large_rows = u16::try_from(large.len()).unwrap_or(1);
+    let (name, with_line) = if fits(large_rows + 3) {
+        (large, true)
+    } else if fits(large_rows + 1) {
+        (large, false)
+    } else {
+        (forge::banner(win.width, true), false)
+    };
+    let name_rows = u16::try_from(name.len()).unwrap_or(1);
+    let header = name_rows + 1 + if with_line { 2 } else { 0 };
+    let (needs_shown, live_shown, needs_h, live_h, block) = shape(header);
+    // Centred as the prototype's Home: the block of the name, the counts and the cards.
     let y0 = std::cmp::max(1, win.height.saturating_sub(block) / 2);
+    // The forge in the theme's gradient behind everything, which the lines below clear.
+    let moment = if pal.motion {
+        app.clock.as_secs_f64()
+    } else {
+        0.0
+    };
+    if app.look.backdrop {
+        draw_forge(frame, win, pal, if pal.motion { moment } else { 1000.0 });
+    }
+    // The name in the gradient, with the band of heat sweeping across it.
+    let steps = forge::banner_steps(&name, moment);
+    for (r, (line, row)) in name.iter().zip(&steps).enumerate() {
+        let y = y0 + u16::try_from(r).unwrap_or(0);
+        let x = win.width.saturating_sub(width_of(line)) / 2;
+        clear_around(frame, win, x, y, width_of(line));
+        for (i, (ch, step)) in line.chars().zip(row).enumerate() {
+            if let Some(step) = step {
+                let at = x + u16::try_from(i).unwrap_or(0);
+                put(frame, win, at, y, &ch.to_string(), pal.gradient(*step));
+            }
+        }
+    }
+    let mut y = y0 + name_rows + 1;
+    if with_line {
+        let text = "software built by agents, decided by you";
+        let x = win.width.saturating_sub(width_of(text)) / 2;
+        clear_around(frame, win, x, y, width_of(text));
+        put(frame, win, x, y, text, pal.dim());
+        y += 2;
+    }
     let total: u16 = stats.iter().map(|(text, _)| width_of(text)).sum::<u16>() + 4 * 3;
     let mut x = win.width.saturating_sub(total) / 2;
+    clear_around(frame, win, x, y, total);
     for (text, style) in &stats {
-        put(frame, win, x, y0, text, *style);
+        put(frame, win, x, y, text, *style);
         x += width_of(text) + 4;
     }
+    let y0 = y;
     let cw = win.width.saturating_sub(8).min(72);
     let cx = win.width.saturating_sub(cw) / 2;
     let card = within(win, Rect::new(win.x + cx, win.y + y0 + 2, cw, needs_h));

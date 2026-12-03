@@ -739,17 +739,23 @@ fn every_mission_card_shows_its_corner_fact_whole_at_120_and_140_columns() {
 #[test]
 fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts() {
     let f = acting();
-    let app = app_of(&f);
+    // No forge, so the blank row above the counts is blank.
+    let app = app_of(&f).with_look(Look {
+        backdrop: false,
+        ..Look::still()
+    });
     let lines = lines_at(&app, 140, 40);
     let snapshot = read(&f.store, f.now).expect("reads");
     let (n, m) = (
         super::pages::inbox(&snapshot, f.now).len(),
         super::pages::running_now(&snapshot, f.now).len(),
     );
-    // view_home: block = counts + gap + (n+4) + gap + (m+4); y = max(1, (h - block) / 2).
+    // view_home: block = name + gap + line + gap + counts + gap + (n+4) + gap + (m+4);
+    // y = max(1, (h - block) / 2). At 140 columns the name has the three-row face, so the
+    // counts come six rows under the top of the block.
     let window = 40 - 1 - 2;
-    let block = n + m + 11;
-    let top = std::cmp::max(1, (window - block) / 2) + 1;
+    let block = n + m + 11 + 6;
+    let top = std::cmp::max(1, (window - block) / 2) + 1 + 6;
     assert!(
         lines[top].contains("need you"),
         "row {top}:\n{}",
