@@ -12,6 +12,7 @@ pub(crate) mod ledger;
 pub(crate) mod look;
 pub(crate) mod model;
 pub(crate) mod pages;
+pub(crate) mod project;
 pub(crate) mod saved;
 pub(crate) mod selector;
 pub(crate) mod settings;
@@ -40,6 +41,8 @@ mod pacing_tests;
 mod pages_tests;
 #[cfg(test)]
 mod place_tests;
+#[cfg(test)]
+mod project_tests;
 #[cfg(test)]
 mod saved_tests;
 #[cfg(test)]
