@@ -1,7 +1,7 @@
 +++
 id = "MIS-0115"
 title = "Sessions, logs, live screen and show: the log by whole line, `logs -f` ends, a session knows its round, the screen draws what changed, `show` aligns its fields"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
