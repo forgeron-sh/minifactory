@@ -69,7 +69,7 @@ impl Page {
         }
     }
 
-    /// The key that shows the page, with DEC-0060's numbers; `0` is Settings.
+    /// The key that shows the page: DEC-0060's numbers, and `,` for Settings (DEC-0068).
     pub const fn key(self) -> char {
         match self {
             Self::Home => '1',
@@ -81,7 +81,7 @@ impl Page {
             Self::Notes => '7',
             Self::Decisions => '8',
             Self::Questions => '9',
-            Self::Settings => '0',
+            Self::Settings => ',',
         }
     }
 
@@ -235,8 +235,16 @@ pub struct InboxRow {
 }
 
 /// The mark of an Inbox row, from the kind of its identifier.
-pub fn kind_icon(_id: &str) -> Icon {
-    Icon::Needs
+pub fn kind_icon(id: &str) -> Icon {
+    match crate::ui::kind_word(id) {
+        "mission" => Icon::Mission,
+        "question" => Icon::Question,
+        "alert" => Icon::Alert,
+        "initiative" => Icon::Initiative,
+        "decision" => Icon::Decision,
+        // What waits on the human and has no glyph of its own.
+        _ => Icon::Needs,
+    }
 }
 
 pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {

@@ -15,7 +15,7 @@ use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
 use super::look::Look;
 use super::pages::{
     InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
-    mission_glyph, running_now, sidebar,
+    kind_icon, mission_glyph, running_now, sidebar,
 };
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
@@ -890,7 +890,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         } else {
             (pal.accent(), pal.dim(), pal.fg(), pal.faint())
         };
-        put(frame, card, 2, y, pal.icon(Icon::Needs), glyph);
+        put(frame, card, 2, y, pal.icon(kind_icon(&row.id)), glyph);
         put(frame, card, 4, y, &row.id, id);
         // The short fact is flush right and whole up to 24 cells; the title keeps what is left.
         let short = clip(&row.short, 24);
@@ -985,7 +985,14 @@ fn draw_inbox(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             );
         }
         let sel = |style: Style| if on { pal.sel() } else { style };
-        put(frame, win, 2, y, pal.icon(Icon::Needs), sel(pal.accent()));
+        put(
+            frame,
+            win,
+            2,
+            y,
+            pal.icon(kind_icon(&row.id)),
+            sel(pal.accent()),
+        );
         put(frame, win, 4, y, &row.id, sel(pal.dim()));
         let age_w = 6;
         let age = format!("{:>age_w$}", row.age);
@@ -1639,7 +1646,7 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
     } else {
         let mut keys = vec![
             ("1-9", "pages"),
-            ("0", "settings"),
+            (",", "settings"),
             ("Tab", "sidebar"),
             ("↑↓←→", "move"),
             (
@@ -1816,7 +1823,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "",
         "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
         "          Drives, Notes, Decisions, Questions",
-        "0         Settings: theme, icons, motion",
+        ",         Settings: theme, icons, motion",
         "Tab       sidebar / content",
         "Up from the first page: the project selector (⏎ lists the projects)",
         "↑↓ j k    move          ←→  columns of a board",

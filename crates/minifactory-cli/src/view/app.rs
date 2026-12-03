@@ -719,7 +719,7 @@ impl App {
                 if self.view_key(key) {
                     return Flow::Continue;
                 }
-                if self.digit(key) {
+                if self.page_key(key) {
                     return Flow::Continue;
                 }
                 action(key).map_or(Flow::Continue, |action| self.handle(action))
@@ -928,13 +928,13 @@ impl App {
         }
     }
 
-    /// A digit in browsing: it shows the page it numbers. The numbers of the pages that
-    /// do not exist yet do nothing. With a record open, no digit does anything.
-    fn digit(&mut self, key: KeyEvent) -> bool {
+    /// A page key in browsing, a digit or `,`: it shows the page it names. `0` names no
+    /// page yet, and does nothing. With a record open, no page key does anything.
+    fn page_key(&mut self, key: KeyEvent) -> bool {
         let KeyCode::Char(c) = key.code else {
             return false;
         };
-        if !c.is_ascii_digit() || !key.modifiers.is_empty() {
+        if !(c.is_ascii_digit() || c == ',') || !key.modifiers.is_empty() {
             return false;
         }
         if self.tickets.is_empty()

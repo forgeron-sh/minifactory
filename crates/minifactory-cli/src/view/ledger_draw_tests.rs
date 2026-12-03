@@ -701,16 +701,11 @@ fn an_inbox_row_and_the_same_row_of_homes_card_start_with_the_glyph_of_their_kin
                 .iter()
                 .find(|(prefix, _)| id.starts_with(prefix))
                 .unwrap_or_else(|| panic!("an unexpected kind: {id}"));
-            // The first line with the id is the row; Home's second card comes after.
-            let (_, line) = lines_of(&screen)
-                .into_iter()
-                .enumerate()
-                .find(|(_, line)| line.contains(id.as_str()))
-                .unwrap_or_else(|| panic!("{id} on page {keys}:\n{screen}"));
-            let before = &line[..line.find(id.as_str()).expect("the id")];
+            // The row starts with the glyph, a space and the id; the id also ends the line
+            // of a question that waits on a mission, which is not the row of the mission.
             assert!(
-                before.trim_end().ends_with(glyph),
-                "{id} on page {keys}: {line}"
+                screen.contains(&format!("{glyph} {id}")),
+                "{id} on page {keys}:\n{screen}"
             );
         }
     }
