@@ -1,7 +1,7 @@
 +++
 id = "MIS-0114"
 title = "Command line: malformed identifiers exit 2, a hand `--launch` is refused, a merged dry run says so, and `tests-written` refuses uncommitted files"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
