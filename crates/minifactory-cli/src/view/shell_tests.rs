@@ -1028,6 +1028,6 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   1-9 pages   , settings   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+        "a answer   next minifactory answer QST-0001 <text>   1-9 pages   , settings   Tab sidebar   ↑↓←→ move   q quit"
     );
 }

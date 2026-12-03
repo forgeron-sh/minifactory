@@ -1131,6 +1131,18 @@ impl App {
         keys
     }
 
+    /// The command that settles the record the acts are for, as `status` prints it: the one
+    /// the open ticket shows, else the selected one of the content. It runs nothing, so
+    /// read-only has it too.
+    pub fn next_command(&self) -> Option<String> {
+        let id = match self.tickets.last() {
+            Some(open) => open.id.clone(),
+            None if self.focus == Focus::Content => self.picked()?.id,
+            None => return None,
+        };
+        self.snapshot.next_command(&id)
+    }
+
     /// The open question `a` answers on the ticket of a mission: the oldest asked on it,
     /// the lower identifier when two were asked together.
     fn oldest_open_question(&self) -> Option<String> {

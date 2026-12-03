@@ -172,8 +172,14 @@ fn shown(app: &App, width: u16) -> String {
     screen_of(&render(app, width, 40, true))
 }
 
+/// The key line: the last row of the screen, or inside the card of an open ticket.
 fn last_line(screen: &str) -> String {
-    screen.lines().last().unwrap_or_default().trim().to_owned()
+    let line = screen
+        .lines()
+        .rev()
+        .find(|line| line.contains("read now"))
+        .or_else(|| screen.lines().last());
+    line.unwrap_or_default().trim().to_owned()
 }
 
 /// The page of `digit`, selecting `id` by moving down (every page but the boards).
@@ -197,7 +203,10 @@ fn on_board(f: &Fixture, id: &str) -> App {
 }
 
 fn arrows(screen: &str) -> Vec<&str> {
-    screen.lines().filter(|line| line.contains('→')).collect()
+    screen
+        .lines()
+        .filter(|line| line.contains("→ minifactory"))
+        .collect()
 }
 
 #[test]
@@ -219,7 +228,7 @@ fn each_inbox_row_has_its_next_command_on_the_line_under_its_title() {
             .unwrap_or_else(|| panic!("{id} has no row:\n{screen}"));
         let under: String = lines[at + 1].iter().skip(left).collect();
         assert_eq!(
-            under.trim_end(),
+            under.trim_end().trim_end_matches('│').trim_end(),
             format!("{}→ {command}", " ".repeat(14)),
             "{id}"
         );
@@ -258,8 +267,10 @@ fn the_selected_card_of_the_board_shows_its_next_command_and_only_while_selected
             1,
             "{id} shows its command on its card:\n{screen}"
         );
+        // A card is narrow: the command is cut with `…` where the card ends.
+        let head: String = said[id].chars().take(20).collect();
         assert!(
-            arrows(&screen)[0].contains(&format!("→ {}", said[id])),
+            arrows(&screen)[0].contains(&format!("→ {head}")),
             "{id}:\n{screen}"
         );
     }
@@ -344,7 +355,9 @@ fn next_property(screen: &str, side: usize) -> Option<String> {
         }
         rows.push(side_of(line).trim().to_owned());
     }
-    let first = rows.iter().position(|row| row.contains("next "))?;
+    let first = rows
+        .iter()
+        .position(|row| row.contains("next minifactory"))?;
     // The glyph of the row comes before the word.
     let head = rows[first].split_once("next ").map(|(_, rest)| rest)?;
     let mut text = format!("next {head}");
@@ -392,7 +405,7 @@ fn a_ticket_of_a_ready_mission_and_of_a_session_has_no_next_property() {
     let screen = shown(&app, 100);
     assert!(screen.contains("Properties"), "{screen}");
     assert_eq!(next_property(&screen, 28), None, "{screen}");
-    assert!(!last_line(&screen).contains("next "), "{screen}");
+    assert!(!last_line(&screen).contains("next minifactory"), "{screen}");
     let mut app = app_of(&f);
     app.press(k('5'));
     f.here(|| app.press(key(KeyCode::Enter)));
@@ -429,10 +442,10 @@ fn the_key_line_shows_the_next_command_of_the_selected_record_after_the_act_keys
 fn the_key_line_shows_none_for_a_record_outside_the_next_set() {
     let f = next_set();
     let app = on_board(&f, "MIS-0006");
-    assert!(!last_line(&shown(&app, 200)).contains("next "));
+    assert!(!last_line(&shown(&app, 200)).contains("next minifactory"));
     let mut app = app_of(&f);
     select(&mut app, '8', "DEC-0002");
-    assert!(!last_line(&shown(&app, 200)).contains("next "));
+    assert!(!last_line(&shown(&app, 200)).contains("next minifactory"));
 }
 
 #[test]
@@ -464,8 +477,10 @@ fn read_only_still_shows_the_next_command_and_binds_no_act() {
     select(&mut app, '2', "MIS-0005");
     assert!(app.keys().is_empty());
     let line = last_line(&shown(&app, 200));
-    assert!(line.starts_with("next "), "{line}");
-    assert!(line.contains(&said["MIS-0005"]), "{line}");
+    assert!(
+        line.contains(&format!("next {}", said["MIS-0005"])),
+        "{line}"
+    );
     assert!(!line.contains("validate"), "{line}");
 }
 
