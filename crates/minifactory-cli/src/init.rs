@@ -276,6 +276,35 @@ pub fn open() -> Result<Store> {
         .map_err(|err| Failure::store("cannot open the git repository", &err).into())
 }
 
+/// Opens the repository that holds the current directory when it is a configured project
+/// (DEC-0052: its store holds the project drive), else the refusal of `no_project`. Only
+/// the view asks for it: every other command opens any repository.
+pub fn open_project() -> Result<Store> {
+    let dir = std::env::current_dir()
+        .map_err(|err| Failure::new("cannot read the current directory", err, None))?;
+    let store = match Store::discover(&dir) {
+        Ok(store) => store,
+        // Any other error is a repository that cannot be read, not a missing one.
+        Err(StoreError::NoRepository { .. }) => {
+            return Err(no_project(NoProject::NoRepository, projects_listed()).into());
+        }
+        Err(err) => return Err(Failure::store("cannot open the git repository", &err).into()),
+    };
+    match store.project_drive() {
+        Ok(Some(_)) => Ok(store),
+        Ok(None) => Err(no_project(NoProject::NoProjectDrive, projects_listed()).into()),
+        Err(err) => Err(Failure::store("cannot read the project drive", &err).into()),
+    }
+}
+
+/// Whether `projects.toml` lists a project. A file that is missing, unreadable or invalid
+/// says nothing here: the refusal is about this repository.
+fn projects_listed() -> bool {
+    crate::overview::projects::path()
+        .and_then(|file| crate::overview::projects::load(&file))
+        .is_ok_and(|projects| !projects.is_empty())
+}
+
 /// Why there is no project to open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoProject {

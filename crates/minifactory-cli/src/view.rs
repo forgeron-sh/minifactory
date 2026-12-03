@@ -575,7 +575,7 @@ pub fn run(read_only: bool) -> Result<Output> {
         )
         .into());
     }
-    let store = crate::init::open()?;
+    let store = crate::init::open_project()?;
     // Read once: a marker that is mistyped is refused here, as it is by every command.
     let actor = crate::actor::Actor::from_env()?;
     // Held from before the screen is taken to after it is given back: a TERM or HUP in
