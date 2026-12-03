@@ -319,10 +319,8 @@ fn home_counts_done_and_abandoned_apart_and_leaves_abandoned_out_when_there_is_n
 #[test]
 fn with_every_count_on_two_digits_the_five_counts_keep_four_spaces_when_they_fit() {
     let text = counts_text(&crowded(), 140, 40);
-    for count in ["◆ 14 need you    ◍ 12 running    ○ 12 queued    ● 13 done    ⊘ 12 abandoned"]
-    {
-        assert!(text.contains(count), "{text}");
-    }
+    let line = "◆ 14 need you    ◍ 12 running    ○ 12 queued    ● 13 done    ⊘ 12 abandoned";
+    assert!(text.contains(line), "{text}");
 }
 
 #[test]

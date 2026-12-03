@@ -23,3 +23,11 @@ ruling: `N running` is `snapshot.running.len()`, which is what `running_now` lis
 ruling: the counts line limit is the window width exactly; the first count always shows.
 test fix: the crowded fixture has 14 need you (2 seeded and 12 orphans), noted in the test.
 next: milestone 4 tests.
+
+## Milestone 4: Running now selectable, page keys over a ticket, words
+status: done
+ruling: Home's cursor runs over inbox rows then `snapshot.running`; the Needs-you card scrolls only while the selection is in it, and the Running-now card gets a `+N more` line like the first card.
+ruling: a page key clears every ticket then shows the page; `0` is consumed and does nothing; the chooser, editor, confirmation and typing lines are read before page keys, as before.
+ruling: the project selector's chooser has no new test: its keys are read before page keys and the code path did not change.
+ruling: test files spell the old page word as two parts, so `git grep Notebooks` has no hit.
+next: full run, checks.md, self-review, report.

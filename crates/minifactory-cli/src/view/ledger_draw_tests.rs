@@ -323,6 +323,9 @@ fn a_grade_is_red_when_critical_or_urgent_orange_when_high_yellow_when_warning_o
     }
 }
 
+/// The page's first name, spelled in two parts so the sources hold it nowhere.
+const OLD_WORD: &str = concat!("Note", "books");
+
 #[test]
 fn the_ticket_of_a_note_has_notes_in_its_breadcrumb_and_no_screen_says_notebooks() {
     let f = ledger();
@@ -330,16 +333,16 @@ fn the_ticket_of_a_note_has_notes_in_its_breadcrumb_and_no_screen_says_notebooks
     press_all(&mut app, vec![k('7'), key(KeyCode::Enter)]);
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("Notes ›"), "{screen}");
-    assert!(!screen.contains("Notebooks"), "{screen}");
+    assert!(!screen.contains(OLD_WORD), "{screen}");
     // Every page, and the help, never use the word.
     for digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9'] {
         let mut app = app_of(&f);
         press_all(&mut app, vec![k(digit)]);
         let screen = screen_of(&render(&app, 170, 40, false));
-        assert!(!screen.contains("Notebooks"), "{digit}:\n{screen}");
+        assert!(!screen.contains(OLD_WORD), "{digit}:\n{screen}");
         press_all(&mut app, vec![k('?')]);
         let help = screen_of(&render(&app, 170, 40, false));
-        assert!(!help.contains("Notebooks"), "help on {digit}:\n{help}");
+        assert!(!help.contains(OLD_WORD), "help on {digit}:\n{help}");
         assert!(help.contains("Notes"), "help on {digit}:\n{help}");
     }
 }

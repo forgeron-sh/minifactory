@@ -420,7 +420,7 @@ pub fn seeded() -> Fixture {
         }],
     );
     // On a held mission, which has no session of its own: a question puts a mission under
-    // NEEDS YOU whatever else it has (NB-0214).
+    // Needs you whatever else it has (NB-0214).
     f.ask(third, running, "Which parser?");
     f
 }
@@ -997,7 +997,7 @@ fn a_running_mission_in_a_fix_round_names_the_fixer() {
 
 #[test]
 fn a_running_mission_with_a_session_is_not_taken_for_one_that_stopped() {
-    // A live session: under RUNNING, never under NEEDS YOU.
+    // A live session: under RUNNING, never under Needs you.
     let f = running_mission(Some("live"));
     assert!(rows_of(&f, Section::Waiting).is_empty());
     assert_eq!(ids(&rows_of(&f, Section::Running)), ["SES-0001"]);
@@ -1147,7 +1147,7 @@ fn the_view_lists_a_non_blocking_question_after_what_is_newer() {
     );
 }
 
-/// MIS-0083 milestone 4: a draft initiative is a row of NEEDS YOU, counted once, and no
+/// MIS-0083 milestone 4: a draft initiative is a row of Needs you, counted once, and no
 /// other status of an initiative is.
 #[test]
 fn a_draft_initiative_is_a_needs_you_row_counted_once() {

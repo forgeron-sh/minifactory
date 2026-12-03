@@ -797,7 +797,7 @@ fn a_raised_alert_is_listed_in_waiting_and_the_act_keys_offer_nothing_for_it() {
     assert_eq!(kept.status.as_str(), "raised");
 }
 
-/// MIS-0083 milestone 4: a draft initiative is a row of NEEDS YOU with no key bound for
+/// MIS-0083 milestone 4: a draft initiative is a row of Needs you with no key bound for
 /// it, since an act on it is a later change: `v` runs nothing, as it would run `mission
 /// ready` on a draft mission.
 #[test]

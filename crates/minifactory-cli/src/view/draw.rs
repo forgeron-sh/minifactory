@@ -891,15 +891,26 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     let cx = win.width.saturating_sub(cw) / 2;
     let card = within(win, Rect::new(win.x + cx, win.y + y0 + 2, cw, needs_h));
     let focus = app.focus == Focus::Content;
+    // The selection runs through "Needs you", then "Running now"; with nothing to wait on,
+    // it starts on the first live session.
+    let selected = app.cursor_of(Page::Home).list;
+    let on_live = !live.is_empty() && selected >= rows.len();
     boxed(
         frame,
         card,
         pal,
-        if focus { pal.accent() } else { pal.faint() },
+        if focus && !on_live {
+            pal.accent()
+        } else {
+            pal.faint()
+        },
         Some("Needs you"),
     );
-    let selected = app.cursor_of(Page::Home).list;
-    let first = first_of(selected, needs_shown);
+    let first = if on_live {
+        0
+    } else {
+        first_of(selected, needs_shown)
+    };
     if rows.is_empty() {
         put(frame, card, 2, 2, "Nothing waits on you.", pal.dim());
     }
@@ -907,7 +918,7 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
     // short fact flush right, cut at 16.
     for (i, row) in rows.iter().skip(first).take(needs_shown).enumerate() {
         let y = u16::try_from(2 + i).unwrap_or(2);
-        let on = first + i == selected && focus;
+        let on = first + i == selected && focus && !on_live;
         if on {
             put(
                 frame,
@@ -954,14 +965,42 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
         return;
     }
     let card2 = within(win, Rect::new(win.x + cx, win.y + top, cw, live_h));
-    boxed(frame, card2, pal, pal.faint(), Some("Running now"));
+    boxed(
+        frame,
+        card2,
+        pal,
+        if focus && on_live {
+            pal.accent()
+        } else {
+            pal.faint()
+        },
+        Some("Running now"),
+    );
     if live.is_empty() {
         put(frame, card2, 2, 2, "Nothing runs.", pal.dim());
     }
-    for (i, session) in live.iter().take(live_shown).enumerate() {
+    let live_selected = selected.checked_sub(rows.len()).filter(|_| on_live);
+    let live_first = live_selected.map_or(0, |at| first_of(at, live_shown));
+    for (i, session) in live.iter().skip(live_first).take(live_shown).enumerate() {
         let y = u16::try_from(2 + i).unwrap_or(2);
-        put(frame, card2, 2, y, pal.spin(), pal.yellow());
-        put(frame, card2, 4, y, &session.mission, pal.dim());
+        let on = focus && live_selected == Some(live_first + i);
+        if on {
+            put(
+                frame,
+                card2,
+                1,
+                y,
+                &" ".repeat(usize::from(card2.width).saturating_sub(2)),
+                pal.sel(),
+            );
+        }
+        let (spin, mission, text_style, id, age) = if on {
+            (pal.sel(), pal.sel(), pal.sel(), pal.sel(), pal.sel())
+        } else {
+            (pal.yellow(), pal.dim(), pal.fg(), pal.faint(), pal.faint())
+        };
+        put(frame, card2, 2, y, pal.spin(), spin);
+        put(frame, card2, 4, y, &session.mission, mission);
         let text = format!("{} · {}", session.role, session.title);
         put(
             frame,
@@ -969,22 +1008,26 @@ fn draw_home(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             14,
             y,
             &clip(&text, usize::from(cw).saturating_sub(32)),
-            pal.fg(),
+            text_style,
         );
-        put(
-            frame,
-            card2,
-            cw.saturating_sub(18),
-            y,
-            &session.id,
-            pal.faint(),
-        );
+        put(frame, card2, cw.saturating_sub(18), y, &session.id, id);
         put(
             frame,
             card2,
             cw.saturating_sub(8),
             y,
             &format!("{:>5}", session.duration),
+            age,
+        );
+    }
+    if live.len() > live_shown + live_first {
+        let y = u16::try_from(2 + live_shown).unwrap_or(2);
+        put(
+            frame,
+            card2,
+            4,
+            y,
+            &format!("+{} more", live.len() - live_shown - live_first),
             pal.faint(),
         );
     }

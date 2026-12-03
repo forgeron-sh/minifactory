@@ -584,7 +584,11 @@ impl App {
             Layout::List => Shape::List(lens.iter().sum()),
         };
         match page {
-            Page::Home | Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
+            // Home's selection runs through "Needs you", then "Running now".
+            Page::Home => {
+                Shape::List(inbox(&self.snapshot, now).len() + self.snapshot.running.len())
+            }
+            Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
             Page::Missions => columns(
                 self.missions_shown().iter().map(Vec::len).collect(),
                 self.missions_layout,
@@ -613,7 +617,20 @@ impl App {
                 .then(|| lens.iter().take(cursor.col).sum::<usize>() + row)
         };
         match self.page {
-            Page::Home | Page::Inbox => {
+            Page::Home => {
+                let rows = inbox(&self.snapshot, now);
+                match rows.get(cursor.list) {
+                    Some(row) => Some(picked(&row.id, Origin::Inbox)),
+                    // A live session: its ticket opens, and none of the acts of DEC-0028
+                    // is for it.
+                    None => cursor
+                        .list
+                        .checked_sub(rows.len())
+                        .and_then(|at| self.snapshot.running.get(at))
+                        .map(|session| picked(&session.id.to_string(), Origin::Session)),
+                }
+            }
+            Page::Inbox => {
                 let rows = inbox(&self.snapshot, now);
                 rows.get(cursor.list).map(|row| Picked {
                     id: row.id.clone(),
@@ -928,8 +945,8 @@ impl App {
         }
     }
 
-    /// A page key in browsing, a digit or `,`: it shows the page it names. `0` names no
-    /// page yet, and does nothing. With a record open, no page key does anything.
+    /// A page key in browsing, a digit or `,`: it closes every open ticket and shows the
+    /// page it names. `0` names no page yet and does nothing, the tickets staying.
     fn page_key(&mut self, key: KeyEvent) -> bool {
         let KeyCode::Char(c) = key.code else {
             return false;
@@ -937,9 +954,8 @@ impl App {
         if !(c.is_ascii_digit() || c == ',') || !key.modifiers.is_empty() {
             return false;
         }
-        if self.tickets.is_empty()
-            && let Some(page) = Page::from_key(c)
-        {
+        if let Some(page) = Page::from_key(c) {
+            self.tickets.clear();
             self.page = page;
             self.focus = Focus::Content;
         }

@@ -1,5 +1,6 @@
-//! The screen as data: a reading of the store into four sections, the selection among
-//! their items, and the text to draw. No terminal here, so it is tested without one.
+//! The screen as data: a reading of the store into the sections a mission is placed in,
+//! the selection among their items, and the text to draw. No terminal here, so it is
+//! tested without one.
 
 use minifactory_model::{
     Ending, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionEnd,
@@ -16,7 +17,7 @@ use crate::time::utc;
 /// How many finished missions the last section lists (DEC-0027).
 const DONE_SHOWN: usize = 10;
 
-/// The four sections, in the order they are drawn.
+/// The sections a mission is placed in (`place`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Running,
@@ -97,7 +98,7 @@ pub struct Facts {
     pub queue_takes: bool,
 }
 
-/// The one section of a mission, the first that applies (NB-0214): NEEDS YOU for a mission
+/// The one section of a mission, the first that applies (NB-0214): Needs you for a mission
 /// that waits on the human, on a question, or whose agent ended mid-way; RUNNING for one at
 /// work or with a live session; QUEUED for what the queue takes; DONE for the rest. A live
 /// session does not make a `done` or `abandoned` mission run.
@@ -140,9 +141,9 @@ pub struct Item {
     pub mission: Option<String>,
 }
 
-/// Reads the four sections from `store` at the clock `now`. Each one is read as the
-/// command it mirrors reads it, so the view never disagrees with `status`, with the queue
-/// of `orchestrate` or with `list sessions`.
+/// Reads the sections a mission is placed in from `store` at the clock `now`. Each one is
+/// read as the command it mirrors reads it, so the view never disagrees with `status`, with
+/// the queue of `orchestrate` or with `list sessions`.
 pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let sessions = crate::run::sessions(store)
         .map_err(|err| Failure::store("cannot read the sessions", &err))?;
@@ -619,7 +620,7 @@ pub fn count(snapshot: &Snapshot, section: Section) -> usize {
     }
 }
 
-/// How many missions NEEDS YOU holds, each once however many rows it has (a question, a
+/// How many missions Needs you holds, each once however many rows it has (a question, a
 /// held row, an orphan row), plus each item that waits on the human and belongs to no
 /// mission: a proposed decision counts as one. The one answer of `status`, `view` and
 /// `view --all` (NB-0214).
