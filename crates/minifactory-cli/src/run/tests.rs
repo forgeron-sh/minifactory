@@ -1950,6 +1950,57 @@ fn a_merge_round_after_the_last_round_resumes_the_session_before_the_last_fixer(
 }
 
 #[test]
+fn a_merge_round_after_round_three_resumes_a_fresh_fallback_of_round_two_that_recorded_it() {
+    let config = resumable_config();
+    // The fixer of round 2 fell back to a fresh launch (it resumed nothing) and recorded
+    // its round; the round-3 fixer started fresh by design and recorded round 3.
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None).with_round(2),
+        lineage_session(3, Role::Fixer, 300, Some(uuid(7)), None).with_round(MAX_FIX_ROUNDS),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(MAX_FIX_ROUNDS, true),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(8))
+    );
+}
+
+#[test]
+fn a_fixer_session_is_counted_by_its_recorded_round_not_by_whether_it_resumed() {
+    let fresh = |round| lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None).with_round(round);
+    let resumed = |round| {
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9))).with_round(round)
+    };
+    for round in [0, 1, 2] {
+        assert!(
+            in_lineage(&fresh(round), MAX_FIX_ROUNDS),
+            "fresh, round {round}"
+        );
+        assert!(
+            in_lineage(&resumed(round), MAX_FIX_ROUNDS),
+            "resumed, round {round}"
+        );
+    }
+    assert!(!in_lineage(&fresh(MAX_FIX_ROUNDS), MAX_FIX_ROUNDS));
+    assert!(!in_lineage(&resumed(MAX_FIX_ROUNDS), MAX_FIX_ROUNDS));
+}
+
+#[test]
+fn a_session_with_no_round_keeps_the_guess_of_the_round_asked() {
+    let fresh = lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None);
+    let resumed = lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9)));
+    assert!(in_lineage(&fresh, 2));
+    assert!(!in_lineage(&fresh, MAX_FIX_ROUNDS));
+    assert!(in_lineage(&resumed, MAX_FIX_ROUNDS));
+}
+
+#[test]
 fn the_deadline_leaves_nothing_at_or_past_it() {
     let now = std::time::Instant::now();
     let later = now + std::time::Duration::from_secs(5);
@@ -2005,4 +2056,46 @@ fn the_last_coder_session_is_the_one_that_started_last() {
         ),
         Some(uuid(8))
     );
+}
+
+// MIS-0115 milestone 3 (NB-0095): one warning per drive and kind of cause.
+
+fn drive(number: u32) -> DriveId {
+    format!("DRV-{number:04}").parse().unwrap()
+}
+
+#[test]
+fn a_save_refused_again_for_the_same_kind_of_cause_warns_once() {
+    let mut warned = SaveWarned::default();
+    let content = SaveCause::Save(crate::drive::SaveClass::Content);
+    // Two scans, two file lists: the class is the same, the text is not.
+    assert!(warned.first(drive(2), content));
+    assert!(!warned.first(drive(2), content));
+    assert!(!warned.first(drive(2), content));
+}
+
+#[test]
+fn a_refusal_of_another_class_or_of_another_drive_warns_again() {
+    use crate::drive::SaveClass;
+    let mut warned = SaveWarned::default();
+    assert!(warned.first(drive(2), SaveCause::Save(SaveClass::Content)));
+    assert!(warned.first(drive(2), SaveCause::Save(SaveClass::Moved)));
+    assert!(warned.first(drive(2), SaveCause::Listing));
+    assert!(warned.first(drive(2), SaveCause::Writer));
+    assert!(warned.first(drive(3), SaveCause::Save(SaveClass::Content)));
+    // Each is now known.
+    assert!(!warned.first(drive(2), SaveCause::Save(SaveClass::Moved)));
+    assert!(!warned.first(drive(2), SaveCause::Listing));
+    assert!(!warned.first(drive(3), SaveCause::Save(SaveClass::Content)));
+}
+
+#[test]
+fn a_refusal_after_a_save_that_succeeded_is_new() {
+    let mut warned = SaveWarned::default();
+    let content = SaveCause::Save(crate::drive::SaveClass::Content);
+    assert!(warned.first(drive(2), content));
+    assert!(warned.first(drive(3), content));
+    warned.saved(drive(2));
+    assert!(warned.first(drive(2), content), "drive 2 saved in between");
+    assert!(!warned.first(drive(3), content), "drive 3 did not");
 }

@@ -524,6 +524,9 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
         Outcome::Merged => None,
         Outcome::Stopped(stop) => Some(stop),
     };
+    if stop.is_some() {
+        live.leave_screen();
+    }
     // A merge that stopped holds the mission as done, as in the queue (DEC-0042); a signal
     // seen first holds nothing (DEC-0026).
     let held = match stop {
@@ -567,6 +570,9 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
             &format!("minifactory show {id}"),
         )),
     };
+    if matches!(end, StepEnd::Stopped(_)) {
+        live.leave_screen();
+    }
     let value = |merged: bool, next: Option<&str>, stop: Option<&Stop>| {
         json!({
             "mission": id.to_string(),
@@ -965,6 +971,14 @@ impl<'a> Live<'a> {
 }
 
 impl Live<'_> {
+    /// Before a stop is printed: the screen with the mission's history, drawn if nothing was
+    /// yet, and a blank line under it.
+    fn leave_screen(&mut self) {
+        if let Some(screen) = &mut self.screen {
+            screen.stop();
+        }
+    }
+
     fn what(&self) -> String {
         format!("cannot {} {}", self.verb.name(), self.id)
     }
@@ -1102,22 +1116,20 @@ fn redraw(
     let Ok(store) = crate::init::open() else {
         return;
     };
-    let running = latest_session(&store, id, role, known);
-    let (label, tail) = match &running {
-        Some(session) => (
-            session.id.to_string(),
-            crate::logs::tail(
-                &crate::logs::path(common_dir, session.id),
-                crate::live::TAIL_LINES,
-            )
-            .unwrap_or_default(),
-        ),
-        None => (String::new(), Vec::new()),
+    // The phase runs once its session is recorded: a launch `run` refuses leaves none, and
+    // is never drawn as running.
+    let Some(session) = latest_session(&store, id, role, known) else {
+        return;
     };
+    let tail = crate::logs::tail(
+        &crate::logs::path(common_dir, session.id),
+        crate::live::TAIL_LINES,
+    )
+    .unwrap_or_default();
     frame.phases.push(crate::live::Phase {
         label: role.to_string(),
         state: crate::live::PhaseState::Running {
-            session: label,
+            session: session.id.to_string(),
             seconds: started.elapsed().as_secs(),
         },
     });

@@ -6,6 +6,8 @@
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::form::{Form, reader};
 use crate::ui::{Tone, paint_with};
 
@@ -257,10 +259,12 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// `line` cut to `columns` visible characters, ending in `…` when it was cut. The
-/// colour codes of this module's own painting are kept whole and do not count, and a
-/// reset follows a cut so no colour leaks into the next row.
+/// `line` cut to `columns` display columns, ending in `…` when it was cut. The colour
+/// codes of this module's own painting are kept whole and do not count, and a reset
+/// follows a cut so no colour leaks into the next row. A double-width character counts as
+/// two columns and is never split: it is dropped whole when only one column is left.
 pub fn clip(line: &str, columns: usize) -> String {
+    let width = |c: char| UnicodeWidthChar::width(c).unwrap_or(0);
     let visible = |text: &str| {
         let mut count = 0;
         let mut chars = text.chars();
@@ -272,7 +276,7 @@ pub fn clip(line: &str, columns: usize) -> String {
                     }
                 }
             } else {
-                count += 1;
+                count += width(c);
             }
         }
         count
@@ -293,9 +297,9 @@ pub fn clip(line: &str, columns: usize) -> String {
                     break;
                 }
             }
-        } else if count < keep {
+        } else if count + width(c) <= keep {
             out.push(c);
-            count += 1;
+            count += width(c);
         } else {
             break;
         }
@@ -382,6 +386,8 @@ pub struct Screen {
     frame: Frame,
     drawn: usize,
     last: Option<Instant>,
+    /// The lines of the last drawing, so an equal one is not written again.
+    last_lines: Option<Vec<String>>,
 }
 
 impl Screen {
@@ -390,6 +396,7 @@ impl Screen {
             frame,
             drawn: 0,
             last: None,
+            last_lines: None,
         }
     }
 
@@ -412,8 +419,24 @@ impl Screen {
 
     /// Draws `frame` in place of the last drawing.
     pub fn draw_frame(&mut self, frame: &Frame) {
+        let mut stderr = std::io::stderr().lock();
+        self.draw_to(
+            &mut stderr,
+            frame,
+            reader().colour,
+            columns().saturating_sub(1).max(1),
+        );
+    }
+
+    /// [`Screen::draw_frame`] on `out`, with the colour and width given.
+    fn draw_to(&mut self, out: &mut impl Write, frame: &Frame, colour: bool, columns: usize) {
         self.last = Some(Instant::now());
-        let lines = render(frame, reader().colour, columns().saturating_sub(1).max(1));
+        let lines = render(frame, colour, columns);
+        // What is on the screen already is not written again: the refresh redraws a stopped
+        // frame every half second, and a terminal flickers on each erase.
+        if self.last_lines.as_ref() == Some(&lines) {
+            return;
+        }
         let mut text = String::new();
         if self.drawn > 0 {
             text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
@@ -423,11 +446,10 @@ impl Screen {
             text.push('\n');
         }
         self.drawn = lines.len();
-        let mut stderr = std::io::stderr().lock();
+        self.last_lines = Some(lines);
         // Nowhere left to say it: a closed terminal. The run goes on.
-        stderr
-            .write_all(text.as_bytes())
-            .and_then(|()| stderr.flush())
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
             .ok();
     }
 
@@ -439,6 +461,22 @@ impl Screen {
             .and_then(|()| stderr.flush())
             .ok();
         self.drawn = 0;
+        self.last_lines = None;
+    }
+
+    /// Leaves the last drawing on the screen, drawn first when nothing was, and one blank
+    /// line under it: the stop the caller prints next has the blank line before its `✗`
+    /// as a success has before its `✓`. A drawing already there is left as it is: it may
+    /// hold what the frame does not (a merge that failed).
+    pub fn stop(&mut self) {
+        if self.last_lines.is_none() {
+            let frame = with_pending(self.frame.clone());
+            self.draw_frame(&frame);
+        }
+        let mut stderr = std::io::stderr().lock();
+        writeln!(stderr).and_then(|()| stderr.flush()).ok();
+        self.drawn = 0;
+        self.last_lines = None;
     }
 }
 
@@ -489,6 +527,73 @@ mod tests {
             assert!(visible(line).chars().count() <= 80, "{line:?}");
         }
         assert!(visible(&lines[0]).starts_with("MIS-0001  TTT"));
+    }
+
+    #[test]
+    fn a_frame_drawn_again_unchanged_is_written_once() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        let frame = wide_frame(&["a tail line"]);
+        screen.draw_to(&mut out, &frame, false, 80);
+        let once = out.len();
+        assert!(once > 0);
+        screen.draw_to(&mut out, &frame, false, 80);
+        screen.draw_to(&mut out, &frame, false, 80);
+        assert_eq!(out.len(), once, "an unchanged frame was written again");
+    }
+
+    #[test]
+    fn a_frame_that_changed_is_written_in_place_of_the_last() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        screen.draw_to(&mut out, &wide_frame(&["one"]), false, 80);
+        let once = out.len();
+        screen.draw_to(&mut out, &wide_frame(&["two"]), false, 80);
+        let text = String::from_utf8(out.split_off(once)).unwrap();
+        // Erases the five lines drawn before, then draws the new ones.
+        assert!(text.starts_with("\u{1b}[5A\u{1b}[J"), "{text:?}");
+        assert!(text.contains("two") && !text.contains("one"), "{text:?}");
+    }
+
+    #[test]
+    fn a_frame_after_the_screen_was_finished_is_written_even_when_equal() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        let frame = wide_frame(&[]);
+        screen.draw_to(&mut out, &frame, false, 80);
+        screen.drawn = 0;
+        screen.last_lines = None;
+        let once = out.len();
+        screen.draw_to(&mut out, &frame, false, 80);
+        assert!(
+            out.len() > once,
+            "a drawing below a finished one was skipped"
+        );
+    }
+
+    #[test]
+    fn a_line_of_double_width_characters_takes_at_most_the_columns() {
+        use unicode_width::UnicodeWidthStr;
+        let wide = "日本語".repeat(20);
+        let lines = render(&wide_frame(&[&wide]), true, 40);
+        for line in &lines {
+            let width = UnicodeWidthStr::width(visible(line).as_str());
+            assert!(width <= 40, "{width} columns: {line:?}");
+        }
+        // Cut, not dropped: the line still shows its start and that it went on.
+        let tail = visible(lines.last().unwrap());
+        assert!(tail.contains("日本語") && tail.contains('…'), "{tail:?}");
+    }
+
+    #[test]
+    fn clip_counts_a_wide_character_as_two_columns_and_never_splits_one() {
+        use unicode_width::UnicodeWidthStr;
+        // Room for 9 columns then the ellipsis: four wide characters (8), not five.
+        let cut = clip(&"日".repeat(30), 10);
+        assert_eq!(UnicodeWidthStr::width(cut.as_str()), 9, "{cut:?}");
+        assert_eq!(cut, format!("{}…", "日".repeat(4)));
+        // A line that fits is returned whole.
+        assert_eq!(clip("日日日", 6), "日日日");
     }
 
     #[test]
@@ -565,6 +670,7 @@ mod tests {
                 end,
                 agent_session: None,
                 resumed: None,
+                round: None,
             }
         }
 

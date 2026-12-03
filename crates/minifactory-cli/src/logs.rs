@@ -10,7 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use minifactory_model::{EntityId, Session, SessionId};
+use minifactory_model::{EntityId, Session, SessionId, SessionState};
 use minifactory_store::Store;
 use serde_json::json;
 
@@ -183,8 +183,65 @@ fn open(log: &Path) -> io::Result<File> {
     OpenOptions::new().create(true).append(true).open(log)
 }
 
-/// Reads `reader` until it closes, writing each chunk to the log and to stdout or stderr.
-/// Draining never stops for a failed write: the agent must not block on a full pipe.
+/// The longest piece of a line written to the log at once.
+const PIECE: usize = 64 * 1024;
+
+/// What a stream has written and not yet finished as a line.
+#[derive(Default)]
+struct LineBuffer {
+    pending: Vec<u8>,
+}
+
+impl LineBuffer {
+    /// Takes `chunk`; gives what may be written now: every complete line, and from a line
+    /// that goes on, the pieces of [`PIECE`] bytes it already has. The log holds the two
+    /// streams in arrival order (DEC-0038), so a line is written whole, and a line too long
+    /// to wait for is the one case where the other stream may come between its pieces.
+    fn push(&mut self, chunk: &[u8]) -> Vec<u8> {
+        self.pending.extend_from_slice(chunk);
+        let mut ready: Vec<u8> = match self.pending.iter().rposition(|byte| *byte == b'\n') {
+            Some(last) => self.pending.drain(..=last).collect(),
+            None => Vec::new(),
+        };
+        while self.pending.len() >= PIECE {
+            ready.extend(self.pending.drain(..PIECE));
+        }
+        ready
+    }
+
+    /// What is left when the stream closes: a last line with no newline.
+    fn rest(self) -> Vec<u8> {
+        self.pending
+    }
+}
+
+/// Writes `bytes` to `out` in pieces of at most [`PIECE`] bytes.
+fn write_pieces(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {
+    bytes
+        .chunks(PIECE)
+        .try_for_each(|piece| out.write_all(piece))
+}
+
+/// Writes `ready` to the shared log under its lock, so no other stream comes between.
+fn write_log(shared: &Shared, ready: &[u8], log: &Path) {
+    if ready.is_empty() {
+        return;
+    }
+    let mut slot = shared.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(file) = slot.as_mut()
+        && let Err(err) = write_pieces(file, ready)
+    {
+        *slot = None;
+        warn_now(&format!(
+            "cannot write the session log {}: {err}",
+            log.display()
+        ));
+    }
+}
+
+/// Reads `reader` until it closes, writing each line whole to the log and each chunk, as
+/// it comes, to stdout or stderr. Draining never stops for a failed write: the agent must
+/// not block on a full pipe.
 fn copy(mut reader: PipeReader, error: bool, forward: Forward, shared: &Shared, log: &Path) {
     let mut buffer = vec![0; 8192];
     let mut own: Box<dyn Write> = match (forward, error) {
@@ -192,31 +249,22 @@ fn copy(mut reader: PipeReader, error: bool, forward: Forward, shared: &Shared, 
         (Forward::Own, false) => Box::new(io::stdout()),
         (Forward::Nowhere, _) => Box::new(io::sink()),
     };
+    let mut lines = LineBuffer::default();
     loop {
         let read = match reader.read(&mut buffer) {
-            Ok(0) | Err(_) => return,
+            Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
         let Some(chunk) = buffer.get(..read) else {
-            return;
+            break;
         };
-        {
-            let mut slot = shared.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(file) = slot.as_mut()
-                && let Err(err) = file.write_all(chunk)
-            {
-                *slot = None;
-                warn_now(&format!(
-                    "cannot write the session log {}: {err}",
-                    log.display()
-                ));
-            }
-        }
+        write_log(shared, &lines.push(chunk), log);
         // A closed stdout or stderr is no reason to stop: the log still gets the rest.
         if own.write_all(chunk).and_then(|()| own.flush()).is_err() {
             own = Box::new(io::sink());
         }
     }
+    write_log(shared, &lines.rest(), log);
 }
 
 impl Capture {
@@ -392,11 +440,13 @@ fn from_store(
     Some(Ok(Output::new(last, data)))
 }
 
-/// Prints what `file` holds after `offset` until the session has an end recorded, then
-/// what remains. The end is read before the file, so nothing written before it is missed.
+/// Prints what `file` holds after `offset` until the session has an end recorded, or is
+/// stale by the reader's clock (it then says so), then what remains. The state is read
+/// before the file, so nothing written before it is missed. It reads and never writes: a
+/// stale session is recorded lost by the `run` that next launches (DEC-0053).
 fn follow_from(store: &Store, id: SessionId, file: &mut File, mut offset: u64) -> Result<()> {
     loop {
-        let ended = shown::read::<Session>(store, id)?.end.is_some();
+        let state = shown::read::<Session>(store, id)?.state(crate::write::now());
         file.seek(SeekFrom::Start(offset))?;
         let mut added = Vec::new();
         file.read_to_end(&mut added)?;
@@ -404,10 +454,16 @@ fn follow_from(store: &Store, id: SessionId, file: &mut File, mut offset: u64) -
             crate::output::print(&added)?;
             offset += u64::try_from(added.len()).unwrap_or(0);
         }
-        if ended {
-            return Ok(());
+        match state {
+            SessionState::Running => std::thread::sleep(POLL),
+            SessionState::Ended | SessionState::Lost => return Ok(()),
+            SessionState::Stale => {
+                warn_now(&format!(
+                    "{id} is stale, so it is not followed any more; its end is not recorded"
+                ));
+                return Ok(());
+            }
         }
-        std::thread::sleep(POLL);
     }
 }
 

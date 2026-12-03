@@ -719,3 +719,119 @@ fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_p
     assert!(line.ends_with("; fix: minifactory --help"), "{line}");
     assert!(!line.contains("notes --type"), "{line}");
 }
+
+// MIS-0115 milestone 5 (NB-0197): the human `show` of a mission has one row for each of
+// touches, lane, difficulty and model, the values in one column.
+
+#[test]
+fn human_show_of_a_mission_aligns_its_four_fields_in_one_column() {
+    let repo = Repo::new();
+    let plan = plan_text("Counting", &[]).replace(
+        "decided = []",
+        "decided = []\ntouches = [\"crates/a/src/lib.rs\", \"docs/**\"]",
+    );
+    step(
+        &repo.path,
+        &[
+            "mission",
+            "new",
+            "--from",
+            &plan_file(&repo.outside(), "plan", &plan),
+        ],
+    );
+    let run = run_form(&repo.path, "human", &["show", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let rows: Vec<&str> = run
+        .stdout
+        .lines()
+        .filter(|line| {
+            ["touches ", "lane ", "difficulty ", "model "]
+                .iter()
+                .any(|name| line.starts_with(name))
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "touches     crates/a/src/lib.rs  docs/**",
+            "lane        full",
+            "difficulty  medium",
+            "model       sonnet",
+        ]
+    );
+    // The values start in the same column: the width of `difficulty` and two spaces.
+    for row in &rows {
+        assert!(row.chars().nth(12).is_some_and(|c| c != ' '), "{row}");
+        assert_eq!(row.chars().nth(11), Some(' '), "{row}");
+    }
+}
+
+#[test]
+fn human_show_of_a_mission_dims_the_names_and_not_the_values() {
+    let repo = Repo::new();
+    step(
+        &repo.path,
+        &[
+            "mission",
+            "new",
+            "--from",
+            &plan_file(&repo.outside(), "plan", &plan_text("Counting", &[])),
+        ],
+    );
+    let run = run_form_colour(&repo.path, "human", &["show", "MIS-0001"]);
+    let row = run
+        .stdout
+        .lines()
+        .find(|line| line.contains("difficulty"))
+        .unwrap_or_else(|| panic!("no difficulty row: {:?}", run.stdout));
+    let (name, value) = row.split_once("medium").unwrap();
+    assert!(name.starts_with("\u{1b}[2m"), "{row:?}");
+    assert!(
+        name.contains("\u{1b}[0m"),
+        "the name ends before the value: {row:?}"
+    );
+    assert!(
+        !value.contains('\u{1b}'),
+        "the value is normal text: {row:?}"
+    );
+}
+
+#[test]
+fn the_plain_and_json_show_of_a_mission_keep_their_lines_and_fields() {
+    let repo = Repo::new();
+    let plan = plan_text("Counting", &[]).replace(
+        "decided = []",
+        "decided = []\ntouches = [\"crates/a/src/lib.rs\", \"docs/**\"]",
+    );
+    step(
+        &repo.path,
+        &[
+            "mission",
+            "new",
+            "--from",
+            &plan_file(&repo.outside(), "plan", &plan),
+        ],
+    );
+    let plain = run_form(&repo.path, "plain", &["show", "MIS-0001"]);
+    for line in [
+        "touches crates/a/src/lib.rs",
+        "touches docs/**",
+        "lane full",
+        "difficulty medium",
+        "model sonnet",
+    ] {
+        assert!(
+            plain.stdout.lines().any(|each| each == line),
+            "{line}: {}",
+            plain.stdout
+        );
+    }
+    let json = run_form(&repo.path, "json", &["show", "MIS-0001"]).json();
+    assert_eq!(
+        json["touches"],
+        serde_json::json!(["crates/a/src/lib.rs", "docs/**"])
+    );
+    assert_eq!(json["lane"], "full");
+    assert_eq!(json["difficulty"], "medium");
+    assert_eq!(json["model"], "sonnet");
+}

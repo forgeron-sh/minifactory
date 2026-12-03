@@ -504,3 +504,47 @@ fn after_a_fallback_round_two_resumes_the_fallbacks_session() {
     let sessions = fx.sessions();
     assert_eq!(sessions[3].resumed, Some(fallback));
 }
+
+#[test]
+fn a_session_records_the_missions_round_and_show_says_so() {
+    let fx = Resuming::new(true);
+    fx.run("coder", &[]);
+    fx.round_one();
+    let run = fx.run("fixer", &[("RESUME_EXIT", "3")]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // The coder at round 0, then the failed resume and its fallback, both at round 1.
+    let rounds: Vec<Option<u8>> = fx.sessions().iter().map(|session| session.round).collect();
+    assert_eq!(rounds, [Some(0), Some(1), Some(1)]);
+    let json = fx.setup.repo.run(&["--json", "show", "SES-0003"]).json();
+    assert_eq!(json["round"], 1, "{json}");
+    let plain = fx.setup.repo.run(&["show", "SES-0003"]);
+    assert!(
+        plain
+            .stdout
+            .lines()
+            .any(|line| line.starts_with("round") && line.ends_with('1')),
+        "{}",
+        plain.stdout
+    );
+    let rows = fx.setup.repo.run(&["--json", "list", "sessions"]);
+    assert!(!rows.stdout.contains("round"), "{}", rows.stdout);
+}
+
+#[test]
+fn a_session_recorded_without_a_round_shows_none() {
+    let fx = Resuming::new(true);
+    let store = fx.setup.repo.store();
+    let id = store.allocate::<SessionId>(HUMAN_ACTOR).unwrap();
+    let definition = Session::start(id, mission(), Role::Coder, "box", at(100), 300).unwrap();
+    store
+        .append::<Session>(id, None, &Record::Created(definition), HUMAN_ACTOR)
+        .unwrap();
+    let json = fx.setup.repo.run(&["--json", "show", "SES-0001"]).json();
+    assert!(json.get("round").is_none(), "{json}");
+    let plain = fx.setup.repo.run(&["show", "SES-0001"]);
+    assert!(
+        !plain.stdout.lines().any(|line| line.starts_with("round")),
+        "{}",
+        plain.stdout
+    );
+}

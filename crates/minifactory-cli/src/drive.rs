@@ -434,6 +434,63 @@ pub fn read_failure(
     }
 }
 
+/// The kind of what refused a save, so a refusal repeated with other words (another list
+/// of files) is the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveClass {
+    Refused,
+    Moved,
+    Content,
+    Folder,
+    Missing,
+    Cleaned,
+    /// Any other store error.
+    Store,
+    /// What `save_folder` reads before it asks the store: the folder, its marker.
+    Setup,
+}
+
+/// The kind of `err` as a refusal of a save.
+pub fn save_class(err: &StoreError) -> SaveClass {
+    match err {
+        StoreError::DriveRefused { .. } => SaveClass::Refused,
+        StoreError::DriveMoved { .. } => SaveClass::Moved,
+        StoreError::DriveContent { .. } => SaveClass::Content,
+        StoreError::DriveFolder { .. } => SaveClass::Folder,
+        StoreError::Missing { .. } => SaveClass::Missing,
+        StoreError::DriveCleaned { .. } => SaveClass::Cleaned,
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::WorktreeHeld { .. }
+        | StoreError::WorktreeDirty { .. }
+        | StoreError::MergeDetached
+        | StoreError::MergeOntoMissionBranch { .. }
+        | StoreError::MissionBranchMissing { .. }
+        | StoreError::MergeConflict { .. }
+        | StoreError::BaseDirty { .. }
+        | StoreError::BaseMoved { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. }
+        | StoreError::UnreadableItem { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::WrongRecord { .. }
+        | StoreError::NoSuchSave { .. }
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. } => SaveClass::Store,
+    }
+}
+
 /// Why a save failed, with the command that fixes it.
 pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     let what = format!("cannot save {id}");
@@ -595,13 +652,24 @@ pub fn save_folder(
     actor: Actor,
     message: &str,
 ) -> Result<Saved, Failure> {
+    save_folder_classed(writer, id, actor, message).map_err(|(_, failure)| failure)
+}
+
+/// [`save_folder`], with the kind of what refused the save, for a caller that says it once.
+pub fn save_folder_classed(
+    writer: &Writer<'_>,
+    id: DriveId,
+    actor: Actor,
+    message: &str,
+) -> Result<Saved, (SaveClass, Failure)> {
+    let setup = |failure| (SaveClass::Setup, failure);
     let store = writer.store();
-    let folder = folder(store, id)?;
-    let expected = restored_at(store, id)?;
+    let folder = folder(store, id).map_err(setup)?;
+    let expected = restored_at(store, id).map_err(setup)?;
     let saved = writer
         .save_drive(id, &folder, role_of(actor), expected, message)
-        .map_err(|err| save_failure(id, actor, &err))?;
-    record(store, id, Some(saved.head))?;
+        .map_err(|err| (save_class(&err), save_failure(id, actor, &err)))?;
+    record(store, id, Some(saved.head)).map_err(setup)?;
     Ok(saved)
 }
 

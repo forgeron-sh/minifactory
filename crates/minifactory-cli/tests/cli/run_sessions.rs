@@ -1707,20 +1707,30 @@ fn a_coder_or_a_fixer_session_finds_the_initiatives_drive_read_only_and_saves_no
         write_file(&folder, "kept.md", "kept\n");
         step(&setup.repo.path, &["drive", "save", "DRV-0002"]);
         let head = git(&setup.repo.path, &["rev-parse", INITIATIVE_CONTENT]);
+        let look = setup.repo.outside().join("look");
         let run = setup.run_with(
             &setup.repo.path,
             None,
-            &[("AGENT_WRITE", path(&folder.join("other.md")))],
+            &[
+                ("AGENT_WRITE", path(&folder.join("other.md"))),
+                ("AGENT_LOOK", path(&look)),
+                (
+                    "AGENT_LOOK_DIRS",
+                    &format!("{} {}", path(&folder), path(&folder.join("kept.md"))),
+                ),
+            ],
             &launch(role),
         );
         assert_eq!(run.code, 0, "{role}: {}", run.stderr);
-        // The folder and the file restored in it have their write bits off. A file the
-        // fake agent made itself is left out: a root user writes through the mode bits.
-        assert!(all_readonly(&folder.join("kept.md")), "{role}");
+        // While the agent ran, the folder and the file restored in it had their write bits
+        // off; once `run` returned they are given back (NB-0227).
+        let seen = looked_at(&look);
+        assert_eq!(seen.len(), 2, "{role}: {seen:?}");
         assert!(
-            std::fs::metadata(&folder).unwrap().permissions().readonly(),
-            "{role}"
+            seen.iter().all(|(mode, _)| !owner_writes(mode)),
+            "{role}: {seen:?}"
         );
+        assert!(all_writable(&folder), "{role}");
         assert_eq!(
             git(&setup.repo.path, &["rev-parse", INITIATIVE_CONTENT]),
             head,
@@ -1911,11 +1921,8 @@ fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchange
     assert_eq!(seen.len(), 2, "{seen:?}");
     assert!(!owner_writes(&seen[0].0), "{seen:?}");
     assert!(owner_writes(&seen[1].0), "{seen:?}");
-    assert!(all_readonly(&coders.join("coder.txt")));
-    assert!(
-        std::fs::metadata(&coders).unwrap().permissions().readonly(),
-        "the coder's folder is read-only"
-    );
+    // Given back once the session ended, for the human to find it writable (NB-0227).
+    assert!(all_writable(&coders));
     // Its head is where the coder's session left it, with no file of the reviewer's.
     assert_eq!(git(&setup.repo.path, &["rev-parse", earlier]), head);
     assert_eq!(files_at(&setup.repo.path, earlier), ["coder.txt"]);
@@ -2004,4 +2011,56 @@ fn a_launch_after_a_lost_session_gives_the_new_session_alone_a_drive() {
     assert_eq!(drives_naming(&setup, ses(1)), Vec::<DriveId>::new());
     assert_eq!(drives_naming(&setup, ses(2)), [drv(2)]);
     assert_eq!(session_drives(&setup).len(), 1);
+}
+
+#[test]
+fn a_fixer_launched_after_a_reviewer_gets_the_drive_writable_and_saves_it() {
+    let setup = sessioned();
+    let folder = restored(&setup, "DRV-0001");
+    write_file(&folder, NOTES, "first\n");
+    step(&setup.repo.path, &["drive", "save", "DRV-0001"]);
+    write_file(&setup.repo.path, "tests/a.rs", "#[test] fn a() {}\n");
+    run_milestone(&setup.repo.path, "MIL-0001", "tests");
+    run_milestone(&setup.repo.path, "MIL-0002", "tests");
+    let store = setup.repo.store();
+    let item = store
+        .allocate::<minifactory_model::FixId>(HUMAN_ACTOR)
+        .unwrap();
+    declare(
+        &store,
+        mis1(),
+        vec![not_valid(vec![
+            minifactory_model::FixItem::new(item, mis1(), 1, "wrong").with_body(BODY),
+        ])],
+    );
+    // The reviewer's restore leaves the folder read-only (DEC-0004).
+    step_as(
+        &setup.repo.path,
+        "reviewer",
+        &["drive", "restore", "DRV-0001"],
+    );
+    assert!(all_readonly(&folder));
+    let look = setup.repo.outside().join("look");
+    let run = setup.run_with(
+        &setup.repo.path,
+        None,
+        &[
+            ("AGENT_LOOK", path(&look)),
+            ("AGENT_LOOK_DIRS", path(&folder)),
+            ("AGENT_WRITE", path(&folder.join(B))),
+        ],
+        &["run", "MIS-0001", "--launch", "fixer", "--lane", "full"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.stderr, "");
+    let seen = looked_at(&look);
+    assert!(owner_writes(&seen[0].0), "{seen:?}");
+    assert!(all_writable(&folder));
+    let files = files_at(&setup.repo.path, CONTENT);
+    assert!(files.contains(&B.to_owned()), "{files:?}");
+    assert!(
+        last_paragraph(&setup.repo.path, CONTENT).starts_with("Saved-by: fixer\nNonce: "),
+        "{}",
+        last_paragraph(&setup.repo.path, CONTENT)
+    );
 }
