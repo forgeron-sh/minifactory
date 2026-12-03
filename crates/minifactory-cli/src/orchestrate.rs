@@ -771,6 +771,10 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     // For each fate, whether a signal was seen by the time it was complete.
     let mut then: Vec<bool> = Vec::new();
     let mut interrupted = false;
+    // What was said about the steward after each mission, and whether an attempt of this
+    // run recorded no session.
+    let mut stewards: Vec<steward::Entry> = Vec::new();
+    let mut recorded_none = false;
     while let Some(id) = next {
         // An interrupt between two missions, or during one, starts nothing more.
         interrupted = interrupted || watch.raised();
@@ -785,6 +789,16 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         interrupted = fate == Fate::Interrupted;
         then.push(watch.raised());
         fates.push((id, fate, steps));
+        // Between two missions, a steward is launched when it is due; not after an
+        // interrupt, which starts nothing more (DEC-0026).
+        if !interrupted
+            && !watch.raised()
+            && let Some(entry) = steward::after_mission(id, request, watch, &mut recorded_none)
+        {
+            stewards.push(entry);
+            // A signal seen during the steward ends the queue as between two missions.
+            interrupted = watch.raised();
+        }
         // Read again: a mission validated while this one ran is carried too.
         let store = crate::init::open()?;
         next = next_of(&store, &carried)?;
@@ -806,8 +820,18 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         .zip(&then)
         .map(|((id, fate, _), then)| line_of(*id, fate, *then))
         .collect();
-    let text = lines.clone();
-    let value = json!({
+    // The line of a steward follows the line of the mission it came after.
+    let mut text = Vec::new();
+    for ((id, ..), line) in fates.iter().zip(&lines) {
+        text.push(line.clone());
+        text.extend(
+            stewards
+                .iter()
+                .filter(|entry| entry.after == *id)
+                .map(steward::Entry::line),
+        );
+    }
+    let mut value = json!({
         "merged": merged,
         "missions": fates
             .iter()
@@ -829,6 +853,9 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
             })
             .collect::<Vec<_>>(),
     });
+    if !stewards.is_empty() {
+        value["stewards"] = stewards.iter().map(steward::Entry::json).collect();
+    }
     let output = Output::new(text, value);
     if merged && watch.raised() {
         // The last mission merged and the signal came with it: the run was interrupted.

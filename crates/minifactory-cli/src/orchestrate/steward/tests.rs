@@ -58,7 +58,7 @@ fn an_attempt_that_recorded_no_session_is_not_tried_again() {
     let Decision::NotLaunched { cause } = decide(every(1), &due(1, None, true), true) else {
         panic!("expected a refusal");
     };
-    assert!(cause.contains("no session"), "{cause}");
+    assert!(cause.contains("no steward session"), "{cause}");
     assert!(!cause.contains('\n'), "{cause}");
 }
 

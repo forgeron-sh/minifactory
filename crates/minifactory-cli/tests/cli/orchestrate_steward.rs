@@ -361,7 +361,12 @@ fn a_launch_that_recorded_no_session_is_not_tried_again_in_the_same_run() {
         .unwrap_or_else(|| panic!("{}", run.stdout));
     assert!(second.contains("earlier"), "{second}");
     // `run --steward` was started once, so its refusal is printed once.
-    assert_eq!(run.stderr.matches("{lane}").count(), 1, "{}", run.stderr);
+    assert_eq!(
+        run.stderr.matches("cannot run the steward").count(),
+        1,
+        "{}",
+        run.stderr
+    );
     assert_eq!(fx.launched(), ["coder", "reviewer", "coder", "reviewer"]);
 }
 

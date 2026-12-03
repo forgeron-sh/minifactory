@@ -40,7 +40,7 @@ const FORMAT: &str = "[[rule]] tables with name, types, status, at_least and one
 
 /// The rules of the worktree at `root`, none when it has no file: a repository without
 /// one has no rules (DEC-0050).
-fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
+pub(crate) fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
     let path = root.join(FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
