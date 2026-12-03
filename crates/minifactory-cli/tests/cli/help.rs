@@ -258,3 +258,54 @@ fn an_unknown_command_or_option_is_still_a_usage_error() {
         assert!(line.contains("minifactory --help"), "{line}");
     }
 }
+
+/// MIS-0116 milestone 4: the help of `view`, `instructions` and `init` says what they do now.
+#[test]
+fn the_help_of_view_names_the_pages_in_sidebar_order_and_the_bare_command() {
+    let repo = Repo::new();
+    let run = repo.run(&["view", "--help"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let help = &run.stdout;
+    let mut from = 0;
+    for page in [
+        "Home",
+        "Inbox",
+        "Initiatives",
+        "Missions",
+        "Sessions",
+        "Drives",
+        "Notes",
+        "Decisions",
+        "Questions",
+        "Project",
+        "Settings",
+    ] {
+        let at = help[from..]
+            .find(page)
+            .unwrap_or_else(|| panic!("{page} after byte {from} in\n{help}"));
+        from += at + page.len();
+    }
+    assert!(help.contains("Settings on ,"), "{help}");
+    assert!(help.contains("minifactory alone"), "{help}");
+    assert!(!help.contains("what is queued and what was done"), "{help}");
+    assert!(help.contains("--all"), "{help}");
+}
+
+#[test]
+fn the_help_of_instructions_names_five_roles_and_init_names_what_it_sets_up() {
+    let repo = Repo::new();
+    let run = repo.run(&["instructions", "--help"]);
+    assert!(run.stdout.contains("steward"), "{}", run.stdout);
+    let init = repo.run(&["init", "--help"]);
+    assert_eq!(init.code, 0, "{}", init.stderr);
+    for word in ["project drive", "rules.toml"] {
+        assert!(init.stdout.contains(word), "{word}: {}", init.stdout);
+    }
+    let top = repo.run(&["--help"]);
+    let line = top
+        .stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with("init "))
+        .unwrap();
+    assert!(line.contains("project drive"), "{line}");
+}

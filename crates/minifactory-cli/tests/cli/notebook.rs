@@ -332,7 +332,7 @@ fn for_a_mission_that_does_not_exist_fails_with_one_line() {
 }
 
 #[test]
-fn no_notebook_drive_says_how_to_create_it() {
+fn no_notebook_drive_says_there_is_no_archive_and_points_to_notes() {
     let repo = Repo::new();
     code_commit(&repo);
     step(&repo.path, &["init"]);
@@ -351,12 +351,11 @@ fn no_notebook_drive_says_how_to_create_it() {
         "{}",
         run.stdout
     );
-    assert!(
-        run.stdout
-            .contains("minifactory drive create --name notebook"),
-        "{}",
-        run.stdout
+    assert_eq!(
+        run.stdout.trim_end(),
+        "no drive named notebook: this project has no notebook archive; minifactory notes lists the notes"
     );
+    assert!(!run.stdout.contains("drive create"), "{}", run.stdout);
     let run = notebook_as(&repo, None, &["notebook", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let json = run.json();
