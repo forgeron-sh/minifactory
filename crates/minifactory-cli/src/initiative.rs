@@ -4,7 +4,7 @@
 use anyhow::Result;
 use minifactory_model::{
     Drive, DriveId, EntityId, EntityKind, Initiative, InitiativeEvent, InitiativeId,
-    InitiativeStatus, MissionSnapshot, MissionState, Role, Snapshot,
+    InitiativeStatus, MissionId, MissionSnapshot, MissionState, Role, Snapshot,
 };
 use minifactory_store::{Head, Record, Store};
 use serde_json::json;
@@ -255,12 +255,19 @@ pub fn activate(input: &str) -> Result<Output> {
 
 pub fn done(input: &str) -> Result<Output> {
     gate(input, "initiative done", "finish", |store, initiative| {
-        under_way(store, initiative.id)?;
-        Ok(InitiativeEvent::Done {
+        let event = InitiativeEvent::Done {
             initiative: initiative.id,
-        })
+        };
+        // The life cycle first: a draft, done or abandoned initiative is refused for its
+        // status, whatever its missions are.
+        initiative.apply(&event)?;
+        under_way(store, initiative.id)?;
+        Ok(event)
     })
 }
+
+/// The folder of the mission refs.
+const MISSIONS_FOLDER: &str = "refs/minifactory/missions/";
 
 /// Whether a mission in `state` is under way: every state but the two that end it. A
 /// draft one counts, since it would later run in an initiative that is finished.
@@ -276,16 +283,26 @@ const fn is_under_way(state: MissionState) -> bool {
     }
 }
 
+/// Whether `reference` is exactly the ref the layout gives a mission identifier.
+fn is_mission_ref(reference: &str) -> bool {
+    reference
+        .strip_prefix(MISSIONS_FOLDER)
+        .and_then(|name| name.parse::<MissionId>().ok())
+        .is_some_and(|mission| minifactory_store::layout::ref_of(mission) == reference)
+}
+
 /// Refuses to finish an initiative while a mission naming it is under way. A mission ref
 /// that cannot be read refuses it too, naming the ref: it may be one of them.
 fn under_way(store: &Store, id: InitiativeId) -> Result<(), Fault> {
     let what = format!("cannot finish {id}");
     let Listed { snapshots, strays } = crate::read::listed::<MissionSnapshot>(store)?;
-    if !strays.is_empty() {
-        let refs: Vec<String> = strays
-            .iter()
-            .map(|(reference, _)| reference.clone())
-            .collect();
+    // A ref that is not named as a mission's ref is no mission: it cannot be one of {id}.
+    let refs: Vec<String> = strays
+        .iter()
+        .map(|(reference, _)| reference.clone())
+        .filter(|reference| is_mission_ref(reference))
+        .collect();
+    if !refs.is_empty() {
         return Err(Failure::new(
             what,
             format!(

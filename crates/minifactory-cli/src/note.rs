@@ -442,15 +442,53 @@ struct Draft {
 }
 
 /// A refusal of the model at writing: of who you are is exit 3, the rest exit 1.
-fn write_refusal(error: NoteError) -> Failure {
+fn write_refusal(store: &Store, error: NoteError) -> Failure {
+    scope_refusal(store, WRITE, WRITE_FIX, error)
+}
+
+/// A refusal of the model at a note's scope, for `what`: of who you are is exit 3, the
+/// rest exit 1. At an initiative that is not the agent's, the line also says whether that
+/// initiative exists and is active, since the model's words only say whose it is not
+/// (DEC-0053).
+pub(crate) fn scope_refusal(store: &Store, what: &str, fix: &str, error: NoteError) -> Failure {
     let refused = matches!(
         error,
         NoteError::NotItsMission { .. }
             | NoteError::NotItsInitiative { .. }
             | NoteError::ProjectScope { .. }
     );
-    let failure = Failure::new(WRITE, error, Some(WRITE_FIX.to_owned()));
+    let state = match &error {
+        NoteError::NotItsInitiative { initiative, .. } => initiative_state(store, *initiative),
+        _ => None,
+    };
+    let failure = match state {
+        Some((cause, fix_here)) => Failure::new(
+            what,
+            format!("{error}; {cause}"),
+            Some(fix_here.unwrap_or_else(|| fix.to_owned())),
+        ),
+        None => Failure::new(what, error, Some(fix.to_owned())),
+    };
     if refused { failure.refused() } else { failure }
+}
+
+/// What is wrong with the initiative an agent was refused, and the command that shows
+/// it, when it is missing, draft, done or abandoned. An active one, or one that cannot
+/// be read, says nothing more: the refusal stands as the model words it.
+fn initiative_state(store: &Store, initiative: InitiativeId) -> Option<(String, Option<String>)> {
+    match store.read::<Initiative>(initiative) {
+        Ok(None) => Some((
+            format!("{initiative} does not exist in this repository"),
+            Some("minifactory list initiatives".to_owned()),
+        )),
+        Ok(Some(entry)) => match entry.snapshot.status {
+            InitiativeStatus::Active => None,
+            status @ (InitiativeStatus::Draft
+            | InitiativeStatus::Done
+            | InitiativeStatus::Abandoned) => Some((format!("{initiative} is {status}"), None)),
+        },
+        Err(_) => None,
+    }
 }
 
 /// A refusal of the model at a move: a role that may not is exit 3, the rest exit 1.
@@ -589,13 +627,14 @@ fn create<K: Kind>(
         // Everything the model checks, before the counter moves. The identifier is not
         // known yet: the only check it changes is a link to the note itself, which names
         // an identifier no clone holds, so the existence checks below refuse it first.
-        make(K::Id::from_number(u32::MAX), author, place).map_err(write_refusal)?;
+        make(K::Id::from_number(u32::MAX), author, place)
+            .map_err(|error| write_refusal(writer.store(), error))?;
         check_scope_exists(WRITE, writer.store(), draft.scope)?;
         for link in &draft.links {
             point_at(WRITE, writer.store(), link)?;
         }
         let id = writer.allocate::<K::Id>(role)?;
-        let note = make(id, author, place).map_err(write_refusal)?;
+        let note = make(id, author, place).map_err(|error| write_refusal(writer.store(), error))?;
         writer.append::<K>(id, None, &Record::Created(note.clone()), role)?;
         Ok(note.view())
     })?;
