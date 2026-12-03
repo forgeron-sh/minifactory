@@ -220,7 +220,11 @@ pub struct App {
     pub decisions: Cursor,
     pub questions: Cursor,
     pub settings_page: Cursor,
+    /// The Project page scrolls: its cursor is the first line shown.
     pub project_page: Cursor,
+    /// The lines the Project page had room for when it was last drawn, to stop the scroll
+    /// at the last line.
+    pub project_room: std::cell::Cell<usize>,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
@@ -303,6 +307,7 @@ impl App {
             questions: Cursor::default(),
             settings_page: Cursor::default(),
             project_page: Cursor::default(),
+            project_room: std::cell::Cell::new(usize::MAX),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             tickets: Vec::new(),
@@ -606,7 +611,19 @@ impl App {
             Page::Notes => Shape::List(self.notes_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
             Page::Questions => Shape::List(self.questions_shown().len()),
-            Page::Project => Shape::List(1),
+            Page::Project => {
+                let lines = self
+                    .snapshot
+                    .project
+                    .as_ref()
+                    .map_or(0, |project| project.lines().len());
+                // The first line shown runs from 0 to the one that leaves the window full.
+                Shape::List(
+                    lines
+                        .saturating_sub(self.project_room.get())
+                        .saturating_add(1),
+                )
+            }
             Page::Settings => Shape::List(super::settings_draw::ROWS),
         }
     }
@@ -951,7 +968,7 @@ impl App {
     }
 
     /// A page key in browsing, a digit or `,`: it closes every open ticket and shows the
-    /// page it names. `0` names no page yet and does nothing, the tickets staying.
+    /// page it names, Project on `0`.
     fn page_key(&mut self, key: KeyEvent) -> bool {
         let KeyCode::Char(c) = key.code else {
             return false;

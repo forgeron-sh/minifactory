@@ -45,7 +45,7 @@ fn side(screen: &str, row: usize, width: usize) -> String {
         .chars()
         .take(width)
         .collect::<String>()
-        .trim_end()
+        .trim()
         .to_owned()
 }
 
@@ -54,10 +54,12 @@ fn shown(app: &App, width: u16, height: u16) -> String {
     screen_of(&render(app, width, height, false))
 }
 
-/// The row of the sidebar that holds `word`, trimmed.
+/// The row of the sidebar's entries (from row 5, under the warning line) that holds `word`,
+/// trimmed.
 fn entry(screen: &str, word: &str, width: usize) -> String {
     screen
         .lines()
+        .skip(5)
         .map(|line| line.chars().take(width).collect::<String>())
         .find(|line| line.contains(word))
         .unwrap_or_else(|| panic!("{word} missing:\n{screen}"))
@@ -73,7 +75,9 @@ fn project_closes_the_ledger_before_settings_and_its_count_is_the_number_of_faul
     let rows: Vec<&str> = screen.lines().collect();
     let at = |word: &str| {
         rows.iter()
+            .skip(5)
             .position(|row| row.chars().take(32).collect::<String>().contains(word))
+            .map(|row| row + 5)
             .unwrap_or_else(|| panic!("{word}:\n{screen}"))
     };
     assert_eq!(at("Project"), at("Questions") + 1);
@@ -102,7 +106,10 @@ fn one_unsent_write_names_the_page_on_row_4_on_every_page_and_over_a_ticket() {
             "! 1 unsent · Project",
             "{keys:?}\n{screen}"
         );
-        assert!(entry(&screen, "Project", 32).ends_with('1'), "{keys:?}");
+        // A ticket's card covers the entries: the line is all that shows there.
+        if app.tickets.is_empty() {
+            assert!(entry(&screen, "Project", 32).ends_with('1'), "{keys:?}");
+        }
     }
 }
 

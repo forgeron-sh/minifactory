@@ -51,6 +51,64 @@ pub struct Project {
     pub cannot_run: Vec<Role>,
 }
 
+impl Project {
+    /// What the sidebar's count shows: one per fault the warning line speaks of.
+    pub fn count(&self) -> usize {
+        usize::from(self.no_authority) + usize::from(self.unsent > 0) + self.cannot_run.len()
+    }
+
+    /// The warning line under the project selector, without its `! ` and `· Project`: the
+    /// first fault in the order authority, unsent writes, roles, and how many more follow.
+    pub fn warning(&self) -> Option<String> {
+        let (first, size) = if self.no_authority {
+            ("no authority".to_owned(), 1)
+        } else if self.unsent > 0 {
+            (format!("{} unsent", self.unsent), 1)
+        } else {
+            let roles = match self.cannot_run.as_slice() {
+                [] => return None,
+                [one] => format!("{one} cannot run"),
+                many => format!("{} roles cannot run", many.len()),
+            };
+            (roles, self.cannot_run.len())
+        };
+        let more = self.count().saturating_sub(size);
+        Some(if more == 0 {
+            first
+        } else {
+            format!("{first} +{more}")
+        })
+    }
+
+    /// The page as lines to draw: a section's title, its items, the command under an item
+    /// that has one, and a blank line between sections.
+    pub fn lines(&self) -> Vec<Line> {
+        let mut lines = Vec::new();
+        for (at, section) in self.sections.iter().enumerate() {
+            if at > 0 {
+                lines.push(Line::Blank);
+            }
+            lines.push(Line::Title(section.title));
+            for item in &section.items {
+                lines.push(Line::Item(item.clone()));
+                if let Some(next) = &item.next {
+                    lines.push(Line::Next(next.clone()));
+                }
+            }
+        }
+        lines
+    }
+}
+
+/// One line of the drawn page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    Blank,
+    Title(&'static str),
+    Item(Item),
+    Next(String),
+}
+
 impl Item {
     fn new(label: &str, value: impl Into<String>, state: State, next: Option<&str>) -> Self {
         Self {

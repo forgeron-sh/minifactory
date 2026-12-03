@@ -401,6 +401,9 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
         draw_bottom(frame, area, nw, app, pal);
     } else {
         super::ticket_draw::draw_ticket(frame, area, app, pal);
+        // The card covers the sidebar from its fourth column; its row 4 is blank, so the
+        // line is drawn over it (DEC-0068 asks for it over tickets).
+        draw_warning(frame, area, nw, app, pal);
         draw_status(frame, area, app, pal);
     }
     if let Some(chooser) = &app.chooser {
@@ -437,6 +440,18 @@ pub(super) fn rule_of(pal: Pal, width: u16) -> String {
             .repeat(usize::from(width.saturating_sub(2))),
         pal.icon(Icon::Rt)
     )
+}
+
+/// The warning line of DEC-0068 on row 4 of the sidebar, under the project selector. Cut
+/// with `…` where the sidebar ends; the Project entry's count names the page then.
+fn draw_warning(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
+    let Some(warning) = sidebar(&app.snapshot).warning else {
+        return;
+    };
+    let bar = Rect::new(area.x, area.y, nw, area.height);
+    let room = usize::from(nw).saturating_sub(2);
+    let line = format!("{} {warning} · Project", pal.icon(Icon::Alert));
+    put(frame, bar, 2, 4, &clip(&line, room), pal.yellow());
 }
 
 fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
@@ -489,6 +504,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             pal.sel(),
         );
     }
+    draw_warning(frame, area, nw, app, pal);
     let low = area.height;
     // Entries and section names take rows 5 on, the two counts the third and second rows
     // from the bottom. When they do not all fit, the blank rows before the section names
@@ -533,7 +549,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             let text = n.to_string();
             let style = if hl {
                 pal.sel()
-            } else if page == Page::Inbox {
+            } else if matches!(page, Page::Inbox | Page::Project) {
                 pal.accent()
             } else {
                 pal.faint()
@@ -572,12 +588,15 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
     y += 1;
     // Below the 20 rows the view asks for, the counts give way to the last entry (Home
     // and `status` carry them).
-    if y <= low.saturating_sub(3) {
+    // At exactly 20 rows Settings takes the row of the first count: both move down a row,
+    // which the key line leaves free in the sidebar's columns.
+    let shift = u16::from(y > low.saturating_sub(3) && y <= low.saturating_sub(2));
+    if y <= low.saturating_sub(3) + shift {
         put(
             frame,
             bar,
             2,
-            low.saturating_sub(3),
+            low.saturating_sub(3) + shift,
             &format!("{} {} running", pal.icon(Icon::Running), side.running),
             pal.yellow(),
         );
@@ -585,7 +604,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             frame,
             bar,
             2,
-            low.saturating_sub(2),
+            low.saturating_sub(2) + shift,
             &format!("{} {} queued", pal.icon(Icon::Ready), side.queued),
             pal.dim(),
         );
@@ -645,7 +664,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
-        Page::Project => {}
+        Page::Project => super::project_draw::draw_project(frame, win, app, pal),
         Page::Settings => super::settings_draw::draw_settings(frame, win, app, pal),
         Page::Questions => {
             topbar(frame, win, "Questions", None, pal);
@@ -1724,6 +1743,7 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
         let mut keys = vec![
             ("1-9", "pages"),
             (",", "settings"),
+            ("0", "project"),
             ("Tab", "sidebar"),
             ("↑↓←→", "move"),
             (
@@ -1901,6 +1921,7 @@ fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
         "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
         "          Drives, Notes, Decisions, Questions",
         ",         Settings: theme, icons, motion",
+        "0         Project: how the project is set up",
         "Tab       sidebar / content",
         "Up from the first page: the project selector (⏎ lists the projects)",
         "↑↓ j k    move          ←→  columns of a board",

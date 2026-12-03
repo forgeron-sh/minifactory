@@ -161,6 +161,8 @@ pub struct Sidebar {
     pub top: Vec<Entry>,
     pub workshop: Vec<Entry>,
     pub ledger: Vec<Entry>,
+    /// The line under the project selector, when the project has a fault (DEC-0068).
+    pub warning: Option<String>,
     pub running: usize,
     pub queued: usize,
 }
@@ -203,7 +205,19 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
                         .count(),
                 ),
             ),
+            entry(
+                Page::Project,
+                snapshot
+                    .project
+                    .as_ref()
+                    .map(super::project::Project::count)
+                    .filter(|n| *n > 0),
+            ),
         ],
+        warning: snapshot
+            .project
+            .as_ref()
+            .and_then(super::project::Project::warning),
         running: snapshot.running.len(),
         queued: snapshot.queued.len(),
     }

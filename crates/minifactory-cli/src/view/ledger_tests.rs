@@ -674,7 +674,13 @@ fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_an
     let pages: Vec<Page> = side.ledger.iter().map(|entry| entry.page).collect();
     assert_eq!(
         pages,
-        [Page::Drives, Page::Notes, Page::Decisions, Page::Questions]
+        [
+            Page::Drives,
+            Page::Notes,
+            Page::Decisions,
+            Page::Questions,
+            Page::Project
+        ]
     );
     let pages: Vec<Page> = side.workshop.iter().map(|entry| entry.page).collect();
     assert_eq!(pages, [Page::Initiatives, Page::Missions, Page::Sessions]);

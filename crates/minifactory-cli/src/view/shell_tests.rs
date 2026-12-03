@@ -1011,7 +1011,7 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "1-9 pages   , settings   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+        "1-9 pages   , settings   0 project   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
     );
     // The keys of the selected item come first, then the same order.
     let mut app = app_of(&f);
@@ -1019,6 +1019,6 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   1-9 pages   , settings   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+        "a answer   1-9 pages   , settings   0 project   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
     );
 }
