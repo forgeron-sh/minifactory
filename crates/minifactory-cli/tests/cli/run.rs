@@ -2426,13 +2426,20 @@ fn run_launches_each_phase_and_the_agent_holds_no_launch_variable() {
 
     std::fs::remove_file(&setup.mark).unwrap();
     std::fs::remove_file(&dump).unwrap();
+    // `--step` makes the mission's worktree, which needs a commit to branch from.
+    code_commit(&setup.repo);
     let run = setup.run_with(
         &setup.repo.path,
         None,
         &[("AGENT_ENVDUMP", dump.to_str().unwrap())],
         &["run", "MIS-0001", "--step"],
     );
-    assert_eq!(run.code, 0, "{}", run.stderr);
+    // The fake agent moves nothing, so `run` stops on it; what counts is that it launched.
+    assert!(
+        run.stderr.contains("ended without moving"),
+        "{}",
+        run.stderr
+    );
     assert!(setup.ran(), "run --step launched through its own variable");
     assert_eq!(
         std::fs::read_to_string(&dump).unwrap(),

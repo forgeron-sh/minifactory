@@ -443,11 +443,12 @@ fn render(
                 Subject::Mission(mission, lane) => match mission.mission.lane.or(lane) {
                     Some(lane) => lane.as_str().to_owned(),
                     None => {
-                        let id = mission.mission.id;
                         return Err(ConfigIssue {
-                            fix: Some(format!(
-                                "minifactory run {id} --launch {role} --lane light|full"
-                            )),
+                            // No command: `--step` would meet the same issue again.
+                            fix: Some(
+                                "remove {lane} from the prompt of agent.toml, or create the mission again with a lane in its plan"
+                                    .to_owned(),
+                            ),
                             ..ConfigIssue::key(
                                 key,
                                 "uses {lane}, and the mission has none and no --lane was given",
@@ -787,7 +788,6 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
 pub fn resolve_lane(
     mission: &MissionSnapshot,
     flag: Option<Lane>,
-    role: Role,
 ) -> Result<Option<Lane>, (String, String)> {
     let id = mission.mission.id;
     match (mission.mission.lane, flag) {
@@ -795,7 +795,7 @@ pub fn resolve_lane(
             format!(
                 "{id} has the lane {own}, and --lane {asked} was given: its lane is not changed"
             ),
-            format!("minifactory run {id} --launch {role}"),
+            format!("minifactory run {id} --step"),
         )),
         (own, asked) => Ok(own.or(asked)),
     }
@@ -1289,6 +1289,41 @@ pub struct Request<'a> {
     pub warn_outside: bool,
 }
 
+/// The variable that lets `run --launch` start: `run` and `orchestrate` set it to their own
+/// process id on the `run` they spawn (DEC-0053). It stops a hand launch by mistake, not a
+/// caller that sets it on purpose, and the agent never gets it.
+pub const LAUNCHED_BY_VAR: &str = "MINIFACTORY_LAUNCHED_BY";
+
+/// Refuses `run --launch` unless its parent put its process id in [`LAUNCHED_BY_VAR`]; on
+/// a system without Unix process ids, unless the variable is set. Before any other step,
+/// so a refused launch reads no store.
+pub fn require_launcher(ids: &[String]) -> Result<(), Failure> {
+    let value = std::env::var_os(LAUNCHED_BY_VAR);
+    let allowed = match &value {
+        None => false,
+        #[cfg(unix)]
+        Some(value) => {
+            value.to_str().and_then(|text| text.parse::<u32>().ok())
+                == Some(std::os::unix::process::parent_id())
+        }
+        #[cfg(not(unix))]
+        Some(_) => true,
+    };
+    if allowed {
+        return Ok(());
+    }
+    let id = match ids {
+        [id] => id.as_str(),
+        _ => "<MIS-ID>",
+    };
+    Err(Failure::new(
+        "cannot launch a session by hand",
+        format!("{LAUNCHED_BY_VAR} does not hold the process id of the command that launches"),
+        Some(format!("minifactory run {id} --step")),
+    )
+    .refused())
+}
+
 pub fn run(request: &Request<'_>) -> Result<Output> {
     // An agent never launches another role, or a coder could start the reviewer of its
     // own work (DEC-0010).
@@ -1320,7 +1355,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     })?;
     fits(read.board().mission(), role)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)).refused())?;
-    resolve_lane(read.board().mission(), request.lane, role)
+    resolve_lane(read.board().mission(), request.lane)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let (asked, unreadable) = questions(&store).map_err(|err| Failure::store(&what, &err))?;
     if let Some(question) = waiting_on(&asked, id, role) {
@@ -1658,6 +1693,8 @@ fn launch_session(
         command.current_dir(dir);
     }
     command.env(SESSION_VAR, recorder.id.to_string());
+    // The agent could otherwise launch by hand through its own parent (DEC-0053).
+    command.env_remove(LAUNCHED_BY_VAR);
     // Never inherited: a value left in the caller's shell would name answers that are
     // not this session's.
     match ctx.answered {

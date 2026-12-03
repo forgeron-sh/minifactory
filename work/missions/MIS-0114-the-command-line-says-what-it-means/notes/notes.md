@@ -9,3 +9,6 @@
 - M3: done. committed_content_hash in hash.rs; milestone.rs uses it for tests-written only. Empty directory was already refused by content_hash.
 - review.rs, coder.rs step-out-of-order changed for exit 2 on a wrong-kind identifier (M1 effect, not listed in Notes).
 - next: M4.
+- M4: done. require_launcher in run.rs, called from main.rs; variable set by orchestrate.rs; removed from the agent env in run.rs. resolve_lane lost its unused role parameter (tests call sites follow).
+- common.rs minifactory() and Setup::config_env set the variable to the test pid.
+- next: phase 3 full run.

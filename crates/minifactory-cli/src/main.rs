@@ -155,8 +155,9 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             lane,
             steward: false,
         } => match launch {
-            Some(role) => match ids.as_slice() {
-                [id] => run::run(&run::Request {
+            Some(role) => match run::require_launcher(&ids).map(|()| ids.as_slice()) {
+                Err(refusal) => Err(refusal.into()),
+                Ok([id]) => run::run(&run::Request {
                     mission: id,
                     role,
                     lane,
@@ -164,7 +165,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                     dry_run,
                     warn_outside: true,
                 }),
-                _ => Err(Failure::new(
+                Ok(_) => Err(Failure::new(
                     "cannot launch a session",
                     "it takes exactly one mission",
                     Some("minifactory run <MIS-ID> --step".to_owned()),

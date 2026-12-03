@@ -183,7 +183,7 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
         /// Internal: the session of one role that `run` and `orchestrate` start from a
-        /// mission's worktree.
+        /// mission's worktree. Refused by hand: only they set MINIFACTORY_LAUNCHED_BY.
         #[arg(
             long,
             hide = true,

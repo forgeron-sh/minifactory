@@ -1347,6 +1347,8 @@ impl Live<'_> {
             command.arg("--timeout").arg(seconds.to_string());
         }
         command.current_dir(&path);
+        // The launch is ours: `run --launch` refuses a caller that did not set this.
+        command.env(crate::run::LAUNCHED_BY_VAR, std::process::id().to_string());
         if self.screen.is_some() {
             command.env(crate::live::QUIET_VAR, "1");
         }
