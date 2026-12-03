@@ -289,6 +289,32 @@ fn a_file_named_like_a_secret_is_refused_naming_it() {
 }
 
 #[test]
+fn a_secret_name_is_refused_at_every_depth() {
+    for path in [
+        "findings/.env/notes.md",
+        "findings/id_ed25519",
+        "a/b.p12/c.md",
+        "cert.pfx",
+        "findings/id_ecdsa_sk",
+        "id_dsa",
+        "X.PEM",
+        "a/Id_Rsa/b.md",
+        "a/keys.KEY/b.md",
+    ] {
+        assert_eq!(
+            DriveLimits::default().check(&[text(path, 1)]),
+            [ContentIssue::Secret {
+                path: path.to_owned()
+            }],
+            "{path}"
+        );
+    }
+    for path in ["id.md", "a/pem/notes.md", "ed25519.md", "p12.md"] {
+        assert_eq!(DriveLimits::default().check(&[text(path, 1)]), [], "{path}");
+    }
+}
+
+#[test]
 fn nothing_under_git_is_allowed() {
     for path in [".git/config", "a/.git/HEAD", ".GIT/x"] {
         assert_eq!(
@@ -539,6 +565,25 @@ fn a_png_jpeg_or_webp_named_for_its_format_is_an_image() {
     }
     let entry = DriveEntry::file("a.png", &png);
     assert_eq!(entry.size, png.len() as u64);
+}
+
+#[test]
+fn an_image_with_no_name_before_its_extension_is_not_an_image() {
+    let png = with(PNG, b"\0data");
+    for path in [".png", ".PNG", "dir/.png"] {
+        assert_eq!(kind(path, &png), EntryKind::NulByte, "{path}");
+    }
+    assert_eq!(kind(".jpg", &with(JPEG, b"\xe0\0")), EntryKind::NulByte);
+    assert_eq!(kind(".jpeg", &with(JPEG, b"\xe0\0")), EntryKind::NulByte);
+    assert_eq!(kind(".webp", &webp(b"WEBP")), EntryKind::NulByte);
+    assert_eq!(
+        kind("b.jpg", &with(JPEG, b"\xe0\0")),
+        EntryKind::Image(ImageFormat::Jpeg)
+    );
+    assert_eq!(
+        kind("c.webp", &webp(b"WEBP")),
+        EntryKind::Image(ImageFormat::Webp)
+    );
 }
 
 #[test]
