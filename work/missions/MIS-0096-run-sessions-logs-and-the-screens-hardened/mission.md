@@ -1,7 +1,7 @@
 +++
 id = "MIS-0096"
 title = "Hardening: `run`, sessions, logs, the live screen, `view` and `view --all` close twenty notebook notes"
-status = "draft"
+status = "problem"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
@@ -69,6 +69,8 @@ drives = []
 +++
 
 ## Objective
+
+Replaced by three missions, too large for one session: MIS-0113 (waits and load, milestone 1), MIS-0114 (command line, milestone 2) and MIS-0115 (sessions, logs, live screen and show, milestones 3 to 5); this file is kept as written and not carried out.
 
 Twenty notes of `work/notebook/` describe weak spots around `run`, its sessions and logs, the live screen, `view`, `view --all` and the command line: tests that wait without a deadline and fail under load, behaviours with no test (the sweep's quiet grace, the end that falls back without its log), small output defects, and the questions DEC-0053 answered (NB-0184, NB-0189, NB-0191, NB-0199, NB-0203 and the signal tests). After this mission each of them is fixed, proven by a test, or closed as obsolete with its reason, and its note says so. The reviewer observes it through the commands' output in each form, the pseudo-terminal tests, and the note files. MIS-0090 and MIS-0091 are merged (they settled none of the twenty notes, all still open at ffe1501). MIS-0092 (draft) changes `orchestrate.rs`, `docs/getting-started.md` and adds `tests/cli/orchestrate_steward.rs`: this mission runs after it, and the coder starts from the base once MIS-0092 is merged, not on the commit this mission was written at.
 
