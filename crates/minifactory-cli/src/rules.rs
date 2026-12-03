@@ -222,12 +222,17 @@ pub fn check() -> Result<Output> {
     if let Some(steward) = set.steward() {
         let due = steward_due_now(&store, steward)?;
         text.push(steward_line(steward, &due));
-        value["steward"] = json!({
-            "every": steward.every.get(),
-            "done": due.done,
-            "launch": due.launch,
-            "running": due.running.map(|id| id.to_string()),
-        });
+        if let Value::Object(map) = &mut value {
+            map.insert(
+                "steward".to_owned(),
+                json!({
+                    "every": steward.every.get(),
+                    "done": due.done,
+                    "launch": due.launch,
+                    "running": due.running.map(|id| id.to_string()),
+                }),
+            );
+        }
     }
     Ok(Output::new(text, value))
 }

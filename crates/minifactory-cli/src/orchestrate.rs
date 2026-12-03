@@ -853,8 +853,13 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
             })
             .collect::<Vec<_>>(),
     });
-    if !stewards.is_empty() {
-        value["stewards"] = stewards.iter().map(steward::Entry::json).collect();
+    if !stewards.is_empty()
+        && let serde_json::Value::Object(map) = &mut value
+    {
+        map.insert(
+            "stewards".to_owned(),
+            stewards.iter().map(steward::Entry::json).collect(),
+        );
     }
     let output = Output::new(text, value);
     if merged && watch.raised() {
