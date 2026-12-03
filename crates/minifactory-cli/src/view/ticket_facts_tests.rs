@@ -951,7 +951,7 @@ fn a_drive_says_what_it_is_bound_to_by_its_scope_and_never_its_lifetime() {
     // The project drive, the initiative drive of INI-0002 and the session drive of SES-0001.
     for (name, bound) in [
         ("project drive", "bound to the project"),
-        ("initiative drive", "bound to INI-0002"),
+        ("INI-0002", "bound to INI-0002"),
         ("session drive", "bound to SES-0001"),
     ] {
         let (rows, screen) = drive_rows(&f, name);

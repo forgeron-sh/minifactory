@@ -1,7 +1,9 @@
 //! Draws a ticket of DEC-0060: a large card over the dimmed page, with a breadcrumb, the
 //! record's title, tabs, and a card of its properties on the right.
 
-use minifactory_model::{DriveId, MissionSnapshot, MissionState, Question, Session, Timestamp};
+use minifactory_model::{
+    Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
+};
 use minifactory_store::DriveSave;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -234,6 +236,29 @@ fn mission_cards(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Card> {
     ]
 }
 
+/// What a drive belongs to, by its scope (DEC-0047): its lifetime follows from it.
+fn bound_to(snapshot: &Snapshot, drive: &Drive) -> String {
+    match drive.scope {
+        Scope::Project => "bound to the project".to_owned(),
+        Scope::Mission => snapshot
+            .missions
+            .values()
+            .find(|mission| mission.mission.drive == Some(drive.id))
+            .map_or_else(
+                || "bound to no mission".to_owned(),
+                |mission| format!("bound to {}", mission.mission.id),
+            ),
+        Scope::Initiative => drive.initiative.map_or_else(
+            || "bound to no initiative".to_owned(),
+            |initiative| format!("bound to {initiative}"),
+        ),
+        Scope::Session => drive.session.map_or_else(
+            || "bound to no session".to_owned(),
+            |session| format!("bound to {session}"),
+        ),
+    }
+}
+
 fn session_props(snapshot: &Snapshot, session: &Session, now: Timestamp) -> Vec<Prop> {
     let state = session.state(now);
     let at = now.as_unix_seconds();
@@ -397,7 +422,12 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                             },
                             format!("{} scope", drive.scope),
                         ),
-                        prop(Icon::Dot, Tone::Dim, format!("{} lifetime", drive.lifetime)),
+                        prop(Icon::Dot, Tone::Dim, bound_to(snapshot, drive)),
+                        prop(
+                            Icon::Dot,
+                            Tone::Dim,
+                            format!("caps {}", crate::drive::caps_text(drive.caps())),
+                        ),
                         prop(Icon::Dot, Tone::Dim, format!("{} layout", drive.layout)),
                         prop(Icon::User, Tone::Dim, format!("writers: {writers}")),
                     ];
