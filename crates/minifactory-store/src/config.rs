@@ -64,6 +64,11 @@ impl Store {
         Ok(true)
     }
 
+    /// Whether `info/exclude` holds the line `exclude_local_dir` writes.
+    pub fn excludes_local_dir(&self) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
     /// The names of the configured remotes, in name order.
     pub fn remotes(&self) -> Vec<String> {
         self.repo

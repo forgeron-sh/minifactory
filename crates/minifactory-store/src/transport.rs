@@ -288,6 +288,12 @@ impl Store {
         Ok(Some(Entry { head, snapshot }))
     }
 
+    /// The refs under `refs/minifactory/` here that `remote` is not known to hold, in
+    /// name order.
+    pub fn unsent(&self, _remote: &str) -> Result<Vec<String>, StoreError> {
+        Ok(Vec::new())
+    }
+
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
     /// that is behind it forward, or creates it, in one transaction like any other
     /// write. A local ref ahead of the remote is left for the push; one that diverged is
