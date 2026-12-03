@@ -937,7 +937,11 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             },
         ),
         EntityId::Session(id) => shown::<Session>(store, id, links_of_session, |_, snapshot| {
-            let (line, fields) = shown::session_detail(snapshot);
+            let (line, mut fields) = shown::session_detail(snapshot);
+            // Only `show` has it: a row of `list sessions` is unchanged.
+            if let Some(round) = snapshot.round {
+                fields.insert("round".to_owned(), json!(round));
+            }
             Some((format!("session: {line}"), fields))
         }),
         EntityId::Question(id) => shown::<Question>(

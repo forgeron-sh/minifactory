@@ -288,8 +288,11 @@ impl Session {
 
     /// The same session with the mission's fix round when it started.
     #[must_use]
-    pub fn with_round(self, _round: u8) -> Self {
-        self
+    pub fn with_round(self, round: u8) -> Self {
+        Self {
+            round: Some(round),
+            ..self
+        }
     }
 
     /// The state at `now`, by the reader's clock.

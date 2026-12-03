@@ -564,14 +564,18 @@ pub fn resumable(
 }
 
 /// Whether `session` is of the coder's lineage: the coder, or a fixer of round 1 or 2.
-/// A session does not record its round. At the last round, a fixer session that resumed
-/// nothing is taken for that round's fixer, which starts fresh and holds none of the
-/// earlier work; a fresh fallback of an earlier round is lost with it, and the session
-/// before is resumed instead.
+/// A fixer session that recorded its round is counted by it: the fixer of the last round
+/// starts fresh and holds none of the earlier work. One that did not (recorded before the
+/// round was) is guessed: at the last round, a fixer session that resumed nothing is taken
+/// for that round's fixer, so a fresh fallback of an earlier round is lost with it and the
+/// session before is resumed instead (NB-0222).
 fn in_lineage(session: &Session, round: u8) -> bool {
     match session.role {
         Role::Coder => true,
-        Role::Fixer => round < MAX_FIX_ROUNDS || session.resumed.is_some(),
+        Role::Fixer => match session.round {
+            Some(recorded) => recorded < MAX_FIX_ROUNDS,
+            None => round < MAX_FIX_ROUNDS || session.resumed.is_some(),
+        },
         Role::Author | Role::Reviewer | Role::Steward | Role::Human(_) => false,
     }
 }
@@ -1659,7 +1663,9 @@ fn launch_session(
         ctx.store, ctx.id, ctx.role, ctx.what, ctx.path, ctx.read, ctx.watch,
     );
     let config_heartbeat = ctx.config_heartbeat;
-    let mut recorder = Recorder::start(store, id, role, config_heartbeat, what, launching)?;
+    // The steward has no mission and so no round.
+    let round = read.map(|read| read.board().mission().round);
+    let mut recorder = Recorder::start(store, id, role, config_heartbeat, what, launching, round)?;
     if let Some(read) = read {
         recorder.watch(&read.board().mission().mission);
     }
@@ -1905,6 +1911,7 @@ impl<'a> Recorder<'a> {
         interval: NonZeroU64,
         what: &str,
         launching: &Launching,
+        round: Option<u8>,
     ) -> Result<Self, Failure> {
         let stored = |err: StoreError| Failure::store(what, &err);
         let writer = crate::write::writer(store)?;
@@ -1965,6 +1972,10 @@ impl<'a> Recorder<'a> {
             launching.agent_session().clone(),
             launching.resumed().cloned(),
         );
+        let session = match round {
+            Some(round) => session.with_round(round),
+            None => session,
+        };
         // The session's drive is created with it, in the same ref transaction: a session
         // that exists has exactly one (DEC-0052).
         let drive_id = writer

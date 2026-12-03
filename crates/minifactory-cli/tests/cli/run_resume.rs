@@ -526,8 +526,8 @@ fn a_session_records_the_missions_round_and_show_says_so() {
         "{}",
         plain.stdout
     );
-    let rows = fx.setup.repo.run(&["--json", "list", "sessions"]).json();
-    assert!(!rows.to_string().contains("round"), "{rows}");
+    let rows = fx.setup.repo.run(&["--json", "list", "sessions"]);
+    assert!(!rows.stdout.contains("round"), "{}", rows.stdout);
 }
 
 #[test]
