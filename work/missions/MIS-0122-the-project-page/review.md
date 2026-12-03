@@ -4,7 +4,9 @@ Reviewer: fresh agent, branch `mis-0122`, head `a60e4c8` (base `7150e63`), lane 
 
 ## Verdict
 
-**not valid, needs a human.** One blocking finding. Fixing it cleanly needs `crates/minifactory-cli/src/overview/screen.rs`, which is outside `touches`. A fix inside `touches` exists but has costs the human should weigh (see finding 1). No fix brief.
+Amended after `a2a1fcd`: the human widened `touches` to `overview/screen.rs`, so the verdict is **not valid**, with `fix-brief-1.md` (items 1.1, this finding, and 1.2, the swallowed tracking-ref writes of note 1, promoted at the human's request).
+
+Original verdict: **not valid, needs a human.** One blocking finding. Fixing it cleanly needs `crates/minifactory-cli/src/overview/screen.rs`, which is outside `touches`. A fix inside `touches` exists but has costs the human should weigh (see finding 1). No fix brief.
 
 ### Blocking finding 1: a project opened from `view --all` shows an empty Project page
 
