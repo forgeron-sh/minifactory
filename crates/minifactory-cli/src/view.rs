@@ -45,7 +45,7 @@ mod place_tests;
 #[cfg(test)]
 mod project_draw_tests;
 #[cfg(test)]
-mod project_tests;
+pub(crate) mod project_tests;
 #[cfg(test)]
 mod saved_tests;
 #[cfg(test)]

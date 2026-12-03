@@ -1,5 +1,6 @@
 //! The screen of the overview: one line per project, and the view of the one opened.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -193,6 +194,8 @@ fn row_line(line: &Line, selected: bool, width: usize, colour: bool) -> TextLine
 /// What the opened project's screen reads and writes: its store, and no act.
 struct Opened<'a> {
     store: Store,
+    /// Where `agent.toml` is, as `run` reads it: the Project page judges the launches by it.
+    agent: Result<PathBuf, String>,
     raised: &'a dyn Fn() -> Raised,
 }
 
@@ -224,10 +227,21 @@ fn open_project<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
     project: &Project,
+    agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
     let store = open(project)?;
-    event_loop(terminal, input, &mut Opened { store, raised }, true)
+    let agent = agent.clone();
+    event_loop(
+        terminal,
+        input,
+        &mut Opened {
+            store,
+            agent,
+            raised,
+        },
+        true,
+    )
 }
 
 /// Draws the overview and acts on its keys until the human quits or a signal comes. Every
@@ -236,6 +250,7 @@ pub fn overview_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
     projects: &[Project],
+    agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
     let now = crate::write::now();
@@ -262,7 +277,7 @@ pub fn overview_loop<B: Backend>(
                 Flow::Reread => reread = true,
                 Flow::Open(index) => {
                     if let Some(project) = projects.get(index) {
-                        match open_project(terminal, input, project, raised) {
+                        match open_project(terminal, input, project, agent, raised) {
                             Ok(Exit::Quit) => {}
                             Ok(Exit::Interrupt) => screen.confirming = true,
                             Ok(Exit::Signal(code)) => return Ok(Exit::Signal(code)),

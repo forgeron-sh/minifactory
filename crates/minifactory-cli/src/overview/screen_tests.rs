@@ -21,6 +21,7 @@ use super::model::read_all;
 use super::projects::Project;
 use super::screen::{Screen, overview_loop};
 use crate::session::Raised;
+use crate::view::project_tests::{AGENT, AGENT_WITH_MODELS, Repo};
 use crate::view::tests::{Fixture, seeded};
 use crate::view::{Exit, Input, Next, scoped};
 
@@ -119,7 +120,14 @@ fn play_steps(projects: &[Project], steps: Vec<Step<'_>>) -> Played {
             Raised::NONE
         }
     };
-    let exit = overview_loop(&mut terminal, &mut input, projects, &raised).expect("ends");
+    let exit = overview_loop(
+        &mut terminal,
+        &mut input,
+        projects,
+        &Err(String::new()),
+        &raised,
+    )
+    .expect("ends");
     Played {
         exit,
         screen: screen_of(&terminal),
@@ -626,7 +634,13 @@ fn a_signal_ends_the_overview_opened_project_or_not_with_the_code_run_gives_and_
                     ended: Rc::new(Cell::new(false)),
                 };
                 let seen = || if flag.get() { raised } else { Raised::NONE };
-                overview_loop(&mut terminal, &mut input, &projects, &seen)
+                overview_loop(
+                    &mut terminal,
+                    &mut input,
+                    &projects,
+                    &Err(String::new()),
+                    &seen,
+                )
             })
             .expect("ends");
             assert_eq!(exit, Exit::Signal(code), "opened={opened}");
@@ -730,4 +744,69 @@ fn a_hangup_ends_the_overview_and_a_project_opened_from_it() {
     // Inside a project the view loop meets it first; the overview must end too.
     let inside = play(&projects, vec![key(KeyCode::Enter), Next::Hangup, ch('q')]);
     assert_eq!(inside.exit, Exit::Hangup);
+}
+
+/// `view --all`, Enter on `repo`, and `keys` after it: the screen the project shows, with
+/// `agent.toml` where `repo` keeps it.
+fn opened_with(repo: &Repo, keys: Vec<Next>) -> String {
+    let projects = vec![Project {
+        name: "alpha".to_owned(),
+        path: repo.f.path().to_path_buf(),
+    }];
+    let mut steps: Vec<Step<'_>> = vec![key(KeyCode::Enter).into()];
+    steps.extend(keys.into_iter().map(Step::from));
+    let ended = Rc::new(Cell::new(false));
+    let mut input = Script {
+        steps: steps.into(),
+        ended: Rc::clone(&ended),
+    };
+    let mut terminal = Terminal::new(TestBackend::new(200, 60)).expect("terminal");
+    let raised = || {
+        if ended.get() {
+            Raised::TERM
+        } else {
+            Raised::NONE
+        }
+    };
+    let agent = Ok(repo.agent(None));
+    overview_loop(&mut terminal, &mut input, &projects, &agent, &raised).expect("ends");
+    screen_of(&terminal)
+}
+
+#[test]
+fn a_project_opened_from_view_all_without_init_shows_its_page_with_the_commands() {
+    let repo = Repo::new();
+    repo.agent(Some(AGENT));
+    let screen = opened_with(&repo, vec![ch('0')]);
+    for word in [
+        "Configuration",
+        "Authority",
+        "Agent",
+        "Rules",
+        "Project drive",
+    ] {
+        assert!(screen.contains(word), "{word}:\n{screen}");
+    }
+    assert!(!screen.contains("Nothing here yet"), "{screen}");
+    assert!(screen.contains("→ minifactory init"), "{screen}");
+}
+
+#[test]
+fn a_project_opened_from_view_all_after_init_shows_its_drive_and_no_unsent() {
+    let repo = Repo::initialised("");
+    repo.agent(Some(AGENT_WITH_MODELS));
+    let screen = opened_with(&repo, vec![ch('0')]);
+    assert!(screen.contains("DRV-0001"), "{screen}");
+    assert!(screen.contains("0 unsent"), "{screen}");
+    assert!(!screen.contains("→ minifactory init"), "{screen}");
+}
+
+#[test]
+fn a_project_opened_from_view_all_without_authority_warns_on_row_4_of_the_sidebar() {
+    let repo = Repo::new();
+    repo.agent(Some(AGENT));
+    let screen = opened_with(&repo, vec![]);
+    let row = screen.lines().nth(4).unwrap_or_default();
+    assert!(row.trim_start().starts_with("! no authority"), "{screen}");
+    assert!(row.contains("Project"), "{screen}");
 }

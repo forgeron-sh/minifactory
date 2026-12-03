@@ -41,18 +41,18 @@ difficulty = "low"
 model = "sonnet"
 "#;
 
-pub(super) const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
-pub(super) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"\n";
+pub(crate) const AGENT: &str = "command = [\"agent\"]\nprompt = \"p\"\n";
+pub(crate) const AGENT_WITH_MODELS: &str = "command = [\"agent\"]\nprompt = \"p\"\n[models]\nauthor = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"\n";
 
 /// A repository, a folder for `agent.toml` outside it, and, once asked, an authority.
-pub(super) struct Repo {
-    pub(super) f: Fixture,
+pub(crate) struct Repo {
+    pub(crate) f: Fixture,
     config: tempfile::TempDir,
     authority: Option<tempfile::TempDir>,
 }
 
 impl Repo {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             f: Fixture::empty(),
             config: tempfile::tempdir().expect("tempdir"),
@@ -62,7 +62,7 @@ impl Repo {
 
     /// What `init --authority origin` and a first `sync` leave: the remote and the
     /// authority recorded, the exclusion, the rules file, the project drive, all sent.
-    pub(super) fn initialised(rules: &str) -> Self {
+    pub(crate) fn initialised(rules: &str) -> Self {
         let mut repo = Self::new();
         let bare = tempfile::tempdir().expect("tempdir");
         git(bare.path(), &["init", "-q", "--bare"]);
@@ -95,7 +95,7 @@ impl Repo {
         std::fs::write(path, text).expect("written");
     }
 
-    pub(super) fn agent(&self, text: Option<&str>) -> PathBuf {
+    pub(crate) fn agent(&self, text: Option<&str>) -> PathBuf {
         let path = self.config.path().join("agent.toml");
         if let Some(text) = text {
             std::fs::write(&path, text).expect("written");

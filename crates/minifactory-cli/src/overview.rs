@@ -66,6 +66,7 @@ fn screen(projects: &[Project]) -> Result<Output> {
         leave(&mut io::stdout()).ok();
         outer(info);
     }));
+    let agent = projects::path_of(crate::run::CONFIG).map_err(|failure| failure.to_string());
     let shown = scoped(&mut io::stdout(), true, |_| {
         let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
@@ -73,6 +74,7 @@ fn screen(projects: &[Project]) -> Result<Output> {
             &mut terminal,
             &mut Keys::new(&|| watch.raised()),
             projects,
+            &agent,
             &|| watch.pending(),
         );
         crate::view::end_if_gone(terminal, &exit);
