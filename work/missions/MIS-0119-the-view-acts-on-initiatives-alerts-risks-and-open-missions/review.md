@@ -96,4 +96,4 @@ A later mission could add one row assertion to this test; trivial.
 
 ## Notebook upkeep
 
-No open note on a file this mission touched was found in `work/notebook/` by file name; none proposed.
+The notes on files this mission touched (NB-0142, NB-0209, NB-0247, NB-0248) are already `fixed`; no other note names them. Nothing proposed.
