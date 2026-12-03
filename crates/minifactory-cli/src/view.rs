@@ -26,6 +26,8 @@ mod act_tests;
 #[cfg(test)]
 mod forge_tests;
 #[cfg(test)]
+mod home_tests;
+#[cfg(test)]
 mod icons_tests;
 #[cfg(test)]
 mod ledger_draw_tests;
