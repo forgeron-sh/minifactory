@@ -565,6 +565,7 @@ mod tests {
                 end,
                 agent_session: None,
                 resumed: None,
+                round: None,
             }
         }
 

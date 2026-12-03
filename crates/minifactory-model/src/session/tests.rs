@@ -646,6 +646,35 @@ mod agent_session {
     }
 }
 
+// MIS-0115 milestone 2: a session records the mission's round (NB-0222).
+mod round {
+    use super::*;
+
+    #[test]
+    fn a_session_starts_with_no_round_and_a_builder_sets_it() {
+        assert_eq!(started().round, None);
+        assert_eq!(steward_session().round, None);
+        assert_eq!(started().with_round(2).round, Some(2));
+        assert!(started().with_round(2).validate().is_ok());
+    }
+
+    #[test]
+    fn a_round_survives_a_round_trip() {
+        let session = started().with_round(3);
+        let text = serde_json::to_string(&session).unwrap();
+        assert!(text.contains("\"round\":3"), "{text}");
+        assert_eq!(serde_json::from_str::<Session>(&text).unwrap(), session);
+    }
+
+    #[test]
+    fn no_round_is_not_serialized_and_a_record_without_it_still_reads() {
+        let text = serde_json::to_string(&started()).unwrap();
+        assert!(!text.contains("round"), "{text}");
+        let read: Session = serde_json::from_str(&text).unwrap();
+        assert_eq!(read.round, None);
+    }
+}
+
 // MIS-0091 milestone 1: a session bound to the project (DEC-0051).
 fn steward_session() -> Session {
     Session::for_steward(ses(), "laptop", at(START), INTERVAL).unwrap()

@@ -72,6 +72,11 @@ pub struct Session {
     /// The agent session id this session resumed, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumed: Option<AgentSessionId>,
+    /// The mission's fix round when the session started, which tells a fixer of round 1
+    /// from one of round 3 (NB-0222). Absent from a session recorded before it, and from
+    /// the steward's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u8>,
 }
 
 /// A random UUID, version 4: the id of an agent's session, made by `run` and offered to
@@ -262,6 +267,7 @@ impl Session {
             end: None,
             agent_session: None,
             resumed: None,
+            round: None,
         })
     }
 
@@ -278,6 +284,12 @@ impl Session {
             resumed,
             ..self
         }
+    }
+
+    /// The same session with the mission's fix round when it started.
+    #[must_use]
+    pub fn with_round(self, _round: u8) -> Self {
+        self
     }
 
     /// The state at `now`, by the reader's clock.

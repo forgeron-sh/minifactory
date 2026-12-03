@@ -1950,6 +1950,57 @@ fn a_merge_round_after_the_last_round_resumes_the_session_before_the_last_fixer(
 }
 
 #[test]
+fn a_merge_round_after_round_three_resumes_a_fresh_fallback_of_round_two_that_recorded_it() {
+    let config = resumable_config();
+    // The fixer of round 2 fell back to a fresh launch (it resumed nothing) and recorded
+    // its round; the round-3 fixer started fresh by design and recorded round 3.
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None).with_round(2),
+        lineage_session(3, Role::Fixer, 300, Some(uuid(7)), None).with_round(MAX_FIX_ROUNDS),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(MAX_FIX_ROUNDS, true),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(8))
+    );
+}
+
+#[test]
+fn a_fixer_session_is_counted_by_its_recorded_round_not_by_whether_it_resumed() {
+    let fresh = |round| lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None).with_round(round);
+    let resumed = |round| {
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9))).with_round(round)
+    };
+    for round in [0, 1, 2] {
+        assert!(
+            in_lineage(&fresh(round), MAX_FIX_ROUNDS),
+            "fresh, round {round}"
+        );
+        assert!(
+            in_lineage(&resumed(round), MAX_FIX_ROUNDS),
+            "resumed, round {round}"
+        );
+    }
+    assert!(!in_lineage(&fresh(MAX_FIX_ROUNDS), MAX_FIX_ROUNDS));
+    assert!(!in_lineage(&resumed(MAX_FIX_ROUNDS), MAX_FIX_ROUNDS));
+}
+
+#[test]
+fn a_session_with_no_round_keeps_the_guess_of_the_round_asked() {
+    let fresh = lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None);
+    let resumed = lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9)));
+    assert!(in_lineage(&fresh, 2));
+    assert!(!in_lineage(&fresh, MAX_FIX_ROUNDS));
+    assert!(in_lineage(&resumed, MAX_FIX_ROUNDS));
+}
+
+#[test]
 fn the_deadline_leaves_nothing_at_or_past_it() {
     let now = std::time::Instant::now();
     let later = now + std::time::Duration::from_secs(5);
