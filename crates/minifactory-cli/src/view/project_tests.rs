@@ -334,7 +334,7 @@ fn a_write_after_sync_is_one_unsent_ref_with_the_command_that_sends_it() {
     repo.f.mission("A new mission", 1);
     let project = repo.read();
     assert_eq!(
-        project.unsent, 3,
+        project.unsent, 4,
         "the mission, its milestone and their counters"
     );
     assert_eq!(value(&project, "Authority", "Unsent"), "4 unsent");
@@ -392,9 +392,12 @@ fn with_models_each_role_can_run_and_a_missing_entry_names_what_to_add() {
 
 #[test]
 fn a_rule_that_proposes_from_two_debts_names_the_rule_and_both_ids() {
-    let repo = Repo::initialised(TWO_SMALL_DEBTS);
+    // The rules run after each note, so the file comes after the notes: a rule that had
+    // already proposed would leave "nothing now".
+    let repo = Repo::initialised("");
     let first = graded(&repo.f, NoteType::Debt, "one", Some("medium"));
     let second = graded(&repo.f, NoteType::Debt, "two", Some("medium"));
+    repo.write(".minifactory/rules.toml", TWO_SMALL_DEBTS);
     let project = repo.read();
     assert_eq!(
         value(&project, "Rules", "small-debts"),
@@ -432,9 +435,10 @@ at_least = 1
 [rule.inbox]
 title = "A risk is open"
 "#;
-    let repo = Repo::initialised(rules);
+    let repo = Repo::initialised("");
     let defect = graded(&repo.f, NoteType::Defect, "bad", Some("critical"));
     let risk = graded(&repo.f, NoteType::Risk, "worrying", Some("high"));
+    repo.write(".minifactory/rules.toml", rules);
     let project = repo.read();
     assert_eq!(
         value(&project, "Rules", "criticals"),
@@ -489,31 +493,24 @@ fn rules_without_a_steward_table_say_no_schedule() {
 #[test]
 fn a_read_that_fails_gives_its_item_the_error_and_the_other_items_go_on() {
     let repo = Repo::initialised(TWO_SMALL_DEBTS);
-    // A drive ref that holds a blob: the project drive cannot be read.
-    let blob = Command::new("git")
-        .args(["hash-object", "-w", "--stdin"])
-        .current_dir(repo.f.path())
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .and_then(|mut child| {
-            use std::io::Write;
-            child.stdin.take().expect("stdin").write_all(b"x")?;
-            child.wait_with_output()
-        })
-        .expect("a blob");
-    let blob = String::from_utf8_lossy(&blob.stdout).trim().to_owned();
-    git(
-        repo.f.path(),
-        &["update-ref", "refs/minifactory/drives/DRV-0001", &blob],
-    );
+    // A folder where the file should be: it exists and cannot be read.
+    std::fs::create_dir_all(repo.f.path().join(".minifactory/checks.toml")).expect("folder");
     let project = repo.read();
-    let drive = item(&project, "Configuration", "Project drive");
-    assert_eq!(drive.state, State::Refused);
-    assert!(drive.value.starts_with("cannot read: "), "{}", drive.value);
+    let checks = item(&project, "Configuration", "checks.toml");
+    assert_eq!(checks.state, State::Refused);
+    assert!(
+        checks.value.starts_with("cannot read: "),
+        "{}",
+        checks.value
+    );
+    assert_eq!(
+        value(&project, "Configuration", "Project drive"),
+        "DRV-0001"
+    );
     assert_eq!(
         value(&project, "Configuration", "rules.toml"),
         "present, 1 rule"
     );
     assert_eq!(value(&project, "Authority", "Authority"), "origin");
+    assert_eq!(project.sections.len(), 4);
 }

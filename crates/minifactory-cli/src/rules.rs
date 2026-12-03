@@ -163,6 +163,71 @@ const fn word(action: &Action) -> &'static str {
     }
 }
 
+/// What one rule does now: the proposals the facts give it, none when it has no say.
+pub(crate) struct Outcome<'a> {
+    pub rule: &'a rule::Rule,
+    pub action: &'static str,
+    pub proposals: Vec<&'a Proposal>,
+}
+
+/// What each rule of `set` does of `proposals`, in the file's order: the one answer
+/// `rules check` and the view's Project page print from.
+pub(crate) fn outcomes<'a>(set: &'a RuleSet, proposals: &'a [Proposal]) -> Vec<Outcome<'a>> {
+    set.rules()
+        .iter()
+        .map(|rule| Outcome {
+            rule,
+            action: word(rule.action()),
+            proposals: proposals
+                .iter()
+                .filter(|proposal| proposal.rule == *rule.name())
+                .collect(),
+        })
+        .collect()
+}
+
+/// What a rule that acts would do, in words, from the notes it counts.
+fn would(action: &Action, ids: &[String]) -> String {
+    let what = match action {
+        Action::Propose { .. } => "propose a mission",
+        Action::Alert { .. } => "raise an alert",
+        Action::Inbox { .. } => "ask a question",
+    };
+    format!("would {what} from {}", ids.join(" "))
+}
+
+/// What the rules of `set` would do now and where the steward's schedule stands, for the
+/// view's Project page: the same facts, the same evaluation and the same due count as
+/// `rules check`.
+pub(crate) struct Judged {
+    /// For each rule, its name and a sentence for each proposal, none when it has no say.
+    pub rules: Vec<(String, Vec<String>)>,
+    pub steward: Option<(Steward, StewardDue)>,
+}
+
+pub(crate) fn judged(store: &Store, set: &RuleSet) -> Result<Judged, Failure> {
+    let proposals = rule::evaluate(set, &facts(store)?);
+    let rules = outcomes(set, &proposals)
+        .into_iter()
+        .map(|outcome| {
+            let says = outcome
+                .proposals
+                .iter()
+                .map(|proposal| {
+                    let ids: Vec<String> = proposal.notes.iter().map(ToString::to_string).collect();
+                    would(outcome.rule.action(), &ids)
+                })
+                .collect();
+            (outcome.rule.name().to_string(), says)
+        })
+        .collect();
+    let steward = match set.steward() {
+        Some(steward) => Some((steward, steward_due_now(store, steward)?)),
+        None => None,
+    };
+    Ok(Judged { rules, steward })
+}
+
 /// `minifactory rules check`: what each rule would do, one line for each proposal.
 pub fn check() -> Result<Output> {
     let store = crate::init::open()?;
@@ -185,12 +250,12 @@ pub fn check() -> Result<Output> {
     let proposals = rule::evaluate(&set, &facts(&store)?);
     let mut text = Vec::new();
     let mut rules = Vec::new();
-    for rule in set.rules() {
-        let action = word(rule.action());
-        let own: Vec<&Proposal> = proposals
-            .iter()
-            .filter(|proposal| proposal.rule == *rule.name())
-            .collect();
+    for Outcome {
+        rule,
+        action,
+        proposals: own,
+    } in outcomes(&set, &proposals)
+    {
         if own.is_empty() {
             text.push(format!("rule {} none", rule.name()));
         }
