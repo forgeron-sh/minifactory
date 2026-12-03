@@ -12,6 +12,8 @@ pub(crate) mod ledger;
 pub(crate) mod look;
 pub(crate) mod model;
 pub(crate) mod pages;
+pub(crate) mod project;
+mod project_draw;
 pub(crate) mod saved;
 pub(crate) mod selector;
 pub(crate) mod settings;
@@ -42,6 +44,10 @@ mod pacing_tests;
 mod pages_tests;
 #[cfg(test)]
 mod place_tests;
+#[cfg(test)]
+mod project_draw_tests;
+#[cfg(test)]
+pub(crate) mod project_tests;
 #[cfg(test)]
 mod saved_tests;
 #[cfg(test)]
@@ -511,11 +517,30 @@ impl<'a> Live<'a> {
             raised,
         }
     }
+
+    /// The snapshot of the open project, with its Project page: the `agent.toml` beside
+    /// `projects.toml` is the one `run` reads.
+    fn snapshot(&self, now: Timestamp) -> Result<Snapshot, Failure> {
+        let store = self.switcher.store();
+        let mut snapshot = model::read(store, now)?;
+        let agent = self
+            .switcher
+            .file()
+            .as_ref()
+            .map(|file| file.with_file_name(crate::run::CONFIG))
+            .map_err(String::as_str);
+        let agent = agent
+            .as_ref()
+            .map(|file| file.as_path())
+            .map_err(|why| *why);
+        snapshot.project = Some(project::read(store, agent));
+        Ok(snapshot)
+    }
 }
 
 impl World for Live<'_> {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
-        model::read(self.switcher.store(), now)
+        self.snapshot(now)
     }
 
     fn carry(&mut self, act: &Act) -> Result<Output> {
@@ -565,7 +590,7 @@ impl World for Live<'_> {
 
     fn switch(&mut self, choice: &Choice, now: Timestamp) -> Result<Snapshot, Failure> {
         self.switcher.switch(choice)?;
-        model::read(self.switcher.store(), now).inspect_err(|_| self.switcher.go_home())
+        self.snapshot(now).inspect_err(|_| self.switcher.go_home())
     }
 }
 

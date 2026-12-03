@@ -83,6 +83,10 @@ pub struct Snapshot {
     pub abandoned_total: usize,
     /// The records the ledger pages list.
     pub ledger: super::ledger::Ledger,
+    /// How the project is set up, for the Project page and the warning line. Read apart
+    /// from the rest, with the place of `agent.toml` that only the view knows: `status` and
+    /// `view --all` read the snapshot without it.
+    pub project: Option<super::project::Project>,
 }
 
 /// What decides the section of a mission.
@@ -231,6 +235,7 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         done_total,
         abandoned_total,
         ledger: super::ledger::read(store)?,
+        project: None,
     })
 }
 

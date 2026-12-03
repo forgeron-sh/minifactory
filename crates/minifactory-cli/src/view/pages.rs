@@ -21,11 +21,12 @@ pub enum Page {
     Notes,
     Decisions,
     Questions,
+    Project,
     Settings,
 }
 
 impl Page {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Home,
         Self::Inbox,
         Self::Initiatives,
@@ -35,6 +36,7 @@ impl Page {
         Self::Notes,
         Self::Decisions,
         Self::Questions,
+        Self::Project,
         Self::Settings,
     ];
 
@@ -49,6 +51,7 @@ impl Page {
             Self::Notes => "Notes",
             Self::Decisions => "Decisions",
             Self::Questions => "Questions",
+            Self::Project => "Project",
             Self::Settings => "Settings",
         }
     }
@@ -65,11 +68,13 @@ impl Page {
             Self::Notes => Icon::Note,
             Self::Decisions => Icon::Decision,
             Self::Questions => Icon::Wait,
+            Self::Project => Icon::File,
             Self::Settings => Icon::Settings,
         }
     }
 
-    /// The key that shows the page: DEC-0060's numbers, and `,` for Settings (DEC-0068).
+    /// The key that shows the page: DEC-0060's numbers, `0` for Project and `,` for
+    /// Settings (DEC-0068).
     pub const fn key(self) -> char {
         match self {
             Self::Home => '1',
@@ -81,6 +86,7 @@ impl Page {
             Self::Notes => '7',
             Self::Decisions => '8',
             Self::Questions => '9',
+            Self::Project => '0',
             Self::Settings => ',',
         }
     }
@@ -100,6 +106,7 @@ impl Page {
             | Self::Notes
             | Self::Decisions
             | Self::Questions
+            | Self::Project
             | Self::Settings => false,
         }
     }
@@ -154,6 +161,8 @@ pub struct Sidebar {
     pub top: Vec<Entry>,
     pub workshop: Vec<Entry>,
     pub ledger: Vec<Entry>,
+    /// The line under the project selector, when the project has a fault (DEC-0068).
+    pub warning: Option<String>,
     pub running: usize,
     pub queued: usize,
 }
@@ -196,7 +205,19 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
                         .count(),
                 ),
             ),
+            entry(
+                Page::Project,
+                snapshot
+                    .project
+                    .as_ref()
+                    .map(super::project::Project::count)
+                    .filter(|n| *n > 0),
+            ),
         ],
+        warning: snapshot
+            .project
+            .as_ref()
+            .and_then(super::project::Project::warning),
         running: snapshot.running.len(),
         queued: snapshot.queued.len(),
     }

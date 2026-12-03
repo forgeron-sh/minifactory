@@ -161,7 +161,7 @@ fn home_draws_between_25_and_30_frames_in_a_second_and_missions_between_10_and_1
     let frames = missions.within(SECOND);
     assert!((10..=12).contains(&frames), "Missions drew {frames}");
     // Every page but Home is at the slow rate.
-    for page in ['2', '3', '5', '6', '7', '8', '9', ','] {
+    for page in ['2', '3', '5', '6', '7', '8', '9', '0', ','] {
         let (other, _) = play(moving(), &[page], SECOND);
         assert!((10..=12).contains(&other.within(SECOND)), "page {page}");
     }

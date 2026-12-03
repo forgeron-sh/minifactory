@@ -1281,6 +1281,106 @@ fn outside_worktree_line(store: &Store, id: MissionId, role: Role) -> Option<Str
     ))
 }
 
+/// Why `run` could not launch a role now, and what to change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CannotLaunch {
+    pub why: String,
+    pub fix: Option<String>,
+}
+
+/// Whether `run` could launch each role now, and the file it judged them by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentReadiness {
+    pub file: Result<PathBuf, String>,
+    /// Author, coder, reviewer, fixer and steward, in that order.
+    pub roles: Vec<(Role, Result<(), CannotLaunch>)>,
+}
+
+/// The roles `run` launches, in the order of the flow, each judged by
+/// [`agent_readiness`].
+const LAUNCHED: [Role; 5] = [
+    Role::Author,
+    Role::Coder,
+    Role::Reviewer,
+    Role::Fixer,
+    Role::Steward,
+];
+
+impl CannotLaunch {
+    /// The refusal `run` would give for the configuration: its reason and its fix.
+    fn refused(failure: &Failure) -> Self {
+        let value = failure.json_value();
+        let text = |key: &str| value.get(key).and_then(|v| v.as_str()).map(str::to_owned);
+        Self {
+            why: text("why").unwrap_or_else(|| failure.to_string()),
+            fix: text("fix"),
+        }
+    }
+}
+
+/// The configuration at `file`, read by the code `run` reads it with, or why `run` would
+/// refuse it.
+fn config_for(store: &Store, file: &Path) -> Result<AgentConfig, CannotLaunch> {
+    let what = "cannot run";
+    refuse_inside_tree(store, file, what).map_err(|failure| CannotLaunch::refused(&failure))?;
+    let planted = planted_config(store);
+    read_config(file, what, planted.as_deref()).map_err(|failure| CannotLaunch::refused(&failure))
+}
+
+/// Whether `run` could launch each role now, judged as `run --dry-run` judges a launch,
+/// by the configuration at `file`: the file `run` refuses refuses every role with the
+/// same reason. The coder always can, its model is the mission's (DEC-0029); the others
+/// need their `[models]` entry. The fixer is judged on the last fix round, the only one
+/// that reads `[models]`, and an entry by difficulty counts: a mission has a difficulty.
+pub fn agent_readiness(store: &Store, file: Result<&Path, &str>) -> AgentReadiness {
+    let config = match file {
+        Ok(path) => config_for(store, path),
+        Err(why) => Err(CannotLaunch {
+            why: format!("cannot place {CONFIG}: {why}"),
+            fix: None,
+        }),
+    };
+    let roles = LAUNCHED
+        .into_iter()
+        .map(|role| {
+            let launch = match &config {
+                Err(refused) => Err(refused.clone()),
+                Ok(config) => launchable(&config.models, role, file.ok()),
+            };
+            (role, launch)
+        })
+        .collect();
+    AgentReadiness {
+        file: file.map(Path::to_path_buf).map_err(str::to_owned),
+        roles,
+    }
+}
+
+/// Whether `models` lets `run` launch `role`.
+fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), CannotLaunch> {
+    let missing = || CannotLaunch {
+        why: format!("agent.toml has no [models] entry for the {role}"),
+        fix: Some(match file {
+            Some(file) => format!(
+                "add {role} = \"<model>\" under [models] in {}",
+                file.display()
+            ),
+            None => format!("add {role} = \"<model>\" under [models]"),
+        }),
+    };
+    match role {
+        Role::Coder => Ok(()),
+        Role::Author | Role::Reviewer | Role::Fixer => {
+            models.entry(role).map(drop).ok_or_else(missing)
+        }
+        Role::Steward => models.steward.as_ref().map(drop).ok_or_else(missing),
+        Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
+            why: format!("the {role} is not an agent role"),
+            fix: None,
+        }),
+    }
+}
+
 /// What `minifactory run` was asked.
 pub struct Request<'a> {
     pub mission: &'a str,

@@ -2099,3 +2099,237 @@ fn a_refusal_after_a_save_that_succeeded_is_new() {
     assert!(warned.first(drive(2), content), "drive 2 saved in between");
     assert!(!warned.first(drive(3), content), "drive 3 did not");
 }
+
+// MIS-0122 milestone 2: whether `run` could launch each role now.
+
+mod readiness {
+    use super::*;
+
+    const ROLES: [Role; 5] = [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Steward,
+    ];
+
+    /// A repository, and a folder outside it for the configuration.
+    struct Place {
+        repo: tempfile::TempDir,
+        outside: tempfile::TempDir,
+    }
+
+    impl Place {
+        fn new() -> Self {
+            let repo = tempfile::tempdir().unwrap();
+            let status = Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            Self {
+                repo,
+                outside: tempfile::tempdir().unwrap(),
+            }
+        }
+
+        fn store(&self) -> Store {
+            Store::open(self.repo.path()).unwrap()
+        }
+
+        fn agent(&self) -> PathBuf {
+            self.outside.path().join(CONFIG)
+        }
+
+        fn write(&self, text: &str) -> PathBuf {
+            let path = self.agent();
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+
+        fn judged(&self, file: &Path) -> AgentReadiness {
+            agent_readiness(&self.store(), Ok(file))
+        }
+    }
+
+    fn launchable(readiness: &AgentReadiness) -> Vec<(Role, bool)> {
+        readiness
+            .roles
+            .iter()
+            .map(|(role, can)| (*role, can.is_ok()))
+            .collect()
+    }
+
+    fn cannot(readiness: &AgentReadiness, role: Role) -> CannotLaunch {
+        let (_, can) = readiness
+            .roles
+            .iter()
+            .find(|(found, _)| *found == role)
+            .unwrap_or_else(|| panic!("{role} is not judged"));
+        can.clone().expect_err("the role cannot launch")
+    }
+
+    fn with_models(models: &str) -> String {
+        format!("{CONFIG_TEXT}\n[models]\n{models}\n")
+    }
+
+    #[test]
+    fn the_five_roles_are_judged_in_the_order_of_the_flow() {
+        let place = Place::new();
+        let path = place.write(CONFIG_TEXT);
+        let readiness = place.judged(&path);
+        assert_eq!(readiness.file, Ok(path));
+        let roles: Vec<Role> = readiness.roles.iter().map(|(role, _)| *role).collect();
+        assert_eq!(roles, ROLES);
+    }
+
+    #[test]
+    fn a_missing_file_refuses_every_role_with_the_reason_run_gives() {
+        let place = Place::new();
+        let path = place.agent();
+        let readiness = place.judged(&path);
+        let wanted = read_config(&path, "x", None).unwrap_err();
+        for role in ROLES {
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("does not exist"), "{refused:?}");
+            assert!(refused.why.contains(&path.display().to_string()));
+            assert_eq!(
+                serde_json::json!(refused.why),
+                wanted.json_value()["why"],
+                "the reason is `run`'s"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_refuses_every_role_naming_the_key() {
+        let place = Place::new();
+        let path = place.write("command = 3\nprompt = \"p\"\n");
+        let readiness = place.judged(&path);
+        for role in ROLES {
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("command"), "{refused:?}");
+            assert!(refused.why.contains(&path.display().to_string()));
+        }
+    }
+
+    #[test]
+    fn a_file_inside_the_working_tree_refuses_every_role() {
+        let place = Place::new();
+        let path = place.repo.path().join(CONFIG);
+        std::fs::write(&path, CONFIG_TEXT).unwrap();
+        let readiness = place.judged(&path);
+        for role in ROLES {
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("inside"), "{refused:?}");
+            assert!(refused.fix.unwrap().contains("outside"));
+        }
+    }
+
+    #[test]
+    fn an_unplaceable_file_refuses_every_role_with_its_reason() {
+        let place = Place::new();
+        let readiness = agent_readiness(&place.store(), Err("HOME is not set"));
+        assert_eq!(readiness.file, Err("HOME is not set".to_owned()));
+        for role in ROLES {
+            assert!(cannot(&readiness, role).why.contains("HOME is not set"));
+        }
+    }
+
+    #[test]
+    fn without_models_only_the_coder_can_launch_and_the_others_say_what_to_add() {
+        let place = Place::new();
+        let path = place.write(CONFIG_TEXT);
+        let readiness = place.judged(&path);
+        assert_eq!(
+            launchable(&readiness),
+            [
+                (Role::Author, false),
+                (Role::Coder, true),
+                (Role::Reviewer, false),
+                (Role::Fixer, false),
+                (Role::Steward, false),
+            ]
+        );
+        for role in [Role::Author, Role::Reviewer, Role::Fixer, Role::Steward] {
+            assert_eq!(
+                cannot(&readiness, role).fix,
+                Some(format!(
+                    "add {role} = \"<model>\" under [models] in {}",
+                    path.display()
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn every_entry_makes_its_role_launchable() {
+        let place = Place::new();
+        let path = place.write(&with_models(
+            "author = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"",
+        ));
+        let readiness = place.judged(&path);
+        assert_eq!(
+            launchable(&readiness),
+            ROLES.map(|role| (role, true)).to_vec()
+        );
+    }
+
+    #[test]
+    fn each_missing_entry_alone_stops_that_role_only() {
+        let all = [
+            ("author", Role::Author),
+            ("reviewer", Role::Reviewer),
+            ("fixer", Role::Fixer),
+            ("steward", Role::Steward),
+        ];
+        for (missing, role) in all {
+            let place = Place::new();
+            let models: Vec<String> = all
+                .iter()
+                .filter(|(key, _)| *key != missing)
+                .map(|(key, _)| format!("{key} = \"opus\""))
+                .collect();
+            let path = place.write(&with_models(&models.join("\n")));
+            let readiness = place.judged(&path);
+            let stopped: Vec<Role> = readiness
+                .roles
+                .iter()
+                .filter(|(_, can)| can.is_err())
+                .map(|(role, _)| *role)
+                .collect();
+            assert_eq!(stopped, [role], "without {missing}");
+        }
+    }
+
+    #[test]
+    fn a_reviewer_by_difficulty_can_launch() {
+        let place = Place::new();
+        let path = place.write(&with_models(
+            "reviewer = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
+        ));
+        let readiness = place.judged(&path);
+        assert!(
+            readiness
+                .roles
+                .iter()
+                .any(|(role, can)| *role == Role::Reviewer && can.is_ok())
+        );
+    }
+
+    #[test]
+    fn a_steward_entry_that_is_a_table_refuses_every_role_as_run_does() {
+        let place = Place::new();
+        let path = place.write(&with_models(
+            "steward = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
+        ));
+        let readiness = place.judged(&path);
+        for role in ROLES {
+            assert!(
+                cannot(&readiness, role).why.contains("models.steward"),
+                "{role}"
+            );
+        }
+    }
+}

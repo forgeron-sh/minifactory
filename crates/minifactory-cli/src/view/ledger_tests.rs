@@ -674,7 +674,13 @@ fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_an
     let pages: Vec<Page> = side.ledger.iter().map(|entry| entry.page).collect();
     assert_eq!(
         pages,
-        [Page::Drives, Page::Notes, Page::Decisions, Page::Questions]
+        [
+            Page::Drives,
+            Page::Notes,
+            Page::Decisions,
+            Page::Questions,
+            Page::Project
+        ]
     );
     let pages: Vec<Page> = side.workshop.iter().map(|entry| entry.page).collect();
     assert_eq!(pages, [Page::Initiatives, Page::Missions, Page::Sessions]);
@@ -692,12 +698,11 @@ fn the_pages_have_the_keys_of_dec_0068() {
         (Page::Notes, '7'),
         (Page::Decisions, '8'),
         (Page::Questions, '9'),
+        (Page::Project, '0'),
         (Page::Settings, ','),
     ] {
         assert_eq!(page.key(), key);
         assert_eq!(Page::from_key(key), Some(page));
     }
-    // `0` is no page's key until the Project page has it.
-    assert_eq!(Page::from_key('0'), None);
     assert_eq!(Page::from_key('x'), None);
 }

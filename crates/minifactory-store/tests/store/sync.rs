@@ -1447,3 +1447,284 @@ fn push_drive_succeeds_while_another_ref_diverged() {
 
     assert!(target(&pair.authority, &ref_of(drv(1))).is_some());
 }
+
+// MIS-0122 milestone 1: which refs are unsent, kept exact by recording each successful
+// push in the tracking refs.
+
+/// The refs of the clone at `path` under `refs/minifactory/`, by name.
+fn local_names(path: &Path) -> Vec<String> {
+    refs_of(path).into_iter().map(|(name, _)| name).collect()
+}
+
+/// The tracking ref of `origin` for `reference`.
+fn tracking_name(reference: &str) -> String {
+    let suffix = reference.strip_prefix("refs/minifactory/").unwrap();
+    format!("refs/remotes/origin/minifactory/{suffix}")
+}
+
+/// What the tracking ref of `origin` holds for `reference`, in the clone at `path`.
+fn tracked(path: &Path, reference: &str) -> Option<String> {
+    target(path, &tracking_name(reference))
+}
+
+/// MIS-0001, MIL-0001, SES-0001 with its log, DEC-0001 and DRV-0001 with its counter in
+/// the clone at `path`.
+fn many_refs(store: &Store, path: &Path) {
+    use minifactory_model::{Role, Session};
+    created(store, path);
+    decision_written(path, 1);
+    let started = Session::start(ses(1), mis(1), Role::Coder, "laptop", at(1_000_000), 300);
+    write_history_at::<Session>(path, &ref_of(ses(1)), &[Record::Created(started.unwrap())]);
+    store.write_log(ses(1), b"log", Role::Coder).unwrap();
+    drive_created(store, 1);
+}
+
+fn sorted(mut names: Vec<String>) -> Vec<String> {
+    names.sort();
+    names
+}
+
+#[test]
+fn unsent_lists_every_ref_of_a_clone_that_never_fetched() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    many_refs(&store, &pair.clone);
+
+    let unsent = store.unsent("origin").unwrap();
+
+    assert_eq!(unsent, sorted(local_names(&pair.clone)));
+    assert!(unsent.len() >= 7, "{unsent:?}");
+}
+
+#[test]
+fn unsent_is_empty_for_a_clone_with_no_ref() {
+    let pair = Pair::new();
+    assert_eq!(
+        open(&pair.clone).unsent("origin").unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn unsent_is_empty_after_a_sync_and_names_only_a_write_after_it() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    store.sync("origin").unwrap();
+    assert_eq!(store.unsent("origin").unwrap(), Vec::<String>::new());
+
+    start(&store, &pair.clone, head).unwrap();
+
+    assert_eq!(store.unsent("origin").unwrap(), [ref_of(mil(1))]);
+}
+
+#[test]
+fn unsent_is_empty_after_a_sync_that_found_nothing_new_to_send() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    created(&store, &pair.clone);
+    store.sync("origin").unwrap();
+    store.sync("origin").unwrap();
+    assert_eq!(store.unsent("origin").unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn unsent_is_empty_after_a_fetch_that_moved_refs_forward() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    store.sync("origin").unwrap();
+    // The other clone moves MIL-0001 and sends it; this clone then fetches it.
+    let other = pair.second_clone();
+    let b = open(&other);
+    b.sync("origin").unwrap();
+    start(&b, &other, head).unwrap();
+    b.sync("origin").unwrap();
+
+    store.sync("origin").unwrap();
+
+    assert_eq!(store.unsent("origin").unwrap(), Vec::<String>::new());
+}
+
+#[test]
+fn unsent_leaves_out_what_push_one_sent() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    session_written(&pair.clone);
+    created(&store, &pair.clone);
+
+    store.push_one("origin", ses(1)).unwrap();
+
+    let unsent = store.unsent("origin").unwrap();
+    assert!(!unsent.contains(&ref_of(ses(1))), "{unsent:?}");
+    assert_eq!(unsent, [ref_of(mil(1)), ref_of(mis(1))]);
+}
+
+#[test]
+fn unsent_leaves_out_what_push_session_sent_the_log_included() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    many_refs(&store, &pair.clone);
+
+    store.push_session("origin", ses(1)).unwrap();
+
+    let unsent = store.unsent("origin").unwrap();
+    for sent in [ref_of(ses(1)), minifactory_store::layout::log_ref(ses(1))] {
+        assert!(!unsent.contains(&sent), "{sent} in {unsent:?}");
+    }
+    assert!(unsent.contains(&ref_of(mis(1))), "{unsent:?}");
+    assert_eq!(unsent.len(), local_names(&pair.clone).len() - 2);
+}
+
+#[test]
+fn unsent_leaves_out_what_push_drive_sent() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    many_refs(&store, &pair.clone);
+
+    store.push_drive("origin", drv(1)).unwrap();
+
+    let unsent = store.unsent("origin").unwrap();
+    for sent in [ref_of(drv(1)), DRIVE_COUNTER.to_owned()] {
+        assert!(!unsent.contains(&sent), "{sent} in {unsent:?}");
+    }
+    assert_eq!(unsent.len(), local_names(&pair.clone).len() - 2);
+}
+
+#[test]
+fn unsent_is_empty_after_a_push_and_names_a_write_after_it() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    decision_written(&pair.clone, 1);
+
+    store.push("origin").unwrap();
+    assert_eq!(store.unsent("origin").unwrap(), Vec::<String>::new());
+
+    start(&store, &pair.clone, head).unwrap();
+    assert_eq!(store.unsent("origin").unwrap(), [ref_of(mil(1))]);
+}
+
+#[test]
+fn a_push_records_the_object_it_sent_in_the_tracking_ref() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    created(&store, &pair.clone);
+
+    store.push("origin").unwrap();
+
+    for (name, value) in refs_of(&pair.clone) {
+        assert_eq!(tracked(&pair.clone, &name), Some(value), "{name}");
+    }
+}
+
+#[test]
+fn a_push_refused_by_the_authority_leaves_the_tracking_refs_as_they_were() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    store.sync("origin").unwrap();
+    let before = tracked(&pair.clone, &ref_of(mil(1)));
+    start(&store, &pair.clone, head).unwrap();
+    session_written(&pair.clone);
+    let flag = refusing_authority(&pair.authority);
+    std::fs::write(&flag, "").unwrap();
+
+    store.push("origin").unwrap_err();
+    store.push_one("origin", mil(1)).unwrap_err();
+    store.push_session("origin", ses(1)).unwrap_err();
+    store.sync("origin").unwrap_err();
+
+    assert_eq!(tracked(&pair.clone, &ref_of(mil(1))), before);
+    assert_eq!(tracked(&pair.clone, &ref_of(ses(1))), None);
+    assert_eq!(
+        store.unsent("origin").unwrap(),
+        [ref_of(mil(1)), ref_of(ses(1))]
+    );
+}
+
+#[test]
+fn a_push_that_the_authority_refuses_as_stale_leaves_the_tracking_refs_as_they_were() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let head = created(&store, &pair.clone);
+    store.sync("origin").unwrap();
+    let other = pair.second_clone();
+    let b = open(&other);
+    b.sync("origin").unwrap();
+    start(&b, &other, head).unwrap();
+    b.sync("origin").unwrap();
+    // This clone moves the same ref on the old head, so its push is refused.
+    start(&store, &pair.clone, head).unwrap();
+    let before = tracked(&pair.clone, &ref_of(mil(1)));
+
+    store.push_one("origin", mil(1)).unwrap_err();
+
+    assert_eq!(tracked(&pair.clone, &ref_of(mil(1))), before);
+    assert_eq!(store.unsent("origin").unwrap(), [ref_of(mil(1))]);
+}
+
+#[test]
+fn the_content_of_a_cleaned_drive_is_never_unsent() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    let store = open(&pair.clone);
+    let content = minifactory_store::layout::content_ref(id);
+    // Not cleaned yet: the content was never sent, so it is unsent.
+    assert!(store.unsent("origin").unwrap().contains(&content));
+
+    let head = store
+        .clean_drive(id, at(500), None, HUMAN_ACTOR)
+        .unwrap()
+        .expect("the drive was saved");
+    // The clean deleted the content here; a copy that comes back, as from a clone that
+    // saved it before the clean, is still never sent.
+    git(&pair.clone, &["update-ref", &content, &head.to_string()]);
+
+    let unsent = store.unsent("origin").unwrap();
+    assert!(!unsent.contains(&content), "{unsent:?}");
+    assert!(unsent.contains(&ref_of(id)), "{unsent:?}");
+    assert!(target(&pair.clone, &content).is_some(), "still held here");
+}
+
+#[test]
+fn a_push_that_deletes_cleaned_content_deletes_its_tracking_ref() {
+    let pair = Pair::new();
+    let id = done_drive_with_content_not_pushed(&pair.clone);
+    let store = open(&pair.clone);
+    let content = minifactory_store::layout::content_ref(id);
+    let head = store
+        .clean_drive(id, at(500), None, HUMAN_ACTOR)
+        .unwrap()
+        .expect("the drive was saved");
+    git(
+        &pair.clone,
+        &["push", "-q", "origin", &format!("{head}:{content}")],
+    );
+    git(
+        &pair.clone,
+        &["update-ref", &tracking_name(&content), &head.to_string()],
+    );
+    assert!(tracked(&pair.clone, &content).is_some());
+
+    store.push("origin").unwrap();
+
+    assert_eq!(target(&pair.authority, &content), None);
+    assert_eq!(tracked(&pair.clone, &content), None);
+}
+
+// MIS-0122 milestone 1: whether `info/exclude` holds the line `exclude_local_dir` writes.
+
+#[test]
+fn excludes_local_dir_is_false_in_a_new_repository_and_true_after_the_exclusion() {
+    let pair = Pair::new();
+    let store = open(&pair.clone);
+    let file = pair.clone.join(".git/info/exclude");
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+
+    assert!(!store.excludes_local_dir().unwrap());
+    assert_eq!(std::fs::read_to_string(&file).unwrap_or_default(), before);
+
+    assert!(store.exclude_local_dir().unwrap());
+    assert!(store.excludes_local_dir().unwrap());
+}
