@@ -24,3 +24,18 @@ Worktree branch `mis-0122`, code at d9bedb4 (milestone 4 code; the four mileston
 ## Searches
 
 `git grep -n "from_key\|Page::ALL\|Questions\"" -- crates/minifactory-cli/src/view` gives 27 hits; the ones whose test changed are listed in `report.md`.
+
+## Full run at 59db2a9 (fix round 1)
+
+`cargo test --workspace --no-fail-fast -- --test-threads 2`, wall time 617 s, no failure (a first attempt under a 595 s timeout was cut during tests/cli and is not counted).
+
+| binary | passed | failed | ignored |
+|---|---|---|---|
+| minifactory (bin, src unit tests) | 793 | 0 | 0 |
+| tests/cli | 1050 | 0 | 1 |
+| minifactory-model | 724 | 0 | 0 |
+| minifactory-store (lib) | 0 | 0 | 0 |
+| minifactory-store tests/store | 440 | 0 | 0 |
+| doctests | 1, 1 and 2 | 0 | 0 |
+
+`cargo fmt --all` left no change; `cargo clippy --workspace --all-targets -- -D warnings`: clean. `crates/minifactory-cli/tests` still has no diff against 7150e63.
