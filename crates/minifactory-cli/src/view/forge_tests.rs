@@ -118,7 +118,11 @@ fn the_band_of_heat_is_at_its_place_at_a_known_moment() {
     let steps = banner_steps(&lines, 2.5);
     assert_eq!(steps.len(), 5);
     let row0 = &steps[0];
-    let mid = row0.get(52).copied().flatten();
+    // The lit cell nearest the middle of the name: the cell at 52 itself is a gap.
+    let mid = (0..row0.len())
+        .filter(|i| row0.get(*i).copied().flatten().is_some())
+        .min_by_key(|i| i.abs_diff(52))
+        .and_then(|i| row0.get(i).copied().flatten());
     assert_eq!(mid, Some(9), "the middle of the band");
     // A cell far from the band keeps its row's base step: 6 on the first row, 4 on the last.
     assert_eq!(row0.first().copied().flatten(), Some(6));
@@ -132,7 +136,7 @@ fn the_band_of_heat_is_at_its_place_at_a_known_moment() {
     }
     // At 0 s the band has not entered: the first cells are at the base step.
     let at_rest = banner_steps(&lines, 0.0);
-    assert_eq!(at_rest[0].get(52).copied().flatten(), Some(6));
+    assert!(at_rest[0].iter().flatten().all(|step| *step == 6));
     // Five seconds later it is the same, and the band is elsewhere at one second.
     assert_eq!(banner_steps(&lines, 5.0), at_rest);
     assert_ne!(banner_steps(&lines, 1.0), at_rest);
