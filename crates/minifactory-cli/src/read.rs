@@ -712,6 +712,12 @@ fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String
     (line, fields)
 }
 
+/// The rows `show` prints for a mission in the human form: the name of each field and its
+/// value, as the prototype of DEC-0041 shows its properties.
+fn mission_rows(_snapshot: &MissionSnapshot) -> Vec<(&'static str, String)> {
+    Vec::new()
+}
+
 /// The failure for a note type given to `list` or `search --type`, which the parser does
 /// not take: notes are read by `notes`.
 pub(crate) fn listed_by_notes(kind: EntityKind, what: String) -> Failure {
@@ -1542,14 +1548,22 @@ mod tests {
     use minifactory_store::Logged;
     use serde_json::{Value, json};
 
-    use super::{Event, mission_fields};
+    use super::{Event, mission_fields, mission_rows};
 
     /// A mission created before the fields has none, and `show` says so.
     #[test]
     fn a_mission_without_the_fields_shows_none_and_null() {
         let snapshot = MissionSnapshot::new(Mission::new(MissionId::new(1), "Older"));
-        let (line, fields) = mission_fields(&snapshot);
-        assert_eq!(line, "lane: none, difficulty: none, model: none");
+        let (_, fields) = mission_fields(&snapshot);
+        assert_eq!(
+            mission_rows(&snapshot),
+            [
+                ("touches", "none".to_owned()),
+                ("lane", "none".to_owned()),
+                ("difficulty", "none".to_owned()),
+                ("model", "none".to_owned()),
+            ]
+        );
         assert_eq!(fields.get("lane"), Some(&json!(null)));
         assert_eq!(fields.get("difficulty"), Some(&json!(null)));
         assert_eq!(fields.get("model"), Some(&json!(null)));
