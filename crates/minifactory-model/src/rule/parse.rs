@@ -67,7 +67,10 @@ pub fn parse(text: &str) -> Result<RuleSet, RuleError> {
         let rule = read_rule(index + 1, entry, &rules)?;
         rules.push(rule);
     }
-    Ok(RuleSet { rules })
+    Ok(RuleSet {
+        rules,
+        steward: None,
+    })
 }
 
 fn read_rule(position: usize, entry: &Value, earlier: &[Rule]) -> Result<Rule, RuleError> {
