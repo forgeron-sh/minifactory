@@ -102,6 +102,17 @@ impl Paced {
 }
 
 impl Input for Paced {
+    /// A wait that ends after a frame is `Other`, as the terminal's input says it.
+    fn paced(&mut self, frame: Option<Duration>, wait: Duration) -> io::Result<Next> {
+        match frame {
+            Some(frame) if frame < wait => Ok(match self.next(frame)? {
+                Next::Timeout => Next::Other,
+                other => other,
+            }),
+            _ => self.next(wait),
+        }
+    }
+
     fn next(&mut self, wait: Duration) -> io::Result<Next> {
         if let Some(event) = self.keys.pop_front() {
             self.keyed += 1;
