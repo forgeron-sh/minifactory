@@ -1876,13 +1876,17 @@ struct SaveWarned {
 
 impl SaveWarned {
     /// Whether a refusal of `id` for `cause` is new, and so warned of.
-    fn first(&mut self, _id: DriveId, _cause: SaveCause) -> bool {
+    fn first(&mut self, id: DriveId, cause: SaveCause) -> bool {
+        if self.warned.contains(&(id, cause)) {
+            return false;
+        }
+        self.warned.push((id, cause));
         true
     }
 
     /// A save of `id` succeeded: its next refusal is news again.
-    fn saved(&mut self, _id: DriveId) {
-        self.warned.clear();
+    fn saved(&mut self, id: DriveId) {
+        self.warned.retain(|(drive, _)| *drive != id);
     }
 }
 
@@ -1925,9 +1929,11 @@ struct Recorder<'a> {
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
     last_scan: Instant,
-    /// Each drive and cause already warned of, so a save refused again for the same
-    /// reason says nothing more.
-    save_warned: Vec<(DriveId, String)>,
+    /// Each drive and kind of cause already warned of, so a save refused again for the
+    /// same kind of reason says nothing more.
+    save_warned: SaveWarned,
+    /// The folders `watch` made read-only for this session's role: given back when it ends.
+    fitted_read_only: Vec<PathBuf>,
 }
 
 impl<'a> Recorder<'a> {
@@ -2045,7 +2051,8 @@ impl<'a> Recorder<'a> {
             write_warned: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
-            save_warned: Vec::new(),
+            save_warned: SaveWarned::default(),
+            fitted_read_only: Vec::new(),
         };
         recorder.pusher = recorder.pusher();
         recorder.push();
@@ -2182,11 +2189,14 @@ impl<'a> Recorder<'a> {
             let may_save = drive.may_save_from(self.role, Some(self.id), mission.initiative);
             if let Ok(folder) = crate::drive::folder(self.store, id)
                 && folder.is_dir()
-                && let Err(err) = minifactory_store::fit_folder(&folder, !may_save)
             {
-                warn_now(&one_line(&format!(
-                    "{id} keeps the access its last restore gave: {err}"
-                )));
+                match minifactory_store::fit_folder(&folder, !may_save) {
+                    Ok(()) if !may_save => self.fitted_read_only.push(folder),
+                    Ok(()) => {}
+                    Err(err) => warn_now(&one_line(&format!(
+                        "{id} keeps the access its last restore gave: {err}"
+                    ))),
+                }
             }
             if !may_save {
                 continue;
@@ -2263,7 +2273,7 @@ impl<'a> Recorder<'a> {
             }
         }
         for (id, cause) in unlisted {
-            self.save_warning(id, &cause);
+            self.save_warning(id, SaveCause::Listing, &cause);
         }
         if due.is_empty() {
             return;
@@ -2282,7 +2292,7 @@ impl<'a> Recorder<'a> {
             Err(err) => {
                 let cause = err.to_string();
                 for id in ids {
-                    self.save_warning(*id, &cause);
+                    self.save_warning(*id, SaveCause::Writer, &cause);
                 }
                 return false;
             }
@@ -2292,9 +2302,15 @@ impl<'a> Recorder<'a> {
             if self.has_nothing_to_save(*id) {
                 continue;
             }
-            match crate::drive::save_folder(&writer, *id, Actor::Agent(self.role), message) {
-                Ok(saved) => written |= saved.written,
-                Err(failure) => self.save_warning(*id, &failure.to_string()),
+            match crate::drive::save_folder_classed(&writer, *id, Actor::Agent(self.role), message)
+            {
+                Ok(saved) => {
+                    written |= saved.written;
+                    self.save_warned.saved(*id);
+                }
+                Err((class, failure)) => {
+                    self.save_warning(*id, SaveCause::Save(class), &failure.to_string());
+                }
             }
         }
         written
@@ -2314,18 +2330,15 @@ impl<'a> Recorder<'a> {
         crate::drive::unsaved(store, &folder, None).is_ok_and(|paths| paths.is_empty())
     }
 
-    /// One warning per drive and cause.
-    fn save_warning(&mut self, id: DriveId, cause: &str) {
-        let cause = one_line(cause);
-        if self
-            .save_warned
-            .iter()
-            .any(|(drive, warned)| *drive == id && *warned == cause)
-        {
-            return;
+    /// One warning per drive and kind of cause, until a save of the drive succeeds.
+    fn save_warning(&mut self, id: DriveId, kind: SaveCause, cause: &str) {
+        if self.save_warned.first(id, kind) {
+            warn_now(&format!(
+                "{id} not saved by {}: {}",
+                self.id,
+                one_line(cause)
+            ));
         }
-        warn_now(&format!("{id} not saved by {}: {cause}", self.id));
-        self.save_warned.push((id, cause));
     }
 
     /// Saves every watched folder that exists and pushes, then writes the end: a reader
@@ -2350,7 +2363,23 @@ impl<'a> Recorder<'a> {
             }
         }
         self.write_end(how);
+        self.give_folders_back();
         self.finish(limit);
+    }
+
+    /// Makes the folders `watch` made read-only writable again, so the human finds them
+    /// so between sessions (NB-0227). The next session fits its own access.
+    fn give_folders_back(&mut self) {
+        for folder in std::mem::take(&mut self.fitted_read_only) {
+            if folder.is_dir()
+                && let Err(err) = minifactory_store::fit_folder(&folder, false)
+            {
+                warn_now(&one_line(&format!(
+                    "{} stays read-only: {err}",
+                    folder.display()
+                )));
+            }
+        }
     }
 
     /// Records the end and keeps the session's log in the same write (DEC-0044): both

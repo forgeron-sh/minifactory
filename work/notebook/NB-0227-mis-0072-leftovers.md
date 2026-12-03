@@ -11,3 +11,5 @@ disposition = "later"
 +++
 
 Three leftovers of MIS-0072: on a stop in the human form there is no blank line before the `✗ run … stopped` line (only a success gets it); the drive folder is fitted at session start only, so a human editing it between sessions after a reviewer finds it read-only; the fixer after a reviewer is covered by the coder's code path, not by a run test of its own. The one-line `pub use` added to minifactory-store/src/lib.rs outside the touches is ratified by the supervisor.
+
+Second and third points fixed by MIS-0115: `run` gives the drive folders it made read-only back to writable when its session ends, and a fixer launched after a reviewer has a run test of its own. The first point (the blank line before a stop) stays for milestone 4 of the same mission.
