@@ -371,7 +371,7 @@ fn a_lane_flag_equal_to_the_missions_is_accepted_and_a_different_one_refused() {
     }
     let (why, fix) = resolve_lane(&mission, Some(Lane::Light), Role::Reviewer).unwrap_err();
     assert!(why.contains("light") && why.contains("full"), "{why}");
-    assert_eq!(fix, "minifactory run MIS-0004 --launch reviewer");
+    assert_eq!(fix, "minifactory run MIS-0004 --step");
 }
 
 #[test]
@@ -414,7 +414,9 @@ fn a_mission_without_a_lane_takes_the_flag_or_refuses_naming_the_fix() {
     assert!(found.why.contains("{lane}"), "{found:?}");
     assert_eq!(
         found.fix.as_deref(),
-        Some("minifactory run MIS-0002 --launch coder --lane light|full")
+        Some(
+            "remove {lane} from the prompt of agent.toml, or create the mission again with a lane in its plan"
+        )
     );
 }
 

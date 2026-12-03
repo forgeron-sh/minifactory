@@ -50,14 +50,26 @@ pub fn git_with_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// The variable that lets `run --launch` start by hand (DEC-0053): it holds the process
+/// id of the caller, which only `run` and `orchestrate` set.
+pub const LAUNCHED_BY: &str = "MINIFACTORY_LAUNCHED_BY";
+
+/// The value of [`LAUNCHED_BY`] for a binary this test process starts itself: its own
+/// process id, the binary's parent. The one place a test launches by hand.
+pub fn launched_by_tests() -> String {
+    std::process::id().to_string()
+}
+
 /// The binary, run in `dir` as the human: no role marker and no session is inherited
-/// from the session that runs the tests.
+/// from the session that runs the tests. It is launched by the test process, so a hand
+/// `run --launch` is accepted; a test of the refusal sets or removes [`LAUNCHED_BY`].
 pub fn minifactory(dir: &Path) -> Command {
     let mut command = Command::cargo_bin("minifactory").unwrap();
     command
         .current_dir(dir)
         .env_remove("MINIFACTORY_ROLE")
-        .env_remove("MINIFACTORY_SESSION");
+        .env_remove("MINIFACTORY_SESSION")
+        .env(LAUNCHED_BY, launched_by_tests());
     command
 }
 
