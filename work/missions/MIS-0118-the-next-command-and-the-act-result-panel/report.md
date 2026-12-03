@@ -60,4 +60,4 @@ Nothing of the mission. The `+N more` of the Inbox is untested (unchanged behavi
 
 ## Notebook candidates
 
-- `draw_inbox` puts `+N more` over the row text at column 4 (`view/draw.rs`, `draw_inbox`), as before the change; at three digits it would reach the title column.
+None.
