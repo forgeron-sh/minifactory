@@ -534,15 +534,41 @@ fn a_blank_answer_or_reason_is_refused_with_the_commands_error() {
 
 #[test]
 fn an_agent_role_is_refused_by_every_gate_with_its_message() {
-    for role in [Role::Coder, Role::Author, Role::Reviewer, Role::Fixer] {
+    const REFUSAL: &str = "is a human gate, which an agent session with a role never passes";
+    for role in [
+        Role::Coder,
+        Role::Author,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Steward,
+    ] {
         let f = acting();
         let before = refs(&f);
         for (name, keys) in act_keys(&f) {
             let screen = play_as(&f, Actor::Agent(role), false, with_y(keys));
-            assert!(
-                screen.contains("is a human gate, which an agent session with a role never passes"),
-                "{name} as {role}:\n{screen}"
-            );
+            assert!(screen.contains(REFUSAL), "{name} as {role}:\n{screen}");
+            assert_eq!(refs(&f), before, "{name} as {role}");
+        }
+        // The acts of DEC-0068, and `h` on a running mission (MIS-0009).
+        let f = every_state_and_the_ledger();
+        let before = refs(&f);
+        let mut cases = new_act_cases(&f);
+        cases.push((
+            "hold a running mission",
+            cat(vec![
+                goto(&f, Section::Queued, "MIS-0012"),
+                typed("h"),
+                typed("no budget"),
+                vec![key(ENTER)],
+            ]),
+            Act::Hold {
+                id: "MIS-0012".to_owned(),
+                reason: "no budget".to_owned(),
+            },
+        ));
+        for (name, keys, _) in cases {
+            let screen = play_as(&f, Actor::Agent(role), false, with_y(keys));
+            assert!(screen.contains(REFUSAL), "{name} as {role}:\n{screen}");
             assert_eq!(refs(&f), before, "{name} as {role}");
         }
     }
@@ -874,7 +900,10 @@ pub(super) fn panel_of(screen: &str, title: &str) -> Option<Vec<String>> {
 
 /// `acting()` with an authority: a remote is added, then recorded.
 fn with_authority() -> Fixture {
-    let mut f = acting();
+    authority_on(acting())
+}
+
+fn authority_on(mut f: Fixture) -> Fixture {
     let added = std::process::Command::new("git")
         .args(["remote", "add", "origin", "/nonexistent/origin.git"])
         .current_dir(f.path())
@@ -1345,6 +1374,14 @@ const ABANDON: (char, &str) = ('x', "abandon");
 /// and an abandoned one (MIS-0010).
 fn every_state() -> Fixture {
     let f = acting();
+    add_running(&f);
+    let (gone, _) = f.mission("Gone", 1);
+    f.declare(gone, vec![Declaration::Abandon]);
+    f
+}
+
+/// A running mission that no session works on.
+fn add_running(f: &Fixture) -> MissionId {
     let (running, milestones) = f.mission("Going", 1);
     f.declare(
         running,
@@ -1355,9 +1392,93 @@ fn every_state() -> Fixture {
             }),
         ],
     );
-    let (gone, _) = f.mission("Gone", 1);
-    f.declare(gone, vec![Declaration::Abandon]);
+    running
+}
+
+/// The ledger, an active initiative with no mission (INI-0005) and a running mission
+/// (MIS-0012).
+fn every_state_and_the_ledger() -> Fixture {
+    let f = ledger_and_a_free_initiative();
+    add_running(&f);
     f
+}
+
+/// The keys that put the selection on the row `id` of the page `digit` (the board of
+/// Missions for `4`).
+fn page_to(f: &Fixture, digit: char, id: &str) -> Vec<KeyEvent> {
+    if digit == '4' {
+        return goto(f, Section::Queued, id);
+    }
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let at = ids_of(&snapshot, f.now, digit)
+        .iter()
+        .position(|(row, _)| row == id)
+        .unwrap_or_else(|| panic!("{id} is not on page {digit}"));
+    cat(vec![typed(&digit.to_string()), downs(at)])
+}
+
+/// Each new act: its name, the keys up to its confirmation, and the act, on a store made
+/// by [`ledger_and_a_free_initiative`] (and by [`every_state_and_the_ledger`]).
+fn new_act_cases(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>, Act)> {
+    let case = |name, digit, id: &str, c: char, act: Act| {
+        (
+            name,
+            cat(vec![page_to(f, digit, id), typed(&c.to_string())]),
+            act,
+        )
+    };
+    let id = |text: &str| text.to_owned();
+    vec![
+        case(
+            "activate",
+            '3',
+            "INI-0001",
+            'v',
+            Act::Activate { id: id("INI-0001") },
+        ),
+        case(
+            "finish",
+            '3',
+            "INI-0005",
+            'd',
+            Act::Finish { id: id("INI-0005") },
+        ),
+        case(
+            "abandon an initiative",
+            '3',
+            "INI-0001",
+            'x',
+            Act::AbandonInitiative { id: id("INI-0001") },
+        ),
+        case(
+            "acknowledge",
+            '7',
+            "ALR-0001",
+            'v',
+            Act::Acknowledge { id: id("ALR-0001") },
+        ),
+        case(
+            "accept a risk",
+            '7',
+            "RSK-0001",
+            'v',
+            Act::AcceptRisk { id: id("RSK-0001") },
+        ),
+        case(
+            "close",
+            '7',
+            "ALR-0003",
+            'x',
+            Act::Close { id: id("ALR-0003") },
+        ),
+        case(
+            "abandon a mission",
+            '4',
+            "MIS-0005",
+            'x',
+            Act::AbandonMission { id: id("MIS-0005") },
+        ),
+    ]
 }
 
 #[test]
@@ -1640,4 +1761,216 @@ fn read_only_and_a_project_opened_from_the_selector_bind_none_of_the_new_keys() 
         }
     }
     assert_eq!(refs(&f), before, "read-only writes nothing");
+}
+
+// MIS-0119 milestone 3: from the key to the record, through the loop.
+
+#[test]
+fn each_new_act_asks_first_and_any_key_but_y_cancels_it() {
+    let f = ledger_and_a_free_initiative();
+    let before = refs(&f);
+    for (name, keys, act) in new_act_cases(&f) {
+        let screen = play(&f, keys.clone());
+        let last = screen
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default();
+        assert!(
+            last.contains(&format!(
+                "{}  [y] run, any other key cancels",
+                act.command()
+            )),
+            "{name} asks on the last row:\n{screen}"
+        );
+        assert_eq!(refs(&f), before, "{name}: nothing is written before `y`");
+        for cancel in [key(ESC), k('n'), key(ENTER), k(' ')] {
+            let mut played = keys.clone();
+            played.push(cancel);
+            let screen = play(&f, played);
+            assert!(!screen.contains("[y] run"), "{name} {cancel:?}:\n{screen}");
+            assert_eq!(refs(&f), before, "{name} {cancel:?}");
+        }
+    }
+}
+
+/// The lines the command's own function prints for `act`, on a store like `f`'s.
+fn expected_lines(make: fn() -> Fixture, name: &str) -> Vec<String> {
+    let f = make();
+    let (_, _, act) = new_act_cases(&f)
+        .into_iter()
+        .find(|(case, _, _)| *case == name)
+        .expect(name);
+    super::act::result_lines(&act.run(&f.store, Actor::Human))
+}
+
+fn plain() -> Fixture {
+    ledger_and_a_free_initiative()
+}
+
+fn sent() -> Fixture {
+    authority_on(ledger_and_a_free_initiative())
+}
+
+#[test]
+fn y_carries_each_new_act_out_and_the_panel_holds_every_line_of_its_output() {
+    use minifactory_model::InitiativeStatus as S;
+    for make in [plain as fn() -> Fixture, sent] {
+        let with_authority = make().store.authority().is_some();
+        for (name, keys, act) in new_act_cases(&make()) {
+            let f = make();
+            let screen = play(&f, with_y(keys));
+            // The record is in the status the command gives it.
+            match name {
+                "activate" => assert_eq!(initiative_status(&f, 1), S::Active, "{screen}"),
+                "finish" => assert_eq!(initiative_status(&f, 5), S::Done, "{screen}"),
+                "abandon an initiative" => {
+                    assert_eq!(initiative_status(&f, 1), S::Abandoned, "{screen}");
+                }
+                "acknowledge" => assert_eq!(alert_status(&f, 1), "acknowledged", "{screen}"),
+                "accept a risk" => assert_eq!(risk_status(&f, 1), "accepted", "{screen}"),
+                "close" => assert_eq!(alert_status(&f, 3), "closed", "{screen}"),
+                "abandon a mission" => {
+                    assert_eq!(state_of(&f, 5), MissionState::Abandoned, "{screen}");
+                }
+                other => panic!("{other}"),
+            }
+            let rows = panel_of(&screen, &act.command())
+                .unwrap_or_else(|| panic!("{name}: no panel\n{screen}"));
+            let expected = expected_lines(make, name);
+            assert_eq!(rows, expected, "{name}\n{screen}");
+            if name == "activate" {
+                assert!(
+                    rows.iter()
+                        .any(|row| row.starts_with("drive DRV-") && row.ends_with(" INI-0001")),
+                    "{rows:?}"
+                );
+            }
+            if with_authority {
+                let tail = &rows[rows.len() - 2..];
+                assert_eq!(tail, ["unsent origin", "next minifactory sync"], "{name}");
+            } else {
+                assert!(
+                    !rows.iter().any(|row| row.starts_with("unsent ")),
+                    "{name}: {rows:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Plays `keys`, then `between` on the store, then `y`: the record moved after the
+/// confirmation. Returns the screen, and the refs as `between` left them.
+fn play_with_move(
+    f: &Fixture,
+    keys: Vec<KeyEvent>,
+    between: impl Fn(&Fixture),
+) -> (String, String) {
+    let left = std::cell::RefCell::new(String::new());
+    let mut steps: VecDeque<Step<'_>> = keys.into_iter().map(Step::Key).collect();
+    steps.push_back(Step::Do(Box::new(|| {
+        between(f);
+        *left.borrow_mut() = refs(f);
+    })));
+    steps.push_back(Step::Key(k('y')));
+    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
+    let mut world = Seen {
+        f,
+        actor: Actor::Human,
+        raised: Raised::NONE,
+        after_carry: Raised::NONE,
+    };
+    event_loop(&mut terminal, &mut Steps(steps), &mut world, false).expect("quits");
+    (screen_of(&terminal), left.into_inner())
+}
+
+#[test]
+fn a_record_that_moved_before_y_shows_the_commands_own_error_and_nothing_more_is_written() {
+    type Move = fn(&Fixture);
+    let cases: [(&str, Move); 9] = [
+        ("activate", |f| {
+            f.here(|| crate::initiative::activate("INI-0001"))
+                .expect("moved");
+        }),
+        ("finish", |f| {
+            f.here(|| crate::initiative::done("INI-0005"))
+                .expect("moved");
+        }),
+        ("abandon an initiative", |f| {
+            f.here(|| crate::initiative::abandon("INI-0001"))
+                .expect("moved");
+        }),
+        ("acknowledge", |f| {
+            f.here(|| crate::note::acknowledge("ALR-0001"))
+                .expect("moved");
+        }),
+        ("close", |f| {
+            f.here(|| crate::note::close("ALR-0003")).expect("moved");
+        }),
+        ("accept a risk", |f| {
+            f.here(|| crate::note::accept("RSK-0001")).expect("moved");
+        }),
+        ("abandon a mission", |f| {
+            f.here(|| crate::mission::abandon("MIS-0005"))
+                .expect("moved");
+        }),
+        // A live session of the mission starts in between.
+        ("abandon a mission", |f| {
+            f.session(
+                MissionId::new(5),
+                Role::Coder,
+                "laptop",
+                f.now.as_unix_seconds() - 30,
+                &[],
+            );
+        }),
+        // Nothing moves: INI-0002 has missions under way, which the command refuses.
+        ("finish", |_| {}),
+    ];
+    for (at, (name, between)) in cases.into_iter().enumerate() {
+        // The last case finishes INI-0002, whose missions are under way: it is its own act.
+        let finishes_busy = at == 8;
+        let f = plain();
+        let (keys, act) = if finishes_busy {
+            (
+                cat(vec![page_to(&f, '3', "INI-0002"), typed("d")]),
+                Act::Finish {
+                    id: "INI-0002".to_owned(),
+                },
+            )
+        } else {
+            let (_, keys, act) = new_act_cases(&f)
+                .into_iter()
+                .find(|(case, _, _)| *case == name)
+                .expect(name);
+            (keys, act)
+        };
+        // The error the command gives on a store moved the same way.
+        let twin = plain();
+        between(&twin);
+        let Err(error) = act.run(&twin.store, Actor::Human) else {
+            panic!("{name} #{at}: the command accepted it");
+        };
+        let line = Failure::from_error(&error).to_string();
+        assert_eq!(line.lines().count(), 1, "{line}");
+
+        let (screen, moved) = play_with_move(&f, keys, between);
+        let rows = panel_of(&screen, &act.command())
+            .unwrap_or_else(|| panic!("{name} #{at}: no panel\n{screen}"));
+        assert_eq!(rows.join(" "), line, "{name} #{at}\n{screen}");
+        assert_eq!(
+            refs(&f),
+            moved,
+            "{name} #{at}: the view wrote after the move"
+        );
+        if at == 7 {
+            assert!(
+                line.contains("SES-") && line.contains("minifactory logs MIS-0005"),
+                "{line}"
+            );
+        }
+        if finishes_busy {
+            assert!(line.contains("a mission of it is under way"), "{line}");
+        }
+    }
 }
