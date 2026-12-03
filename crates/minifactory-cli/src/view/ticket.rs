@@ -5,10 +5,10 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use minifactory_model::{
-    DriveId, EntityId, FixState, MilestoneSnapshot, MilestoneState, MissionSnapshot, MissionState,
-    SessionId,
+    DriveId, EntityId, FixState, MilestoneSnapshot, MilestoneState, Mission, MissionEvent,
+    MissionSnapshot, MissionState, Role, SessionId,
 };
-use minifactory_store::{DriveSave, Store};
+use minifactory_store::{DriveSave, Record, Store};
 
 use super::model::{Snapshot, detail};
 use super::pages::{SessionCard, sessions};
@@ -92,6 +92,31 @@ impl Kind {
             Self::Note => "Notes",
             Self::Other => "Records",
         }
+    }
+}
+
+/// How a sentence of the Activity tab is toned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mood {
+    Good,
+    Bad,
+    Held,
+    Plain,
+}
+
+/// One event of a mission's log in words, for the Activity tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sentence {
+    pub text: String,
+    pub mood: Mood,
+}
+
+/// The sentence of a record of a mission's log and who wrote it.
+pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> Sentence {
+    let _ = (record, actor);
+    Sentence {
+        text: String::new(),
+        mood: Mood::Plain,
     }
 }
 

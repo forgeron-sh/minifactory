@@ -1,0 +1,515 @@
+//! MIS-0121: what the tickets show of what the model holds, on ratatui's test backend.
+
+use crossterm::event::{KeyCode, KeyEvent};
+use minifactory_model::{
+    Declaration, Finding, FixEvent, FixId, HumanForm, Mission, MissionEvent, MissionId,
+    MissionState, Resolution, Role, Timestamp, Verdict,
+};
+use minifactory_store::Record;
+
+use super::act_tests::acting;
+use super::ledger_tests::ledger;
+use super::screen_tests::{key, screen_of};
+use super::shell_tests::{press_all, render};
+use super::tests::Fixture;
+use super::ticket::{Mood, sentence};
+use super::ticket_tests::opened;
+
+fn tabs(count: usize) -> Vec<KeyEvent> {
+    vec![key(KeyCode::Tab); count]
+}
+
+fn shown(app: &super::app::App, width: u16, height: u16) -> String {
+    screen_of(&render(app, width, height, false))
+}
+
+// Milestone 1: the mission ticket.
+
+fn mission_id(text: &str) -> MissionId {
+    text.parse().expect("a mission id")
+}
+
+fn event(event: MissionEvent) -> Record<Mission, MissionEvent> {
+    Record::Event(event)
+}
+
+fn said(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> (String, Mood) {
+    let found = sentence(record, actor);
+    (found.text, found.mood)
+}
+
+#[test]
+fn the_sentence_of_each_event_of_a_mission_log_is_the_one_of_the_table() {
+    let mission = mission_id("MIS-0001");
+    let fix: FixId = "FIX-0004".parse().expect("id");
+    let reviewer = Some(Role::Reviewer);
+    let human = Some(Role::Human(HumanForm::Terminal));
+    let finding = |title: &str| Finding {
+        title: title.to_owned(),
+        body: String::new(),
+    };
+    let verdict = |verdict, fixes: Vec<FixId>, findings: Vec<Finding>| {
+        event(MissionEvent::Verdict {
+            mission,
+            verdict,
+            fixes,
+            findings,
+        })
+    };
+    let cases: Vec<(Record<Mission, MissionEvent>, Option<Role>, &str, Mood)> = vec![
+        (
+            Record::Created(Mission::new(mission, "A mission")),
+            human,
+            "human created the mission",
+            Mood::Plain,
+        ),
+        (
+            event(MissionEvent::Validated { mission }),
+            human,
+            "human validated it",
+            Mood::Plain,
+        ),
+        (
+            event(MissionEvent::Started { mission }),
+            Some(Role::Coder),
+            "coder started the first milestone",
+            Mood::Plain,
+        ),
+        (
+            event(MissionEvent::ReviewRequested { mission }),
+            Some(Role::Coder),
+            "coder asked for a review",
+            Mood::Plain,
+        ),
+        (
+            verdict(Verdict::Valid, Vec::new(), Vec::new()),
+            reviewer,
+            "reviewer: valid",
+            Mood::Good,
+        ),
+        (
+            verdict(Verdict::NotValid, vec![fix], Vec::new()),
+            reviewer,
+            "reviewer: not valid, a fix round of 1 item",
+            Mood::Bad,
+        ),
+        (
+            verdict(Verdict::NotValid, vec![fix, fix], Vec::new()),
+            reviewer,
+            "reviewer: not valid, a fix round of 2 items",
+            Mood::Bad,
+        ),
+        // A verdict that lists both, as the fixtures of the acts write it: the round wins.
+        (
+            verdict(Verdict::NotValid, vec![fix], vec![finding("one")]),
+            reviewer,
+            "reviewer: not valid, a fix round of 1 item",
+            Mood::Bad,
+        ),
+        (
+            verdict(Verdict::NotValid, Vec::new(), vec![finding("one")]),
+            reviewer,
+            "reviewer: not valid after the last round, 1 finding",
+            Mood::Bad,
+        ),
+        (
+            verdict(
+                Verdict::NotValid,
+                Vec::new(),
+                vec![finding("one"), finding("two")],
+            ),
+            reviewer,
+            "reviewer: not valid after the last round, 2 findings",
+            Mood::Bad,
+        ),
+        (
+            verdict(Verdict::NotValid, Vec::new(), Vec::new()),
+            reviewer,
+            "reviewer: not valid",
+            Mood::Bad,
+        ),
+        (
+            event(MissionEvent::Resolved {
+                mission,
+                resolution: Resolution::Done,
+            }),
+            human,
+            "human resolved it: done",
+            Mood::Good,
+        ),
+        (
+            event(MissionEvent::Resolved {
+                mission,
+                resolution: Resolution::Abandoned,
+            }),
+            human,
+            "human resolved it: abandoned",
+            Mood::Plain,
+        ),
+        (
+            event(MissionEvent::Held {
+                mission,
+                reason: "reviewer stopped".to_owned(),
+                next: "minifactory show MIS-0001".to_owned(),
+            }),
+            Some(Role::Steward),
+            "steward held it: reviewer stopped · next minifactory show MIS-0001",
+            Mood::Held,
+        ),
+        (
+            event(MissionEvent::Released { mission }),
+            human,
+            "human released it",
+            Mood::Plain,
+        ),
+        (
+            event(MissionEvent::Abandoned { mission }),
+            None,
+            "unknown abandoned it",
+            Mood::Plain,
+        ),
+        (
+            event(MissionEvent::Conflicted {
+                mission,
+                base: "abc".to_owned(),
+                paths: vec!["a.rs".to_owned(), "b/c.rs".to_owned()],
+                fix,
+            }),
+            None,
+            "merge conflicted in a.rs, b/c.rs: merge round opened with FIX-0004",
+            Mood::Bad,
+        ),
+        (
+            event(MissionEvent::Conflicted {
+                mission,
+                base: "abc".to_owned(),
+                paths: Vec::new(),
+                fix,
+            }),
+            None,
+            "merge conflicted: merge round opened with FIX-0004",
+            Mood::Bad,
+        ),
+    ];
+    for (record, actor, text, mood) in cases {
+        assert_eq!(said(&record, actor), (text.to_owned(), mood), "{text}");
+    }
+}
+
+/// The text of the rows of the card titled `title` on `screen`, between its walls.
+fn card_rows(screen: &str, title: &str) -> Vec<String> {
+    let lines: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
+    let needle: Vec<char> = format!(" {title} ").chars().collect();
+    let Some((at, x)) = lines.iter().enumerate().find_map(|(at, line)| {
+        line.windows(needle.len())
+            .position(|window| window == needle.as_slice())
+            .map(|x| (at, x.saturating_sub(1)))
+    }) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    for line in &lines[at + 1..] {
+        if line.get(x) != Some(&'│') {
+            break;
+        }
+        let inside: String = line.iter().skip(x + 1).take_while(|c| **c != '│').collect();
+        rows.push(inside.trim().to_owned());
+    }
+    rows
+}
+
+#[test]
+fn a_mission_ticket_lists_its_touches_and_its_decided_decisions_in_two_cards() {
+    let f = ledger();
+    f.mission_scoped(
+        "Scoped",
+        &["crates/a/**", "docs/b.md"],
+        &["DEC-0002", "DEC-0099"],
+    );
+    let app = opened(&f, '4', "Scoped");
+    let screen = shown(&app, 170, 40);
+    let touches = card_rows(&screen, "Touches");
+    assert_eq!(touches.len(), 2, "{screen}");
+    assert!(touches[0].ends_with("crates/a/**"), "{touches:?}");
+    assert!(touches[1].ends_with("docs/b.md"), "{touches:?}");
+    let decided = card_rows(&screen, "Decided");
+    assert_eq!(decided.len(), 2, "{screen}");
+    assert!(
+        decided[0].ends_with("DEC-0002  Accepted one"),
+        "the title comes from the ledger: {decided:?}"
+    );
+    // The ledger lacks DEC-0099: its identifier stands alone.
+    assert!(decided[1].ends_with("DEC-0099"), "{decided:?}");
+    assert!(!decided[1].contains("DEC-0099  "), "{decided:?}");
+    // The cards sit under the properties, not above them.
+    let row_of = |word: &str| {
+        screen
+            .lines()
+            .position(|line| line.contains(word))
+            .unwrap_or_else(|| panic!("{word}:\n{screen}"))
+    };
+    assert!(
+        row_of(" Properties ") < row_of(" Touches ") && row_of(" Touches ") < row_of(" Decided "),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_mission_with_no_touches_and_no_decision_says_none_in_each_card() {
+    let f = ledger();
+    let app = opened(&f, '4', "MIS-0005");
+    let screen = shown(&app, 170, 40);
+    assert_eq!(card_rows(&screen, "Touches"), ["none"], "{screen}");
+    assert_eq!(card_rows(&screen, "Decided"), ["none"], "{screen}");
+}
+
+#[test]
+fn a_card_that_does_not_fit_ends_with_the_count_left_and_one_with_no_room_is_not_drawn() {
+    let f = ledger();
+    let globs: Vec<String> = (1..=12).map(|n| format!("src/part{n:02}/**")).collect();
+    let refs: Vec<&str> = globs.iter().map(String::as_str).collect();
+    f.mission_scoped("Wide", &refs, &["DEC-0002"]);
+    let app = opened(&f, '4', "Wide");
+    // 170x32: the properties card leaves room for a card of eight rows and no more.
+    let screen = shown(&app, 170, 32);
+    let touches = card_rows(&screen, "Touches");
+    assert_eq!(touches.len(), 8, "{screen}");
+    assert!(touches[6].ends_with("src/part07/**"), "{touches:?}");
+    assert_eq!(touches[7], "+6 more", "{touches:?}");
+    assert!(!screen.contains("src/part08/**"), "{screen}");
+    // Nothing is left for the second card, which is not drawn at all.
+    assert!(!screen.contains(" Decided "), "{screen}");
+    // 170x24 leaves the first card under 3 rows of room.
+    let screen = screen_of(&render(&app, 170, 24, false));
+    assert!(!screen.contains(" Touches "), "{screen}");
+}
+
+#[test]
+fn a_held_mission_shows_why_after_its_state_and_a_running_one_shows_no_hold() {
+    let f = ledger();
+    let app = opened(&f, '4', "MIS-0003");
+    let screen = shown(&app, 170, 40);
+    let rows: Vec<&str> = screen.lines().collect();
+    let at = |word: &str| {
+        rows.iter()
+            .position(|row| row.contains(word))
+            .unwrap_or_else(|| panic!("{word}:\n{screen}"))
+    };
+    // The state row is the first of the properties; the reason follows it at once.
+    assert_eq!(at("held: reviewer stopped"), at("  held") + 1, "{screen}");
+    // The hold's next command is still the last row of the card (MIS-0118).
+    assert!(
+        screen.contains("next minifactory show MIS-0003"),
+        "{screen}"
+    );
+    let app = opened(&f, '4', "MIS-0001");
+    let screen = shown(&app, 170, 40);
+    assert!(!screen.contains("held:"), "{screen}");
+}
+
+/// A mission that went through every round of fix and whose last verdict kept `findings`.
+fn blocked(f: &Fixture, findings: &[(&str, &str)]) -> MissionId {
+    let (id, milestones) = f.mission("Blocked one", 1);
+    f.to_review(id, &milestones);
+    for round in 1..=minifactory_model::MAX_FIX_ROUNDS {
+        let item = f
+            .store
+            .allocate::<FixId>(crate::drive::role_of(crate::actor::Actor::Human))
+            .expect("id");
+        f.declare(
+            id,
+            vec![
+                Declaration::NotValid {
+                    fixes: vec![item],
+                    findings: vec![Finding {
+                        title: format!("round {round}"),
+                        body: String::new(),
+                    }],
+                },
+                Declaration::Fix(FixEvent::Started { item }),
+                Declaration::Fix(FixEvent::Done {
+                    item,
+                    at: Timestamp::from_unix_seconds(20),
+                }),
+            ],
+        );
+    }
+    f.declare(
+        id,
+        vec![Declaration::NotValid {
+            fixes: Vec::new(),
+            findings: findings
+                .iter()
+                .map(|(title, body)| Finding {
+                    title: (*title).to_owned(),
+                    body: (*body).to_owned(),
+                })
+                .collect(),
+        }],
+    );
+    id
+}
+
+#[test]
+fn a_mission_in_problem_shows_its_last_verdict_and_its_findings_first_in_the_overview() {
+    let f = ledger();
+    let id = blocked(
+        &f,
+        &[
+            (
+                "The grammar is wrong",
+                "Line one of the first body.\nLine two.",
+            ),
+            ("The tests are loose", "The second body."),
+        ],
+    );
+    let app = opened(&f, '4', &id.to_string());
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Overview");
+    let screen = shown(&app, 170, 40);
+    let rows: Vec<&str> = screen.lines().collect();
+    let at = |word: &str| {
+        rows.iter()
+            .position(|row| row.contains(word))
+            .unwrap_or_else(|| panic!("{word}:\n{screen}"))
+    };
+    // The verdict follows the state row, in the properties.
+    assert_eq!(
+        at("verdict not valid · 2 findings"),
+        at("  problem") + 1,
+        "{screen}"
+    );
+    // Blocking starts the Overview, before the body of the mission and its milestones.
+    assert!(at("Blocking") < at("Done when"), "{screen}");
+    let blocking = at("Blocking");
+    assert!(
+        rows[blocking + 1].contains("1. The grammar is wrong"),
+        "{screen}"
+    );
+    assert!(
+        rows[blocking + 2].contains("  Line one of the first body."),
+        "{screen}"
+    );
+    assert!(rows[blocking + 3].contains("  Line two."), "{screen}");
+    assert!(at("2. The tests are loose") > blocking + 3, "{screen}");
+    assert!(screen.contains("The second body."), "{screen}");
+}
+
+#[test]
+fn one_finding_is_said_in_the_singular_and_none_says_the_last_verdict_kept_none() {
+    let f = ledger();
+    let id = blocked(&f, &[("Only one", "Why.")]);
+    let app = opened(&f, '4', &id.to_string());
+    let one = shown(&app, 170, 40);
+    assert!(one.contains("verdict not valid · 1 finding "), "{one}");
+    assert!(!one.contains("1 findings"), "{one}");
+    // `acting()`'s MIS-0007 went through the same rounds and its last verdict kept none.
+    let f = acting();
+    let app = opened(&f, '4', "MIS-0007");
+    let none = shown(&app, 170, 40);
+    assert!(none.contains("verdict not valid · 0 findings"), "{none}");
+    let rows: Vec<&str> = none.lines().collect();
+    let heading = rows
+        .iter()
+        .position(|row| row.contains("Blocking"))
+        .unwrap_or_else(|| panic!("Blocking:\n{none}"));
+    assert!(
+        rows[heading + 1].contains("The last verdict kept no findings."),
+        "{none}"
+    );
+    // A mission that is not in problem has neither.
+    let app = opened(&f, '4', "MIS-0001");
+    let running = shown(&app, 170, 40);
+    assert!(
+        !running.contains("Blocking") && !running.contains("verdict"),
+        "{running}"
+    );
+    assert_eq!(MissionState::Problem.as_str(), "problem");
+}
+
+#[test]
+fn the_activity_of_a_mission_is_in_sentences_newest_first_with_the_time_and_the_commit() {
+    let f = acting();
+    let output = f
+        .here(|| crate::read::log(Some("MIS-0007")))
+        .expect("the log");
+    // event <id> <name> <time> <head> <actor>, oldest first.
+    let events: Vec<Vec<String>> = output
+        .lines()
+        .iter()
+        .filter(|line| line.starts_with("event "))
+        .map(|line| line.split(' ').map(str::to_owned).collect())
+        .collect();
+    let sentences = [
+        "human: not valid",
+        "human asked for a review",
+        "human: not valid, a fix round of 1 item",
+        "human asked for a review",
+        "human: not valid, a fix round of 1 item",
+        "human asked for a review",
+        "human: not valid, a fix round of 1 item",
+        "human asked for a review",
+        "human started the first milestone",
+        "human validated it",
+        "human created the mission",
+    ];
+    assert_eq!(events.len(), sentences.len(), "{events:?}");
+    let mut app = opened(&f, '4', "MIS-0007");
+    press_all(&mut app, tabs(1));
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Activity");
+    let screen = shown(&app, 170, 50);
+    let rows: Vec<&str> = screen.lines().collect();
+    let mut after = 0;
+    for (event, sentence) in events.iter().rev().zip(sentences) {
+        let [_, _, _, time, head, _] = event.as_slice() else {
+            panic!("{event:?}");
+        };
+        let found = rows
+            .iter()
+            .enumerate()
+            .skip(after)
+            .find(|(_, row)| row.contains(&format!("{sentence}  {time}  {}", &head[..7])))
+            .unwrap_or_else(|| panic!("{sentence} after row {after}:\n{screen}"));
+        after = found.0 + 1;
+    }
+    // No bare name of an event is left.
+    assert!(!screen.contains("review_requested"), "{screen}");
+}
+
+#[test]
+fn a_line_of_activity_clips_its_sentence_and_keeps_the_time_and_the_commit_from_60_columns() {
+    let f = ledger();
+    let id = f.mission_scoped("Held long", &[], &[]);
+    f.declare(
+        id,
+        vec![
+            Declaration::Validate,
+            Declaration::Hold {
+                reason: "a reason that is far too long to fit on one line of sixty columns"
+                    .to_owned(),
+                next: "minifactory show MIS-0010".to_owned(),
+            },
+        ],
+    );
+    let output = f
+        .here(|| crate::read::log(Some(&id.to_string())))
+        .expect("the log");
+    let held = output
+        .lines()
+        .iter()
+        .find(|line| line.starts_with("event ") && line.contains(" held "))
+        .cloned()
+        .expect("the held event");
+    let fields: Vec<&str> = held.split(' ').collect();
+    let (time, head) = (fields[3], &fields[4][..7]);
+    let mut app = opened(&f, '4', &id.to_string());
+    press_all(&mut app, tabs(1));
+    // 96 columns: the card is inset by one and the properties take 30, which leaves the
+    // tab 60 columns.
+    let screen = shown(&app, 96, 30);
+    let row = screen
+        .lines()
+        .find(|row| row.contains("held it:"))
+        .unwrap_or_else(|| panic!("the held sentence:\n{screen}"));
+    assert!(row.contains(&format!("{time}  {head}")), "{row}");
+    assert!(row.contains('…'), "{row}");
+}

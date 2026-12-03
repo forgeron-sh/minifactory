@@ -106,6 +106,23 @@ impl Fixture {
         (id, ids)
     }
 
+    /// A draft mission with the globs `touches` and the decisions `decided`, which the
+    /// ledger may not hold.
+    pub fn mission_scoped(&self, title: &str, touches: &[&str], decided: &[&str]) -> MissionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<MissionId>(human).expect("id");
+        let mut definition = Mission::new(id, title).with_body("Scoped.\n");
+        definition.touches = touches.iter().map(|glob| (*glob).to_owned()).collect();
+        definition.decided = decided
+            .iter()
+            .map(|decision| decision.parse().expect("a decision id"))
+            .collect();
+        self.store
+            .append::<MissionSnapshot>(id, None, &Record::Created(definition), human)
+            .expect("mission");
+        id
+    }
+
     /// A branch for `mission` with nothing the base lacks: its merge is done.
     pub fn merge_branch(&self, mission: MissionId) {
         git(

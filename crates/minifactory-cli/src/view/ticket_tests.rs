@@ -312,19 +312,22 @@ fn the_activity_tab_lists_the_events_of_log_newest_first() {
         let mut after = 0;
         for event in events.iter().rev() {
             // event <id> <name> <time> <head> <actor>
-            let [_, event_id, name, time, head, actor] = event.as_slice() else {
+            let [_, event_id, _, time, head, _] = event.as_slice() else {
                 panic!("{event:?}");
             };
             assert_eq!(event_id, id);
+            // The sentences are checked in `ticket_facts_tests`: here, the time and the
+            // 7-character commit of each event, newest first.
+            let head = &head[..7];
             let found = lines
                 .iter()
                 .enumerate()
                 .skip(after)
                 .find(|(_, line)| {
                     let mut from = 0;
-                    [name, actor, time, head].iter().all(|word| {
+                    [time.as_str(), head].iter().all(|word| {
                         line.get(from..)
-                            .and_then(|rest| rest.find(word.as_str()))
+                            .and_then(|rest| rest.find(word))
                             .is_some_and(|at| {
                                 from += at + word.len();
                                 true
