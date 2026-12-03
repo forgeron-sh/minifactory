@@ -34,6 +34,8 @@ mod ledger_draw_tests;
 #[cfg(test)]
 mod ledger_tests;
 #[cfg(test)]
+mod pacing_tests;
+#[cfg(test)]
 mod pages_tests;
 #[cfg(test)]
 mod place_tests;
@@ -358,6 +360,12 @@ pub fn end_if_gone<B: Backend>(terminal: Terminal<B>, exit: &Result<Exit>) {
     }
 }
 
+/// The time the loop paces itself by: since the start, as the wall clock gives it, or as a
+/// test sets it.
+pub trait Clock {
+    fn now(&self) -> Duration;
+}
+
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
 /// again every [`REFRESH`] and on `r`; an error from the store ends the view.
 pub fn event_loop<B: Backend>(
@@ -366,6 +374,39 @@ pub fn event_loop<B: Backend>(
     world: &mut impl World,
     read_only: bool,
 ) -> Result<Exit> {
+    event_loop_on(terminal, input, world, read_only, &Wall::new())
+}
+
+/// The wall clock.
+pub struct Wall(Instant);
+
+impl Wall {
+    pub fn new() -> Self {
+        Self(Instant::now())
+    }
+}
+
+impl Default for Wall {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for Wall {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// [`event_loop`] on `clock`.
+pub fn event_loop_on<B: Backend>(
+    terminal: &mut Terminal<B>,
+    input: &mut impl Input,
+    world: &mut impl World,
+    read_only: bool,
+    clock: &impl Clock,
+) -> Result<Exit> {
+    let _ = clock;
     let snapshot = world.read(crate::write::now())?;
     let saved = world.saved_views(&snapshot);
     let settings = world.settings(&snapshot);
