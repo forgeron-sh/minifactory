@@ -746,6 +746,41 @@ fn done_is_refused_naming_a_mission_ref_that_cannot_be_read() {
     assert_eq!(status_of(&repo, "INI-0001"), "active");
 }
 
+#[test]
+fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_missions() {
+    // INI-0001 draft, INI-0003 done, INI-0004 abandoned, each with a mission under way.
+    let repo = with_four();
+    let store = repo.store();
+    for (initiative, status) in [(1, "draft"), (3, "done"), (4, "abandoned")] {
+        let mission = in_state(&store, "draft", Some(ini(initiative)));
+        let name = format!("INI-{initiative:04}");
+        let before = state_of(&repo.path);
+        let line = repo
+            .run(&["initiative", "done", &name])
+            .assert_one_line_error()
+            .to_owned();
+        assert!(line.contains(status), "{status}: {line}");
+        assert!(!line.contains(&mission.to_string()), "{status}: {line}");
+        assert_eq!(state_of(&repo.path), before, "{status}: the refusal wrote");
+        assert_eq!(status_of(&repo, &name), status);
+    }
+}
+
+#[test]
+fn done_ignores_a_ref_under_missions_that_is_no_mission_identifier() {
+    let repo = with_active();
+    for name in ["junk", "MIS-1"] {
+        plant(
+            &repo,
+            &format!("refs/minifactory/missions/{name}"),
+            "not json",
+        );
+    }
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(status_of(&repo, "INI-0001"), "done");
+}
+
 /// `text` with the key of `initiative` added to the plan's top level.
 fn plan_naming(title: &str, initiative: &str) -> String {
     plan_text(title, &[]).replacen(

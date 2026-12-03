@@ -1447,6 +1447,37 @@ fn a_question_at_another_initiative_or_by_a_mission_naming_none_is_refused() {
 }
 
 #[test]
+fn an_agent_refused_an_initiative_for_a_question_is_told_it_is_missing_or_not_active() {
+    let (repo, sessions) = at_initiatives();
+    for (marker, _, id) in &sessions {
+        for (initiative, cause) in [
+            ("INI-0099", "INI-0099 does not exist in this repository"),
+            ("INI-0003", "INI-0003 is draft"),
+            ("INI-0004", "INI-0004 is done"),
+            ("INI-0005", "INI-0005 is abandoned"),
+        ] {
+            let line = refused_for_who(
+                &repo.path,
+                Some(marker),
+                Some(&id.to_string()),
+                &ask_args("Which?", &["--scope", initiative]),
+            );
+            assert!(line.contains(cause), "{marker} {initiative}: {line}");
+            if initiative == "INI-0099" {
+                assert!(line.contains("minifactory list initiatives"), "{line}");
+            }
+        }
+        let line = refused_for_who(
+            &repo.path,
+            Some(marker),
+            Some(&id.to_string()),
+            &ask_args("Which?", &["--scope", "INI-0002"]),
+        );
+        assert!(!line.contains("INI-0002 is "), "{marker}: {line}");
+    }
+}
+
+#[test]
 fn a_question_at_a_missing_or_not_active_initiative_exits_1_and_moves_no_counter() {
     let (repo, _) = at_initiatives();
     let store = repo.store();
