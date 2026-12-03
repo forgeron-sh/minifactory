@@ -5,6 +5,7 @@ pub(crate) mod act;
 mod app;
 mod draw;
 mod editor;
+mod forge;
 pub(crate) mod icons;
 pub(crate) mod ledger;
 pub(crate) mod look;
@@ -23,11 +24,17 @@ mod views_draw;
 #[cfg(test)]
 mod act_tests;
 #[cfg(test)]
+mod forge_tests;
+#[cfg(test)]
+mod home_tests;
+#[cfg(test)]
 mod icons_tests;
 #[cfg(test)]
 mod ledger_draw_tests;
 #[cfg(test)]
 mod ledger_tests;
+#[cfg(test)]
+mod pacing_tests;
 #[cfg(test)]
 mod pages_tests;
 #[cfg(test)]
@@ -101,6 +108,14 @@ pub enum Next {
 /// Where the loop gets its keys.
 pub trait Input {
     fn next(&mut self, wait: Duration) -> io::Result<Next>;
+
+    /// Waits at most `wait`, as [`Input::next`], but ends the wait after `frame` when that
+    /// is sooner and says so with [`Next::Other`]: the screen is drawn again and nothing is
+    /// read. An input that does not pace frames waits the whole of `wait`.
+    fn paced(&mut self, frame: Option<Duration>, wait: Duration) -> io::Result<Next> {
+        let _ = frame;
+        self.next(wait)
+    }
 }
 
 /// The keys of the terminal. `raised` tells whether a signal came, so a wait ends then.
@@ -115,6 +130,16 @@ impl<'a> Keys<'a> {
 }
 
 impl Input for Keys<'_> {
+    fn paced(&mut self, frame: Option<Duration>, wait: Duration) -> io::Result<Next> {
+        match frame {
+            Some(frame) if frame < wait => Ok(match self.next(frame)? {
+                Next::Timeout => Next::Other,
+                other => other,
+            }),
+            _ => self.next(wait),
+        }
+    }
+
     fn next(&mut self, wait: Duration) -> io::Result<Next> {
         for slice in slices(wait) {
             // A signal ends the wait at once: the loop then sees it and gives the terminal back.
@@ -353,6 +378,12 @@ pub fn end_if_gone<B: Backend>(terminal: Terminal<B>, exit: &Result<Exit>) {
     }
 }
 
+/// The time the loop paces itself by: since the start, as the wall clock gives it, or as a
+/// test sets it.
+pub trait Clock {
+    fn now(&self) -> Duration;
+}
+
 /// Reads the store, draws, and acts on keys until the human quits. The store is read
 /// again every [`REFRESH`] and on `r`; an error from the store ends the view.
 pub fn event_loop<B: Backend>(
@@ -360,6 +391,38 @@ pub fn event_loop<B: Backend>(
     input: &mut impl Input,
     world: &mut impl World,
     read_only: bool,
+) -> Result<Exit> {
+    event_loop_on(terminal, input, world, read_only, &Wall::new())
+}
+
+/// The wall clock.
+pub struct Wall(Instant);
+
+impl Wall {
+    pub fn new() -> Self {
+        Self(Instant::now())
+    }
+}
+
+impl Default for Wall {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for Wall {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+/// [`event_loop`] on `clock`.
+pub fn event_loop_on<B: Backend>(
+    terminal: &mut Terminal<B>,
+    input: &mut impl Input,
+    world: &mut impl World,
+    read_only: bool,
+    clock: &impl Clock,
 ) -> Result<Exit> {
     let snapshot = world.read(crate::write::now())?;
     let saved = world.saved_views(&snapshot);
@@ -370,19 +433,23 @@ pub fn event_loop<B: Backend>(
         .with_settings(settings)
         .with_depth(world.depth());
     let mut app = if read_only { app.read_only() } else { app };
-    let mut last = Instant::now();
-    let started = last;
+    let started = clock.now();
+    let mut last = started;
     loop {
         // Once a signal is caught nothing new starts: an act that was writing has finished.
         if let Some(code) = world.raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
         // Every motion follows this clock, never the number of frames.
-        app.clock = started.elapsed();
+        app.clock = clock.now().saturating_sub(started);
         terminal
             .draw(|frame| draw(frame, &app))
             .map_err(|err| Failure::new("cannot draw the screen", err, None))?;
-        let next = input.next(REFRESH.saturating_sub(last.elapsed()))?;
+        // The wait ends at the next frame or at the next reading, whichever is first. A frame
+        // is drawn from the last reading and never reads the store: only a wait that ran
+        // out for the reading is a `Timeout`.
+        let until_read = REFRESH.saturating_sub(clock.now().saturating_sub(last));
+        let next = input.paced(app.frame_interval(), until_read)?;
         if let Some(code) = world.raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
@@ -409,14 +476,14 @@ pub fn event_loop<B: Backend>(
                         Ok(snapshot) => app.switched(snapshot, &choice),
                         Err(failure) => app.finish(failure.to_string()),
                     }
-                    last = Instant::now();
+                    last = clock.now();
                 }
                 Flow::Continue => {}
             }
         }
-        if reread || last.elapsed() >= REFRESH {
+        if reread || clock.now().saturating_sub(last) >= REFRESH {
             app.refresh(world.read(crate::write::now())?);
-            last = Instant::now();
+            last = clock.now();
         }
     }
 }

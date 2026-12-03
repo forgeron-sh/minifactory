@@ -327,6 +327,19 @@ impl App {
         u64::try_from(self.clock.as_millis() / 100).unwrap_or(u64::MAX)
     }
 
+    /// How long the loop waits between two frames: a thirtieth of a second on Home with no
+    /// ticket open, a twelfth elsewhere for the spinners, and none without motion, which
+    /// draws only on a key and on a reading (DEC-0062).
+    pub fn frame_interval(&self) -> Option<Duration> {
+        if !self.look.motion {
+            None
+        } else if self.page == Page::Home && self.tickets.is_empty() {
+            Some(Duration::from_nanos(1_000_000_000_u64.div_ceil(30)))
+        } else {
+            Some(Duration::from_nanos(1_000_000_000_u64.div_ceil(12)))
+        }
+    }
+
     /// The same app, drawn with `look`.
     #[cfg(test)]
     #[must_use]
