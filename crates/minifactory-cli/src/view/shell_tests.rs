@@ -458,6 +458,97 @@ fn with_the_answer_line_open_the_digits_fill_the_proposed_answer_and_do_not_chan
     assert_eq!(typing.text, "2");
 }
 
+/// The app with the ticket of the first mission open over Missions, and when `stacked`
+/// the ticket of a session over it.
+fn with_tickets(f: &Fixture, stacked: bool) -> App {
+    use super::ticket::Ticket;
+    let mut app = app_of(f);
+    press_all(&mut app, vec![k('4'), key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.len(), 1, "a mission ticket is open");
+    if stacked {
+        let ticket = Ticket::open(&app.snapshot, "SES-0001").expect("a session ticket");
+        app.tickets.push(ticket);
+    }
+    app
+}
+
+#[test]
+fn a_page_key_over_one_ticket_or_two_closes_them_all_and_shows_the_page() {
+    use super::app::Focus;
+    use super::pages::Page;
+    let f = seeded();
+    for stacked in [false, true] {
+        for (key, page) in [
+            ('1', Page::Home),
+            ('2', Page::Inbox),
+            ('3', Page::Initiatives),
+            ('4', Page::Missions),
+            ('5', Page::Sessions),
+            ('6', Page::Drives),
+            ('7', Page::Notes),
+            ('8', Page::Decisions),
+            ('9', Page::Questions),
+            (',', Page::Settings),
+        ] {
+            let mut app = with_tickets(&f, stacked);
+            assert_eq!(app.press(k(key)), Flow::Continue);
+            assert!(app.tickets.is_empty(), "{key} stacked {stacked}");
+            assert_eq!(app.page, page, "{key} stacked {stacked}");
+            assert_eq!(app.focus, Focus::Content, "{key}");
+            assert!(matches!(app.mode, Mode::Browse), "{key}");
+        }
+    }
+}
+
+#[test]
+fn zero_over_a_ticket_does_nothing_and_the_tickets_stay() {
+    let f = seeded();
+    for stacked in [false, true] {
+        let mut app = with_tickets(&f, stacked);
+        let (page, depth) = (app.page, app.tickets.len());
+        assert_eq!(app.press(k('0')), Flow::Continue);
+        assert_eq!(app.tickets.len(), depth, "stacked {stacked}");
+        assert_eq!(app.page, page, "stacked {stacked}");
+    }
+}
+
+#[test]
+fn a_digit_still_cancels_a_confirmation_and_types_in_the_view_editor_over_a_ticket_or_not() {
+    let f = acting();
+    let draft = read(&f.store, f.now)
+        .expect("reads")
+        .missions
+        .values()
+        .find(|mission| mission.state == MissionState::Draft)
+        .map(|mission| mission.mission.id.to_string())
+        .expect("a draft mission");
+    // The confirmation of an act waits for `y`: any other key, a digit too, cancels it and
+    // does not change page.
+    let mut app = app_of(&f);
+    press_all(&mut app, goto(&f, Section::Waiting, &draft));
+    app.press(k('v'));
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    let page = app.page;
+    app.press(k('4'));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.page, page);
+    // The same from the ticket of the mission: the ticket stays, the act is cancelled.
+    let mut app = app_of(&f);
+    press_all(&mut app, goto(&f, Section::Waiting, &draft));
+    app.press(key(KeyCode::Enter));
+    app.press(k('v'));
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    app.press(k(','));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.tickets.len(), 1, "the ticket is where it was");
+    // The editor of a view takes the digit as a character of the name.
+    let mut app = app_of(&f).with_saved(super::saved::SavedViews::in_memory());
+    press_all(&mut app, vec![k('4'), k('n'), k('7'), k(',')]);
+    let editor = app.editor.as_ref().expect("the editor is open");
+    assert_eq!(editor.name, "7,");
+    assert_eq!(app.page, super::pages::Page::Missions);
+}
+
 #[test]
 fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     use super::app::Focus;

@@ -2,18 +2,24 @@
 
 use std::time::Duration;
 
+use crossterm::event::KeyCode;
+use minifactory_model::{Declaration, MilestoneEvent, Role, SessionEvent, Timestamp};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
+use super::act::Act;
+use super::act_tests::k;
 use super::app::App;
 use super::draw::{draw_with, sidebar_width};
 use super::icons::IconSet;
 use super::look::Look;
 use super::model::read;
-use super::screen_tests::screen_of;
-use super::tests::seeded;
+use super::pages::{inbox, running_now};
+use super::screen_tests::{key, refs, screen_of};
+use super::tests::{Fixture, seeded};
+use super::ticket::Kind;
 
 const RAMP: &str = "█▓▒░·#%+:.";
 const TAGLINE: &str = "software built by agents, decided by you";
@@ -338,4 +344,261 @@ fn when_still_wider_counts_are_left_out_from_the_right_whole_and_never_cut() {
     );
     assert!(!text.contains('⊘'), "{text}");
     assert!(!text.contains("aband"), "{text}");
+}
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+/// The seeded store with a steward session running: three rows of "Running now", the
+/// steward's after the two sessions of the missions.
+fn with_a_steward() -> (Fixture, App) {
+    let f = seeded();
+    let now = f.now.as_unix_seconds();
+    f.steward_session(now - 90, &[SessionEvent::Heartbeat { at: at(now - 5) }]);
+    let app = App::new(read(&f.store, f.now).expect("reads")).with_look(look(false, false));
+    (f, app)
+}
+
+/// The ids of the rows of "Needs you", then of "Running now".
+fn rows_of(app: &App) -> (Vec<String>, Vec<String>) {
+    let now = app.now();
+    (
+        inbox(&app.snapshot, now)
+            .into_iter()
+            .map(|r| r.id)
+            .collect(),
+        running_now(&app.snapshot, now)
+            .into_iter()
+            .map(|r| r.id)
+            .collect(),
+    )
+}
+
+fn down(app: &mut App) {
+    app.press(key(KeyCode::Down));
+}
+
+fn up(app: &mut App) {
+    app.press(key(KeyCode::Up));
+}
+
+/// The colour of the top-left corner of the card titled `title`.
+fn border_of(app: &App, title: &str) -> ratatui::style::Color {
+    let (width, height) = (200, 60);
+    let terminal = render(app, width, height);
+    let buffer = terminal.backend().buffer();
+    let area = card(buffer, window(width, height), title);
+    buffer[(area.x, area.y)].fg
+}
+
+#[test]
+fn down_from_the_last_needs_you_row_selects_the_first_running_now_row_and_up_goes_back() {
+    let (_f, mut app) = with_a_steward();
+    let (needs, live) = rows_of(&app);
+    assert!(!needs.is_empty(), "the fixture has rows that wait");
+    assert_eq!(live.len(), 3, "{live:?}");
+    let all: Vec<&String> = needs.iter().chain(&live).collect();
+    for id in &all {
+        assert_eq!(app.selected().as_ref(), Some(*id));
+        down(&mut app);
+    }
+    // Down past the last row stays on it.
+    assert_eq!(app.selected().as_ref(), all.last().copied());
+    for id in all.iter().rev() {
+        assert_eq!(app.selected().as_ref(), Some(*id));
+        up(&mut app);
+    }
+    assert_eq!(app.selected().as_ref(), Some(&needs[0]));
+}
+
+#[test]
+fn the_card_that_holds_the_selection_has_the_accent_border() {
+    let (_f, mut app) = with_a_steward();
+    let (needs, _) = rows_of(&app);
+    let (on_needs, off_running) = (border_of(&app, "Needs you"), border_of(&app, "Running now"));
+    assert_ne!(on_needs, off_running, "the two borders differ");
+    for _ in 0..needs.len() {
+        down(&mut app);
+    }
+    // The selection is now on the first "Running now" row: the borders swap.
+    assert_eq!(border_of(&app, "Running now"), on_needs);
+    assert_eq!(border_of(&app, "Needs you"), off_running);
+    up(&mut app);
+    assert_eq!(border_of(&app, "Needs you"), on_needs);
+    assert_eq!(border_of(&app, "Running now"), off_running);
+}
+
+/// A running mission with a live coder session and nothing that waits.
+fn only_running() -> (Fixture, App, String) {
+    let f = Fixture::empty();
+    let now = f.now.as_unix_seconds();
+    let (id, milestones) = f.mission("Coder at work", 1);
+    f.declare(
+        id,
+        vec![
+            Declaration::Validate,
+            Declaration::Milestone(MilestoneEvent::Started {
+                milestone: milestones[0],
+            }),
+        ],
+    );
+    let session = f.session(
+        id,
+        Role::Coder,
+        "laptop",
+        now - 60,
+        &[SessionEvent::Heartbeat { at: at(now - 5) }],
+    );
+    let app = App::new(read(&f.store, f.now).expect("reads")).with_look(look(false, false));
+    (f, app, session.to_string())
+}
+
+#[test]
+fn with_no_needs_you_row_the_first_running_now_row_is_selected_first_and_enter_opens_it() {
+    let (_f, mut app, session) = only_running();
+    assert!(inbox(&app.snapshot, app.now()).is_empty());
+    assert_eq!(app.selected(), Some(session.clone()));
+    app.press(key(KeyCode::Enter));
+    let ticket = app.tickets.last().expect("a ticket");
+    assert_eq!(
+        (ticket.kind, ticket.id.as_str()),
+        (Kind::Session, session.as_str())
+    );
+    assert_eq!(app.tickets.len(), 1);
+}
+
+#[test]
+fn enter_on_a_running_now_row_opens_the_ticket_of_its_session_the_steward_s_included() {
+    let (_f, app) = with_a_steward();
+    let (needs, live) = rows_of(&app);
+    for (at, id) in live.iter().enumerate() {
+        let mut app = with_a_steward().1;
+        for _ in 0..needs.len() + at {
+            down(&mut app);
+        }
+        app.press(key(KeyCode::Enter));
+        let ticket = app.tickets.last().unwrap_or_else(|| panic!("{id}"));
+        assert_eq!((ticket.kind, &ticket.id), (Kind::Session, id));
+        // Esc goes back to Home, the selection where it was.
+        app.press(key(KeyCode::Esc));
+        assert!(app.tickets.is_empty());
+        assert_eq!(app.selected().as_ref(), Some(id));
+    }
+    // The last row is the steward's: a session with no mission.
+    assert!(live.last().is_some_and(|id| id.starts_with("SES-")));
+}
+
+#[test]
+fn no_act_key_is_bound_on_a_running_now_row_and_the_store_stays_as_it_was() {
+    let (f, app) = with_a_steward();
+    let (needs, live) = rows_of(&app);
+    let before = refs(&f);
+    for (at, id) in live.iter().enumerate() {
+        let mut app = with_a_steward().1;
+        for _ in 0..needs.len() + at {
+            down(&mut app);
+        }
+        assert!(app.keys().is_empty(), "{id}: {:?}", app.keys());
+        for act in ['v', 'x', 'a', 'h', 'u', 'd'] {
+            app.press(k(act));
+            assert!(
+                matches!(app.mode, super::app::Mode::Browse),
+                "{act} on {id}"
+            );
+            assert!(app.tickets.is_empty(), "{act} on {id}");
+        }
+        // Not even a `y` has an act to carry out.
+        assert_eq!(app.press(k('y')), super::app::Flow::Continue);
+    }
+    assert_eq!(refs(&f), before);
+}
+
+#[test]
+fn after_a_reread_with_fewer_rows_the_selection_is_on_a_row_that_exists() {
+    let (f, mut app) = with_a_steward();
+    let (needs, live) = rows_of(&app);
+    for _ in 0..needs.len() + live.len() {
+        down(&mut app);
+    }
+    assert_eq!(app.selected().as_ref(), live.last());
+    // The steward's session ends: its row goes.
+    let steward = live.last().expect("the steward's").clone();
+    let id: minifactory_model::SessionId = steward.parse().expect("an id");
+    let human = crate::drive::role_of(crate::actor::Actor::Human);
+    let entry = f
+        .store
+        .read::<minifactory_model::Session>(id)
+        .expect("reads")
+        .expect("exists");
+    f.store
+        .append::<minifactory_model::Session>(
+            id,
+            Some(entry.head),
+            &minifactory_store::Record::Event(SessionEvent::Ended {
+                at: f.now,
+                how: minifactory_model::Ending::Exited { code: 0 },
+            }),
+            human,
+        )
+        .expect("ended");
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    let (_, now_live) = rows_of(&app);
+    assert_eq!(now_live.len(), live.len() - 1);
+    assert_eq!(app.selected().as_ref(), now_live.last());
+    // A row of "Needs you" goes while the selection is on the last row of "Running now":
+    // the question is answered, so its row goes.
+    let (f, mut app) = with_a_steward();
+    let (needs, live) = rows_of(&app);
+    for _ in 0..needs.len() + live.len() {
+        down(&mut app);
+    }
+    let question = needs
+        .iter()
+        .find(|id| id.starts_with("QST-"))
+        .expect("a question waits")
+        .clone();
+    Act::Answer {
+        id: question,
+        text: "yes".to_owned(),
+    }
+    .run(&f.store, crate::actor::Actor::Human)
+    .expect("answered");
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    let (now_needs, now_live) = rows_of(&app);
+    assert!(now_needs.len() < needs.len(), "{now_needs:?} {needs:?}");
+    assert_eq!(now_live, live);
+    assert_eq!(app.selected().as_ref(), now_live.last());
+}
+
+#[test]
+fn a_running_now_row_below_the_card_scrolls_into_view_and_the_card_says_how_many_are_below() {
+    let f = seeded();
+    let now = f.now.as_unix_seconds();
+    let mission: minifactory_model::MissionId = "MIS-0001".parse().expect("id");
+    let live = [SessionEvent::Heartbeat { at: at(now - 5) }];
+    for n in 0..20 {
+        f.session(mission, Role::Coder, "laptop", now - 100 + n, &live);
+    }
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(look(false, false));
+    let (needs, rows) = rows_of(&app);
+    assert!(rows.len() >= 20, "{rows:?}");
+    let first = rows.first().expect("a row").clone();
+    let last = rows.last().expect("a row").clone();
+    let before = screen_of(&render(&app, 120, 30));
+    assert!(before.contains(first.as_str()), "{before}");
+    assert!(!before.contains(last.as_str()), "{before}");
+    // The card says how many rows are below it, as "Needs you" does.
+    let below = before
+        .lines()
+        .skip_while(|line| !line.contains("Running now"))
+        .any(|line| line.contains(" more"));
+    assert!(below, "{before}");
+    for _ in 0..needs.len() + rows.len() {
+        down(&mut app);
+    }
+    assert_eq!(app.selected().as_ref(), Some(&last));
+    let after = screen_of(&render(&app, 120, 30));
+    assert!(after.contains(last.as_str()), "{after}");
+    assert!(!after.contains(first.as_str()), "{after}");
 }
