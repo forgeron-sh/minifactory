@@ -433,7 +433,8 @@ fn typed_tabs(count: usize) -> Vec<KeyEvent> {
 
 #[test]
 fn the_live_tab_says_so_when_no_session_runs() {
-    let f = ledger();
+    // `ledger()` gives MIS-0004 the session of a cleaned drive: the seeded store has none.
+    let f = super::tests::seeded();
     // MIS-0004 is done; MIS-0005 is a draft.
     for id in ["MIS-0004", "MIS-0005"] {
         let mut app = opened(&f, '4', id);
@@ -1956,4 +1957,157 @@ fn when_the_state_of_the_mission_changes_the_ticket_stays_on_the_tab_of_the_same
     let screen = screen_of(&render(&app, 170, 40, false));
     // The stale reviewer still counts as live on the Live tab, as it always did.
     assert!(screen.contains("SES-0002"), "{screen}");
+}
+
+// MIS-0120 milestone 3: the Live tab keeps the last log after its session ends.
+
+/// `seeded()`: MIS-0006 is ready and has no session.
+fn session_of_mis_6(
+    f: &Fixture,
+    role: minifactory_model::Role,
+    started: u64,
+    events: &[minifactory_model::SessionEvent],
+) -> minifactory_model::SessionId {
+    f.session(
+        "MIS-0006".parse().expect("id"),
+        role,
+        "laptop",
+        started,
+        events,
+    )
+}
+
+fn ended_at(at: u64, how: minifactory_model::Ending) -> minifactory_model::SessionEvent {
+    minifactory_model::SessionEvent::Ended {
+        at: Timestamp::from_unix_seconds(at),
+        how,
+    }
+}
+
+#[test]
+fn live_keeps_the_log_of_the_session_that_ended_until_another_session_starts() {
+    use minifactory_model::{Ending, Role, SessionEvent};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let first = session_of_mis_6(
+        &f,
+        Role::Coder,
+        now - 300,
+        &[ended_at(now - 200, Ending::Exited { code: 0 })],
+    );
+    append(&log_file(&f, &first.to_string()), "alpha\nbeta\n");
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("alpha") && screen.contains("beta"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!("{first} · coder · ended · exited 0")),
+        "{screen}"
+    );
+    // Another session of the mission starts: the next reading shows its log, and no end.
+    let second = session_of_mis_6(
+        &f,
+        Role::Reviewer,
+        now - 20,
+        &[SessionEvent::Heartbeat {
+            at: Timestamp::from_unix_seconds(now - 5),
+        }],
+    );
+    append(&log_file(&f, &second.to_string()), "gamma\n");
+    app.refresh(read(&f.store, f.now).expect("reads"));
+    assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(screen.contains("gamma"), "{screen}");
+    assert!(screen.contains(&second.to_string()), "{screen}");
+    assert!(!screen.contains("ended"), "{screen}");
+    assert!(
+        !screen.contains("alpha") && !screen.contains("beta"),
+        "{screen}"
+    );
+}
+
+#[test]
+fn live_of_a_lost_session_says_ended_and_lost() {
+    use minifactory_model::{Role, SessionEvent};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let lost = session_of_mis_6(
+        &f,
+        Role::Fixer,
+        now - 7200,
+        &[SessionEvent::Lost {
+            at: Timestamp::from_unix_seconds(now - 10),
+        }],
+    );
+    append(&log_file(&f, &lost.to_string()), "last words\n");
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains(&format!("{lost} · fixer · ended · lost")),
+        "{screen}"
+    );
+    assert!(screen.contains("last words"), "{screen}");
+}
+
+#[test]
+fn live_of_an_ended_session_with_no_log_says_so_under_its_header() {
+    use minifactory_model::{Ending, Role};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let ended = session_of_mis_6(
+        &f,
+        Role::Coder,
+        now - 300,
+        &[ended_at(now - 200, Ending::Interrupted)],
+    );
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains(&format!("{ended} · coder · ended · interrupted")),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!(
+            "{ended} has no log on this machine or in the store."
+        )),
+        "{screen}"
+    );
+    assert!(!screen.contains("No session is running"), "{screen}");
+}
+
+#[test]
+fn live_shows_the_newest_ended_session_when_the_mission_has_several() {
+    use minifactory_model::{Ending, Role};
+    let f = super::tests::seeded();
+    let now = f.now.as_unix_seconds();
+    let older = session_of_mis_6(
+        &f,
+        Role::Coder,
+        now - 600,
+        &[ended_at(now - 500, Ending::Exited { code: 0 })],
+    );
+    let newer = session_of_mis_6(
+        &f,
+        Role::Reviewer,
+        now - 300,
+        &[ended_at(now - 200, Ending::Exited { code: 1 })],
+    );
+    append(&log_file(&f, &older.to_string()), "older log\n");
+    append(&log_file(&f, &newer.to_string()), "newer log\n");
+    let mut app = opened(&f, '4', "MIS-0006");
+    to_tab(&mut app, "Live");
+    let screen = screen_of(&render(&app, 170, 40, false));
+    assert!(
+        screen.contains("newer log") && !screen.contains("older log"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains(&format!("{newer} · reviewer · ended · exited 1")),
+        "{screen}"
+    );
 }
