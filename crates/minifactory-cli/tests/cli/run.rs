@@ -201,7 +201,7 @@ impl Setup {
         for (name, value) in envs {
             command.env(name, value);
         }
-        let output = command.args(args).output().unwrap();
+        let output = command.args(args).timeout(WAIT).output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -224,7 +224,7 @@ impl Setup {
                 None => command.env_remove(name),
             };
         }
-        let output = command.args(args).output().unwrap();
+        let output = command.args(args).timeout(WAIT).output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -338,7 +338,7 @@ impl Watching {
             .status()
             .unwrap();
         assert!(killed.success());
-        self.child.wait().unwrap();
+        wait_with_deadline(&mut self.child, "stop", WAIT);
         // Written before it exited; the reader thread may not have passed it on yet.
         while let Ok(line) = self
             .lines
@@ -826,6 +826,7 @@ fn the_session_inherits_stdin_stdout_and_stderr() {
         .env("AGENT_STDIO", "1")
         .args(CODER)
         .write_stdin("from the caller\n")
+        .timeout(WAIT)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
@@ -986,7 +987,11 @@ fn an_interrupt_to_run_under_a_timeout_reaches_the_session() {
         .status()
         .unwrap();
     assert!(killed.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_interrupt_to_run_under_a_timeout_reaches_the_session",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(9), "{output:?}");
     assert!(
         String::from_utf8(output.stdout)
@@ -1150,7 +1155,11 @@ fn a_hangup_ignored_by_the_caller_stays_ignored_and_the_session_ends_by_itself()
         );
         assert!(!hup_in(pid, "SigCgt"), "{timeout:?}: run catches HUP");
         hangup(pid);
-        let output = child.wait_with_output().unwrap();
+        let output = wait_with_deadline(
+            child,
+            "a_hangup_ignored_by_the_caller_stays_ignored_and_the_session_ends_by_itself",
+            WAIT,
+        );
         assert_eq!(output.status.code(), Some(5), "{timeout:?}: {output:?}");
         assert!(
             String::from_utf8(output.stdout).unwrap().contains("waited"),
@@ -1166,7 +1175,11 @@ fn a_hangup_to_run_under_a_timeout_reaches_the_session() {
     let setup = Setup::new();
     let (child, _) = run_waiting(&setup, false, &["--timeout", "60"]);
     hangup(child.id());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_hangup_to_run_under_a_timeout_reaches_the_session",
+        WAIT,
+    );
     // 128 and HUP, as a shell reports a session ended by it.
     assert_eq!(output.status.code(), Some(129), "{output:?}");
     assert!(!String::from_utf8(output.stdout).unwrap().contains("waited"));
@@ -1691,7 +1704,11 @@ fn a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_term_after_the_agent_exited_leaves_the_end_recorded_and_the_agents_code",
+        WAIT,
+    );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(output.status.code(), Some(5), "{stderr}");
@@ -1971,6 +1988,7 @@ fn the_session_log_holds_what_the_agent_wrote_and_run_still_prints_it() {
         .env("AGENT_STDIO", "1")
         .args(CODER)
         .write_stdin("from the caller\n")
+        .timeout(WAIT)
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
@@ -2209,7 +2227,11 @@ fn a_run_stopped_right_after_its_end_has_already_kept_the_log() {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         child.kill().unwrap();
-        child.wait().unwrap();
+        wait_with_deadline(
+            &mut child,
+            "a_run_stopped_right_after_its_end_has_already_kept_the_log",
+            WAIT,
+        );
         assert!(session_ended(&setup), "the end was never recorded");
         assert_eq!(kept_log(&setup), Some(b"output\n".to_vec()));
         assert_log_kept(&setup);
@@ -2237,7 +2259,12 @@ fn the_log_is_kept_with_the_end_when_a_signal_ends_the_session() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let status = child.wait().unwrap();
+    let status = wait_with_deadline(
+        &mut child,
+        "the_log_is_kept_with_the_end_when_a_signal_ends_the_session",
+        WAIT,
+    )
+    .status;
     assert_eq!(status.code(), Some(143));
     let id: minifactory_model::SessionId = "SES-0001".parse().unwrap();
     let session = setup

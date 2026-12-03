@@ -805,24 +805,44 @@ mod imp {
     /// for one grace.
     #[cfg(target_os = "linux")]
     fn sweep(group: Pid) -> io::Result<()> {
+        sweep_with(
+            GRACE,
+            || match test_kill_process_group(group) {
+                Err(Errno::SRCH) => Ok(false),
+                Ok(()) => Ok(true),
+                Err(err) => Err(err.into()),
+            },
+            || adopted(None),
+            stop_adopted,
+        )
+    }
+
+    /// The loop of [`sweep`], apart from the system: `grace` is how long a group that is not
+    /// empty and holds no adopted child is waited for, `group_alive` probes whether the group
+    /// holds anything, `adopted` lists the children to stop and `stop_found` stops them.
+    #[cfg(target_os = "linux")]
+    pub(super) fn sweep_with(
+        grace: Duration,
+        mut group_alive: impl FnMut() -> io::Result<bool>,
+        mut adopted: impl FnMut() -> io::Result<Vec<(Pid, char)>>,
+        mut stop_found: impl FnMut(&[(Pid, char)]) -> io::Result<()>,
+    ) -> io::Result<()> {
         let mut quiet_since: Option<Instant> = None;
         loop {
-            let found = adopted(None)?;
+            let found = adopted()?;
             if found.is_empty() {
-                match test_kill_process_group(group) {
-                    Err(Errno::SRCH) => return Ok(()),
-                    Ok(()) => {}
-                    Err(err) => return Err(err.into()),
+                if !group_alive()? {
+                    return Ok(());
                 }
                 let since = *quiet_since.get_or_insert_with(Instant::now);
-                if since.elapsed() >= GRACE {
+                if since.elapsed() >= grace {
                     return Ok(());
                 }
                 std::thread::sleep(POLL);
                 continue;
             }
             quiet_since = None;
-            stop_adopted(&found)?;
+            stop_found(&found)?;
         }
     }
 
@@ -1052,6 +1072,55 @@ mod tests {
     fn a_grace_the_clock_cannot_hold_kills_at_once() {
         assert_eq!(stopped(Duration::MAX, true), [TERM, 9]);
         assert_eq!(stopped(Duration::MAX, false), [TERM, 9]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_adopted_while_the_group_is_quiet_is_waited_for_and_stopped() {
+        use rustix::process::Pid;
+        use std::cell::{Cell, RefCell};
+        let begun = Instant::now();
+        let stopped_at = Cell::new(None);
+        let stopped = RefCell::new(Vec::new());
+        let child = Pid::from_raw(4_000_000).unwrap();
+        imp::sweep_with(
+            Duration::from_secs(2),
+            // The group is not empty until its last member is stopped.
+            || Ok(stopped_at.get().is_none()),
+            // Handed over to this process 300 ms in, less than the grace after the start.
+            || {
+                let found =
+                    begun.elapsed() >= Duration::from_millis(300) && stopped_at.get().is_none();
+                Ok(if found {
+                    vec![(child, 'S')]
+                } else {
+                    Vec::new()
+                })
+            },
+            |found| {
+                stopped_at.set(Some(begun.elapsed()));
+                stopped
+                    .borrow_mut()
+                    .extend(found.iter().map(|(pid, _)| *pid));
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(*stopped.borrow(), [child]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_group_that_stays_quiet_for_the_grace_is_left_alone() {
+        let begun = Instant::now();
+        imp::sweep_with(
+            Duration::from_millis(300),
+            || Ok(true),
+            || Ok(Vec::new()),
+            |_| Err(io::Error::other("nothing was found to stop")),
+        )
+        .unwrap();
+        assert!(begun.elapsed() >= Duration::from_millis(300));
     }
 
     #[cfg(unix)]

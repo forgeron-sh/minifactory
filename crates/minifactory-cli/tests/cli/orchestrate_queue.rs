@@ -51,7 +51,7 @@ impl Fx {
         command.envs(self.envs());
         command.envs(extra.iter().copied());
         command.arg("orchestrate").args(args);
-        let output = command.output().unwrap();
+        let output = command.timeout(WAIT).output().unwrap();
         Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -297,7 +297,11 @@ fn an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_interrupt_ends_the_run_with_nothing_held_and_no_later_mission_started",
+        WAIT,
+    );
     let run = Run {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).unwrap(),
@@ -329,18 +333,20 @@ fn a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupte
     for signal in ["INT", "TERM", "HUP"] {
         let fx = Fx::new();
         fx.add_mission(true);
-        let output = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
-            .current_dir(&fx.repo.path)
-            .env_remove("MINIFACTORY_ROLE")
-            .env_remove("MINIFACTORY_SESSION")
-            .envs(fx.envs())
-            .env("AGENT_CODER_1", "none")
-            .env("AGENT_SIGNAL_ROLE", "coder")
-            .env("AGENT_SIGNAL", signal)
-            .arg("orchestrate")
-            .process_group(0)
-            .output()
-            .unwrap();
+        let output = output_with_deadline(
+            std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+                .current_dir(&fx.repo.path)
+                .env_remove("MINIFACTORY_ROLE")
+                .env_remove("MINIFACTORY_SESSION")
+                .envs(fx.envs())
+                .env("AGENT_CODER_1", "none")
+                .env("AGENT_SIGNAL_ROLE", "coder")
+                .env("AGENT_SIGNAL", signal)
+                .arg("orchestrate")
+                .process_group(0),
+            "a_signal_as_an_unmoving_coder_ends_holds_nothing_or_says_held_then_interrupted",
+            WAIT,
+        );
         let run = Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -457,7 +463,11 @@ fn a_mission_validated_while_the_run_goes_is_carried_too() {
     }
     fx.validate(2);
     std::fs::write(fx.state.join("go"), "").unwrap();
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_mission_validated_while_the_run_goes_is_carried_too",
+        WAIT,
+    );
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(0), "{stdout}{stderr}");
@@ -492,7 +502,7 @@ fn overview_line(fx: &Fx) -> String {
     .unwrap();
     let mut command = minifactory(&fx.repo.outside());
     command.envs(fx.envs()).args(["view", "--all"]);
-    let output = command.output().unwrap();
+    let output = command.timeout(WAIT).output().unwrap();
     assert!(output.status.success(), "{:?}", output);
     String::from_utf8(output.stdout).unwrap()
 }

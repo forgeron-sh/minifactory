@@ -14,6 +14,8 @@ context = [
   "crates/minifactory-cli/src/session.rs",
   "crates/minifactory-cli/tests/cli/logs.rs",
   "crates/minifactory-cli/tests/cli/view.rs",
+  "crates/minifactory-cli/tests/cli/pipe.rs",
+  "work/notebook/NB-0324-version-into-a-closed-stdout-exited-0-once-under-load.md",
 ]
 touches = [
   "crates/minifactory-cli/src/session.rs",
@@ -30,6 +32,8 @@ touches = [
   "crates/minifactory-cli/tests/cli/run_screen.rs",
   "crates/minifactory-cli/tests/cli/run_sessions.rs",
   "crates/minifactory-cli/tests/cli/view.rs",
+  "crates/minifactory-cli/tests/cli/pipe.rs",
+  "work/notebook/NB-0324-version-into-a-closed-stdout-exited-0-once-under-load.md",
   "work/notebook/NB-0146-four-signal-tests-failed-once-under-load.md",
   "work/notebook/NB-0167-the-sweep-s-quiet-grace-has-no-test.md",
   "work/notebook/NB-0183-signal-tests-failed-once-under-load.md",

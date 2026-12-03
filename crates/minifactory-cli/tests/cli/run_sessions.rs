@@ -271,7 +271,11 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
         .status()
         .unwrap();
     assert!(killed.success());
-    let output = first.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        first,
+        "a_second_run_while_one_runs_is_refused_and_writes_nothing",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(143), "{output:?}");
     assert_eq!(end_of(&sessions(&setup)[0]), Some(Ending::Interrupted));
 }
@@ -472,7 +476,11 @@ fn an_agent_that_exits_while_the_store_lock_is_held_ends_exited() {
     let writer = store.writer().unwrap();
     std::thread::sleep(Duration::from_secs(3));
     drop(writer);
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_agent_that_exits_while_the_store_lock_is_held_ends_exited",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(5), "{output:?}");
     assert_eq!(
         end_of(&sessions(&setup)[0]),
@@ -702,7 +710,11 @@ fn a_file_written_before_an_interrupt_is_saved_at_the_end() {
         .status()
         .unwrap();
     assert!(killed.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_file_written_before_an_interrupt_is_saved_at_the_end",
+        WAIT,
+    );
     assert_eq!(output.status.code(), Some(143), "{output:?}");
     assert_eq!(
         subjects(&setup.repo.path, CONTENT),
@@ -1190,7 +1202,11 @@ fn a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code() {
         .status()
         .unwrap();
     assert!(sent.success());
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "a_term_during_the_end_save_leaves_the_save_the_end_and_the_agents_code",
+        WAIT,
+    );
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(5), "{stderr}");
     assert_eq!(
@@ -1380,7 +1396,11 @@ fn run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after
     let beats = heartbeats(&setup, ses(1));
     let lock_held = setup.repo.path.join(".git/minifactory.lock").exists();
     drop(writer);
-    let output = child.wait_with_output().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after",
+        WAIT,
+    );
     assert!(beats >= 3, "{beats} heartbeats while the lock was held");
     let end = end_of(&sessions(&setup)[0]);
     assert_eq!(end, Some(Ending::Exited { code: 5 }));
@@ -1397,6 +1417,80 @@ fn run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after
     .without_worktree_warning()
     .stderr;
     assert_eq!(stderr, "");
+}
+
+// DEC-0044: the end is written with its log under the store lock, which it waits for during
+// 10 s. This test is over the 10 s budget of DEC-0066 on purpose (MIS-0113, accepted by the
+// human): the fallback it proves is defined by that wait, which the binary has no option to
+// shorten.
+#[test]
+fn an_end_that_cannot_take_the_lock_in_ten_seconds_is_recorded_alone_with_one_warning() {
+    let setup = sessioned();
+    let started = setup.repo.outside().join("started");
+    let child = Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        .current_dir(&setup.repo.path)
+        .env_remove("MINIFACTORY_ROLE")
+        .envs(setup.config_env())
+        .env("AGENT_MARK", &started)
+        // Output for the log to keep, and an exit while the lock is held.
+        .env("AGENT_STDIO", "1")
+        .env("AGENT_PAUSE", "1")
+        .env("AGENT_EXIT", "5")
+        .args(CODER)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&started);
+    // A drive folder that exists is saved before the end, and that save waits for the lock
+    // too: with no folder, the end is the only write that waits for it.
+    std::fs::remove_dir_all(drive_folder(&setup, "DRV-0002")).unwrap();
+    let names = |dir: &Path| -> Vec<String> {
+        refs(dir)
+            .into_iter()
+            .map(|line| {
+                line.split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
+            .collect()
+    };
+    // The session and its counter exist already; only a log ref could be new.
+    let before = names(&setup.repo.path);
+    let store = setup.repo.store();
+    let writer = store.writer().unwrap();
+    let output = wait_with_deadline(
+        child,
+        "an_end_that_cannot_take_the_lock_in_ten_seconds_is_recorded_alone_with_one_warning",
+        Duration::from_secs(20),
+    );
+    drop(writer);
+    assert_eq!(output.status.code(), Some(5), "{output:?}");
+    assert_eq!(
+        end_of(&sessions(&setup)[0]),
+        Some(Ending::Exited { code: 5 })
+    );
+    assert_eq!(
+        names(&setup.repo.path),
+        before,
+        "a ref was added or removed"
+    );
+    assert!(
+        !names(&setup.repo.path)
+            .iter()
+            .any(|name| name.contains("logs/")),
+        "the log was kept"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.contains("cannot keep the log of SES-0001"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    // Another process can write again: the lock was not left held.
+    assert!(setup.repo.store().writer().is_ok());
 }
 
 // MIS-0055 (DEC-0032): `run` is a human gate, so its session records name the human; its
