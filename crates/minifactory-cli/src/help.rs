@@ -17,7 +17,10 @@ struct Circle {
 const WORK: Circle = Circle {
     heading: "Work",
     commands: &[
-        ("init", "Record the authority remote of this repository"),
+        (
+            "init",
+            "Set up this repository: authority, rules.toml and the project drive",
+        ),
         (
             "decision",
             "Propose a decision, or accept, reject or supersede one",

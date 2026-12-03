@@ -1,4 +1,6 @@
-//! `minifactory init`: records the authority remote, and says where the CLI writes.
+//! `minifactory init`: sets a repository up for Minifactory: it records the authority
+//! remote, excludes `/.minifactory/` from the code, writes `.minifactory/rules.toml` when
+//! it is missing and creates the project drive. It says where the CLI writes.
 
 use std::io::Write;
 use std::path::Path;

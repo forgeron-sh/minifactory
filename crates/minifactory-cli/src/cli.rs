@@ -24,7 +24,9 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Record the authority remote in this repository's git config.
+    /// Set up this repository for Minifactory: record the authority remote in its git config,
+    /// exclude /.minifactory/ from the code, write .minifactory/rules.toml when it is missing,
+    /// and create the project drive.
     Init {
         /// The name of a configured remote; `origin` when it exists and none is given.
         #[arg(long, value_name = "REMOTE", allow_hyphen_values = true)]
@@ -110,13 +112,15 @@ pub enum Command {
     /// What waits on a human, oldest first, then one line counting what runs and what is
     /// queued, with the command that opens the view.
     Status,
-    /// A full-screen view of what runs, what waits on you, what is queued and what was
-    /// done, where one key acts on the selected item once you confirm it. It needs a
-    /// terminal. With --all, one read-only line per project of projects.toml, in the user's
-    /// configuration directory ($XDG_CONFIG_HOME/minifactory, else
-    /// $HOME/.config/minifactory; %APPDATA%\minifactory on Windows): what runs, what waits
-    /// on you, what is queued, from any directory. Enter opens a project's view, which only
-    /// reads. Without a terminal, or with --json, it prints the lines once.
+    /// A full-screen view of the project, where one key acts on the selected item once you
+    /// confirm it: Home, Inbox, Initiatives, Missions, Sessions, Drives, Notes, Decisions,
+    /// Questions, Project, and Settings on `,`. `minifactory` alone opens it in a configured
+    /// project, a repository where `minifactory init` ran. It needs a terminal. With --all,
+    /// one read-only line per project of projects.toml, in the user's configuration
+    /// directory ($XDG_CONFIG_HOME/minifactory, else $HOME/.config/minifactory;
+    /// %APPDATA%\minifactory on Windows): what runs, what waits on you, what is queued, from
+    /// any directory. Enter opens a project's view, which only reads. Without a terminal, or
+    /// with --json, it prints the lines once.
     View {
         /// Bind no act key: the view only reads.
         #[arg(long, conflicts_with = "all")]
@@ -140,7 +144,7 @@ pub enum Command {
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
-        /// author, coder, reviewer or fixer.
+        /// author, coder, reviewer, fixer or steward.
         #[arg(value_name = "ROLE")]
         role: Role,
     },

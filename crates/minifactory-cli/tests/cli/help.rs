@@ -285,8 +285,8 @@ fn the_help_of_view_names_the_pages_in_sidebar_order_and_the_bare_command() {
             .unwrap_or_else(|| panic!("{page} after byte {from} in\n{help}"));
         from += at + page.len();
     }
-    assert!(help.contains("Settings on ,"), "{help}");
-    assert!(help.contains("minifactory alone"), "{help}");
+    assert!(help.contains("Settings on `,`"), "{help}");
+    assert!(help.contains("`minifactory` alone opens it"), "{help}");
     assert!(!help.contains("what is queued and what was done"), "{help}");
     assert!(help.contains("--all"), "{help}");
 }
