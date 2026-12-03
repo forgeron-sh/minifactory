@@ -596,6 +596,7 @@ pub fn parse<I: NumberedId>(input: &str, kind: EntityKind) -> Result<I, Failure>
                 plural(kind)
             )),
         )
+        .usage_error()
     })
 }
 
@@ -607,6 +608,7 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
             err,
             Some("give an identifier such as MIS-0001; minifactory list missions".to_owned()),
         )
+        .usage_error()
     })
 }
 
