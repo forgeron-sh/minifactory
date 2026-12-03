@@ -1042,3 +1042,34 @@ fn each_act_ends_with_the_unsent_line_and_the_next_command_on_a_store_with_an_au
         assert_eq!(head, &lines[..], "{act:?}");
     }
 }
+
+#[test]
+fn a_panel_taller_than_the_content_shows_the_rows_that_fit_and_how_many_are_left() {
+    let f = acting();
+    let mut app = App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still());
+    let lines: Vec<String> = (1..=40).map(|n| format!("line {n}")).collect();
+    app.show_panel("minifactory test".to_owned(), lines);
+    let screen = screen_of(&super::shell_tests::render(&app, 100, 24, true));
+    let rows = panel_of(&screen, "minifactory test").expect("a panel");
+    assert_eq!(rows.first().map(String::as_str), Some("line 1"), "{screen}");
+    let last = rows.last().expect("a row");
+    let hidden: usize = last
+        .strip_prefix('+')
+        .and_then(|rest| rest.strip_suffix(" more"))
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("the last row counts the rest: {last}\n{screen}"));
+    assert_eq!(rows.len() - 1 + hidden, 40, "{screen}");
+}
+
+#[test]
+fn the_panel_lists_the_warnings_of_a_result_after_its_lines() {
+    let mut output = Output::new(
+        vec!["first".to_owned(), "second".to_owned()],
+        serde_json::json!({}),
+    );
+    output.warn("careful".to_owned());
+    assert_eq!(
+        super::act::result_lines(&Ok(output)),
+        ["first", "second", "warning: careful"]
+    );
+}
