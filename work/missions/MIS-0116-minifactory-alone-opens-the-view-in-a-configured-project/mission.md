@@ -1,7 +1,7 @@
 +++
 id = "MIS-0116"
 title = "Command line: `minifactory` alone opens the view in a configured project, says so when there is none, and the stale help and notebook words go"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
