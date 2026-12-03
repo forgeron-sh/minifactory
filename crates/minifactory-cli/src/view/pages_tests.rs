@@ -48,7 +48,7 @@ fn every_mission_state_lands_in_its_column_with_its_own_glyph() {
 }
 
 /// `acting()` and a running mission and an abandoned one: a mission in every state.
-fn every_state() -> Fixture {
+pub(super) fn every_state() -> Fixture {
     let f = acting();
     let (running, milestones) = f.mission("At work", 1);
     f.declare(
