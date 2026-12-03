@@ -251,6 +251,7 @@ fn a_status_may_belong_to_only_one_listed_type_and_a_property_is_shared_by_all()
 fn refusal(input: &str) -> (Option<String>, String) {
     match parse(input).expect_err(input) {
         RuleError::NotToml { .. } => panic!("not TOML: {input}"),
+        RuleError::NotAList { .. } => panic!("not a list: {input}"),
         RuleError::UnknownKey { rule, key } => (rule.map(|r| r.to_string()), key),
         RuleError::Refused { rule, key, .. } => (Some(rule.to_string()), key),
     }
@@ -284,6 +285,33 @@ fn text_that_is_not_toml_is_refused() {
 #[test]
 fn a_rule_table_that_is_not_an_array_of_tables_is_refused() {
     assert!(parse("rule = 3\n").is_err());
+}
+
+#[test]
+fn a_rule_that_is_no_list_says_what_it_is() {
+    let table = parse("[rule]\nname = \"a\"\n").unwrap_err();
+    assert_eq!(
+        table,
+        RuleError::NotAList {
+            found: "a [rule] table"
+        }
+    );
+    let text = table.to_string();
+    assert!(
+        text.contains("[[rule]]") && text.contains("a [rule] table"),
+        "{text}"
+    );
+    let single = parse("rule = 3\n").unwrap_err();
+    assert_eq!(
+        single,
+        RuleError::NotAList {
+            found: "a single value"
+        }
+    );
+    assert!(single.to_string().contains("a single value"), "{single}");
+    assert!(single.to_string().contains("[[rule]]"), "{single}");
+    let not_toml = parse("[[rule]\nname =").unwrap_err();
+    assert!(matches!(not_toml, RuleError::NotToml { .. }), "{not_toml}");
 }
 
 #[test]
@@ -1102,6 +1130,36 @@ fn a_note_passing_every_filter_is_counted() {
     r.effort = vec![Effort::S];
     r.files = strings(&["*.rs"]);
     assert_eq!(counted(r, &facts(vec![note(1)])), debts(&[1]));
+}
+
+/// An open alert or question `n`, written at 100 and carrying no rule.
+fn written_by_a_person(note_type: NoteType, n: u32) -> NoteFacts {
+    let mut note = note(n);
+    note.note_type = note_type;
+    note.id = match note_type {
+        NoteType::Alert => EntityId::Alert(crate::id::AlertId::new(n)),
+        NoteType::Question => EntityId::Question(crate::id::QuestionId::new(n)),
+        NoteType::Debt | NoteType::Defect | NoteType::Risk | NoteType::Note | NoteType::Trap => {
+            EntityId::Debt(DebtId::new(n))
+        }
+    };
+    note.status = "open";
+    note
+}
+
+#[test]
+fn a_note_a_rule_wrote_is_never_selected_by_a_rule() {
+    for note_type in [NoteType::Alert, NoteType::Question] {
+        let mut r = rule();
+        r.types = vec![note_type];
+        let by_a_person = written_by_a_person(note_type, 1);
+        let mut by_a_rule = written_by_a_person(note_type, 2);
+        by_a_rule.rule = Some(name("r"));
+        let mut by_another = written_by_a_person(note_type, 3);
+        by_another.rule = Some(name("other"));
+        let notes = facts(vec![by_a_person.clone(), by_a_rule, by_another]);
+        assert_eq!(counted(r, &notes), vec![by_a_person.id], "{note_type}");
+    }
 }
 
 #[test]

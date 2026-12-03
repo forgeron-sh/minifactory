@@ -302,6 +302,9 @@ impl fmt::Display for RuleRef {
 pub enum RuleError {
     #[error("the rules are not valid TOML: {cause}")]
     NotToml { cause: String },
+    /// `found` says what the `rule` key holds instead of a list of tables.
+    #[error("rule must be a list of [[rule]] tables, not {found}")]
+    NotAList { found: &'static str },
     /// `rule` is none for a key at the top of the file. `key` is the path of the key, as
     /// `propose.colour` for a key of an action table.
     #[error("{}unknown key {key}", match rule { Some(rule) => format!("{rule}: "), None => String::new() })]
