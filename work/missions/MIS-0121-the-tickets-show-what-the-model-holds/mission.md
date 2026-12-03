@@ -1,7 +1,7 @@
 +++
 id = "MIS-0121"
 title = "View tickets: a mission's touches, decisions, hold and verdict with Activity in sentences; a session's facts and drive; an initiative's Gathers; a question's links and rule; a drive's binding and caps"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
