@@ -1,7 +1,9 @@
 //! Draws a ticket of DEC-0060: a large card over the dimmed page, with a breadcrumb, the
 //! record's title, tabs, and a card of its properties on the right.
 
-use minifactory_model::{DriveId, MissionSnapshot, MissionState, Question, Session, Timestamp};
+use minifactory_model::{
+    Drive, DriveId, MissionSnapshot, MissionState, Question, Scope, Session, Timestamp,
+};
 use minifactory_store::DriveSave;
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -17,12 +19,12 @@ use super::ledger::{bar, initiative_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
-    Body, Checked, DriveBody, Kind, MissionBody, SessionBody, Ticket, initiative_missions,
-    mission_sessions,
+    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted, gathered,
+    initiative_missions, last_findings, mission_sessions, sentence, session_drive,
 };
 use crate::live;
-use crate::read::{NoteView, missions_of};
-use crate::time::utc;
+use crate::read::{NoteLinkView, NoteView, missions_of};
+use crate::time::{readable, utc};
 
 /// The width of the properties card when the ticket is wide, and when it is not.
 const SIDE_WIDE: u16 = 38;
@@ -43,11 +45,14 @@ pub(super) fn card_of(area: Rect) -> Rect {
 }
 
 /// One row of the properties card: a glyph, then the text in a column every row shares.
+#[derive(Clone)]
 pub(super) struct Prop {
     glyph: Mark,
     glyph_tone: Tone,
     text: String,
     text_tone: Tone,
+    /// The text goes on the next line where it does not fit, and is not cut.
+    wraps: bool,
 }
 
 fn prop(glyph: impl Into<Mark>, glyph_tone: Tone, text: impl Into<String>) -> Prop {
@@ -56,6 +61,7 @@ fn prop(glyph: impl Into<Mark>, glyph_tone: Tone, text: impl Into<String>) -> Pr
         glyph_tone,
         text: text.into(),
         text_tone: Tone::Fg,
+        wraps: false,
     }
 }
 
@@ -79,7 +85,11 @@ fn gone(ticket: &Ticket) -> Head {
     }
 }
 
-fn mission_props(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Prop> {
+fn mission_props(
+    snapshot: &Snapshot,
+    mission: &MissionSnapshot,
+    body: Option<&MissionBody>,
+) -> Vec<Prop> {
     let definition = &mission.mission;
     let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
     let initiative = definition.initiative.map(|id| {
@@ -103,7 +113,7 @@ fn mission_props(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Prop> {
         .difficulty
         .map_or(String::new(), |difficulty| difficulty.to_string());
     let bars = super::draw::bars(&difficulty);
-    vec![
+    let mut props = vec![
         prop(
             mission_glyph(mission.state),
             mission_tone(mission.state),
@@ -144,30 +154,177 @@ fn mission_props(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Prop> {
             Tone::Dim,
             word(definition.drive.map(|drive| drive.to_string())),
         ),
+    ];
+    // Right after the state: why it is held, and what the reviewer last found.
+    let mut after = Vec::new();
+    if let Some(hold) = &mission.held {
+        after.push(Prop {
+            text_tone: Tone::Orange,
+            wraps: true,
+            ..prop(Icon::Dot, Tone::Orange, format!("held: {}", hold.reason))
+        });
+    }
+    if mission.state == MissionState::Problem
+        && let Some(findings) = body.and_then(|body| last_findings(&body.events))
+    {
+        after.push(Prop {
+            text_tone: Tone::Red,
+            wraps: true,
+            ..prop(
+                Icon::Dot,
+                Tone::Red,
+                format!("verdict not valid · {}", counted(findings.len(), "finding")),
+            )
+        });
+    }
+    props.splice(1..1, after);
+    props
+}
+
+/// A titled card under the properties: the touches or the decisions of a mission.
+struct Card {
+    title: &'static str,
+    rows: Vec<Prop>,
+}
+
+/// The cards of a mission's ticket: what it may touch and what it treats as decided.
+fn mission_cards(snapshot: &Snapshot, mission: &MissionSnapshot) -> Vec<Card> {
+    let definition = &mission.mission;
+    let none = || {
+        vec![Prop {
+            text_tone: Tone::Dim,
+            ..prop(Mark::Bars(String::new()), Tone::Dim, "none")
+        }]
+    };
+    let touches: Vec<Prop> = definition
+        .touches
+        .iter()
+        .map(|glob| Prop {
+            text_tone: Tone::Dim,
+            ..prop(Icon::File, Tone::Faint, glob.as_str())
+        })
+        .collect();
+    let decided: Vec<Prop> = definition
+        .decided
+        .iter()
+        .map(|id| {
+            // A decision the ledger lacks stands as its identifier alone.
+            let text = snapshot
+                .ledger
+                .decisions
+                .iter()
+                .find(|decision| decision.id == *id)
+                .map_or_else(
+                    || id.to_string(),
+                    |decision| format!("{id}  {}", decision.title),
+                );
+            Prop {
+                text_tone: Tone::Dim,
+                ..prop(Icon::Decision, Tone::Accent, text)
+            }
+        })
+        .collect();
+    vec![
+        Card {
+            title: "Touches",
+            rows: if touches.is_empty() { none() } else { touches },
+        },
+        Card {
+            title: "Decided",
+            rows: if decided.is_empty() { none() } else { decided },
+        },
     ]
 }
 
-fn session_props(session: &Session, now: Timestamp) -> Vec<Prop> {
+/// What a drive belongs to, by its scope (DEC-0047): its lifetime follows from it.
+fn bound_to(snapshot: &Snapshot, drive: &Drive) -> String {
+    match drive.scope {
+        Scope::Project => "bound to the project".to_owned(),
+        Scope::Mission => snapshot
+            .missions
+            .values()
+            .find(|mission| mission.mission.drive == Some(drive.id))
+            .map_or_else(
+                || "bound to no mission".to_owned(),
+                |mission| format!("bound to {}", mission.mission.id),
+            ),
+        Scope::Initiative => drive.initiative.map_or_else(
+            || "bound to no initiative".to_owned(),
+            |initiative| format!("bound to {initiative}"),
+        ),
+        Scope::Session => drive.session.map_or_else(
+            || "bound to no session".to_owned(),
+            |session| format!("bound to {session}"),
+        ),
+    }
+}
+
+fn session_props(snapshot: &Snapshot, session: &Session, now: Timestamp) -> Vec<Prop> {
     let state = session.state(now);
     let at = now.as_unix_seconds();
     let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
     let (glyph, tone) = session_glyph(session, now);
+    let id = session.id.to_string();
+    let mission = session.mission.map_or_else(
+        || crate::shown::mission_word(None),
+        |mission| {
+            snapshot.missions.get(&mission.to_string()).map_or_else(
+                || mission.to_string(),
+                |found| format!("{mission}  {}", found.mission.title),
+            )
+        },
+    );
     let mut props = vec![
         prop(glyph, tone, state.as_str()),
         prop(Icon::Session, Tone::Dim, session.role.to_string()),
-        prop(
-            Icon::Running,
-            Tone::Dim,
-            crate::shown::mission_word(session.mission),
-        ),
-        prop(Icon::Host, Tone::Dim, session.host.clone()),
-        prop(Icon::Clock, Tone::Dim, utc(session.started_at)),
-        prop(
+        prop(Icon::Running, Tone::Dim, mission),
+    ];
+    let wrapping = |text: String| Prop {
+        wraps: true,
+        ..prop(Icon::Dot, Tone::Dim, text)
+    };
+    if let Some(round) = session.round {
+        props.push(prop(Icon::Dot, Tone::Violet, format!("round {round}")));
+    }
+    if let Some(agent) = &session.agent_session {
+        props.push(wrapping(format!("agent {agent}")));
+    }
+    if let Some(resumed) = &session.resumed {
+        // The session of the snapshot that has that agent id, else the id itself.
+        let from = snapshot
+            .sessions
+            .iter()
+            .find(|found| found.agent_session.as_ref() == Some(resumed))
+            .map_or_else(|| resumed.to_string(), |found| found.id.to_string());
+        props.push(wrapping(format!("resumed from {from}")));
+    }
+    if let Some(drive) = session_drive(snapshot, &id) {
+        props.push(prop(Icon::Drive, Tone::Dim, format!("drive {drive}")));
+    }
+    if let Some(question) = snapshot.asked_by.get(&id) {
+        props.push(Prop {
+            text_tone: Tone::Accent,
+            ..prop(Icon::Wait, Tone::Accent, format!("waits on {question}"))
+        });
+    }
+    props.push(prop(Icon::Host, Tone::Dim, session.host.clone()));
+    props.push(prop(
+        Icon::Clock,
+        Tone::Dim,
+        format!("started {}", readable(session.started_at)),
+    ));
+    if let Some(end) = session.end {
+        props.push(prop(
             Icon::Clock,
             Tone::Dim,
-            span(ended.saturating_sub(session.started_at.as_unix_seconds())),
-        ),
-    ];
+            format!("ended {}", readable(end.at())),
+        ));
+    }
+    props.push(prop(
+        Icon::Clock,
+        Tone::Dim,
+        span(ended.saturating_sub(session.started_at.as_unix_seconds())),
+    ));
     // How it ended, only once it did.
     if session.end.is_some() {
         props.push(prop(Icon::Dot, Tone::Dim, how_text(session, state)));
@@ -193,7 +350,19 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                 glyph: mission_glyph(mission.state).into(),
                 tone: mission_tone(mission.state),
                 title: mission.mission.title.clone(),
-                props: mission_props(snapshot, mission),
+                props: mission_props(
+                    snapshot,
+                    mission,
+                    match &ticket.body {
+                        Body::Mission(body) => Some(body),
+                        Body::Nothing
+                        | Body::Text(_)
+                        | Body::Session(_)
+                        | Body::Drive(_)
+                        | Body::Note(_)
+                        | Body::Links(_) => None,
+                    },
+                ),
                 gone: false,
             },
         ),
@@ -213,7 +382,7 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         glyph,
                         tone,
                         title: format!("{} of {mission}", capitalised(&session.role.to_string())),
-                        props: session_props(session, now),
+                        props: session_props(snapshot, session, now),
                         gone: false,
                     }
                 },
@@ -253,7 +422,12 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                             },
                             format!("{} scope", drive.scope),
                         ),
-                        prop(Icon::Dot, Tone::Dim, format!("{} lifetime", drive.lifetime)),
+                        prop(Icon::Dot, Tone::Dim, bound_to(snapshot, drive)),
+                        prop(
+                            Icon::Dot,
+                            Tone::Dim,
+                            format!("caps {}", crate::drive::caps_text(drive.caps())),
+                        ),
                         prop(Icon::Dot, Tone::Dim, format!("{} layout", drive.layout)),
                         prop(Icon::User, Tone::Dim, format!("writers: {writers}")),
                     ];
@@ -421,6 +595,9 @@ fn question_head(question: &Question, now: Timestamp) -> Head {
         Tone::Dim,
         format!("asked by the {}", question.role),
     ));
+    if let Some(rule) = &question.rule {
+        props.push(prop(Icon::Dot, Tone::Dim, format!("rule {rule}")));
+    }
     if let Some(session) = question.session {
         props.push(prop(Icon::Session, Tone::Dim, session.to_string()));
     }
@@ -502,9 +679,15 @@ pub(super) fn wrap(text: &str, width: usize) -> Vec<String> {
 
 /// The card of properties: its glyphs, then the text of every row from one column, and
 /// last the command that settles the record, wrapped on spaces and never cut.
-fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], next: Option<&str>, pal: Pal) {
+fn draw_props(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    props: &[Prop],
+    next: Option<&str>,
+    pal: Pal,
+) -> u16 {
     if props.is_empty() || rect.width < 12 {
-        return;
+        return 0;
     }
     let glyphs: Vec<String> = props.iter().map(|prop| prop.glyph.show(&pal)).collect();
     let next_glyph = pal.icon(Icon::Needs).to_owned();
@@ -517,35 +700,39 @@ fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], next: Option<&s
         + 2;
     let room = usize::from(rect.width.saturating_sub(gw + 4));
     let wrapped = next.map_or_else(Vec::new, |command| wrap(&format!("next {command}"), room));
-    let height = u16::try_from(props.len() + wrapped.len() + 2).unwrap_or(u16::MAX);
+    let texts: Vec<Vec<String>> = props
+        .iter()
+        .map(|row| {
+            if row.wraps {
+                wrap(&row.text, room)
+            } else {
+                vec![clip(&row.text, room)]
+            }
+        })
+        .collect();
+    let rows: usize = texts.iter().map(Vec::len).sum();
+    let height = u16::try_from(rows + wrapped.len() + 2).unwrap_or(u16::MAX);
     let rect = Rect {
         height: height.min(rect.height),
         ..rect
     };
     if rect.height < 3 {
-        return;
+        return 0;
     }
     boxed(frame, rect, pal, pal.faint(), Some("Properties"));
+    let mut y = 1;
     for (i, row) in props.iter().enumerate() {
-        let Ok(y) = u16::try_from(i + 1) else { break };
-        if y + 1 >= rect.height {
-            break;
-        }
         let glyph = glyphs.get(i).map_or("", String::as_str);
         put(frame, rect, 2, y, glyph, pal.tone(row.glyph_tone));
-        put(
-            frame,
-            rect,
-            2 + gw,
-            y,
-            &clip(&row.text, room),
-            pal.tone(row.text_tone),
-        );
+        for line in texts.get(i).into_iter().flatten() {
+            if y + 1 >= rect.height {
+                break;
+            }
+            put(frame, rect, 2 + gw, y, line, pal.tone(row.text_tone));
+            y += 1;
+        }
     }
     for (i, line) in wrapped.iter().enumerate() {
-        let Ok(y) = u16::try_from(props.len() + i + 1) else {
-            break;
-        };
         if y + 1 >= rect.height {
             break;
         }
@@ -553,7 +740,68 @@ fn draw_props(frame: &mut Frame<'_>, rect: Rect, props: &[Prop], next: Option<&s
             put(frame, rect, 2, y, &next_glyph, pal.accent());
         }
         put(frame, rect, 2 + gw, y, line, pal.dim());
+        y += 1;
     }
+    rect.height
+}
+
+/// A card under the properties in `rect`, which is all the room left: the rows that fit,
+/// the last of them replaced by the count left when they do not all fit. Nothing is drawn
+/// with less than 3 rows of room. Returns the height used.
+fn draw_card(frame: &mut Frame<'_>, rect: Rect, card: &Card, pal: Pal) -> u16 {
+    if rect.height < 3 || rect.width < 12 {
+        return 0;
+    }
+    let room = usize::from(rect.height - 2);
+    let mut rows = card.rows.clone();
+    if rows.len() > room {
+        let kept = room.saturating_sub(1);
+        let left = rows.len() - kept;
+        rows.truncate(kept);
+        rows.push(Prop {
+            text_tone: Tone::Dim,
+            ..prop(
+                Mark::Bars(String::new()),
+                Tone::Dim,
+                format!("+{left} more"),
+            )
+        });
+    }
+    let glyphs: Vec<String> = rows.iter().map(|row| row.glyph.show(&pal)).collect();
+    let gw = glyphs
+        .iter()
+        .map(|glyph| width_of(glyph))
+        .max()
+        .unwrap_or(1)
+        .max(1)
+        + 2;
+    let height = u16::try_from(rows.len() + 2).unwrap_or(u16::MAX);
+    let rect = Rect {
+        height: height.min(rect.height),
+        ..rect
+    };
+    boxed(frame, rect, pal, pal.faint(), Some(card.title));
+    let width = usize::from(rect.width.saturating_sub(gw + 4));
+    for (i, row) in rows.iter().enumerate() {
+        let Ok(y) = u16::try_from(i + 1) else { break };
+        put(
+            frame,
+            rect,
+            2,
+            y,
+            glyphs.get(i).map_or("", String::as_str),
+            pal.tone(row.glyph_tone),
+        );
+        put(
+            frame,
+            rect,
+            2 + gw,
+            y,
+            &clip(&row.text, width),
+            pal.tone(row.text_tone),
+        );
+    }
+    rect.height
 }
 
 /// The tab names with the current one highlighted.
@@ -625,7 +873,30 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
         room,
     );
     let next = app.snapshot.next_command(&ticket.id);
-    draw_props(frame, props, &head.props, next.as_deref(), pal);
+    let mut used = draw_props(frame, props, &head.props, next.as_deref(), pal);
+    let cards = match ticket.kind {
+        Kind::Mission => app
+            .snapshot
+            .missions
+            .get(&ticket.id)
+            .map(|mission| mission_cards(&app.snapshot, mission))
+            .unwrap_or_default(),
+        Kind::Session
+        | Kind::Drive
+        | Kind::Decision
+        | Kind::Question
+        | Kind::Initiative
+        | Kind::Note
+        | Kind::Other => Vec::new(),
+    };
+    for card in &cards {
+        let free = Rect {
+            y: props.y + used,
+            height: props.height.saturating_sub(used),
+            ..props
+        };
+        used += draw_card(frame, free, card, pal);
+    }
     let main = Rect::new(
         inner.x,
         inner.y + top,
@@ -738,13 +1009,41 @@ fn checked_line(item: &Checked, width: u16, pal: Pal) -> Line {
     ]
 }
 
+/// What keeps a mission in problem, first in its Overview: the findings of the last
+/// verdict (DEC-0032), each under its title.
+fn blocking_lines(mission: &MissionSnapshot, body: &MissionBody, width: u16) -> Vec<Line> {
+    if mission.state != MissionState::Problem {
+        return Vec::new();
+    }
+    let Some(findings) = last_findings(&body.events) else {
+        return Vec::new();
+    };
+    let mut lines = vec![heading("Blocking")];
+    if findings.is_empty() {
+        lines.push(text_line("The last verdict kept no findings.", Tone::Dim));
+    }
+    for (number, finding) in findings.iter().enumerate() {
+        lines.push(text_line(
+            format!("{}. {}", number + 1, finding.title),
+            Tone::Fg,
+        ));
+        for mut line in wrapped(&finding.body, width.saturating_sub(2), Tone::Dim) {
+            line.insert(0, ("  ".to_owned(), Tone::Dim, false));
+            lines.push(line);
+        }
+    }
+    lines.push(Vec::new());
+    lines
+}
+
 fn overview_lines(
     mission: &MissionSnapshot,
     body: &MissionBody,
     width: u16,
     pal: Pal,
 ) -> Vec<Line> {
-    let mut lines = wrapped(&mission.mission.body, width, Tone::Fg);
+    let mut lines = blocking_lines(mission, body, width);
+    lines.extend(wrapped(&mission.mission.body, width, Tone::Fg));
     lines.push(Vec::new());
     lines.push(heading("Done when"));
     lines.extend(
@@ -769,7 +1068,11 @@ fn overview_lines(
     lines
 }
 
-fn activity_lines(body: &MissionBody, pal: Pal) -> Vec<Line> {
+/// The columns a line of Activity keeps for what follows its sentence: two spaces, the
+/// time `log` prints, two spaces and 7 characters of the commit, after the 2 of the bullet.
+const ACTIVITY_TAIL: u16 = 2 + 2 + 20 + 2 + 7;
+
+fn activity_lines(body: &MissionBody, width: u16, pal: Pal) -> Vec<Line> {
     if body.events.is_empty() {
         return vec![text_line(
             body.problem
@@ -778,15 +1081,27 @@ fn activity_lines(body: &MissionBody, pal: Pal) -> Vec<Line> {
             Tone::Dim,
         )];
     }
+    // Below 60 columns the sentence is clipped to a little room all the same.
+    let room = usize::from(width.saturating_sub(ACTIVITY_TAIL)).max(12);
     body.events
         .iter()
         .map(|event| {
+            let said = sentence(&event.record, event.actor);
+            let tone = match said.mood {
+                Mood::Good => Tone::Green,
+                Mood::Bad => Tone::Red,
+                Mood::Held => Tone::Orange,
+                Mood::Plain => Tone::Dim,
+            };
             vec![
                 (format!("{} ", pal.icon(Icon::Bullet)), Tone::Faint, false),
-                (format!("{:<22}", event.name), Tone::Fg, false),
-                (format!("{:<10}", event.actor), Tone::Dim, false),
-                (utc(event.at), Tone::Faint, false),
-                (format!("  {}", event.head), Tone::Faint, false),
+                (clip(&said.text, room), tone, false),
+                (format!("  {}", utc(event.at)), Tone::Faint, false),
+                (
+                    format!("  {}", event.head.chars().take(7).collect::<String>()),
+                    Tone::Faint,
+                    false,
+                ),
             ]
         })
         .collect()
@@ -1246,7 +1561,17 @@ fn draw_browser(
     pal: Pal,
 ) {
     let Some(id) = drive else {
-        put(frame, main, 0, 0, "This mission has no drive.", pal.dim());
+        let text = match ticket.kind {
+            Kind::Session => "This session has no drive.",
+            Kind::Mission
+            | Kind::Drive
+            | Kind::Decision
+            | Kind::Question
+            | Kind::Initiative
+            | Kind::Note
+            | Kind::Other => "This mission has no drive.",
+        };
+        put(frame, main, 0, 0, text, pal.dim());
         return;
     };
     let Some(info) = app
@@ -1417,6 +1742,9 @@ fn question_lines(app: &App, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line>
             ]);
         }
     }
+    if let Body::Links(links) = &ticket.body {
+        lines.extend(link_lines(ticket, links, width, pal));
+    }
     lines.push(Vec::new());
     match &question.answer {
         Some(answer) => {
@@ -1442,16 +1770,15 @@ fn question_lines(app: &App, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line>
     lines
 }
 
-fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Line> {
-    let mut lines = wrapped(&view.body, width, Tone::Fg);
-    if view.links.is_empty() {
-        return lines;
+/// The Links section of a note or a question: each link on a line, the selected one marked.
+/// The selection goes through the links that open a ticket.
+fn link_lines(ticket: &Ticket, links: &[NoteLinkView], width: u16, pal: Pal) -> Vec<Line> {
+    if links.is_empty() {
+        return Vec::new();
     }
-    lines.push(Vec::new());
-    lines.push(heading("Links"));
-    // The selection goes through the links that open a ticket.
+    let mut lines = vec![Vec::new(), heading("Links")];
     let mut openable = 0;
-    for link in &view.links {
+    for link in links {
         let on = link.opens.is_some() && {
             openable += 1;
             openable - 1 == ticket.sel
@@ -1471,6 +1798,98 @@ fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Lin
         ]);
     }
     lines
+}
+
+fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Line> {
+    let mut lines = wrapped(&view.body, width, Tone::Fg);
+    lines.extend(link_lines(ticket, &view.links, width, pal));
+    lines
+}
+
+/// The records an initiative gathers, one row each: the id, the type word, the status and
+/// the title, the selected row highlighted. A link the ledger lacks is faint.
+fn draw_gathers(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
+    let ids = gathered(&app.snapshot, &ticket.id);
+    if ids.is_empty() {
+        put(
+            frame,
+            main,
+            0,
+            0,
+            "This initiative gathers no note.",
+            pal.dim(),
+        );
+        return;
+    }
+    let ledger = &app.snapshot.ledger;
+    for (i, id) in ids.iter().enumerate() {
+        let Ok(y) = u16::try_from(i) else { break };
+        let on = i == ticket.sel;
+        if on {
+            put(
+                frame,
+                main,
+                0,
+                y,
+                &" ".repeat(usize::from(main.width)),
+                pal.sel(),
+            );
+        }
+        let sel = |style: Style| if on { pal.sel() } else { style };
+        // (type word, status, title) of the record, from the ledger.
+        let found: Option<(String, String, String)> = ledger
+            .notes
+            .iter()
+            .find(|note| note.id == *id)
+            .map(|note| {
+                (
+                    note.word.to_owned(),
+                    note.status.to_owned(),
+                    note.title.clone(),
+                )
+            })
+            .or_else(|| {
+                ledger
+                    .questions
+                    .iter()
+                    .find(|question| question.id.to_string() == *id)
+                    .map(|question| {
+                        let state = if question.answer.is_none() {
+                            "open"
+                        } else {
+                            "answered"
+                        };
+                        (
+                            "question".to_owned(),
+                            state.to_owned(),
+                            question.first_line().to_owned(),
+                        )
+                    })
+            });
+        match found {
+            Some((word, status, title)) => {
+                put(frame, main, 1, y, id, sel(pal.fg()));
+                put(frame, main, 11, y, &word, sel(pal.dim()));
+                put(frame, main, 21, y, &status, sel(pal.faint()));
+                put(
+                    frame,
+                    main,
+                    32,
+                    y,
+                    &clip(&title, usize::from(main.width.saturating_sub(33))),
+                    sel(pal.fg()),
+                );
+            }
+            None => put(
+                frame,
+                main,
+                1,
+                y,
+                &format!("{id}  not in the store"),
+                sel(pal.faint()),
+            ),
+        }
+    }
 }
 
 fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head: &Head, pal: Pal) {
@@ -1505,7 +1924,15 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                         pal,
                     );
                 }
-                "Activity" => draw_lines(frame, main, &activity_lines(body, pal), ticket, pal),
+                "Activity" => {
+                    draw_lines(
+                        frame,
+                        main,
+                        &activity_lines(body, main.width, pal),
+                        ticket,
+                        pal,
+                    );
+                }
                 "Sessions" => draw_sessions(frame, main, app, ticket, pal),
                 "Live" => draw_live(frame, main, app, ticket, body, pal),
                 "Phases" => draw_phases(frame, main, app, ticket, body, pal),
@@ -1561,6 +1988,16 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
                 pal,
             );
         }
+        (Body::Session(_), Kind::Session, "Drive") => {
+            draw_browser(
+                frame,
+                main,
+                app,
+                ticket,
+                session_drive(snapshot, &ticket.id),
+                pal,
+            );
+        }
         (Body::Session(body), Kind::Session, _) => {
             draw_session_log(frame, main, ticket, body, pal);
         }
@@ -1568,6 +2005,7 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
             let lines = initiative_overview(snapshot, ticket, main.width, pal);
             draw_lines(frame, main, &lines, ticket, pal);
         }
+        (_, Kind::Initiative, "Gathers") => draw_gathers(frame, main, app, ticket, pal),
         (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),
         // The other kinds have their tabs drawn by the drive and record tickets.
         (_, _, _) => {}
@@ -1596,6 +2034,10 @@ pub(super) fn keys_of_ticket(
         ));
     } else {
         keys.push(("↑↓", "scroll"));
+        // A session's log selects nothing: Enter goes to its mission, when it has one.
+        if ticket.kind == Kind::Session && !ticket.picks(&app.snapshot).is_empty() {
+            keys.push(("⏎", "mission"));
+        }
     }
     let leave = if ticket.file.is_some() {
         "tree"

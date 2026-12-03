@@ -5,15 +5,17 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use minifactory_model::{
-    DriveId, EntityId, FixState, MilestoneSnapshot, MilestoneState, MissionSnapshot, MissionState,
-    SessionId,
+    DriveId, EntityId, Finding, FixState, MilestoneSnapshot, MilestoneState, Mission, MissionEvent,
+    MissionSnapshot, MissionState, Resolution, Role, Scope, SessionId, Verdict,
 };
-use minifactory_store::{DriveSave, Store};
+use minifactory_store::{DriveSave, Record, Store};
 
 use super::model::{Snapshot, detail};
 use super::pages::{SessionCard, sessions};
 use crate::failure::Failure;
-use crate::read::{EventLine, NoteView, events_in, missions_of, note_view_in};
+use crate::read::{
+    EventLine, NoteLinkView, NoteView, link_views, mission_events, missions_of, note_view_in,
+};
 
 /// What a ticket is about. Each kind has its own tabs and properties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,9 +75,9 @@ impl Kind {
                     "Overview", "Activity", "Sessions", "Live", "Drive", "Phases",
                 ],
             },
-            Self::Session => &["Log"],
+            Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
-            Self::Initiative => &["Overview", "Missions"],
+            Self::Initiative => &["Overview", "Gathers", "Missions"],
             Self::Decision | Self::Question | Self::Note | Self::Other => &["Text"],
         }
     }
@@ -92,6 +94,119 @@ impl Kind {
             Self::Note => "Notes",
             Self::Other => "Records",
         }
+    }
+}
+
+/// How a sentence of the Activity tab is toned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mood {
+    Good,
+    Bad,
+    Held,
+    Plain,
+}
+
+/// One event of a mission's log in words, for the Activity tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sentence {
+    pub text: String,
+    pub mood: Mood,
+}
+
+/// The sentence of a record of a mission's log and who wrote it: the actor as `Role`
+/// displays it, `unknown` when the commit names none.
+pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> Sentence {
+    let who = actor.map_or_else(|| "unknown".to_owned(), |role| role.to_string());
+    let plain = |text: String| Sentence {
+        text,
+        mood: Mood::Plain,
+    };
+    let event = match record {
+        Record::Created(_) => return plain(format!("{who} created the mission")),
+        Record::Event(event) => event,
+    };
+    match event {
+        MissionEvent::Validated { .. } => plain(format!("{who} validated it")),
+        MissionEvent::Started { .. } => plain(format!("{who} started the first milestone")),
+        MissionEvent::ReviewRequested { .. } => plain(format!("{who} asked for a review")),
+        MissionEvent::Verdict {
+            verdict,
+            fixes,
+            findings,
+            ..
+        } => match verdict {
+            Verdict::Valid => Sentence {
+                text: format!("{who}: valid"),
+                mood: Mood::Good,
+            },
+            Verdict::NotValid => {
+                let text = if !fixes.is_empty() {
+                    format!(
+                        "{who}: not valid, a fix round of {}",
+                        counted(fixes.len(), "item")
+                    )
+                } else if !findings.is_empty() {
+                    format!(
+                        "{who}: not valid after the last round, {}",
+                        counted(findings.len(), "finding")
+                    )
+                } else {
+                    format!("{who}: not valid")
+                };
+                Sentence {
+                    text,
+                    mood: Mood::Bad,
+                }
+            }
+        },
+        MissionEvent::Resolved { resolution, .. } => match resolution {
+            Resolution::Done => Sentence {
+                text: format!("{who} resolved it: done"),
+                mood: Mood::Good,
+            },
+            Resolution::Abandoned => plain(format!("{who} resolved it: abandoned")),
+        },
+        MissionEvent::Held { reason, next, .. } => Sentence {
+            text: format!("{who} held it: {reason} · next {next}"),
+            mood: Mood::Held,
+        },
+        MissionEvent::Released { .. } => plain(format!("{who} released it")),
+        MissionEvent::Abandoned { .. } => plain(format!("{who} abandoned it")),
+        MissionEvent::Conflicted { paths, fix, .. } => {
+            let text = if paths.is_empty() {
+                format!("merge conflicted: merge round opened with {fix}")
+            } else {
+                format!(
+                    "merge conflicted in {}: merge round opened with {fix}",
+                    paths.join(", ")
+                )
+            };
+            Sentence {
+                text,
+                mood: Mood::Bad,
+            }
+        }
+    }
+}
+
+/// `1 item`, `2 items`.
+pub fn counted(count: usize, word: &str) -> String {
+    format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+}
+
+/// The findings the last `not valid` verdict kept, from `events` newest first: none when
+/// the last verdict is any other, or when the log holds no verdict.
+pub fn last_findings(events: &[EventLine]) -> Option<&[Finding]> {
+    let (verdict, findings) = events.iter().find_map(|line| match &line.record {
+        Record::Event(MissionEvent::Verdict {
+            verdict, findings, ..
+        }) => Some((verdict, findings)),
+        // Any other event is no verdict, which is all this looks for.
+        Record::Created(_) | Record::Event(_) => None,
+    })?;
+    match verdict {
+        Verdict::NotValid => Some(findings.as_slice()),
+        Verdict::Valid => None,
     }
 }
 
@@ -145,6 +260,8 @@ pub struct MissionBody {
 pub struct SessionBody {
     /// The end of the log as `minifactory logs` shows it; none when it has no log.
     pub lines: Option<Vec<String>>,
+    /// What the drive bound to the session holds, when it has one.
+    pub drive: Option<DriveBody>,
     pub problem: Option<String>,
 }
 
@@ -170,6 +287,8 @@ pub enum Body {
     Session(SessionBody),
     Drive(Box<DriveBody>),
     Note(Box<NoteView>),
+    /// The links of a question, worded as a note's.
+    Links(Vec<NoteLinkView>),
 }
 
 /// An open ticket and the place in it.
@@ -276,7 +395,8 @@ impl Ticket {
             Kind::Session => Body::Session(read_session(snapshot, &self.id)),
             Kind::Drive => Body::Drive(Box::new(read_drive_ticket(snapshot, &self.id))),
             Kind::Note => read_note(snapshot, &self.id),
-            Kind::Decision | Kind::Question | Kind::Initiative => Body::Nothing,
+            Kind::Question => read_question(snapshot, &self.id),
+            Kind::Decision | Kind::Initiative => Body::Nothing,
         };
         let rows = self.rows(snapshot);
         self.sel = self.sel.min(rows.saturating_sub(1));
@@ -329,12 +449,25 @@ impl Ticket {
                 .map(|card| card.id)
                 .collect(),
             (Kind::Initiative, "Missions") => initiative_missions(snapshot, &self.id),
-            (Kind::Note, _) => match &self.body {
+            // The session's mission: the one record a log has to open.
+            (Kind::Session, "Log") => snapshot
+                .sessions
+                .iter()
+                .find(|session| session.id.to_string() == self.id)
+                .and_then(|session| session.mission)
+                .map(|mission| mission.to_string())
+                .filter(|mission| snapshot.missions.contains_key(mission))
+                .into_iter()
+                .collect(),
+            // Every record gathered: one the ledger lacks opens nothing when picked.
+            (Kind::Initiative, "Gathers") => gathered(snapshot, &self.id),
+            (Kind::Note | Kind::Question, _) => match &self.body {
                 Body::Note(view) => view
                     .links
                     .iter()
                     .filter_map(|link| link.opens.clone())
                     .collect(),
+                Body::Links(links) => links.iter().filter_map(|link| link.opens.clone()).collect(),
                 Body::Nothing
                 | Body::Text(_)
                 | Body::Mission(_)
@@ -345,11 +478,33 @@ impl Ticket {
         }
     }
 
+    /// The records the links of the body open, which the selection of a note or a question
+    /// goes through.
+    fn picks_in_body(&self) -> Vec<&str> {
+        match &self.body {
+            Body::Note(view) => view
+                .links
+                .iter()
+                .filter_map(|link| link.opens.as_deref())
+                .collect(),
+            Body::Links(links) => links
+                .iter()
+                .filter_map(|link| link.opens.as_deref())
+                .collect(),
+            Body::Nothing
+            | Body::Text(_)
+            | Body::Mission(_)
+            | Body::Session(_)
+            | Body::Drive(_) => Vec::new(),
+        }
+    }
+
     /// The drive the tab shows: the ticket's own, or the mission's.
     pub fn drive_body(&self) -> Option<&DriveBody> {
         match (&self.body, self.kind) {
             (Body::Drive(drive), Kind::Drive) => Some(drive),
             (Body::Mission(mission), Kind::Mission) => mission.drive.as_ref(),
+            (Body::Session(session), Kind::Session) => session.drive.as_ref(),
             _ => None,
         }
     }
@@ -358,7 +513,7 @@ impl Ticket {
     pub fn browses(&self) -> bool {
         matches!(
             (self.kind, self.tab_name()),
-            (Kind::Drive, "Files") | (Kind::Mission, "Drive")
+            (Kind::Drive, "Files") | (Kind::Mission | Kind::Session, "Drive")
         )
     }
 
@@ -384,11 +539,8 @@ impl Ticket {
             return self.file.is_none();
         }
         match (self.kind, self.tab_name()) {
-            (Kind::Mission, "Sessions") | (Kind::Initiative, "Missions") => true,
-            (Kind::Note, _) => matches!(
-                &self.body,
-                Body::Note(view) if view.links.iter().any(|link| link.opens.is_some())
-            ),
+            (Kind::Mission, "Sessions") | (Kind::Initiative, "Gathers" | "Missions") => true,
+            (Kind::Note | Kind::Question, _) => !self.picks_in_body().is_empty(),
             _ => false,
         }
     }
@@ -397,7 +549,7 @@ impl Ticket {
     pub fn is_log(&self) -> bool {
         matches!(
             (self.kind, self.tab_name()),
-            (Kind::Mission, "Live") | (Kind::Session, _)
+            (Kind::Mission, "Live") | (Kind::Session, "Log")
         )
     }
 
@@ -488,6 +640,17 @@ pub fn mission_sessions(snapshot: &Snapshot, mission: &str) -> Vec<Vec<SessionCa
         .collect()
 }
 
+/// The records an initiative gathers, in the order of its links.
+pub fn gathered(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
+    snapshot
+        .ledger
+        .initiatives
+        .iter()
+        .find(|found| found.id.to_string() == initiative)
+        .map(|found| found.links.iter().map(ToString::to_string).collect())
+        .unwrap_or_default()
+}
+
 /// The missions of an initiative, in identifier order.
 pub fn initiative_missions(snapshot: &Snapshot, initiative: &str) -> Vec<String> {
     snapshot
@@ -548,7 +711,7 @@ fn mission_body(snapshot: &Snapshot, id: &str) -> Result<MissionBody, Failure> {
     Ok(MissionBody {
         milestones,
         rounds: rounds_of(&store, mission)?,
-        events: newest_first(events_in(&store, EntityId::Mission(definition.id))?),
+        events: newest_first(mission_events(&store, definition.id)?),
         live: live_of(snapshot, &store, definition.id)?,
         // Only a done mission can have been merged; a store that cannot say has not merged.
         merged: mission.state == MissionState::Done
@@ -634,17 +797,42 @@ fn live_of(
     }))
 }
 
+/// The drive of scope `session` bound to the session `id`: the lowest identifier when
+/// several are.
+pub fn session_drive(snapshot: &Snapshot, id: &str) -> Option<DriveId> {
+    snapshot
+        .ledger
+        .drives
+        .iter()
+        .filter(|info| {
+            info.drive.scope == Scope::Session
+                && info
+                    .drive
+                    .session
+                    .is_some_and(|session| session.to_string() == id)
+        })
+        .map(|info| info.drive.id)
+        .min()
+}
+
 fn read_session(snapshot: &Snapshot, id: &str) -> SessionBody {
     let Ok(session) = id.parse::<SessionId>() else {
         return SessionBody::default();
     };
-    match store_of(snapshot).and_then(|store| crate::logs::shown(&store, session, LOG_KEPT)) {
-        Ok(lines) => SessionBody {
+    let read = store_of(snapshot).and_then(|store| {
+        let lines = crate::logs::shown(&store, session, LOG_KEPT)?;
+        let drive = session_drive(snapshot, id).map(|drive| read_drive(snapshot, &store, drive));
+        Ok((lines, drive))
+    });
+    match read {
+        Ok((lines, drive)) => SessionBody {
             lines,
+            drive,
             problem: None,
         },
         Err(failure) => SessionBody {
             lines: None,
+            drive: None,
             problem: Some(said(&failure)),
         },
     }
@@ -758,6 +946,22 @@ fn read_drive_ticket(snapshot: &Snapshot, id: &str) -> DriveBody {
             problem: Some(said(&failure)),
             ..DriveBody::default()
         },
+    }
+}
+
+fn read_question(snapshot: &Snapshot, id: &str) -> Body {
+    let Some(question) = snapshot
+        .ledger
+        .questions
+        .iter()
+        .find(|question| question.id.to_string() == id)
+        .filter(|question| !question.links.is_empty())
+    else {
+        return Body::Nothing;
+    };
+    match store_of(snapshot) {
+        Ok(store) => Body::Links(link_views(&store, &question.links)),
+        Err(failure) => Body::Text(said(&failure)),
     }
 }
 

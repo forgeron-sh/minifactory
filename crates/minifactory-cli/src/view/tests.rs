@@ -106,6 +106,145 @@ impl Fixture {
         (id, ids)
     }
 
+    /// A draft mission with the globs `touches` and the decisions `decided`, which the
+    /// ledger may not hold.
+    pub fn mission_scoped(&self, title: &str, touches: &[&str], decided: &[&str]) -> MissionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<MissionId>(human).expect("id");
+        let mut definition = Mission::new(id, title).with_body("Scoped.\n");
+        definition.touches = touches.iter().map(|glob| (*glob).to_owned()).collect();
+        definition.decided = decided
+            .iter()
+            .map(|decision| decision.parse().expect("a decision id"))
+            .collect();
+        self.store
+            .append::<MissionSnapshot>(id, None, &Record::Created(definition), human)
+            .expect("mission");
+        id
+    }
+
+    /// A session of `role` on `mission` that recorded a fix `round`, an `agent` session and
+    /// the agent session it `resumed`.
+    pub fn session_detailed(
+        &self,
+        mission: MissionId,
+        role: Role,
+        started: u64,
+        (agent, resumed, round): (Option<&str>, Option<&str>, Option<u8>),
+    ) -> SessionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<SessionId>(human).expect("id");
+        let mut definition =
+            Session::start(id, mission, role, "laptop", at(started), 300).expect("start");
+        definition.agent_session = agent.map(|text| text.parse().expect("a UUID"));
+        definition.resumed = resumed.map(|text| text.parse().expect("a UUID"));
+        definition.round = round;
+        self.store
+            .append::<Session>(id, None, &Record::Created(definition), human)
+            .expect("session");
+        id
+    }
+
+    /// The drive of `session`, written by its role, holding `files` (path, text) in one save.
+    pub fn session_drive(
+        &self,
+        session: SessionId,
+        files: &[(&str, &str)],
+    ) -> minifactory_model::DriveId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self
+            .store
+            .allocate::<minifactory_model::DriveId>(human)
+            .expect("id");
+        self.store
+            .append::<minifactory_model::Drive>(
+                id,
+                None,
+                &Record::Created(minifactory_model::Drive::for_session(
+                    id,
+                    "a session drive",
+                    session,
+                    Role::Coder,
+                )),
+                human,
+            )
+            .expect("drive");
+        if !files.is_empty() {
+            let folder = tempfile::tempdir().expect("folder");
+            for (path, text) in files {
+                std::fs::write(folder.path().join(path), text).expect("file");
+            }
+            self.store
+                .save_drive(id, folder.path(), Role::Coder, None, "a save")
+                .expect("saved");
+        }
+        id
+    }
+
+    /// A draft initiative gathering the records `links` name, in that order; the store need
+    /// not hold them.
+    pub fn initiative_gathering(
+        &self,
+        title: &str,
+        links: &[&str],
+    ) -> minifactory_model::InitiativeId {
+        use minifactory_model::{Initiative, InitiativeId};
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<InitiativeId>(human).expect("id");
+        let definition = Initiative::new(id, title, "A goal.")
+            .expect("initiative")
+            .with_links(
+                links
+                    .iter()
+                    .map(|link| link.parse().expect("an entity id"))
+                    .collect(),
+            )
+            .expect("links");
+        self.store
+            .append::<Initiative>(id, None, &Record::Created(definition), human)
+            .expect("created");
+        id
+    }
+
+    /// A question asked on `mission` by `session` that holds `links`, written by the rule
+    /// `rule` when there is one.
+    pub fn question_linked(
+        &self,
+        mission: MissionId,
+        session: SessionId,
+        text: &str,
+        links: Vec<minifactory_model::note::NoteLink>,
+        rule: Option<&str>,
+    ) -> QuestionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<QuestionId>(human).expect("id");
+        let mut question = Question::write(
+            id,
+            minifactory_model::note::NoteAuthor {
+                role: Role::Coder,
+                session: Some(session),
+            },
+            Some(minifactory_model::note::SessionPlace {
+                mission,
+                initiative: None,
+            }),
+            minifactory_model::note::NoteScope::Mission(mission),
+            false,
+            links,
+            text,
+            Vec::new(),
+            at(self.now.as_unix_seconds() - 5),
+        )
+        .expect("question");
+        question.rule = rule.map(|name| {
+            minifactory_model::rule::RuleName::try_from(name.to_owned()).expect("a rule name")
+        });
+        self.store
+            .append::<Question>(id, None, &Record::Created(question), human)
+            .expect("asked");
+        id
+    }
+
     /// A branch for `mission` with nothing the base lacks: its merge is done.
     pub fn merge_branch(&self, mission: MissionId) {
         git(

@@ -312,19 +312,22 @@ fn the_activity_tab_lists_the_events_of_log_newest_first() {
         let mut after = 0;
         for event in events.iter().rev() {
             // event <id> <name> <time> <head> <actor>
-            let [_, event_id, name, time, head, actor] = event.as_slice() else {
+            let [_, event_id, _, time, head, _] = event.as_slice() else {
                 panic!("{event:?}");
             };
             assert_eq!(event_id, id);
+            // The sentences are checked in `ticket_facts_tests`: here, the time and the
+            // 7-character commit of each event, newest first.
+            let head = &head[..7];
             let found = lines
                 .iter()
                 .enumerate()
                 .skip(after)
                 .find(|(_, line)| {
                     let mut from = 0;
-                    [name, actor, time, head].iter().all(|word| {
+                    [time.as_str(), head].iter().all(|word| {
                         line.get(from..)
-                            .and_then(|rest| rest.find(word.as_str()))
+                            .and_then(|rest| rest.find(word))
                             .is_some_and(|at| {
                                 from += at + word.len();
                                 true
@@ -477,7 +480,7 @@ fn a_session_ticket_shows_its_log_and_its_facts() {
         "coder".to_owned(),
         "laptop".to_owned(),
         "MIS-0001".to_owned(),
-        crate::time::utc(facts.started_at),
+        format!("started {}", crate::time::readable(facts.started_at)),
         super::model::span(f.now.as_unix_seconds() - facts.started_at.as_unix_seconds()),
     ] {
         assert!(screen.contains(&word), "{word}:\n{screen}");
@@ -510,8 +513,9 @@ fn an_initiative_ticket_has_its_overview_and_its_missions() {
         screen.contains("2/4 merged"),
         "progress in the properties:\n{screen}"
     );
-    press_all(&mut app, vec![key(KeyCode::Tab)]);
-    assert_eq!(app.tickets.last().expect("a ticket").tab, 1);
+    // Gathers is the second tab (MIS-0121): the missions are the third.
+    press_all(&mut app, vec![key(KeyCode::Tab), key(KeyCode::Tab)]);
+    assert_eq!(app.tickets.last().expect("a ticket").tab, 2);
     let screen = screen_of(&render(&app, 170, 40, false));
     // Four missions of the initiative, as rows with their glyph, id and title.
     let rows = screen

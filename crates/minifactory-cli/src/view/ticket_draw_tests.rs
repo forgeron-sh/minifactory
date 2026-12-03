@@ -195,6 +195,6 @@ fn a_mission_ticket_has_its_eight_properties_in_order_and_none_where_a_value_is_
     let app = opened(&f, '4', "MIS-0005");
     let screen = screen_of(&render(&app, 170, 40, false));
     let nones = screen.lines().filter(|row| row.contains("  none")).count();
-    // Lane, difficulty, model, initiative and drive.
-    assert_eq!(nones, 5, "{screen}");
+    // Lane, difficulty, model, initiative and drive, and the Touches and Decided cards.
+    assert_eq!(nones, 7, "{screen}");
 }

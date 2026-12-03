@@ -10,11 +10,11 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
-    Timestamp, TrapId, parse_state,
+    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, Mission, MissionEvent,
+    MissionId, MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Role, Scope,
+    Session, SessionId, Timestamp, TrapId, parse_state,
 };
-use minifactory_store::{Logged, RecordOf, Store, StoreError};
+use minifactory_store::{Logged, Record, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -798,28 +798,33 @@ fn note_view(
             .into_iter()
             .map(|(name, value)| (name, value.unwrap_or("none").to_owned()))
             .collect(),
-        links: base
-            .links
-            .iter()
-            .map(|link| match link {
-                NoteLink::Entity(entity) => {
-                    let row = entity_link(store, "about", *entity).row;
-                    NoteLinkView {
-                        text: format!("{}  {}", row.id, row.title),
-                        opens: Some(entity.to_string()),
-                    }
-                }
-                NoteLink::Drive { drive, path } => NoteLinkView {
-                    text: format!("{drive}:{path}"),
-                    opens: Some(drive.to_string()),
-                },
-                NoteLink::Code { path, commit } => NoteLinkView {
-                    text: format!("{path} at {commit}"),
-                    opens: None,
-                },
-            })
-            .collect(),
+        links: link_views(store, &base.links),
     }
+}
+
+/// The links of a note or of a question as the view's ticket words them, one line each: an
+/// entity as its row, a drive file as `DRV-ID:path`, a file of the code as `path at commit`.
+pub(crate) fn link_views(store: &Store, links: &[NoteLink]) -> Vec<NoteLinkView> {
+    links
+        .iter()
+        .map(|link| match link {
+            NoteLink::Entity(entity) => {
+                let row = entity_link(store, "about", *entity).row;
+                NoteLinkView {
+                    text: format!("{}  {}", row.id, row.title),
+                    opens: Some(entity.to_string()),
+                }
+            }
+            NoteLink::Drive { drive, path } => NoteLinkView {
+                text: format!("{drive}:{path}"),
+                opens: Some(drive.to_string()),
+            },
+            NoteLink::Code { path, commit } => NoteLinkView {
+                text: format!("{path} at {commit}"),
+                opens: None,
+            },
+        })
+        .collect()
 }
 
 /// The note `id` as its ticket shows it; none when `id` is not a note of one of the six
@@ -1140,25 +1145,28 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
     }
 }
 
-/// An event of one entity as the view's Activity tab shows it: the fields of the line `log`
-/// prints for it.
+/// An event of a mission as the view's Activity tab shows it: its record as the model
+/// types it, so the tab can say it in words, and what `log` prints beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EventLine {
-    pub(crate) name: String,
     pub(crate) at: Timestamp,
     pub(crate) head: String,
-    pub(crate) actor: String,
+    /// Who wrote the commit; none when it names no role.
+    pub(crate) actor: Option<Role>,
+    pub(crate) record: Record<Mission, MissionEvent>,
 }
 
-/// The events of the entity `id`, oldest first, as `log` reads them.
-pub(crate) fn events_in(store: &Store, id: EntityId) -> Result<Vec<EventLine>, Failure> {
-    Ok(events_of_any(store, id)?
+/// The events of the mission `id`, oldest first, as `log MIS-ID` reads them.
+pub(crate) fn mission_events(store: &Store, id: MissionId) -> Result<Vec<EventLine>, Failure> {
+    Ok(store
+        .log::<MissionSnapshot>(id)
+        .map_err(|err| shown::unreadable(&id, &err))?
         .into_iter()
-        .map(|event| EventLine {
-            name: event.name(),
-            actor: event.actor(),
-            at: event.logged.at,
-            head: event.logged.head.to_string(),
+        .map(|logged| EventLine {
+            at: logged.at,
+            head: logged.head.to_string(),
+            actor: logged.actor,
+            record: logged.record,
         })
         .collect())
 }
