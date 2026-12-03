@@ -807,6 +807,6 @@ fn a_project_opened_from_view_all_without_authority_warns_on_row_4_of_the_sideba
     repo.agent(Some(AGENT));
     let screen = opened_with(&repo, vec![]);
     let row = screen.lines().nth(4).unwrap_or_default();
-    assert!(row.trim_start().starts_with("! no authority"), "{screen}");
-    assert!(row.contains("Project"), "{screen}");
+    // The glyph is the Alert icon of the default icon set.
+    assert!(row.contains("no authority +4 · Project"), "{screen}");
 }

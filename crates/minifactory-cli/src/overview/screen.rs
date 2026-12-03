@@ -23,6 +23,7 @@ use crate::session::Raised;
 use crate::time::utc;
 use crate::view::act::Act;
 use crate::view::model::{Snapshot, read};
+use crate::view::project;
 use crate::view::{Context, Exit, Input, Next, REFRESH, World, event_loop, interrupts};
 
 const CONFIRM: &str =
@@ -201,7 +202,14 @@ struct Opened<'a> {
 
 impl World for Opened<'_> {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
-        read(&self.store, now)
+        let mut snapshot = read(&self.store, now)?;
+        let agent = self
+            .agent
+            .as_ref()
+            .map(PathBuf::as_path)
+            .map_err(|why| why.as_str());
+        snapshot.project = Some(project::read(&self.store, agent));
+        Ok(snapshot)
     }
 
     fn carry(&mut self, _act: &Act) -> Result<Output> {

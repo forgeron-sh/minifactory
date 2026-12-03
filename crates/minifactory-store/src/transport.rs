@@ -386,6 +386,9 @@ impl Store {
         if moves.is_empty() {
             return;
         }
+        // Exception to the rule on discarded results, as CLAUDE.md allows once, here: the
+        // push has landed, so reporting its success as a failure would be false, and a
+        // record that missed only reads as unsent until the next fetch or push.
         match self.transact(&moves) {
             Ok(()) | Err(_) => {}
         }
@@ -404,6 +407,9 @@ impl Store {
         if deletions.is_empty() {
             return;
         }
+        // Exception to the rule on discarded results, as at `record_sent`: the
+        // push has landed, so reporting its success as a failure would be false, and a
+        // deletion that missed only reads as unsent until the next fetch or push.
         match self.delete_refs(&deletions) {
             Ok(()) | Err(_) => {}
         }
