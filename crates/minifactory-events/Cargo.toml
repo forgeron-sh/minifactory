@@ -1,0 +1,36 @@
+[package]
+name = "minifactory-events"
+version = "0.1.0"
+description = "Minifactory's local warehouse of events (DEC-0090): append, scrub, ingest, compact, query, alert."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The envelope, its validation and the registry of types.
+minifactory-model = { path = "../minifactory-model" }
+# The events are JSON lines and their payloads stay as the producer wrote them.
+serde.workspace = true
+serde_json.workspace = true
+# `sources.toml` and the alert rules.
+toml.workspace = true
+# Typed errors, as the code rules ask of libraries.
+thiserror.workspace = true
+# The scrubber's secret patterns, after gitleaks' rules: linear-time matching, so a
+# long payload cannot stall ingest. The Rust project's own crate. MIT or Apache-2.0.
+regex = "1"
+# Joinable identifiers become an HMAC-SHA256 under a key of the warehouse, so they still
+# join without being readable. RustCrypto's audited implementations, at matching digest
+# versions. MIT or Apache-2.0.
+sha2 = "0.11"
+hmac = "0.13"
+# The random bits of a ULID and of the warehouse's HMAC key. Already in the tree.
+getrandom = "0.4"
+
+[dev-dependencies]
+# Each test works in a warehouse of its own, in a directory removed afterwards.
+tempfile.workspace = true
