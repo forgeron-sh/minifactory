@@ -761,7 +761,8 @@ fn a_refused_event_leaves_the_risk_as_it_was() {
     for event in every_event() {
         let closed = closed(RiskStatus::Obsolete, HUMAN, Some("Gone."));
         let before = closed.clone();
-        let _ = closed.apply(&event);
+        // Accepted or refused, `apply` builds a new risk: whichever, this one stays.
+        drop(closed.apply(&event));
         assert_eq!(closed, before);
     }
 }

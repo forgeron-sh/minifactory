@@ -1210,7 +1210,10 @@ impl Back {
 
 impl Drop for Back {
     fn drop(&mut self) {
-        let _ = std::env::set_current_dir(&self.0);
+        // A drop cannot fail the test; the next test that needs the directory will.
+        if let Err(err) = std::env::set_current_dir(&self.0) {
+            eprintln!("cannot go back to {}: {err}", self.0.display());
+        }
     }
 }
 
