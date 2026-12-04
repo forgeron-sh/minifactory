@@ -9,8 +9,8 @@ Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode on
 | Family | Entities | Nature | Where |
 | --- | --- | --- | --- |
 | History | Decision, Note, Signal | written once; a status moves, the text is replaced, never edited | store |
-| Current state | Product map: identity, concepts, features, architecture, tech | one entry per thing, always "true now" | store |
-| Work | Initiative, Pitch, Mission, Release, Workspace | a life cycle | store |
+| Current state | Product map: identity, features, concepts. Stack: architecture, tech | one entry per thing, always "true now" | store |
+| Work | Initiative, Pitch, Mission, Release, Workspace, Bench | a life cycle | store |
 
 The code and what runs against it (tests, checks, outcome checks) stay in the tree. A session gets a local, read-only view of the store in `.minifactory/`, built for its role and mission (the Context tab of a session).
 
@@ -34,6 +34,14 @@ Ideation ─► Conception ─► Planning ─► Integration ─► Outcome rev
 - **Outcome** is what a mission shows it did: terminal frames, screenshots, a benchmark, each pinned to a commit. Evidence at an older commit stays readable and does not count (Blume's rule). The **Outcome review** is an optional human step between the review and the merge. It runs when something asks for it: the mission (`outcome_review = "visual"`), its pitch, a project setting that sends every mission there, or an agent that asks for a human. Otherwise the mission goes from a valid review to the merge as today.
 - **Release** gathers initiatives and missions. Its bump and the skeleton of its notes are computed from the map deltas of its missions, as Changesets computes them from intent recorded with the work. Frozen, its unfinished missions slip to the next release (Linear's default). A candidate's outcome checks run on its exact commit. Cutting it is a human gate; the factory then makes the tag and the GitHub release, which is a view, never the source.
 
+## Stack and the Bench
+
+The product and the technical side are apart. The Map says what the product does and for whom; the Stack says what it is made with: the architecture, the tech radar, and the Bench.
+
+A **bench** answers "which technology for this problem?" before anyone builds on one, as `forgeron-sh/bench` does for its own stack. The human, the product role or the steward states the problem. Its constraints come from the decisions and the tech radar, its criteria are weighted (`must`, `high`, `low`). Research drops the candidates that break a constraint, each with its reason. A spike session per surviving candidate does the same small task in a throwaway worktree, measured by the same script: lines, binary size, build time, tests passed. The bench recommends, with its confidence; a human chooses (`minifactory bench choose`), and the choice is written as a proposed decision and tech radar entries. A bench is technical and ends in a decision; a workspace is product and ends in a chosen variant.
+
+Its states: `asked`, `researching`, `spiking`, `recommended` (in the Inbox), `decided`, `dropped`.
+
 ## Signals and the optimizer
 
 Signals are about the factory, not the code.
@@ -47,7 +55,7 @@ Signals are about the factory, not the code.
 
 Decisions and questions are two types of note, beside defects, debt, risks, traps, ideas, research and watch. Notes is one page with all of them; under it in the sidebar, each type has its own page, and a decision or a question keeps its own ticket. One place answers "what has been written down about this", whatever its type.
 
-The sidebar has four sections: Product (map, shaping, workspaces, releases), Coders (initiatives, missions), Factory (sessions, signals, drives) and Ledger (notes).
+The sidebar has five sections: Product (map, shaping, workspaces, releases), Stack (architecture, tech, bench), Build (initiatives, missions), Factory (sessions, signals, drives) and Ledger (notes).
 
 ## Smaller additions
 

@@ -4,8 +4,10 @@
 view-shell.py is the accepted reference for the view (DEC-0060 to DEC-0062) and is left as
 it is. This copy adds what no decision settles yet, to discuss before any is written:
 
-  Product map   identity, concepts, features, architecture, tech: what the product is now,
-                in the store, edited through deltas that missions carry
+  Product map   identity, features, concepts: what the product is now, in the store,
+                edited through deltas that missions carry
+  Stack         the technical side, apart from the product: architecture, the tech radar,
+                and the Bench, where a problem gets a technology through research and spikes
   Shaping       ideation and conception: idea, exploring, shaped, then a human bet; a pitch
                 holds the problem, the appetite, the sketch, its research and its workspaces
   Workspaces    tools to build the product before the code: prototypes, concepts,
@@ -25,8 +27,8 @@ Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a N
        python3 factory-shell.py --plain    Unicode only      --ascii   ASCII only
 
 Keys
-  1-9, 0     Home, Inbox, Map, Shaping, Workspaces, Releases, Initiatives, Missions, Sessions; 0 Settings
-             (Signals, Drives, and Notes with a page for each type, from the sidebar)
+  1-9, 0     Home, Inbox, Map, Shaping, Releases, Bench, Missions, Sessions, Notes; 0 Settings
+             (the other pages from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
   tab ⇧tab   saved views, the sections of Map and Signals, the tabs of a ticket
@@ -304,6 +306,7 @@ VIEW_FIELDS = {
     "releases": [("state", ["planned", "frozen", "candidate", "released"])],
     "workspaces": [("kind", ["prototype", "concept", "benchmark"]), ("status", list(WORKSPACE_STYLE))],
     "questions": [("state", ["open", "answered"]), ("asked_by", ["coder", "reviewer", "fixer"])],
+    "bench": [("state", ["asked", "researching", "spiking", "recommended", "decided", "dropped"]), ("asked_by", ["human", "product", "steward"])],
     **{key: [("state", ["open", "active", "fixed", "obsolete"])] for key, _, _ in NOTE_PAGES if key.startswith("note_")},
 }
 DEFAULT_VIEWS = {
@@ -328,6 +331,9 @@ DEFAULT_VIEWS = {
                    ("Concepts", {"kind": {"concept"}}), ("Benchmarks", {"kind": {"benchmark"}}),
                    ("Archived", {"status": {"archived"}})],
     "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}})],
+    "bench": [("All", {"state": {"asked", "researching", "spiking", "recommended", "decided"}}),
+              ("Open", {"state": {"asked", "researching", "spiking", "recommended"}}),
+              ("To choose", {"state": {"recommended"}}), ("Decided", {"state": {"decided"}})],
     **{key: [("All", {}), ("Open", {"state": {"open", "active"}}), ("Closed", {"state": {"fixed", "obsolete"}})]
        for key, _, _ in NOTE_PAGES if key.startswith("note_")},
 }
@@ -442,6 +448,84 @@ TECH = [
     {"name": "unicode-segmentation crate", "ring": "hold", "why": "DEC-0004"},
 ]
 
+
+# A bench answers "which technology for this problem?" before anyone builds on one, as
+# forgeron-sh/bench does for its own stack. The human states the problem; the constraints
+# come from the decisions and the tech radar; research drops what breaks them; a spike
+# session per surviving candidate does the same small task in a throwaway worktree, measured
+# by the same script; the bench recommends, a human chooses, and the choice becomes a
+# proposed decision and a tech radar entry. A bench is technical; a workspace is product.
+BENCH_STYLE = {"asked": "dim", "researching": "yellow", "spiking": "accent", "recommended": "violet",
+               "decided": "green", "dropped": "faint"}
+BENCHES = [
+    {"id": "BEN-0003", "title": "Parse the command-line flags", "state": "recommended", "age": "40m",
+     "asked_by": "human", "for": ["PIT-0001", "MIS-0011"],
+     "problem": "wc-lite takes -l, -w, -c, combined (-lw), --help and file names after --. The parser must "
+                "refuse an unknown flag with a message that names it.",
+     "constraints": [("DEC-0001", "std only, no crate"), ("RES-0002", "flags print in GNU wc's order"),
+                     ("you", "an unknown flag is refused, and the message names it")],
+     "criteria": [("fits the constraints", "must"), ("lines to maintain", "high"), ("error messages", "high"),
+                  ("binary size", "low")],
+     "research": ["RES-0004"],
+     "candidates": [
+         {"name": "hand-rolled on std::env::args", "verdict": "spiked", "session": "SES-0031",
+          "measures": {"lines": "118", "binary": "412 kB", "build": "0.9 s", "tests": "14/14"}, "score": 9,
+          "note": "combined flags take 20 lines; messages are ours"},
+         {"name": "lexopt", "verdict": "spiked", "session": "SES-0032",
+          "measures": {"lines": "64", "binary": "431 kB", "build": "2.1 s", "tests": "14/14"}, "score": 6,
+          "note": "half the lines, but a crate: needs DEC-0001 revisited"},
+         {"name": "clap (derive)", "verdict": "dropped", "session": None, "measures": {}, "score": None,
+          "note": "research: 1.1 MB binary and 9 s build for 3 flags; breaks DEC-0001"},
+         {"name": "pico-args", "verdict": "dropped", "session": None, "measures": {}, "score": None,
+          "note": "research: no combined short flags (-lw)"},
+     ],
+     "recommend": {"choice": "hand-rolled on std::env::args",
+                   "why": "the only candidate that keeps DEC-0001; 118 lines and 14 of 14 scenario tests pass",
+                   "confidence": "high: two spikes measured with the same script",
+                   "then": ["DEC-0005 proposed: flags are parsed by hand, on std only",
+                            "tech radar: hand-rolled flags adopt, lexopt assess, clap hold"]}},
+    {"id": "BEN-0004", "title": "Write the JSON output", "state": "spiking", "age": "12m",
+     "asked_by": "product", "for": ["PIT-0004"],
+     "problem": "--json prints one object per file, as WSP-0003's variant A. Names of files that are not "
+                "UTF-8 must survive.",
+     "constraints": [("DEC-0001", "std only, no crate"), ("WSP-0003", "the shape of variant A")],
+     "criteria": [("fits the constraints", "must"), ("escapes correctly", "must"), ("speed on 1 000 files", "medium")],
+     "research": ["WAT-0001"],
+     "candidates": [
+         {"name": "a small writer on std::fmt", "verdict": "spiking", "session": "SES-0034",
+          "measures": {"lines": "71", "tests": "9/12"}, "score": None, "note": "escaping of control characters left"},
+         {"name": "serde_json", "verdict": "dropped", "session": None, "measures": {}, "score": None,
+          "note": "research: on hold by DEC-0001"},
+         {"name": "miniserde", "verdict": "dropped", "session": None, "measures": {}, "score": None,
+          "note": "research: a crate as well, and no raw bytes for names"},
+     ], "recommend": None},
+    {"id": "BEN-0005", "title": "Read a 2 GB file without holding it in memory", "state": "researching", "age": "5m",
+     "asked_by": "steward", "for": ["RSK-0001"],
+     "problem": "wc-lite reads the whole file before counting. A 2 GB file takes 2 GB of memory.",
+     "constraints": [("DEC-0001", "std only, no crate"), ("CPT-0003", "a CRLF split across two chunks is one line end")],
+     "criteria": [("memory under 16 MB", "must"), ("speed", "high")],
+     "research": [],
+     "candidates": [
+         {"name": "BufReader in 64 kB chunks", "verdict": "candidate", "session": None, "measures": {}, "score": None, "note": ""},
+         {"name": "memmap2", "verdict": "candidate", "session": None, "measures": {}, "score": None,
+          "note": "a crate, and unsafe"},
+     ], "recommend": None},
+    {"id": "BEN-0002", "title": "Find word boundaries in Unicode text", "state": "decided", "age": "3d",
+     "asked_by": "human", "for": ["FEAT-0004"],
+     "problem": "A word is a run between two Unicode word boundaries (CPT-0002).",
+     "constraints": [("DEC-0001", "std only, no crate")],
+     "criteria": [("UAX #29 tests pass", "must")],
+     "research": ["RES-0001"],
+     "candidates": [
+         {"name": "a table generated from UAX #29 data", "verdict": "chosen", "session": "SES-0012",
+          "measures": {"lines": "240", "tests": "1 823/1 823"}, "score": 8, "note": ""},
+         {"name": "unicode-segmentation", "verdict": "dropped", "session": None, "measures": {}, "score": None,
+          "note": "breaks DEC-0001"},
+     ],
+     "recommend": {"choice": "a table generated from UAX #29 data", "why": "passes the whole UAX #29 test file",
+                   "confidence": "high", "then": ["DEC-0004 rejected the crate"]}},
+]
+BENCH_VERDICT = {"spiked": "accent", "spiking": "yellow", "dropped": "faint", "candidate": "dim", "chosen": "green"}
 
 # The map delta each mission carries: + adds a feature, ~ changes one, - removes one.
 MISSION_DELTA = {"MIS-0011": [("+", "FEAT-0006")], "MIS-0012": [("+", "FEAT-0007")], "MIS-0009": [("+", "FEAT-0008")],
@@ -760,14 +844,23 @@ DRIVES = [
 ]
 
 G["initiative"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
-# Four sections: the Product is what is being made and why, Coders is the work given to the
-# agents, the Factory is the machine that runs them, the Ledger is what the work leaves
-# written down.
+G["bench"] = "\uf24e" if NERD else ("⚖" if not ASCII else "B")
+G["arch"] = "\uf1b3" if NERD else ("⊞" if not ASCII else "A")
+G["tech"] = "\uf121" if NERD else ("✦" if not ASCII else "T")
+for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("spiking", "◑", "s"),
+                   ("recommended", "◉", "@"), ("decided", "●", "*")]:
+    G.setdefault(_k, _g if not ASCII else _a)
+# Five sections: the Product is what is being made and why, the Stack is what it is made
+# with, Build is the work given to the agents, the Factory is the machine that runs them,
+# the Ledger is what the work leaves written down.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        (None, "", "Product"),
        ("map", G["map"], "Map"), ("shaping", G["pitch"], "Shaping"), ("workspaces", G["workspace"], "Workspaces"),
        ("releases", G["release"], "Releases"),
-       (None, "", "Coders"),
+       # the technical side, apart from the product
+       (None, "", "Stack"),
+       ("architecture", G["arch"], "Architecture"), ("tech", G["tech"], "Tech"), ("bench", G["bench"], "Bench"),
+       (None, "", "Build"),
        ("initiatives", G["initiative"], "Initiatives"), ("missions", G["running"], "Missions"),
        # the factory itself: what runs, what it costs, what it keeps
        (None, "", "Factory"),
@@ -780,10 +873,10 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
 VIEWS = [n[0] for n in NAV if n[0]]
 # The pages of the note types show under Notes only while Notes or one of them is open.
 NOTE_KEYS = {"notebook"} | {key for key, _, _ in NOTE_PAGES}
-# 1-9 give the first nine pages in sidebar order, 0 gives Settings; the rest from the sidebar
-DIGITS = {str(i + 1): v for i, v in enumerate(VIEWS[:9])}
-DIGITS["0"] = "settings"
-MAP_SECTIONS = ["Identity", "Features", "Concepts", "Architecture", "Tech"]
+# the pages used most get a digit, in sidebar order; the rest from the sidebar
+DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "releases", "bench", "missions", "sessions",
+                                 "notebook", "settings"]))
+MAP_SECTIONS = ["Identity", "Features", "Concepts"]
 SIGNAL_SECTIONS = ["Overview", "Proposals", "Clusters"]
 
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
@@ -976,6 +1069,9 @@ def inbox():
     for x in WORKSPACES:
         if x["status"] == "in review":
             items.append(("workspace", x["id"], x["title"], "choose a variant", x))
+    for b in BENCHES:
+        if b["state"] == "recommended":
+            items.append(("bench", b["id"], b["title"], "recommended: choose", b))
     return items
 
 
@@ -1059,7 +1155,9 @@ class App:
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "signals": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
-                 "workspaces": sum(1 for x in WORKSPACES if x["status"] != "archived")}
+                 "workspaces": sum(1 for x in WORKSPACES if x["status"] != "archived"),
+                 "architecture": len(COMPONENTS), "tech": len(TECH),
+                 "bench": sum(1 for b in BENCHES if b["state"] not in ("decided", "dropped"))}
         # a short terminal drops the blank row above each section's name, then the counts at the bottom
         tight, bare = h < 34, h < 25
         if bare:  # below 25 rows the sections lose their names, so every page still fits
@@ -1436,7 +1534,7 @@ class App:
     def base(self, page):
         return {"initiatives": INITIATIVES, "missions": self.ordered_missions(), "sessions": SESSIONS, "decisions": DECISIONS,
                 "drives": DRIVES, "notebook": self.all_notes(), "questions": QUESTION_LIST, "shaping": PITCHES,
-                "releases": RELEASES, "workspaces": WORKSPACES,
+                "releases": RELEASES, "workspaces": WORKSPACES, "bench": BENCHES,
                 **{key: [n for n in NOTES if n["type"] == t] for key, t, _ in NOTE_PAGES if key.startswith("note_")}}[page]
 
     @staticmethod
@@ -1669,9 +1767,10 @@ class App:
         if x + 2 <= w - 2 - len(hint):
             put(win, 3, w - 2 - len(hint), hint, C["faint"])
 
-    def map_rows(self):
-        """The rows of the Map's current section, as (kind, obj) for opening."""
-        sec = MAP_SECTIONS[self.map_sec]
+    def map_rows(self, sec=None):
+        """The rows of a section of the Map, or of the Stack's Architecture and Tech pages, as
+        (kind, obj) for opening."""
+        sec = sec or MAP_SECTIONS[self.map_sec]
         if sec == "Features":
             order = {k: i for i, k in enumerate(FEATURE_STYLE)}
             return [("feature", f) for f in sorted(FEATURES, key=lambda f: (order[f["status"]], f["id"]))]
@@ -1715,8 +1814,11 @@ class App:
                 for i, (eid, why) in enumerate(warns[: h - y - 2]):
                     put(win, y + 1 + i, 4, f"{G['warn']} {eid}  {why}", C["orange"])
             return
+        self.map_list(win, "map", self.map_rows(), top=5)
+
+    def map_list(self, win, page, items, top=3):
         rows = []
-        for kind, o in self.map_rows():
+        for kind, o in items:
             if kind == "feature":
                 st = FEATURE_STYLE[o["status"]]
                 pills = [(G["dot"], st, o["status"])]
@@ -1737,7 +1839,31 @@ class App:
             else:
                 ring_style = dict(TECH_RINGS)[o["ring"]]
                 rows.append((G["dot"], ring_style, o["ring"], o["name"], [(G["arrow"], "accent", o["why"])], ""))
-        self.list_rows(win, "map", rows, top=5)
+        self.list_rows(win, page, rows, top=top)
+
+    # ------------------------------------------------------------ the stack (proposal)
+    def view_architecture(self, win):
+        self.topbar(win, "Architecture")
+        self.map_list(win, "architecture", self.map_rows("Architecture"))
+
+    def view_tech(self, win):
+        self.topbar(win, "Tech radar")
+        self.map_list(win, "tech", self.map_rows("Tech"))
+
+    def view_bench(self, win):
+        self.topbar(win, "Bench")
+        self.view_tabs(win, "bench")
+        rows = []
+        for b in self.items("bench"):
+            st = BENCH_STYLE[b["state"]]
+            alive = [c for c in b["candidates"] if c["verdict"] != "dropped"]
+            pills = [(G["dot"], st, b["state"])]
+            if b["recommend"]:
+                pills.append((G["check"], "green", clip(b["recommend"]["choice"], 22)))
+            else:
+                pills.append((G["dot"], "dim", f"{len(alive)} of {len(b['candidates'])} left"))
+            rows.append((G.get(b["state"], G["dot"]), st, b["id"], b["title"], pills, f"{b['age']:>4}"))
+        self.list_rows(win, "bench", rows, top=5)
 
     def pitch_card(self, card, pt, iw, on):
         put(card, 1, 2, pt["id"], C["dim"])
@@ -2025,6 +2151,11 @@ class App:
             its = OPTIMIZATIONS if sec == "Proposals" else CLUSTERS if sec == "Clusters" else []
             kind = "optimization" if sec == "Proposals" else "cluster"
             return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
+        if v == "bench":
+            its = self.items(v)
+            return {"kind": "bench", "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
+        if v == "architecture":
+            return {"kind": "component", "obj": COMPONENTS[min(self.row.get(v, 0), len(COMPONENTS) - 1)]}
         if v == "workspaces":
             its = self.items(v)
             return {"kind": "workspace", "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
@@ -2052,6 +2183,8 @@ class App:
             return len(self.items(v))
         if v == "map":
             return len(self.map_rows())
+        if v in ("architecture", "tech"):
+            return len(self.map_rows(v.capitalize()))
         if v == "signals":
             return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(SIGNAL_SECTIONS[self.sig_sec], 0)
         return {"settings": len(self.settings_rows())}.get(v, 0)
@@ -2617,7 +2750,7 @@ class App:
     def ticket_component(self, win, t):
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
-        self.crumb(win, ["Map", "Architecture", f"{c['id']}  {c['name']}"], G["file"], "dim")
+        self.crumb(win, ["Stack", "Architecture", f"{c['id']}  {c['name']}"], G["arch"], "dim")
         put(win, 3, 2, c["name"], C["fg"] | curses.A_BOLD)
         y = self.paragraph(win, 5, 2, mw, None, [c["does"]])
         y = self.paragraph(win, y, 2, mw, "Where", [c["path"]], "dim", bullet=G["file"])
@@ -2776,6 +2909,61 @@ class App:
             ([("v", "keep"), ("x", "revert")] if o["state"] == "trial" else [])
         keys_line(win, h - 1, 2, keys + [("esc", "close")])
 
+    def ticket_bench(self, win, t):
+        b = t["obj"]
+        h, w, side, mw = self.two_columns(win)
+        st = BENCH_STYLE[b["state"]]
+        self.crumb(win, ["Stack", "Bench", f"{b['id']}  {b['title']}"], G["bench"], st)
+        put(win, 3, 2, G["bench"], C[st])
+        put(win, 3, 4, clip(b["title"], mw - 2), C["fg"] | curses.A_BOLD)
+        tab = t.get("tab", 0)
+        tabs(win, 5, 2, ["Problem", "Candidates"], tab)
+        if tab == 0:
+            y = self.paragraph(win, 7, 2, mw, None, [b["problem"]])
+            y = self.paragraph(win, y, 2, mw, "Constraints", [f"{src:<9} {text}" for src, text in b["constraints"]],
+                               "dim", bullet=G["dot"])
+            y = self.paragraph(win, y, 2, mw, "Criteria", [f"{name}, {weight}" for name, weight in b["criteria"]],
+                               "dim", bullet=G["dot"])
+            r = b["recommend"]
+            if r and y < h - 4:
+                put(win, y, 2, "Recommended" if b["state"] == "recommended" else "Chosen", C["fg"] | curses.A_BOLD)
+                put(win, y + 1, 4, clip(r["choice"], mw - 6), C["green"] | curses.A_BOLD)
+                y = self.paragraph(win, y + 2, 4, mw - 2, None, [r["why"], r["confidence"]], "dim")
+                y = self.paragraph(win, y, 2, mw, "Choosing it writes", r["then"], "accent", bullet=G["arrow"])
+            elif y < h - 3:
+                left = {"asked": "research next: candidates are not listed yet",
+                        "researching": "research drops the candidates that break a constraint, then spikes the rest",
+                        "spiking": "one spike session a candidate, the same task, measured by the same script"}
+                put(win, y, 2, clip(left.get(b["state"], ""), mw - 4), C["dim"])
+        else:
+            y = 7
+            keys = ["lines", "binary", "build", "tests"]
+            put(win, y, 4, clip(f"{'candidate':<32}{'':10}" + "".join(f"{k:>10}" for k in keys) + f"{'score':>7}", mw - 4),
+                C["faint"])
+            y += 1
+            for c in b["candidates"]:
+                if y >= h - 2:
+                    break
+                vs = BENCH_VERDICT[c["verdict"]]
+                line = f"{clip(c['name'], 30):<32}{c['verdict']:<10}" + "".join(f"{c['measures'].get(k, ''):>10}" for k in keys)
+                line += f"{c['score'] if c['score'] is not None else '':>7}"
+                put(win, y, 2, G["check"] if c["verdict"] == "chosen" else G["dot"], C[vs])
+                put(win, y, 4, clip(line, mw - 4), C["faint"] if c["verdict"] == "dropped" else C["fg"])
+                put(win, y, 36, c["verdict"], C[vs])
+                if c["note"]:
+                    put(win, y + 1, 6, clip(c["note"], mw - 8), C["dim"])
+                    y += 1
+                y += 2
+        if side:
+            rows = [(G.get(b["state"], G["dot"]), st, b["state"].capitalize(), "fg"),
+                    (G["user"], "dim", f"asked by {b['asked_by']}", "fg")]
+            rows += [(G["arrow"], "accent", f"for {x}", "fg") for x in b["for"]]
+            rows += [(G["note"], "green", x, "fg") for x in b["research"]]
+            rows += [(G["session"], "dim", f"spike {c['session']}", "fg") for c in b["candidates"] if c["session"]]
+            properties(win, 3, w - side - 1, side, rows)
+        keys = [("v", "choose"), ("x", "drop")] if b["state"] == "recommended" else []
+        keys_line(win, h - 1, 2, keys + [("esc", "close")])
+
     def ticket_release(self, win, t):
         r = t["obj"]
         h, w, side, mw = self.two_columns(win)
@@ -2892,8 +3080,8 @@ class App:
     # ------------------------------------------------------------ help and acts
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
-                 "1-9 0    Home Inbox Map Shaping Workspaces Releases Initiatives Missions Sessions, 0 Settings",
-                 "         Signals, Drives, Notes and their types: from the sidebar",
+                 "1-9 0    Home Inbox Map Shaping Releases Bench Missions Sessions Notes, 0 Settings",
+                 "         the other pages: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
                  "tab ⇧tab next / previous saved view, section of Map and Signals, ticket tab",
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
@@ -3028,6 +3216,9 @@ class App:
             cmd = {"v": f"minifactory optimize trial {obj['id']}" if obj["state"] == "proposed" else f"minifactory optimize keep {obj['id']}",
                    "x": f"minifactory optimize dismiss {obj['id']} \"<why>\"" if obj["state"] == "proposed"
                    else f"minifactory optimize revert {obj['id']}"}.get(key)
+        elif kind == "bench" and obj["state"] == "recommended":
+            cmd = {"v": f"minifactory bench choose {obj['id']} \"{obj['recommend']['choice']}\"",
+                   "x": f"minifactory bench drop {obj['id']} \"<why>\""}.get(key)
         elif kind == "workspace":
             cmd = {"v": f"minifactory workspace choose {obj['id']} <variant>" if obj["status"] == "in review" else None,
                    "l": f"minifactory mission link <MIS-ID> {obj['id']}"}.get(key)
@@ -3074,7 +3265,7 @@ class App:
         t = self.stack[-1]
         ntabs = {"mission": len(self.mission_tabs(t["obj"])) if t["kind"] == "mission" else 0, "session": 3,
                  "workspace": 2, "optimization": 1, "decision": 1, "drive": 2, "initiative": 2, "question": 1,
-                 "feature": 2, "concept": 1, "component": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
+                 "feature": 2, "concept": 1, "component": 1, "bench": 2, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
         browsing = (t["kind"] == "drive" and t.get("tab", 0) == 0) or (t["kind"] == "mission" and t.get("tab") == 4) \
             or (t["kind"] == "session" and t.get("tab") == 1) or (t["kind"] == "workspace" and t.get("tab") == 1)
         if self.input is not None:
