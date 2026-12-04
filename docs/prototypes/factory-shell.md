@@ -26,18 +26,20 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
 | Knowledge | Note: trap, note, research, watch | written once; `active` or `obsolete` | store |
 | Questions | Question | routed, then answered or assumed | store |
 | Signals | Signal, cost | measured, never written by hand | store |
-| Current state | Product map: identity, features, concepts. Stack: architecture, tech | one entry per thing, always "true now" | store |
+| Current state | Product spec: identity, glossary, features. Stack: architecture, tech | one entry per thing, always "true now" | store |
 | Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Workspace, Bench, Check run | a life cycle | store |
 
 A ticket is not a note. A note says what is known and stays true or goes obsolete; a ticket says what is to be done and ends closed by a mission or refused. Mixing them, as DEC-0046 does with defects and debt, gives notes a life cycle they do not have and leaves work without a status a board can show.
 
 The code and what runs against it (tests, checks, outcome checks) stay in the tree. A session gets a local, read-only view of the store in `.minifactory/`, built for its role and mission (the Context tab of a session).
 
-**Why the product map is in the store and not in the tree.** The product has one truth, not one per branch; what a branch proposes is the delta its mission carries. A release freezes the map, which answers "what did v0.4 do". A map in the tree would also tie it to git for good, and a hosted store is on the horizon.
+**Why the product spec is in the store and not in the tree.** The product has one truth, not one per branch; what a branch proposes is the delta its mission carries. A release freezes the spec, which answers "what did v0.4 do". A spec in the tree would also tie it to git for good, and a hosted store is on the horizon.
 
-**Why the map changes only through deltas.** A description of "what is true now" rots silently: most repositories carry stale references to code (Tan, Wagner and Treude), and 23% of AI configuration files do (Treude and Baltes). A mission declares `+`, `~` or `-` on features, the reviewer checks it, the merge applies it, and `map check` refuses a live feature without an outcome check or a concept no feature uses.
+**Why the spec changes only through deltas.** A description of "what is true now" rots silently: most repositories carry stale references to code (Tan, Wagner and Treude), and 23% of AI configuration files do (Treude and Baltes). A mission declares `+`, `~` or `-` on features, the reviewer checks it, the merge applies it, and `spec check` refuses a live feature without an outcome check or a term of the glossary no feature uses.
 
-**Why the map is not loaded whole.** Context files do not raise agents' success rates and cost over 20% more (the ETH study of AGENTS.md). A session is given identity, its mission and the decisions marked to inject; the features, concepts and notes linked to its paths are on disk; the rest is a command away.
+**Why the spec has a glossary.** An agent reads each word of the product in its everyday sense. A term says what a word means here and what it does not ("Word: a run between two Unicode word boundaries; not a run between spaces"), so the coder and the reviewer judge the code against the same meaning. It is injected into the sessions whose paths use it.
+
+**Why the spec is not loaded whole.** Context files do not raise agents' success rates and cost over 20% more (the ETH study of AGENTS.md). A session is given identity, its mission and the decisions marked to inject; the features, glossary terms and notes linked to its paths are on disk; the rest is a command away.
 
 ## The flow
 
@@ -50,15 +52,15 @@ Sources ──► Triage ──► Shaping ──► Bet ──────► D
 
 - **Sources.** A GitHub issue, a user's feedback, a review finding, an incident or an agent writes a ticket in `triage`. The Inbox shows them; a human accepts one into the backlog (`v`) or refuses it with a reason (`x`).
 - **Two paths from the backlog.** Product work goes to shaping: a pitch links the requests it answers. Technical work does not need a pitch: the steward gathers tickets into a draft delivery, or a human writes a mission that closes one (`l`).
-- **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a sketch, rabbit holes, no-gos, the map delta it proposes, its research notes and its workspaces. A human bets on a shaped pitch: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
-- **Workspaces** are where the product is built before the code: prototypes and concepts. A workspace is a drive of the `workspace` scope, with a kind, a status (`active`, `in review`, `settled`, `archived`) and variants. Agents of the shaping track write it; a human chooses a variant; a mission links it as a resource, so its coder reads it in `.minifactory/workspaces/`; the outcome review compares the result with the chosen variant. For a terminal product, the chosen variant is a text frame, which becomes the outcome check itself.
+- **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a sketch, rabbit holes, no-gos, the spec delta it proposes, its research notes and its workspaces. A human bets on a shaped pitch: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
+- **Workspaces** are where the product is built before the code: prototypes, which run, and sketches, text frames or mockups to compare. A workspace is a drive of the `workspace` scope, with a kind, a status (`active`, `in review`, `settled`, `archived`) and variants. Agents of the shaping track write it; a human chooses a variant; a mission links it as a resource, so its coder reads it in `.minifactory/workspaces/`; the outcome review compares the result with the chosen variant. For a terminal product, the chosen variant is a text frame, which becomes the outcome check itself.
 - **Outcome** is what a mission shows it did: terminal frames, screenshots, a benchmark, each pinned to a commit. Evidence at an older commit stays readable and does not count (Blume's rule).
 - **Human** is the human gate between a valid review and the merge, whatever it asks: an outcome review, where the human compares the evidence with the chosen variant, or a plain validation. It runs when something asks for it: the mission (`outcome_review = "visual"`), its pitch, the project's gate policy (every mission, or every change to some paths), or an agent that asks for a human. Otherwise a valid review merges the pull request at once. `v` approves and merges, `c` sends the mission back with what to change.
-- **Release** gathers deliveries and missions. Its bump and the skeleton of its notes are computed from the map deltas of its missions, as Changesets computes them from intent recorded with the work; its Fixed list comes from the tickets its missions close. Frozen, its unfinished missions slip to the next release (Linear's default). A candidate's outcome checks run on its exact commit. Cutting it is a human gate; the factory then makes the tag and the GitHub release, which is a view, never the source.
+- **Release** gathers deliveries and missions. Its bump and the skeleton of its notes are computed from the spec deltas of its missions, as Changesets computes them from intent recorded with the work; its Fixed list comes from the tickets its missions close. Frozen, its unfinished missions slip to the next release (Linear's default). A candidate's outcome checks run on its exact commit. Cutting it is a human gate; the factory then makes the tag and the GitHub release, which is a view, never the source.
 
 ## Stack and the Bench
 
-The product and the technical side are apart. The Map says what the product does and for whom; the Stack says what it is made with: the architecture, the tech radar, and the Bench.
+The product and the technical side are apart. The Spec says what the product does and for whom; the Stack says what it is made with: the architecture, the tech radar, and the Bench.
 
 A **bench** answers "which technology for this problem?" before anyone builds on one, as `forgeron-sh/bench` does for its own stack. The human, the product role or the steward states the problem. Its constraints come from the decisions and the tech radar, its criteria are weighted (`must`, `high`, `low`). Research drops the candidates that break a constraint, each with its reason. A spike session per surviving candidate does the same small task in a throwaway worktree, measured by the same script: lines, binary size, build time, tests passed. The bench recommends, with its confidence; a human chooses (`minifactory bench choose`), and the choice is written as a proposed decision and tech radar entries. A bench is technical and ends in a decision written in the MADR format; a workspace is product and ends in a chosen variant.
 
@@ -78,7 +80,7 @@ Signals are about the factory, not the code.
 
 The repository is public, so GitHub's runners are free, and the factory uses GitHub officially. A mission's flow becomes: in progress, **checks**, in review, **human** when a gate asks for one, merged (DEC-0064 proposes it).
 
-- When the coder is done, minifactory pushes the branch and opens a pull request. It writes the title and body from the mission and the coder's report: milestones, closed tickets, map delta, fix rounds. The PR tab of a mission shows it.
+- When the coder is done, minifactory pushes the branch and opens a pull request. It writes the title and body from the mission and the coder's report: milestones, closed tickets, spec delta, fix rounds. The PR tab of a mission shows it.
 - GitHub Actions runs the project's workflow on the merged result (`refs/pull/N/merge`). Jobs run side by side unless one `needs` another; `if` skips a job; a `matrix` runs it once per value.
 - A failure goes back to the coder as a fix round. No agent reads it first: the fix item carries the failing job's log, and the coder reads it.
 - The reviewer starts only when the checks pass at the pull request's head. A valid verdict makes minifactory merge the pull request, or wait for the human gate first; a conflict goes back to the coder (DEC-0042).
@@ -97,13 +99,13 @@ Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passe
 
 Five sections and Settings:
 
-- **Product**: Map, Initiatives, Shaping, Workspaces.
+- **Product**: Spec, Initiatives, Shaping, Workspaces.
 - **Stack**: Architecture, Tech, Bench.
 - **Build**: Tickets (one page per type under it), Deliveries, Missions, Releases.
 - **Factory**: Sessions, Checks, Signals, Drives.
 - **Ledger**: Decisions, Questions, Notebook.
 
-Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Map, 4 Shaping, 5 Tickets, 6 Missions, 7 Releases, 8 Sessions, 9 Signals, 0 Settings.
+Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Spec, 4 Shaping, 5 Tickets, 6 Missions, 7 Releases, 8 Sessions, 9 Signals, 0 Settings.
 
 ## Smaller additions
 

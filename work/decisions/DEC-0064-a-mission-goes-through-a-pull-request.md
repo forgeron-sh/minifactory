@@ -27,7 +27,7 @@ The view must show all of it, the runs included, so the human never needs GitHub
 
 - the milestones;
 - the tickets the mission closes;
-- the map delta;
+- the spec delta;
 - each fix round, with what caused it.
 
 A later round updates the body. The pull request carries the label `minifactory`.

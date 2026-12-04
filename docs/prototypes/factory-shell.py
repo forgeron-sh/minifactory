@@ -6,12 +6,12 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
 
   Hierarchy     Initiative (strategy) > Pitch (proposal) > Delivery (deliverable) >
                 Mission (execution) > Ticket (unit of work)
-  Product map   identity, features, concepts: what the product is now, in the store,
+  Product spec   identity, glossary, features: what the product is now, in the store,
                 edited through deltas that missions carry
   Initiatives   the result aimed at over a period: a measure, a target, where it stands
   Shaping       idea, exploring, shaped, then a human bet that hands the pitch to a delivery;
                 a pitch holds the problem, the appetite, the sketch, research, workspaces
-  Workspaces    where the product is tried before the code: prototypes and concepts
+  Workspaces    where the product is tried before the code: prototypes and sketches
   Stack         the technical side: architecture, tech radar (both under a stack check),
                 and the Bench, where a problem gets a technology through research and spikes
   Tickets       work to do: bugs, incidents, risks, debt, tasks, requests; triage and
@@ -39,11 +39,11 @@ Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a N
        python3 factory-shell.py --plain    Unicode only      --ascii   ASCII only
 
 Keys
-  1-9, 0     Home, Inbox, Map, Shaping, Tickets, Missions, Releases, Sessions, Signals; 0 Settings
+  1-9, 0     Home, Inbox, Spec, Shaping, Tickets, Missions, Releases, Sessions, Signals; 0 Settings
              (the other pages from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
-  tab ⇧tab   saved views, the sections of Map and Signals, the tabs of a ticket
+  tab ⇧tab   saved views, the sections of Spec and Signals, the tabs of a ticket
   ⏎          open          esc  close / back
   t          list / board  a    answer a question (in a ticket)
   v h u x l  acts of view; b f c on pitches, releases and outcomes, r on a failed check run:
@@ -311,34 +311,34 @@ CHECK_RUNS = [
 # The pull request minifactory opens for a mission: the title and body it writes from the
 # mission and the coder's report, and where the pull request stands.
 PULLS = {
-    "MIS-0015": {"number": 63, "state": "open", "title": "MIS-0015 Read standard input when no file is given",
+    "MIS-0015": {"number": 63, "state": "open", "title": "MIS-0015 Print usage on --help",
                  "labels": ["minifactory", "light lane"], "review": "valid; the human gate is a validation",
-                 "body": ["When no file is named, count standard input, so that wc-lite works at the end of a pipe.",
-                          "", "Map: + FEAT-0010.", "Checks passed (run #215). Review valid (SES-0029).",
+                 "body": ["Print one usage line and the list of flags on --help, and exit 0.",
+                          "", "Spec: + FEAT-0010.", "Checks passed (run #215). Review valid (SES-0029).",
                           "Waits for a human validation before the merge: the project's gate policy asks one for "
                           "every change to src/main.rs."]},
     "MIS-0013": {"number": 62, "state": "open", "title": "MIS-0013 Print counts as an aligned table",
                  "labels": ["minifactory", "light lane", "outcome-review"], "review": "valid; the human gate is an outcome review",
                  "body": ["When several files are given, print one row per file and a total row, columns aligned.",
-                          "", "Map: + FEAT-0009.", "Checks passed, outcome recorded at 2d4e6f8. Review valid.",
+                          "", "Spec: + FEAT-0009.", "Checks passed, outcome recorded at 2d4e6f8. Review valid.",
                           "Waits for an outcome review: compare the frames with the chosen variant of WSP-0001."]},
     "MIS-0010": {"number": 61, "state": "open", "title": "MIS-0010 Count words in Unicode text",
                  "labels": ["minifactory", "full lane"], "review": "waits for the checks",
                  "body": ["Count words by Unicode word boundaries, so that accented and non-Latin text is counted "
                           "like ASCII.", "",
                           "Milestones: MIL-0011 Unicode word boundaries, MIL-0013 Tests.",
-                          "Closes DEF-0001. Map: ~ FEAT-0004.",
+                          "Closes DEF-0001. Spec: ~ FEAT-0004.",
                           "Report: words split on UAX #29 boundaries; 6 new tests on French, Greek and Japanese text.",
                           "Fix round 1: clippy found identical branches in src/count.rs (run #212)."]},
     "MIS-0003": {"number": 59, "state": "open", "title": "MIS-0003 Fix CRLF input",
                  "labels": ["minifactory", "light lane"], "review": "not yet: checks failed",
                  "body": ["Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the "
-                          "same counts.", "", "Closes DEF-0002, ALR-0001. Map: ~ FEAT-0003.",
+                          "same counts.", "", "Closes DEF-0002, ALR-0001. Spec: ~ FEAT-0003.",
                           "Fix round 1 in progress: run #213 failed on lone_cr_is_a_line_end."]},
     "MIS-0008": {"number": 60, "state": "open", "title": "MIS-0008 Greet with Greetings",
                  "labels": ["minifactory", "light lane"], "review": "not yet: the pull request conflicts",
                  "body": ['Change greet in src/lib.rs to return "Greetings, <name>!".', "",
-                          "Map: ~ FEAT-0001.", "Merge round 1: master changed greet in MIS-0007; QST-0002 asked which."]},
+                          "Spec: ~ FEAT-0001.", "Merge round 1: master changed greet in MIS-0007; QST-0002 asked which."]},
     "MIS-0007": {"number": 58, "state": "merged", "title": "MIS-0007 Greet with Yo",
                  "labels": ["minifactory", "light lane"], "review": "valid, by reviewer SES-0021",
                  "body": ["Make greet return \"Yo, <name>!\".", "", "Merged by minifactory as a1b2c3d (squash), "
@@ -376,10 +376,10 @@ MISSIONS = [
      "lane": "light", "diff": "low", "age": "1h",
      "body": "Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the same counts.",
      "milestones": [("MIL-0005", True, "CRLF counted as one line end")], "touches": ["src/lib.rs"]},
-    {"id": "MIS-0015", "title": "Read standard input when no file is given", "state": "human", "lane": "light",
+    {"id": "MIS-0015", "title": "Print usage on --help", "state": "human", "lane": "light",
      "diff": "low", "age": "2m", "needs": "validation", "gate": "validation",
-     "body": "When no file is named, count standard input, so that wc-lite works at the end of a pipe.",
-     "milestones": [("MIL-0020", True, "Standard input")], "touches": ["src/main.rs"]},
+     "body": "Print one usage line and the list of flags on --help, and exit 0.",
+     "milestones": [("MIL-0020", True, "Usage text")], "touches": ["src/main.rs"]},
     {"id": "MIS-0013", "title": "Print counts as an aligned table", "state": "human", "lane": "light",
      "diff": "low", "age": "7m", "needs": "outcome review", "gate": "outcome review",
      "body": "When several files are given, print one row per file and a total row, columns aligned on the widest count.",
@@ -445,12 +445,12 @@ QUESTION_LIST = [
      "route": [("author", "could not answer: two merged missions disagree"), ("human", "waiting")],
      "body": QUESTIONS["QST-0002"][2]},
     {"id": "QST-0004", "mission": "MIS-0010", "title": "Is a tab a word separator?", "state": "answered",
-     "asked_by": "coder", "session": "SES-0025", "age": "20m", "answer": "Yes: CPT-0002 counts runs between word boundaries",
-     "route": [("author", "answered from CPT-0002")], "became": ("local", "applied in MIS-0010"),
+     "asked_by": "coder", "session": "SES-0025", "age": "20m", "answer": "Yes: TRM-0002 counts runs between word boundaries",
+     "route": [("author", "answered from TRM-0002")], "became": ("local", "applied in MIS-0010"),
      "body": "A tab between two words: separator, or part of a word?"},
     {"id": "QST-0005", "mission": "MIS-0003", "title": "Is a lone CR a line end?", "state": "answered",
      "asked_by": "coder", "session": "SES-0005", "age": "1h", "answer": "Yes, as old Mac files end lines with CR",
-     "route": [("author", "could not answer: no concept says"), ("human", "answered")],
+     "route": [("author", "could not answer: no term of the glossary says"), ("human", "answered")],
      "became": ("note", "TRP-0001"), "body": "CRLF is one line end. What about a CR alone?"},
     {"id": "QST-0006", "mission": "MIS-0011", "title": "Should --help be translated?", "state": "assumed",
      "asked_by": "author", "session": "SES-0029", "age": "3h", "answer": None, "blocking": False,
@@ -604,7 +604,7 @@ VIEW_FIELDS = {
     "notebook": [("type", list(NOTE_TYPES)), ("state", ["active", "obsolete"])],
     "shaping": [("state", ["idea", "exploring", "shaped", "bet", "dropped"])],
     "releases": [("state", ["planned", "frozen", "candidate", "released"])],
-    "workspaces": [("kind", ["prototype", "concept"]), ("status", list(WORKSPACE_STYLE))],
+    "workspaces": [("kind", ["prototype", "sketch"]), ("status", list(WORKSPACE_STYLE))],
     "questions": [("state", ["open", "answered", "assumed"]), ("asked_by", ["coder", "reviewer", "author", "steward"])],
     "bench": [("state", ["asked", "researching", "spiking", "recommended", "decided", "dropped"]), ("asked_by", ["human", "product", "steward"])],
     "initiatives": [("state", list(INITIATIVE_STYLE))],
@@ -632,7 +632,7 @@ DEFAULT_VIEWS = {
     "releases": [("All", {}), ("Upcoming", {"state": {"planned", "frozen", "candidate"}}),
                  ("Released", {"state": {"released"}})],
     "workspaces": [("All", {"status": {"active", "in review", "settled"}}), ("Prototypes", {"kind": {"prototype"}}),
-                   ("Concepts", {"kind": {"concept"}}), ("Archived", {"status": {"archived"}})],
+                   ("Sketches", {"kind": {"sketch"}}), ("Archived", {"status": {"archived"}})],
     "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}}),
                   ("Assumed", {"state": {"assumed"}})],
     "bench": [("All", {"state": {"asked", "researching", "spiking", "recommended", "decided"}}),
@@ -644,7 +644,7 @@ DEFAULT_VIEWS = {
 }
 NOTES = [
     {"id": "TRP-0001", "type": "TRP", "title": "A lone CR is a line end too, not only CRLF", "state": "active",
-     "props": [], "links": ["CPT-0003", "src/lib.rs"], "from": "QST-0005"},
+     "props": [], "links": ["TRM-0003", "src/lib.rs"], "from": "QST-0005"},
     {"id": "TRP-0002", "type": "TRP", "title": "cargo test runs doc tests: an example in a comment must compile",
      "state": "active", "props": [], "links": ["src/lib.rs"], "from": "review of MIS-0005"},
     {"id": "NTE-0001", "type": "NTE", "title": "The demo corpus is regenerated by scripts/corpus.sh",
@@ -685,9 +685,9 @@ def ticket_status(t):
 for _t in TICKETS:
     _t["status"] = ticket_status(_t)
 
-# ---------------------------------------------------------------- the product map (proposal)
+# ---------------------------------------------------------------- the product spec (proposal)
 # What the product is now. It lives in the store, beside the decisions; only deltas that
-# missions carry, checked by the reviewer, change it. MAP.md is generated from it.
+# missions carry, checked by the reviewer, change it. SPEC.md is generated from it.
 IDENTITY = {
     "vision": "Count what is in a text file in one glance, and greet whoever runs it.",
     "for": ["People who live in a terminal and pipe text around", "Scripts that need counts they can parse"],
@@ -703,57 +703,57 @@ FEATURES = [
     {"id": "FEAT-0001", "title": "Greeting", "status": "live", "release": "v0.1.0",
      "outcome": "A person who runs greet NAME is greeted by name.",
      "behaviour": ["greet returns a greeting with the name", "an empty name is greeted as 'you'"],
-     "out": ["no localisation"], "concepts": ["CPT-0004"], "decisions": ["DEC-0001"],
+     "out": ["no localisation"], "terms": ["TRM-0004"], "decisions": ["DEC-0001"],
      "paths": ["src/lib.rs"], "proofs": ["unit:greet"],
      "missions": ["MIS-0001", "MIS-0004", "MIS-0005", "MIS-0006", "MIS-0007", "MIS-0008"]},
     {"id": "FEAT-0002", "title": "Farewell", "status": "live", "release": "v0.1.0",
      "outcome": "A person who runs farewell NAME is told goodbye by name.",
-     "behaviour": ["farewell mirrors greet"], "out": [], "concepts": ["CPT-0004"], "decisions": ["DEC-0001"],
+     "behaviour": ["farewell mirrors greet"], "out": [], "terms": ["TRM-0004"], "decisions": ["DEC-0001"],
      "paths": ["src/lib.rs"], "proofs": ["unit:farewell"], "missions": ["MIS-0002"]},
     {"id": "FEAT-0003", "title": "Count lines", "status": "live", "release": "v0.1.0",
      "outcome": "A file written on any system gives the same line count.",
      "behaviour": ["LF, CRLF and a lone CR each end one line", "a last line without an end is counted"],
-     "out": ["no line-length statistics"], "concepts": ["CPT-0001", "CPT-0003"], "decisions": ["DEC-0002"],
+     "out": ["no line-length statistics"], "terms": ["TRM-0001", "TRM-0003"], "decisions": ["DEC-0002"],
      "paths": ["src/lib.rs"], "proofs": ["unit:lines", "tui:crlf-file"], "missions": ["MIS-0003"]},
     {"id": "FEAT-0004", "title": "Count words", "status": "building", "release": "v0.3.0",
      "outcome": "Accented and non-Latin text is counted like ASCII.",
      "behaviour": ["words split on Unicode word boundaries", "invalid UTF-8 counts byte by byte"],
-     "out": ["no language-specific segmentation"], "concepts": ["CPT-0001", "CPT-0002"],
+     "out": ["no language-specific segmentation"], "terms": ["TRM-0001", "TRM-0002"],
      "decisions": ["DEC-0001", "DEC-0002"], "paths": ["src/lib.rs"], "proofs": ["unit:words"],
      "missions": ["MIS-0010"]},
     {"id": "FEAT-0005", "title": "Count characters", "status": "live", "release": "v0.1.0",
      "outcome": "The character count matches what a person sees, not the bytes.",
      "behaviour": ["counts Unicode scalar values"], "out": ["no grapheme clusters"],
-     "concepts": ["CPT-0001"], "decisions": [], "paths": ["src/lib.rs"], "proofs": [], "missions": []},
+     "terms": ["TRM-0001"], "decisions": [], "paths": ["src/lib.rs"], "proofs": [], "missions": []},
     {"id": "FEAT-0006", "title": "Choose what to print", "status": "proposed", "release": "v0.4.0",
      "outcome": "A script asks for only the counts it needs, in a fixed order.",
      "behaviour": ["-l, -w and -c print one count each", "several flags print in the order l, w, c"],
-     "out": ["no --format"], "concepts": ["CPT-0001"], "decisions": [], "paths": ["src/main.rs", "src/args.rs"],
+     "out": ["no --format"], "terms": ["TRM-0001"], "decisions": [], "paths": ["src/main.rs", "src/args.rs"],
      "proofs": ["tui:flags-order"], "missions": ["MIS-0011"], "pitch": "PIT-0001"},
     {"id": "FEAT-0007", "title": "Wrap long lines", "status": "proposed", "release": "v0.4.0",
      "outcome": "Output stays readable in a narrow terminal.",
      "behaviour": ["--wrap N wraps at N columns, 80 by default"], "out": ["no hyphenation"],
-     "concepts": [], "decisions": [], "paths": ["src/lib.rs", "src/main.rs"], "proofs": ["tui:wrap-80"],
+     "terms": [], "decisions": [], "paths": ["src/lib.rs", "src/main.rs"], "proofs": ["tui:wrap-80"],
      "missions": ["MIS-0012"], "pitch": "PIT-0002"},
     {"id": "FEAT-0009", "title": "Aligned table", "status": "building", "release": "v0.4.0",
      "outcome": "Counts of several files read as one aligned table.",
      "behaviour": ["one row per file and a total row", "columns aligned on the widest count",
                    "a file name longer than the room left is cut with …"],
-     "out": ["no colour"], "concepts": ["CPT-0001"], "decisions": [], "paths": ["src/main.rs"],
+     "out": ["no colour"], "terms": ["TRM-0001"], "decisions": [], "paths": ["src/main.rs"],
      "proofs": ["frame:table-80", "frame:table-40", "bench:many-files"], "missions": ["MIS-0013"]},
     {"id": "FEAT-0008", "title": "Shout", "status": "proposed", "release": "v0.4.0",
      "outcome": "A greeting can be shouted, in upper case.",
-     "behaviour": ["shout returns the greeting in upper case"], "out": [], "concepts": ["CPT-0004"],
+     "behaviour": ["shout returns the greeting in upper case"], "out": [], "terms": ["TRM-0004"],
      "decisions": ["DEC-0001"], "paths": ["src/lib.rs"], "proofs": ["unit:shout"], "missions": ["MIS-0009"]},
 ]
-CONCEPTS = [
-    {"id": "CPT-0001", "term": "Count", "def": "A number of lines, words or characters in one input, never of bytes unless the input is not UTF-8.",
+TERMS = [
+    {"id": "TRM-0001", "term": "Count", "def": "A number of lines, words or characters in one input, never of bytes unless the input is not UTF-8.",
      "not": "Not a statistic: no averages, no lengths."},
-    {"id": "CPT-0002", "term": "Word", "def": "A run between two Unicode word boundaries that holds a letter or a digit.",
+    {"id": "TRM-0002", "term": "Word", "def": "A run between two Unicode word boundaries that holds a letter or a digit.",
      "not": "Not a run between spaces: 'l'école' is one word."},
-    {"id": "CPT-0003", "term": "Line end", "def": "LF, CRLF or a lone CR. Each ends exactly one line.",
+    {"id": "TRM-0003", "term": "Line end", "def": "LF, CRLF or a lone CR. Each ends exactly one line.",
      "not": "CRLF is one line end, not two."},
-    {"id": "CPT-0004", "term": "Greeting", "def": "The sentence greet returns: a salutation, the name, an exclamation mark.",
+    {"id": "TRM-0004", "term": "Greeting", "def": "The sentence greet returns: a salutation, the name, an exclamation mark.",
      "not": "Not a log line: it goes to stdout only."},
 ]
 COMPONENTS = [
@@ -827,7 +827,7 @@ BENCHES = [
     {"id": "BEN-0005", "title": "Read a 2 GB file without holding it in memory", "state": "researching", "age": "5m",
      "asked_by": "steward", "for": ["RSK-0001"],
      "problem": "wc-lite reads the whole file before counting. A 2 GB file takes 2 GB of memory.",
-     "constraints": [("DEC-0001", "std only, no crate"), ("CPT-0003", "a CRLF split across two chunks is one line end")],
+     "constraints": [("DEC-0001", "std only, no crate"), ("TRM-0003", "a CRLF split across two chunks is one line end")],
      "criteria": [("memory under 16 MB", "must"), ("speed", "high")],
      "research": [],
      "candidates": [
@@ -837,7 +837,7 @@ BENCHES = [
      ], "recommend": None},
     {"id": "BEN-0002", "title": "Find word boundaries in Unicode text", "state": "decided", "age": "3d",
      "asked_by": "human", "for": ["FEAT-0004"],
-     "problem": "A word is a run between two Unicode word boundaries (CPT-0002).",
+     "problem": "A word is a run between two Unicode word boundaries (TRM-0002).",
      "constraints": [("DEC-0001", "std only, no crate")],
      "criteria": [("UAX #29 tests pass", "must")],
      "research": ["RES-0001"],
@@ -852,7 +852,7 @@ BENCHES = [
 ]
 BENCH_VERDICT = {"spiked": "accent", "spiking": "yellow", "dropped": "faint", "candidate": "dim", "chosen": "green"}
 
-# The map delta each mission carries: + adds a feature, ~ changes one, - removes one.
+# The spec delta each mission carries: + adds a feature, ~ changes one, - removes one.
 MISSION_DELTA = {"MIS-0011": [("+", "FEAT-0006")], "MIS-0012": [("+", "FEAT-0007")], "MIS-0009": [("+", "FEAT-0008")],
                  "MIS-0010": [("~", "FEAT-0004")], "MIS-0013": [("+", "FEAT-0009")], "MIS-0003": [("~", "FEAT-0003")], "MIS-0008": [("~", "FEAT-0001")]}
 
@@ -878,13 +878,13 @@ def feature(fid):
 
 
 def map_check():
-    """What `minifactory map check` would report: the guard against a map that rots."""
+    """What `minifactory spec check` would report: the guard against a spec that rots."""
     out = []
     for f in FEATURES:
         if f["status"] == "live" and not f["proofs"]:
             out.append((f["id"], "live without an outcome check"))
-    for c in CONCEPTS:
-        if not any(c["id"] in f["concepts"] for f in FEATURES):
+    for c in TERMS:
+        if not any(c["id"] in f["terms"] for f in FEATURES):
             out.append((c["id"], "no feature uses it"))
     return out
 
@@ -951,7 +951,7 @@ WORKSPACES = [
                "variants/B.txt": ["  lines  words  chars  file", "     42    318   1904  a.txt", "   1252  10245  63186  total"],
                "frames/40-columns.txt": ["  lines  words  chars file", "     42    318   1904 a.txt"],
                "decision.md": ["Human chose B on 2026-12-03: the header names the columns for a newcomer."]}},
-    {"id": "WSP-0002", "title": "Reading standard input", "kind": "concept", "status": "in review", "stage": "Conception",
+    {"id": "WSP-0002", "title": "Reading standard input", "kind": "sketch", "status": "in review", "stage": "Conception",
      "age": "20m", "purpose": "Compare an explicit dash with detecting a pipe, for PIT-0003.",
      "chosen": None, "links": ["PIT-0003", "FEAT-0003"], "writers": "product", "readers": "every role",
      "variants": [("A", "explicit dash", ["$ cat notes.txt | wc-lite -", "  42 lines  318 words  1904 chars"]),
@@ -959,14 +959,14 @@ WORKSPACES = [
      "files": {"README.md": ["# Reading standard input", "", "A: GNU and BSD both accept -.",
                              "B: friendlier, but a script that forgets a file then hangs on a terminal."],
                "variants/A.txt": ["$ cat notes.txt | wc-lite -"], "variants/B.txt": ["$ cat notes.txt | wc-lite"]}},
-    {"id": "WSP-0003", "title": "Shape of the JSON output", "kind": "concept", "status": "active", "stage": "Conception",
+    {"id": "WSP-0003", "title": "Shape of the JSON output", "kind": "sketch", "status": "active", "stage": "Conception",
      "age": "1h", "purpose": "Settle the field names before they become a public contract.",
      "chosen": None, "links": ["PIT-0004", "WAT-0001"], "writers": "product", "readers": "every role",
      "variants": [("A", "one object per file", ['{"file":"a.txt","lines":42,"words":318}']),
                   ("B", "one document", ['{"files":[{"name":"a.txt","lines":42}],', ' "total":{"lines":42}}'])],
      "files": {"README.md": ["# Shape of the JSON output"], "variants/A.json": ['{"file":"a.txt","lines":42}'],
                "variants/B.json": ['{"files":[{"name":"a.txt","lines":42}]}']}},
-    {"id": "WSP-0005", "title": "Flag order", "kind": "concept", "status": "settled", "stage": "Planning", "age": "1h",
+    {"id": "WSP-0005", "title": "Flag order", "kind": "sketch", "status": "settled", "stage": "Planning", "age": "1h",
      "purpose": "Pick the order of counts when several flags are given.", "chosen": "A",
      "links": ["PIT-0001", "FEAT-0006", "MIS-0011", "RES-0002"], "writers": "product", "readers": "every role",
      "variants": [("A", "fixed order l w c", ["$ wc-lite -c -l notes.txt", "  42 lines  1904 chars"]),
@@ -1001,7 +1001,7 @@ def release_of(mid):
 
 
 def release_delta(r):
-    """The map changes of the release's missions: the source of its bump and of its notes."""
+    """The spec changes of the release's missions: the source of its bump and of its notes."""
     out = []
     for f in FEATURES:
         ms = [m for m in f["missions"] if m in r["missions"]]
@@ -1045,8 +1045,8 @@ CLUSTERS = [
      "signals": [("measured", "milestone done refused: src/main.rs is outside the touches", "SES-0019", "58m"),
                  ("felt", "steering: the human said to stay in src/lib.rs", "SES-0018", "1h")]},
     {"id": "CLU-0004", "title": "Context missing: what a word is", "state": "resolved", "kind": "context missing",
-     "age": "2h", "proposal": "CPT-0002 now applies to src/lib.rs: it is injected for every mission there.",
-     "signals": [("measured", "review finding: the coder split words on spaces; CPT-0002 was not in its context", "SES-0005", "2h"),
+     "age": "2h", "proposal": "TRM-0002 now applies to src/lib.rs: it is injected for every mission there.",
+     "signals": [("measured", "review finding: the coder split words on spaces; TRM-0002 was not in its context", "SES-0005", "2h"),
                  ("felt", "correction: the human explained 'l'école' is one word", "SES-0005", "2h"),
                  ("measured", "review finding: same split in a second mission", "SES-0006", "2h")]},
 ]
@@ -1108,7 +1108,7 @@ OPTIMIZATIONS = [
      "gain": "about 9 min a mission on average", "cost": "XS: one line in checks.toml",
      "payback": "1 mission", "confidence": "high: the rule was injected and still broken",
      "trial": "3 of 5 missions done", "measured": "0 fix round from a crate in 3 missions (was 2 in 6)"},
-    {"id": "OPT-0001", "title": "Inject the concepts of the touched paths into the coder's context", "state": "adopted",
+    {"id": "OPT-0001", "title": "Inject the glossary terms of the touched paths into the coder's context", "state": "adopted",
      "age": "2h", "from": ["CLU-0004"], "baseline": "corrections on src/lib.rs: 14% of messages",
      "gain": "fewer corrections and one review round less on counting", "cost": "about 300 tokens a session",
      "payback": "immediate", "confidence": "medium", "trial": "5 missions, done",
@@ -1124,7 +1124,7 @@ def context_of(s):
     """What a session was given at its start: a drive-like tree of .minifactory/ for browse()."""
     m = mission(s["mission"])
     feats = [f for f in FEATURES if s["mission"] in f["missions"]]
-    concepts = sorted({c for f in feats for c in f["concepts"]})
+    terms = sorted({c for f in feats for c in f["terms"]})
     decisions = sorted({d for f in feats for d in f["decisions"]})
     notes = [n for n in NOTES + TICKETS if n.get("status", n["state"]) in ("active", "backlog", "triage", "planned")
              and any(link in m["touches"] or link in [f["id"] for f in feats] for link in n["links"])]
@@ -1134,17 +1134,17 @@ def context_of(s):
              "- identity: vision, principles, non-goals",
              *[f"- {d} (must): {next((x['title'] for x in DECISIONS if x['id'] == d), '')}" for d in decisions],
              "", "## On disk (read with cat and grep)",
-             *[f"- map/{f['id']}.md" for f in feats], *[f"- map/{c}.md" for c in concepts],
+             *[f"- spec/{f['id']}.md" for f in feats], *[f"- spec/{c}.md" for c in terms],
              *[f"- notes/{n['id']}.md" for n in notes], "",
-             "## On demand", "- minifactory map context <path>", "- minifactory search <words>", "",
+             "## On demand", "- minifactory spec context <path>", "- minifactory search <words>", "",
              "Proposed decisions are not rules: do not rely on them."]
-    files = {"brief.md": brief, "map/identity.md": [IDENTITY["vision"], "", *IDENTITY["principles"]]}
+    files = {"brief.md": brief, "spec/identity.md": [IDENTITY["vision"], "", *IDENTITY["principles"]]}
     for f in feats:
-        files[f"map/{f['id']}.md"] = [f"# {f['id']} {f['title']} ({f['status']})", "", f["outcome"], "",
+        files[f"spec/{f['id']}.md"] = [f"# {f['id']} {f['title']} ({f['status']})", "", f["outcome"], "",
                                       *[f"- {b}" for b in f["behaviour"]]]
-    for c in concepts:
-        cc = next(x for x in CONCEPTS if x["id"] == c)
-        files[f"map/{c}.md"] = [f"# {cc['term']}", "", cc["def"], "", cc["not"]]
+    for c in terms:
+        cc = next(x for x in TERMS if x["id"] == c)
+        files[f"spec/{c}.md"] = [f"# {cc['term']}", "", cc["def"], "", cc["not"]]
     for d in decisions:
         dd = next(x for x in DECISIONS if x["id"] == d)
         files[f"decisions/{d}.md"] = [f"# {d} {dd['title']}", f"status: {dd['state']}", "", dd["body"]]
@@ -1216,7 +1216,7 @@ for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("spiking
 # the Ledger is what the work leaves written down: rules, answers, knowledge.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        (None, "", "Product"),
-       ("map", G["map"], "Map"), ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
+       ("map", G["map"], "Spec"), ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
        ("workspaces", G["workspace"], "Workspaces"),
        # the technical side, apart from the product
        (None, "", "Stack"),
@@ -1239,7 +1239,7 @@ NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
 DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "tickets", "missions", "releases", "sessions",
                                  "signals", "settings"]))
-MAP_SECTIONS = ["Identity", "Features", "Concepts"]
+MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 SIGNAL_SECTIONS = ["Overview", "Cost", "Proposals", "Clusters"]
 
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
@@ -1506,7 +1506,7 @@ class App:
         self.nav = 0
         self.layout = {"missions": "board", "sessions": "board", "shaping": "board"}
         self.col = {"missions": 2, "sessions": 0, "shaping": 2}
-        self.map_sec = 1  # the Map opens on its features
+        self.map_sec = MAP_SECTIONS.index("Features")  # the Spec opens on its features
         self.sig_sec = 0
         self.row = {}
         self.views = {page: [{"name": n, "filter": f, "custom": False} for n, f in vs]
@@ -2240,14 +2240,14 @@ class App:
             put(win, 3, w - 2 - len(hint), hint, C["faint"])
 
     def map_rows(self, sec=None):
-        """The rows of a section of the Map, or of the Stack's Architecture and Tech pages, as
+        """The rows of a section of the Spec, or of the Stack's Architecture and Tech pages, as
         (kind, obj) for opening."""
         sec = sec or MAP_SECTIONS[self.map_sec]
         if sec == "Features":
             order = {k: i for i, k in enumerate(FEATURE_STYLE)}
             return [("feature", f) for f in sorted(FEATURES, key=lambda f: (order[f["status"]], f["id"]))]
-        if sec == "Concepts":
-            return [("concept", c) for c in CONCEPTS]
+        if sec == "Glossary":
+            return [("term", c) for c in TERMS]
         if sec == "Architecture":
             return [("component", c) for c in COMPONENTS]
         if sec == "Tech":
@@ -2258,8 +2258,8 @@ class App:
     def view_map(self, win):
         h, w = win.getmaxyx()
         warns = map_check()
-        self.topbar(win, "Product map")
-        status = f"{G['warn']} map check: {len(warns)}" if warns else f"{G['check']} map check"
+        self.topbar(win, "Product spec")
+        status = f"{G['warn']} spec check: {len(warns)}" if warns else f"{G['check']} spec check"
         put(win, 0, w - 2 - len(status), status, C["orange"] if warns else C["green"])
         self.section_tabs(win, MAP_SECTIONS, self.map_sec, "tab section   ⏎ open")
         sec = MAP_SECTIONS[self.map_sec]
@@ -2282,7 +2282,7 @@ class App:
             block("PRINCIPLES  we prefer the first over the second", [f"{G['check']} {x}" for x in IDENTITY["principles"]], "fg")
             block("NOT GOALS", [f"{G['fail']} {x}" for x in IDENTITY["non_goals"]], "dim")
             if warns and y < h - 2:
-                put(win, y, 2, "MAP CHECK", C["faint"])
+                put(win, y, 2, "SPEC CHECK", C["faint"])
                 for i, (eid, why) in enumerate(warns[: h - y - 2]):
                     put(win, y + 1 + i, 4, f"{G['warn']} {eid}  {why}", C["orange"])
             return
@@ -2301,8 +2301,8 @@ class App:
                 pills += [(G["decision"], "accent", d) for d in o["decisions"][:1]]
                 pills.append((G["release"], "dim", o["release"]))
                 rows.append((G[o["status"]], st, o["id"], o["title"], pills, ""))
-            elif kind == "concept":
-                used = sum(1 for f in FEATURES if o["id"] in f["concepts"])
+            elif kind == "term":
+                used = sum(1 for f in FEATURES if o["id"] in f["terms"])
                 rows.append((G["dot"], "accent", o["id"], f"{o['term']}: {o['def']}",
                              [(G["arrow"], "dim" if used else "orange", f"{used} features")], ""))
             elif kind == "component":
@@ -2315,7 +2315,7 @@ class App:
 
     # ------------------------------------------------------------ the stack (proposal)
     def stack_status(self, win):
-        """`minifactory stack check`: the Stack has a guard against rot, as the Map has."""
+        """`minifactory stack check`: the Stack has a guard against rot, as the Spec has."""
         h, w = win.getmaxyx()
         warns = stack_check()
         status = f"{G['warn']} stack check: {len(warns)}" if warns else f"{G['check']} stack check"
@@ -2360,7 +2360,7 @@ class App:
         else:
             line, st = pt["appetite"] if pt["appetite"] != "-" else "no appetite yet", "dim"
         put(card, 3, 2, clip(line, iw), C[st])
-        delta = " ".join(f"{k}{fid if fid.startswith('FEAT') else 'new'}" for k, fid, _ in pt["delta"]) or "no map delta"
+        delta = " ".join(f"{k}{fid if fid.startswith('FEAT') else 'new'}" for k, fid, _ in pt["delta"]) or "no spec delta"
         put(card, 4, 2, clip(f"{G['map']} {delta} {G['dot']} {len(pt['research'])} notes", iw), C["faint"])
 
     def view_shaping(self, win):
@@ -2857,7 +2857,7 @@ class App:
             y += 1
         if MISSION_DELTA.get(m["id"]):
             y += 1
-            put(win, y, 0, "Product map", C["fg"] | curses.A_BOLD)
+            put(win, y, 0, "Product spec", C["fg"] | curses.A_BOLD)
             y += 1
             for k, fid in MISSION_DELTA[m["id"]]:
                 f = feature(fid)
@@ -3355,7 +3355,7 @@ class App:
         f = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = FEATURE_STYLE[f["status"]]
-        self.crumb(win, ["Map", "Features", f"{f['id']}  {f['title']}"], G[f["status"]], st)
+        self.crumb(win, ["Spec", "Features", f"{f['id']}  {f['title']}"], G[f["status"]], st)
         put(win, 3, 2, G[f["status"]], C[st])
         put(win, 3, 4, clip(f["title"], mw - 2), C["fg"] | curses.A_BOLD)
         tabs(win, 5, 2, ["Overview", "History"], t.get("tab", 0))
@@ -3386,7 +3386,7 @@ class App:
                 put(body, i, 4, clip(text, mw - 6), C["dim"])
         if side:
             rows = [(G[f["status"]], st, f["status"].capitalize(), "fg"), (G["release"], "dim", f["release"], "fg")]
-            rows += [(G["dot"], "accent", next(c["term"] for c in CONCEPTS if c["id"] == cid), "fg") for cid in f["concepts"]]
+            rows += [(G["dot"], "accent", next(c["term"] for c in TERMS if c["id"] == cid), "fg") for cid in f["terms"]]
             y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
             y += properties(win, y, w - side - 1, side,
                             [(G["file"], "faint", p, "dim") for p in f["paths"]] or [(G["dot"], "faint", "none", "dim")], "Paths") + 1
@@ -3397,14 +3397,14 @@ class App:
                            [(G["decision"], "accent", d, "dim") for d in f["decisions"]], "Decided")
         keys_line(win, h - 1, 2, [("tab", "next tab"), ("esc", "close")])
 
-    def ticket_concept(self, win, t):
+    def ticket_term(self, win, t):
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
-        self.crumb(win, ["Map", "Concepts", f"{c['id']}  {c['term']}"], G["dot"], "accent")
+        self.crumb(win, ["Spec", "Glossary", f"{c['id']}  {c['term']}"], G["dot"], "accent")
         put(win, 3, 2, c["term"], C["fg"] | curses.A_BOLD)
         y = self.paragraph(win, 5, 2, mw, None, [c["def"]])
         y = self.paragraph(win, y, 2, mw, "What it is not", [c["not"]], "dim")
-        used = [f for f in FEATURES if c["id"] in f["concepts"]]
+        used = [f for f in FEATURES if c["id"] in f["terms"]]
         self.paragraph(win, y, 2, mw, "Used by", [f"{f['id']}  {f['title']}" for f in used] or ["no feature"], "dim",
                        bullet=G["arrow"])
         keys_line(win, h - 1, 2, [("esc", "close")])
@@ -3443,7 +3443,7 @@ class App:
             if pt["nogos"]:
                 y = self.paragraph(body, y, 0, mw, "No-gos", pt["nogos"], "dim", bullet=G["fail"])
             if pt["delta"]:
-                self.paragraph(body, y, 0, mw, "Map delta",
+                self.paragraph(body, y, 0, mw, "Spec delta",
                                [f"{k} {fid}  {title}" for k, fid, title in pt["delta"]], "accent")
         elif tab == 1:
             notes = [n for n in NOTES if n["id"] in pt["research"] or pt["id"] in n["links"]]
@@ -3662,7 +3662,7 @@ class App:
         elif tab == 1:
             groups = [("Added", [d for d in delta if d[0] == "+"]), ("Changed", [d for d in delta if d[0] == "~"])]
             y = 0
-            put(body, y, 0, f"# {r['id']}  (generated from the map deltas; the release agent writes the prose)", C["faint"])
+            put(body, y, 0, f"# {r['id']}  (generated from the spec deltas; the release agent writes the prose)", C["faint"])
             y += 2
             for title, items in groups:
                 if not items:
@@ -3701,7 +3701,7 @@ class App:
             y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
             if delta:
                 properties(win, y, w - side - 1, side, [(G["map"], "accent", f"{k}{fid} {title}", "dim")
-                                                       for k, fid, title in delta], "Map delta")
+                                                       for k, fid, title in delta], "Spec delta")
         keys = [("tab", "next tab")]
         if r["state"] == "candidate":
             keys += [("v", "cut the release")]
@@ -3907,10 +3907,10 @@ class App:
     # ------------------------------------------------------------ help and acts
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
-                 "1-9 0    Home Inbox Map Shaping Tickets Missions Releases Sessions Signals, 0 Settings",
+                 "1-9 0    Home Inbox Spec Shaping Tickets Missions Releases Sessions Signals, 0 Settings",
                  "         the other pages: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
-                 "tab ⇧tab next / previous saved view, section of Map and Signals, ticket tab",
+                 "tab ⇧tab next / previous saved view, section of Spec and Signals, ticket tab",
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
                  "a        answer, in a mission ticket", "v h u x  acts: shown, never run",
                  "b f c    bet a pitch, freeze a release, ask changes to an outcome",
@@ -4103,7 +4103,7 @@ class App:
         t = self.stack[-1]
         ntabs = {"mission": len(self.mission_tabs(t["obj"])) if t["kind"] == "mission" else 0, "session": 3,
                  "workspace": 2, "optimization": 1, "decision": 1, "drive": 2, "delivery": 2, "question": 1,
-                 "feature": 2, "concept": 1, "component": 1, "bench": 2,
+                 "feature": 2, "term": 1, "component": 1, "bench": 2,
                  "checkrun": len(self.check_tabs(t["obj"])) if t["kind"] == "checkrun" else 0, "ticket": 1, "initiative": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
         browsing = (t["kind"] == "drive" and t.get("tab", 0) == 0) or (t["kind"] == "mission" and t.get("tab") == 4) \
             or (t["kind"] == "session" and t.get("tab") == 1) or (t["kind"] == "workspace" and t.get("tab") == 1)
