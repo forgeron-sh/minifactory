@@ -86,7 +86,6 @@ impl ViewPage {
                         "abandoned",
                     ],
                 ),
-                (Field::Lane, &["light", "full"]),
                 (Field::Difficulty, &["low", "medium", "high"]),
             ],
             Self::Sessions => &[
@@ -148,7 +147,6 @@ impl ViewPage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Field {
     State,
-    Lane,
     Difficulty,
     Role,
     Scope,
@@ -166,7 +164,6 @@ impl Field {
     pub const fn key(self) -> &'static str {
         match self {
             Self::State => "state",
-            Self::Lane => "lane",
             Self::Difficulty => "difficulty",
             Self::Role => "role",
             Self::Scope => "scope",
@@ -303,7 +300,6 @@ fn some(text: &str) -> Option<&str> {
 fn mission_value(card: &MissionCard, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(card.state.as_str()),
-        Field::Lane => some(&card.lane),
         Field::Difficulty => some(&card.difficulty),
         Field::Role
         | Field::Scope
@@ -321,8 +317,7 @@ fn session_value(card: &SessionCard, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(card.column.word()),
         Field::Role => some(&card.role),
-        Field::Lane
-        | Field::Difficulty
+        Field::Difficulty
         | Field::Scope
         | Field::Type
         | Field::Status
@@ -337,8 +332,7 @@ fn session_value(card: &SessionCard, field: Field) -> Option<&str> {
 fn initiative_value(row: &InitiativeRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.status.as_str()),
-        Field::Lane
-        | Field::Difficulty
+        Field::Difficulty
         | Field::Role
         | Field::Scope
         | Field::Type
@@ -355,8 +349,7 @@ fn drive_value(row: &DriveRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.state),
         Field::Scope => Some(row.scope),
-        Field::Lane
-        | Field::Difficulty
+        Field::Difficulty
         | Field::Role
         | Field::Type
         | Field::Status
@@ -376,20 +369,14 @@ fn note_value(row: &NoteRow, field: Field) -> Option<&str> {
         Field::Level => row.level,
         Field::Severity => row.severity,
         Field::Priority => row.priority,
-        Field::State
-        | Field::Lane
-        | Field::Difficulty
-        | Field::Role
-        | Field::Blocking
-        | Field::AskedBy => None,
+        Field::State | Field::Difficulty | Field::Role | Field::Blocking | Field::AskedBy => None,
     }
 }
 
 fn decision_value(row: &DecisionRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.status.as_str()),
-        Field::Lane
-        | Field::Difficulty
+        Field::Difficulty
         | Field::Role
         | Field::Scope
         | Field::Type
@@ -407,8 +394,7 @@ fn question_value(row: &QuestionRow, field: Field) -> Option<&str> {
         Field::State => Some(if row.open { "open" } else { "answered" }),
         Field::Blocking => Some(if row.blocking { "yes" } else { "no" }),
         Field::AskedBy => Some(row.asked_by),
-        Field::Lane
-        | Field::Difficulty
+        Field::Difficulty
         | Field::Role
         | Field::Scope
         | Field::Type

@@ -9,3 +9,15 @@ command = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warni
 [[check]]
 name = "test"
 command = ["cargo", "test", "--workspace"]
+
+# DEC-0085: the concurrency tests five times in a row, so a flaky one fails the checks
+# instead of a review.
+[[check]]
+name = "concurrency"
+command = ["sh", "-c", "for run in 1 2 3 4 5; do cargo test -q -p minifactory-store --test store -- racing concurren race lock:: && cargo test -q -p minifactory-cli --test cli -- race:: || exit 1; done"]
+
+# DEC-0086 stage 2. MISSION names the mission of the branch; without it there is no
+# mission to check, as on main.
+[[check]]
+name = "mission"
+command = ["sh", "-c", "if [ -z \"${MISSION:-}\" ]; then exit 0; fi; cargo run -q -p minifactory-cli -- check mission \"$MISSION\""]

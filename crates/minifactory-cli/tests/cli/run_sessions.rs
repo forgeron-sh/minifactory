@@ -247,9 +247,7 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
         .git(&["rev-parse", "refs/minifactory/counters/sessions"]);
     for args in [
         &CODER[..],
-        &[
-            "run", "MIS-0001", "--launch", "coder", "--lane", "full", "--json",
-        ][..],
+        &["run", "MIS-0001", "--launch", "coder", "--json"][..],
     ] {
         let run = setup.run(args);
         let line = run.assert_one_line_error();
@@ -804,7 +802,7 @@ fn shared_drive(setup: &Setup, name: &str, writer: &str) {
     );
 }
 
-const SECOND: [&str; 6] = ["run", "MIS-0002", "--launch", "coder", "--lane", "full"];
+const SECOND: [&str; 4] = ["run", "MIS-0002", "--launch", "coder"];
 
 #[test]
 fn only_the_drives_the_role_may_write_are_saved() {
@@ -1661,8 +1659,8 @@ fn initiative_drive(setup: &Setup, role: &str) -> PathBuf {
 
 const INITIATIVE_CONTENT: &str = "refs/minifactory/drive-content/DRV-0002";
 
-fn launch(role: &'static str) -> [&'static str; 6] {
-    ["run", "MIS-0002", "--launch", role, "--lane", "full"]
+fn launch(role: &'static str) -> [&'static str; 4] {
+    ["run", "MIS-0002", "--launch", role]
 }
 
 #[test]
@@ -1881,7 +1879,7 @@ fn after_the_coders_session(setup: &Setup, written: &[&str]) {
     run_milestone(&setup.repo.path, "MIL-0002", "tests");
 }
 
-const REVIEW: [&str; 6] = ["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"];
+const REVIEW: [&str; 4] = ["run", "MIS-0001", "--launch", "reviewer"];
 
 #[test]
 fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchanged() {
@@ -1969,9 +1967,7 @@ fn a_refused_run_and_a_dry_run_allocate_no_drive_and_write_nothing() {
     let before = state_of(&setup.repo.path);
     for args in [
         &CODER[..],
-        &[
-            "run", "MIS-0001", "--launch", "coder", "--lane", "full", "--json",
-        ][..],
+        &["run", "MIS-0001", "--launch", "coder", "--json"][..],
     ] {
         let run = setup.run(args);
         let line = run.assert_one_line_error();
@@ -2049,7 +2045,7 @@ fn a_fixer_launched_after_a_reviewer_gets_the_drive_writable_and_saves_it() {
             ("AGENT_LOOK_DIRS", path(&folder)),
             ("AGENT_WRITE", path(&folder.join(B))),
         ],
-        &["run", "MIS-0001", "--launch", "fixer", "--lane", "full"],
+        &["run", "MIS-0001", "--launch", "fixer"],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");

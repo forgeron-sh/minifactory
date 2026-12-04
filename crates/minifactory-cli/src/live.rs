@@ -76,7 +76,7 @@ pub struct Phase {
 pub struct Frame {
     pub id: String,
     pub title: String,
-    /// Lane, difficulty and model, as one dimmed line.
+    /// Difficulty and model, as one dimmed line.
     pub meta: String,
     pub phases: Vec<Phase>,
     pub tail: Vec<String>,
@@ -1163,7 +1163,7 @@ mod tests {
         Frame {
             id: "MIS-0002".to_owned(),
             title: "Counting".to_owned(),
-            meta: "lane full · difficulty high · model sonnet".to_owned(),
+            meta: "difficulty high · model sonnet".to_owned(),
             phases: vec![
                 Phase {
                     label: "coder".to_owned(),
@@ -1198,7 +1198,7 @@ mod tests {
             render(&frame(), false, 80),
             [
                 "MIS-0002  Counting",
-                "lane full · difficulty high · model sonnet",
+                "difficulty high · model sonnet",
                 "",
                 "  ✓ coder     SES-0005  4m12s",
                 "  ● reviewer  SES-0006  0:48 running",
@@ -1267,7 +1267,7 @@ mod merge_round_tests {
         let frame = Frame {
             id: "MIS-0001".to_owned(),
             title: "Title".to_owned(),
-            meta: "lane full · difficulty high · model sonnet · merge round 1".to_owned(),
+            meta: "difficulty high · model sonnet · merge round 1".to_owned(),
             phases: vec![
                 phase("coder", "SES-0001"),
                 phase("reviewer", "SES-0002"),

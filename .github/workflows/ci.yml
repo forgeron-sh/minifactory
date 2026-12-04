@@ -32,10 +32,11 @@ jobs:
     timeout-minutes: 30
     steps:
       # Depth 2: on a pull request the checked-out merge commit's first parent is the
-      # base, and on main the previous commit is the one before the merge.
+      # base, and on main the previous commit is the one before the merge. A mission's
+      # pull request needs its whole log, for the order of its milestones' commits.
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ (startsWith(github.head_ref, 'claude/') && contains(github.head_ref, 'mis-')) && '0' || '2' }}
 
       # One job, scoped to what changed: the crates depend on one another as
       # model <- store <- cli, so a change tests its crate and those above it. A
@@ -54,9 +55,15 @@ jobs:
           has '^crates/minifactory-model/' && { model=true; store=true; cli=true; }
           has '^crates/minifactory-store/' && { store=true; cli=true; }
           has '^crates/minifactory-cli/' && cli=true
+          # DEC-0086 stage 2: a pull request from a claude/* branch that names a mission,
+          # as claude/mis-0124-no-lanes, is checked against that mission.
+          mission=
+          case "${GITHUB_HEAD_REF:-}" in
+            claude/*) mission=$(printf '%s' "$GITHUB_HEAD_REF" | grep -oiE 'mis-[0-9]{4}' | head -n 1 | tr '[:lower:]' '[:upper:]') || mission= ;;
+          esac
           rust=false
-          if $model || $store || $cli; then rust=true; fi
-          { echo "rust=$rust"; echo "model=$model"; echo "store=$store"; echo "cli=$cli"; } | tee -a "$GITHUB_OUTPUT"
+          if $model || $store || $cli || [ -n "$mission" ]; then rust=true; fi
+          { echo "rust=$rust"; echo "model=$model"; echo "store=$store"; echo "cli=$cli"; echo "mission=$mission"; } | tee -a "$GITHUB_OUTPUT"
 
       # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
       # longer installs it on first use, so install it explicitly.
@@ -100,6 +107,28 @@ jobs:
         if: steps.scope.outputs.cli == 'true'
         timeout-minutes: 15
         run: timeout -k 15 840 cargo test -p minifactory-cli --test cli
+
+      # DEC-0085: the concurrency tests five times in a row, so a flaky one fails here
+      # instead of in a review. The same loop as the `concurrency` check of checks.toml.
+      - name: Concurrency, five times
+        if: steps.scope.outputs.store == 'true' || steps.scope.outputs.cli == 'true'
+        timeout-minutes: 12
+        run: |
+          # Built once outside the loop, so a cold cache does not eat a run's timeout.
+          cargo test -q --no-run -p minifactory-store --test store -p minifactory-cli --test cli
+          for run in 1 2 3 4 5; do
+            echo "run $run"
+            timeout -k 15 120 cargo test -q -p minifactory-store --test store -- racing concurren race lock::
+            timeout -k 15 120 cargo test -q -p minifactory-cli --test cli -- race::
+          done
+
+      # DEC-0086 stage 2: the branch against its mission's touches, milestone order,
+      # tests and dependencies. HEAD is the merge commit, so its first parent is the base.
+      - name: Mission check
+        if: steps.scope.outputs.mission != ''
+        env:
+          MISSION: ${{ steps.scope.outputs.mission }}
+        run: cargo run -q -p minifactory-cli -- check mission "$MISSION" --base HEAD^1
 
       # The Windows branch of the session code is compiled by nobody else.
       - name: Check the Windows target

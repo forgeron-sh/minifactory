@@ -6,15 +6,15 @@ use std::path::Path;
 
 use minifactory_model::rule::{Proposal, RuleName};
 use minifactory_model::{
-    DecisionId, Difficulty, EntityId, InitiativeId, Lane, Milestone, MilestoneId, Mission,
-    MissionId, ModelName, PlanIssue,
+    DecisionId, Difficulty, EntityId, InitiativeId, Milestone, MilestoneId, Mission, MissionId,
+    ModelName, PlanIssue,
 };
 use serde::Deserialize;
 
 use crate::failure::Failure;
 
 /// The fix for a plan that cannot be used.
-const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], lane = \"light\" or \"full\", difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"] and initiative = \"INI-…\", and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
+const PLAN_FORMAT: &str = "write title, body, decided = [\"DEC-…\"], difficulty = \"low\", \"medium\" or \"high\", model = \"<model name>\", optionally touches = [\"<path glob>\"] and initiative = \"INI-…\", and one [[milestones]] table per milestone with position, title and body, in the order of their positions";
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +28,6 @@ struct PlanFile {
     touches: Vec<String>,
     #[serde(default)]
     initiative: Option<InitiativeId>,
-    lane: String,
     difficulty: String,
     model: String,
     milestones: Vec<PlannedFile>,
@@ -75,7 +74,6 @@ pub struct Plan {
     pub touches: Vec<String>,
     /// The initiative the mission belongs to (DEC-0048), if it names one.
     pub initiative: Option<InitiativeId>,
-    pub lane: Lane,
     pub difficulty: Difficulty,
     pub model: ModelName,
     pub milestones: Vec<Planned>,
@@ -98,14 +96,12 @@ impl Plan {
         let milestone = proposal
             .milestone(MilestoneId::new(1), MissionId::new(1))
             .map_err(refused)?;
-        // A mission the model builds from a `propose` action holds all three.
-        let (Some(lane), Some(difficulty), Some(model)) =
-            (mission.lane, mission.difficulty, mission.model.clone())
-        else {
+        // A mission the model builds from a `propose` action holds both.
+        let (Some(difficulty), Some(model)) = (mission.difficulty, mission.model.clone()) else {
             return Err(Failure::new(
                 &what,
                 format!(
-                    "its {} action gives no lane, difficulty and model",
+                    "its {} action gives no difficulty and model",
                     proposal.action.as_str()
                 ),
                 None,
@@ -117,7 +113,6 @@ impl Plan {
             decided: mission.decided,
             touches: mission.touches,
             initiative: mission.initiative,
-            lane,
             difficulty,
             model,
             milestones: vec![Planned {
@@ -136,7 +131,6 @@ impl Plan {
         mission.decided.clone_from(&self.decided);
         mission.touches.clone_from(&self.touches);
         mission.initiative = self.initiative;
-        mission.lane = Some(self.lane);
         mission.difficulty = Some(self.difficulty);
         mission.model = Some(self.model.clone());
         mission.rule.clone_from(&self.rule);
@@ -203,10 +197,6 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
     if file.title.trim().is_empty() {
         return Err(refused("the mission's title is empty".to_owned()));
     }
-    let lane: Lane = file
-        .lane
-        .parse()
-        .map_err(|err| refused(format!("lane: {err}")))?;
     let difficulty: Difficulty = file
         .difficulty
         .parse()
@@ -246,7 +236,6 @@ pub fn read(path: &Path) -> Result<Plan, Failure> {
         decided: file.decided,
         touches: file.touches,
         initiative: file.initiative,
-        lane,
         difficulty,
         model,
         milestones,

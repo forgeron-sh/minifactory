@@ -81,7 +81,7 @@ const AGENT: Circle = Circle {
 /// Kept for repair and for CI: named in no list, answering `--help` by name. Only the test
 /// that every command is classed reads it.
 #[cfg(test)]
-const REPAIR: &[&str] = &["worktree", "merge", "checks", "agents"];
+const REPAIR: &[&str] = &["worktree", "merge", "checks", "check", "agents"];
 
 /// Every command a circle or the repair list holds, so a test can compare them with the
 /// commands clap knows.

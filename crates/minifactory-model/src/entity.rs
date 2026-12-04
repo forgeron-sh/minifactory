@@ -208,60 +208,6 @@ impl Snapshot for Decision {
     }
 }
 
-/// A mission's lane (DEC-0029), written as its word in a snapshot.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub enum Lane {
-    Light,
-    Full,
-}
-
-impl Lane {
-    pub const ALL: [Lane; 2] = [Lane::Light, Lane::Full];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Lane::Light => "light",
-            Lane::Full => "full",
-        }
-    }
-}
-
-impl fmt::Display for Lane {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("unknown lane {0:?}")]
-pub struct LaneError(String);
-
-impl TryFrom<String> for Lane {
-    type Error = LaneError;
-
-    fn try_from(text: String) -> Result<Self, LaneError> {
-        text.parse()
-    }
-}
-
-impl From<Lane> for String {
-    fn from(lane: Lane) -> Self {
-        lane.as_str().to_owned()
-    }
-}
-
-impl FromStr for Lane {
-    type Err = LaneError;
-
-    fn from_str(input: &str) -> Result<Self, LaneError> {
-        Lane::ALL
-            .into_iter()
-            .find(|lane| lane.as_str() == input)
-            .ok_or_else(|| LaneError(input.to_owned()))
-    }
-}
-
 /// A mission's difficulty (DEC-0029), written as its word in a snapshot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -390,11 +336,10 @@ pub struct Mission {
     /// field, so it reads back the same.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<String>,
-    /// Its lane, difficulty and model (DEC-0029), written once at creation. A mission
-    /// created before them has none, and its snapshot does not write them, so it reads
-    /// back the same.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lane: Option<Lane>,
+    /// Its difficulty and model (DEC-0029), written once at creation. A mission created
+    /// before them has none, and its snapshot does not write them, so it reads back the
+    /// same. A snapshot written while missions had a lane still reads: serde skips the
+    /// key, and the next write leaves it out (DEC-0085).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub difficulty: Option<Difficulty>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -427,7 +372,6 @@ impl Mission {
             drives: Vec::new(),
             drive: None,
             touches: Vec::new(),
-            lane: None,
             difficulty: None,
             model: None,
             initiative: None,

@@ -1,6 +1,6 @@
 //! MIS-0102 milestone 1: the ticket's frame drawn on ratatui's test backend.
 
-use minifactory_model::{Difficulty, Lane, Mission, MissionSnapshot, ModelName};
+use minifactory_model::{Difficulty, Mission, MissionSnapshot, ModelName};
 use minifactory_store::Record;
 use ratatui::style::{Color, Modifier};
 
@@ -118,7 +118,6 @@ fn full_mission(f: &super::tests::Fixture) {
         .allocate::<minifactory_model::MissionId>(human)
         .expect("id");
     let mut definition = Mission::new(id, "Fully described").with_body("Body.\n");
-    definition.lane = Some(Lane::Full);
     definition.difficulty = Some(Difficulty::High);
     definition.model = Some(ModelName::try_from("sonnet".to_owned()).expect("a model"));
     definition.initiative = Some("INI-0002".parse().expect("id"));
@@ -135,7 +134,7 @@ fn the_properties_text_column_is_aligned_on_the_widest_glyph() {
     for (width, height) in [(170, 40), (80, 24)] {
         let screen = screen_of(&render(&app, width, height, false));
         // Each property's text and the row it is on.
-        let found: Vec<(&str, usize, usize)> = ["draft", "full lane", "high", "sonnet", "round 0"]
+        let found: Vec<(&str, usize, usize)> = ["draft", "high", "sonnet", "round 0"]
             .into_iter()
             .map(|text| {
                 let (row, line) = screen
@@ -174,7 +173,6 @@ fn a_mission_ticket_has_its_eight_properties_in_order_and_none_where_a_value_is_
     let mut after = 0;
     for word in [
         "draft",
-        "full lane",
         "high",
         "sonnet",
         "round 0",
@@ -195,6 +193,6 @@ fn a_mission_ticket_has_its_eight_properties_in_order_and_none_where_a_value_is_
     let app = opened(&f, '4', "MIS-0005");
     let screen = screen_of(&render(&app, 170, 40, false));
     let nones = screen.lines().filter(|row| row.contains("  none")).count();
-    // Lane, difficulty, model, initiative and drive, and the Touches and Decided cards.
-    assert_eq!(nones, 7, "{screen}");
+    // Difficulty, model, initiative and drive, and the Touches and Decided cards.
+    assert_eq!(nones, 6, "{screen}");
 }
