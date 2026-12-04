@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` is the accepted reference for the view (DEC-0060 to DEC-0062) until DEC-0082, if accepted, puts this prototype in its place. Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0089: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) boards everywhere (0081), this prototype as the reference with its keys (0082), the Inbox (0083), the tabs and saved views of every page (0084), missions without lanes (0085), and the review as finders and verifiers, with the mission check as a job of the checks (0086), telemetry with measured precision under each rate (0087), the optimizer judged on replays (0088), and knowledge that cites the code and is marked stale when it changes (0089).
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` is the accepted reference for the view (DEC-0060 to DEC-0062) until DEC-0082, if accepted, puts this prototype in its place. Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0092: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) boards everywhere (0081), this prototype as the reference with its keys (0082), the Inbox (0083), the tabs and saved views of every page (0084), missions without lanes (0085), the review as finders and verifiers, with the mission check as a job of the checks (0086), telemetry with measured precision under each rate (0087), improvements judged on replays (0088), knowledge that cites the code and is marked stale when it changes (0089), one local warehouse of raw events (0090), the agents' reports, the mailbox and the inspection (0091), and `minifactory agents` (0092).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 
@@ -77,20 +77,21 @@ A **bench** is an agentic pipeline for a rational decision: a problem goes in, a
 
 Its states: `asked`, `researching`, `trying`, `workshop` (in the Inbox when it waits on the human), `recommended` (in the Inbox), `decided`, `dropped`. A bench ends in a decision; a sketch ends in a chosen variant, and a bench may open one to show its options.
 
-## Production, Health and the optimizer
+## Production, Health and the inspection
 
 Production says how fast the factory produces; Health, how well it works with you and what to improve. Production has two sections:
 
 - **Overview**: the line of stations (queue, coding, checks, review, your gate, merged) over 30 days, each with its median time and its yield at the first try, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph, in the theme's colours; stoppages, what stopped a mission and the hours lost, with who answered the questions.
 - **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 
-Health has three: Overview (the signals: the rates, the measures, by role), Improvements (what the optimizer proposes) and Clusters.
+Health has four: Overview (the signals: the rates, the measures, by role), Mailbox (the groups of signals and of the agents' own reports), Inspections (the service book) and Improvements (what the inspection proposes).
 
-- **Rates**: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
+- **Rates**: the share of the human's messages to agents that carry a correction, a steering remark, a repetition or a sign of frustration, each with its precision measured on the human's monthly sample (DEC-0087), over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
 - **Measured by the CLI**: minutes per mission, review rounds, check time, refusals. These need no agent: the CLI's log has them.
 - **By role**: the rates split by the role of the session the message went to, so the role to fix first stands out.
-- **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
-- **The optimizer** is an agent role run every N missions. It reads the telemetry, the clusters and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
+- **Mailbox**: every signal lands here (measured, felt, and reported by an agent with `minifactory report`, DEC-0091), grouped by cause. A report is checked against the events: corroborated, contradicted or uncheckable. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
+- **Inspections**: the inspection agent (`minifactory agents inspection run`, DEC-0091 and DEC-0092) runs every 50 missions or on demand. Each report gives every checkpoint green, orange or red against the last one, what it sorted from the mailbox and what it made of it.
+- **The inspection** reads the events, the mailbox and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
 
 ## Checks
 
@@ -105,13 +106,13 @@ The Checks page lists the workflow runs, newest first, each with a strip of its 
 
 ## Cost
 
-Cost is a page of its own, in sections with titles in capitals as Health's. On top, four figures without frames: the budget used first (the share spent, the amounts spent and left, a bar spent in colour and left in grey, and where this pace ends the month), then spent against last month, the average cost of a merged mission over the last 12, and the share of input read from the cache. Then the spend a day over 30 days, against its average. Then the month by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product) as a Gantt of shares: the names on the left, each block starting where the one above ends, its share written in it. Under it, by model (with the sessions each ran) and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
+Cost is a page of its own, in sections with titles in capitals as Health's. On top, four figures without frames: the budget used first (the share spent, the amounts spent and left, a bar spent in colour and left in grey, and where this pace ends the month), then spent against last month, the average cost of a merged mission over the last 12, and the share of input read from the cache. Then the spend a day over 30 days, against its average. Then the month by operation (coder, reviewer, fixer, author, steward, bench spikes, inspection, product) as a Gantt of shares: the names on the left, each block starting where the one above ends, its share written in it. Under it, by model (with the sessions each ran) and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
 
 ## Questions
 
 A question is a ticket of type `QST`. It goes first to an agent that can answer it from the record (the author of the mission, or the product role), then to the human. It is blocking or not (DEC-0049); a non-blocking one shows what the agent assumes if nobody answers (Blume's "If unanswered"), and an assumed answer can still be contradicted (`c`), which reopens the work that relied on it. Closing it says where the answer goes, so the next session does not ask again: local to the mission, a decision, a term or a feature of the Product, a convention or a pitfall of the Architecture, or a ticket.
 
-Health counts the questions per mission, split by who answered. An agent that answered from the record means the knowledge existed and was not injected: an injection problem the optimizer can act on. Only the human could answer: the knowledge was missing.
+Health counts the questions per mission, split by who answered. An agent that answered from the record means the knowledge existed and was not injected: an injection problem the inspection can act on. Only the human could answer: the knowledge was missing.
 
 ## Decisions
 
@@ -144,7 +145,7 @@ Home and Inbox on top; then, after a blank row, Initiatives, Decisions and Ticke
 - **Build**: Deliveries, Missions, Checks, Releases.
 - **Factory**: Production, Health, Cost, Sessions, Drives, Settings.
 
-Settings are the factory's: the model and effort of each role, the flow (fix rounds, merge method, gating workflow, sessions at once, the steward's and the optimizer's cadence, the monthly budget) and the gate policies. Preferences are the person's: theme, motion, backdrop. They are apart because a setting changes what the factory does for everyone, a preference only how one person sees it.
+Settings are the factory's: the model and effort of each role, the flow (fix rounds, merge method, gating workflow, sessions at once, the steward's and the inspection's cadence, the monthly budget) and the gate policies. Preferences are the person's: theme, motion, backdrop. They are apart because a setting changes what the factory does for everyone, a preference only how one person sees it.
 
 A drive's files show as an editor's window: one frame around the explorer and the file, the file's name in its border, where it was saved at the bottom.
 

@@ -34,8 +34,8 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
   Outcome       what a mission shows it did, pinned to a commit
   Releases      a version gathers deliveries and missions; bump and notes from the deltas
   Health        the signals (rates with their sample and percentile basis, measures),
-                where the time goes, mission by mission, the clusters and the optimizer's
-                proposals
+                the mailbox of signals and agents' reports, the inspections, and the
+                improvements they propose
   Cost          the month, a merged mission, the spend a day, and where the money goes:
                 by model, by operation, each delivery against its appetite
   Checks        the coder is done: minifactory opens a pull request with its text, GitHub
@@ -701,7 +701,7 @@ VIEW_FIELDS = {
     "deliveries": [("state", ["draft", "planned", "active", "review", "done", "abandoned"])],
     "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]),
                  ("diff", ["low", "medium", "high"])],
-    "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["author", "coder", "reviewer", "fixer", "product", "bench", "steward", "optimizer"])],
+    "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["author", "coder", "reviewer", "fixer", "product", "bench", "steward", "inspection"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"]), ("kind", list(DECISION_KINDS))],
     "drives": [("scope", ["project", "delivery", "mission", "session"]), ("state", ["active", "cleaned"])],
     "tickets": [("type", list(TICKET_TYPES)), ("status", TICKET_STATES),
@@ -1260,7 +1260,12 @@ CLUSTERS = [
      "kind": "ci time", "age": "6m", "proposal": None,
      "signals": [("measured", "checks took 6m12s; the target cache missed 9 of 11 crates", "SES-0022", "25m"),
                  ("felt", "frustration: waited for the checks three times in one fix round", "SES-0024", "4m"),
-                 ("measured", "checks took 5m48s", "SES-0026", "1m")]},
+                 ("measured", "checks took 5m48s", "SES-0026", "1m"),
+                 ("reported", "tool-slow: cargo test 2m a run, ran it 9 times; corroborated, 9 runs, 18m in the events", "SES-0026", "1m")]},
+    {"id": "CLU-0005", "title": "Finding where counting is decided costs a long search", "state": "forming",
+     "kind": "search cost", "age": "12m", "proposal": None,
+     "signals": [("reported", "search-cost: read 14 files to find where a word ends; corroborated, 14 reads", "SES-0024", "12m"),
+                 ("reported", "search-cost: read 40 files for the same; contradicted, 11 reads in the events", "SES-0026", "3m")]},
     {"id": "CLU-0002", "title": "Coders write outside the mission's touches", "state": "forming", "kind": "refusal",
      "age": "40m", "proposal": None,
      "signals": [("measured", "milestone done refused: src/main.rs is outside the touches", "SES-0019", "58m"),
@@ -1316,13 +1321,13 @@ COST = {"month": 212.0, "last_month": 248.0, "per_mission": series(5.8, 3.9, 0.4
         "tokens": 1.9, "cache": 71, "daily": series(9.5, 6.8, 1.6, 11, 30),
         "models": [("sonnet", 109.0, 41), ("opus", 88.0, 7), ("haiku", 15.0, 63)],
         "operations": [("coder", 118.0), ("reviewer", 33.0), ("fixer", 21.0), ("author", 14.0), ("steward", 9.0),
-                       ("bench spikes", 8.0), ("optimizer", 5.0), ("product", 4.0)],
+                       ("bench spikes", 8.0), ("inspection", 5.0), ("product", 4.0)],
         "deliveries": [("DLV-0003", "Command line", 9.4, 12.0), ("DLV-0002", "Counting", 7.8, 6.0),
                        ("DLV-0001", "Greetings", 11.2, 15.0)],
         "missions": [("MIS-0012", "Wrap long lines", "opus", 14.6), ("MIS-0010", "Count words in Unicode", "sonnet", 6.1),
                      ("MIS-0008", "Greet with Greetings", "sonnet", 4.8), ("MIS-0003", "Fix CRLF input", "sonnet", 4.2)]}
 # Where a mission's time goes, from the CLI's log and GitHub's runs: each phase from ready to
-# merged. The factory's own time is what the optimizer can shorten; the human's is a choice.
+# merged. The factory's own time is what the inspection can shorten; the human's is a choice.
 PHASES = [("queue", "queue", "faint"), ("coder", "coder", "accent"), ("checks", "checks", "yellow"),
           ("fix", "fix rounds", "orange"), ("review", "review", "violet"), ("human", "waits on you", "fg")]
 TIME = [("MIS-0010", {"queue": 4, "coder": 22, "checks": 7, "fix": 9, "review": 0, "human": 0}, "in checks"),
@@ -1356,11 +1361,26 @@ MEASURES = [
     {"name": "Questions", "unit": "", "now": series(1.6, 0.7, 0.3, 8, 12), "better": "down"},
     {"name": "CLI refusals", "unit": "", "now": series(3.0, 1.1, 0.6, 7, 12), "better": "down"},
 ]
-# The optimizer reads the telemetry, the signals and the transcripts of the sessions the CLI
-# launched, every N missions. It proposes only what pays: an expected gain against a cost,
+# The inspection (DEC-0091, once the optimizer) reads the events, the mailbox and the
+# transcripts of the sessions the CLI launched, every N missions. It proposes only what pays: an expected gain against a cost,
 # a payback in missions, and a trial that measures the gain before the change is kept.
+# DEC-0091: the inspection, every 50 missions or on demand: each checkpoint green, orange or red
+# against the last report; what it sorted from the mailbox became tickets and improvements.
+INSPECTIONS = [
+    {"id": "INS-0002", "after": "MIS-0015", "age": "2h", "session": "SES-0027", "trigger": "every 50 missions",
+     "sorted": "5 groups: 3 corroborated, 1 contradicted, 1 uncheckable", "made": "1 ticket, 2 improvements",
+     "checks": [("Check time", "red", "6m02s", "2m40s"), ("Flaky tests", "green", "0", "1"),
+                ("Time per command", "orange", "cargo test 31% of session time", "18%"),
+                ("Fix rounds", "orange", "1.6 a mission", "1.3"), ("Blocks overturned", "green", "0 of 4", "1 of 5"),
+                ("Questions asked twice", "green", "0", "2"), ("Knowledge freshness", "orange", "1 stale entry", "0"),
+                ("Instructions size", "green", "1,410 lines of 1,600", "1,380"),
+                ("Cost per mission", "green", "$1.84", "$2.10"), ("Corrections rate", "green", "7.0%", "11.9%")]},
+    {"id": "INS-0001", "after": "MIS-0007", "age": "3d", "session": "SES-0011", "trigger": "asked by the human",
+     "sorted": "4 groups: 2 corroborated, 2 uncheckable", "made": "2 improvements", "checks": []},
+]
+INS_STYLE = {"green": "green", "orange": "orange", "red": "red"}
 OPT_STYLE = {"proposed": "accent", "trial": "yellow", "adopted": "green", "dismissed": "faint"}
-OPTIMIZER = {"session": "SES-0027", "after": "MIS-0007", "every": 5, "read": "12 missions, 41 sessions, 4 clusters",
+OPTIMIZER = {"session": "SES-0027", "after": "MIS-0015", "every": 50, "read": "12 missions, 41 sessions, 4 clusters",
              "below": [("run clippy and tests in parallel", "-8 s a mission"),
                        ("shorter coder prompt", "-2% tokens, no time saved"),
                        ("skip fmt on docs-only missions", "-3 s a mission")]}
@@ -1524,7 +1544,7 @@ ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", 
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 # how fast the factory produces, apart from how healthy it is
 PRODUCTION_SECTIONS = ["Overview", "Time"]
-HEALTH_SECTIONS = ["Overview", "Improvements", "Clusters"]
+HEALTH_SECTIONS = ["Overview", "Mailbox", "Inspections", "Improvements"]
 
 # Boards for the records that move through states, as Linear's: a column per state; a state
 # not on the board (dropped, abandoned) shows only in a list view.
@@ -1564,16 +1584,16 @@ SETTINGS = {"theme": 0, "motion": True, "backdrop": True}
 MODELS = ["opus", "sonnet", "haiku"]
 AGENTS = [("author", "opus", "high"), ("coder", "sonnet", "medium"), ("reviewer", "opus", "high"),
           ("fixer", "sonnet", "high"), ("product", "opus", "high"), ("bench", "opus", "high"),
-          ("steward", "sonnet", "low"), ("optimizer", "haiku", "low")]
+          ("steward", "sonnet", "low"), ("inspection", "opus", "medium")]
 FLOW = [("Fix rounds before the human", "3"), ("Merge method", "squash"), ("Gating workflow", ".github/workflows/ci.yml"),
         ("Pull request label", "minifactory"), ("Sessions at once", "4"), ("Steward runs", "every 5 missions"),
-        ("Optimizer runs", "every 10 missions"), ("Monthly budget", "$300, warn at 80%")]
+        ("Inspection runs", "every 50 missions"), ("Monthly budget", "$300, warn at 80%")]
 GATE_POLICIES = ["human", "veto 2h", "auto"]
 # accepting a decision, cutting a release and accepting a risk stay human whatever the settings (DEC-0074)
 FIXED_GATES = {"Accept a decision (a bet, a plan)", "Cut a release", "Accept a risk"}
 GATES = [["Start a delivery", "human"], ["Accept a decision (a bet, a plan)", "human"], ["Accept a risk", "human"],
          ["Validate a mission", "veto 2h"], ["Merge a pull request on a valid review", "auto"], ["Triage a ticket", "auto"], ["Human gate before the merge", "human"],
-         ["Freeze a release", "auto"], ["Cut a release", "human"], ["Start an optimizer trial", "veto 2h"]]
+         ["Freeze a release", "auto"], ["Cut a release", "human"], ["Start an improvement trial", "veto 2h"]]
 PAIRNO = {}
 RICH = [True]
 
@@ -3039,8 +3059,11 @@ class App:
                 rows.append((G[o["state"]] if o["state"] in G else G["dot"], st, o["id"], o["title"], pills, f"{o['age']:>4}"))
             self.list_rows(win, "health", rows, top=5)
             o = OPTIMIZER
-            put(win, h - 2, 2, clip(f"{G['signal']} optimizer {o['session']} ran after {o['after']}, every {o['every']} missions, "
+            put(win, h - 2, 2, clip(f"{G['signal']} inspection {o['session']} ran after {o['after']}, every {o['every']} missions, "
                                     f"read {o['read']}. {len(o['below'])} ideas under the bar were not proposed.", w - 4), C["faint"])
+            return
+        if sec == "Inspections":
+            self.health_inspections(win)
             return
         rows = []
         for c in CLUSTERS:
@@ -3049,6 +3072,37 @@ class App:
             pills = [(G["dot"], st, c["state"]), (G["signal"], "dim", f"{len(c['signals'])} in {sessions} sessions")]
             rows.append((G["signal"], st, c["id"], c["title"], pills, f"{c['age']:>4}"))
         self.list_rows(win, "health", rows, top=5)
+
+    def health_inspections(self, win):
+        """The service book: the last inspection's checkpoints against the one before, then
+        every report. `minifactory agents inspection run` adds one."""
+        h, w = win.getmaxyx()
+        last = INSPECTIONS[0]
+        y = 5
+        self.head(win, y, 2, w - 4, "Last inspection",
+                  f"{last['id']} after {last['after']} {G['dot']} {last['trigger']} {G['dot']} {last['age']} ago {G['dot']} {last['session']}")
+        y += 2
+        nw = max(len(n) for n, *_ in last["checks"]) + 2
+        for name, state, now, before in last["checks"]:
+            if y >= h - 6:
+                break
+            put(win, y, 2, G["dot"] if ASCII else "●", C[INS_STYLE[state]])
+            put(win, y, 4, name, C["fg"])
+            put(win, y, 4 + nw, clip(now, 34), C[INS_STYLE[state]] if state != "green" else C["fg"])
+            put(win, y, 4 + nw + 36, clip(f"was {before}", max(0, w - nw - 46)), C["faint"])
+            y += 1
+        y += 1
+        put(win, y, 2, clip(f"Mailbox sorted: {last['sorted']}. Made: {last['made']}.", w - 4), C["dim"])
+        y += 2
+        if y < h - 2:
+            self.head(win, y, 2, w - 4, "Reports", "the factory's service book")
+            y += 2
+        for r in INSPECTIONS:
+            if y >= h - 1:
+                break
+            put(win, y, 2, clip(f"{r['id']}  after {r['after']}  {G['dot']}  {r['trigger']}  {G['dot']}  {r['made']}", w - 12), C["fg"])
+            put(win, y, w - 8, f"{r['age']:>5}", C["faint"])
+            y += 1
 
     def gantt(self, win, y, x, width, rows, total=None):
         """A Gantt of shares: one row a part, its name on the left, its block starting where the
@@ -3518,7 +3572,7 @@ class App:
             return {"kind": kind, "obj": obj}
         if v == "health":
             sec = HEALTH_SECTIONS[self.sig_sec]
-            its = OPTIMIZATIONS if sec == "Improvements" else CLUSTERS if sec == "Clusters" else []
+            its = OPTIMIZATIONS if sec == "Improvements" else CLUSTERS if sec == "Mailbox" else []
             kind = "optimization" if sec == "Improvements" else "cluster"
             return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
         if v == "checks":
@@ -3560,7 +3614,7 @@ class App:
         if v == "map":
             return len(self.map_rows())
         if v == "health":
-            return {"Improvements": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(HEALTH_SECTIONS[self.sig_sec], 0)
+            return {"Improvements": len(OPTIMIZATIONS), "Mailbox": len(CLUSTERS)}.get(HEALTH_SECTIONS[self.sig_sec], 0)
         if v == "architecture":
             return len(self.map_rows(ARCH_SECTIONS[self.arch_sec]))
         return {"settings": len(self.settings_rows()), "preferences": len(self.pref_rows()),
@@ -4898,14 +4952,15 @@ class App:
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = SIGNAL_STYLE[c["state"]]
-        self.crumb(win, ["Health", "Clusters", f"{c['id']}  {c['title']}"], G["signal"], st)
+        self.crumb(win, ["Health", "Mailbox", f"{c['id']}  {c['title']}"], G["signal"], st)
         put(win, 3, 2, G["signal"], C[st])
         put(win, 3, 4, clip(c["title"], mw - 2), C["fg"] | curses.A_BOLD)
         y = 5
         put(win, y, 2, "Signals", C["fg"] | curses.A_BOLD)
         y += 1
         for src, text, sid, age in c["signals"]:
-            put(win, y, 2, "▪" if src == "measured" else "▫", C["accent"] if src == "measured" else C["violet"])
+            mark = {"measured": ("▪", "accent"), "felt": ("▫", "violet"), "reported": ("▸", "orange")}[src]
+            put(win, y, 2, mark[0], C[mark[1]])
             put(win, y, 4, f"{src:<9}", C["faint"])
             line = clip(text, mw - 30)
             put(win, y, 14, line, C["fg"])
