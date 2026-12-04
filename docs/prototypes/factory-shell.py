@@ -157,9 +157,12 @@ LOGS = {
               "Writing tests first: tests/greet.rs", "cargo test: 3 failed (expected)",
               "Implementing greet in src/lib.rs", "cargo test: 6 passed", "git commit -m 'greet'",
               "minifactory milestone done MIL-{n}"],
-    "reviewer": ["Checks of the pull request passed: reviewing", "Reading mission, report.md and git diff main..HEAD",
-                 "Checklist line 1: tested by greets_by_name", "Diff inside the touches; tests committed before code",
-                 "No weakened assertion, no new dependency", "Writing review.md", "minifactory review valid"],
+    "reviewer": ["Checks passed at the head, mission check included: reviewing",
+                 "Context pack: diff main..HEAD, 2 files, 3 callers, rules from master",
+                 "Finder contract: checklist line 1 tested by greets_by_name, report matches the diff",
+                 "Finder defects, run 1 of 2: 1 finding", "Finder defects, run 2 of 2: the same finding",
+                 "Verifier: refuted, an empty name is rejected upstream in parse_args",
+                 "No block, no chore, no ticket: writing review.md", "minifactory review valid"],
     "fix": ["Reading FIX-0004: run #213 failed, test (stable), log attached",
             "minifactory fix start FIX-0004", "lone_cr_is_a_line_end: 'a\\rb' gives 1 line, wants 2",
             "Ending a line on a lone CR in src/lib.rs", "cargo +stable test: 17 passed",
@@ -205,6 +208,9 @@ CI_YML = [
     "  fmt:",
     "    runs-on: ubuntu-latest",
     "    steps: [checkout, run: cargo fmt --check]",
+    "  mission:",
+    "    runs-on: ubuntu-latest",
+    "    steps: [checkout, run: minifactory check mission]",
     "  clippy:",
     "    runs-on: ubuntu-latest",
     "    steps: [checkout, rust-cache, run: cargo clippy --all-targets -- -D warnings]",
@@ -234,7 +240,7 @@ CI_YML = [
 CHECK_CMD = {"fmt": "cargo fmt --check", "clippy": "cargo clippy --all-targets -- -D warnings",
              "build": "cargo build --locked", "deny": "cargo deny check", "test": "cargo +{m} test --locked",
              "doc": "cargo doc --no-deps", "bench": "hyperfine --export-json bench.json ...",
-             "outcome": "minifactory outcome record"}
+             "outcome": "minifactory outcome record", "mission": "minifactory check mission"}
 CHECK_NEEDS = {"test": ["build"], "doc": ["build"], "bench": ["test"], "outcome": ["test"]}
 CHECK_IF = {"deny": "Cargo.lock changed", "bench": "the pull request is labelled perf",
             "outcome": "the pull request is labelled outcome-review"}
@@ -242,6 +248,8 @@ CHECK_STYLE = {"passed": "green", "failed": "red", "running": "yellow", "queued"
                "cancelled": "faint", "stale": "orange"}
 CHECK_LOG = {
     "fmt": ["Checking formatting of 4 files", "ok"],
+    "mission": ["2 files changed, both inside the touches", "tests before code: 3 milestones out of 3",
+                "no test removed or ignored", "no dependency added"],
     "clippy": ["Checking greet v0.3.0", "Finished `dev` profile in 38.2s", "0 warnings"],
     "build": ["Restored cache key v1-rust-ubuntu-9f2c (hit)", "Compiling greet v0.3.0",
               "Finished `dev` profile [unoptimized + debuginfo] in 41s"],
@@ -270,7 +278,7 @@ CHECK_FAIL_LOG = {
 def check_jobs(states, durs, why=None):
     """The jobs of one run, in the order of the workflow; test runs once per toolchain."""
     jobs = []
-    for name, label, matrix in [("fmt", "fmt", None), ("clippy", "clippy", None), ("build", "build", None),
+    for name, label, matrix in [("fmt", "fmt", None), ("mission", "mission", None), ("clippy", "clippy", None), ("build", "build", None),
                                 ("deny", "deny", None), ("test", "test (stable)", "stable"),
                                 ("test", "test (1.80)", "1.80"), ("doc", "doc", None), ("bench", "bench", None),
                                 ("outcome", "outcome", None)]:
@@ -288,7 +296,7 @@ def check_jobs(states, durs, why=None):
 
 SKIPS = {"deny": "skipped: Cargo.lock did not change", "bench": "skipped: the pull request is not labelled perf",
          "outcome": "skipped: the pull request is not labelled outcome-review"}
-DONE = {"fmt": "12s", "clippy": "48s", "build": "52s", "test (stable)": "21s", "test (1.80)": "24s", "doc": "19s"}
+DONE = {"fmt": "12s", "mission": "3s", "clippy": "48s", "build": "52s", "test (stable)": "21s", "test (1.80)": "24s", "doc": "19s"}
 SKIPPED = {"deny": "skipped", "bench": "skipped", "outcome": "skipped"}
 CHECK_RUNS = [
     {"id": "#214", "mission": "MIS-0010", "pr": 61, "state": "running", "start": NOW - 31, "dur": "",
@@ -296,7 +304,7 @@ CHECK_RUNS = [
      "then": "the reviewer starts when it passes",
      "jobs": check_jobs({**SKIPPED, "test (stable)": "running", "test (1.80)": "running", "doc": "running",
                          "outcome": "skipped"},
-                        {"fmt": "11s", "clippy": "47s", "build": "55s"}, SKIPS)},
+                        {"fmt": "11s", "mission": "3s", "clippy": "47s", "build": "55s"}, SKIPS)},
     {"id": "#213", "mission": "MIS-0003", "pr": 59, "state": "failed", "dur": "1m38s",
      "head": "e5a8f12", "base": "master d83065c", "push": "coder SES-0005",
      "then": "sent back to the coder: FIX-0004, SES-0027 resumed",
@@ -318,10 +326,10 @@ CHECK_RUNS = [
     {"id": "#209", "mission": "MIS-0008", "pr": 60, "state": "cancelled", "dur": "-",
      "head": "b7c8d9e", "base": "master d83065c", "push": "coder SES-0020",
      "then": "the pull request conflicts with master: back to the coder (DEC-0042)",
-     "jobs": check_jobs({label: "cancelled" for label in ["fmt", "clippy", "build", "deny", "test (stable)",
+     "jobs": check_jobs({label: "cancelled" for label in ["fmt", "mission", "clippy", "build", "deny", "test (stable)",
                                                           "test (1.80)", "doc", "bench", "outcome"]}, {},
                         {label: "GitHub builds no merge ref for a pull request that conflicts"
-                         for label in ["fmt", "clippy", "build", "deny", "test (stable)", "test (1.80)", "doc",
+                         for label in ["fmt", "mission", "clippy", "build", "deny", "test (stable)", "test (1.80)", "doc",
                                        "bench", "outcome"]})},
 ]
 # The pull request minifactory opens for a mission: the title and body it writes from the
