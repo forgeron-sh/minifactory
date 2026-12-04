@@ -37,7 +37,7 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 
 **Time, Proposals, Clusters** stay as DEC-0073 says.
 
-**Every block** starts with its title in capitals, a line in grey saying what it shows, and a rule to the edge of the page. A block that does not fit the terminal is left out whole, never cut.
+**Every block** starts with its title in capitals, and a line in grey saying what it shows, then a blank row before its content. Two blank rows, not a rule, part one block from the next. A block that does not fit the terminal is left out whole, never cut.
 
 ## Consequences
 

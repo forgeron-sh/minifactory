@@ -1798,7 +1798,8 @@ class App:
     def sidebar(self, h, w):
         # wider on a wide terminal, as Linear's sidebar
         nw = 22 if w < 140 else 28 if w < 190 else 32
-        win = self.scr.derwin(h, nw, 0, 0)
+        # one blank row above, as above the shell, so neither touches the top of the terminal
+        win = self.scr.derwin(h - 1, nw, 1, 0)
         # the list changes length as Tickets opens and closes: a row left from the last frame
         # would show through
         win.erase()
@@ -2860,13 +2861,11 @@ class App:
         return at - x - 1
 
     def head(self, win, y, x, w, title, sub=""):
-        """A section title in capitals, what it shows in grey, and a rule to the edge."""
+        """A section title in capitals and what it shows in grey; the content starts two rows
+        below, and blank rows rather than rules keep the sections apart."""
         put(win, y, x, title.upper(), C["fg"] | curses.A_BOLD)
         if sub:
             put(win, y, x + len(title) + 2, clip(sub, w - len(title) - 4), C["faint"])
-        end = x + len(title) + (len(sub) + 4 if sub else 2)
-        if end < x + w - 1:
-            put(win, y, end, G["h"] * (x + w - end), C["faint"])
 
     def meter(self, win, y, x, width, value, top, style, marks=()):
         """A bar of `width` cells filled to value/top, with marks (position, glyph, style) on it."""
@@ -3058,9 +3057,9 @@ class App:
         budget, warn = 300.0, 0.8
         day, days = 21, 31
         projected = c["month"] / day * days
-        y = 2
+        y = 3
         self.head(win, y, 2, w - 4, "This month", f"December, day {day} of {days}")
-        y += 1
+        y += 2
         last, first = c["per_mission"][-1], c["per_mission"][0]
         month = (c["month"] - c["last_month"]) / c["last_month"] * 100
         tiles = [("SPENT", f"${c['month']:.0f}", "accent", f"{'↓' if month < 0 else '↑'} {abs(month):.0f}% on November",
@@ -3073,7 +3072,7 @@ class App:
         th = 7 if tall else 4
         tw = (w - 4) // len(tiles)
         for i, (label, value, style, delta, good, series_) in enumerate(tiles):
-            b = box(win, y, 2 + i * tw, th, tw - 1, C["faint"])
+            b = box(win, y, 2 + i * tw, th, tw - 2, C["faint"])
             put(b, 0, 2, f" {label} ", C["dim"])
             if tall and self.big_width(value) <= tw - 5:
                 self.big(b, 1, 2, value, C[style])
@@ -3087,10 +3086,10 @@ class App:
             else:
                 put(b, ly, 2, clip(delta, tw - 5), C["faint"])
             if series_ and tall:
-                put(b, ly + 1, 2, self.spark(series_, min(24, tw - 5)), C[style])
+                put(b, ly + 1, 2, self.spark(series_, min(24, tw - 7)), C[style])
             elif label == "FROM THE CACHE" and tall:
-                self.meter(b, ly + 1, 2, min(24, tw - 5), c["cache"], 100, "yellow")
-        y += th + 1
+                self.meter(b, ly + 1, 2, min(24, tw - 7), c["cache"], 100, "yellow")
+        y += th + 2
         # the budget: what is spent, where the month is heading, and the warning line
         put(win, y, 2, "BUDGET", C["faint"])
         bw = max(20, w - 46)
@@ -3105,40 +3104,54 @@ class App:
             C["orange"] if over else C["dim"])
         put(win, y + 1, 10, clip(f"{G['on']} spent  ▒ projected at this pace  ┃ warns at {warn * 100:.0f}%" if not ASCII
                                  else "# spent  + projected  | warning", bw), C["faint"])
-        y += 3
-        rows = max(len(c["models"]), len(c["operations"]), len(c["deliveries"]))
-        ch = max(0, min(7, h - y - rows - 9))
+        y += 4
+        rows = max(len(c["models"]), len(c["deliveries"]))
+        ch = max(0, min(5, h - y - rows - len(c["operations"]) - 15 - (len(c["missions"]) + 3 if h >= 40 else 0)))
         if ch >= 3:
             avg = sum(c["daily"]) / len(c["daily"])
             self.head(win, y, 2, w - 4, "Spend a day", f"30 days, ${avg:.2f} on average, ${max(c['daily']):.2f} at most")
-            self.chart(win, y + 1, 2, w - 4, ch, [(c["daily"], "accent"), ([avg] * len(c["daily"]), "faint")], 14, "$")
-            y += ch + 2
-        self.head(win, y, 2, w - 4, "Where it goes", "share of the month by operation")
-        y += 1
+            self.chart(win, y + 2, 2, w - 4, ch, [(c["daily"], "accent"), ([avg] * len(c["daily"]), "faint")], 14, "$")
+            y += ch + 4
+        self.head(win, y, 2, w - 4, "Where it goes", "the month by operation, each block where the last one ends")
+        y += 2
+        # a Gantt of shares: one row an operation, its block starting where the one above ends,
+        # so the order and the size read at once and the labels stay on the left
         ops = c["operations"]
         palette = ["accent", "violet", "orange", "yellow", "green", "red", "dim", "fg"]
-        self.stacked(win, y, 2, w - 4, [(v, palette[i % len(palette)]) for i, (_, v) in enumerate(ops)])
-        x = 2
+        lw = max(len(o) for o, _ in ops) + 2
+        # room after the bar for a share too small to hold its label
+        gw = max(20, w - 4 - lw - 14)
+        at = 0.0
         for i, (o, v) in enumerate(ops):
-            label = f"{o} {v / c['month'] * 100:.0f}%"
-            if x + len(label) + 3 > w:
+            if y >= h - 1:
                 break
-            put(win, y + 1, x, "█" if not ASCII else "#", C[palette[i % len(palette)]])
-            put(win, y + 1, x + 2, label, C["dim"])
-            x += len(label) + 4
-        y += 3
+            st = palette[i % len(palette)]
+            share = v / c["month"]
+            x0, x1 = round(at * gw), max(round(at * gw) + 1, round((at + share) * gw))
+            at += share
+            put(win, y, 2, o, C["dim"])
+            label = f"{share * 100:.0f}%"
+            block = x1 - x0
+            if block >= len(label) + 2:
+                put(win, y, 2 + lw + x0, f" {label} ".center(block), C[st] | curses.A_REVERSE | curses.A_BOLD)
+            else:
+                put(win, y, 2 + lw + x0, ("█" if not ASCII else "#") * block, C[st])
+                put(win, y, 2 + lw + x1 + 1, label, C[st])
+            put(win, y, 2 + lw + gw + 7, f"${v:>4.0f}", C["fg"])
+            y += 1
+        y += 2
         cw = (w - 4) // 3
+        cw = (w - 4) // 2
         cols = [("BY MODEL", [(f"{m:<7}", v, f"${v:.0f}", f"{n} sessions", "violet") for m, v, n in c["models"]]),
-                ("BY OPERATION", [(f"{o:<12}", v, f"${v:.0f}", "", "accent") for o, v in c["operations"]]),
                 ("AGAINST APPETITE",
-                 [(f"{d} {clip(t, 8):<8}", s_, f"${s_:.1f}/{a:.0f}", "over" if s_ > a else "", "red" if s_ > a else "green")
+                 [(f"{d} {clip(t, 16):<16}", s_, f"${s_:.1f}/{a:.0f}", "over" if s_ > a else "", "red" if s_ > a else "green")
                   for d, t, s_, a in c["deliveries"]])]
         for k, (title, items) in enumerate(cols):
             x = 2 + k * cw
-            put(win, y, x, title, C["faint"] | curses.A_BOLD)
-            top = max(v for _, v, _, _, _ in items) if k < 2 else max(a for *_, a in c["deliveries"])
+            put(win, y, x, title, C["fg"] | curses.A_BOLD)
+            top = max(v for _, v, _, _, _ in items) if k < 1 else max(a for *_, a in c["deliveries"])
             for i, (name, v, money, note, st) in enumerate(items):
-                yy = y + 1 + i
+                yy = y + 2 + i
                 if yy >= h - 1:
                     break
                 put(win, yy, x, clip(name, cw - 1), C["dim"])
@@ -3147,12 +3160,12 @@ class App:
                 bar = max(1, round(v / top * max(4, cw - len(name) - len(text) - 4)))
                 put(win, yy, bx, (G["on"] if not ASCII else "#") * bar, C[st])
                 put(win, yy, bx + bar + 1, clip(text, cw - (bx - x) - bar - 2), C["faint"])
-        y += rows + 2
-        if y + 2 < h:
+        y += rows + 4
+        if y + 3 < h:
             self.head(win, y, 2, w - 4, "Most expensive", "missions this month")
             top = max(s for *_, s in c["missions"])
-            for i, (mid, title, model, spent) in enumerate(c["missions"][: h - y - 2]):
-                yy = y + 1 + i
+            for i, (mid, title, model, spent) in enumerate(c["missions"][: h - y - 3]):
+                yy = y + 2 + i
                 put(win, yy, 2, f"{mid}  {clip(title, 26):<26}", C["dim"])
                 put(win, yy, 40, f"{G['model']} {model:<7}", C["violet"])
                 put(win, yy, 51, f"${spent:>5.2f}", C["fg"])
@@ -3162,11 +3175,11 @@ class App:
         h, w = win.getmaxyx()
         y = 6
         self.head(win, y, 2, w - 4, "Rates", "the share of your messages to agents that correct, steer, or show frustration")
-        y += 2
+        y += 3
         tw = (w - 4) // 3
         # a round dial is four columns wide for each row it is tall; it shrinks with the screen
         dw = max(9, min(25, tw - 6))
-        rows = max(2, min((dw + 3) // 4, (h - 24) // 2))
+        rows = max(2, min((dw + 3) // 4, (h - 27) // 2))
         # odd, so the hub sits in the middle of a cell
         dw = min(dw, rows * 4) | 1
         block = 0
@@ -3187,7 +3200,7 @@ class App:
             put(win, y + used, mid - dw // 2 - 2, "0", C["faint"])
             put(win, y + used, mid - dw // 2 + dw + 1, f"{r['max']}", C["faint"])
             # where this project stands among the others: lower is better, so the left is green
-            sw = max(9, min(dw, tw - 10))
+            sw = max(9, min(dw, tw - 16))
             sx = mid - sw // 2
             put(win, y + 3 + used, sx - 5, "best", C["faint"])
             self.meter(win, y + 3 + used, sx, sw, 0, 100, "faint", [(r["pct"], "●" if not ASCII else "o",
@@ -3206,8 +3219,8 @@ class App:
         put(win, y + 1, 2, "VERSUS", C["faint"])
         put(win, y + 1, 10, clip(f"the 30 days before {G['dot']} p = percentile among {SAMPLE['projects']} projects "
                                  f"over 12 months, lower is better {G['dot']} read {SAMPLE['read']} ago", w - 12), C["dim"])
-        y += 3
-        ch = max(0, min(8, h - y - 8))
+        y += 4
+        ch = max(0, min(8, h - y - 10))
         if ch >= 3:
             self.head(win, y, 2, w - 4, "Trend", "30 days, one line a rate")
             x = w - 4
@@ -3215,20 +3228,20 @@ class App:
                 label = f"{G['h'] * 2} {r['name']}"
                 x -= len(label) + 2
                 put(win, y, x, f" {label} ", C[r["style"]])
-            self.chart(win, y + 1, 2, w - 4, ch, [(r["now"], r["style"]) for r in RATES], 12)
-            put(win, y + 1 + ch, 9, "30 days ago", C["faint"])
-            put(win, y + 1 + ch, w - 8, "today", C["faint"])
-            y += ch + 3
-        if y + 4 > h:
+            self.chart(win, y + 2, 2, w - 4, ch, [(r["now"], r["style"]) for r in RATES], 12)
+            put(win, y + 2 + ch, 9, "30 days ago", C["faint"])
+            put(win, y + 2 + ch, w - 8, "today", C["faint"])
+            y += ch + 5
+        if y + 5 > h:
             return
         self.head(win, y, 2, w - 4, "Measures", "taken by the CLI from its own log, per mission, 12 weeks")
-        y += 1
+        y += 2
         self.measures(win, y)
-        y += 4
-        if y + len(RATES_BY_ROLE) + 2 > h:
+        y += 5
+        if y + len(RATES_BY_ROLE) + 3 > h:
             return
         self.head(win, y, 2, w - 4, "By role", "the rates by the role of the session the message went to")
-        y += 1
+        y += 2
         cw = max(14, (w - 22) // 3)
         for i, r in enumerate(RATES):
             put(win, y, 18 + i * cw, f"{r['glyph']} {r['name']}", C[r["style"]])
@@ -3274,12 +3287,12 @@ class App:
             put(win, y, lw + bw + 2, f"{n:>3}  {n / total * 100:>3.0f}%", C["fg"])
             put(win, y, lw + bw + 13, clip(note, w - lw - bw - 15), C["faint"])
             y += 1
-        y += 1
-        if y + 9 > h:
+        y += 2
+        if y + 10 > h:
             return
         # throughput and activity side by side when there is room, one under the other otherwise
         side = w >= 110
-        cw = (w - 6) // 2 if side else w - 4
+        cw = (w - 8) // 2 if side else w - 4
         self.head(win, y, 2, cw, "Throughput", "missions merged a week")
         ch = 5
         top = max(THROUGHPUT)
@@ -3290,32 +3303,32 @@ class App:
             x = 4 + i * (bar_w + 1)
             for row in range(ch):
                 fill = max(0, min(8, eighths - (ch - 1 - row) * 8))
-                put(win, y + 1 + row, x, ramp[fill] * bar_w, C["green" if i == len(THROUGHPUT) - 1 else "accent"])
+                put(win, y + 2 + row, x, ramp[fill] * bar_w, C["green" if i == len(THROUGHPUT) - 1 else "accent"])
             if i % 3 == 0 or i == len(THROUGHPUT) - 1:
-                put(win, y + 1 + ch, x, "now" if i == len(THROUGHPUT) - 1 else f"w{i - 11}", C["faint"])
-        put(win, y + 1, 2, str(top), C["faint"])
-        ax, ay = (2 + cw + 2, y) if side else (2, y + ch + 3)
-        if ay + 10 > h:
+                put(win, y + 2 + ch, x, "now" if i == len(THROUGHPUT) - 1 else f"w{i - 11}", C["faint"])
+        put(win, y + 2, 2, str(top), C["faint"])
+        ax, ay = (2 + cw + 4, y) if side else (2, y + ch + 5)
+        if ay + 11 > h:
             return
         self.head(win, ay, ax, cw, "Activity", "sessions a day, 12 weeks")
         shades = " ░▒▓█" if not ASCII else " .:#@"
         top = max(max(row) for row in ACTIVITY)
         for d, row in enumerate(ACTIVITY):
-            put(win, ay + 1 + d, ax, "MTWTFSS"[d], C["faint"])
+            put(win, ay + 2 + d, ax, "MTWTFSS"[d], C["faint"])
             for wk, v in enumerate(row):
                 cell = shades[min(4, round(v / top * 4))] * 2
-                put(win, ay + 1 + d, ax + 2 + wk * 3, cell if v else ("··" if not ASCII else ".."),
+                put(win, ay + 2 + d, ax + 2 + wk * 3, cell if v else ("··" if not ASCII else ".."),
                     C["green"] if v else C["faint"])
-        put(win, ay + 8, ax, f"less {shades[1:]} more", C["faint"])
-        put(win, ay + 8, ax + 18, clip("the weekend is the factory alone", cw - 20), C["faint"])
-        y = max(y + ch + 3, ay + 10) if side else ay + 10
-        if y + 3 > h:
+        put(win, ay + 9, ax, f"less {shades[1:]} more", C["faint"])
+        put(win, ay + 9, ax + 18, clip("the weekend is the factory alone", cw - 20), C["faint"])
+        y = max(y + ch + 5, ay + 12) if side else ay + 12
+        if y + 4 > h:
             return
         n = sum(ANSWERS.values())
         self.head(win, y, 2, w - 4, "Questions", f"who answered the {n} questions of the last 30 days")
-        self.stacked(win, y + 1, 2, w - 4, [(ANSWERS["agent"], "accent"), (ANSWERS["human"], "violet"),
+        self.stacked(win, y + 2, 2, w - 4, [(ANSWERS["agent"], "accent"), (ANSWERS["human"], "violet"),
                                              (ANSWERS["assumed"], "yellow")])
-        put(win, y + 2, 2, clip(f"{G['dot']} an agent, from the record: {ANSWERS['agent']}, knowledge not injected   "
+        put(win, y + 3, 2, clip(f"{G['dot']} an agent, from the record: {ANSWERS['agent']}, knowledge not injected   "
                                 f"{G['dot']} you: {ANSWERS['human']}, knowledge missing   "
                                 f"{G['dot']} assumed: {ANSWERS['assumed']}", w - 4), C["dim"])
 
@@ -4969,7 +4982,7 @@ class App:
             return
         BACKDROP = bool(self.stack)
         nw = self.sidebar(h, w)
-        shell = self.scr.derwin(h - 1, w - nw - 1, 0, nw)
+        shell = self.scr.derwin(h - 2, w - nw - 1, 1, nw)
         frame(shell, C["faint"])
         sh, sw = shell.getmaxyx()
         win = shell.derwin(sh - 3, sw - 4, 1, 2)

@@ -39,7 +39,9 @@ On 2026-12-04 the human asked:
 - The glyphs of a state are the same on every page: `◌` draft, `○` planned or ready, `◍` active, `◉` in review, `●` done or achieved.
 - The board or list choice of each page is kept in `view.toml`, as DEC-0062 keeps it.
 
-**Titled sections.** A page made of several blocks, such as Health, Cost or Settings, gives each block a title in capitals, a line in grey saying what it shows, and a rule to the edge.
+**Titled sections.** A page made of several blocks, such as Health, Cost or Settings, gives each block a title in capitals and a line in grey saying what it shows. Blank rows, not rules, separate the blocks: one between a title and its content, two between blocks.
+
+**A margin.** The sidebar and the shell start one row below the top of the terminal, so neither touches its edge.
 
 **Framed files.** Content that reads as a file is drawn in one frame:
 

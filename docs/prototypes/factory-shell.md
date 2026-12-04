@@ -102,7 +102,7 @@ The Checks page lists the workflow runs, newest first, each with a strip of its 
 
 ## Cost
 
-Cost is a page of its own, in sections with titles in capitals as Health's. On top, the figures in large digits, each with its trend: the month against the last, a merged mission over the last 12, tokens a mission, the share of input read from the cache. Then the budget as one bar: spent, projected at this pace, and the warning line. Then the spend a day over 30 days, against its average, and the month's share by operation as one bar. Under it, where the money goes: by model (with the sessions each ran), by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product), and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
+Cost is a page of its own, in sections with titles in capitals as Health's. On top, the figures in large digits, each with its trend: the month against the last, a merged mission over the last 12, tokens a mission, the share of input read from the cache. Then the budget as one bar: spent, projected at this pace, and the warning line. Then the spend a day over 30 days, against its average. Then the month by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product) as a Gantt of shares: the names on the left, each block starting where the one above ends, its share written in it. Under it, by model (with the sessions each ran) and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
 
 ## Questions
 
