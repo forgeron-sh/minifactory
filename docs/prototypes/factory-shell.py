@@ -54,7 +54,7 @@ Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a N
        python3 factory-shell.py --plain    Unicode only      --ascii   ASCII only
 
 Keys
-  1-9, 0     Home, Inbox, Tickets, Product, Shaping, Missions, Checks, Health, Cost; 0 Settings
+  1-9, 0     Home, Inbox, Initiatives, Tickets, Product, Shaping, Missions, Health, Cost; 0 Settings
              (the other pages from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
@@ -1408,6 +1408,8 @@ for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("trying"
 # work and its delivery, the Factory is how the factory itself runs and is set. Preferences sit
 # apart: they are one person's, not the factory's.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
+       # the results aimed at come first: everything under them serves one
+       ("initiatives", G["initiative"], "Initiatives"),
        # tickets feed both sides, product requests and technical debt alike, so they sit above both
        ("tickets", G["ticket"], "Tickets"),
        *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
@@ -1417,7 +1419,7 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        ("decisions", G["decision"], "Decisions"),
        # where the next thing is found: the aim, the proposals, the evidence, the thinking, the choices
        (None, "", "Discovery"),
-       ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
+       ("shaping", G["pitch"], "Shaping"),
        ("research", G["note"], "Research"), ("sketches", G["sketch"], "Sketches"), ("bench", G["bench"], "Bench"),
        (None, "", "Build"),
        ("deliveries", G["delivery"], "Deliveries"), ("missions", G["running"], "Missions"),
@@ -1431,8 +1433,8 @@ VIEWS = [n[0] for n in NAV if n[0]]
 # The pages of the ticket types show under Tickets only while Tickets or one of them is open.
 NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
-DIGITS = dict(zip("1234567890", ["home", "inbox", "tickets", "map", "shaping", "missions", "checks", "health",
-                                 "cost", "settings"]))
+DIGITS = dict(zip("1234567890", ["home", "inbox", "initiatives", "tickets", "map", "shaping", "missions", "health",
+                                  "cost", "settings"]))
 ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", "Third parties"]
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
@@ -1445,8 +1447,11 @@ BENCH_COLUMNS = [("asked", "Asked"), ("researching", "Research"), ("trying", "Tr
 INITIATIVE_COLUMNS = [("active", "Active"), ("achieved", "Achieved")]
 DELIVERY_COLUMNS = [("draft", "Draft"), ("active", "Active"), ("done", "Done")]
 RELEASE_COLUMNS = [("planned", "Planned"), ("frozen", "Frozen"), ("candidate", "Candidate"), ("released", "Released")]
+TICKET_COLUMNS = [("triage", "Triage"), ("backlog", "Backlog"), ("shaping", "Shaping"), ("planned", "Planned"),
+                  ("in progress", "In progress"), ("done", "Done")]
+TICKET_KEYS = ["tickets", *[key for key, _, _ in TICKET_PAGES]]
 # the field a board reads its column from; every other record calls it state
-STATE_FIELD = {"sketches": "status"}
+STATE_FIELD = {"sketches": "status", **{key: "status" for key in TICKET_KEYS}}
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
                    ("checks", "Checks"), ("review", "In review"), ("human", "Human"), ("done", "Done")]
 SESSION_COLUMNS = [("running", "Running"), ("waiting", "Waiting"), ("ended", "Ended"), ("failed", "Failed")]
@@ -1720,9 +1725,9 @@ class App:
         self.focus = "content"
         self.nav = 0
         self.layout = {k: "board" for k in ("missions", "sessions", "shaping", "sketches", "bench", "initiatives",
-                                            "deliveries", "releases")}
+                                            "deliveries", "releases", *TICKET_KEYS)}
         self.col = {"missions": 2, "sessions": 0, "shaping": 2, "sketches": 1, "bench": 3, "initiatives": 0,
-                    "deliveries": 1, "releases": 0}
+                    "deliveries": 1, "releases": 0, **{key: 1 for key in TICKET_KEYS}}
         self.map_sec = MAP_SECTIONS.index("Features")  # the Product opens on its features
         self.sig_sec = 0
         self.arch_sec = 0
@@ -2024,6 +2029,8 @@ class App:
                 g = {"running": G["running"], "waiting": G["wait"], "ended": G["check"], "failed": G["fail"]}[key]
             elif kind == "deliveries":
                 g = DELIVERY_STYLE[key][0]
+            elif kind in TICKET_KEYS:
+                g = TICKET_GLYPH[key]
             else:
                 g = G.get(key, G["dot"])
             put(win, 5, x + 1, f"{g} {name}", (C["fg"] | curses.A_BOLD) if focus else C["dim"])
@@ -2413,8 +2420,12 @@ class App:
         self.list_rows(win, "research", rows, top=5)
 
     def view_tickets(self, win, page="tickets", title="Tickets"):
-        self.topbar(win, title)
+        lay = self.layout[page]
+        self.topbar(win, title, [("Board", lay == "board"), ("List", lay == "list")])
         self.view_tabs(win, page)
+        if self.is_board(page):
+            self.board(win, page, TICKET_COLUMNS, self.items(page), self.ticket_card, 6)
+            return
         rows = []
         for t in self.items(page):
             name, ts = TICKET_TYPES[t["type"]]
@@ -2631,6 +2642,27 @@ class App:
                 pills.append((G["dot"], "dim", f"{len(alive)} of {len(b['candidates'])} left"))
             rows.append((G.get(b["state"], G["dot"]), st, b["id"], b["title"], pills, f"{b['age']:>4}"))
         self.list_rows(win, "bench", rows, top=5)
+
+    def ticket_card(self, card, t, iw, on):
+        """The column is the status: the card says the type, what moves it, and the priority."""
+        name, ts = TICKET_TYPES[t["type"]]
+        put(card, 1, 2, t["id"], C["dim"])
+        self.corner(card, t["age"], C["faint"])
+        put(card, 2, 2, TICKET_GLYPH[t["status"]], C[TICKET_STYLE[t["status"]]])
+        put(card, 2, 4, clip(t["title"], iw - 2), C["fg"] | (curses.A_BOLD if on else 0))
+        m = closer_of(t["id"])
+        if t["type"] == "QST" and t["state"] == "open":
+            who = t["route"][-1][0]
+            line, st = ("waits on you" if who == "human" else f"routed to {who}"), "accent"
+        elif m:
+            line, st = f"{G['arrow']} {m['id']} {m['state']}", "dim"
+        elif t["status"] == "triage":
+            line, st = "to triage", "accent"
+        else:
+            line, st = t["source"], "faint"
+        put(card, 3, 2, clip(line, iw), C[st])
+        pr = {"urgent": "red", "high": "orange"}.get(t["priority"], "faint")
+        put(card, 4, 2, clip(f"{name} {G['dot']} {t['priority']}", iw), C[pr if pr != "faint" else ts])
 
     def record_card(self, card, o, iw, on):
         """A card for a sketch, a bench, an initiative, a delivery or a release: the column is
@@ -3044,9 +3076,11 @@ class App:
     # ------------------------------------------------------------ selection
     COLUMNS = {"missions": MISSION_COLUMNS, "sessions": SESSION_COLUMNS, "shaping": PITCH_COLUMNS,
                "sketches": SKETCH_COLUMNS, "bench": BENCH_COLUMNS, "initiatives": INITIATIVE_COLUMNS,
-               "deliveries": DELIVERY_COLUMNS, "releases": RELEASE_COLUMNS}
+               "deliveries": DELIVERY_COLUMNS, "releases": RELEASE_COLUMNS,
+               **{key: TICKET_COLUMNS for key in TICKET_KEYS}}
     BOARD_KIND = {"missions": "mission", "sessions": "session", "shaping": "pitch", "sketches": "sketch",
-                  "bench": "bench", "initiatives": "initiative", "deliveries": "delivery", "releases": "release"}
+                  "bench": "bench", "initiatives": "initiative", "deliveries": "delivery", "releases": "release",
+                  **{key: "ticket" for key in TICKET_KEYS}}
 
     def is_board(self, v):
         if v not in self.COLUMNS or self.layout[v] != "board":
@@ -3078,7 +3112,10 @@ class App:
                 if not its:
                     return None
                 it = its[min(self.row.get(v, 0), len(its) - 1)]
-            return {"kind": self.BOARD_KIND[v], "obj": it}
+            kind = self.BOARD_KIND[v]
+            if kind == "ticket" and it["type"] == "QST":  # a question ticket opens with its route and answer
+                kind = "question"
+            return {"kind": kind, "obj": it}
         if v in ("decisions", "drives", "deliveries", "research", "releases", "tickets", "initiatives") \
                 or v in NOTE_PAGE_TYPE:
             its = self.items(v)
@@ -4457,7 +4494,7 @@ class App:
     # ------------------------------------------------------------ help and acts
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
-                 "1-9 0    Home Inbox Tickets Product Shaping Missions Checks Health Cost, 0 Settings",
+                 "1-9 0    Home Inbox Initiatives Tickets Product Shaping Missions Health Cost, 0 Settings",
                  "         the other pages: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
                  "tab ⇧tab next / previous saved view, section of Product, Architecture, Health, ticket tab",

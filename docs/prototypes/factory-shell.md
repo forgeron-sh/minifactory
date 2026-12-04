@@ -12,7 +12,7 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
  INI           PIT       DLV          MIS        DEF DBT RSK ALR TSK REQ QST
 ```
 
-- An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status (`active`, `achieved`, `dropped`). It sits under Product. A human creates it and moves its status; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
+- An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status (`active`, `achieved`, `dropped`). It sits at the top of the sidebar. A human creates it and moves its status; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
 - A **pitch** is a proposal from the shaping track. It never holds missions.
 - A **delivery** is what DEC-0048 called an initiative: missions under one goal, with a drive of its scope. Its `origin` is a pitch (the bet created it), the steward (tickets it gathered, DEC-0051) or a human. `draft` → `active` → `done` or `abandoned`; it becomes active when the decision that bets on its pitches is accepted, or when a human activates a delivery the steward gathered. It sits under Build. DEC-0063 proposes the rename.
 - A **mission** declares the tickets it `closes`.
@@ -132,10 +132,10 @@ Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passe
 
 ## The sidebar
 
-Home, Inbox and Tickets on top, then four sections, then Preferences. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
+Home, Inbox, Initiatives and Tickets on top, then four sections, then Preferences. Initiatives come first because everything under them serves one: triage, shaping and deliveries are judged by the result an initiative aims at. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
 
 - **Knowledge**: Product, Architecture, Decisions.
-- **Discovery**: Initiatives, Shaping, Research, Sketches, Bench.
+- **Discovery**: Shaping, Research, Sketches, Bench.
 - **Build**: Deliveries, Missions, Checks, Releases.
 - **Factory**: Health, Cost, Sessions, Drives, Settings.
 
@@ -143,11 +143,11 @@ Settings are the factory's: the model and effort of each role, the flow (fix rou
 
 A drive's files show as an editor's window: one frame around the explorer and the file, the file's name in its border, where it was saved at the bottom.
 
-Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Tickets, 4 Product, 5 Shaping, 6 Missions, 7 Checks, 8 Health, 9 Cost, 0 Settings.
+Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Initiatives, 4 Tickets, 5 Product, 6 Shaping, 7 Missions, 8 Health, 9 Cost, 0 Settings.
 
 ## Smaller additions
 
-- Every record that moves through states has a board as well as a list (`t`): Missions, Sessions, Shaping, Sketches, Bench, Initiatives, Deliveries, Releases. A column is a state; a state off the board (dropped, abandoned, archived) shows in a list view.
+- Every record that moves through states has a board as well as a list (`t`): Initiatives, Tickets and each ticket type, Missions, Sessions, Shaping, Sketches, Bench, Deliveries, Releases. A column is a state; a state off the board (dropped, abandoned, archived) shows in a list view.
 
 - A decision carries "review it if": the condition that would make it wrong. Rules outlive the failures that caused them (*Lessons Outlive Their Failures*).
 - `architecture check` reports a component whose path is gone, a library or tool no decision backs, and a convention only reviews enforce that they keep finding broken, since a lint would save those findings.

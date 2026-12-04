@@ -17,16 +17,17 @@ The sidebar, in order:
 
 | Section | Pages |
 | --- | --- |
-| (top) | Home, Inbox, Tickets, with a page per ticket type under it (Questions, Bugs, Incidents, Risks, Debt, Tasks, Requests) |
+| (top) | Home, Inbox, Initiatives, Tickets, with a page per ticket type under it (Questions, Bugs, Incidents, Risks, Debt, Tasks, Requests) |
 | Knowledge | Product, Architecture, Decisions |
-| Discovery | Initiatives, Shaping, Research, Sketches, Bench |
+| Discovery | Shaping, Research, Sketches, Bench |
 | Build | Deliveries, Missions, Checks, Releases |
 | Factory | Health, Cost, Sessions, Drives, Settings |
 | (bottom) | Preferences |
 
 - Knowledge is what every role reads before it works: what is true now, and why. Discovery is where the next work is found and thought through. Build is the work and its delivery. Factory is how the factory runs and is set.
+- Initiatives sit at the top because everything under them serves one: a ticket is triaged, a pitch shaped and a delivery judged by the result an initiative aims at.
 - Tickets sit above the sections because they feed both sides: a request goes to shaping, debt goes to a delivery the steward gathers.
-- The keys: `1` Home, `2` Inbox, `3` Tickets, `4` Product, `5` Shaping, `6` Missions, `7` Checks, `8` Health, `9` Cost, `0` Settings.
+- The keys: `1` Home, `2` Inbox, `3` Initiatives, `4` Tickets, `5` Product, `6` Shaping, `7` Missions, `8` Health, `9` Cost, `0` Settings.
 - When the sidebar does not fit the terminal, the blank rows between sections go first.
 - A page with sections (Product, Architecture, Health) shows them as tabs under its title; Tab and Shift-Tab move between them.
 - A drive's files are shown in one frame around the explorer and the file, the file's name in its top border, and where it was saved in its bottom border.
