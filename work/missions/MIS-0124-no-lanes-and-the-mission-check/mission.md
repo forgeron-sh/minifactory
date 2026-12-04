@@ -50,7 +50,7 @@ drives = []
 
 ## Objective
 
-A mission still carries a `lane`, and in the `full` lane the reviewer runs builds, tests and attack campaigns that the checks already run. After this mission the lane is gone from the model, the plan, the rules, `show`, `run` and the instructions set; a snapshot written with a lane still reads. `minifactory check mission <MIS-ID>` runs as a job of the checks and fails like a test when a changed file is outside `touches`, a milestone's code came before its tests, a test was removed or ignored, or an added dependency has no reason in the report (DEC-0086 stage 2). The lint `let_underscore_must_use` joins the workspace lints, the concurrency tests run five times as a check of their own, and the `review-mission` skill becomes the reading checklist of DEC-0085, without `references/full-lane.md`. This repository's own `work/FLOW.md` loses its two-lane table.
+A mission still carries a `lane`, and in the `full` lane the reviewer runs builds, tests and attack campaigns that the checks already run. After this mission the lane is gone from the model, the plan, the rules, `show`, `run` and the instructions set; a snapshot written with a lane still reads. `minifactory check mission <MIS-ID>` runs as a job of the checks and fails like a test when a changed file is outside `touches`, a milestone's code came before its tests, a test was removed or ignored, or an added dependency has no reason in the report (DEC-0086 stage 2). The lint `let_underscore_must_use` joins the workspace lints, the concurrency tests run five times as a check of their own, and the `review-mission` skill becomes the reading checklist of DEC-0085, without `references/full-lane.md`. This repository's own `work/FLOW.md` no longer cites the superseded DEC-0093 for the merge and CI rules: those lines follow DEC-0064 and DEC-0099.
 
 ## Scope
 
@@ -73,7 +73,7 @@ A mission still carries a `lane`, and in the `full` lane the reviewer runs build
 1. **The lane leaves.** `Lane`, the plan key, `--lane`, the `propose` rule field, the `{lane}` placeholder and the `show` line go. Reading a snapshot with `lane` ignores the key; writing never emits it. `{lane}` is refused like any unknown placeholder.
 2. **`minifactory check mission`.** A pure check in the model over the diff, the log from the base, the mission's `touches` and milestones, and the report's dependency section; the CLI reads git and prints one line per failure with its cause, exit 1 on any. A failure names the file or the commit.
 3. **The checks.** `.minifactory/checks.toml` gains `mission` and the repeated concurrency check; `ci.yml` runs `check mission` as a step of its one job (DEC-0099) on pull requests whose branch names a mission, and the repeated concurrency check inside the existing scoping, only when the store or the CLI is in scope; `Cargo.toml` adds `let_underscore_must_use`, and the code it flags is fixed.
-4. **The instructions set.** `review-mission` rewritten around DEC-0085's checklist, minus the items `check mission` now covers (DEC-0086), `references/full-lane.md` removed, `write-mission` and `crates/minifactory-cli/instructions/{author,reviewer}.md` without lane rules, `work/FLOW.md` without the lane table. The instructions version is bumped (DEC-0011).
+4. **The instructions set.** `review-mission` rewritten around DEC-0085's checklist, minus the items `check mission` now covers (DEC-0086), `references/full-lane.md` removed, `write-mission` and `crates/minifactory-cli/instructions/{author,reviewer}.md` without lane rules, `work/FLOW.md` without the lines that cite DEC-0093 (superseded), rewritten on DEC-0064 and DEC-0099. The instructions version is bumped (DEC-0011).
 
 ## Checklist
 
@@ -85,6 +85,7 @@ A mission still carries a `lane`, and in the `full` lane the reviewer runs build
 - [ ] `check mission` fails when a test function is removed or gains `#[ignore]` in the diff, and when `Cargo.lock` gains a package the report's dependency section does not name, each shown by a test.
 - [ ] `check mission` exits 0 and prints nothing on a mission branch that breaks none of the four rules, shown by a test.
 - [ ] CI runs `check mission` as a step of its single job on a pull request from a `claude/*` branch that names a mission, and the concurrency check five times when the store or the CLI is in scope, adding no job (DEC-0099), shown by the workflow file and a run linked in the report.
+- [ ] `git grep -n "DEC-0093" work/FLOW.md` hits nothing.
 - [ ] `review-mission/SKILL.md` lists the reading checklist and states that the reviewer runs no build, test or reproduction, and `references/full-lane.md` does not exist.
 - [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
 - [ ] The report maps each checklist line to the test or command that proves it, with its output.
