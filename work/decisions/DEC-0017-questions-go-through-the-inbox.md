@@ -2,6 +2,7 @@
 id = "DEC-0017"
 title = "An agent's question goes to the human's inbox; the agent stops, and the next session resumes with the answer"
 status = "accepted"
+amended_by = ["DEC-0066"]
 kind = "process"
 +++
 

@@ -2,6 +2,7 @@
 id = "DEC-0053"
 title = "Answers to the notebook's open questions of 2026-12-02: the stricter or smaller choice in each case"
 status = "accepted"
+amended_by = ["DEC-0066"]
 kind = "process"
 +++
 

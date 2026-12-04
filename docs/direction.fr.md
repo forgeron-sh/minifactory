@@ -1,41 +1,56 @@
-# Minifactory : nouvelle direction
+# Minifactory : direction
 
 Document de direction, en français. Les décisions de `work/decisions/` en sont tirées. Quand il contredit une décision acceptée, la décision l'emporte.
 
 ## Résumé
 
-Minifactory devient plus léger : une mission validée par un humain, un implémenteur (`coder`) qui avance jalon par jalon sous le contrôle du CLI, un reviewer indépendant, des rondes de correction (`fixer`), et des dossiers de travail ("drives") sauvegardés dans des refs git. On retire le gel des tests par hash, le routage de modèle par score, les tiers, le rejeu des checks et la plupart des détecteurs de triche. L'auteur choisit le modèle de la mission, par un simple mapping de configuration.
+Minifactory est une usine à produit menée par des agents. Elle ne se contente pas d'exécuter des missions : elle garde ce qui est vrai du produit et de son architecture, trouve et façonne le travail suivant, livre chaque mission par une pull request que la CI vérifie, et se mesure elle-même pour s'améliorer. Tu restes la seule porte pour les choix qui comptent.
 
-La direction tient en six idées :
+La direction tient en huit idées :
 
-1. **Un seul flow simple** : l'auteur écrit la mission, tu la valides, l'implémenteur la réalise par jalons, le reviewer la juge, le fixeur corrige ce que le reviewer relève.
-2. **Le CLI structure le travail** : l'agent doit déclarer le jalon qu'il commence, la phase (tests puis implémentation) et sa fin. Tu vois en permanence où il en est.
-3. **Les drives** : une entité permissive. Chaque mission a un drive structuré par le CLI (jalons, corrections, findings), et une mission peut en créer d'autres, partagés et permanents. Ce sont de vrais dossiers, lisibles avec `ls`, `cat` et `grep`, sauvegardés automatiquement dans une ref git. Un crash n'efface rien.
-4. **Un carnet global du repo** : un drive partagé et permanent où les reviewers écrivent les findings retenus, que les autres agents lisent en lecture seule.
-5. **Gouvernance et état dans les refs** : décisions, missions (brouillons compris), questions et conversations n'existent plus dans le code. Tout passe par les refs, comme avec un service externe de type Linear. Seuls les tests et checks qui s'exécutent contre le code restent dans l'arbre, et les missions sont matérialisées dans les environnements de travail.
-6. **Pilotage depuis Claude** : un MCP permet de lire l'inbox et d'accepter une décision en ton nom, avec une confirmation humaine qui ne peut pas être contournée par l'agent.
+1. **Une hiérarchie du travail** : Initiative (stratégie) > Pitch (proposition) > Delivery (livrable) > Mission (exécution) > Ticket (unité de travail) (DEC-0063).
+2. **Une mission passe par une pull request** : GitHub Actions lance les checks, un échec revient au coder, une review valide fusionne. Il n'y a plus de lanes : les checks exécutent le code, la review lit le diff (DEC-0064, DEC-0085).
+3. **La review est un pipeline** : des programmes vérifient ce qu'ils peuvent, des finders proposent, un vérificateur par finding confirme, et le verdict découle de ce qui est confirmé (DEC-0086).
+4. **Le travail à faire est un ticket**, questions comprises. Les notes sont retirées (DEC-0065 à DEC-0067).
+5. **Le savoir est un état courant dans le store** : le Product, l'Architecture et la Research. Il ne change que par des deltas, cite le code dont il parle et est vérifié à chaque changement (DEC-0068 à DEC-0071, DEC-0089).
+6. **La découverte avant le code** : pitches, sketches et bench préparent les décisions avant qu'une mission existe (DEC-0072, DEC-0075).
+7. **L'usine se mesure** : un entrepôt local d'événements bruts, une télémétrie exacte puis classée, Health et Cost, un optimizer qui propose des diffs jugés sur rejeu, des rapports de friction triés par une inspection (DEC-0073, DEC-0087 à DEC-0091).
+8. **Les portes humaines sont réglées par politique**, mais trois restent toujours humaines : accepter une décision, couper une release, accepter un risque (DEC-0074).
 
-La garantie qu'on affaiblit est l'indépendance des tests : ils ne sont plus figés avant le travail. Le reviewer devient le seul contrôle indépendant.
+La garantie qu'on affaiblit : le reviewer ne lance plus rien. Les checks de la CI sont le seul contrôle par exécution, et un défaut que seule l'exécution montre et qu'aucun check ne couvre passe la review. La réponse est un check, pas un reviewer qui exécute du code.
 
 ## Point de départ
 
-Le premier Minifactory (`minifactory-legacy`) protège contre la triche des agents grâce à des tests écrits avant le travail et figés par hash, ce qui coûte beaucoup de mécanique. Il a déjà retiré les holdouts, la signature et le rôle de scorer, mais le poids restant sert surtout à deviner si l'agent a triché. La mini-usine est un développement supervisé sur une machine, où un humain regarde le travail en direct : une partie de ces garde-fous fait double emploi avec cette supervision. Le gel par hash demande aussi qu'un auteur écrive tous les tests avant le moindre code, ce qui devient un bourbier sur les missions larges.
+Le premier Minifactory (`minifactory-legacy`) protégeait contre la triche des agents par des tests écrits avant le travail et figés par hash, ce qui coûtait beaucoup de mécanique. La mini-usine en a gardé l'essentiel sous une forme légère : une mission validée par un humain, un coder suivi jalon par jalon par le CLI, un reviewer indépendant, des rondes de correction, des drives sauvegardés dans des refs git.
 
-## Le nouveau flow
+Cette base reste. Ce qui change, c'est l'ambition : l'usine ne reçoit plus seulement des missions écrites à la main. Elle tient le produit à jour, propose le travail suivant, et apprend de ses propres échecs.
 
-Une mission, validée par un humain, traverse quatre rôles successifs. Tous les noms sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
+## La hiérarchie du travail
 
-1. **Auteur.** Il écrit la mission en texte : l'objectif, les jalons, une checklist de ce qui doit être vrai à la fin, et les champs classiques, dont la difficulté et le modèle (une configuration associe chaque niveau à Sonnet ou Opus). Tu la valides. C'est la seule porte avant le travail.
-2. **Implémenteur (`coder`).** Il traite les jalons dans l'ordre. Pour chaque jalon, il écrit d'abord les tests, puis le code, et peut lancer ses tests. Les tests sont commités avant le code, étape que le CLI enregistre.
-3. **Reviewer.** Un agent frais, qui lance lui-même les checks sur le code final, lit le diff, les carnets de l'implémenteur et passe la checklist. Verdict : valide ou non, avec une liste de retours.
-4. **Fixeur (`fixer`).** Si le verdict est non, il traite les retours un par un avec le même suivi que les jalons.
-5. **Fin.** Le cycle s'arrête après 3 rondes de fix. Si le reviewer refuse encore, la mission passe dans un état "problème" enregistré dans le log, et tu décides de la suite.
+| Niveau | Préfixe | Ce que c'est | Cycle de vie |
+| --- | --- | --- | --- |
+| Initiative | `INI` | un résultat visé sur une période, avec une mesure, une cible et la valeur courante | `draft` → `planned` → `active` → `review` → `achieved`, ou `dropped` |
+| Pitch | `PIT` | une proposition façonnée avant toute mission, à la Shape Up | `idea` → `exploring` → `shaped` → `bet`, ou `dropped` |
+| Delivery | `DLV` | un groupe de missions sous un but, avec un drive à sa portée | `draft` → `planned` → `active` → `review` → `done`, ou `abandoned` |
+| Mission | `MIS` | l'exécution, une pull request | `in progress` → `checks` → `in review` → `human` → `done` |
+| Ticket | `DEF`, `ALR`, `RSK`, `DBT`, `TSK`, `REQ`, `QST` | une unité de travail à faire | `triage` → `backlog` → `planned` → `in progress` → `done`, ou `won't do` |
 
-Les missions restent larges : une mission couvre plusieurs jalons. Les tests sont écrits jalon par jalon, au moment de l'implémenter.
+- Une initiative ou une delivery passe en `planned` seulement par une décision acceptée (DEC-0068). La démarrer est une porte humaine.
+- Un pitch ne contient jamais de missions. Parier sur un pitch, c'est accepter la décision qui autorise le pari : elle crée une delivery ou ajoute le pitch à une delivery active.
+- Le steward propose des deliveries en brouillon à partir des tickets qu'il regroupe, jamais d'initiative (DEC-0051, DEC-0063).
+- Ce que DEC-0048 appelait une initiative est une delivery. La portée `initiative` des drives devient `delivery`.
 
-## Suivi structuré par le CLI
+## Le flow d'une mission
 
-C'est le CLI qui enregistre où en est l'agent, pas l'agent qui le raconte. Il refuse les étapes dans le désordre.
+Une mission, validée par un humain, traverse les rôles `author`, `coder`, `reviewer` et `fixer`.
+
+1. **Auteur.** Il écrit la mission : l'objectif, les jalons, une checklist de ce qui doit être vrai à la fin, les `touches`, les tickets qu'elle `closes`, son delta produit, la difficulté et le modèle. Il n'y a pas de lane. Tu la valides.
+2. **Coder.** Il traite les jalons dans l'ordre, les tests de chaque jalon commités avant son code. Le CLI enregistre chaque étape et refuse le désordre (DEC-0003).
+3. **Pull request.** Quand le coder a fini, minifactory pousse la branche et ouvre une pull request, une par mission, avec le label `minifactory`. Le corps reprend les jalons, les tickets fermés, le delta produit et chaque ronde de fix.
+4. **Checks.** Le workflow GitHub Actions du projet tourne sur le résultat fusionné (`refs/pull/N/merge`). Un échec renvoie la mission au coder comme une ronde de fix, avec les jobs en échec et la fin de leurs logs. Aucun agent ne lit l'échec avant lui.
+5. **Review.** Elle démarre seulement quand les checks passent à la tête de la pull request. Elle ne lance rien (voir plus bas).
+6. **Fix.** Un verdict `not valid` ouvre une ronde : le coder pour les rondes 1 et 2, un fixer neuf pour la ronde 3. Après la ronde 3, la mission s'arrête avec une entrée dans l'Inbox (DEC-0021).
+7. **Fusion.** Un verdict valide fait fusionner la pull request par squash, via l'API GitHub. Si la mission passe par l'état `human` (la mission, son pitch, la politique du projet ou un agent le demande), c'est ton approbation qui fusionne. Un conflit ouvre une ronde de merge (DEC-0042).
 
 | Étape déclarée | Ce que le CLI enregistre | Ce qu'il refuse |
 | --- | --- | --- |
@@ -45,95 +60,139 @@ C'est le CLI qui enregistre où en est l'agent, pas l'agent qui le raconte. Il r
 | Jalon terminé | un événement daté | commencer le jalon suivant avant cette clôture |
 | Début et fin d'un retour de review | le retour traité | clôturer la ronde avec un retour non traité |
 
-Le hash des tests enregistré avant le code permet au reviewer de voir si un test a été modifié après coup pour faire passer le code.
+## La review
+
+Les checks exécutent le code : format, lint avec les warnings refusés, tests, et les tests de concurrence cinq fois de suite pour qu'un test instable fasse échouer le run plutôt qu'une review. Ce que les checks couvrent n'est jamais un finding.
+
+La review lit, en sept étapes (DEC-0086) :
+
+1. **Porte** (programme) : les checks sont verts à la tête, et le diff a changé depuis la dernière review.
+2. **Contrôle de mission** (programme, un job des checks) : `minifactory check mission` vérifie que chaque fichier changé est dans `touches`, que les tests de chaque jalon précèdent son code, qu'aucun test n'est retiré ni ignoré, et que chaque dépendance ajoutée a sa raison.
+3. **Pack de contexte** (programme) : le diff, la mission, `CLAUDE.md` et les décisions lus depuis la base (une mission ne change pas les règles qui la jugent), le run des checks, les appelants du code changé, les findings précédents, les tickets que tu as refusés sur ces fichiers.
+4. **Finders** (sessions en parallèle) : un finder *contrat* (checklist, rapport, règles sans lint) et un finder *défauts* (résultats faux, paniques, blocages, données perdues, entrées dangereuses), lancé une à trois fois selon la difficulté, sans le rapport du coder.
+5. **Vérificateurs** (une session par finding) : confirmé, réfuté ou incertain, avec la preuve. Un défaut confirmé vient avec le test qui le montre.
+6. **Verdict** (programme) : un finding confirmé qui passe les quatre tests du skill bloque, un artefact manquant est une corvée, le reste devient un ticket en `triage`.
+7. **Re-review** : sur le diff du fix seulement. Un nouveau finding hors de ce diff est un ticket, jamais un blocage.
+
+Une review dont un finder ou un vérificateur a échoué est `incomplete` : relancée une fois, puis envoyée à l'humain, jamais `valid`.
+
+## Les tickets et les questions
+
+Un ticket est du travail à faire, d'un type parmi bug (`DEF`), incident (`ALR`), risque (`RSK`), dette (`DBT`), tâche (`TSK`), demande (`REQ`) et question (`QST`) (DEC-0065).
+
+- Tout ticket écrit par un agent ou un utilisateur commence en `triage`. Le passer en `backlog` ou `won't do` est une porte : toi, ou le steward si la politique du projet le permet.
+- `planned`, `in progress` et `done` ne se règlent jamais à la main : ils suivent la mission qui déclare fermer le ticket, comme un commit qui dit `Fixes #12`.
+- Depuis le backlog, trois chemins : une mission pour un petit travail, une delivery que le steward regroupe pour un travail profond, un pitch pour une demande produit.
+
+Une question est un ticket (DEC-0066). Elle va d'abord à l'agent qui peut répondre depuis le dossier (l'auteur pour une mission, le rôle produit pour un pitch), puis à toi seulement s'il ne peut pas. Une question non bloquante dit ce que l'agent suppose ; passé un délai, elle devient `assumed` et le travail continue. La fermer dit où va la réponse : locale à la mission, une décision, un terme ou une feature du Product, une convention ou un piège de l'Architecture, ou un ticket. Ainsi la session suivante ne repose pas la question.
+
+Les notes n'existent plus (DEC-0067) : un piège (`TRP`) devient une entrée de l'Architecture, la recherche et la veille deviennent de la Research, une note libre devient un fichier dans le drive de sa portée.
+
+## Le savoir
+
+**Les décisions** disent en clair ce qu'on gagne, ce qu'on risque et la taille du pari (`gain`, `risk`, `size`, `review_if`, `from`). Elles portent un delta des entrées du Product et de l'Architecture (`+`, `~`, `-`), appliqué quand tu les acceptes. Seule une décision autorise un pari ou un plan (DEC-0068). Les décisions de ce dépôt gardent leur format (DEC-0001).
+
+**Le Product** est un état courant dans le store, pas dans l'arbre (DEC-0069) : une identité (vision, pour qui, problème, principes, non-objectifs), un glossaire de termes (`TRM`) et des features (`FEAT`) avec leur résultat attendu, leurs comportements, leurs checks de résultat et leur statut. Une mission déclare son delta produit, le reviewer le vérifie contre le code, la fusion l'applique. `minifactory product check` signale une feature live sans check de résultat, un terme inutilisé, une feature sans décision.
+
+**L'Architecture** est aussi un état courant (DEC-0070), en six sections : composants (`CMP`), conventions (`CNV`), pièges (`TRP`), bibliothèques et outils sur un radar (`adopt`, `trial`, `assess`, `hold`), tiers. `minifactory architecture check` signale un chemin disparu, une bibliothèque sans décision, une dépendance non listée, une convention que seule la review fait respecter et qu'elle a trouvée cassée trois fois.
+
+**La Research** (`RES`) est une trouvaille avec ses sources, la date de sa dernière vérification et ce qu'elle nourrit. Elle devient `stale` avec le temps ou quand une source change ; une veille est une recherche de type `watch`, tenue à jour (DEC-0071).
+
+**Le savoir cite le code et se vérifie à chaque changement** (DEC-0089). Chaque entrée porte ses citations (chemins, symboles, plages avec un hash) et sa provenance. Les checks signalent une citation cassée, la review vérifie qu'un diff ne rend pas une entrée fausse sans la corriger, et une entrée dont les citations échouent n'est pas injectée. Une entrée remplacée reçoit une fin, elle n'est jamais effacée. Ce que le code dit est dérivé, pas stocké.
+
+**Ce qu'une session reçoit** : pas tout le savoir, qui coûte plus de 20 % de plus sans améliorer le taux de réussite. Elle reçoit l'identité, puis un brief court des termes, conventions, pièges et composants des chemins de sa mission (`minifactory context`), sous un budget de tokens.
+
+## La découverte
+
+- **Pitch** : le problème, l'appétit (ce que ça vaut, pas ce que ça coûte), la solution au niveau d'une esquisse, les pièges et les non-objectifs, le delta produit proposé, sa recherche et ses sketches (DEC-0072).
+- **Sketch** (`SKT`) : un espace pour penser une idée avant le code, avec ses variantes côte à côte (prototype, maquette ou dessin). Tu choisis une variante. C'est un drive de portée `sketch`.
+- **Bench** (`BEN`) : un pipeline de décision rationnelle (DEC-0075). Cadrer, chercher, comparer, essayer chaque option sur la même petite tâche, puis un atelier en boucle avec toi (dans la vue, en ligne de commande, ou depuis ton propre Claude avec `minifactory bench workshop`) jusqu'à ce que tu sois satisfait. Il finit par une décision proposée dont le delta écrit ce que le choix implique.
+
+## Les releases
+
+Une release rassemble des deliveries et des missions et passe par `planned` → `frozen` → `candidate` → `released` (DEC-0077). Son bump et le squelette de ses notes viennent des deltas produit de ses missions et des tickets fermés. Une candidate lance tous les checks de résultat du Product sur son commit exact. Couper une release est une porte qui reste humaine ; l'usine écrit ensuite le tag et la release GitHub, et le Product est figé à cette version.
 
 ## Les drives
 
-Un drive est une entité : un vrai dossier dans l'espace de travail, sauvegardé dans une ref git. L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. Une ref git pointe vers un commit dont l'arbre est le dossier : pousser, c'est committer le dossier ; récupérer, c'est le déposer.
+Un drive est un vrai dossier dans l'espace de travail, sauvegardé dans une ref git (DEC-0004). L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. `run` le sauvegarde dès que l'écriture s'arrête, et toujours à la fin (DEC-0020). Une écriture de drive n'est pas un changement d'état : un push qui échoue ne bloque jamais l'agent.
 
-Le système est permissif : un drive peut être lié à une mission ou partagé entre plusieurs, éphémère ou permanent.
-
-| Champ | Valeurs | Sens |
+| Portée | Lié à | Durée de vie |
 | --- | --- | --- |
-| `id`, `name` | texte | comment missions et agents le désignent |
-| `scope` | `mission` ou `shared` | lié à une mission, ou utilisable par plusieurs |
-| `lifetime` | `mission` ou `permanent` | nettoyé après la mission, ou conservé |
-| `layout` | `imposed` ou `free` | le CLI crée la structure, ou les auteurs choisissent |
-| `writers` | liste de rôles | qui peut écrire ; aucun par défaut |
-| `readers` | liste de rôles | qui peut lire ; tous par défaut |
+| `project` | le dépôt | permanent |
+| `delivery` | une delivery | jusqu'à sa fin, puis nettoyé |
+| `mission` | une mission | nettoyé par l'humain une fois la mission finie (DEC-0014) |
+| `session` | une session d'agent | nettoyé avec sa mission |
+| `sketch` | un sketch | jusqu'à son archivage |
 
-**Le drive de mission.** Chaque mission en reçoit un automatiquement, à structure imposée : un dossier par jalon, un par ronde de correction, plus un dossier de findings. Il n'y a qu'un écrivain à la fois (le coder, puis le fixer).
+Chaque drive est créé avec ce qu'il sert (DEC-0052), a un plafond de taille (DEC-0018), peut contenir des images, jamais de secrets. Un drive contient du matériel de travail, pas du savoir que l'usine garde vrai : celui-là va dans le Product, l'Architecture ou la Research.
 
-```
-drive/MIS-0016/
-  milestones/
-    J1/        notes.md, essais.md
-    J2/
-  fixes/
-    round-1/   item-3.md
-  findings/    propositions de l'agent, jugées par le reviewer
-```
-
-Une session qui reprend après un crash, un fixer ou le reviewer lit directement les dossiers des jalons précédents avec `ls milestones/` ou `grep -r`, sans rien charger d'autre.
-
-**Les autres drives.** Une mission peut en déclarer d'autres dans son `mission.md` : en créer un nouveau, partagé et permanent ou non, ou utiliser un drive existant en lecture ou en écriture, dans les limites de ses `writers`. Un humain valide la mission, donc valide chaque drive qu'elle crée ou qu'elle ouvre à un rôle.
-
-**Accès.** Lecture seule pour les rôles qui n'ont pas le droit d'écrire, par montage en lecture seule et par contrôle du CLI. Un drive a un écrivain à la fois, donc rien à fusionner. Un drive partagé que plusieurs missions peuvent écrire l'est par un fichier par entrée sous des noms uniques, ou sous un bail pris par le CLI.
-
-**Quand ça se synchronise.**
-
-- Aux frontières connues du CLI : début de jalon (le CLI crée son dossier), fin de jalon ou de fix (pousser), reprise après crash (récupérer).
-- En continu, par un daemon `minifactory drive watch` qui regroupe les écritures (quelques secondes sans nouvelle écriture, puis un seul commit et un seul push), à la manière de Notion.
-- Avec des signaux explicites de l'agent : il déclare qu'il commence à modifier un ensemble de fichiers, puis que c'est terminé. Un seul lot cohérent est poussé à la fin.
-- Un hook sur les écritures de l'agent reste possible en complément. Le choix se fait par un petit spike.
-
-**Visibilité.** Chaque début et chaque fin d'édition, chaque fichier touché et chaque jalon en cours apparaissent dans les logs, même sur ta propre machine.
-
-Une écriture de drive n'est pas un changement d'état : elle fonctionne comme un commentaire, possible hors ligne, rattrapée au prochain `sync`, et un push qui échoue ne bloque jamais l'agent. Texte seulement, taille plafonnée par drive, aucun secret. Une commande du CLI nettoie un drive selon sa durée de vie.
-
-## Le carnet global du repo
-
-Le carnet est un drive comme un autre, sans mécanisme particulier : `notebook`, portée `shared`, durée `permanent`, un fichier par finding, écrit par les `reviewer`, lu par tous. Rien n'empêche d'autres drives permanents partagés, par exemple un drive de références que plusieurs missions lisent.
-
-**D'où viennent les findings.** Le coder et le fixer notent leurs trouvailles dans `findings/` du drive de leur mission, comme propositions. Le reviewer tranche : il les intègre au carnet (reformulées si besoin, avec statut et lien vers un commit) ou les écarte.
-
-- On n'efface jamais, on ajoute.
-- Chaque finding pointe vers un fichier et un commit, et porte un statut : ouvert, corrigé, obsolète. Le fixer note "je pense l'avoir corrigé", le reviewer ferme à la review suivante.
-- Le brief d'une mission n'inclut que les findings liés à ses fichiers.
-- Une observation n'est pas une règle : si elle doit durer, elle est promue en décision que tu acceptes.
-
-## Contenu dans l'arbre ou dans les refs
+## Contenu dans l'arbre ou dans le store
 
 Le critère : est-ce que ça doit suivre le code, ou être identique partout maintenant ?
 
-| Famille | Exemples | Où | Pourquoi |
-| --- | --- | --- | --- |
-| Exécuté contre le code | checks, tests, skills, règles, architecture | arbre git | doit être à la bonne version quand on checkout un vieux commit |
-| Gouvernance | décisions, initiatives, missions (brouillons compris) | refs | l'acceptation humaine est la review ; plus de PR pour pousser un texte |
-| État et conversation | claims, questions, réponses, commentaires, findings, drives | refs | doit être identique partout, tout de suite |
-| Généré | `AGENTS.md` | arbre git | digest de ce qui est accepté, jamais édité à la main |
+| Famille | Exemples | Où |
+| --- | --- | --- |
+| Exécuté contre le code | checks, tests, skills, règles d'alerte, workflow de CI | arbre git |
+| État courant | Product, Architecture | store |
+| Pourquoi | décisions | store |
+| Preuve | Research | store |
+| Travail | initiatives, pitches, deliveries, missions, tickets, releases, sketches, benches, runs de checks | store |
+| Réglages | les réglages de l'usine, les politiques de portes | store |
+| Préférences d'une personne | thème, icônes | `view.toml`, jamais dans le store |
+| Généré | `AGENTS.md` (`minifactory agents file`), et éventuellement `PRODUCT.md` ou `CLAUDE.md` | arbre git, jamais édité à la main |
 
-**Une ref par entité.** Tout ce qui a sa propre page, son propre état et son propre fil de discussion a sa propre ref, sous un identifiant global : `missions/MIS-0001`, `milestones/MIL-0001`, `fixes/FIX-0001`, `decisions/DEC-0001`, `drives/DRV-0001`. Le lien jalon vers mission est un champ, pas un nom, ce qui évite le conflit fichier et dossier de git. Le dernier commit de chaque ref porte un instantané de l'état, pour qu'un dashboard liste les jalons du dépôt et ouvre l'un d'eux sans rejouer l'historique. Les numéros viennent d'une ref compteur par type, avancée par compare-and-swap (DEC-0009).
+Le store, ce sont les refs git : une ref par entité sous un identifiant global, les numéros tirés d'une ref compteur par type (DEC-0006, DEC-0009). GitHub n'affiche pas ces refs, donc le CLI doit être excellent (`show`, `log`, `search`, `diff`).
 
-Les missions et les décisions n'existent plus dans le code : elles sont créées, relues et acceptées directement dans les refs, sans état intermédiaire entre brouillon et prêt. Le contenu est matérialisé en dossier uniquement dans les environnements de travail.
+Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/` (DEC-0001).
 
-**Ce qu'on perd.** GitHub n'affiche pas ces refs : pas de diff, de blame ni de recherche, donc le CLI doit être excellent (`show`, `log`, `search`, `diff`). Un clone neuf n'a rien tant que le refspec n'est pas posé, et la CI doit aussi le récupérer. GitHub ne peut pas protéger ces refs contre un force-push : on détecte, on ne prévient pas. C'est acceptable pour une personne ou une petite équipe de confiance.
+## L'usine se mesure
 
-Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/`.
+**Un entrepôt local d'événements bruts** (DEC-0090). Tout ce que l'usine voit y entre par des sources déclarées (`cli`, `checks`, `claude-code`, `git`, `transcript`, `report`, puis des sources extérieures au besoin), dans une seule enveloppe CloudEvents. Rien n'est filtré à l'entrée sauf les secrets, masqués. Chaque vue, chaque taux et chaque alerte est une requête sur cet entrepôt ; une alerte est une règle dans un fichier.
 
-## Gouverner depuis Claude et superviser plusieurs repos
+**La télémétrie** (DEC-0087) compte d'abord ce qui est exact (phases et minutes, rondes, échecs de checks, refus, questions, portes humaines, tokens et coût), puis classe tes messages aux agents en correction, recadrage, répétition et frustration, selon une grille versionnée dont la précision est mesurée chaque mois sur un échantillon que tu étiquettes. Un signal classé n'agit jamais seul.
 
-Tout l'état étant dans des refs git standard, un outil externe peut le lire sans serveur dédié.
+**Health et Cost** (DEC-0073, DEC-0079, DEC-0080). Production dit à quelle vitesse l'usine produit et où elle s'arrête. Health dit si elle travaille bien avec toi : les signaux, les regroupements de signaux de même cause (`CLU`), les améliorations proposées. Cost s'ouvre sur le budget du mois, puis la dépense par jour, par opération, par modèle, et chaque delivery contre son appétit. Une delivery qui dépasse son appétit te demande s'il faut continuer.
 
-**Supervision multi-repos, en lecture.** Une application garde une liste de repos, récupère `refs/minifactory/*` (par `git fetch` ou par l'API GitHub `matching-refs`), puis rejoue les logs. Elle réutilise la crate `minifactory-model` (sans I/O) ou appelle `minifactory inbox --json`, plutôt que réimplémenter les règles. Un webhook GitHub sur les `push` évite le polling. Les repos en mode `solo` ne poussent rien et restent invisibles.
+**L'optimizer** propose des diffs et ne les applique jamais (DEC-0088) : sur les instructions, les modèles, un check, une entrée du savoir, la liste de ce que la review ne signale pas. Chaque essai est déclaré avant de tourner et jugé sur des rejeux appariés de missions de l'usine elle-même, avec une part tenue à l'écart et une métrique de garde qui ne doit pas se dégrader. Tu gardes ou tu annules.
 
-**Les portes humaines.** Une porte (`accept`, `answer`, `approve`, `ready`) est passée par l'humain, qu'il tape la commande lui-même ou qu'il demande à l'agent qu'il pilote de la lancer : dans les deux cas l'acteur du log est `human`. Une seule règle reste : une session d'agent lancée par l'orchestrateur pour un rôle (`author`, `coder`, `reviewer`, `fixer`) porte un marqueur de rôle et le CLI lui refuse toute porte humaine, pour qu'un coder ne puisse pas valider son propre travail. Le log distingue donc `human` et `agent:<role>`, rien d'autre (DEC-0010).
+**Les rapports de friction** (DEC-0091). Un agent peut signaler sa friction à tout moment avec `minifactory report`, et chaque skill finit par un débrief de cinq champs. Tout ce qui peut pointer vers une amélioration atterrit dans une boîte unique. Un agent `inspection`, toutes les 50 missions ou à la demande, confronte les rapports aux événements, transforme ce qui tient en tickets et en améliorations, et écrit un rapport sur lequel tu décides.
 
-La garantie est plus faible qu'une confirmation sur un vrai terminal : un agent qui retire son marqueur ou qui écrit les refs avec `git` peut passer une porte. On le détecte après coup, on ne l'empêche pas, ce qui est acceptable pour une personne ou une petite équipe de confiance.
+## Réglages et portes humaines
 
-Un serveur MCP, si on en fait un un jour, n'est qu'un transport de plus pour les mêmes commandes, sans confirmation propre.
+Les **réglages** de l'usine sont partagés par tout le projet, gardés dans le store, et changés par l'humain seulement (DEC-0074) : le modèle et l'effort de chaque rôle, le flow (rondes, méthode de fusion, workflow qui fait porte, sessions en parallèle, fréquence du steward et de l'optimizer, budget), et une politique par porte : `human`, `veto <délai>` ou `auto`. `agent.toml` garde seulement comment lancer un agent sur cette machine.
 
-Ordre conseillé : application de supervision en lecture seule d'abord.
+Une politique ne change jamais qui est l'acteur d'une porte, seulement s'il doit agir. Trois portes restent `human` quels que soient les réglages : accepter une décision (donc un pari ou un plan), couper une release, accepter un risque.
+
+Une porte est passée par l'humain, qu'il tape la commande ou qu'il la fasse lancer par un agent qu'il pilote : dans les deux cas l'acteur est `human`. Une session lancée pour un rôle porte un marqueur et le CLI lui refuse toute porte humaine (DEC-0010). Un agent qui retire son marqueur ou écrit les refs avec `git` peut passer une porte : on le détecte après coup, on ne l'empêche pas.
+
+## Les agents
+
+`minifactory agents list` liste chaque agent, et chacun a les mêmes verbes : `run`, `instructions`, `status`, `history` (DEC-0092).
+
+- Agents de mission : `author`, `coder`, `reviewer`, `fixer`.
+- Agents d'usine : `inspection`, `steward`, `product`, `bench`. L'optimizer est un rôle lancé toutes les N missions (DEC-0073).
+
+Chaque rôle suit un skill versionné dans un jeu d'instructions (DEC-0011). Aucun agent ne décide : le steward, l'optimizer et l'inspection proposent, et leurs propositions finissent à une porte humaine.
+
+## La vue
+
+`minifactory view` est une coquille de pages (DEC-0060), dont la référence est le prototype `docs/prototypes/factory-shell.py` (DEC-0082).
+
+| Section | Pages |
+| --- | --- |
+| (haut) | Home, Inbox |
+| | Initiatives, Decisions, Tickets (une page par type) |
+| Knowledge | Product, Architecture |
+| Discovery | Shaping, Research, Sketches, Bench |
+| Build | Deliveries, Missions, Checks, Releases |
+| Factory | Production, Health, Cost, Sessions, Drives, Settings |
+| (bas) | Preferences |
+
+L'Inbox contient tout ce qui t'attend, dans un ordre fixe par type, et rien d'autre (DEC-0083). Chaque type d'enregistrement a ses onglets, chaque page ses vues enregistrées (DEC-0084), chaque enregistrement qui change d'état a un board en plus de sa liste (DEC-0081).
+
+## Superviser plusieurs repos
+
+Tout l'état étant dans des refs git standard, un outil externe peut le lire sans serveur dédié. `minifactory overview` liste les projets d'un fichier utilisateur et ouvre la vue de chacun (DEC-0030). Une application de supervision peut récupérer `refs/minifactory/*` et réutiliser la crate `minifactory-model`, sans I/O, plutôt que réimplémenter les règles. Un serveur MCP, si on en fait un un jour, n'est qu'un transport de plus pour les mêmes commandes, sans confirmation propre.
 
 ## Ce qu'on retire, ce qu'on garde, ce qu'on perd
 
@@ -141,45 +200,50 @@ Ordre conseillé : application de supervision en lecture seule d'abord.
 | --- | --- | --- |
 | Mission validée par un humain, avec checklist | Garde | seule porte avant le travail |
 | Séparation des acteurs | Garde | personne ne juge son propre travail |
-| Diff limité aux fichiers autorisés de la mission | Garde | contrôle mécanique trivial et utile |
-| Portes humaines | Garde | c'est la gouvernance |
-| Rejeu des checks sur l'arbre final en worktree propre | Retire | trop lourd à maintenir ; le reviewer lance les checks lui-même |
-| Gel des tests par hash avant le travail | Retire | remplacé par le hash des tests enregistré à l'étape "tests écrits" |
-| Grille de score et routage par classe de modèle | Retire | l'auteur renseigne la difficulté et le modèle, une configuration les associe |
-| Tiers T0, T1, T2 | Retire | deux modes suffisent : avec ou sans reviewer |
-| Détecteurs de triche (hors périmètre du diff) | Retire | le reviewer lit le diff et les carnets |
-| Runs reprenables, budgets de tentatives, calibration | Retire | la reprise passe par les drives |
-| Fixer | Agent nommé à part | même mécanisme que l'implémenteur avec une liste de retours |
+| Diff limité aux `touches` de la mission | Garde | devenu un job des checks (`check mission`) |
+| Tests de chaque jalon commités avant son code | Garde | vérifié par `check mission` depuis `git log` |
+| Portes humaines | Garde | réglées par politique, trois restent humaines |
+| Lanes `light` et `full` | Retire | les checks exécutent, la review lit une checklist fixe (DEC-0085) |
+| Reviewer qui lance les checks | Retire | GitHub Actions les lance sur la pull request (DEC-0064) |
+| Fusion locale par l'orchestrateur | Retire | la fusion est celle de la pull request, par squash |
+| Carnet et notes typées | Retire | tickets, pièges de l'Architecture, Research, fichiers de drive (DEC-0067) |
+| Attaques en projet jetable, recherche de contournement | Retire | un contournement visible dans le diff est un finding comme un autre |
+| Une session de review unique | Remplace | pipeline de finders et de vérificateurs (DEC-0086) |
+| Initiative au sens de DEC-0048 | Renomme | devient delivery ; initiative désigne la stratégie |
 
-**La garantie perdue.** Les tests ne sont plus écrits indépendamment avant le travail : l'implémenteur peut en écrire de complaisants ou en affaiblir un. METR a mesuré ce comportement dans 30,4 % des runs d'un benchmark pour un modèle. Compensations peu coûteuses : la checklist vient de l'auteur et tu la valides ; le hash des tests est enregistré avant le code ; le reviewer est un agent frais qui lance lui-même les checks.
+**La dépendance à GitHub.** Les checks tournent sur GitHub Actions et la fusion passe par l'API GitHub. Un dépôt privé paie ses runners ou fournit les siens.
 
 ## Risques et limites
 
-- **Reviewer complaisant ou aveugle.** Il doit être frais, lire les carnets et le diff, lancer lui-même les checks et suivre la checklist. Tu restes la dernière porte.
-- **Tests complaisants écrits par l'implémenteur.** Compensé par le hash enregistré avant le code et par la checklist de l'auteur.
-- **Refs invisibles dans GitHub.** Le CLI doit proposer `show`, `log`, `search` et `diff` de bonne qualité dès le départ.
-- **Pas de protection réelle des refs.** Les gardes tournent côté client ; on détecte après coup.
-- **Taille et secrets des drives.** Texte court, taille plafonnée, rien de secret.
-- **Findings périmés.** Sans statut ni lien vers un commit, le carnet se remplit de remarques fausses.
-- **Portes humaines contournables.** Un agent de rôle qui retire son marqueur ou écrit les refs avec `git` passe une porte. Détection après coup seulement (DEC-0010).
+- **Défauts que seule l'exécution montre.** Le reviewer ne lance rien : un défaut qu'aucun check ne couvre passe. La réponse est un check.
+- **Vérificateur qui se trompe dans les deux sens.** Un défaut confirmé est prouvé par un test que les checks lancent, pas par la parole du vérificateur.
+- **Coût de la review.** Deux à quatre runs de finders plus un vérificateur par finding : environ sept appels pour une mission moyenne.
+- **Savoir périmé.** Atténué par les citations du code, vérifiées dans les checks, à la review et à l'injection.
+- **Signaux classés trompeurs.** Leur précision est mesurée, et un comportement qui ne prédit aucun résultat dur sur 100 missions est proposé au retrait.
+- **Optimizer qui triche avec sa mesure.** Rejeux appariés, part tenue à l'écart, métrique de garde, et revue humaine pour toute surface manipulable.
+- **Refs invisibles dans GitHub et sans protection réelle.** Le CLI doit proposer `show`, `log`, `search` et `diff` de qualité ; on détecte après coup.
+- **Portes humaines contournables.** Un agent de rôle qui retire son marqueur passe une porte. Détection après coup seulement (DEC-0010).
 
 ## Tranché et encore ouvert
 
 **Tranché.**
 
-- Le rejeu des checks en worktree propre est abandonné : trop lourd, délégué au reviewer.
-- Les rondes de fix sont limitées à 3, puis la mission passe dans un état "problème".
-- Il n'y a qu'un acteur humain : agir par le CLI ou par un agent qu'il pilote revient au même (DEC-0010). Seules les sessions d'agents de rôle se voient refuser les portes humaines.
-- Les missions en brouillon vont directement dans les refs, sans état intermédiaire.
-- Tous les champs, rôles et commandes sont en anglais : `author`, `coder`, `reviewer`, `fixer`.
-- Le reviewer d'une autre famille de modèle est abandonné.
-- Le routage par difficulté vers un modèle est abandonné : l'auteur écrit la difficulté et le modèle.
-- Chaque entité a sa propre ref sous un identifiant global (DEC-0009).
-- Le carnet global est un drive partagé et permanent, et le système de drives est une entité permissive : portée, durée de vie, structure et droits d'accès par rôle.
+- La hiérarchie Initiative > Pitch > Delivery > Mission > Ticket (DEC-0063).
+- Une mission, une pull request, des checks GitHub Actions qui font porte avant la review (DEC-0064).
+- Pas de lane. La review lit, les checks exécutent (DEC-0085), en pipeline de finders et de vérificateurs (DEC-0086).
+- Le travail à faire est un ticket, les questions aussi ; les notes sont retirées (DEC-0065 à DEC-0067).
+- Une décision dit ce qu'on gagne et risque, porte un delta, et seule elle autorise un pari ou un plan (DEC-0068).
+- Le Product, l'Architecture et la Research sont des états courants dans le store, qui citent le code (DEC-0069 à DEC-0071, DEC-0089).
+- Les rondes de fix sont limitées à 3, puis la mission t'attend dans l'Inbox (DEC-0021).
+- Il n'y a qu'un acteur humain, et trois portes restent toujours humaines (DEC-0010, DEC-0074).
+- Un seul entrepôt local d'événements bruts nourrit toute mesure (DEC-0090).
+- `factory-shell.py` est la référence de la vue (DEC-0082).
+- Tous les champs, rôles et commandes sont en anglais.
 - Ce dépôt ne fait pas de dogfooding : décisions et missions sont des fichiers dans `work/`.
 
 **Encore ouvert.**
 
-- [ ] Spike de synchronisation : daemon `drive watch` avec signaux de début et de fin d'édition, hook seul, ou les deux ?
-- [ ] Quelle taille maximale par drive, comment séquencer deux missions qui écrivent un même drive partagé, et qui nettoie quand une mission est annulée ?
-- [ ] Comment les missions sont-elles matérialisées dans un environnement de travail, et qui les met à jour ?
+- [ ] Ce dépôt adopte-t-il le gabarit de décision de DEC-0068 (gain, risque, taille, delta) ? Une décision ultérieure le dira.
+- [ ] DuckDB embarqué ou binaire externe pour l'entrepôt : à trancher après mesure du coût d'un build `duckdb` embarqué (DEC-0090).
+- [ ] Comment partager les agrégats entre plusieurs machines, chacune ayant son propre entrepôt (DEC-0090).
+- [ ] Le prochain jeu d'instructions : skills `review-contract`, `review-defects` et `verify-finding`, `review-mission` réduit à la synthèse, et plus de règle de lane dans `write-mission` (DEC-0085, DEC-0086).

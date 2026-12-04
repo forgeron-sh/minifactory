@@ -2,6 +2,7 @@
 id = "DEC-0022"
 title = "Each mission's code is written in its own worktree and branch, and the orchestrator merges it locally"
 status = "accepted"
+amended_by = ["DEC-0064"]
 kind = "architecture"
 +++
 
