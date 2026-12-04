@@ -421,7 +421,7 @@ fn an_empty_name_and_the_name_of_another_view_are_refused_on_the_card_and_nothin
 }
 
 #[test]
-fn with_a_mission_in_problem_selected_d_is_the_act_and_the_hint_says_done() {
+fn with_a_mission_in_problem_selected_v_is_the_act_and_d_still_deletes_a_view() {
     let f = acting();
     let mut app = app_of(&f);
     // A view of the human's, which keeps the missions in problem, is the current one.
@@ -433,12 +433,10 @@ fn with_a_mission_in_problem_selected_d_is_the_act_and_the_hint_says_done() {
     press(&mut app, vec![key(KeyCode::Right), key(KeyCode::Right)]);
     assert_eq!(app.selected().as_deref(), Some("MIS-0007"));
     let shown = screen(&app);
+    // DEC-0082: `d` belongs to the views; the human gate's act is `v`.
     let tabs = line_with(&shown, " Backlog ");
-    assert!(
-        tabs.contains("d done") && !tabs.contains("d delete"),
-        "{tabs}"
-    );
-    assert_eq!(app.press(k('d')), Flow::Continue);
+    assert!(tabs.contains("d delete"), "{tabs}");
+    assert_eq!(app.press(k('v')), Flow::Continue);
     let expected = Act::Resolve {
         id: "MIS-0007".to_owned(),
         resolution: minifactory_model::Resolution::Done,

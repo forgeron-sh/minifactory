@@ -212,7 +212,7 @@ pub(super) fn act_keys(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>)> {
         ("accept", cat(vec![waiting("DEC-0001"), typed("v")])),
         ("reject", cat(vec![waiting("DEC-0001"), typed("x")])),
         ("release", cat(vec![waiting("MIS-0003"), typed("u")])),
-        ("done", cat(vec![waiting("MIS-0007"), typed("d")])),
+        ("done", cat(vec![waiting("MIS-0007"), typed("v")])),
         ("abandoned", cat(vec![waiting("MIS-0007"), typed("x")])),
         (
             "hold",
@@ -401,12 +401,13 @@ pub(super) fn bound(id: &str) -> &'static str {
         "MIS-0002" | "MIS-0006" | "MIS-0008" => "hx",
         "MIS-0003" => "ux",
         "MIS-0005" => "vx",
-        "MIS-0007" => "dx",
+        "MIS-0007" => "vx",
         _ => "",
     }
 }
 
-pub(super) const ACT_KEYS: &str = "avxudh";
+// `d` is the deletion of a view, never an act (DEC-0082).
+pub(super) const ACT_KEYS: &str = "avxuh";
 
 pub(super) fn prompt_shown(screen: &str) -> bool {
     screen.contains("(Enter submits, Esc cancels)") || screen.contains("[y] run")
@@ -1468,7 +1469,7 @@ fn new_act_cases(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>, Act)> {
             "finish",
             '3',
             "INI-0005",
-            'd',
+            'v',
             Act::Finish { id: id("INI-0005") },
         ),
         case(
@@ -1512,7 +1513,7 @@ fn a_missions_keys_follow_its_state_and_its_live_session_wherever_it_is_picked()
         ("MIS-0004", &[]),
         ("MIS-0005", &[('v', "validate"), ABANDON]),
         ("MIS-0006", &[HOLD, ABANDON]),
-        ("MIS-0007", &[('d', "done"), ('x', "abandoned")]),
+        ("MIS-0007", &[('v', "done"), ('x', "abandoned")]),
         ("MIS-0008", &[HOLD, ABANDON]),
         ("MIS-0009", &[HOLD, ABANDON]),
         ("MIS-0010", &[]),
@@ -1607,7 +1608,7 @@ fn an_initiatives_keys_follow_its_status_wherever_it_is_picked() {
     let f = super::ledger_tests::ledger();
     let table: [(&str, Keys<'_>); 4] = [
         ("INI-0001", &[('v', "activate"), ABANDON]),
-        ("INI-0002", &[('d', "done"), ABANDON]),
+        ("INI-0002", &[('v', "done"), ABANDON]),
         ("INI-0003", &[]),
         ("INI-0004", &[]),
     ];
@@ -1674,7 +1675,7 @@ fn a_notes_keys_follow_its_type_and_status_wherever_it_is_picked() {
 }
 
 #[test]
-fn on_initiatives_d_finishes_an_active_initiative_and_deletes_a_view_on_any_other_row() {
+fn on_initiatives_v_finishes_an_active_initiative_and_d_always_deletes_a_view() {
     let f = super::ledger_tests::ledger();
     let snapshot = read(&f.store, f.now).expect("reads");
     let at = |id: &str| {
@@ -1685,25 +1686,28 @@ fn on_initiatives_d_finishes_an_active_initiative_and_deletes_a_view_on_any_othe
     };
     let screen_of_app = |app: &App| screen_of(&super::shell_tests::render(app, 200, 40, true));
 
+    // DEC-0082: `d` is the deletion of a view on every row, never an act.
     let mut active = app_after(&f, cat(vec![typed("3"), downs(at("INI-0002"))]));
-    assert!(active.d_acts());
-    assert!(screen_of_app(&active).contains("d done"));
-    active.press(k('d'));
+    assert!(screen_of_app(&active).contains("v done"));
+    assert!(screen_of_app(&active).contains("d delete"));
+    active.press(k('v'));
     assert_eq!(
         active.mode,
         Mode::Confirm(Act::Finish {
             id: "INI-0002".to_owned()
         })
     );
-    let screen = play(&f, cat(vec![typed("3"), downs(at("INI-0002")), typed("d")]));
+    let screen = play(&f, cat(vec![typed("3"), downs(at("INI-0002")), typed("v")]));
     assert!(
         screen.contains("minifactory initiative done INI-0002  [y] run, any other key cancels"),
         "{screen}"
     );
 
-    // On the draft initiative, `d` is the deletion of a view, as before (DEC-0061).
+    // On the active one as on the draft one, `d` asks to delete a view (DEC-0061).
+    active.mode = Mode::Browse;
+    active.press(k('d'));
+    assert!(!matches!(active.mode, Mode::Confirm(_)));
     let mut draft = app_after(&f, cat(vec![typed("3"), downs(at("INI-0001"))]));
-    assert!(!draft.d_acts());
     assert!(screen_of_app(&draft).contains("d delete"));
     draft.press(k('d'));
     assert_eq!(draft.mode, Mode::Browse);
@@ -1943,7 +1947,7 @@ fn a_record_that_moved_before_y_shows_the_commands_own_error_and_nothing_more_is
         let f = plain();
         let (keys, act) = if finishes_busy {
             (
-                cat(vec![page_to(&f, '3', "INI-0002"), typed("d")]),
+                cat(vec![page_to(&f, '3', "INI-0002"), typed("v")]),
                 Act::Finish {
                     id: "INI-0002".to_owned(),
                 },

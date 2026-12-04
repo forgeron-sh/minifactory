@@ -243,21 +243,34 @@ fn an_act_key_in_a_state_the_table_does_not_list_writes_nothing_and_the_key_line
 
 #[test]
 fn read_only_binds_no_act_of_the_table_on_any_record() {
+    let running = acting();
+    super::act_tests::add_running(&running);
     let mut walked = Vec::new();
-    for f in [acting(), super::ledger_tests::ledger()] {
+    for f in [running, super::ledger_tests::ledger()] {
         walk_read_only(&f, &mut walked);
+    }
+    // Every row of the table, in every state it names, was pressed.
+    for act in &ACTS {
+        for state in act.states {
+            assert!(
+                walked.contains(&(act.record, *state, act.key)),
+                "{:?} {state} {} was not walked",
+                act.record,
+                act.key
+            );
+        }
     }
     for record in Record::ALL {
         assert!(
-            walked.contains(&record),
-            "{record:?} was not walked: {walked:?}"
+            walked.iter().any(|(walked, _, _)| *walked == record),
+            "{record:?}"
         );
     }
 }
 
 /// Every act of the table that a record of `f` is in a state for, pressed under
 /// `--read-only` on its ticket: nothing starts and nothing is written.
-fn walk_read_only(f: &Fixture, walked: &mut Vec<Record>) {
+fn walk_read_only(f: &Fixture, walked: &mut Vec<(Record, &'static str, char)>) {
     let before = refs(f);
     let snapshot = read(&f.store, f.now).expect("reads");
     let ledger = &snapshot.ledger;
@@ -287,7 +300,7 @@ fn walk_read_only(f: &Fixture, walked: &mut Vec<Record>) {
             let said = format!("{} does nothing: the view is read-only", act.key);
             assert_eq!(app.result.as_deref(), Some(said.as_str()), "{id}");
             app.press(k('y'));
-            walked.push(act.record);
+            walked.push((act.record, target.state, act.key));
         }
     }
     assert_eq!(refs(f), before);
@@ -351,6 +364,17 @@ fn the_done_view_holds_records_off_the_board_and_is_drawn_as_a_list() {
     let screen = screen_of(&render(&app, 200, 50, false));
     assert!(screen.contains(&gone.to_string()), "{screen}");
     assert!(!screen.contains("In progress"), "no column:\n{screen}");
+    // The list reaches the abandoned mission, last, and Enter opens it.
+    let rows: usize = app.missions_shown().iter().map(Vec::len).sum();
+    for _ in 1..rows {
+        app.press(key(KeyCode::Down));
+    }
+    assert_eq!(app.selected(), Some(gone.to_string()));
+    f.here(|| app.press(key(KeyCode::Enter)));
+    assert_eq!(
+        app.tickets.last().map(|ticket| ticket.id.clone()),
+        Some(gone.to_string())
+    );
 }
 
 #[test]
@@ -358,12 +382,14 @@ fn no_mission_card_row_or_filter_shows_a_lane() {
     let f = super::ledger_tests::ledger();
     super::ticket_draw_tests::full_mission(&f);
     let snapshot = read(&f.store, f.now).expect("reads");
+    // MIS-0124 took the lane out of the model: the mission with every other property set
+    // stands for the one that had a lane.
     let full = snapshot
         .missions
         .values()
-        .find(|mission| mission.mission.lane.is_some())
+        .find(|mission| mission.mission.title == "Fully described")
         .map(|mission| mission.mission.id.to_string())
-        .expect("a mission with a lane");
+        .expect("the fully described mission");
     for list in [false, true] {
         let mut app = app_of(&f).with_saved(SavedViews::in_memory());
         press_all(&mut app, typed("7"));

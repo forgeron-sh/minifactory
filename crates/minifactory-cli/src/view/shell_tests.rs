@@ -618,7 +618,7 @@ fn the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_comm
         ),
         (
             "MIS-0007",
-            "d",
+            "v",
             Act::Resolve {
                 id: "MIS-0007".to_owned(),
                 resolution: minifactory_model::Resolution::Done,

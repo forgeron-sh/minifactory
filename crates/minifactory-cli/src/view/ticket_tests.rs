@@ -732,7 +732,7 @@ fn acts() -> Vec<(&'static str, char, &'static str, Vec<KeyEvent>)> {
         ("accept", '8', "DEC-0001", typed("v")),
         ("reject", '8', "DEC-0001", typed("x")),
         ("release", '4', "MIS-0003", typed("u")),
-        ("done", '4', "MIS-0007", typed("d")),
+        ("done", '4', "MIS-0007", typed("v")),
         ("abandoned", '4', "MIS-0007", typed("x")),
         ("hold", '4', "MIS-0008", hold),
     ]
@@ -794,7 +794,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
         vec![
             ('4', "MIS-0005", "vx"),
             ('4', "MIS-0003", "uax"),
-            ('4', "MIS-0007", "dx"),
+            ('4', "MIS-0007", "vx"),
             ('4', "MIS-0008", "hx"),
             ('8', "DEC-0001", "vx"),
             ('9', "QST-0001", "a"),
@@ -806,7 +806,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
         ledger(),
         vec![
             ('6', "project drive", ""),
-            ('3', "Active initiative", "dx"),
+            ('3', "Active initiative", "vx"),
             ('7', "a live debt", ""),
             ('7', "a live alert", "v"),
         ],
