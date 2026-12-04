@@ -3314,26 +3314,27 @@ class App:
             for i, (name, wip, yld, med, st, note) in enumerate(STATIONS + [("Merged", MERGED_30D, None, 0, "green", "")]):
                 x = 2 + i * (bw + 3)
                 merged = name == "Merged"
-                # a macro view: what each station does over 30 days, not what is at it now
-                b = box(win, y, x, 5, bw, C["orange"] if i == neck else C["faint"])
-                put(b, 0, 2, f" {name} ", (C["orange"] if i == neck else C["fg"]) | curses.A_BOLD)
+                # a macro view: what each station does over 30 days, not what is at it now. No
+                # frame: the stations read as columns, joined by the line on their name's row.
+                hot = C["orange"] if i == neck else C["fg"]
+                put(win, y, x, name, hot | curses.A_BOLD)
+                if i < n - 1:
+                    run = bw + 3 - len(name) - 3
+                    put(win, y, x + len(name) + 1, G["h"] * max(1, run) + (G["arrow"] if not ASCII else ">"), C["faint"])
                 if merged:
-                    put(b, 1, 2, str(MERGED_30D), C["green"] | curses.A_BOLD)
-                    put(b, 1, 3 + len(str(MERGED_30D)), "in 30 days", C["faint"])
-                    put(b, 2, 2, clip(f"of {STARTED_30D} started", bw - 4), C["faint"])
+                    put(win, y + 1, x, str(MERGED_30D), C["green"] | curses.A_BOLD)
+                    put(win, y + 1, x + 1 + len(str(MERGED_30D)), "in 30 days", C["faint"])
+                    put(win, y + 2, x, clip(f"of {STARTED_30D} started", bw), C["faint"])
                 else:
-                    put(b, 1, 2, f"{med} min", C[st] | curses.A_BOLD)
-                    put(b, 1, 3 + len(f"{med} min"), "median", C["faint"])
+                    put(win, y + 1, x, f"{med} min", C[st] | curses.A_BOLD)
+                    put(win, y + 1, x + 1 + len(f"{med} min"), "median", C["faint"])
                     row = 2
                     if yld is not None:
-                        put(b, 2, 2, f"{yld}%", C[yield_style(yld)] | curses.A_BOLD)
-                        put(b, 2, 3 + len(f"{yld}%"), "1st try", C["faint"])
+                        put(win, y + 2, x, f"{yld}%", C[yield_style(yld)] | curses.A_BOLD)
+                        put(win, y + 2, x + 1 + len(f"{yld}%"), "1st try", C["faint"])
                         row = 3
-                    put(b, row, 2, clip("bottleneck" if i == neck else note, bw - 4),
-                        C["orange"] if i == neck else C["faint"])
-                if i < n - 1:
-                    put(win, y + 2, x + bw, " " + (G["arrow"] if not ASCII else ">") + " ", C["faint"])
-            y += 6
+                    put(win, y + row, x, clip("bottleneck" if i == neck else note, bw), C["orange"] if i == neck else C["faint"])
+            y += 5
         else:
             for i, (name, wip, yld, med, st, note) in enumerate(STATIONS):
                 put(win, y, 2, f"{name:<10}", C["orange"] if i == neck else C["dim"])

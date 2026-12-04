@@ -41,6 +41,10 @@ On 2026-12-04 the human asked:
 
 **Titled sections.** A page made of several blocks, such as Health, Cost or Settings, gives each block a title in capitals and a line in grey saying what it shows. Blank rows, not rules, separate the blocks: one between a title and its content, two between blocks.
 
+**Figures without frames.** A row of key figures, such as Cost's or the stations of Production's line, draws no box around each figure. Each is a column: its label, its figure in bold in its own colour, then its trend or its chart. Frames around figures made the page heavy; frames are kept for content that reads as a file, and for cards that can be selected.
+
+**Solid cells.** A filled cell of a chart, such as a day of the activity grid or the body of a column, is a space on a coloured background, not a block glyph: block glyphs show seams in many terminals. A glyph is kept only where it carries a fraction of a cell, such as the top of a column.
+
 **A margin.** The sidebar and the shell start one row below the top of the terminal, so neither touches its edge.
 
 **Framed files.** Content that reads as a file is drawn in one frame:

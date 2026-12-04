@@ -32,7 +32,7 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
   - its yield: the share it lets through at the first try;
   - what the others met, such as sent back or fix rounds.
 
-  The station with the longest median is marked as the bottleneck. The last box gives the missions merged in 30 days, of those started. Under the line, the first pass yield: the share of missions merged without going back, with the yield of each station it is the product of.
+  The stations have no frame: each is a column, and a line on their names' row joins one to the next. The station with the longest median is marked as the bottleneck, its name in orange. The last box gives the missions merged in 30 days, of those started. Under the line, the first pass yield: the share of missions merged without going back, with the yield of each station it is the product of.
 - **OUTPUT:** missions merged a week over 12 weeks, with the average of the last 4.
 - **LEAD TIME:** the median hours from ready to merged, a week, over 12 weeks.
 - **ACTIVITY:** sessions a day as GitHub draws contributions: one square a day, the weeks in columns over the whole width, an empty day in dark grey, then four steps of the theme's own gradient from its darkest up to its accent, so the grid follows the theme as GitHub's greens follow GitHub's. With room, a square is three cells wide and one row tall, with a blank row between the days and before the legend.
