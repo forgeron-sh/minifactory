@@ -13,48 +13,94 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental artifacts are never reused across CI runs and only grow the cache.
+  CARGO_INCREMENTAL: 0
+  # Debug info is most of target/; CI never opens a debugger.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
 jobs:
   check:
-    # The repository is public, so GitHub-hosted runners cost nothing; the
-    # Blacksmith runners stopped taking jobs on 2026-12-04.
+    # The repository is public, so GitHub-hosted runners (4 vCPU) cost nothing;
+    # the Blacksmith runners stopped taking jobs on 2026-12-04.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
+      # Depth 2: on a pull request the checked-out merge commit's first parent is the
+      # base, and on main the previous commit is the one before the merge.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # One job, scoped to what changed: the crates depend on one another as
+      # model <- store <- cli, so a change tests its crate and those above it. A
+      # change to the workspace or the CI tests everything; a change outside the
+      # code (work/, docs/) runs nothing.
+      - name: Scope
+        id: scope
+        run: |
+          if files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
+          echo "$files" | sed 's/^/changed: /'
+          has() { echo "$files" | grep -qE "$1"; }
+          model=false; store=false; cli=false
+          if [ "$files" = ALL ] || has '^(Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/workflows/|deny\.toml|clippy\.toml|rustfmt\.toml)'; then
+            model=true; store=true; cli=true
+          fi
+          has '^crates/minifactory-model/' && { model=true; store=true; cli=true; }
+          has '^crates/minifactory-store/' && { store=true; cli=true; }
+          has '^crates/minifactory-cli/' && cli=true
+          rust=false
+          if $model || $store || $cli; then rust=true; fi
+          { echo "rust=$rust"; echo "model=$model"; echo "store=$store"; echo "cli=$cli"; } | tee -a "$GITHUB_OUTPUT"
 
       # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
       # longer installs it on first use, so install it explicitly.
       - name: Install the pinned toolchain
+        if: steps.scope.outputs.rust == 'true'
         run: rustup toolchain install
 
-      - name: Show tool versions
-        run: |
-          git --version
-          cargo --version
+      # Caches the registry, the dependencies and the workspace crates' own
+      # artifacts, and keeps it even when a test fails, so the next push
+      # rebuilds only what changed. A pull request starts from main's cache.
+      - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.rust == 'true'
+        with:
+          cache-all-crates: true
+          cache-workspace-crates: true
+          cache-on-failure: true
 
       - name: Format
+        if: steps.scope.outputs.rust == 'true'
         run: cargo fmt --all -- --check
 
       - name: Clippy
+        if: steps.scope.outputs.rust == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       # One step per test binary, each stopped by `timeout` before the step's own limit,
       # so a hung test is named in a log the runner still uploads.
       - name: Test the model
+        if: steps.scope.outputs.model == 'true'
         timeout-minutes: 12
         run: timeout -k 15 600 cargo test -p minifactory-model
       - name: Test the store
+        if: steps.scope.outputs.store == 'true'
         timeout-minutes: 12
         run: timeout -k 15 600 cargo test -p minifactory-store
       - name: Test the binary's units
+        if: steps.scope.outputs.cli == 'true'
         timeout-minutes: 12
         run: timeout -k 15 600 cargo test -p minifactory-cli --bins
       - name: Test the command line
-        timeout-minutes: 12
-        run: timeout -k 15 600 cargo test -p minifactory-cli --test cli
+        if: steps.scope.outputs.cli == 'true'
+        timeout-minutes: 15
+        run: timeout -k 15 840 cargo test -p minifactory-cli --test cli
 
       # The Windows branch of the session code is compiled by nobody else.
       - name: Check the Windows target
+        if: steps.scope.outputs.cli == 'true'
         env:
           RUSTFLAGS: -D warnings
         run: |
