@@ -2,6 +2,7 @@
 id = "DEC-0023"
 title = "The repository names its checks in a tracked file, and the orchestrator runs them before any merge"
 status = "accepted"
+amended_by = ["DEC-0064"]
 kind = "architecture"
 +++
 

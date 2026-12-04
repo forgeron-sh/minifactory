@@ -2,6 +2,7 @@
 id = "DEC-0048"
 title = "An initiative is an entity that groups missions under one goal; a human validates it"
 status = "accepted"
+amended_by = ["DEC-0063", "DEC-0068"]
 kind = "architecture"
 +++
 

@@ -1,7 +1,8 @@
 +++
 id = "DEC-0046"
 title = "Notes are typed entities on a shared base: each type has its own prefix, counter, properties and life cycle; the detail goes in a drive"
-status = "accepted"
+status = "superseded"
+superseded_by = ["DEC-0065", "DEC-0066", "DEC-0067"]
 kind = "architecture"
 +++
 

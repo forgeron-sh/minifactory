@@ -2,6 +2,7 @@
 id = "DEC-0060"
 title = "The view is a shell of pages: a sidebar of pages in two sections, a page per kind of record as a list or a board, and a record opened as a ticket over the dimmed page, after the prototype in docs/prototypes/view-shell.py"
 status = "accepted"
+amended_by = ["DEC-0076", "DEC-0081", "DEC-0082", "DEC-0084", "DEC-0085"]
 kind = "architecture"
 +++
 

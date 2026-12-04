@@ -2,6 +2,7 @@
 id = "DEC-0051"
 title = "A steward agent reads the course every N missions and proposes draft initiatives; it decides nothing"
 status = "accepted"
+amended_by = ["DEC-0063"]
 kind = "architecture"
 +++
 

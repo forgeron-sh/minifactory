@@ -2,6 +2,7 @@
 id = "DEC-0047"
 title = "Drives have four scopes, project, initiative, mission and session, each with its lifetime and writers; a drive may hold images"
 status = "accepted"
+amended_by = ["DEC-0063", "DEC-0072"]
 kind = "architecture"
 +++
 

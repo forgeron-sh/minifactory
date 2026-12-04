@@ -2,6 +2,7 @@
 id = "DEC-0024"
 title = "The orchestrator moves a base checked out in a worktree only by fast-forward, and only when that worktree is clean"
 status = "accepted"
+amended_by = ["DEC-0064"]
 kind = "architecture"
 +++
 

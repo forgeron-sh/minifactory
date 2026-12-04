@@ -1,7 +1,8 @@
 +++
 id = "DEC-0049"
 title = "A question is a note entity that is blocking or not; the notebook's questions become questions"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0066"
 kind = "process"
 +++
 

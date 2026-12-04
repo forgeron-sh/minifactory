@@ -2,6 +2,7 @@
 id = "DEC-0050"
 title = "Declared rules count notes and propose work: a draft mission, an alert or an inbox entry, never a decision"
 status = "accepted"
+amended_by = ["DEC-0065", "DEC-0067"]
 kind = "architecture"
 +++
 
