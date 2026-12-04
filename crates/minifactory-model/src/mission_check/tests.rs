@@ -244,6 +244,57 @@ fn a_milestone_whose_first_commit_changes_code_and_no_test_is_named() {
     );
 }
 
+/// A commit with no code first does not open a way around the rule: what counts is the
+/// first commit of the milestone that changes code.
+#[test]
+fn code_before_tests_is_named_after_a_first_commit_with_no_code() {
+    let mut world = World::good();
+    world.commits.splice(
+        0..2,
+        [
+            commit("c0", "MIS-0001 milestone 1: docs", &["docs/a.md"]),
+            commit("c2", "MIS-0001 milestone 1: x", &["crates/a/src/x.rs"]),
+            commit("c1", "MIS-0001 milestone 1 tests: x", &["crates/a/tests/x.rs"]),
+        ],
+    );
+    assert_eq!(
+        world.check(),
+        [Breach::CodeBeforeTests {
+            milestone: 1,
+            commit: "c2".to_owned()
+        }]
+    );
+    // Code that never gets a test fails the same way.
+    world.commits.remove(2);
+    assert_eq!(
+        world.check(),
+        [Breach::CodeBeforeTests {
+            milestone: 1,
+            commit: "c2".to_owned()
+        }]
+    );
+}
+
+/// An attribute wrapped over several lines between `#[test]` and the `fn` keeps the test
+/// seen.
+#[test]
+fn a_test_with_a_wrapped_attribute_is_still_seen() {
+    let mut world = World::good();
+    world.sources[0].before = Some(
+        "#[test]\n#[should_panic(\n    expected = \"boom\"\n)]\nfn old() {}\n".to_owned(),
+    );
+    world.sources[0].after = Some(
+        "#[test]\n#[ignore = \"slow\"]\n#[should_panic(\n    expected = \"boom\"\n)]\nfn old() {}\n#[test]\nfn new() {}\n".to_owned(),
+    );
+    assert_eq!(
+        world.check(),
+        [Breach::TestIgnored {
+            name: "old".to_owned(),
+            path: "crates/a/tests/x.rs".to_owned()
+        }]
+    );
+}
+
 #[test]
 fn a_milestone_squashed_into_one_commit_is_named() {
     let mut world = World::good();
