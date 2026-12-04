@@ -906,7 +906,8 @@ fn a_refused_event_leaves_the_alert_as_it_was() {
                 at: at(0),
             },
         ] {
-            let _ = alert.apply(&event);
+            // Accepted or refused, `apply` builds a new alert: whichever, this one stays.
+            drop(alert.apply(&event));
             assert_eq!(alert, before);
         }
     }
@@ -1040,7 +1041,6 @@ fn raise_by_rule_is_refused_for_a_proposal_of_another_action() {
         },
         crate::rule::Action::Propose {
             title: "T".to_owned(),
-            lane: crate::entity::Lane::Light,
             difficulty: crate::entity::Difficulty::Low,
             model: "sonnet".parse().unwrap(),
         },

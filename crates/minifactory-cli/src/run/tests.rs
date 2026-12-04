@@ -11,7 +11,7 @@ const AGENTS: [Role; 4] = [Role::Author, Role::Coder, Role::Reviewer, Role::Fixe
 
 const CONFIG_TEXT: &str = r#"
 command = ["agent", "--print", "--model", "opus"]
-prompt = "You are the {role} of {mission}, in the {lane} lane. Read {mission} first."
+prompt = "You are the {role} of {mission}. Read {mission} first."
 "#;
 
 fn config() -> AgentConfig {
@@ -26,14 +26,12 @@ fn bare(number: u32) -> MissionSnapshot {
 /// A mission with the three fields, in the state of its turn.
 fn filled(
     number: u32,
-    lane: Lane,
     difficulty: Difficulty,
     model: &str,
     state: MissionState,
     round: u8,
 ) -> MissionSnapshot {
     let mut mission = Mission::new(MissionId::new(number), "Filled");
-    mission.lane = Some(lane);
     mission.difficulty = Some(difficulty);
     mission.model = Some(model.parse().unwrap());
     MissionSnapshot {
@@ -53,9 +51,8 @@ fn plan(
     config: &AgentConfig,
     mission: &MissionSnapshot,
     role: Role,
-    lane: Option<Lane>,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    super::plan(config, mission, role, lane, &Launching::Fresh(uuid(1)))
+    super::plan(config, mission, role, &Launching::Fresh(uuid(1)))
 }
 
 fn uuid(number: u8) -> AgentSessionId {
@@ -81,8 +78,7 @@ fn a_config_reads_the_command_and_the_prompt() {
                 "opus".to_owned()
             ],
             resume: None,
-            prompt: "You are the {role} of {mission}, in the {lane} lane. Read {mission} first."
-                .to_owned(),
+            prompt: "You are the {role} of {mission}. Read {mission} first.".to_owned(),
             heartbeat_seconds: DEFAULT_HEARTBEAT,
         }
     );
@@ -166,7 +162,7 @@ fn a_syntax_error_names_its_line() {
 
 #[test]
 fn the_plan_runs_the_program_with_its_arguments_then_the_prompt() {
-    let plan = plan(&config(), &bare(7), Role::Coder, Some(Lane::Full)).unwrap();
+    let plan = plan(&config(), &bare(7), Role::Coder).unwrap();
     assert_eq!(plan.program, "agent");
     assert_eq!(
         plan.args,
@@ -174,7 +170,7 @@ fn the_plan_runs_the_program_with_its_arguments_then_the_prompt() {
             "--print",
             "--model",
             "opus",
-            "You are the coder of MIS-0007, in the full lane. Read MIS-0007 first."
+            "You are the coder of MIS-0007. Read MIS-0007 first."
         ]
     );
     assert_eq!(plan.role, Role::Coder);
@@ -183,38 +179,38 @@ fn the_plan_runs_the_program_with_its_arguments_then_the_prompt() {
 #[test]
 fn every_placeholder_takes_its_value() {
     for role in AGENTS {
-        for (lane, word) in [(Lane::Light, "light"), (Lane::Full, "full")] {
-            let plan = plan(&config(), &bare(12), role, Some(lane)).unwrap();
-            assert_eq!(
-                plan.args.last().map(String::as_str),
-                Some(
-                    format!(
-                        "You are the {role} of MIS-0012, in the {word} lane. Read MIS-0012 first."
-                    )
-                    .as_str()
-                )
-            );
-        }
+        let plan = plan(&config(), &bare(12), role).unwrap();
+        assert_eq!(
+            plan.args.last().map(String::as_str),
+            Some(format!("You are the {role} of MIS-0012. Read MIS-0012 first.").as_str())
+        );
     }
 }
 
 #[test]
-fn a_prompt_without_the_lane_needs_no_lane() {
+fn a_prompt_of_the_known_placeholders_fills_a_bare_mission() {
     let config = AgentConfig::parse(
         r#"command = ["agent"]
 prompt = "{role} on {mission}""#,
     )
     .unwrap();
-    let plan = plan(&config, &bare(1), Role::Reviewer, None).unwrap();
+    let plan = plan(&config, &bare(1), Role::Reviewer).unwrap();
     assert_eq!(plan.program, "agent");
     assert_eq!(plan.args, ["reviewer on MIS-0001"]);
 }
 
+/// MIS-0124: `{lane}` is no placeholder since DEC-0085, so it is refused as any typo is.
 #[test]
-fn a_prompt_with_the_lane_and_no_lane_given_names_the_prompt() {
-    let found = plan(&config(), &bare(1), Role::Coder, None).unwrap_err();
+fn the_lane_is_an_unknown_placeholder() {
+    let config = AgentConfig::parse(
+        r#"command = ["agent"]
+prompt = "{role} in the {lane} lane""#,
+    )
+    .unwrap();
+    let found = plan(&config, &ready(1), Role::Coder).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("prompt"), "{found:?}");
-    assert!(found.why.contains("{lane}"), "{found:?}");
+    assert!(found.why.contains("uses {lane}, which is not"), "{found:?}");
+    assert_eq!(found.fix, None, "{found:?}");
 }
 
 #[test]
@@ -224,7 +220,7 @@ fn an_unknown_placeholder_names_the_prompt() {
 prompt = "{role} on {mision}""#,
     )
     .unwrap();
-    let found = plan(&config, &bare(1), Role::Coder, Some(Lane::Full)).unwrap_err();
+    let found = plan(&config, &bare(1), Role::Coder).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("prompt"), "{found:?}");
     assert!(found.why.contains("{mision}"), "{found:?}");
 }
@@ -237,14 +233,14 @@ prompt = "{role}: answer as { \"done\": true }, or {"
 "##,
     )
     .unwrap();
-    let plan = plan(&config, &bare(1), Role::Fixer, None).unwrap();
+    let plan = plan(&config, &bare(1), Role::Fixer).unwrap();
     assert_eq!(plan.args, ["fixer: answer as { \"done\": true }, or {"]);
 }
 
 #[test]
 fn the_one_environment_change_is_the_exact_role_word() {
     for role in AGENTS {
-        let plan = plan(&config(), &bare(1), role, Some(Lane::Light)).unwrap();
+        let plan = plan(&config(), &bare(1), role).unwrap();
         assert_eq!(plan.environment(), ("MINIFACTORY_ROLE", role.as_str()));
         let command = plan.command();
         let envs: Vec<_> = command.get_envs().collect();
@@ -280,7 +276,7 @@ fn marker_seen(caller: Option<&str>, plan: &LaunchPlan) -> String {
 #[test]
 fn the_child_gets_the_exact_role_word_whatever_the_caller_had() {
     for role in AGENTS {
-        let plan = plan(&config(), &bare(1), role, Some(Lane::Full)).unwrap();
+        let plan = plan(&config(), &bare(1), role).unwrap();
         for caller in [
             None,
             Some(""),
@@ -301,28 +297,21 @@ fn the_child_gets_the_exact_role_word_whatever_the_caller_had() {
     }
 }
 
-// MIS-0042 milestone 3: the lane, the difficulty and the mission's model.
+// MIS-0042 milestone 3: the difficulty and the mission's model.
 
 const FILLED_TEXT: &str = r#"
-command = ["agent", "--model", "{model}", "--tag", "{mission}/{role}/{lane}/{difficulty}"]
-prompt = "{role} of {mission}: {lane}, {difficulty}, {model}"
+command = ["agent", "--model", "{model}", "--tag", "{mission}/{role}/{difficulty}"]
+prompt = "{role} of {mission}: {difficulty}, {model}"
 "#;
 
 fn ready(number: u32) -> MissionSnapshot {
-    filled(
-        number,
-        Lane::Full,
-        Difficulty::Medium,
-        "sonnet",
-        MissionState::Ready,
-        0,
-    )
+    filled(number, Difficulty::Medium, "sonnet", MissionState::Ready, 0)
 }
 
 #[test]
 fn the_mission_fills_the_prompt_and_each_argument_after_the_program() {
     let config = AgentConfig::parse(FILLED_TEXT).unwrap();
-    let plan = plan(&config, &ready(5), Role::Coder, None).unwrap();
+    let plan = plan(&config, &ready(5), Role::Coder).unwrap();
     assert_eq!(plan.program, "agent");
     assert_eq!(
         plan.args,
@@ -330,8 +319,8 @@ fn the_mission_fills_the_prompt_and_each_argument_after_the_program() {
             "--model",
             "sonnet",
             "--tag",
-            "MIS-0005/coder/full/medium",
-            "coder of MIS-0005: full, medium, sonnet"
+            "MIS-0005/coder/medium",
+            "coder of MIS-0005: medium, sonnet"
         ]
     );
 }
@@ -343,7 +332,7 @@ fn the_program_is_never_filled() {
 prompt = "p""#,
     )
     .unwrap();
-    let plan = plan(&config, &ready(5), Role::Coder, None).unwrap();
+    let plan = plan(&config, &ready(5), Role::Coder).unwrap();
     assert_eq!(plan.program, "{model}");
     assert_eq!(plan.args, ["sonnet", "p"]);
 }
@@ -355,66 +344,9 @@ fn an_unknown_placeholder_in_an_argument_names_the_command() {
 prompt = "p""#,
     )
     .unwrap();
-    let found = plan(&config, &ready(5), Role::Coder, None).unwrap_err();
+    let found = plan(&config, &ready(5), Role::Coder).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("command"), "{found:?}");
     assert!(found.why.contains("{mision}"), "{found:?}");
-}
-
-#[test]
-fn a_lane_flag_equal_to_the_missions_is_accepted_and_a_different_one_refused() {
-    let mission = ready(4);
-    for flag in [None, Some(Lane::Full)] {
-        assert_eq!(resolve_lane(&mission, flag), Ok(Some(Lane::Full)));
-    }
-    let (why, fix) = resolve_lane(&mission, Some(Lane::Light)).unwrap_err();
-    assert!(why.contains("light") && why.contains("full"), "{why}");
-    assert_eq!(fix, "minifactory run MIS-0004 --step");
-}
-
-#[test]
-fn the_missions_lane_fills_the_prompt_whatever_the_flag_says() {
-    let config = config();
-    let plan = plan(&config, &ready(4), Role::Coder, Some(Lane::Full)).unwrap();
-    assert!(
-        plan.args
-            .last()
-            .is_some_and(|prompt| prompt.contains("full lane")),
-        "{plan:?}"
-    );
-    let without_flag = self::plan(&config, &ready(4), Role::Coder, None).unwrap();
-    assert!(
-        without_flag
-            .args
-            .last()
-            .is_some_and(|prompt| prompt.contains("full lane")),
-        "{without_flag:?}"
-    );
-}
-
-#[test]
-fn a_mission_without_a_lane_takes_the_flag_or_refuses_naming_the_fix() {
-    let mission = bare(2);
-    assert_eq!(
-        resolve_lane(&mission, Some(Lane::Light)),
-        Ok(Some(Lane::Light))
-    );
-    assert_eq!(resolve_lane(&mission, None), Ok(None));
-    let plan = plan(&config(), &mission, Role::Coder, Some(Lane::Light)).unwrap();
-    assert!(
-        plan.args
-            .last()
-            .is_some_and(|prompt| prompt.contains("light lane")),
-        "{plan:?}"
-    );
-    let found = self::plan(&config(), &mission, Role::Coder, None).unwrap_err();
-    assert_eq!(found.key.as_deref(), Some("prompt"), "{found:?}");
-    assert!(found.why.contains("{lane}"), "{found:?}");
-    assert_eq!(
-        found.fix.as_deref(),
-        Some(
-            "remove {lane} from the prompt of agent.toml, or create the mission again with a lane in its plan"
-        )
-    );
 }
 
 #[test]
@@ -424,18 +356,17 @@ fn the_model_of_the_coder_and_of_the_fixer_of_rounds_1_and_2_is_the_missions() {
 prompt = "p""#,
     )
     .unwrap();
-    let coder = plan(&config, &ready(1), Role::Coder, None).unwrap();
+    let coder = plan(&config, &ready(1), Role::Coder).unwrap();
     assert_eq!(coder.args, ["sonnet", "p"]);
     for round in 1..MAX_FIX_ROUNDS {
         let mission = filled(
             1,
-            Lane::Full,
             Difficulty::Medium,
             "sonnet",
             MissionState::Running,
             round,
         );
-        let fixer = plan(&config, &mission, Role::Fixer, None).unwrap();
+        let fixer = plan(&config, &mission, Role::Fixer).unwrap();
         assert_eq!(fixer.args, ["sonnet", "p"], "round {round}");
     }
 }
@@ -455,7 +386,7 @@ fn a_placeholder_the_mission_cannot_fill_is_refused_naming_it() {
         ),
     ] {
         let config = AgentConfig::parse(text).unwrap();
-        let found = plan(&config, &mission, Role::Coder, None).unwrap_err();
+        let found = plan(&config, &mission, Role::Coder).unwrap_err();
         assert!(found.why.contains(name), "{found:?}");
         assert!(found.why.contains("mission has no"), "{found:?}");
         assert!(found.key.is_some(), "{found:?}");
@@ -470,7 +401,7 @@ prompt = "{role} on {mission}""#,
     )
     .unwrap();
     for role in AGENTS {
-        let plan = plan(&config, &bare(9), role, None).unwrap();
+        let plan = plan(&config, &bare(9), role).unwrap();
         assert_eq!(
             plan.args,
             [
@@ -545,7 +476,7 @@ fn a_models_entry_that_cannot_be_used_is_refused_naming_its_key() {
 }
 
 fn at(difficulty: Option<Difficulty>, state: MissionState, round: u8) -> MissionSnapshot {
-    let mut mission = filled(1, Lane::Full, Difficulty::Medium, "sonnet", state, round);
+    let mut mission = filled(1, Difficulty::Medium, "sonnet", state, round);
     mission.mission.difficulty = difficulty;
     mission
 }
@@ -559,7 +490,7 @@ fn the_reviewers_model_is_the_entry_for_the_missions_difficulty() {
         (Difficulty::High, "r-high"),
     ] {
         let mission = at(Some(difficulty), MissionState::Review, 0);
-        let plan = plan(&config, &mission, Role::Reviewer, None).unwrap();
+        let plan = plan(&config, &mission, Role::Reviewer).unwrap();
         assert_eq!(plan.args, [model, "p"]);
     }
 }
@@ -567,34 +498,22 @@ fn the_reviewers_model_is_the_entry_for_the_missions_difficulty() {
 #[test]
 fn the_author_and_the_last_rounds_fixer_take_their_string_entry() {
     let config = with_models("author = \"a-model\"\nfixer = \"f-model\"\nreviewer = \"r-model\"");
-    let author = plan(
-        &config,
-        &at(None, MissionState::Draft, 0),
-        Role::Author,
-        None,
-    )
-    .unwrap();
+    let author = plan(&config, &at(None, MissionState::Draft, 0), Role::Author).unwrap();
     assert_eq!(author.args, ["a-model", "p"]);
     let last = at(Some(Difficulty::Low), MissionState::Running, MAX_FIX_ROUNDS);
     assert_eq!(
-        plan(&config, &last, Role::Fixer, None).unwrap().args,
+        plan(&config, &last, Role::Fixer).unwrap().args,
         ["f-model", "p"]
     );
     for round in 1..MAX_FIX_ROUNDS {
         let earlier = at(Some(Difficulty::Low), MissionState::Running, round);
         assert_eq!(
-            plan(&config, &earlier, Role::Fixer, None).unwrap().args,
+            plan(&config, &earlier, Role::Fixer).unwrap().args,
             ["sonnet", "p"],
             "round {round}"
         );
     }
-    let coder = plan(
-        &config,
-        &at(None, MissionState::Ready, 0),
-        Role::Coder,
-        None,
-    )
-    .unwrap();
+    let coder = plan(&config, &at(None, MissionState::Ready, 0), Role::Coder).unwrap();
     assert_eq!(coder.args, ["sonnet", "p"]);
 }
 
@@ -605,13 +524,7 @@ fn a_role_without_an_entry_is_refused_naming_the_role() {
         (Role::Reviewer, MissionState::Review, 0),
         (Role::Fixer, MissionState::Running, MAX_FIX_ROUNDS),
     ] {
-        let found = plan(
-            &config,
-            &at(Some(Difficulty::Low), state, round),
-            role,
-            None,
-        )
-        .unwrap_err();
+        let found = plan(&config, &at(Some(Difficulty::Low), state, round), role).unwrap_err();
         assert!(found.why.contains("{model}"), "{found:?}");
         assert!(found.why.contains(role.as_str()), "{found:?}");
         assert!(found.why.contains("[models]"), "{found:?}");
@@ -621,7 +534,6 @@ fn a_role_without_an_entry_is_refused_naming_the_role() {
         &none,
         &at(Some(Difficulty::Low), MissionState::Review, 0),
         Role::Reviewer,
-        None,
     )
     .unwrap_err();
     assert!(found.why.contains("reviewer"), "{found:?}");
@@ -630,23 +542,11 @@ fn a_role_without_an_entry_is_refused_naming_the_role() {
 #[test]
 fn a_table_entry_and_a_mission_without_difficulty_is_refused_naming_the_difficulty() {
     let config = with_models(&format!("reviewer = {TABLE}\nauthor = \"a\""));
-    let found = plan(
-        &config,
-        &at(None, MissionState::Review, 0),
-        Role::Reviewer,
-        None,
-    )
-    .unwrap_err();
+    let found = plan(&config, &at(None, MissionState::Review, 0), Role::Reviewer).unwrap_err();
     assert!(found.why.contains("difficulty"), "{found:?}");
     assert!(found.why.contains("reviewer"), "{found:?}");
     // A string entry needs no difficulty.
-    let plan = plan(
-        &config,
-        &at(None, MissionState::Draft, 0),
-        Role::Author,
-        None,
-    )
-    .unwrap();
+    let plan = plan(&config, &at(None, MissionState::Draft, 0), Role::Author).unwrap();
     assert_eq!(plan.args, ["a", "p"]);
 }
 
@@ -1540,7 +1440,6 @@ fn the_coder_of_a_merge_round_runs_on_the_missions_model_even_at_the_last_round(
         merge_fix: Some(minifactory_model::FixId::new(1)),
         ..filled(
             1,
-            Lane::Full,
             Difficulty::Medium,
             "sonnet",
             MissionState::Running,
@@ -1569,7 +1468,6 @@ fn the_agent_session_is_a_placeholder_of_the_command_and_the_prompt() {
         &config,
         &bare(1),
         Role::Coder,
-        None,
         &Launching::Fresh(id.clone()),
     )
     .unwrap();
@@ -1591,7 +1489,6 @@ fn the_agent_session_is_a_placeholder_of_resume() {
         &config,
         &bare(1),
         Role::Coder,
-        None,
         &Launching::Resume(earlier.clone()),
     )
     .unwrap();
@@ -1609,12 +1506,12 @@ fn the_agent_session_is_a_placeholder_of_resume() {
 #[test]
 fn the_list_of_placeholders_names_the_agent_session() {
     let config = AgentConfig::parse("command = [\"agent\"]\nprompt = \"{nonsense}\"\n").unwrap();
-    let found = plan(&config, &bare(1), Role::Coder, None).unwrap_err();
+    let found = plan(&config, &bare(1), Role::Coder).unwrap_err();
     assert!(found.why.contains("{agent_session}"), "{found:?}");
     assert!(CONFIG_FORMAT.contains("{agent_session}"));
     let config =
         AgentConfig::parse("command = [\"agent\", \"{nonsense}\"]\nprompt = \"p\"\n").unwrap();
-    let found = plan(&config, &bare(1), Role::Coder, None).unwrap_err();
+    let found = plan(&config, &bare(1), Role::Coder).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("command"));
     assert!(found.why.contains("{agent_session}"), "{found:?}");
 }
@@ -1670,14 +1567,8 @@ fn an_unknown_placeholder_in_resume_is_found_when_it_is_used() {
         "command = [\"agent\"]\nresume = [\"agent\", \"{nonsense}\"]\nprompt = \"p\"\n",
     )
     .unwrap();
-    let found = super::plan(
-        &config,
-        &bare(1),
-        Role::Coder,
-        None,
-        &Launching::Resume(uuid(2)),
-    )
-    .unwrap_err();
+    let found =
+        super::plan(&config, &bare(1), Role::Coder, &Launching::Resume(uuid(2))).unwrap_err();
     assert_eq!(found.key.as_deref(), Some("resume"), "{found:?}");
     assert!(found.why.contains("{nonsense}"), "{found:?}");
 }
@@ -1701,14 +1592,7 @@ fn coder_session(number: u32, host: &str, started: u64, agent: Option<AgentSessi
 }
 
 fn running_at(round: u8, merge: bool) -> MissionSnapshot {
-    let mut mission = filled(
-        1,
-        Lane::Full,
-        Difficulty::High,
-        "sonnet",
-        MissionState::Running,
-        round,
-    );
+    let mut mission = filled(1, Difficulty::High, "sonnet", MissionState::Running, round);
     if merge {
         mission.merge_fix = Some(minifactory_model::FixId::new(1));
     }
@@ -1789,7 +1673,7 @@ fn no_resume_when_the_mission_is_not_where_a_coder_is_called_back() {
         MissionState::Done,
         MissionState::Abandoned,
     ] {
-        let mission = filled(1, Lane::Full, Difficulty::High, "sonnet", state, 0);
+        let mission = filled(1, Difficulty::High, "sonnet", state, 0);
         for role in AGENTS {
             assert_eq!(
                 resumable(&config, &mission, role, &here(), "box"),

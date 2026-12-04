@@ -13,7 +13,7 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 ## Read
 
-1. `minifactory show <MIS-ID>`: the mission (objective, scope, checklist, `touches`, `lane`), its milestones, its fix items by round, and on the `drive` line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, where each verdict lists the identifiers of the fix items it created (the findings themselves are in `minifactory show <FIX-ID>`, one item each).
+1. `minifactory show <MIS-ID>`: the mission (objective, scope, checklist, `touches`), its milestones, its fix items by round, and on the `drive` line the identifier of the mission drive, `<DRV-ID>`. `minifactory log <MIS-ID>`: its events, where each verdict lists the identifiers of the fix items it created (the findings themselves are in `minifactory show <FIX-ID>`, one item each).
 2. The mission drive holds the coder's work. Run `minifactory drive restore <DRV-ID>`, then read in `.minifactory/drives/<DRV-ID>/`: the coder's notes and contracts in `milestones/<MIL-ID>/`, the coder's report (`report.md`, in the folder of the last milestone), and, after a fix round, the fixer's `fixes/<N>/report.md`. The coder's and fixer's `findings/` hold only detail that their notes link: see "The notes".
 3. `minifactory notes --scope <MIS-ID>`: the notes and questions the coder and the fixer wrote at the mission's scope, whatever file they name. `minifactory notes --for <MIS-ID>`: the project's live notes whose code links match the mission's touches. A risk in status `accepted` is an accepted risk: do not block on it or on a variant of it.
 4. If the branch is still moving, stop and say so. A report that starts with `Blocked:` has the same outcome as a blocking finding that needs a human (see "Verdicts").
@@ -24,7 +24,6 @@ Each block costs a full review round, however small the fix. Past loops came fro
 6. For each checklist line, find the test that makes it true by reading it, and name it. A line with no test, or with a test that cannot fail, is a finding.
 7. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, and that no existing assertion was weakened.
 8. Try to break the one or two riskiest invariants, starting from the mission's review focus, with inputs from the classes the mission names, plus normal use and plausible misuse. A failed attempt is a result: record it and move on. Do not keep searching for an input that works.
-9. In a mission of the `full` lane, attack the invariants the mission names from a scratch project outside the repository with real threads and real clones; run every new test against the code before the change, in a worktree outside the repository with its own build directory, and list which fail there; read every changed existing test and say whether an assertion was weakened or only the setup changed; read the public API the mission touches for a path that bypasses a rule the mission says it enforces; run the concurrency tests five times in a row.
 
 ## Decide what blocks
 

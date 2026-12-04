@@ -1,6 +1,6 @@
 //! MIS-0102 milestone 1: the ticket's frame drawn on ratatui's test backend.
 
-use minifactory_model::{Difficulty, Lane, Mission, MissionSnapshot, ModelName};
+use minifactory_model::{Difficulty, Mission, MissionSnapshot, ModelName};
 use minifactory_store::Record;
 use ratatui::style::{Color, Modifier};
 
@@ -122,7 +122,6 @@ pub(super) fn full_mission(f: &super::tests::Fixture) {
         .allocate::<minifactory_model::MissionId>(human)
         .expect("id");
     let mut definition = Mission::new(id, "Fully described").with_body("Body.\n");
-    definition.lane = Some(Lane::Full);
     definition.difficulty = Some(Difficulty::High);
     definition.model = Some(ModelName::try_from("sonnet".to_owned()).expect("a model"));
     definition.initiative = Some("INI-0002".parse().expect("id"));

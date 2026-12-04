@@ -276,7 +276,8 @@ fn a_card_that_does_not_fit_ends_with_the_count_left_and_one_with_no_room_is_not
     let refs: Vec<&str> = globs.iter().map(String::as_str).collect();
     f.mission_scoped("Wide", &refs, &["DEC-0002"]);
     let app = opened(&f, '4', "Wide");
-    // 170x32: the properties card, with its next command, leaves room for a card of six rows.
+    // 170x32: the properties card, with its next command, and the top margin of DEC-0081
+    // leave room for a card of six rows.
     let screen = shown(&app, 170, 32);
     let touches = card_rows(&screen, "Touches");
     assert_eq!(touches.len(), 6, "{screen}");

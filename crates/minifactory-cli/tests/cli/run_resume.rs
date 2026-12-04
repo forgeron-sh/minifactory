@@ -80,7 +80,7 @@ impl Resuming {
             self.dir(),
             None,
             &all,
-            &["run", "MIS-0001", "--launch", role, "--lane", "full"],
+            &["run", "MIS-0001", "--launch", role],
         )
     }
 
@@ -139,16 +139,7 @@ impl Resuming {
             self.dir(),
             None,
             &all,
-            &[
-                "run",
-                "MIS-0001",
-                "--launch",
-                "coder",
-                "--lane",
-                "full",
-                "--timeout",
-                seconds,
-            ],
+            &["run", "MIS-0001", "--launch", "coder", "--timeout", seconds],
         );
         (run, began.elapsed())
     }

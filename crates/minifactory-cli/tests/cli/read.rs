@@ -721,10 +721,10 @@ fn list_of_a_note_type_is_a_usage_error_naming_notes_and_other_values_keep_the_p
 }
 
 // MIS-0115 milestone 5 (NB-0197): the human `show` of a mission has one row for each of
-// touches, lane, difficulty and model, the values in one column.
+// touches, difficulty and model, the values in one column.
 
 #[test]
-fn human_show_of_a_mission_aligns_its_four_fields_in_one_column() {
+fn human_show_of_a_mission_aligns_its_three_fields_in_one_column() {
     let repo = Repo::new();
     let plan = plan_text("Counting", &[]).replace(
         "decided = []",
@@ -745,7 +745,7 @@ fn human_show_of_a_mission_aligns_its_four_fields_in_one_column() {
         .stdout
         .lines()
         .filter(|line| {
-            ["touches ", "lane ", "difficulty ", "model "]
+            ["touches ", "difficulty ", "model "]
                 .iter()
                 .any(|name| line.starts_with(name))
         })
@@ -754,7 +754,6 @@ fn human_show_of_a_mission_aligns_its_four_fields_in_one_column() {
         rows,
         [
             "touches     crates/a/src/lib.rs  docs/**",
-            "lane        full",
             "difficulty  medium",
             "model       sonnet",
         ]
@@ -816,7 +815,6 @@ fn the_plain_and_json_show_of_a_mission_keep_their_lines_and_fields() {
     for line in [
         "touches crates/a/src/lib.rs",
         "touches docs/**",
-        "lane full",
         "difficulty medium",
         "model sonnet",
     ] {
@@ -831,7 +829,8 @@ fn the_plain_and_json_show_of_a_mission_keep_their_lines_and_fields() {
         json["touches"],
         serde_json::json!(["crates/a/src/lib.rs", "docs/**"])
     );
-    assert_eq!(json["lane"], "full");
+    // No lane since DEC-0085.
+    assert_eq!(json.get("lane"), None);
     assert_eq!(json["difficulty"], "medium");
     assert_eq!(json["model"], "sonnet");
 }

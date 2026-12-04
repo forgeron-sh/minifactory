@@ -1,5 +1,24 @@
 # Changelog
 
+## 3.0.0 (2026-12-04)
+
+A mission has no lane, and the reviewer reads instead of running (DEC-0085); the checks run what a program can decide, `minifactory check mission` among them (DEC-0086 stage 2). What counts as evidence for a block changes, so the version is major.
+
+Removed:
+- `review-mission`: the steps of `references/full-lane.md` (scratch-project attacks, old-code runs, the bypass search, the concurrency runs) and the file itself; running the checks by the case of `notes/checks.md`; the attempts to break the riskiest invariants.
+- `write-mission` and `author` (the text shipped by the binary): the `lane` field and its rule.
+- `reviewer` (the text shipped by the binary): the lane in what it reads, and step 9 of the `full` lane.
+
+Changed:
+- `review-mission`: reads the diff, the log from the base, the mission, its decisions and the report, and goes through the reading checklist of DEC-0085 without what `check mission` covers (files outside `touches`, milestone order, removed or ignored tests, an added package with no line in the report). A block of wrong behaviour is shown by a check run at the reviewed commit or by the test the fix brief asks for first; after a fix round, the proof of done is read in the checks run at the new head.
+- `implement-mission`: `milestone N` in the subject of each milestone's commits, which `check mission` reads; one run of `check mission` in the self-review; the report gains a Dependencies section.
+
+Not changed: the binary's `reviewer` text still runs `minifactory checks`, which now holds the concurrency and mission checks; making it read only waits for the GitHub flow of DEC-0064 (MIS-0127).
+
+Expected effect: review rounds no longer spent on attack campaigns or on reruns of what the checks run, and fewer blocks that a human overturns.
+
+Measure: rounds and minutes per mission, blocks a human overturned or accepted as they were, and defects that escaped to the checks or to a later mission (DEC-0085), in `work/flow-log.md`.
+
 ## 2.2.1 (2026-12-03)
 
 `minifactory milestone tests-written` refuses a test file that is not committed (DEC-0053). No role gains or loses a duty, so the version is a patch.

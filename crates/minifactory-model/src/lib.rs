@@ -12,6 +12,7 @@ pub mod flow;
 pub mod glob;
 pub mod id;
 pub mod initiative;
+pub mod mission_check;
 pub mod note;
 pub mod plain_note;
 pub mod progress;
@@ -31,8 +32,8 @@ pub use drive::{
     Readers, Scope,
 };
 pub use entity::{
-    Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem, Lane, LaneError,
-    Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
+    Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem, Milestone,
+    Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
 };
 pub use flow::{
     Board, BoardError, Change, Declaration, Finding, FlowIssue, Group, Hold, MissionEvent,

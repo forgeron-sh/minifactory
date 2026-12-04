@@ -399,10 +399,11 @@ fn a_row_is_kept_when_every_field_with_a_set_has_its_value_in_it() {
         .count();
     assert!(wanted >= 2);
     assert_eq!(states.len(), wanted, "{states:?}");
-    // Two fields: both must hold.
+    // Two fields: both must hold. The fixture's missions have no difficulty, so a
+    // difficulty that none has leaves nothing, though the state alone would keep some.
     let both = cards(Filter::of(&[
         (Field::State, &["draft", "held"]),
-        (Field::Difficulty, &["high"]),
+        (Field::Difficulty, &["low"]),
     ]));
     assert!(
         both.iter().all(
@@ -428,7 +429,7 @@ fn a_row_with_no_value_for_a_field_with_a_set_is_dropped() {
     assert!(
         kept.iter()
             .flatten()
-            .all(|card| !card.difficulty.is_empty()),
+            .all(|card| ["low", "medium", "high"].contains(&card.difficulty.as_str())),
         "{kept:?}"
     );
 }

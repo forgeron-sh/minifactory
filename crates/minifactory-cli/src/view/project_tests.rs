@@ -36,7 +36,6 @@ at_least = 2
 
 [rule.propose]
 title = "Harden a file"
-lane = "light"
 difficulty = "low"
 model = "sonnet"
 "#;

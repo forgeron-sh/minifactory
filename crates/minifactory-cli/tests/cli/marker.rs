@@ -61,7 +61,7 @@ pub(crate) const WRITING: [&[&str]; 47] = [
     &["drive", "restore", "DRV-0001"],
     &["drive", "clean"],
     &["drive", "caps", "DRV-0001", "--bytes", "10"],
-    &["run", "MIS-0001", "--launch", "coder", "--lane", "full"],
+    &["run", "MIS-0001", "--launch", "coder"],
     &["worktree", "MIS-0001"],
     &["merge", "MIS-0001"],
     &["run", "MIS-0001"],

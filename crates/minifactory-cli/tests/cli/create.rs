@@ -202,7 +202,7 @@ fn mission_new_refuses_a_plan_with_a_gap_or_a_duplicate_naming_the_issue() {
         .replace("position = X", "position = 2");
     let unknown = plan_text("Unknown decision", &["DEC-0007"]);
     let malformed = plan_text("Malformed decision", &["DEC-7"]);
-    let empty = "title = \"Empty\"\nbody = \"\"\ndecided = []\nlane = \"full\"\ndifficulty = \"medium\"\nmodel = \"sonnet\"\nmilestones = []\n";
+    let empty = "title = \"Empty\"\nbody = \"\"\ndecided = []\ndifficulty = \"medium\"\nmodel = \"sonnet\"\nmilestones = []\n";
     let untitled = good.replace("title = \"First\"", "title = \"  \"");
     let extra = format!("{good}\nreviewer = \"me\"\n");
     for (name, text, expected) in [
@@ -452,14 +452,14 @@ fn a_plan_with_touches_shows_them_and_one_without_shows_none() {
     assert!(lines.contains(&"touches none"), "{}", run.stdout);
 }
 
-/// MIS-0042: the plan holds the lane, the difficulty and the model, and `show` prints them.
+/// MIS-0042: the plan holds the difficulty and the model, and `show` prints them.
 #[test]
-fn a_mission_created_with_the_three_fields_shows_them() {
+fn a_mission_created_with_the_two_fields_shows_them() {
     let repo = Repo::new();
     let plan = plan_file(&repo.outside(), "plan", &plan_text("Fields", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
     let shown = repo.run(&["show", "MIS-0001"]);
-    for line in ["lane full", "difficulty medium", "model sonnet"] {
+    for line in ["difficulty medium", "model sonnet"] {
         assert!(
             shown.stdout.lines().any(|l| l == line),
             "{line}: {}",
@@ -467,13 +467,12 @@ fn a_mission_created_with_the_three_fields_shows_them() {
         );
     }
     let json = repo.run(&["show", "MIS-0001", "--json"]).json();
-    assert_eq!(json["lane"], "full");
     assert_eq!(json["difficulty"], "medium");
     assert_eq!(json["model"], "sonnet");
 }
 
 #[test]
-fn mission_new_refuses_a_plan_without_the_three_fields_or_with_a_bad_one() {
+fn mission_new_refuses_a_plan_without_the_two_fields_with_a_bad_one_or_with_a_lane() {
     let repo = Repo::new();
     let outside = repo.outside();
     let good = plan_text("Fields", &[]);
@@ -484,17 +483,16 @@ fn mission_new_refuses_a_plan_without_the_three_fields_or_with_a_bad_one() {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let no_lane = without("lane");
     let no_difficulty = without("difficulty");
     let no_model = without("model");
-    let bad_lane = good.replace("lane = \"full\"", "lane = \"fast\"");
+    // The plan key went with DEC-0085: a plan that still gives a lane is told so.
+    let lane = format!("lane = \"full\"\n{good}");
     let bad_difficulty = good.replace("difficulty = \"medium\"", "difficulty = \"hard\"");
     let bad_model = good.replace("model = \"sonnet\"", "model = \"-x\"");
     for (name, text, key) in [
-        ("no lane", no_lane.as_str(), "lane"),
         ("no difficulty", no_difficulty.as_str(), "difficulty"),
         ("no model", no_model.as_str(), "model"),
-        ("bad lane", bad_lane.as_str(), "lane"),
+        ("a lane", lane.as_str(), "lane"),
         ("bad difficulty", bad_difficulty.as_str(), "difficulty"),
         ("bad model", bad_model.as_str(), "model"),
     ] {
@@ -506,7 +504,7 @@ fn mission_new_refuses_a_plan_without_the_three_fields_or_with_a_bad_one() {
         let listed = repo.run(&["list", "missions"]);
         assert!(!listed.stdout.contains("MIS-"), "{name}: {}", listed.stdout);
     }
-    // The same plan with all three fields is accepted, so each refusal above was
+    // The same plan with both fields is accepted, so each refusal above was
     // about its own key and not about the plan as a whole.
     let plan = plan_file(&outside, "good", &good);
     step(&repo.path, &["mission", "new", "--from", &plan]);

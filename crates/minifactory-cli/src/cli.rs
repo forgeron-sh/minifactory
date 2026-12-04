@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use minifactory_model::{EntityKind, Lane, Layout, Resolution, Role, Scope};
+use minifactory_model::{EntityKind, Layout, Resolution, Role, Scope};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -139,6 +139,9 @@ pub enum Command {
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
     Checks,
+    /// Checks a mission's branch against what a program can decide (DEC-0086).
+    #[command(subcommand)]
+    Check(CheckCommand),
     /// Fetch from the authority, then push to it.
     Sync,
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
@@ -170,7 +173,7 @@ pub enum Command {
         /// reads the open notes, the initiatives, the decisions and the direction, and
         /// writes only draft initiatives and non-blocking questions (DEC-0051). Starts at
         /// the root of the main working tree. A human gate.
-        #[arg(long, conflicts_with_all = ["ids", "step", "launch", "lane"])]
+        #[arg(long, conflicts_with_all = ["ids", "step", "launch"])]
         steward: bool,
         /// Take only the next phase (one session of the role whose turn it is, or the
         /// merge of a done mission), then stop and print `next:` with the phase after it.
@@ -196,10 +199,6 @@ pub enum Command {
             requires = "ids"
         )]
         launch: Option<Role>,
-        /// Internal, with --launch: the lane of a mission that has none, for a prompt that
-        /// uses {lane}. Refused when the mission has a different one.
-        #[arg(long, hide = true, requires = "launch", value_parser = |word: &str| word.parse::<Lane>())]
-        lane: Option<Lane>,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -258,6 +257,23 @@ pub enum Command {
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CheckCommand {
+    /// Fails, one line per breach, when the branch changes a file outside the mission's
+    /// touches, commits a milestone's code before its tests, removes or ignores a test, or
+    /// adds a package that the report's dependencies section does not name. Reads the
+    /// mission and its report.md from work/missions/<MIS-ID>-*/ at HEAD; prints nothing
+    /// when all hold.
+    Mission {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// The branch the mission merges into; the check starts from its common commit
+        /// with HEAD.
+        #[arg(long, value_name = "REV")]
+        base: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -338,6 +354,9 @@ impl Command {
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => false,
+            },
+            Command::Check(command) => match command {
+                CheckCommand::Mission { .. } => false,
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
@@ -430,6 +449,9 @@ impl Command {
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => true,
+            },
+            Command::Check(command) => match command {
+                CheckCommand::Mission { .. } => true,
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
@@ -873,7 +895,7 @@ pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
     New {
-        /// A TOML file: title, body, decided, lane, difficulty, model, and [[milestones]] with
+        /// A TOML file: title, body, decided, difficulty, model, and [[milestones]] with
         /// position, title, body.
         #[arg(long, value_name = "PLAN")]
         from: PathBuf,

@@ -158,7 +158,7 @@ fn an_agent_that_asks_nothing_still_ends_exited() {
 /// A refused `run`: exit 1, one line naming QST-0001 and its first line, and nothing
 /// written, the agent not launched.
 fn refused_for_qst1(setup: &Setup, args: &[&str]) {
-    let _ = std::fs::remove_file(&setup.mark);
+    forget_mark(&setup.mark);
     let before = state_of(&setup.repo.path);
     let run = launch(setup, &[], args);
     let line = run.assert_one_line_error();
@@ -204,12 +204,8 @@ fn a_question_does_not_block_another_role_or_mission() {
     );
     ask_and_exit(&setup, &["Which name?"]);
 
-    let _ = std::fs::remove_file(&setup.mark);
-    let run = launch(
-        &setup,
-        &[],
-        &["run", "MIS-0002", "--launch", "coder", "--lane", "full"],
-    );
+    forget_mark(&setup.mark);
+    let run = launch(&setup, &[], &["run", "MIS-0002", "--launch", "coder"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 
@@ -217,12 +213,8 @@ fn a_question_does_not_block_another_role_or_mission() {
     write_file(&setup.repo.path, "tests/a.rs", "#[test] fn a() {}\n");
     run_milestone(&setup.repo.path, "MIL-0001", "tests");
     run_milestone(&setup.repo.path, "MIL-0002", "tests");
-    let _ = std::fs::remove_file(&setup.mark);
-    let run = launch(
-        &setup,
-        &[],
-        &["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"],
-    );
+    forget_mark(&setup.mark);
+    let run = launch(&setup, &[], &["run", "MIS-0001", "--launch", "reviewer"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 }
@@ -490,7 +482,7 @@ fn an_agent_that_asks_only_non_blocking_questions_ends_exited_and_its_role_is_no
     dry.push("--dry-run");
     let run = launch(&setup, &[], &dry);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let _ = std::fs::remove_file(&setup.mark);
+    forget_mark(&setup.mark);
     let run = launch(&setup, &[], &CODER);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
@@ -512,7 +504,7 @@ fn a_non_blocking_then_a_blocking_question_ends_waiting_and_only_the_blocking_on
     assert_eq!(end_of(&session(&setup, 1)), Some(Ending::Waiting));
 
     let before = state_of(&setup.repo.path);
-    let _ = std::fs::remove_file(&setup.mark);
+    forget_mark(&setup.mark);
     let run = launch(&setup, &[], &CODER);
     let line = run.assert_one_line_error();
     assert!(
@@ -575,4 +567,12 @@ fn a_blocking_then_a_non_blocking_question_ends_waiting_and_names_the_blocking_o
 
 fn run_answer(setup: &Setup, qst: &str) -> i32 {
     run(&setup.repo.path, &["answer", qst, "This one"]).code
+}
+
+/// Removes the file the fake agent touches, so the next launch is seen; it may not exist.
+fn forget_mark(mark: &std::path::Path) {
+    match std::fs::remove_file(mark) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => panic!("{err}"),
+        Ok(()) | Err(_) => {}
+    }
 }

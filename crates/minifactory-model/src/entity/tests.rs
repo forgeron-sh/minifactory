@@ -627,20 +627,9 @@ fn a_mission_is_settled_once_every_decided_decision_is_accepted() {
     assert_eq!(mission.unsettled(&[accepted(1), accepted(7)]), Vec::new());
 }
 
-/// MIS-0042: the lane, the difficulty and the model of a mission.
+/// MIS-0042: the difficulty and the model of a mission.
 #[test]
-fn lane_and_difficulty_parse_their_word_and_back() {
-    for lane in Lane::ALL {
-        assert_eq!(lane.to_string().parse::<Lane>().unwrap(), lane);
-    }
-    assert_eq!("light".parse::<Lane>().unwrap(), Lane::Light);
-    assert_eq!("full".parse::<Lane>().unwrap(), Lane::Full);
-    assert_eq!(Lane::Light.as_str(), "light");
-    assert_eq!(Lane::Full.as_str(), "full");
-    assert!("fast".parse::<Lane>().is_err());
-    assert!("".parse::<Lane>().is_err());
-    assert!("Full".parse::<Lane>().is_err());
-
+fn difficulty_parses_its_word_and_back() {
     for difficulty in Difficulty::ALL {
         assert_eq!(
             difficulty.to_string().parse::<Difficulty>().unwrap(),
@@ -709,7 +698,6 @@ fn a_mission_written_before_the_fields_reads_and_writes_back_unchanged() {
     let text =
         r#"{"id":"MIS-0001","title":"Older","decided":[],"drives":[],"milestones":[],"body":"b"}"#;
     let mission: Mission = serde_json::from_str(text).unwrap();
-    assert_eq!(mission.lane, None);
     assert_eq!(mission.difficulty, None);
     assert_eq!(mission.model, None);
     assert_eq!(serde_json::to_string(&mission).unwrap(), text);
@@ -720,16 +708,30 @@ fn a_mission_written_before_the_fields_reads_and_writes_back_unchanged() {
 }
 
 #[test]
-fn a_mission_with_the_three_fields_round_trips() {
+fn a_mission_with_the_two_fields_round_trips() {
     let mut mission = Mission::new(MissionId::new(1), "Fields");
-    mission.lane = Some(Lane::Full);
     mission.difficulty = Some(Difficulty::High);
     mission.model = Some("sonnet".parse().unwrap());
     let text = serde_json::to_string(&mission).unwrap();
-    assert!(text.contains("\"lane\":\"full\""), "{text}");
     assert!(text.contains("\"difficulty\":\"high\""), "{text}");
     assert!(text.contains("\"model\":\"sonnet\""), "{text}");
     assert_eq!(serde_json::from_str::<Mission>(&text).unwrap(), mission);
+}
+
+/// MIS-0124: a mission written while missions had a lane (DEC-0029, superseded by
+/// DEC-0085) reads, and is written back without it.
+#[test]
+fn a_mission_written_with_a_lane_reads_and_writes_back_without_it() {
+    let text = r#"{"id":"MIS-0001","title":"Older","decided":[],"drives":[],"lane":"full","difficulty":"high","milestones":[],"body":"b"}"#;
+    let mission: Mission = serde_json::from_str(text).unwrap();
+    assert_eq!(mission.difficulty, Some(Difficulty::High));
+    assert_eq!(
+        serde_json::to_string(&mission).unwrap(),
+        text.replace("\"lane\":\"full\",", "")
+    );
+    // Whatever the word was: the key is no longer read at all.
+    let odd = text.replace("\"full\"", "\"fast\"");
+    assert!(serde_json::from_str::<Mission>(&odd).is_ok());
 }
 
 // MIS-0044: a title is one line (NB-0068).
@@ -771,7 +773,7 @@ fn a_mission_names_an_initiative_and_an_older_one_reads_back_with_none_unchanged
 
     // Written as a mission was before initiatives existed, with every other optional
     // field present so that only this one can differ.
-    let older = r#"{"id":"MIS-0002","title":"Older","decided":[],"drives":[],"drive":"DRV-0001","touches":["a/**"],"lane":"full","difficulty":"high","model":"sonnet","milestones":["MIL-0001"],"body":"b"}"#;
+    let older = r#"{"id":"MIS-0002","title":"Older","decided":[],"drives":[],"drive":"DRV-0001","touches":["a/**"],"difficulty":"high","model":"sonnet","milestones":["MIL-0001"],"body":"b"}"#;
     let read: Mission = serde_json::from_str(older).unwrap();
     assert_eq!(read.initiative, None);
     assert_eq!(serde_json::to_string(&read).unwrap(), older);

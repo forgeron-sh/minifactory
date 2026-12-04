@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use toml::{Table, Value};
 
-use crate::entity::{Difficulty, Lane, ModelName};
+use crate::entity::{Difficulty, ModelName};
 use crate::note::{Actor, Effort, Evidence, Level, NoteError, Priority, Severity, check_line};
 
 use super::{
@@ -281,7 +281,7 @@ fn read_action(
         return Err(refuse(which, "is not a table".to_owned()));
     };
     let known: &[&str] = match which {
-        "propose" => &["title", "lane", "difficulty", "model"],
+        "propose" => &["title", "difficulty", "model"],
         "alert" => &["title", "level"],
         _ => &["title"],
     };
@@ -325,7 +325,6 @@ fn read_action(
     Ok(match which {
         "propose" => Action::Propose {
             title,
-            lane: parsed::<Lane>(refuse, "propose.lane".to_owned(), field("lane")?)?,
             difficulty: parsed::<Difficulty>(
                 refuse,
                 "propose.difficulty".to_owned(),

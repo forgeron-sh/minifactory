@@ -341,9 +341,9 @@ fn an_empty_queue_with_the_table_says_queue_empty_and_nothing_else() {
 
 #[test]
 fn a_launch_that_recorded_no_session_is_not_tried_again_in_the_same_run() {
-    // `{lane}` is the coder's and the reviewer's, and the steward has no mission: its
-    // `run` is refused before it records a session.
-    let fx = fixture(2, Some(&every(1)), "You are the {role} in {lane}.");
+    // `{difficulty}` is the coder's and the reviewer's, and the steward has no mission:
+    // its `run` is refused before it records a session.
+    let fx = fixture(2, Some(&every(1)), "You are the {role} at {difficulty}.");
     let run = fx.queue(&[], &[]);
     ok(&run);
     all_merged(&fx, 2);

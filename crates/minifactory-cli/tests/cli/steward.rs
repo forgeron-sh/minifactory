@@ -728,14 +728,13 @@ fn run_steward_under_any_agent_marker_exits_3_and_records_nothing() {
 }
 
 #[test]
-fn run_steward_conflicts_with_a_mission_step_launch_and_lane() {
+fn run_steward_conflicts_with_a_mission_step_and_launch() {
     let (setup, _) = setup();
     let before = state_of(&setup.repo.path);
     for extra in [
         &["MIS-0001"][..],
         &["--step"],
         &["--launch", "coder"],
-        &["--lane", "full"],
         &["--launch", "steward"],
     ] {
         let run = steward_run(&setup, &[], extra);
@@ -745,23 +744,21 @@ fn run_steward_conflicts_with_a_mission_step_launch_and_lane() {
 }
 
 #[test]
-fn run_steward_refuses_lane_and_difficulty_in_the_prompt_and_a_models_table() {
+fn run_steward_refuses_difficulty_in_the_prompt_and_a_models_table() {
     let (setup, agent) = setup();
     let before = state_of(&setup.repo.path);
-    for placeholder in ["{lane}", "{difficulty}"] {
-        configure(
-            &setup,
-            &agent,
-            &format!("The {placeholder} of {{mission}}"),
-            "[models]\nsteward = \"haiku\"\n",
-        );
-        let run = steward_run(&setup, &[], &[]);
-        let line = run.assert_one_line_error();
-        assert!(line.contains(placeholder), "{line}");
-        assert!(line.contains("prompt"), "{line}");
-        assert!(line.contains("no mission"), "{line}");
-        assert_eq!(state_of(&setup.repo.path), before, "{placeholder}");
-    }
+    configure(
+        &setup,
+        &agent,
+        "The {difficulty} of {mission}",
+        "[models]\nsteward = \"haiku\"\n",
+    );
+    let run = steward_run(&setup, &[], &[]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("{difficulty}"), "{line}");
+    assert!(line.contains("prompt"), "{line}");
+    assert!(line.contains("no mission"), "{line}");
+    assert_eq!(state_of(&setup.repo.path), before);
     configure(
         &setup,
         &agent,

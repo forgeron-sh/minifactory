@@ -546,7 +546,6 @@ body = """
 {title}, through the binary.
 """
 decided = [{}]
-lane = "full"
 difficulty = "medium"
 model = "sonnet"
 
