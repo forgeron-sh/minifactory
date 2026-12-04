@@ -111,6 +111,7 @@ pub struct Stamp {
     pub project: Option<String>,
     pub cliversion: Option<String>,
     pub instrversion: Option<String>,
+    /// The time of the run, stamped as `recordedtime`.
     pub now_ms: i64,
 }
 
@@ -125,7 +126,8 @@ pub struct Ingested {
     pub refused: Vec<String>,
 }
 
-/// Runs the four steps over `input`. `known` holds the ids already in the warehouse
+/// Runs the four steps over `input`. `clock` is read at each append, so a run that
+/// crosses midnight writes its later lines to the new day and never to a closed one. `known` holds the ids already in the warehouse
 /// for this source: an event whose `source` and `id` are there is not written again.
 pub fn ingest(
     adapter: &dyn Adapter,
@@ -134,6 +136,7 @@ pub fn ingest(
     scrubber: &Scrubber,
     known: &HashSet<String>,
     writer: &mut Writer,
+    clock: &dyn Fn() -> i64,
 ) -> Result<Ingested, EventsError> {
     let events = adapter.parse(input).map_err(|cause| EventsError::Input {
         source_name: stamp.name.clone(),
@@ -164,11 +167,15 @@ pub fn ingest(
         if event.project.is_none() {
             event.project = stamp.project.clone();
         }
+        // Free text that can come from the user's environment, as a folder's name.
+        for text in [&mut event.project, &mut event.role].into_iter().flatten() {
+            scrubbed += scrubber.scrub_text(text);
+        }
         event.cliversion = event.cliversion.or_else(|| stamp.cliversion.clone());
         event.instrversion = event.instrversion.or_else(|| stamp.instrversion.clone());
         event.scrubbed = event.scrubbed.saturating_add(scrubbed);
         // Append.
-        match writer.append(&event, stamp.now_ms) {
+        match writer.append(&event, clock()) {
             Ok(()) => {
                 report.written += 1;
                 report.scrubbed += u64::from(scrubbed);

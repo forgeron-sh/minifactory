@@ -24,7 +24,7 @@ The cached build was not measured in CI. It did not need to be: CI builds the wo
 
 - The `cli` adapter makes one type per kind of entity, `dev.minifactory.<kind>.recorded.v1`, whose `data` is the entry of `log --json` (`entity`, `event`, `head`, `actor`, `record`). One type per event of the model would have meant about sixty schemas that change with every new event of the model; the event's name is `data.event`, which the views filter on.
 - The content of a registered type is a list of keys removed at any depth of `data`: for the store's records `body`, `text`, `reason`, `next`, `goal`, `input`, `options`, `cause` and `answer`. A finding keeps its `title` and loses its `body`. Another producer's events lose only `dataref` at the horizon, until their source declares their content.
-- A day file is chosen by the time of the write, not the time of the event, so a closed day never receives a new line from a running writer. A line appended late to a compacted day is merged into the next compaction of that day.
+- A day file is chosen by the time of each write, not the time of the event, read at every append, so a run that crosses midnight moves to the new day. Compaction removes only the raw files it counted, and only if their size has not changed since; a file appended to meanwhile stays and is merged into the next compaction of that day, and the view keeps one row per source and id until then.
 - The view `events` keeps one row per `source` and `id`, the one recorded last, so two writers ingesting the same source at the same moment still count once.
 - The scrubber also scrubs `subject`. It counts an HMAC as a masked value.
 - An alert rule's query returns `grp`, `value` and `n` and holds `{since}` where the window starts. A rule fires when the long window passes the threshold over at least `min_count` events and, if `short_window` is set, the short window passes it too; it resolves once it has not held for `keep_firing_for`. Rules live in `<config>/minifactory/rules/alerts/`, beside `sources.toml` and `views/`.
@@ -50,9 +50,9 @@ The cached build was not measured in CI. It did not need to be: CI builds the wo
 | A closed day becomes one Parquet file with the same row count; a mismatch stays JSONL and is logged | `compact::a_closed_day_becomes_one_parquet_file_with_the_same_rows`, `compact::a_day_whose_count_differs_stays_as_jsonl_and_is_logged`, `today_is_not_compacted`, `late_lines_of_a_compacted_day_are_merged_into_it`: ok |
 | Past the horizon a day keeps envelope, numbers and categories and drops content | `compact::past_the_horizon_a_day_keeps_its_envelope_numbers_and_categories_and_drops_content`: ok |
 | An alert fires after `for`, not under `min_count`, resolves after `keep_firing_for`, each transition an event | `alert::a_rule_fires_after_for_and_not_before`, `a_rule_does_not_fire_under_min_count`, `a_rule_resolves_after_keep_firing_for`, `the_short_window_resets_fast`, `each_transition_is_an_event_of_the_warehouse`: ok |
-| Repository checks, `cargo deny`, code rules | `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --workspace --target x86_64-pc-windows-gnu` with `-D warnings`: clean. The repository has no `deny.toml` and CI runs no `cargo deny`; the licences of the fourteen new crates were read from `cargo metadata`: all MIT or Apache-2.0 (aho-corasick also Unlicense) |
+| Repository checks, `cargo deny`, code rules | `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --workspace --target x86_64-pc-windows-gnu` with `-D warnings`: clean. The new `deny.toml` allows only the permissive licences the tree holds; `cargo deny check licenses bans sources` (cargo-deny 0.21.0): `bans ok, licenses ok, sources ok`. CI does not run it yet |
 
-Test runs: `cargo test -p minifactory-model --lib event::` 11 passed; `cargo test -p minifactory-events` 31 passed; `cargo test -p minifactory-cli --test events` 4 passed; `cargo test -p minifactory-cli --bins` 878 passed; `cargo test -p minifactory-cli --test cli help` 20 passed. The whole `--test cli` binary was left to CI.
+Test runs: `cargo test -p minifactory-model --lib event::` 11 passed; `cargo test -p minifactory-events` 32 passed; `cargo test -p minifactory-cli --test events` 4 passed; `cargo test -p minifactory-cli --bins` 855 passed after the merge of main; `cargo test -p minifactory-cli --test cli help` 20 passed. The whole `--test cli` binary was left to CI.
 
 ## New dependencies
 
@@ -68,3 +68,15 @@ Test runs: `cargo test -p minifactory-model --lib event::` 11 passed; `cargo tes
 - The `checks`, `claude-code`, `transcript`, `git`, `report` and outside sources: their kinds parse and are skipped with a warning.
 - Nothing runs `events ingest` on a schedule; "nightly" compaction happens at the first ingest after a day closes.
 - The scrubber's rules are a subset of gitleaks' (the common tokens and the generic assignment); the accepted risk of the mission covers the rest.
+
+## Fix round
+
+The review found four things to fix, all fixed with tests where a test can show them:
+
+- A run of `ingest` that crossed midnight could append to a day another run was compacting, whose raw folder was then removed whole. The clock is now read at each append, and compaction removes only the files it counted whose size has not changed.
+- Compaction removed the old Parquet file before renaming the new one into place. The rename now replaces it in one step.
+- The alert state was written before the transition events were appended, so a failed append lost the transition for good. `alert::evaluate` now appends the events first and writes the state last (`each_transition_is_an_event_of_the_warehouse` checks the event is in the warehouse).
+- `project` and `role` were not scrubbed, so a folder named after an environment value reached the file. They are now (`ingest::a_project_named_after_an_environment_value_is_masked`).
+- The `cargo deny` line of the checklist is now proven by a `deny.toml` and a run of cargo-deny.
+
+The review also asked for the human to accept that every user now needs `duckdb` on `PATH`: that is the cost of the mission's fallback, and the reason it is named in the pull request.

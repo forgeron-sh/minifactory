@@ -45,6 +45,7 @@ fn run(warehouse: &Warehouse) -> Ingested {
         &scrubber,
         &known,
         &mut writer,
+        &|| common::ms(NOW),
     )
     .expect("ingested")
 }
@@ -135,7 +136,29 @@ fn a_store_log_that_is_not_one_is_refused_with_the_source_named() {
         &scrubber,
         &Default::default(),
         &mut writer,
+        &|| common::ms(NOW),
     )
     .expect_err("refused");
     assert!(err.to_string().contains("`cli`"), "{err}");
+}
+
+#[test]
+fn a_project_named_after_an_environment_value_is_masked() {
+    let (_dir, warehouse) = common::warehouse();
+    let scrubber = Scrubber::new([("PROJECT_DIR", "qz7xk2mvw")], b"key").expect("a scrubber");
+    let mut writer = Writer::new(&warehouse, "replay");
+    let mut stamp = stamp();
+    stamp.project = Some("qz7xk2mvw".to_owned());
+    ingest(
+        &CliAdapter,
+        RECORDED.as_bytes(),
+        &stamp,
+        &scrubber,
+        &Default::default(),
+        &mut writer,
+        &|| common::ms(NOW),
+    )
+    .expect("ingested");
+    let written = fs::read_to_string(writer.file("2026-12-04")).expect("the day's file");
+    assert!(!written.contains("qz7xk2mvw"), "{written}");
 }

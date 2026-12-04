@@ -146,8 +146,16 @@ pub fn ingest() -> Result<Output> {
         let known = warehouse
             .known_ids(&source)
             .map_err(|err| fail("cannot read the warehouse", &err))?;
-        let report = run_source(adapter, &input, &stamp, &scrubber, &known, &mut writer)
-            .map_err(|err| fail(&format!("cannot ingest source {name}"), &err))?;
+        let report = run_source(
+            adapter,
+            &input,
+            &stamp,
+            &scrubber,
+            &known,
+            &mut writer,
+            &now_ms,
+        )
+        .map_err(|err| fail(&format!("cannot ingest source {name}"), &err))?;
         text.push(format!(
             "source {name}: {} read, {} written, {} already held, {} masked",
             report.read, report.written, report.duplicates, report.scrubbed
@@ -191,13 +199,11 @@ pub fn ingest() -> Result<Output> {
         &warehouse,
         &rules,
         &format!("minifactory://events/{host}"),
-        now,
+        now_ms(),
+        &mut writer,
     )
     .map_err(|err| fail("cannot evaluate the alert rules", &err))?;
     for event in &transitions {
-        writer
-            .append(event, now)
-            .map_err(|err| fail("cannot write an alert", &err))?;
         text.push(format!("alert {}", alert::describe(event)));
     }
     let mut output = Output::new(

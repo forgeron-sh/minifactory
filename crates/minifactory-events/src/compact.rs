@@ -56,7 +56,9 @@ impl Warehouse {
             let existing = Self::files_in(&compacted_dir, ".parquet")?;
             let engine = Engine::default();
             let mut expected = 0;
+            let mut sizes = Vec::with_capacity(raw.len());
             for file in &raw {
+                sizes.push(size_of(file)?);
                 expected += count_lines(file)?;
             }
             if !existing.is_empty() {
@@ -98,12 +100,27 @@ impl Warehouse {
                 });
                 continue;
             }
-            for file in &existing {
-                fs::remove_file(file).map_err(EventsError::io("remove", file))?;
-            }
+            // The rename replaces the day's Parquet file in one step: a crash leaves the old
+            // rows or the new ones, never neither.
             let target = compacted_dir.join(PARQUET);
             fs::rename(&aside, &target).map_err(EventsError::io("rename", &aside))?;
-            fs::remove_dir_all(&raw_dir).map_err(EventsError::io("remove", &raw_dir))?;
+            for file in existing.iter().filter(|file| **file != target) {
+                fs::remove_file(file).map_err(EventsError::io("remove", file))?;
+            }
+            // Only the files counted, and only if nothing was appended since: a writer
+            // still on this day keeps its lines, which the next compaction merges (the
+            // view keeps one row per source and id meanwhile).
+            for (file, size) in raw.iter().zip(sizes) {
+                if size_of(file)? == size {
+                    fs::remove_file(file).map_err(EventsError::io("remove", file))?;
+                }
+            }
+            match fs::remove_dir(&raw_dir) {
+                Ok(()) => {}
+                // A file appended to or created since stays, and so does its folder.
+                Err(err) if err.kind() == std::io::ErrorKind::DirectoryNotEmpty => {}
+                Err(err) => return Err(EventsError::io("remove", &raw_dir)(err)),
+            }
             report.days.push(day);
         }
         Ok(report)
@@ -229,6 +246,12 @@ fn copy_to_parquet(engine: &Engine, select: &str, target: &Path) -> Result<(), E
 
 fn count(engine: &Engine, sql: &str) -> Result<u64, EventsError> {
     engine.count(sql)
+}
+
+fn size_of(file: &Path) -> Result<u64, EventsError> {
+    fs::metadata(file)
+        .map(|meta| meta.len())
+        .map_err(EventsError::io("read", file))
 }
 
 /// The lines of `file` that hold something: what a writer appended.

@@ -144,7 +144,14 @@ fn each_transition_is_an_event_of_the_warehouse() {
     }
     let rules = [rule("")];
     let now = common::ms("2026-12-04T11:00:00Z");
-    let events = evaluate(&warehouse, &rules, "minifactory://events/host", now).expect("evaluated");
+    let events = evaluate(
+        &warehouse,
+        &rules,
+        "minifactory://events/host",
+        now,
+        &mut writer,
+    )
+    .expect("evaluated");
     assert_eq!(events.len(), 1);
     let fired = &events[0];
     assert_eq!(fired.kind, "dev.minifactory.events.alert.fired.v1");
@@ -154,13 +161,24 @@ fn each_transition_is_an_event_of_the_warehouse() {
     assert_eq!(data["value"], json!(3.0));
     assert_eq!(data["severity"], json!("inbox"));
     fired.validate().expect("a valid event");
-    for event in &events {
-        writer.append(event, now).expect("appended");
-    }
+    let held = warehouse
+        .query("select count(*) as n from events where type like '%alert.fired%'")
+        .expect("the query");
+    assert_eq!(
+        held.rows,
+        vec![vec![json!(1)]],
+        "the transition is in the warehouse"
+    );
     // A day later nothing is in the window: with no keep_firing_for, it resolves.
     let later = common::ms("2026-12-05T12:00:00Z");
-    let events =
-        evaluate(&warehouse, &rules, "minifactory://events/host", later).expect("evaluated");
+    let events = evaluate(
+        &warehouse,
+        &rules,
+        "minifactory://events/host",
+        later,
+        &mut writer,
+    )
+    .expect("evaluated");
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].kind, "dev.minifactory.events.alert.resolved.v1");
 }

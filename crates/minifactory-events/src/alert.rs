@@ -396,13 +396,15 @@ pub fn write_state(path: &Path, state: &AlertState) -> Result<(), EventsError> {
     std::fs::rename(&aside, path).map_err(EventsError::io("rename", &aside))
 }
 
-/// Evaluates every rule at `now_ms`, keeps the new state and returns the events of the
-/// transitions, for the caller to append.
+/// Evaluates every rule at `now_ms`, appends the events of the transitions with
+/// `writer`, then keeps the new state, and returns those events. The state is written
+/// last: an append that fails leaves the old state, so the transition comes again.
 pub fn evaluate(
     warehouse: &Warehouse,
     rules: &[Rule],
     source: &str,
     now_ms: i64,
+    writer: &mut crate::write::Writer,
 ) -> Result<Vec<Event>, EventsError> {
     if rules.is_empty() {
         return Ok(Vec::new());
@@ -424,6 +426,9 @@ pub fn evaluate(
     }
     // Rules removed since the last evaluation drop their state.
     state.retain(|name, _| rules.iter().any(|rule| &rule.name == name));
+    for event in &events {
+        writer.append(event, now_ms)?;
+    }
     write_state(&path, &state)?;
     Ok(events)
 }
