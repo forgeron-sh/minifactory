@@ -60,5 +60,5 @@ Creating an initiative and moving its status are human gates (DEC-0010). An agen
   - the old id stays readable in the event log as an alias;
   - `minifactory initiative` becomes `minifactory delivery`, and `minifactory initiative` then serves the new entity.
 - The `INI` counter starts again for strategic initiatives, after the renaming, so no id names two entities at the same time.
-- The view of DEC-0060 shows Initiatives under Product, and Deliveries under Build.
+- The view shows Initiatives under Discovery, and Deliveries under Build (DEC-0076).
 - The code that implements DEC-0048 (`activate_initiative` in `minifactory-store`, the role checks of DEC-0051) is renamed by a mission of its own. Until then, the code and this decision disagree on the name.

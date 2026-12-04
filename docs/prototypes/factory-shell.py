@@ -13,8 +13,14 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
                 a pitch holds the problem, the appetite, the solution, research, sketches
   Sketches      where an idea is thought through before the code: prototypes, mockups,
                 drawings; a human chooses a variant
-  Architecture  components, conventions (where each comes from, what enforces it), libraries
-                and tools with their radar ring, third parties, under an architecture check
+  Architecture  components, conventions (where each comes from, what enforces it), pitfalls
+                tied to paths, libraries and tools with their radar ring, third parties,
+                under an architecture check
+  Decisions     the trace of a choice that matters, in plain words: what we gain, what we
+                risk, its size; its delta drafts the entries it writes in the Product and the
+                Architecture, applied when it is accepted; only a decision authorizes a bet
+  Research      what was learnt outside the code: sources, when it was last checked, what
+                it feeds (pitches, benches, sketches, decisions); a watch is kept current
   Bench         a pipeline for a rational decision: a problem goes in, research, options and
                 tries come out, a workshop loops with the human until they are satisfied, then
                 a recommendation and a human choice
@@ -36,9 +42,9 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
                 Actions runs the jobs (side by side, after what they need, or skipped by
                 their condition); a failure goes back to the coder, a pass calls the
                 reviewer, and a valid review merges the pull request
-  Questions     routed to an agent first, then to the human; closing one says what the
-                answer becomes: local, a decision, a note or a ticket
-  Notes         knowledge only: traps, notes, research, watch
+  Questions     a ticket: a session lacked what it needed. Routed to an agent first, then to
+                the human; closing one says where the answer goes (a decision, a term, a
+                convention, a pitfall, a ticket, or local), so the next session knows
   Gates         the factory's Settings name who acts at each gate: human, veto after a
                 delay, or auto; Settings also hold the agents and the flow, and Preferences
                 one person's display
@@ -460,7 +466,7 @@ QUESTION_LIST = [
     {"id": "QST-0005", "mission": "MIS-0003", "title": "Is a lone CR a line end?", "state": "answered",
      "asked_by": "coder", "session": "SES-0005", "age": "1h", "answer": "Yes, as old Mac files end lines with CR",
      "route": [("author", "could not answer: no term of the glossary says"), ("human", "answered")],
-     "became": ("note", "TRP-0001"), "body": "CRLF is one line end. What about a CR alone?"},
+     "became": ("pitfall", "TRP-0001"), "body": "CRLF is one line end. What about a CR alone?"},
     {"id": "QST-0006", "mission": "MIS-0011", "title": "Should --help be translated?", "state": "assumed",
      "asked_by": "author", "session": "SES-0029", "age": "3h", "answer": None, "blocking": False,
      "route": [("product", "could not answer"), ("human", "no answer in 2h")],
@@ -472,18 +478,58 @@ QUESTION_LIST = [
      "body": "MIS-0005 (on master) made greet return 'Hey'; MIS-0006 makes it return 'Howdy'. "
              "One function cannot return both. I recommend 'Hey': it is already merged."},
 ]
+# A decision is the trace of a choice that matters: what it says, in plain words, what we gain,
+# what we risk and how big it is. It carries a delta, drafts of the entries it writes in the
+# Product and the Architecture, applied when it is accepted. Not every change is a decision;
+# the moves that must be traced are, and some need one: only a decision authorizes a bet.
+DECISION_KINDS = {"product": "violet", "architecture": "accent", "process": "yellow"}
 DECISIONS = [
-    {"id": "DEC-0002", "title": "Invalid UTF-8 input is counted as bytes", "state": "proposed",
+    {"id": "DEC-0006", "title": "Bet on counting from standard input", "state": "proposed", "kind": "product",
+     "body": "Bet on PIT-0003: with no file named, wc-lite reads standard input, as GNU wc does.",
+     "gain": "Scripts can pipe into wc-lite; REQ-0001 is answered and INI-0001 moves.",
+     "risk": "A script that pipes nothing could hang; SKT-0002 variant C refuses a terminal to avoid it.",
+     "size": ("S", "1 mission, light lane"), "from": "PIT-0003", "authorizes": ["bet on PIT-0003"],
+     "delta": [("+", "Product", "Features", "FEAT-0009", "Count a stream", "proposed"),
+               ("~", "Product", "Features", "FEAT-0003", "Count lines: a stream too", "")],
+     "review_if": "a script hangs on wc-lite with no input"},
+    {"id": "DEC-0002", "title": "Invalid UTF-8 input is counted as bytes", "state": "proposed", "kind": "product",
      "body": "A byte sequence that is not valid UTF-8 is counted byte by byte, never rejected, so wc-lite never fails on input.",
+     "gain": "wc-lite never fails on input, as GNU wc does.",
+     "risk": "Counts of characters differ from tools that replace bad bytes.",
+     "size": ("XS", "a few lines in one mission"), "from": "QST-0004", "authorizes": [],
+     "delta": [("+", "Product", "Glossary", "TRM-0005", "Byte: an invalid sequence counts one per byte", "")],
      "review_if": "a user reports counts that differ from GNU wc on the same bytes"},
-    {"id": "DEC-0001", "title": "std-only Rust library", "state": "accepted",
+    {"id": "DEC-0005", "title": "Bet on the command line: flags, wrapping, a table", "state": "accepted",
+     "kind": "product", "body": "Bet on PIT-0001, PIT-0002 and PIT-0007, in one delivery: flags choose the counts, "
+                                "--wrap wraps, several files print as a table.",
+     "gain": "Scripts stop cutting counts out with awk; narrow terminals read the output.",
+     "risk": "Flag order differs between GNU and BSD (RES-0002): we follow GNU.",
+     "size": ("M", "3 missions, full lane"), "from": "PIT-0001",
+     "authorizes": ["bet on PIT-0001", "bet on PIT-0002", "bet on PIT-0007", "delivery DLV-0003"],
+     "delta": [("+", "Product", "Features", "FEAT-0006", "Choose what to print", "proposed"),
+               ("+", "Product", "Features", "FEAT-0007", "Wrap long lines", "proposed"),
+               ("+", "Product", "Features", "FEAT-0008", "Print several files as a table", "proposed")],
+     "supersedes": "DEC-0003", "review_if": "a user asks for BSD's order"},
+    {"id": "DEC-0001", "title": "std-only Rust library", "state": "accepted", "kind": "architecture",
      "body": "No dependency. Every function has unit tests, run with cargo test.",
+     "gain": "Small binary, fast build, nothing to audit or update.",
+     "risk": "Some algorithms (Unicode, argument parsing) are written by hand.",
+     "size": ("S", "the setup of the repository"), "from": "human", "authorizes": [],
+     "delta": [("+", "Architecture", "Libraries", "Rust stable", "toolchain, adopt", ""),
+               ("+", "Architecture", "Conventions", "CNV-0001", "std only: no crate in Cargo.toml", ""),
+               ("+", "Architecture", "Tools", "rustfmt, clippy", "adopt", "")],
      "review_if": "a needed algorithm costs more than a mission to write by hand"},
-    {"id": "DEC-0003", "title": "Counts are printed on one line", "state": "superseded",
-     "body": "Superseded by a later decision once flags chose what to print."},
-    {"id": "DEC-0004", "title": "Use a third-party Unicode segmentation crate", "state": "rejected",
-     "body": "Rejected: DEC-0001 keeps the library std-only."},
+    {"id": "DEC-0003", "title": "Counts are printed on one line", "state": "superseded", "kind": "product",
+     "body": "Lines, words and characters on one line, in that order.", "gain": "One format to parse.",
+     "risk": "No way to ask for one count.", "size": ("XS", "part of one mission"), "from": "human",
+     "authorizes": [], "delta": [], "superseded_by": "DEC-0005"},
+    {"id": "DEC-0004", "title": "Use a third-party Unicode segmentation crate", "state": "rejected", "kind": "architecture",
+     "body": "Use unicode-segmentation to find word boundaries.", "gain": "Word boundaries for free.",
+     "risk": "Breaks DEC-0001; a crate to follow.", "size": ("XS", "part of one mission"), "from": "BEN-0002",
+     "authorizes": [], "delta": [("+", "Architecture", "Libraries", "unicode-segmentation", "adopt", "")],
+     "why_not": "Rejected: DEC-0001 keeps the library std-only; BEN-0002 chose a generated table."},
 ]
+DECISION_SIZES = {"XS": "dim", "S": "green", "M": "yellow", "L": "orange", "XL": "red"}
 # Initiatives: the strategic level, as Linear's. The result aimed at over a period, how it
 # is measured, its target and where it stands. A pitch and a delivery name the initiative
 # they serve; the measure says whether the work reached it.
@@ -556,7 +602,7 @@ DECISION_STYLE = {"proposed": "accent", "accepted": "green", "superseded": "fain
 #   Decision  a rule (unchanged)
 TICKET_TYPES = {
     "DEF": ("Bug", "red"), "DBT": ("Debt", "yellow"), "RSK": ("Risk", "orange"), "ALR": ("Incident", "red"),
-    "TSK": ("Task", "accent"), "REQ": ("Request", "violet"),
+    "TSK": ("Task", "accent"), "REQ": ("Request", "violet"), "QST": ("Question", "accent"),
 }
 TICKET_STATES = ["triage", "backlog", "shaping", "planned", "in progress", "done", "won't do"]
 TICKET_STYLE = {"triage": "accent", "backlog": "dim", "shaping": "violet", "planned": "dim", "in progress": "yellow",
@@ -594,11 +640,11 @@ TICKETS = [
      "priority": "low", "props": ["low", "S"], "source": "review of MIS-0002", "age": "2d", "links": []},
 ]
 # The pages under Tickets in the sidebar, one per type.
-TICKET_PAGES = [("tk_DEF", "DEF", "Bugs"), ("tk_ALR", "ALR", "Incidents"), ("tk_RSK", "RSK", "Risks"),
-                ("tk_DBT", "DBT", "Debt"), ("tk_TSK", "TSK", "Tasks"), ("tk_REQ", "REQ", "Requests")]
+TICKET_PAGES = [("tk_QST", "QST", "Questions"), ("tk_DEF", "DEF", "Bugs"), ("tk_ALR", "ALR", "Incidents"),
+                ("tk_RSK", "RSK", "Risks"), ("tk_DBT", "DBT", "Debt"), ("tk_TSK", "TSK", "Tasks"),
+                ("tk_REQ", "REQ", "Requests")]
 NOTE_PAGE_TYPE = {key: t for key, t, _ in TICKET_PAGES}
-NOTE_TYPES = {"TRP": ("Trap", "violet"), "NTE": ("Note", "dim"), "RES": ("Research", "green"),
-              "WAT": ("Watch", "accent")}
+RESEARCH_KINDS = {"benchmark": "green", "survey": "accent", "study": "violet", "watch": "yellow"}
 SKETCH_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "archived": "faint"}
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
@@ -606,15 +652,14 @@ VIEW_FIELDS = {
     "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]), ("lane", ["light", "full"]),
                  ("diff", ["low", "medium", "high"])],
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
-    "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"])],
+    "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"]), ("kind", list(DECISION_KINDS))],
     "drives": [("scope", ["mission", "shared"]), ("state", ["active", "cleaned"])],
     "tickets": [("type", list(TICKET_TYPES)), ("status", TICKET_STATES),
                 ("priority", ["urgent", "high", "medium", "low"])],
-    "notebook": [("type", list(NOTE_TYPES)), ("state", ["active", "obsolete"])],
+    "research": [("kind", list(RESEARCH_KINDS)), ("state", ["current", "stale"])],
     "shaping": [("state", ["idea", "exploring", "shaped", "bet", "dropped"])],
     "releases": [("state", ["planned", "frozen", "candidate", "released"])],
     "sketches": [("kind", ["prototype", "mockup", "drawing"]), ("status", list(SKETCH_STYLE))],
-    "questions": [("state", ["open", "answered", "assumed"]), ("asked_by", ["coder", "reviewer", "author", "steward"])],
     "bench": [("state", ["asked", "researching", "trying", "workshop", "recommended", "decided", "dropped"]), ("kind", ["tech", "product", "process"]), ("asked_by", ["human", "product", "steward"])],
     "initiatives": [("state", list(INITIATIVE_STYLE))],
     **{key: [("status", TICKET_STATES)] for key, _, _ in TICKET_PAGES},
@@ -634,16 +679,14 @@ DEFAULT_VIEWS = {
                 ("Triage", {"status": {"triage"}}), ("Backlog", {"status": {"backlog"}}),
                 ("Active", {"status": {"planned", "in progress"}}), ("Bugs", {"type": {"DEF", "ALR"}}),
                 ("Requests", {"type": {"REQ"}}), ("Closed", {"status": {"done", "won't do"}})],
-    "notebook": [("All", {"state": {"active"}}), ("Traps", {"type": {"TRP"}}),
-                 ("Research", {"type": {"RES", "WAT"}}), ("Obsolete", {"state": {"obsolete"}})],
+    "research": [("All", {}), ("Benchmarks", {"kind": {"benchmark"}}), ("Watch", {"kind": {"watch"}}),
+                 ("Stale", {"state": {"stale"}})],
     "shaping": [("All", {"state": {"idea", "exploring", "shaped", "bet"}}), ("To bet", {"state": {"shaped"}}),
                 ("Dropped", {"state": {"dropped"}})],
     "releases": [("All", {}), ("Upcoming", {"state": {"planned", "frozen", "candidate"}}),
                  ("Released", {"state": {"released"}})],
     "sketches": [("All", {"status": {"active", "in review", "settled"}}), ("Prototypes", {"kind": {"prototype"}}),
                    ("Mockups", {"kind": {"mockup"}}), ("Archived", {"status": {"archived"}})],
-    "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}}),
-                  ("Assumed", {"state": {"assumed"}})],
     "bench": [("All", {"state": {"asked", "researching", "trying", "workshop", "recommended", "decided"}}),
               ("Open", {"state": {"asked", "researching", "trying", "workshop", "recommended"}}),
               ("To choose", {"state": {"recommended"}}), ("Decided", {"state": {"decided"}})],
@@ -651,22 +694,48 @@ DEFAULT_VIEWS = {
     **{key: [("Open", {"status": {"triage", "backlog", "shaping", "planned", "in progress"}}),
              ("Closed", {"status": {"done", "won't do"}})] for key, _, _ in TICKET_PAGES},
 }
-NOTES = [
-    {"id": "TRP-0001", "type": "TRP", "title": "A lone CR is a line end too, not only CRLF", "state": "active",
-     "props": [], "links": ["TRM-0003", "src/lib.rs"], "from": "QST-0005"},
-    {"id": "TRP-0002", "type": "TRP", "title": "cargo test runs doc tests: an example in a comment must compile",
-     "state": "active", "props": [], "links": ["src/lib.rs"], "from": "review of MIS-0005"},
-    {"id": "NTE-0001", "type": "NTE", "title": "The demo corpus is regenerated by scripts/corpus.sh",
-     "state": "active", "props": [], "links": ["scripts/corpus.sh"], "from": "coder of MIS-0010"},
-    {"id": "RES-0001", "type": "RES", "title": "Benchmark: GNU wc, busybox wc and uutils on flags", "state": "active",
-     "props": ["drive: research/RES-0001.md"], "links": ["PIT-0001", "PIT-0003"], "from": "product"},
-    {"id": "RES-0002", "type": "RES", "title": "How GNU wc orders counts when several flags are given",
-     "state": "active", "props": ["drive: research/RES-0002.md"], "links": ["PIT-0001", "FEAT-0006"], "from": "product"},
-    {"id": "WAT-0001", "type": "WAT", "title": "JSON output conventions: jc, nushell, jq-friendly tools",
-     "state": "active", "props": [], "links": ["PIT-0004"], "from": "coder of MIS-0012"},
-    {"id": "TRP-0000", "type": "TRP", "title": "greet's tests used to share a global name list", "state": "obsolete",
-     "props": [], "links": ["tests/greet.rs"], "from": "review of MIS-0001"},
+# Research: what was learnt outside the code, with its sources and when it was last checked.
+# It feeds pitches, benches, sketches and decisions; a watch is research kept up to date.
+RESEARCH = [
+    {"id": "RES-0001", "title": "GNU wc, busybox wc and uutils on flags and stdin", "kind": "benchmark",
+     "state": "current", "checked": "2d", "by": "product",
+     "finding": "All three read stdin when no file is named; only GNU accepts - as stdin among files.",
+     "sources": ["GNU coreutils 9.4 manual, wc", "busybox 1.36 wc.c", "uutils 0.0.27 wc"],
+     "feeds": ["PIT-0001", "PIT-0003", "BEN-0002", "BEN-0006"]},
+    {"id": "RES-0002", "title": "How GNU wc orders counts when several flags are given", "kind": "study",
+     "state": "current", "checked": "1d", "by": "product",
+     "finding": "Lines, words, characters, bytes, max line length: always this order, whatever the flags' order.",
+     "sources": ["GNU coreutils wc.c", "POSIX wc"], "feeds": ["PIT-0001", "FEAT-0006", "BEN-0003", "SKT-0005"]},
+    {"id": "RES-0003", "title": "Timing wc-lite against GNU wc on the corpus", "kind": "benchmark",
+     "state": "stale", "checked": "3w", "by": "coder of MIS-0010",
+     "finding": "wc-lite was 1.4 times slower on 1 GB; measured before the generated word table.",
+     "sources": ["hyperfine 1.19 runs, corpus of scripts/corpus.sh"], "feeds": ["hyperfine"]},
+    {"id": "RES-0004", "title": "Argument parsers for a small Rust CLI", "kind": "survey",
+     "state": "current", "checked": "4h", "by": "bench",
+     "finding": "clap 1.1 MB and 9 s; lexopt and pico-args small but crates; by hand about 20 lines for 3 flags.",
+     "sources": ["crates.io pages", "spikes SES-0031 and SES-0032"], "feeds": ["BEN-0003", "clap"]},
+    {"id": "RES-0005", "title": "JSON output conventions: jc, nushell, jq-friendly tools", "kind": "watch",
+     "state": "current", "checked": "1w", "by": "coder of MIS-0012",
+     "finding": "One object per input, snake_case fields, totals as a last object with a null name.",
+     "sources": ["jc 1.25 docs", "nushell 0.99 to json", "GNU coreutils issues on --json"],
+     "feeds": ["PIT-0004", "BEN-0004", "SKT-0003"]},
 ]
+RESEARCH_STYLE = {"current": "green", "stale": "orange"}
+# Pitfalls: what breaks if you do not know it, tied to the paths it concerns and injected
+# into the sessions that touch them. A pitfall whose path is gone is reported by the check.
+PITFALLS = [
+    {"id": "TRP-0001", "title": "A lone CR is a line end too, not only CRLF", "paths": ["src/lib.rs"],
+     "from": "QST-0005", "links": ["TRM-0003", "src/lib.rs"]},
+    {"id": "TRP-0002", "title": "cargo test runs doc tests: an example in a comment must compile",
+     "paths": ["src/lib.rs"], "from": "review of MIS-0005", "links": ["src/lib.rs"]},
+    {"id": "TRP-0003", "title": "Drop the stdin lock before reading a file argument", "paths": ["src/stdin.rs"],
+     "from": "spike SES-0041", "links": ["src/stdin.rs"]},
+]
+# A question is a ticket: someone lacked what they needed, which is work to do. It is routed to
+# an agent first; closing it says where the answer goes, so the gap is filled for the next one.
+for _q in QUESTION_LIST:
+    _q.update({"type": "QST", "priority": "high" if _q.get("blocking", True) else "medium",
+               "props": [], "source": f"{_q['asked_by']} of {_q['mission']}", "links": [_q["mission"]]})
 
 
 def ticket(tid):
@@ -681,6 +750,8 @@ def closer_of(tid):
 def ticket_status(t):
     """planned, in progress and done follow the mission that closes the ticket; a request in
     shaping follows its pitch. Only triage, backlog and won't do are written by hand."""
+    if t["type"] == "QST":  # open until answered or assumed, then done: its answer went somewhere
+        return "triage" if t["state"] == "open" else "done"
     if t["state"] in ("triage", "won't do"):
         return t["state"]
     m = closer_of(t["id"])
@@ -691,6 +762,7 @@ def ticket_status(t):
     return t["state"]
 
 
+TICKETS += QUESTION_LIST
 for _t in TICKETS:
     _t["status"] = ticket_status(_t)
 
@@ -792,7 +864,7 @@ TOOLS = [
     {"name": "gh", "does": "pull requests and runs from the factory", "where": ["sessions"],
      "ring": "adopt", "why": "DEC-0064", "version": "2.63"},
     {"name": "hyperfine", "does": "times wc-lite against GNU wc", "where": ["local"],
-     "ring": "assess", "why": "RES-0004", "version": "1.19"},
+     "ring": "assess", "why": "RES-0003", "version": "1.19"},
 ]
 # Conventions: how the code is written here, each with where it comes from and what enforces
 # it. A convention only a review enforces costs a finding each time it is broken; the check
@@ -901,7 +973,7 @@ BENCHES = [
                 "UTF-8 must survive.",
      "constraints": [("DEC-0001", "std only, no crate"), ("SKT-0003", "the shape of variant A")],
      "criteria": [("fits the constraints", "must"), ("escapes correctly", "must"), ("speed on 1 000 files", "medium")],
-     "research": ["WAT-0001"],
+     "research": ["RES-0005"],
      "candidates": [
          {"name": "a small writer on std::fmt", "verdict": "trying", "session": "SES-0034",
           "measures": {"lines": "71", "tests": "9/12"}, "score": None, "note": "escaping of control characters left"},
@@ -953,6 +1025,10 @@ def stack_check():
     out = [(c["id"], f"broken {c['broken']} times in reviews: a lint could enforce it")
            for c in CONVENTIONS if c["enforced"] == "review" and c["broken"] >= 3]
     tree = {"src/lib.rs", "src/main.rs", "tests/"}
+    for x in PITFALLS:
+        for path in x["paths"]:
+            if path not in tree:
+                out.append((x["id"], f"{path} does not exist: obsolete, or a path to fix"))
     for c in COMPONENTS:
         for path in c["path"].split(", "):
             if path not in tree:
@@ -995,7 +1071,7 @@ PITCHES = [
      "appetite": "2 missions", "problem": "Scripts parse the counts with awk and break when the spacing changes.",
      "solution": "--json prints one object per file. Open: field names, and whether totals are a last object.",
      "holes": ["field names become a public contract"], "nogos": ["no YAML, no CSV"],
-     "delta": [("+", "JSON output", "new")], "research": ["WAT-0001"], "sketches": ["SKT-0003"],
+     "delta": [("+", "JSON output", "new")], "research": ["RES-0005"], "sketches": ["SKT-0003"],
      "initiative": "INI-0001", "requests": [], "benches": ["BEN-0004"]},
     {"id": "PIT-0005", "title": "Colour the counts", "state": "idea", "age": "2h", "delivery": None,
      "appetite": "-", "problem": "Counts are hard to tell apart at a glance.", "solution": "", "holes": [], "nogos": [],
@@ -1051,7 +1127,7 @@ SKETCHES = [
                "variants/A.txt": ["$ cat notes.txt | wc-lite -"], "variants/B.txt": ["$ cat notes.txt | wc-lite"]}},
     {"id": "SKT-0003", "title": "Shape of the JSON output", "kind": "mockup", "status": "active", "stage": "Conception",
      "age": "1h", "purpose": "Settle the field names before they become a public contract.",
-     "chosen": None, "links": ["PIT-0004", "WAT-0001"], "writers": "product", "readers": "every role",
+     "chosen": None, "links": ["PIT-0004", "RES-0005"], "writers": "product", "readers": "every role",
      "variants": [("A", "one object per file", ['{"file":"a.txt","lines":42,"words":318}']),
                   ("B", "one document", ['{"files":[{"name":"a.txt","lines":42}],', ' "total":{"lines":42}}'])],
      "files": {"README.md": ["# Shape of the JSON output"], "variants/A.json": ['{"file":"a.txt","lines":42}'],
@@ -1192,6 +1268,9 @@ MEASURES = [
     {"name": "Minutes per mission", "unit": "min", "now": series(92, 64, 8, 4, 12), "better": "down"},
     {"name": "Review rounds", "unit": "", "now": series(2.1, 1.3, 0.3, 5, 12), "better": "down"},
     {"name": "Check time", "unit": "min", "now": series(4.2, 6.0, 0.5, 6, 12), "better": "down"},
+    # a question is a gap in what a session was given: answered by an agent, the knowledge was
+    # there but not injected; answered by the human, it was missing
+    {"name": "Questions", "unit": "", "now": series(1.6, 0.7, 0.3, 8, 12), "better": "down"},
     {"name": "CLI refusals", "unit": "", "now": series(3.0, 1.1, 0.6, 7, 12), "better": "down"},
 ]
 # The optimizer reads the telemetry, the signals and the transcripts of the sessions the CLI
@@ -1232,8 +1311,9 @@ def context_of(s):
     feats = [f for f in FEATURES if s["mission"] in f["missions"]]
     terms = sorted({c for f in feats for c in f["terms"]})
     decisions = sorted({d for f in feats for d in f["decisions"]})
-    notes = [n for n in NOTES + TICKETS if n.get("status", n["state"]) in ("active", "backlog", "triage", "planned")
+    notes = [n for n in PITFALLS + TICKETS if n.get("status", "active") in ("active", "backlog", "triage", "planned")
              and any(link in m["touches"] or link in [f["id"] for f in feats] for link in n["links"])]
+    conventions = [c for c in CONVENTIONS if any(p.rstrip("/") in t for p in c["paths"].split(", ") for t in m["touches"])]
     brief = [f"# Brief of {s['id']}, {s['role']} of {m['id']}", "",
              "## Injected (in the prompt)",
              f"- role card: {s['role']}", f"- mission {m['id']}: {m['title']}",
@@ -1241,7 +1321,8 @@ def context_of(s):
              *[f"- {d} (must): {next((x['title'] for x in DECISIONS if x['id'] == d), '')}" for d in decisions],
              "", "## On disk (read with cat and grep)",
              *[f"- product/{f['id']}.md" for f in feats], *[f"- product/{c}.md" for c in terms],
-             *[f"- notes/{n['id']}.md" for n in notes], "",
+             *[f"- {'architecture/pitfalls' if n['id'].startswith('TRP') else 'tickets'}/{n['id']}.md" for n in notes],
+             *(["- architecture/conventions.md"] if conventions else []), "",
              "## On demand", "- minifactory product context <path>", "- minifactory search <words>", "",
              "Proposed decisions are not rules: do not rely on them."]
     files = {"brief.md": brief, "product/identity.md": [IDENTITY["vision"], "", *IDENTITY["principles"]]}
@@ -1255,8 +1336,12 @@ def context_of(s):
         dd = next(x for x in DECISIONS if x["id"] == d)
         files[f"decisions/{d}.md"] = [f"# {d} {dd['title']}", f"status: {dd['state']}", "", dd["body"]]
     for n in notes:
-        files[f"notes/{n['id']}.md"] = [f"# {n['title']}",
-                                        f"{(NOTE_TYPES.get(n['type']) or TICKET_TYPES[n['type']])[0]}, {n.get('status') or n['state']}"]
+        if n["id"].startswith("TRP"):
+            files[f"architecture/pitfalls/{n['id']}.md"] = [f"# {n['title']}", f"pitfall, from {n['from']}"]
+        else:
+            files[f"tickets/{n['id']}.md"] = [f"# {n['title']}", f"{TICKET_TYPES[n['type']][0]}, {n['status']}"]
+    if conventions:
+        files["architecture/conventions.md"] = [f"- {c['id']} {c['rule']} ({c['enforced']})" for c in conventions]
     for wid in m.get("sketches", []):
         ws = sketch(wid)
         for path, lines in ws["files"].items():
@@ -1293,7 +1378,7 @@ DRIVES = [
      "layout": "imposed", "writers": "coder, fixer", "head": "77aa0e4", "state": "active",
      "files": {"milestones/MIL-0005/notes.md": ["CRLF counted once; a lone CR counts as a line end too."]},
      "saves": [("77aa0e4", "SES-0005", "at its end")]},
-    {"id": "DRV-0001", "name": "notebook", "mission": None, "scope": "shared", "lifetime": "permanent",
+    {"id": "DRV-0001", "name": "reviews", "mission": None, "scope": "shared", "lifetime": "permanent",
      "layout": "free", "writers": "reviewer", "head": "e3f9c20", "state": "active",
      "files": {"NB-0001.md": ["README has no usage section", "status: fixed"],
                "NB-0002.md": ["Cargo.lock is not committed", "status: open"],
@@ -1327,14 +1412,14 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        # tickets feed both sides, product requests and technical debt alike, so they sit above both
        ("tickets", G["ticket"], "Tickets"),
        *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
-       # what is known: the product, how it is built, the rules, the answers, the notes
+       # what is true now, and why: the product, how it is built, the decisions that trace both
        (None, "", "Knowledge"),
        ("map", G["map"], "Product"), ("architecture", G["arch"], "Architecture"),
-       ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
-       # where the next thing is found: the aim, the proposals, the thinking, the choices
+       ("decisions", G["decision"], "Decisions"),
+       # where the next thing is found: the aim, the proposals, the evidence, the thinking, the choices
        (None, "", "Discovery"),
        ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
-       ("sketches", G["sketch"], "Sketches"), ("bench", G["bench"], "Bench"),
+       ("research", G["note"], "Research"), ("sketches", G["sketch"], "Sketches"), ("bench", G["bench"], "Bench"),
        (None, "", "Build"),
        ("deliveries", G["delivery"], "Deliveries"), ("missions", G["running"], "Missions"),
        ("checks", G["ci"], "Checks"), ("releases", G["release"], "Releases"),
@@ -1349,7 +1434,7 @@ NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
 DIGITS = dict(zip("1234567890", ["home", "inbox", "tickets", "map", "shaping", "missions", "checks", "health",
                                  "cost", "settings"]))
-ARCH_SECTIONS = ["Components", "Conventions", "Libraries", "Tools", "Third parties"]
+ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", "Third parties"]
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
 
@@ -1551,12 +1636,13 @@ def inbox():
     for dl in DELIVERIES:
         if dl["state"] == "draft":
             items.append(("delivery", dl["id"], dl["title"], f"draft from the {dl['origin'][0]}: activate is the bet", dl))
-    triage = [t for t in TICKETS if t["status"] == "triage"]
+    triage = [t for t in TICKETS if t["status"] == "triage" and t["type"] != "QST"]  # questions are listed above
     for t in triage:
         items.append(("ticket", t["id"], t["title"], "to triage", t))
     for d in DECISIONS:
         if d["state"] == "proposed":
-            items.append(("decision", d["id"], d["title"], "proposed", d))
+            items.append(("decision", d["id"], d["title"],
+                          f"{d['kind']} decision, size {d['size'][0]}: accept applies its delta", d))
     for m in MISSIONS:
         if m["state"] == "draft":
             items.append(("mission", m["id"], m["title"], "draft to validate", m))
@@ -1662,10 +1748,10 @@ class App:
         y = 5
         running, needs, queued, _ = counts()
         open_t = [t for t in TICKETS if t["status"] not in ("done", "won't do")]
-        badge = {"questions": sum(1 for q in QUESTION_LIST if q["state"] == "open"), "inbox": needs,
+        badge = {"inbox": needs, "research": sum(1 for x in RESEARCH if x["state"] == "stale"),
                  "deliveries": sum(1 for d in DELIVERIES if d["state"] in ("draft", "active")),
                  "missions": len(MISSIONS), "sessions": len(SESSIONS), "drives": len(DRIVES),
-                 "decisions": len(DECISIONS), "notebook": sum(1 for n in NOTES if n["state"] == "active"),
+                 "decisions": sum(1 for d in DECISIONS if d["state"] == "proposed"),
                  "tickets": len(open_t),
                  **{key: sum(1 for t in open_t if t["type"] == tt) for key, tt, _ in TICKET_PAGES},
                  "initiatives": sum(1 for o in INITIATIVES if o["state"] == "active"),
@@ -1674,7 +1760,7 @@ class App:
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "health": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
                  "sketches": sum(1 for x in SKETCHES if x["status"] != "archived"),
-                 "architecture": len(COMPONENTS) + len(CONVENTIONS) + len(TECH) + len(TOOLS) + len(THIRD_PARTIES),
+                 "architecture": len(COMPONENTS) + len(CONVENTIONS) + len(PITFALLS) + len(TECH) + len(TOOLS) + len(THIRD_PARTIES),
                  "bench": sum(1 for b in BENCHES if b["state"] not in ("decided", "dropped"))}
         # a short terminal drops the blank row above each section's name, then the counts at the bottom
         tight, bare = h < 34, h < 25
@@ -2056,7 +2142,7 @@ class App:
 
     def base(self, page):
         return {"deliveries": DELIVERIES, "missions": self.ordered_missions(), "sessions": SESSIONS, "decisions": DECISIONS,
-                "drives": DRIVES, "notebook": NOTES, "questions": QUESTION_LIST, "shaping": PITCHES,
+                "drives": DRIVES, "research": RESEARCH, "shaping": PITCHES,
                 "releases": RELEASES, "sketches": SKETCHES, "bench": BENCHES, "tickets": TICKETS,
                 "initiatives": INITIATIVES,
                 **{key: [t for t in TICKETS if t["type"] == tt] for key, tt, _ in TICKET_PAGES}}[page]
@@ -2144,7 +2230,10 @@ class App:
         self.topbar(win, "Decisions")
         self.view_tabs(win, "decisions")
         rows = [(G["decision"], DECISION_STYLE[d["state"]], d["id"], d["title"],
-                 [(G["dot"], DECISION_STYLE[d["state"]], d["state"]), (G["dot"], "dim", "architecture")], "")
+                 [(G["dot"], DECISION_KINDS[d["kind"]], d["kind"]),
+                  (G["dot"], DECISION_SIZES[d["size"][0]], f"size {d['size'][0]}"),
+                  *([(G["bet"], "green", d["authorizes"][0])] if d["authorizes"] else []),
+                  (G["dot"], DECISION_STYLE[d["state"]], d["state"])], "")
                 for d in self.items("decisions")]
         self.list_rows(win, "decisions", rows, top=5)
 
@@ -2293,36 +2382,18 @@ class App:
             rows.append((g, gs, ini["id"], ini["title"], pills, f"{ini['age']:>4}"))
         self.list_rows(win, "deliveries", rows, top=5)
 
-    def view_questions(self, win):
-        self.topbar(win, "Questions")
-        self.view_tabs(win, "questions")
+    def view_research(self, win):
+        """What was learnt outside the code, each with when it was last checked and what it feeds."""
+        self.topbar(win, "Research")
+        self.view_tabs(win, "research")
         rows = []
-        for q in self.items("questions"):
-            st = QUESTION_STYLE[q["state"]]
-            who, _ = q["route"][-1]
-            pills = [(G["user"], "dim", f"{q['asked_by']} {G['arrow']} {who}")]
-            if q["state"] == "open":
-                pills.append((G["dot"], "dim", "not blocking") if not q.get("blocking", True)
-                             else (G["needs"], "accent", "blocks " + q["mission"]))
-            else:
-                kind, what = q["became"]
-                pills.append((G["arrow"], "green" if q["state"] == "answered" else "yellow",
-                              f"became {what}" if kind in ("note", "decision", "ticket") else kind))
-            g = {"open": G["wait"], "answered": G["check"], "assumed": G["dot"]}[q["state"]]
-            rows.append((g, st, q["id"], q["title"], pills, f"{q['age']:>4}"))
-        self.list_rows(win, "questions", rows, top=5)
-
-    def view_notebook(self, win):
-        self.topbar(win, "Notes")
-        self.view_tabs(win, "notebook")
-        rows = []
-        for n in self.items("notebook"):
-            name, st = NOTE_TYPES[n["type"]]
-            gone = n["state"] == "obsolete"
-            pills = [(G["dot"], st, name)] + [(G["arrow"], "faint", link) for link in n["links"][:1]]
-            pills.append((G["dot"], "dim", f"from {n['from']}"))
-            rows.append((G["note"], "faint" if gone else st, n["id"], n["title"], pills, ""))
-        self.list_rows(win, "notebook", rows, top=5)
+        for x in self.items("research"):
+            st = RESEARCH_STYLE[x["state"]]
+            pills = [(G["dot"], RESEARCH_KINDS[x["kind"]], x["kind"]),
+                     (G["clock"], st, f"checked {x['checked']} ago" if x["state"] == "current" else f"stale: {x['checked']}"),
+                     (G["arrow"], "accent", f"feeds {len(x['feeds'])}")]
+            rows.append((G["note"], st, x["id"], x["title"], pills, ""))
+        self.list_rows(win, "research", rows, top=5)
 
     def view_tickets(self, win, page="tickets", title="Tickets"):
         self.topbar(win, title)
@@ -2418,6 +2489,8 @@ class App:
             return [("tool", t) for t in sorted(TOOLS, key=lambda t: order[t["ring"]])]
         if sec == "Conventions":
             return [("convention", c) for c in CONVENTIONS]
+        if sec == "Pitfalls":
+            return [("pitfall", x) for x in PITFALLS]
         if sec == "Third parties":
             return [("party", p) for p in THIRD_PARTIES]
         return []
@@ -2486,6 +2559,9 @@ class App:
                 if o["broken"]:
                     pills.append((G["fail"], "orange" if o["broken"] >= 3 else "dim", f"broken {o['broken']}x"))
                 rows.append((G["dot"], "accent", o["id"], o["rule"], pills, ""))
+            elif kind == "pitfall":
+                rows.append((G["warn"], "violet", o["id"], o["title"],
+                             [(G["file"], "dim", ", ".join(o["paths"])), (G["arrow"], "faint", f"from {o['from']}")], ""))
             elif kind == "party":
                 ring_style = dict(TECH_RINGS)[o["ring"]]
                 rows.append((G["dot"], ring_style, o["ring"], f"{o['name']}: {o['use']}",
@@ -2917,14 +2993,17 @@ class App:
                     return None
                 it = its[min(self.row.get(v, 0), len(its) - 1)]
             return {"kind": {"missions": "mission", "sessions": "session", "shaping": "pitch"}[v], "obj": it}
-        if v in ("decisions", "drives", "deliveries", "questions", "releases", "tickets", "initiatives") \
+        if v in ("decisions", "drives", "deliveries", "research", "releases", "tickets", "initiatives") \
                 or v in NOTE_PAGE_TYPE:
             its = self.items(v)
             if not its:
                 return None
-            kind = {"deliveries": "delivery", "tickets": "ticket", "initiatives": "initiative"}.get(
+            kind = {"deliveries": "delivery", "tickets": "ticket", "initiatives": "initiative", "research": "research"}.get(
                 v, "ticket" if v in NOTE_PAGE_TYPE else v[:-1])
-            return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]}
+            obj = its[min(self.row.get(v, 0), len(its) - 1)]
+            if kind == "ticket" and obj["type"] == "QST":  # a question ticket opens with its route and answer
+                kind = "question"
+            return {"kind": kind, "obj": obj}
         if v == "health":
             sec = HEALTH_SECTIONS[self.sig_sec]
             its = OPTIMIZATIONS if sec == "Proposals" else CLUSTERS if sec == "Clusters" else []
@@ -3389,7 +3468,7 @@ class App:
         open_ = q["state"] == "open"
         st = QUESTION_STYLE[q["state"]]
         g = {"open": G["wait"], "answered": G["check"], "assumed": G["dot"]}[q["state"]]
-        self.crumb(win, ["Questions", f"{q['id']}  {q['title']}"], g, st)
+        self.crumb(win, ["Tickets", "Questions", f"{q['id']}  {q['title']}"], g, st)
         put(win, 3, 2, g, C[st])
         put(win, 3, 4, clip(q["title"], mw - 2), C["fg"] | curses.A_BOLD)
         y = self.paragraph(win, 5, 2, mw, None, [q["body"]])
@@ -3409,9 +3488,11 @@ class App:
             y += 4
             if q.get("assume"):
                 y = self.paragraph(win, y, 2, mw, "If unanswered", [q["assume"]], "dim")
-            self.paragraph(win, y, 2, mw, "Closing it asks what the answer becomes",
-                           ["local to the mission", "a decision, accepted since you answered",
-                            "a note (a trap to know)", "a ticket (work to do)"], "dim", bullet=G["dot"])
+            if y < h - 4:  # on a short screen the list would run under the keys
+                self.paragraph(win, y, 2, mw, "Closing it asks where the answer goes, so the next one knows",
+                               ["local to the mission", "a decision", "a term, a feature (Product)",
+                                "a convention, a pitfall (Architecture)", "a ticket (work to do)"], "dim",
+                               bullet=G["dot"])
         else:
             if q["answer"]:
                 y = self.paragraph(win, y, 2, mw, "Answer", [q["answer"]], "green")
@@ -3592,22 +3673,84 @@ class App:
         keys_line(win, h - 1, 2, [("tab", "next tab"), ("↑↓", "move"), ("⏎", "open / fold"), ("←", "fold"), ("esc", "back")])
 
     def ticket_decision(self, win, t):
+        """A decision in plain words: what, what we gain, what we risk, how big; then its delta,
+        the drafts it writes in the Product and the Architecture when it is accepted."""
         d = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = DECISION_STYLE[d["state"]]
         self.crumb(win, ["Decisions", f"{d['id']}  {d['title']}"], G["decision"], st)
         put(win, 3, 2, G["decision"], C[st])
         put(win, 3, 4, clip(d["title"], mw - 2), C["fg"] | curses.A_BOLD)
-        y = 5
-        for line in textwrap.wrap(d["body"], mw - 2):
-            put(win, y, 2, line, C["fg"])
-            y += 1
-        if d.get("review_if"):
-            self.paragraph(win, y + 1, 2, mw, "Review it if", [d["review_if"]], "dim")
+        tab = t.get("tab", 0)
+        tabs(win, 5, 2, ["Decision", f"Delta {len(d['delta'])}"], tab)
+        body = win.derwin(h - 9, mw, 7, 2)
+        if tab == 0:
+            y = self.paragraph(body, 0, 0, mw, None, [d["body"]])
+            y = self.paragraph(body, y, 0, mw, "We gain", [d["gain"]], "green", bullet=G["check"])
+            y = self.paragraph(body, y, 0, mw, "We risk", [d["risk"]], "orange", bullet=G["warn"])
+            size, what = d["size"]
+            y = self.paragraph(body, y, 0, mw, "Size", [f"{size}: {what}"], DECISION_SIZES[size])
+            if d["authorizes"]:
+                y = self.paragraph(body, y, 0, mw, "Authorizes", d["authorizes"], "accent", bullet=G["arrow"])
+            if d.get("why_not"):
+                y = self.paragraph(body, y, 0, mw, None, [d["why_not"]], "red")
+            if d.get("review_if"):
+                self.paragraph(body, y, 0, mw, "Review it if", [d["review_if"]], "dim")
+        else:
+            applied = d["state"] == "accepted"
+            note = ("Applied when it was accepted." if applied else
+                    "Drafts: accepting the decision writes them." if d["state"] == "proposed" else
+                    "Never applied." if d["state"] == "rejected" else "Applied, then replaced by " + d.get("superseded_by", ""))
+            put(body, 0, 0, clip(note, mw), C["dim"])
+            y = 2
+            if not d["delta"]:
+                put(body, y, 0, "No entry: this decision only traces a choice.", C["faint"])
+            for page in ("Product", "Architecture"):
+                lines = [x for x in d["delta"] if x[1] == page]
+                if not lines or y >= h - 11:
+                    continue
+                put(body, y, 0, page.upper(), C["faint"])
+                y += 1
+                for op, _, sec, eid, text, status in lines:
+                    style = {"+": "green", "~": "yellow", "-": "red"}[op]
+                    put(body, y, 2, op, C[style] | curses.A_BOLD)
+                    put(body, y, 4, clip(f"{sec:<12} {eid:<14} {text}", mw - 18), C["fg"] if applied else C["dim"])
+                    if status:
+                        put(body, y, mw - 10, status, C["faint"])
+                    y += 1
+                y += 1
+            put(body, max(y, h - 12), 0, clip("A merged mission turns a proposed entry live; it never adds one.",
+                                              mw), C["faint"])
         if side:
-            properties(win, 3, w - side - 1, side, [(G["decision"], st, d["state"].capitalize(), "fg"),
-                                                     (G["dot"], "dim", "architecture", "fg")])
-        keys = [("v", "accept"), ("x", "reject"), ("esc", "close")] if d["state"] == "proposed" else [("esc", "close")]
+            rows = [(G["decision"], st, d["state"].capitalize(), "fg"),
+                    (G["dot"], DECISION_KINDS[d["kind"]], f"{d['kind']} decision", "fg"),
+                    (G["dot"], DECISION_SIZES[d["size"][0]], f"size {d['size'][0]}", "fg"),
+                    (G["arrow"], "dim", f"from {d['from']}", "fg")]
+            if d.get("supersedes"):
+                rows.append((G["arrow"], "faint", f"supersedes {d['supersedes']}", "fg"))
+            if d.get("superseded_by"):
+                rows.append((G["arrow"], "faint", f"superseded by {d['superseded_by']}", "fg"))
+            properties(win, 3, w - side - 1, side, rows)
+        keys = [("tab", "next tab")] + ([("v", "accept and apply"), ("x", "reject")] if d["state"] == "proposed" else [])
+        keys_line(win, h - 1, 2, keys + [("esc", "close")])
+
+    def ticket_research(self, win, t):
+        x = t["obj"]
+        h, w, side, mw = self.two_columns(win)
+        st = RESEARCH_STYLE[x["state"]]
+        self.crumb(win, ["Research", f"{x['id']}  {x['title']}"], G["note"], st)
+        put(win, 3, 2, G["note"], C[st])
+        put(win, 3, 4, clip(x["title"], mw - 2), C["fg"] | curses.A_BOLD)
+        y = self.paragraph(win, 5, 2, mw, "Finding", [x["finding"]])
+        y = self.paragraph(win, y, 2, mw, "Sources", x["sources"], "dim", bullet=G["dot"])
+        self.paragraph(win, y, 2, mw, "Feeds", x["feeds"], "accent", bullet=G["arrow"])
+        if side:
+            properties(win, 3, w - side - 1, side, [
+                (G["note"], st, x["state"].capitalize(), "fg"),
+                (G["dot"], RESEARCH_KINDS[x["kind"]], x["kind"], "fg"),
+                (G["clock"], "dim", f"checked {x['checked']} ago", "fg"),
+                (G["user"], "dim", f"by {x['by']}", "fg")])
+        keys = ([("r", "check it again")] if x["state"] == "stale" else []) + [("esc", "close")]
         keys_line(win, h - 1, 2, keys)
 
 
@@ -3640,10 +3783,10 @@ class App:
             y = self.paragraph(body, y, 0, mw, "Behaviour", f["behaviour"], bullet=G["dot"])
             if f["out"]:
                 y = self.paragraph(body, y, 0, mw, "Out of scope", f["out"], "dim", bullet=G["fail"])
-            notes = [n for n in TICKETS + NOTES if f["id"] in n["links"]
-                     and n.get("status", n["state"]) not in ("done", "won't do", "obsolete")]
+            notes = [n for n in TICKETS + PITFALLS if f["id"] in n["links"]
+                     and n.get("status", "active") not in ("done", "won't do")]
             if notes:
-                self.paragraph(body, y, 0, mw, "Open tickets and notes",
+                self.paragraph(body, y, 0, mw, "Open tickets and pitfalls",
                                [f"{n['id']}  {n['title']}" for n in notes], "dim", bullet=G["note"])
         else:
             events = []
@@ -3721,15 +3864,14 @@ class App:
                 self.paragraph(body, y, 0, mw, "Product delta",
                                [f"{k} {fid}  {title}" for k, fid, title in pt["delta"]], "accent")
         elif tab == 1:
-            notes = [n for n in NOTES if n["id"] in pt["research"] or pt["id"] in n["links"]]
+            notes = [n for n in RESEARCH if n["id"] in pt["research"] or pt["id"] in n["feeds"]]
             if not notes:
-                put(body, 0, 0, "No research yet: a spike ticket would write it.", C["dim"])
+                put(body, 0, 0, "No research yet: the product agent or a bench writes it.", C["dim"])
             for i, n in enumerate(notes):
-                name, nst = NOTE_TYPES[n["type"]]
-                put(body, i * 2, 0, G["note"], C[nst])
+                put(body, i * 2, 0, G["note"], C[RESEARCH_STYLE[n["state"]]])
                 put(body, i * 2, 2, n["id"], C["dim"])
                 put(body, i * 2, 12, clip(n["title"], mw - 14), C["fg"])
-                put(body, i * 2 + 1, 12, f"{name} {G['dot']} {n['state']}", C["faint"])
+                put(body, i * 2 + 1, 12, clip(n["finding"], mw - 14), C["faint"])
         else:
             wss = [sketch(wid) for wid in pt["sketches"]]
             if not wss:
@@ -3750,6 +3892,10 @@ class App:
                 rows.append((G["delivery"], DELIVERY_STYLE[ini["state"]][1], ini["title"], "fg"))
             if pt.get("initiative"):
                 rows.append((G["initiative"], "accent", initiative(pt["initiative"])["title"], "fg"))
+            bet_by = next((d for d in DECISIONS if f"bet on {pt['id']}" in d["authorizes"]), None)
+            if bet_by:
+                rows.append((G["decision"], DECISION_STYLE[bet_by["state"]],
+                             f"bet {'by' if bet_by['state'] == 'accepted' else 'proposed in'} {bet_by['id']}", "fg"))
             rows += [(G["ticket"], "violet", f"answers {r}", "fg") for r in pt.get("requests", [])]
             rows += [(G["bench"], "dim", f"bench {b}", "fg") for b in pt.get("benches", [])]
             properties(win, 3, w - side - 1, side, rows)
@@ -4368,9 +4514,14 @@ class App:
                    "u": f"minifactory mission release {obj['id']}" if obj.get("held") else None,
                    "x": f"minifactory mission abandon {obj['id']}"}.get(key)
         elif kind == "decision" and obj["state"] == "proposed":
-            cmd = {"v": f"minifactory decision accept {obj['id']}", "x": f"minifactory decision reject {obj['id']}"}.get(key)
+            cmd = {"v": f"minifactory decision accept {obj['id']}   (applies {len(obj['delta'])} entries"
+                        + (f", authorizes {', '.join(obj['authorizes'])})" if obj["authorizes"] else ")"),
+                   "x": f"minifactory decision reject {obj['id']} \"<why>\""}.get(key)
+        elif kind == "research" and obj["state"] == "stale":
+            cmd = {"r": f"minifactory research recheck {obj['id']}   (a session reruns it against its sources)"}.get(key)
         elif kind == "pitch":
-            cmd = {"b": f"minifactory pitch bet {obj['id']}" if obj["state"] == "shaped" else None,
+            cmd = {"b": f"minifactory pitch bet {obj['id']}: writes a proposed decision; accepting it is the bet"
+                   if obj["state"] == "shaped" else None,
                    "x": f"minifactory pitch drop {obj['id']} \"<why>\"" if obj["state"] != "bet" else None}.get(key)
         elif kind == "release":
             cmd = {"v": f"minifactory release cut {obj['id']}" if obj["state"] == "candidate" else None,
@@ -4437,7 +4588,7 @@ class App:
     def key_ticket(self, key):
         t = self.stack[-1]
         ntabs = {"mission": len(self.mission_tabs(t["obj"])) if t["kind"] == "mission" else 0, "session": 3,
-                 "sketch": 2, "optimization": 1, "decision": 1, "drive": 2, "delivery": 2, "question": 1,
+                 "sketch": 2, "optimization": 1, "decision": 2, "research": 1, "drive": 2, "delivery": 2, "question": 1,
                  "feature": 2, "term": 1, "component": 1, "bench": 3,
                  "checkrun": len(self.check_tabs(t["obj"])) if t["kind"] == "checkrun" else 0, "ticket": 1, "initiative": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
         browsing = (t["kind"] == "drive" and t.get("tab", 0) == 0) or (t["kind"] == "mission" and t.get("tab") == 4) \

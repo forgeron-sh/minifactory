@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided: each part below needs its own decision before it is built.
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0077: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076) and releases (0077).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 
@@ -9,27 +9,28 @@ Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode on
 ```
 Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
  strategy      proposal  deliverable  execution  unit of work
- INI           PIT       DLV          MIS        DEF DBT RSK ALR TSK REQ
+ INI           PIT       DLV          MIS        DEF DBT RSK ALR TSK REQ QST
 ```
 
 - An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status (`active`, `achieved`, `dropped`). It sits under Product. A human creates it and moves its status; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
 - A **pitch** is a proposal from the shaping track. It never holds missions.
-- A **delivery** is what DEC-0048 called an initiative: missions under one goal, with a drive and notes of its scope. Its `origin` is a pitch (the bet created it), the steward (tickets it gathered, DEC-0051) or a human. `draft` → `active` → `done` or `abandoned`; activation is the bet, a human gate. It sits under Build. DEC-0063 proposes the rename.
+- A **delivery** is what DEC-0048 called an initiative: missions under one goal, with a drive of its scope. Its `origin` is a pitch (the bet created it), the steward (tickets it gathered, DEC-0051) or a human. `draft` → `active` → `done` or `abandoned`; it becomes active when the decision that bets on its pitches is accepted, or when a human activates a delivery the steward gathered. It sits under Build. DEC-0063 proposes the rename.
 - A **mission** declares the tickets it `closes`.
-- A **ticket** is work to do, of one type: bug (DEF), debt (DBT), risk (RSK), incident (ALR), task (TSK) or request (REQ). Its status is `triage`, `backlog`, `shaping`, `planned`, `in progress`, `done` or `won't do`. Only `triage`, `backlog` and `won't do` are set by hand: `shaping` comes from a linked pitch, the others from the mission that closes it.
+- A **ticket** is work to do, of one type: bug (DEF), debt (DBT), risk (RSK), incident (ALR), task (TSK), request (REQ) or question (QST). Its status is `triage`, `backlog`, `shaping`, `planned`, `in progress`, `done` or `won't do`. Only `triage`, `backlog` and `won't do` are set by hand: `shaping` comes from a linked pitch, the others from the mission that closes it.
 
 ## The model in families
 
 | Family | Entities | Nature | Where |
 | --- | --- | --- | --- |
-| Rules | Decision | written once; a status moves | store |
-| Knowledge | Note: trap, note, research, watch | written once; `active` or `obsolete` | store |
-| Questions | Question | routed, then answered or assumed | store |
+| Current state | Product: identity, glossary, features. Architecture: components, conventions, pitfalls, libraries, tools, third parties | one entry per thing, always "true now" | store |
+| Why | Decision | written once; a status moves; its delta writes the current state | store |
+| Evidence | Research | dated, with its sources; `current` or `stale` | store |
 | Telemetry | Signal, time, cost | measured, never written by hand | store |
-| Current state | Product: identity, glossary, features. Architecture: components, conventions, libraries, tools, third parties | one entry per thing, always "true now" | store |
-| Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Sketch, Bench, Check run | a life cycle | store |
+| Work | Initiative, Pitch, Delivery, Mission, Ticket (questions included), Release, Sketch, Bench, Check run | a life cycle | store |
 
-A ticket is not a note. A note says what is known and stays true or goes obsolete; a ticket says what is to be done and ends closed by a mission or refused. Mixing them, as DEC-0046 does with defects and debt, gives notes a life cycle they do not have and leaves work without a status a board can show.
+There are no notes any more. What a note held has a home that says what it is: a trap is a pitfall of the Architecture, tied to its paths; research and watch are Research; work to do is a ticket; a free note is a file in the drive of its scope. Each piece belongs to what it concerns, so a check can tell when it goes stale.
+
+A question is a ticket, not a family of its own: a session that asks lacked what it needed, and filling that gap is work. Its route, its answer and where the answer goes are below.
 
 The code and what runs against it (tests, checks, outcome checks) stay in the tree. A session gets a local, read-only view of the store in `.minifactory/`, built for its role and mission (the Context tab of a session).
 
@@ -39,7 +40,7 @@ The code and what runs against it (tests, checks, outcome checks) stay in the tr
 
 **Why the product has a glossary.** An agent reads each word of the product in its everyday sense. A term says what a word means here and what it does not ("Word: a run between two Unicode word boundaries; not a run between spaces"), so the coder and the reviewer judge the code against the same meaning. It is injected into the sessions whose paths use it.
 
-**Why the product is not loaded whole.** Context files do not raise agents' success rates and cost over 20% more (the ETH study of AGENTS.md). A session is given identity, its mission and the decisions marked to inject; the features, glossary terms and notes linked to its paths are on disk; the rest is a command away.
+**Why the product is not loaded whole.** Context files do not raise agents' success rates and cost over 20% more (the ETH study of AGENTS.md). A session is given identity, its mission and the decisions marked to inject; the features, glossary terms, conventions and pitfalls linked to its paths are on disk; the rest is a command away.
 
 ## The flow
 
@@ -52,7 +53,7 @@ Sources ──► Triage ──► Shaping ──► Bet ──────► D
 
 - **Sources.** A GitHub issue, a user's feedback, a review finding, an incident or an agent writes a ticket in `triage`. The Inbox shows them; a human accepts one into the backlog (`v`) or refuses it with a reason (`x`).
 - **Two paths from the backlog.** Product work goes to shaping: a pitch links the requests it answers. Technical work does not need a pitch: the steward gathers tickets into a draft delivery, or a human writes a mission that closes one (`l`).
-- **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a solution, rabbit holes, no-gos, the product delta it proposes, its research notes and its sketches. A human bets on a shaped pitch: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
+- **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a solution, rabbit holes, no-gos, the product delta it proposes, its research and its sketches. A human bets on a shaped pitch by accepting the decision it proposes: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
 - **Sketches** are the space where a question is thought through before the code: prototypes, which run, mockups and text frames to compare, drawings. A sketch is a drive of the `sketch` scope, with a kind (`prototype`, `mockup`, `drawing`), a status (`active`, `in review`, `settled`, `archived`) and variants. Agents of the shaping track or a bench write it; a human chooses a variant; a mission links it as a resource, so its coder reads it in `.minifactory/sketches/`; the outcome review compares the result with the chosen variant. For a terminal product, the chosen variant is a text frame, which becomes the outcome check itself.
 - **Outcome** is what a mission shows it did: terminal frames, screenshots, a benchmark, each pinned to a commit. Evidence at an older commit stays readable and does not count (Blume's rule).
 - **Human** is the human gate between a valid review and the merge, whatever it asks: an outcome review, where the human compares the evidence with the chosen variant, or a plain validation. It runs when something asks for it: the mission (`outcome_review = "visual"`), its pitch, the project's gate policy (every mission, or every change to some paths), or an agent that asks for a human. Otherwise a valid review merges the pull request at once. `v` approves and merges, `c` sends the mission back with what to change.
@@ -60,7 +61,7 @@ Sources ──► Triage ──► Shaping ──► Bet ──────► D
 
 ## Knowledge
 
-Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components; conventions, how the code is written here; libraries and tools, each with its radar ring; third parties: what it is made with, how, and what it depends on), the Decisions, the Questions and the Notes. It sits at the top of the sidebar because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
+Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components; conventions, how the code is written here; pitfalls, what breaks if you do not know it; libraries and tools, each with its radar ring; third parties: what it is made with, how, and what it depends on), and the Decisions that trace why both are as they are. It sits at the top of the sidebar because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
 
 ## The Bench
 
@@ -103,18 +104,38 @@ Cost is a page of its own. On top, the figures: the month against the last, a me
 
 ## Questions
 
-A question is its own family, not a note: it has a recipient and an end. It goes first to an agent that can answer it (the author of the mission, or the product role), then to the human. Its states are `open`, `answered` and `assumed`. A non-blocking question shows what the agent assumes if nobody answers (Blume's "If unanswered", DEC-0049); an assumed answer can still be contradicted (`c`), which reopens the work that relied on it. Closing a question says what the answer became: nothing beyond the session, a decision, a note or a ticket.
+A question is a ticket of type `QST`. It goes first to an agent that can answer it from the record (the author of the mission, or the product role), then to the human. It is blocking or not (DEC-0049); a non-blocking one shows what the agent assumes if nobody answers (Blume's "If unanswered"), and an assumed answer can still be contradicted (`c`), which reopens the work that relied on it. Closing it says where the answer goes, so the next session does not ask again: local to the mission, a decision, a term or a feature of the Product, a convention or a pitfall of the Architecture, or a ticket.
+
+Health counts the questions per mission, split by who answered. An agent that answered from the record means the knowledge existed and was not injected: an injection problem the optimizer can act on. Only the human could answer: the knowledge was missing.
+
+## Decisions
+
+A decision is the trace of a choice that matters, written to be read fast and in plain words:
+
+- what is decided, in one or two sentences;
+- **we gain**, **we risk**;
+- a **size**, `XS` to `XL`, with what it means ("1 mission, light lane");
+- "review it if": the condition that would make it wrong;
+- its kind: `product`, `architecture` or `process`.
+
+It carries a **delta**: drafts of the entries it writes in the Product and the Architecture (`+`, `~`, `-`). Accepting it applies the delta; the entries it adds are `proposed`, and a merged mission turns them `live`, with its evidence. A mission never adds an entry. A delta names the version of each entry it was written on; if another decision changed that entry first, accepting is refused and the decision goes back to draft. Superseding a decision undoes nothing: the new one carries the inverse delta.
+
+Not every change is a decision: the aim is to trace the moves that matter. Some moves need one. A bet is one: only an accepted decision authorizes a bet on a pitch, so `b` on a shaped pitch writes a proposed decision, and accepting it is the bet. A bench ends in one, and so does a question whose answer binds future work.
+
+## Research
+
+Research is what was learnt outside the code: a benchmark, a survey, a study, or a watch kept current. It has its finding, its sources, when it was last checked, and what it feeds: pitches, benches, sketches, decisions, a library or a tool. It goes `stale` after a period, or when a source changes; `r` asks a session to check it again. It sits under Discovery, beside the Bench that produces much of it.
 
 ## Gates
 
-Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passes unless a human refuses within two hours) or `auto`. The policy is in the factory's Settings; Enter cycles it. Activating a delivery (the bet), accepting a decision and cutting a release stay `human`; a policy never changes who the actor of a gate is (DEC-0010), only whether that actor must act.
+Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passes unless a human refuses within two hours) or `auto`. The policy is in the factory's Settings; Enter cycles it. Accepting a decision (and so a bet) and cutting a release stay `human`; a policy never changes who the actor of a gate is (DEC-0010), only whether that actor must act.
 
 ## The sidebar
 
 Home, Inbox and Tickets on top, then four sections, then Preferences. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
 
-- **Knowledge**: Product, Architecture, Decisions, Questions, Notes.
-- **Discovery**: Initiatives, Shaping, Sketches, Bench.
+- **Knowledge**: Product, Architecture, Decisions.
+- **Discovery**: Initiatives, Shaping, Research, Sketches, Bench.
 - **Build**: Deliveries, Missions, Checks, Releases.
 - **Factory**: Health, Cost, Sessions, Drives, Settings.
 
