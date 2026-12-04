@@ -21,7 +21,7 @@ The view must show all of it, the runs included, so the human never needs GitHub
 
 ## Choice
 
-**The flow of a mission.** `in progress` → `checks` → `in review` → `done`, with the outcome review of the factory prototype where it applies. A fix round returns the mission to `in progress`.
+**The flow of a mission.** `in progress` → `checks` → `in review` → `human` → `done`. `human` is the human gate before the merge, whatever it asks: an outcome review, or a plain validation. A mission goes through it only when something asks for one: the mission, its pitch, the project's gate policy, or an agent. Otherwise it goes from `in review` to `done`. A fix round returns the mission to `in progress`.
 
 **The pull request.** When the coder is done, minifactory pushes the mission branch and opens a pull request, one per mission. It writes the title and the body from the mission and the coder's report:
 
@@ -38,7 +38,7 @@ A later round updates the body. The pull request carries the label `minifactory`
 
 **The review.** The reviewer starts only when the run at the head passes. It reviews as DEC-0002 says, but does not run the checks again.
 
-**The merge.** A valid verdict makes minifactory merge the pull request through GitHub's API, by squash, unless the project's gate policy asks a human. When GitHub reports a conflict, the mission goes back to the coder for a merge round (DEC-0042).
+**The merge.** A valid verdict makes minifactory merge the pull request through GitHub's API, by squash. When the mission goes through `human`, the human's approval merges it instead, and a request for changes sends it back to the coder. When GitHub reports a conflict, the mission goes back to the coder for a merge round (DEC-0042).
 
 ## Consequences
 
@@ -50,5 +50,5 @@ A later round updates the body. The pull request carries the label `minifactory`
   - DEC-0042: a check that fails goes back to the coder instead of holding the mission.
 - The project depends on GitHub, and on a public repository for free runners. A private project pays for its runners or uses its own.
 - The view gets a Checks page under Factory, and PR and Checks tabs in a mission (`docs/prototypes/factory-shell.py`).
-- The mission gets the state `checks`.
+- The mission gets the states `checks` and `human`. `human` takes the place of the outcome review as a state: an outcome review is one kind of human gate.
 - A run is named by GitHub's run number; minifactory keeps no copy of the logs beyond what it puts in a fix item.

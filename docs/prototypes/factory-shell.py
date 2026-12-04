@@ -19,7 +19,9 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
                 that closes the ticket
   Deliveries    a goal and its missions (DEC-0048's initiative, renamed), born from a bet,
                 from the steward gathering tickets, or from the human; activating it is the bet
-  Outcome       what a mission shows it did, pinned to a commit; the review is optional
+  Human         the human gate before the merge, when the project or the mission asks for
+                one: an outcome review, or a plain validation
+  Outcome       what a mission shows it did, pinned to a commit
   Releases      a version gathers deliveries and missions; bump and notes from the deltas
   Signals       rates with their sample and percentile basis, measures, cost, clusters,
                 and the optimizer's proposals
@@ -73,7 +75,7 @@ G = {
     "planned": "○", "frozen": "◇", "candidate": "◉", "released": "●",
     "proposed": "◌", "building": "◍", "live": "●", "deprecated": "◐", "removed": "✕",
     "map": "▦", "pitch": "✧", "release": "⬡", "signal": "≈", "warn": "▲",
-    "outcome": "⊙", "workspace": "◫", "settled": "●", "active": "◍", "in review": "◉", "archived": "○",
+    "outcome": "⊙", "human": "◈", "workspace": "◫", "settled": "●", "active": "◍", "in review": "◉", "archived": "○",
     "trial": "◑", "adopted": "●", "dismissed": "✕",
 }
 if ASCII:
@@ -87,7 +89,7 @@ if ASCII:
         "planned": "o", "frozen": "=", "candidate": "@", "released": "*",
         "proposed": ".", "building": "~", "live": "*", "deprecated": "-", "removed": "x",
         "map": "M", "pitch": "?", "release": "R", "signal": "s", "warn": "!",
-        "outcome": "O", "workspace": "W", "settled": "*", "active": "~", "in review": "@", "archived": "o",
+        "outcome": "O", "human": "H", "workspace": "W", "settled": "*", "active": "~", "in review": "@", "archived": "o",
         "trial": "~", "adopted": "*", "dismissed": "x",
     })
 
@@ -309,6 +311,17 @@ CHECK_RUNS = [
 # The pull request minifactory opens for a mission: the title and body it writes from the
 # mission and the coder's report, and where the pull request stands.
 PULLS = {
+    "MIS-0015": {"number": 63, "state": "open", "title": "MIS-0015 Read standard input when no file is given",
+                 "labels": ["minifactory", "light lane"], "review": "valid; the human gate is a validation",
+                 "body": ["When no file is named, count standard input, so that wc-lite works at the end of a pipe.",
+                          "", "Map: + FEAT-0010.", "Checks passed (run #215). Review valid (SES-0029).",
+                          "Waits for a human validation before the merge: the project's gate policy asks one for "
+                          "every change to src/main.rs."]},
+    "MIS-0013": {"number": 62, "state": "open", "title": "MIS-0013 Print counts as an aligned table",
+                 "labels": ["minifactory", "light lane", "outcome-review"], "review": "valid; the human gate is an outcome review",
+                 "body": ["When several files are given, print one row per file and a total row, columns aligned.",
+                          "", "Map: + FEAT-0009.", "Checks passed, outcome recorded at 2d4e6f8. Review valid.",
+                          "Waits for an outcome review: compare the frames with the chosen variant of WSP-0001."]},
     "MIS-0010": {"number": 61, "state": "open", "title": "MIS-0010 Count words in Unicode text",
                  "labels": ["minifactory", "full lane"], "review": "waits for the checks",
                  "body": ["Count words by Unicode word boundaries, so that accented and non-Latin text is counted "
@@ -363,8 +376,12 @@ MISSIONS = [
      "lane": "light", "diff": "low", "age": "1h",
      "body": "Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the same counts.",
      "milestones": [("MIL-0005", True, "CRLF counted as one line end")], "touches": ["src/lib.rs"]},
-    {"id": "MIS-0013", "title": "Print counts as an aligned table", "state": "outcome", "lane": "light",
-     "diff": "low", "age": "7m", "needs": "outcome review",
+    {"id": "MIS-0015", "title": "Read standard input when no file is given", "state": "human", "lane": "light",
+     "diff": "low", "age": "2m", "needs": "validation", "gate": "validation",
+     "body": "When no file is named, count standard input, so that wc-lite works at the end of a pipe.",
+     "milestones": [("MIL-0020", True, "Standard input")], "touches": ["src/main.rs"]},
+    {"id": "MIS-0013", "title": "Print counts as an aligned table", "state": "human", "lane": "light",
+     "diff": "low", "age": "7m", "needs": "outcome review", "gate": "outcome review",
      "body": "When several files are given, print one row per file and a total row, columns aligned on the widest count.",
      "milestones": [("MIL-0018", True, "Table layout"), ("MIL-0019", True, "Total row")],
      "touches": ["src/main.rs"], "workspaces": ["WSP-0001"],
@@ -577,7 +594,7 @@ WORKSPACE_STYLE = {"active": "yellow", "in review": "accent", "settled": "green"
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
     "deliveries": [("state", ["draft", "active", "done", "abandoned"])],
-    "missions": [("state", ["draft", "ready", "running", "checks", "review", "outcome", "done"]), ("lane", ["light", "full"]),
+    "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]), ("lane", ["light", "full"]),
                  ("diff", ["low", "medium", "high"])],
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"])],
@@ -596,7 +613,7 @@ VIEW_FIELDS = {
 DEFAULT_VIEWS = {
     "deliveries": [("All", {}), ("Active", {"state": {"active"}}), ("Draft", {"state": {"draft"}}),
                     ("Done", {"state": {"done"}})],
-    "missions": [("All", {}), ("Active", {"state": {"running", "checks", "review", "outcome"}}), ("Backlog", {"state": {"draft", "ready"}}),
+    "missions": [("All", {}), ("Active", {"state": {"running", "checks", "review", "human"}}), ("Backlog", {"state": {"draft", "ready"}}),
                  ("Needs you", {"_needs": {True}}), ("Done", {"state": {"done"}})],
     "sessions": [("All", {}), ("Running", {"state": {"running"}}), ("Waiting", {"state": {"waiting"}}),
                  ("Ended", {"state": {"ended"}}), ("Failed", {"state": {"failed"}})],
@@ -1226,7 +1243,7 @@ MAP_SECTIONS = ["Identity", "Features", "Concepts"]
 SIGNAL_SECTIONS = ["Overview", "Cost", "Proposals", "Clusters"]
 
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
-                   ("checks", "Checks"), ("review", "In review"), ("outcome", "Outcome"), ("done", "Done")]
+                   ("checks", "Checks"), ("review", "In review"), ("human", "Human"), ("done", "Done")]
 SESSION_COLUMNS = [("running", "Running"), ("waiting", "Waiting"), ("ended", "Ended"), ("failed", "Failed")]
 
 # ---------------------------------------------------------------- colours and drawing
@@ -1248,7 +1265,7 @@ SETTINGS = {"theme": 0, "motion": True, "backdrop": True}
 # human waits for you, veto passes after a delay unless you stop it, auto passes at once.
 GATE_POLICIES = ["human", "veto 2h", "auto"]
 GATES = [["Activate a delivery (the bet)", "human"], ["Accept a decision", "human"],
-         ["Validate a mission", "veto 2h"], ["Merge a pull request on a valid review", "auto"], ["Triage a ticket", "auto"], ["Outcome review", "human"],
+         ["Validate a mission", "veto 2h"], ["Merge a pull request on a valid review", "auto"], ["Triage a ticket", "auto"], ["Human gate before the merge", "human"],
          ["Freeze a release", "auto"], ["Cut a release", "human"], ["Start an optimizer trial", "veto 2h"]]
 PAIRNO = {}
 RICH = [True]
@@ -1369,7 +1386,7 @@ def mmark(m):
     if m.get("held"):
         return G["held"], "orange"
     return G[m["state"]], {"draft": "dim", "ready": "dim", "running": "yellow", "checks": "accent", "review": "violet",
-                           "outcome": "accent", "done": "green"}[m["state"]]
+                           "human": "accent", "done": "green"}[m["state"]]
 
 
 def smark(s):
@@ -1427,8 +1444,8 @@ def inbox():
             items.append(("mission", m["id"], m["title"], "draft to validate", m))
         if m.get("held"):
             items.append(("mission", m["id"], m["title"], "held: " + m["held"], m))
-        if m["state"] == "outcome":
-            items.append(("mission", m["id"], m["title"], "outcome to review", m))
+        if m["state"] == "human":
+            items.append(("mission", m["id"], m["title"], f"{m['gate']} waits on you", m))
     for pt in PITCHES:
         if pt["state"] == "shaped":
             items.append(("pitch", pt["id"], pt["title"], "shaped: bet or drop", pt))
@@ -1830,8 +1847,8 @@ class App:
             line, st = f"{live['role']} {live['id']}" + (f" {G['dot']} {m['round']}" if m.get("round") else ""), "dim"
         elif m["state"] == "draft":
             line, st = "to validate", "accent"
-        elif m["state"] == "outcome":
-            line, st = "outcome waits on you", "accent"
+        elif m["state"] == "human":
+            line, st = f"{m['gate']} waits on you", "accent"
         elif m["state"] == "ready":
             line, st = m.get("note", ""), "dim"
         elif m["state"] == "checks":
@@ -2751,7 +2768,7 @@ class App:
         if side:
             self.mission_side(win, m, w - side - 1, side)
         keys = [("⏎", "send"), ("esc", "cancel")] if self.input is not None else \
-            ([("v", "approve outcome"), ("c", "request changes")] if m["state"] == "outcome" else []) + \
+            ([("v", "approve"), ("c", "request changes")] if m["state"] == "human" else []) + \
             [("tab", "next tab"), ("↑↓", "select"), ("⏎", "open"), ("a", "answer"), ("h", "hold"), ("x", "abandon"), ("esc", "close")]
         keys_line(win, h - 1, 2, keys)
 
@@ -2800,7 +2817,7 @@ class App:
         h, w = win.getmaxyx()
         o = m["outcome"]
         put(win, 0, 0, clip(o["sentence"], w - 1), C["fg"] | curses.A_BOLD)
-        put(win, 1, 0, clip(f"Outcome review: {o['why']}", w - 1), C["accent"] if m["state"] == "outcome" else C["dim"])
+        put(win, 1, 0, clip(f"Outcome review: {o['why']}", w - 1), C["accent"] if m["state"] == "human" else C["dim"])
         y, x, row_h = 3, 0, 0
         for kind, title, commit, current, lines in o["evidence"]:
             cw = min(w - 1, max(30, max(len(line) for line in lines) + 6))
@@ -2958,7 +2975,7 @@ class App:
     def mission_side(self, win, m, x, w):
         g, gs = mmark(m)
         label = {"draft": "Draft", "ready": "Ready", "running": "In progress", "checks": "Checks", "review": "In review",
-                 "outcome": "Outcome review", "done": "Done"}[m["state"]]
+                 "human": "Human: " + m.get("gate", ""), "done": "Done"}[m["state"]]
         rows = [(g, gs, label + (" · held" if m.get("held") else ""), "fg")]
         if m.get("needs"):
             rows.append((G["needs"], "accent", "Waits on you", "accent"))
@@ -4007,9 +4024,9 @@ class App:
             return
         obj, kind = t["obj"], t["kind"]
         cmd = None
-        if kind == "mission" and obj["state"] == "outcome" and key in "vc":
-            cmd = {"v": f"minifactory outcome approve {obj['id']}",
-                   "c": f"minifactory outcome changes {obj['id']} \"<what to change>\""}[key]
+        if kind == "mission" and obj["state"] == "human" and key in "vc":
+            cmd = {"v": f"minifactory mission approve {obj['id']}   (merges PR #{PULLS.get(obj['id'], {}).get('number', '?')})",
+                   "c": f"minifactory mission changes {obj['id']} \"<what to change>\""}[key]
         elif kind == "mission":
             cmd = {"v": f"minifactory mission ready {obj['id']}" if obj["state"] == "draft" else None,
                    "h": f"minifactory mission hold {obj['id']} \"<reason>\"",

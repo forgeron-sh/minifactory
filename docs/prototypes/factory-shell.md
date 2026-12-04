@@ -42,17 +42,18 @@ The code and what runs against it (tests, checks, outcome checks) stay in the tr
 ## The flow
 
 ```
-Sources ──► Triage ──► Shaping ──► Bet ──────► Delivery ─► Missions ─► Outcome review ─► Release
- users,      tickets    pitch,      a human     active      coder,      optional,          a human
- issues,     accepted   workspaces, activates   DLV         reviewer    human              cuts it
- agents      or not     research    it
+Sources ──► Triage ──► Shaping ──► Bet ──────► Delivery ─► Missions ─► Human ─────────► Release
+ users,      tickets    pitch,      a human     active      coder,      optional:          a human
+ issues,     accepted   workspaces, activates   DLV         checks,     outcome review     cuts it
+ agents      or not     research    it                      reviewer    or validation
 ```
 
 - **Sources.** A GitHub issue, a user's feedback, a review finding, an incident or an agent writes a ticket in `triage`. The Inbox shows them; a human accepts one into the backlog (`v`) or refuses it with a reason (`x`).
 - **Two paths from the backlog.** Product work goes to shaping: a pitch links the requests it answers. Technical work does not need a pitch: the steward gathers tickets into a draft delivery, or a human writes a mission that closes one (`l`).
 - **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a sketch, rabbit holes, no-gos, the map delta it proposes, its research notes and its workspaces. A human bets on a shaped pitch: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
 - **Workspaces** are where the product is built before the code: prototypes and concepts. A workspace is a drive of the `workspace` scope, with a kind, a status (`active`, `in review`, `settled`, `archived`) and variants. Agents of the shaping track write it; a human chooses a variant; a mission links it as a resource, so its coder reads it in `.minifactory/workspaces/`; the outcome review compares the result with the chosen variant. For a terminal product, the chosen variant is a text frame, which becomes the outcome check itself.
-- **Outcome** is what a mission shows it did: terminal frames, screenshots, a benchmark, each pinned to a commit. Evidence at an older commit stays readable and does not count (Blume's rule). The **Outcome review** is an optional human step between the review and the merge. It runs when something asks for it: the mission (`outcome_review = "visual"`), its pitch, a project setting that sends every mission there, or an agent that asks for a human. Otherwise the mission goes from a valid review to the merge as today.
+- **Outcome** is what a mission shows it did: terminal frames, screenshots, a benchmark, each pinned to a commit. Evidence at an older commit stays readable and does not count (Blume's rule).
+- **Human** is the human gate between a valid review and the merge, whatever it asks: an outcome review, where the human compares the evidence with the chosen variant, or a plain validation. It runs when something asks for it: the mission (`outcome_review = "visual"`), its pitch, the project's gate policy (every mission, or every change to some paths), or an agent that asks for a human. Otherwise a valid review merges the pull request at once. `v` approves and merges, `c` sends the mission back with what to change.
 - **Release** gathers deliveries and missions. Its bump and the skeleton of its notes are computed from the map deltas of its missions, as Changesets computes them from intent recorded with the work; its Fixed list comes from the tickets its missions close. Frozen, its unfinished missions slip to the next release (Linear's default). A candidate's outcome checks run on its exact commit. Cutting it is a human gate; the factory then makes the tag and the GitHub release, which is a view, never the source.
 
 ## Stack and the Bench
@@ -75,12 +76,12 @@ Signals are about the factory, not the code.
 
 ## Checks
 
-The repository is public, so GitHub's runners are free, and the factory uses GitHub officially. A mission's flow becomes: in progress, **checks**, in review, merged (DEC-0064 proposes it).
+The repository is public, so GitHub's runners are free, and the factory uses GitHub officially. A mission's flow becomes: in progress, **checks**, in review, **human** when a gate asks for one, merged (DEC-0064 proposes it).
 
 - When the coder is done, minifactory pushes the branch and opens a pull request. It writes the title and body from the mission and the coder's report: milestones, closed tickets, map delta, fix rounds. The PR tab of a mission shows it.
 - GitHub Actions runs the project's workflow on the merged result (`refs/pull/N/merge`). Jobs run side by side unless one `needs` another; `if` skips a job; a `matrix` runs it once per value.
 - A failure goes back to the coder as a fix round. No agent reads it first: the fix item carries the failing job's log, and the coder reads it.
-- The reviewer starts only when the checks pass at the pull request's head. A valid verdict makes minifactory merge the pull request; a conflict goes back to the coder (DEC-0042).
+- The reviewer starts only when the checks pass at the pull request's head. A valid verdict makes minifactory merge the pull request, or wait for the human gate first; a conflict goes back to the coder (DEC-0042).
 
 The Checks page lists the workflow runs, newest first, each with a strip of its jobs and what it led to. A run opens on its graph, drawn as GitHub Actions draws a workflow: a column per stage, a line from what a job needs to the job, a skipped job greyed with its condition. Logs shows each job's output, Sent back what the coder got, `ci.yml` the workflow. A mission has a PR tab and a Checks tab.
 
