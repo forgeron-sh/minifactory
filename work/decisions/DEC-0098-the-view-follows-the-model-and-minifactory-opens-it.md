@@ -1,7 +1,8 @@
 +++
 id = "DEC-0098"
 title = "The view follows today's model: Notes for Notebooks, a Project page, the next command on every record, phases of a running mission, the missing gates as acts, fuller tickets; `minifactory` alone opens the view in a configured project and says so when there is none"
-status = "accepted"
+status = "superseded"
+superseded_by = ["DEC-0067", "DEC-0082"]
 kind = "architecture"
 +++
 

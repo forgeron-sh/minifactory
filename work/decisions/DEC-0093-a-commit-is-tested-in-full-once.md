@@ -1,7 +1,8 @@
 +++
 id = "DEC-0093"
 title = "A commit is tested in full once; the reviewer, the fixer and the orchestrator reuse the recorded result, and CI is the run of record of a merge"
-status = "accepted"
+status = "superseded"
+superseded_by = ["DEC-0064", "DEC-0085"]
 kind = "process"
 +++
 
