@@ -2,6 +2,7 @@
 id = "DEC-0044"
 title = "The end of a session and its kept log are recorded in one write: both refs move in one transaction, or neither does"
 status = "accepted"
+amended_by = ["DEC-0100"]
 kind = "architecture"
 +++
 

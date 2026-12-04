@@ -2,6 +2,7 @@
 id = "DEC-0006"
 title = "Missions, decisions and conversation live in git refs, like an external service"
 status = "accepted"
+amended_by = ["DEC-0100"]
 kind = "architecture"
 +++
 

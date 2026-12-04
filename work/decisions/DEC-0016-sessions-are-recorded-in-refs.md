@@ -2,6 +2,7 @@
 id = "DEC-0016"
 title = "Each agent session that run launches is an entity in the refs, with a heartbeat, so anyone can see what runs"
 status = "accepted"
+amended_by = ["DEC-0100", "DEC-0102"]
 kind = "architecture"
 +++
 
