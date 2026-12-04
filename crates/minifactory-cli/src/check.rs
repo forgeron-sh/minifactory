@@ -65,6 +65,7 @@ pub fn mission(id: &str, base: Option<&str>) -> anyhow::Result<Output> {
     let lock_before = git.show(&fork, "Cargo.lock");
     let lock_after = git.show("HEAD", "Cargo.lock");
     let breaches = mission_check::check(&MissionCheck {
+        folder: &folder,
         touches: &mission.touches,
         milestones: mission.milestones,
         changed: &changed,

@@ -181,12 +181,20 @@ fn a_file_outside_touches_is_named() {
 #[test]
 fn the_missions_own_folder_is_inside_whatever_touches_says() {
     let mut world = World::good();
-    world.changed.push(changed("work/missions/MIS-0001-t/report.md"));
-    world.changed.push(changed("work/missions/MIS-0001-t/notes/checks.md"));
+    world
+        .changed
+        .push(changed("work/missions/MIS-0001-t/report.md"));
+    world
+        .changed
+        .push(changed("work/missions/MIS-0001-t/notes/checks.md"));
     assert_eq!(world.check(), []);
     // Another mission's folder, or one whose name only starts the same, is not.
-    world.changed.push(changed("work/missions/MIS-0001-tx/report.md"));
-    world.changed.push(changed("work/missions/MIS-0002-u/report.md"));
+    world
+        .changed
+        .push(changed("work/missions/MIS-0001-tx/report.md"));
+    world
+        .changed
+        .push(changed("work/missions/MIS-0002-u/report.md"));
     assert_eq!(world.check().len(), 2);
 }
 

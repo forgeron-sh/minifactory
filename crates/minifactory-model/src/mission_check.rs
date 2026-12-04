@@ -35,6 +35,9 @@ pub struct SourcePair {
 /// Everything the check reads.
 #[derive(Debug, Clone, Copy)]
 pub struct MissionCheck<'a> {
+    /// The mission's own folder, where the coder writes its report and notes: inside,
+    /// whatever `touches` says.
+    pub folder: &'a str,
     pub touches: &'a [String],
     /// How many milestones the mission lists.
     pub milestones: usize,
@@ -191,8 +194,10 @@ pub fn check(input: &MissionCheck<'_>) -> Vec<Breach> {
     found
 }
 
-fn inside(touches: &[String], path: &str) -> bool {
-    touches.iter().any(|touch| glob::matches(touch, path))
+fn inside(input: &MissionCheck<'_>, path: &str) -> bool {
+    path.strip_prefix(input.folder)
+        .is_some_and(|rest| rest.starts_with('/'))
+        || input.touches.iter().any(|touch| glob::matches(touch, path))
 }
 
 fn outside_touches(input: &MissionCheck<'_>) -> Vec<Breach> {
@@ -200,7 +205,7 @@ fn outside_touches(input: &MissionCheck<'_>) -> Vec<Breach> {
         .changed
         .iter()
         .flat_map(|changed| std::iter::once(changed.path.as_str()).chain(changed.from.as_deref()))
-        .filter(|path| !inside(input.touches, path))
+        .filter(|path| !inside(input, path))
         .collect();
     paths
         .into_iter()
