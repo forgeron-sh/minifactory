@@ -29,7 +29,7 @@ pub(super) fn draw_tabs(frame: &mut Frame<'_>, win: Rect, app: &App, page: ViewP
     let views = app.views_of(page);
     let current = app.current_index(page);
     let hint = format!(
-        "[ ] view   n new   e edit   d {}",
+        "Tab view   n new   e edit   d {}",
         if app.d_acts() { "done" } else { "delete" }
     );
     let hint_x = win.width.saturating_sub(2 + width_of(&hint));

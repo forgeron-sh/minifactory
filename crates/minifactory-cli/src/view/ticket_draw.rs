@@ -120,11 +120,6 @@ fn mission_props(
             mission.state.as_str(),
         ),
         prop(
-            Icon::Lane,
-            Tone::Dim,
-            word(definition.lane.map(|lane| format!("{lane} lane"))),
-        ),
-        prop(
             Mark::Bars(if bars.is_empty() {
                 "▯▯▯".to_owned()
             } else {

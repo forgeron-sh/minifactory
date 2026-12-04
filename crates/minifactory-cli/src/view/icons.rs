@@ -87,12 +87,12 @@ pub enum Icon {
     Session,
     Note,
     Arrow,
-    Lane,
     Initiative,
     Mission,
     Question,
     Alert,
-    Settings,
+    /// One person's display choices (DEC-0074).
+    Preferences,
     Branch,
     Merge,
     Commit,
@@ -111,11 +111,15 @@ pub enum Icon {
     V,
     Lt,
     Rt,
+    /// Where a divider meets the top of a frame.
+    Tt,
+    /// Where a divider meets the bottom of a frame.
+    Bt,
 }
 
 impl Icon {
     #[cfg(test)]
-    pub const ALL: [Self; 51] = [
+    pub const ALL: [Self; 52] = [
         Self::Draft,
         Self::Ready,
         Self::Running,
@@ -143,12 +147,11 @@ impl Icon {
         Self::Session,
         Self::Note,
         Self::Arrow,
-        Self::Lane,
         Self::Initiative,
         Self::Mission,
         Self::Question,
         Self::Alert,
-        Self::Settings,
+        Self::Preferences,
         Self::Branch,
         Self::Merge,
         Self::Commit,
@@ -167,6 +170,8 @@ impl Icon {
         Self::V,
         Self::Lt,
         Self::Rt,
+        Self::Tt,
+        Self::Bt,
     ];
 
     /// The glyph in `set`: the prototype's `G` map, with its Nerd Font overrides and its
@@ -211,12 +216,11 @@ impl Icon {
             Self::Session => ("\u{f120}", "▸", ">"),
             Self::Note => ("\u{f02d}", "✎", "n"),
             Self::Arrow => ("›", "›", ">"),
-            Self::Lane => ("\u{f0c9}", "≡", "="),
             Self::Initiative => ("\u{f135}", "▲", "%"),
             Self::Mission => ("\u{f0ae}", "◆", "M"),
             Self::Question => ("\u{f128}", "?", "?"),
             Self::Alert => ("\u{f071}", "!", "!"),
-            Self::Settings => ("\u{f013}", "◈", "*"),
+            Self::Preferences => ("\u{f1de}", "≡", "="),
             Self::Branch => ("\u{e0a0}", "·", "-"),
             Self::Merge => ("\u{f419}", "✓", "v"),
             Self::Commit => ("\u{f417}", "·", "-"),
@@ -235,6 +239,8 @@ impl Icon {
             Self::V => ("│", "│", "|"),
             Self::Lt => ("├", "├", "+"),
             Self::Rt => ("┤", "┤", "+"),
+            Self::Tt => ("┬", "┬", "+"),
+            Self::Bt => ("┴", "┴", "+"),
         }
     }
 }

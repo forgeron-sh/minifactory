@@ -1,4 +1,5 @@
-//! The Project page (DEC-0098): how the project is set up, as data. Every fact is read by
+//! How the project is set up, as data: what the warning line under the project row is
+//! made of (DEC-0098). Every fact is read by
 //! the code the commands use (`init`, `sync`, `run --dry-run`, `rules check`), so the page
 //! and the commands cannot disagree. Pure of the screen, so it is tested without one.
 
@@ -52,12 +53,12 @@ pub struct Project {
 }
 
 impl Project {
-    /// What the sidebar's count shows: one per fault the warning line speaks of.
+    /// One per fault the warning line speaks of.
     pub fn count(&self) -> usize {
         usize::from(self.no_authority) + usize::from(self.unsent > 0) + self.cannot_run.len()
     }
 
-    /// The warning line under the project selector, without its `! ` and `· Project`: the
+    /// The warning line under the project selector, without its `! `: the
     /// first fault in the order authority, unsent writes, roles, and how many more follow.
     pub fn warning(&self) -> Option<String> {
         let (first, size) = if self.no_authority {
@@ -79,34 +80,6 @@ impl Project {
             format!("{first} +{more}")
         })
     }
-
-    /// The page as lines to draw: a section's title, its items, the command under an item
-    /// that has one, and a blank line between sections.
-    pub fn lines(&self) -> Vec<Line> {
-        let mut lines = Vec::new();
-        for (at, section) in self.sections.iter().enumerate() {
-            if at > 0 {
-                lines.push(Line::Blank);
-            }
-            lines.push(Line::Title(section.title));
-            for item in &section.items {
-                lines.push(Line::Item(item.clone()));
-                if let Some(next) = &item.next {
-                    lines.push(Line::Next(next.clone()));
-                }
-            }
-        }
-        lines
-    }
-}
-
-/// One line of the drawn page.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Line {
-    Blank,
-    Title(&'static str),
-    Item(Item),
-    Next(String),
 }
 
 impl Item {

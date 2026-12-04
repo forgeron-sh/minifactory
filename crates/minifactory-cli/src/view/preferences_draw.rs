@@ -1,4 +1,4 @@
-//! The Settings page of key `,`, drawn (DEC-0062): the six themes with a swatch of their
+//! The Preferences page, at the bottom of the sidebar, drawn (DEC-0062, DEC-0074): the six themes with a swatch of their
 //! ten steps, the two switches of the home page, and the icon set.
 
 use ratatui::Frame;
@@ -6,6 +6,7 @@ use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 
 use super::app::{App, Focus};
+use super::blocks::head;
 use super::draw::{Pal, clip, put, topbar, width_of};
 use super::icons::Icon;
 use super::pages::Page;
@@ -57,15 +58,36 @@ fn swatch(pal: Pal, theme: Theme, k: usize) -> Style {
         .map_or_else(Style::new, |colour| Style::new().fg(colour))
 }
 
-pub(super) fn draw_settings(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
-    topbar(frame, win, "Settings", None, pal);
+pub(super) fn draw_preferences(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
+    topbar(frame, win, "Preferences", None, pal);
     let rows = rows_of(win.height);
-    let selected = app.cursor_of(Page::Settings).list;
+    let selected = app.cursor_of(Page::Preferences).list;
     let focus = app.focus == Focus::Content;
     let look = app.look;
-    put(frame, win, 2, rows.theme_head, "THEME", pal.faint());
-    put(frame, win, 2, rows.home_head, "HOME PAGE", pal.faint());
-    put(frame, win, 2, rows.display_head, "DISPLAY", pal.faint());
+    head(
+        frame,
+        win,
+        rows.theme_head,
+        "Theme",
+        "the colours of every page",
+        pal,
+    );
+    head(
+        frame,
+        win,
+        rows.home_head,
+        "Home page",
+        "what moves behind Home",
+        pal,
+    );
+    head(
+        frame,
+        win,
+        rows.display_head,
+        "Display",
+        "the glyphs the view draws with",
+        pal,
+    );
     // The width the swatch takes: ten steps of two cells.
     let swatch_x = win.width.saturating_sub(26);
     for (at, theme) in Theme::ALL.into_iter().enumerate() {

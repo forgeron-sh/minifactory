@@ -9,51 +9,40 @@ use minifactory_model::{
 use super::icons::Icon;
 use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 
-/// The pages this mission builds, in the order of the sidebar.
+/// The pages that are built, in the order of the sidebar (DEC-0076). A page of DEC-0076
+/// whose records do not exist yet has no variant: its slot in [`SLOTS`] says so, and the
+/// mission that builds its records adds it here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Home,
     Inbox,
     Initiatives,
+    Decisions,
     Missions,
     Sessions,
     Drives,
-    Notes,
-    Decisions,
-    Questions,
-    Project,
-    Settings,
+    Preferences,
 }
 
 impl Page {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 8] = [
         Self::Home,
         Self::Inbox,
         Self::Initiatives,
+        Self::Decisions,
         Self::Missions,
         Self::Sessions,
         Self::Drives,
-        Self::Notes,
-        Self::Decisions,
-        Self::Questions,
-        Self::Project,
-        Self::Settings,
+        Self::Preferences,
     ];
 
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Home => "Home",
-            Self::Inbox => "Inbox",
-            Self::Initiatives => "Initiatives",
-            Self::Missions => "Missions",
-            Self::Sessions => "Sessions",
-            Self::Drives => "Drives",
-            Self::Notes => "Notes",
-            Self::Decisions => "Decisions",
-            Self::Questions => "Questions",
-            Self::Project => "Project",
-            Self::Settings => "Settings",
-        }
+    /// The slot that declares the page.
+    pub fn slot(self) -> Option<&'static Slot> {
+        SLOTS.iter().find(|slot| slot.page == Some(self))
+    }
+
+    pub fn title(self) -> &'static str {
+        self.slot().map_or("", |slot| slot.name)
     }
 
     /// The mark of the sidebar's entry.
@@ -62,61 +51,165 @@ impl Page {
             Self::Home => Icon::Home,
             Self::Inbox => Icon::Needs,
             Self::Initiatives => Icon::Initiative,
+            Self::Decisions => Icon::Decision,
             Self::Missions => Icon::Running,
             Self::Sessions => Icon::Session,
             Self::Drives => Icon::Drive,
-            Self::Notes => Icon::Note,
-            Self::Decisions => Icon::Decision,
-            Self::Questions => Icon::Wait,
-            Self::Project => Icon::File,
-            Self::Settings => Icon::Settings,
+            Self::Preferences => Icon::Preferences,
         }
     }
 
-    /// The key that shows the page: DEC-0060's numbers, `0` for Project and `,` for
-    /// Settings (DEC-0098).
-    pub const fn key(self) -> char {
-        match self {
-            Self::Home => '1',
-            Self::Inbox => '2',
-            Self::Initiatives => '3',
-            Self::Missions => '4',
-            Self::Sessions => '5',
-            Self::Drives => '6',
-            Self::Notes => '7',
-            Self::Decisions => '8',
-            Self::Questions => '9',
-            Self::Project => '0',
-            Self::Settings => ',',
-        }
-    }
-
-    pub fn from_key(c: char) -> Option<Self> {
-        Self::ALL.into_iter().find(|page| page.key() == c)
-    }
-
-    /// Whether the page can be a board and a list (`t`).
+    /// Whether the page can be a board and a list (`t`, DEC-0081).
     pub const fn has_layouts(self) -> bool {
         match self {
             Self::Missions | Self::Sessions => true,
             Self::Home
             | Self::Inbox
             | Self::Initiatives
-            | Self::Drives
-            | Self::Notes
             | Self::Decisions
-            | Self::Questions
-            | Self::Project
-            | Self::Settings => false,
+            | Self::Drives
+            | Self::Preferences => false,
         }
     }
 
-    pub fn index(self) -> usize {
-        Self::ALL.iter().position(|page| *page == self).unwrap_or(0)
+    /// The number on the right of the sidebar's entry.
+    pub fn count(self, snapshot: &Snapshot) -> Option<usize> {
+        match self {
+            Self::Home | Self::Preferences => None,
+            Self::Inbox => Some(inbox_count(snapshot)),
+            Self::Initiatives => Some(snapshot.ledger.initiatives.len()),
+            Self::Decisions => Some(snapshot.ledger.decisions.len()),
+            Self::Missions => Some(snapshot.missions.len()),
+            Self::Sessions => Some(snapshot.sessions.len()),
+            Self::Drives => Some(snapshot.ledger.drives.len()),
+        }
     }
 }
 
-/// How a page with both shows its records.
+/// Where a slot sits in the sidebar (DEC-0076).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// Home and Inbox.
+    Top,
+    /// Initiatives, Decisions and Tickets, after a blank row.
+    Steer,
+    Knowledge,
+    Discovery,
+    Build,
+    Factory,
+    /// Preferences, apart: one person's, not the factory's.
+    Bottom,
+}
+
+impl Group {
+    /// The name drawn above the group's pages, for the four sections.
+    pub const fn title(self) -> Option<&'static str> {
+        match self {
+            Self::Knowledge => Some("Knowledge"),
+            Self::Discovery => Some("Discovery"),
+            Self::Build => Some("Build"),
+            Self::Factory => Some("Factory"),
+            Self::Top | Self::Steer | Self::Bottom => None,
+        }
+    }
+}
+
+/// A page of DEC-0076's table, declared once: the sidebar, the digits and the help read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slot {
+    pub name: &'static str,
+    pub group: Group,
+    pub key: Option<char>,
+    /// The page once it is built; until then the slot is not shown and its key says so.
+    pub page: Option<Page>,
+    /// A ticket type's page: shown under Tickets only while Tickets or one of them is open.
+    pub ticket_type: bool,
+}
+
+const fn slot(name: &'static str, group: Group, key: Option<char>, page: Option<Page>) -> Slot {
+    Slot {
+        name,
+        group,
+        key,
+        page,
+        ticket_type: false,
+    }
+}
+
+const fn ticket_type(name: &'static str) -> Slot {
+    Slot {
+        name,
+        group: Group::Steer,
+        key: None,
+        page: None,
+        ticket_type: true,
+    }
+}
+
+/// Every page of DEC-0076, in the sidebar's order, with its digit and whether it is built.
+pub const SLOTS: [Slot; 29] = [
+    slot("Home", Group::Top, Some('1'), Some(Page::Home)),
+    slot("Inbox", Group::Top, Some('2'), Some(Page::Inbox)),
+    // The page of DEC-0048's initiatives, until MIS-0126 splits them into deliveries and
+    // the strategic initiatives of DEC-0063.
+    slot(
+        "Initiatives",
+        Group::Steer,
+        Some('3'),
+        Some(Page::Initiatives),
+    ),
+    slot("Decisions", Group::Steer, None, Some(Page::Decisions)),
+    slot("Tickets", Group::Steer, Some('4'), None),
+    ticket_type("Questions"),
+    ticket_type("Bugs"),
+    ticket_type("Incidents"),
+    ticket_type("Risks"),
+    ticket_type("Debt"),
+    ticket_type("Tasks"),
+    ticket_type("Requests"),
+    slot("Product", Group::Knowledge, Some('5'), None),
+    slot("Architecture", Group::Knowledge, None, None),
+    slot("Shaping", Group::Discovery, Some('6'), None),
+    slot("Research", Group::Discovery, None, None),
+    slot("Sketches", Group::Discovery, None, None),
+    slot("Bench", Group::Discovery, None, None),
+    slot("Deliveries", Group::Build, None, None),
+    slot("Missions", Group::Build, Some('7'), Some(Page::Missions)),
+    slot("Checks", Group::Build, None, None),
+    slot("Releases", Group::Build, None, None),
+    slot("Production", Group::Factory, Some('8'), None),
+    slot("Health", Group::Factory, Some('9'), None),
+    slot("Cost", Group::Factory, Some('0'), None),
+    slot("Sessions", Group::Factory, None, Some(Page::Sessions)),
+    slot("Drives", Group::Factory, None, Some(Page::Drives)),
+    slot("Settings", Group::Factory, None, None),
+    slot("Preferences", Group::Bottom, None, Some(Page::Preferences)),
+];
+
+/// The slot a digit names.
+pub fn slot_of_key(c: char) -> Option<&'static Slot> {
+    SLOTS.iter().find(|slot| slot.key == Some(c))
+}
+
+/// Whether the ticket types' pages show: while Tickets or one of them is open.
+fn tickets_open(current: Page) -> bool {
+    current
+        .slot()
+        .is_some_and(|slot| slot.ticket_type || slot.name == "Tickets")
+}
+
+/// One row of the sidebar's list of pages.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Line {
+    /// A blank row: between the top pages and the rest, before each section's name, and
+    /// before Preferences. The first rows to go when the list does not fit.
+    Blank,
+    /// A section's name.
+    Title(&'static str),
+    Entry(Entry),
+}
+
+/// How a page shows the records it has (DEC-0081).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Layout {
     Board,
@@ -153,67 +246,72 @@ pub struct Entry {
     pub count: Option<usize>,
 }
 
-/// The sidebar below the project's name: the top pages, the Workshop and Ledger pages, and
-/// the two counts at the bottom.
+/// The sidebar below the project's name: the rows of its pages, and the two counts at the
+/// bottom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sidebar {
     pub project: String,
-    pub top: Vec<Entry>,
-    pub workshop: Vec<Entry>,
-    pub ledger: Vec<Entry>,
-    /// The line under the project selector, when the project has a fault (DEC-0098).
+    pub lines: Vec<Line>,
+    /// The line under the project selector, when the project has a fault.
     pub warning: Option<String>,
     pub running: usize,
     pub queued: usize,
 }
 
-pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
-    let entry = |page, count| Entry { page, count };
+impl Sidebar {
+    /// The pages in the order the sidebar lists them.
+    pub fn pages(&self) -> Vec<Page> {
+        self.lines
+            .iter()
+            .filter_map(|line| match line {
+                Line::Entry(entry) => Some(entry.page),
+                Line::Blank | Line::Title(_) => None,
+            })
+            .collect()
+    }
+
+    /// The lines for `rows` rows: every line when they fit, else without the blank rows
+    /// (DEC-0076).
+    pub fn fitted(&self, rows: usize) -> Vec<Line> {
+        if self.lines.len() <= rows {
+            self.lines.clone()
+        } else {
+            self.lines
+                .iter()
+                .filter(|line| !matches!(line, Line::Blank))
+                .cloned()
+                .collect()
+        }
+    }
+}
+
+/// The sidebar with `current` open: the built pages of [`SLOTS`] by group, a section's name
+/// over the first page it shows, and nothing for a section with no page built.
+pub fn sidebar(snapshot: &Snapshot, current: Page) -> Sidebar {
+    let mut lines = Vec::new();
+    let mut group = Group::Top;
+    for slot in &SLOTS {
+        let Some(page) = slot.page else {
+            continue;
+        };
+        if slot.ticket_type && !tickets_open(current) {
+            continue;
+        }
+        if slot.group != group {
+            group = slot.group;
+            lines.push(Line::Blank);
+            if let Some(title) = group.title() {
+                lines.push(Line::Title(title));
+            }
+        }
+        lines.push(Line::Entry(Entry {
+            page,
+            count: page.count(snapshot),
+        }));
+    }
     Sidebar {
         project: snapshot.repo.clone(),
-        top: vec![
-            entry(Page::Home, None),
-            entry(Page::Inbox, Some(count(snapshot, Section::Waiting))),
-        ],
-        workshop: vec![
-            entry(Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
-            entry(Page::Missions, Some(snapshot.missions.len())),
-            entry(Page::Sessions, Some(snapshot.sessions.len())),
-        ],
-        ledger: vec![
-            entry(Page::Drives, Some(snapshot.ledger.drives.len())),
-            entry(
-                Page::Notes,
-                Some(
-                    snapshot
-                        .ledger
-                        .notes
-                        .iter()
-                        .filter(|note| note.live)
-                        .count(),
-                ),
-            ),
-            entry(Page::Decisions, Some(snapshot.ledger.decisions.len())),
-            entry(
-                Page::Questions,
-                Some(
-                    snapshot
-                        .ledger
-                        .questions
-                        .iter()
-                        .filter(|question| question.answer.is_none())
-                        .count(),
-                ),
-            ),
-            entry(
-                Page::Project,
-                snapshot
-                    .project
-                    .as_ref()
-                    .map(super::project::Project::count)
-                    .filter(|n| *n > 0),
-            ),
-        ],
+        lines,
         warning: snapshot
             .project
             .as_ref()
@@ -221,6 +319,15 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
         running: snapshot.running.len(),
         queued: snapshot.queued.len(),
     }
+}
+
+/// How many records the Inbox lists, each once (DEC-0083).
+pub fn inbox_count(snapshot: &Snapshot) -> usize {
+    inbox(snapshot, snapshot.read_at)
+        .iter()
+        .map(|row| row.id.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
 }
 
 /// Home's counts line. `need you` and `queued` are what `status` and `view --all` count;
@@ -293,6 +400,14 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
                 _ => state.to_owned(),
             },
             "initiative" => "draft initiative".to_owned(),
+            // A raised alert: its level says how soon.
+            "alert" => snapshot
+                .ledger
+                .notes
+                .iter()
+                .find(|note| note.id == item.row.id)
+                .and_then(|note| note.level)
+                .map_or_else(|| state.to_owned(), |level| format!("{state} {level}")),
             _ => state.to_owned(),
         };
         InboxRow {
@@ -376,17 +491,18 @@ impl MissionColumn {
     }
 }
 
-/// The column of a state: Running, Problem and Held are in progress; Done and Abandoned
-/// are done.
-pub const fn mission_column(state: MissionState) -> MissionColumn {
+/// The column of a state: Running, Problem and Held are in progress. Abandoned is off the
+/// board: it shows only in a list (DEC-0081).
+pub const fn mission_column(state: MissionState) -> Option<MissionColumn> {
     match state {
-        MissionState::Draft => MissionColumn::Draft,
-        MissionState::Ready => MissionColumn::Ready,
+        MissionState::Draft => Some(MissionColumn::Draft),
+        MissionState::Ready => Some(MissionColumn::Ready),
         MissionState::Running | MissionState::Problem | MissionState::Held => {
-            MissionColumn::InProgress
+            Some(MissionColumn::InProgress)
         }
-        MissionState::Review => MissionColumn::InReview,
-        MissionState::Done | MissionState::Abandoned => MissionColumn::Done,
+        MissionState::Review => Some(MissionColumn::InReview),
+        MissionState::Done => Some(MissionColumn::Done),
+        MissionState::Abandoned => None,
     }
 }
 
@@ -396,13 +512,13 @@ pub struct MissionCard {
     pub id: String,
     pub title: String,
     pub state: MissionState,
-    pub column: MissionColumn,
+    /// None for a mission off the board.
+    pub column: Option<MissionColumn>,
     /// The top-right fact of a card: the phase and duration of a live session, `queued
     /// 1st`, the round, or the head of a merge.
     pub corner: String,
     /// What the column does not already say.
     pub line: String,
-    pub lane: String,
     pub difficulty: String,
     pub round: u8,
     /// How many merge rounds the mission has had (DEC-0042).
@@ -513,10 +629,6 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
         column: mission_column(mission.state),
         corner,
         line,
-        lane: mission
-            .mission
-            .lane
-            .map_or_else(String::new, |lane| lane.to_string()),
         difficulty: mission
             .mission
             .difficulty
@@ -530,8 +642,8 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
     }
 }
 
-/// Every mission, by column and then by identifier: the board and the list show these in
-/// this order.
+/// Every mission, by column and then by identifier, and last the missions off the board:
+/// the list shows these in this order, a board its columns.
 pub fn missions(snapshot: &Snapshot, now: Timestamp) -> Vec<Vec<MissionCard>> {
     let cards: Vec<MissionCard> = snapshot
         .missions
@@ -540,6 +652,8 @@ pub fn missions(snapshot: &Snapshot, now: Timestamp) -> Vec<Vec<MissionCard>> {
         .collect();
     MissionColumn::ALL
         .into_iter()
+        .map(Some)
+        .chain([None])
         .map(|column| {
             cards
                 .iter()

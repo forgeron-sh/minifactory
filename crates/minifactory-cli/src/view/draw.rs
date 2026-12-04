@@ -11,11 +11,11 @@ use ratatui::widgets::{Block, Borders, Clear};
 use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
+use super::ledger::{DecisionRow, DriveRow, InitiativeRow};
 use super::look::Look;
 use super::pages::{
-    InboxRow, Layout, MissionCard, MissionColumn, Page, SessionCard, SessionColumn, counts, inbox,
-    kind_icon, mission_glyph, running_now, sidebar,
+    InboxRow, Layout, Line, MissionCard, MissionColumn, Page, SLOTS, SessionCard, SessionColumn,
+    counts, inbox, kind_icon, mission_glyph, running_now, sidebar,
 };
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
@@ -364,11 +364,18 @@ pub fn draw_with(frame: &mut Frame<'_>, app: &App, colour: bool) {
 /// Draws the screen at `depth`.
 pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
     let pal = Pal::new(depth, app.look, app.tick());
-    let area = frame.area();
-    if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+    let full = frame.area();
+    // One row above the sidebar and the shell, so neither touches the top (DEC-0081).
+    let area = Rect::new(
+        full.x,
+        full.y.saturating_add(1),
+        full.width,
+        full.height.saturating_sub(1),
+    );
+    if full.width < MIN_WIDTH || full.height < MIN_HEIGHT {
         put(
             frame,
-            area,
+            full,
             0,
             0,
             "Make the terminal at least 80x20.",
@@ -446,20 +453,20 @@ pub(super) fn rule_of(pal: Pal, width: u16) -> String {
 }
 
 /// The warning line of DEC-0098 on row 4 of the sidebar, under the project selector. Cut
-/// with `…` where the sidebar ends; the Project entry's count names the page then.
+/// with `…` where the sidebar ends.
 fn draw_warning(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
-    let Some(warning) = sidebar(&app.snapshot).warning else {
+    let Some(warning) = sidebar(&app.snapshot, app.page).warning else {
         return;
     };
     let bar = Rect::new(area.x, area.y, nw, area.height);
     let room = usize::from(nw).saturating_sub(2);
-    let line = format!("{} {warning} · Project", pal.icon(Icon::Alert));
+    let line = format!("{} {warning}", pal.icon(Icon::Alert));
     put(frame, bar, 2, 4, &clip(&line, room), pal.yellow());
 }
 
 fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
     let bar = Rect::new(area.x, area.y, nw, area.height);
-    let side = sidebar(&app.snapshot);
+    let side = sidebar(&app.snapshot, app.page);
     put(
         frame,
         bar,
@@ -509,17 +516,11 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
     }
     draw_warning(frame, area, nw, app, pal);
     let low = area.height;
-    // Entries and section names take rows 5 on, the two counts the third and second rows
-    // from the bottom. When they do not all fit, the blank rows before the section names
-    // give way first: at the 20 rows DEC-0060 allows, that is enough to keep the counts.
-    let rows = |gaps: u16| {
-        // The pages of the three lists, and Settings under them.
-        let entries = side.top.len() + side.workshop.len() + side.ledger.len() + 1;
-        u16::try_from(entries)
-            .unwrap_or(u16::MAX)
-            .saturating_add(2 + gaps)
-    };
-    let gap = u16::from(5 + rows(3) <= low.saturating_sub(3));
+    // The pages take rows 5 on, the two counts the third and second rows from the bottom.
+    // When the pages do not all fit above the counts, the blank rows go first (DEC-0076);
+    // below that, the counts give way (Home and `status` carry them).
+    let counts_at = low.saturating_sub(3);
+    let lines = side.fitted(usize::from(counts_at.saturating_sub(5)));
     let mut y = 5;
     let entry = |frame: &mut Frame<'_>, y: u16, page: Page, count: Option<usize>| {
         let on = page == app.page;
@@ -552,7 +553,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             let text = n.to_string();
             let style = if hl {
                 pal.sel()
-            } else if matches!(page, Page::Inbox | Page::Project) {
+            } else if page == Page::Inbox {
                 pal.accent()
             } else {
                 pal.faint()
@@ -567,39 +568,24 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             );
         }
     };
-    for e in &side.top {
-        entry(frame, y, e.page, e.count);
+    for line in &lines {
+        // A terminal too short for every page keeps the first ones.
+        if y >= low.saturating_sub(1) {
+            break;
+        }
+        match line {
+            Line::Blank => {}
+            Line::Title(title) => put(frame, bar, 2, y, title, pal.faint()),
+            Line::Entry(e) => entry(frame, y, e.page, e.count),
+        }
         y += 1;
     }
-    y += gap;
-    put(frame, bar, 2, y, "Workshop", pal.faint());
-    y += 1;
-    for e in &side.workshop {
-        entry(frame, y, e.page, e.count);
-        y += 1;
-    }
-    y += gap;
-    put(frame, bar, 2, y, "Ledger", pal.faint());
-    y += 1;
-    for e in &side.ledger {
-        entry(frame, y, e.page, e.count);
-        y += 1;
-    }
-    // Settings closes the list of pages, a blank row under the last of them when there is room.
-    y += gap;
-    entry(frame, y, Page::Settings, None);
-    y += 1;
-    // Below the 20 rows the view asks for, the counts give way to the last entry (Home
-    // and `status` carry them).
-    // At exactly 20 rows Settings takes the row of the first count: both move down a row,
-    // which the key line leaves free in the sidebar's columns.
-    let shift = u16::from(y > low.saturating_sub(3) && y <= low.saturating_sub(2));
-    if y <= low.saturating_sub(3) + shift {
+    if y <= counts_at {
         put(
             frame,
             bar,
             2,
-            low.saturating_sub(3) + shift,
+            counts_at,
             &format!("{} {} running", pal.icon(Icon::Running), side.running),
             pal.yellow(),
         );
@@ -607,7 +593,7 @@ fn draw_sidebar(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal)
             frame,
             bar,
             2,
-            low.saturating_sub(2) + shift,
+            low.saturating_sub(2),
             &format!("{} {} queued", pal.icon(Icon::Ready), side.queued),
             pal.dim(),
         );
@@ -625,7 +611,7 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             draw_inbox(frame, win, app, pal);
         }
         Page::Missions => {
-            let layout = app.missions_layout;
+            let layout = app.missions_layout_shown();
             topbar(frame, win, "Missions", Some(layout), pal);
             let columns = app.missions_shown();
             match layout {
@@ -657,23 +643,12 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
             let rows: Vec<ListRow> = app.drives_shown().iter().map(drive_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
-        Page::Notes => {
-            topbar(frame, win, "Notes · questions are on page 9", None, pal);
-            let rows: Vec<ListRow> = app.notes_shown().iter().map(note_row).collect();
-            draw_list(frame, win, app, &rows, pal);
-        }
         Page::Decisions => {
             topbar(frame, win, "Decisions", None, pal);
             let rows: Vec<ListRow> = app.decisions_shown().iter().map(decision_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
-        Page::Project => super::project_draw::draw_project(frame, win, app, pal),
-        Page::Settings => super::settings_draw::draw_settings(frame, win, app, pal),
-        Page::Questions => {
-            topbar(frame, win, "Questions", None, pal);
-            let rows: Vec<ListRow> = app.questions_shown().iter().map(question_row).collect();
-            draw_list(frame, win, app, &rows, pal);
-        }
+        Page::Preferences => super::preferences_draw::draw_preferences(frame, win, app, pal),
         Page::Sessions => {
             let layout = app.sessions_layout;
             topbar(frame, win, "Sessions", Some(layout), pal);
@@ -1195,11 +1170,7 @@ fn mission_view(card: &MissionCard) -> CardView {
     } else {
         Tone::Dim
     };
-    let foot: Vec<String> = [bars(&card.difficulty), card.lane.clone()]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect();
-    let mut foot_text = foot.join(" ");
+    let mut foot_text = bars(&card.difficulty);
     if let Some((done, total)) = card.progress {
         if !foot_text.is_empty() {
             foot_text.push_str(" · ");
@@ -1436,14 +1407,6 @@ fn mission_row(card: &MissionCard) -> ListRow {
             format!("merge round {}", card.merge_rounds),
         ));
     }
-    if !card.lane.is_empty() {
-        let tone = if card.lane == "light" {
-            Tone::Green
-        } else {
-            Tone::Violet
-        };
-        pills.push((Icon::Dot.into(), tone, card.lane.clone()));
-    }
     if !card.difficulty.is_empty() {
         pills.push((
             Mark::Bars(bars(&card.difficulty)),
@@ -1538,47 +1501,6 @@ fn drive_row(row: &DriveRow) -> ListRow {
     }
 }
 
-/// The tone of a grade pill: how urgent the level, severity or priority is.
-pub(super) fn grade_tone(grade: &str) -> Tone {
-    match grade {
-        "critical" | "urgent" => Tone::Red,
-        "high" => Tone::Orange,
-        "warning" | "medium" => Tone::Yellow,
-        // `low`, and any grade a later decision adds.
-        _ => Tone::Dim,
-    }
-}
-
-fn note_row(row: &NoteRow) -> ListRow {
-    let kind = match row.word {
-        "debt" => Tone::Yellow,
-        "defect" => Tone::Red,
-        "risk" => Tone::Orange,
-        "trap" => Tone::Violet,
-        "alert" => Tone::Accent,
-        // A plain note, and any type a later decision adds.
-        _ => Tone::Dim,
-    };
-    let mut pills = vec![(Icon::Dot.into(), kind, row.word.to_owned())];
-    if let Some(grade) = row.grade() {
-        pills.push((Icon::Dot.into(), grade_tone(grade), grade.to_owned()));
-    }
-    pills.push((
-        Icon::Dot.into(),
-        if row.live { Tone::Dim } else { Tone::Green },
-        row.status.to_owned(),
-    ));
-    pills.push((Icon::Dot.into(), Tone::Dim, row.scope.clone()));
-    ListRow {
-        glyph: Icon::Note.into(),
-        glyph_tone: if row.live { Tone::Fg } else { Tone::Dim },
-        id: row.id.clone(),
-        title: row.title.clone(),
-        pills,
-        age: row.age.clone(),
-    }
-}
-
 pub(super) const fn decision_tone(status: DecisionStatus) -> Tone {
     match status {
         DecisionStatus::Proposed => Tone::Accent,
@@ -1597,27 +1519,6 @@ fn decision_row(row: &DecisionRow) -> ListRow {
         title: row.title.clone(),
         pills: vec![(Icon::Dot.into(), tone, row.status.as_str().to_owned())],
         age: String::new(),
-    }
-}
-
-fn question_row(row: &QuestionRow) -> ListRow {
-    let mut pills = Vec::new();
-    if row.blocking {
-        pills.push((Icon::Dot.into(), Tone::Accent, "blocking".to_owned()));
-    }
-    pills.push((Icon::Dot.into(), Tone::Dim, row.scope.clone()));
-    pills.push(if row.open {
-        (Icon::Needs.into(), Tone::Accent, "open".to_owned())
-    } else {
-        (Icon::Check.into(), Tone::Green, "answered".to_owned())
-    });
-    ListRow {
-        glyph: if row.open { Icon::Wait } else { Icon::Check }.into(),
-        glyph_tone: if row.open { Tone::Accent } else { Tone::Green },
-        id: row.id.clone(),
-        title: row.title.clone(),
-        pills,
-        age: row.age.clone(),
     }
 }
 
@@ -1811,21 +1712,19 @@ pub(super) fn keys_of(app: &App) -> Vec<(String, String)> {
         vec![
             ("⏎", "projects"),
             ("↓", "pages"),
-            ("Tab", "content"),
+            ("<", "content"),
             ("q", quit),
         ]
     } else if let Some(ticket) = app.tickets.last() {
         super::ticket_draw::keys_of_ticket(app, ticket, quit)
     } else {
         let mut keys = vec![
-            ("1-9", "pages"),
-            (",", "settings"),
-            ("0", "project"),
-            ("Tab", "sidebar"),
+            ("1-0", "pages"),
+            ("<", "sidebar"),
             ("↑↓←→", "move"),
             (
                 "⏎",
-                if app.page == Page::Settings {
+                if app.page == Page::Preferences {
                     "change"
                 } else {
                     "open"
@@ -2060,24 +1959,37 @@ fn draw_chooser(frame: &mut Frame<'_>, area: Rect, chooser: &Chooser, app: &App,
     }
 }
 
+/// The digits of the pages, from the pages' declaration: those that open a page, then
+/// those whose page is not built yet.
+pub(super) fn page_keys() -> (String, String) {
+    let named = |built: bool| {
+        SLOTS
+            .iter()
+            .filter(|slot| slot.page.is_some() == built)
+            .filter_map(|slot| slot.key.map(|key| format!("{key} {}", slot.name)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    (named(true), named(false))
+}
+
 fn draw_help(frame: &mut Frame<'_>, area: Rect, pal: Pal) {
+    let (built, later) = page_keys();
     let lines = [
-        "Minifactory view",
-        "",
-        "1-9       Home, Inbox, Initiatives, Missions, Sessions,",
-        "          Drives, Notes, Decisions, Questions",
-        ",         Settings: theme, icons, motion",
-        "0         Project: how the project is set up",
-        "Tab       sidebar / content",
-        "Up from the first page: the project selector (⏎ lists the projects)",
-        "↑↓ j k    move          ←→  columns of a board",
-        "⏎         open the ticket        Esc  close it",
-        "Tab ⇧Tab  next / previous tab of a ticket",
-        "t         board / list, on Missions and Sessions",
-        "[ ] f     previous / next saved view, on the pages with tabs",
-        "n e d     new view, edit it (a default is copied), delete it",
-        "a v x u d h   the acts of the selected item, each asks first",
-        "r         read now       q  quit",
+        "Minifactory view".to_owned(),
+        String::new(),
+        format!("1-0       {built}"),
+        format!("          not built yet: {later}"),
+        "Preferences, at the bottom of the sidebar: theme, icons, motion".to_owned(),
+        "<         sidebar / content; ← in a list or the first column: sidebar".to_owned(),
+        "Up from the first page: the project selector (⏎ or → lists the projects)".to_owned(),
+        "↑↓ j k    move          ←→  columns of a board".to_owned(),
+        "⏎         open the record        Esc  close it".to_owned(),
+        "Tab ⇧Tab  next / previous saved view; in a record, its tabs".to_owned(),
+        "t         board / list".to_owned(),
+        "n e d     new view, edit it (a default is copied), delete it".to_owned(),
+        "a v x u d h   the acts of the selected record, each asks first".to_owned(),
+        "r         read now       q  quit".to_owned(),
     ];
     let width = lines
         .iter()
