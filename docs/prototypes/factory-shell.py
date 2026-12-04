@@ -1513,7 +1513,7 @@ ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", 
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 # how fast the factory produces, apart from how healthy it is
 PRODUCTION_SECTIONS = ["Overview", "Time"]
-HEALTH_SECTIONS = ["Signals", "Improvements", "Clusters"]
+HEALTH_SECTIONS = ["Overview", "Improvements", "Clusters"]
 
 # Boards for the records that move through states, as Linear's: a column per state; a state
 # not on the board (dropped, abandoned) shows only in a list view.
@@ -3006,7 +3006,7 @@ class App:
         self.topbar(win, "Health")
         sec = HEALTH_SECTIONS[self.sig_sec]
         self.section_tabs(win, HEALTH_SECTIONS, self.sig_sec, "tab section   ⏎ open")
-        if sec == "Signals":
+        if sec == "Overview":
             self.signals_overview(win)
             return
         if sec == "Improvements":
@@ -3287,7 +3287,11 @@ class App:
             cx = x + 5 + i * (bar_w + 1)
             for row in range(ch):
                 fill = max(0, min(8, eighths - (ch - 1 - row) * 8))
-                put(win, y + row, cx, ramp[fill] * bar_w, C["green" if i == len(values) - 1 else style])
+                st = C["green" if i == len(values) - 1 else style]
+                if fill == 8 and not ASCII:  # a full cell as a coloured space, so the column has no seams
+                    put(win, y + row, cx, " " * bar_w, st | curses.A_REVERSE)
+                else:
+                    put(win, y + row, cx, ramp[fill] * bar_w, st)
             if i % 3 == 0 or i == len(values) - 1:
                 put(win, y + ch, cx, labels[i], C["faint"])
         return 5 + len(values) * (bar_w + 1)
@@ -3384,12 +3388,13 @@ class App:
                 if ASCII:
                     put(win, y + d, x, " -+*#"[lvl] * cell if lvl else "_" * cell, level(lvl))
                     continue
-                put(win, y + d * rows_a_day, x, "█" * cell, level(lvl))
-        sq = ("█" * cell) if not ASCII else None
+                # spaces on a coloured background: a block glyph shows seams in many terminals
+                put(win, y + d * rows_a_day, x, " " * cell, level(lvl) | curses.A_REVERSE)
+        sq = (" " * cell) if not ASCII else None
         y += 7 * rows_a_day + (0 if tall else 1)
         put(win, y, 4, "less", C["faint"])
         for k in range(5):
-            put(win, y, 9 + k * (cell + 1), sq or ("_" if k == 0 else " -+*#"[k]) * cell, level(k))
+            put(win, y, 9 + k * (cell + 1), sq or ("_" if k == 0 else " -+*#"[k]) * cell, level(k) | (curses.A_REVERSE if sq else 0))
         put(win, y, 10 + 5 * (cell + 1), "more", C["faint"])
         put(win, y, 18 + 5 * (cell + 1), clip("the weekends are the factory alone", w - 30 - 5 * cell), C["faint"])
         y += 3

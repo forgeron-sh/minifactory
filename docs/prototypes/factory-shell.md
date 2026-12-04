@@ -84,7 +84,7 @@ Production says how fast the factory produces; Health, how well it works with yo
 - **Overview**: the line of stations (queue, coding, checks, review, your gate, merged) over 30 days, each with its median time and its yield at the first try, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph, in the theme's colours; stoppages, what stopped a mission and the hours lost, with who answered the questions.
 - **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 
-Health has three: Signals (the rates, the measures, by role), Improvements (what the optimizer proposes) and Clusters.
+Health has three: Overview (the signals: the rates, the measures, by role), Improvements (what the optimizer proposes) and Clusters.
 
 - **Rates**: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
 - **Measured by the CLI**: minutes per mission, review rounds, check time, refusals. These need no agent: the CLI's log has them.

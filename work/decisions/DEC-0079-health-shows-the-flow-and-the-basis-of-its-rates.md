@@ -1,6 +1,6 @@
 +++
 id = "DEC-0079"
-title = "Production is a page of its own, with an overview read as a production line and the time by phase; Health keeps signals, improvements and clusters; each block has a title in capitals"
+title = "Production is a page of its own, with an overview read as a production line and the time by phase; Health keeps its overview of the signals, improvements and clusters; each block has a title in capitals"
 status = "proposed"
 kind = "architecture"
 +++
@@ -15,9 +15,9 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 
 ## Choice
 
-**Two pages.** Production says how fast the factory produces and where it stops; Health says how well it works with the human and what to improve. Production has two sections, Overview and Time. Health has three: Signals, Improvements (DEC-0073's proposals, renamed: what the optimizer proposes to change) and Clusters.
+**Two pages.** Production says how fast the factory produces and where it stops; Health says how well it works with the human and what to improve. Production has two sections, Overview and Time. Health has three: Overview (the signals), Improvements (DEC-0073's proposals, renamed: what the optimizer proposes to change) and Clusters.
 
-**Signals.**
+**Health › Overview**, the signals.
 
 - **RATES:** the three rates of DEC-0073, each as a dial, with its value and its change on the 30 days before. Under each dial, a scale places the project among the factory's projects: the best on the left, the percentile on the right.
 - **The basis** is said once, in the line under RATES: how many messages the rates were counted on over 30 days, that lower is better, and how many projects the scale ranks this one among. Under 50 messages, the rates are not compared. Two lines of their own for it (SAMPLE and VERSUS) were tried and removed as noise.
