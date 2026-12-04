@@ -39,7 +39,11 @@ fn commit(dir: &Path, subject: &str) {
 /// `mission` checked out from it.
 fn scratch() -> Repo {
     let repo = Repo::new();
-    write_file(&repo.path, "work/missions/MIS-0007-scratch/mission.md", MISSION);
+    write_file(
+        &repo.path,
+        "work/missions/MIS-0007-scratch/mission.md",
+        MISSION,
+    );
     write_file(&repo.path, "src/lib.rs", "pub fn one() -> u8 {\n    1\n}\n");
     write_file(
         &repo.path,
@@ -81,7 +85,11 @@ fn check(repo: &Repo) -> Run {
 
 /// The lines of a failed check, which exits 1.
 fn failed(run: &Run) -> Vec<String> {
-    assert_eq!(run.code, 1, "stdout: {}\nstderr: {}", run.stdout, run.stderr);
+    assert_eq!(
+        run.code, 1,
+        "stdout: {}\nstderr: {}",
+        run.stdout, run.stderr
+    );
     assert!(!run.stderr.contains("panicked"), "{}", run.stderr);
     run.stdout.lines().map(str::to_owned).collect()
 }
@@ -112,6 +120,7 @@ fn a_file_outside_touches_is_named() {
 fn a_rename_whose_new_path_is_outside_touches_is_named() {
     let repo = scratch();
     good_branch(&repo);
+    std::fs::create_dir(repo.path.join("docs")).unwrap();
     repo.git(&["mv", "tests/one.rs", "docs/one.rs"]);
     commit(&repo.path, "MIS-0007: move");
     let lines = failed(&check(&repo));
@@ -184,9 +193,7 @@ fn an_added_package_needs_its_line_in_the_reports_dependencies() {
     commit(&repo.path, "MIS-0007: left-pad");
     assert_eq!(
         failed(&check(&repo)),
-        [
-            "Cargo.lock: left-pad is added, and the report's dependencies section does not name it"
-        ]
+        ["Cargo.lock: left-pad is added, and the report's dependencies section does not name it"]
     );
     write_file(
         &repo.path,
@@ -209,5 +216,6 @@ fn a_mission_with_no_folder_or_a_bad_base_is_one_line_naming_it() {
     let line = run.assert_one_line_error();
     assert!(line.contains("nowhere"), "{line}");
     // Another kind of identifier is a usage error (DEC-0053).
-    repo.run(&["check", "mission", "MIL-0001"]).assert_usage_error();
+    repo.run(&["check", "mission", "MIL-0001"])
+        .assert_usage_error();
 }

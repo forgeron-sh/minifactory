@@ -139,6 +139,9 @@ pub enum Command {
     /// Run the checks of .minifactory/checks.toml, in order, in the root of this worktree,
     /// and stop at the first that does not pass: the exit code says whether all did.
     Checks,
+    /// Checks a mission's branch against what a program can decide (DEC-0086).
+    #[command(subcommand)]
+    Check(CheckCommand),
     /// Fetch from the authority, then push to it.
     Sync,
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
@@ -257,6 +260,23 @@ pub enum Command {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum CheckCommand {
+    /// Fails, one line per breach, when the branch changes a file outside the mission's
+    /// touches, commits a milestone's code before its tests, removes or ignores a test, or
+    /// adds a package that the report's dependencies section does not name. Reads the
+    /// mission and its report.md from work/missions/<MIS-ID>-*/ at HEAD; prints nothing
+    /// when all hold.
+    Mission {
+        #[arg(value_name = "MIS-ID")]
+        id: String,
+        /// The branch the mission merges into; the check starts from its common commit
+        /// with HEAD.
+        #[arg(long, value_name = "REV")]
+        base: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 pub enum RulesCommand {
     /// What each rule would do now, one line for each proposal; writes nothing.
     Check,
@@ -334,6 +354,9 @@ impl Command {
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => false,
+            },
+            Command::Check(command) => match command {
+                CheckCommand::Mission { .. } => false,
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
@@ -426,6 +449,9 @@ impl Command {
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => true,
+            },
+            Command::Check(command) => match command {
+                CheckCommand::Mission { .. } => true,
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)

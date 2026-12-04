@@ -3,6 +3,7 @@
 
 mod actor;
 mod agents;
+mod check;
 mod checks;
 mod cli;
 mod decision;
@@ -52,8 +53,8 @@ use minifactory_model::Role;
 
 use crate::actor::Actor;
 use crate::cli::{
-    Cli, Command, DecisionCommand, DriveCommand, FixCommand, InitiativeCommand, MilestoneCommand,
-    MissionCommand, NoteCommand, QuestionCommand, ReviewCommand, RulesCommand,
+    CheckCommand, Cli, Command, DecisionCommand, DriveCommand, FixCommand, InitiativeCommand,
+    MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -156,6 +157,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         } => view::run(read_only),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
+        Command::Check(CheckCommand::Mission { id, base }) => check::mission(&id, base.as_deref()),
         Command::Sync => sync::run(),
         Command::Run {
             steward: true,

@@ -11,10 +11,10 @@ mod boundary;
 mod caps;
 // Its checks are shell scripts.
 #[cfg(test)]
+mod check_mission;
+#[cfg(test)]
 #[cfg(unix)]
 mod checks;
-#[cfg(test)]
-mod check_mission;
 #[cfg(test)]
 mod clean;
 #[cfg(test)]
