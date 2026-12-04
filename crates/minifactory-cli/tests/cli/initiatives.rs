@@ -301,10 +301,18 @@ fn an_identifier_that_names_nothing_or_another_kind_is_refused_and_writes_nothin
     let plan = plan_file(&repo.outside(), "plan", &plan_text("A mission", &[]));
     step(&repo.path, &["mission", "new", "--from", &plan]);
     for gate in ["activate", "done", "abandon"] {
-        for id in ["INI-0099", "MIS-0001", "DEC-0001", "INI-1", "nope"] {
+        // Another kind or a malformed identifier is a usage error; a well-formed one
+        // that names nothing is a failure.
+        for (id, code) in [
+            ("INI-0099", 1),
+            ("MIS-0001", 2),
+            ("DEC-0001", 2),
+            ("INI-1", 2),
+            ("nope", 2),
+        ] {
             let before = state_of(&repo.path);
             let run = repo.run(&["initiative", gate, id]);
-            run.assert_one_line_error();
+            run.assert_one_line_with_code(code);
             assert_eq!(state_of(&repo.path), before, "{gate} {id} wrote");
         }
     }
@@ -744,6 +752,41 @@ fn done_is_refused_naming_a_mission_ref_that_cannot_be_read() {
     assert!(line.contains("MIS-0003"), "{line}");
     assert_eq!(state_of(&repo.path), before);
     assert_eq!(status_of(&repo, "INI-0001"), "active");
+}
+
+#[test]
+fn done_names_the_status_of_an_initiative_that_cannot_be_finished_before_its_missions() {
+    // INI-0001 draft, INI-0003 done, INI-0004 abandoned, each with a mission under way.
+    let repo = with_four();
+    let store = repo.store();
+    for (initiative, status) in [(1, "draft"), (3, "done"), (4, "abandoned")] {
+        let mission = in_state(&store, "draft", Some(ini(initiative)));
+        let name = format!("INI-{initiative:04}");
+        let before = state_of(&repo.path);
+        let line = repo
+            .run(&["initiative", "done", &name])
+            .assert_one_line_error()
+            .to_owned();
+        assert!(line.contains(status), "{status}: {line}");
+        assert!(!line.contains(&mission.to_string()), "{status}: {line}");
+        assert_eq!(state_of(&repo.path), before, "{status}: the refusal wrote");
+        assert_eq!(status_of(&repo, &name), status);
+    }
+}
+
+#[test]
+fn done_ignores_a_ref_under_missions_that_is_no_mission_identifier() {
+    let repo = with_active();
+    for name in ["junk", "MIS-1"] {
+        plant(
+            &repo,
+            &format!("refs/minifactory/missions/{name}"),
+            "not json",
+        );
+    }
+    let run = repo.run(&["initiative", "done", "INI-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(status_of(&repo, "INI-0001"), "done");
 }
 
 /// `text` with the key of `initiative` added to the plan's top level.
@@ -1316,5 +1359,315 @@ fn show_lists_each_drive_of_the_initiative_after_its_missions() {
         !link_lines(&repo, &bare)
             .iter()
             .any(|line| line.starts_with("link drive"))
+    );
+}
+
+// MIS-0091 milestone 3: an initiative gathers notes by link (DEC-0051).
+
+/// A debt at the project, written by the human; its id.
+fn debt(repo: &Repo, title: &str) -> String {
+    let run = step(
+        &repo.path,
+        &[
+            "note",
+            "write",
+            "debt",
+            "--title",
+            title,
+            "--scope",
+            "project",
+            "--priority",
+            "high",
+            "--effort",
+            "S",
+            "--json",
+        ],
+    );
+    run.json()["id"].as_str().unwrap().to_owned()
+}
+
+/// An open question at the project, asked by the human; its id.
+fn question(repo: &Repo, text: &str) -> String {
+    let run = step(
+        &repo.path,
+        &["question", "ask", text, "--scope", "project", "--json"],
+    );
+    run.json()["id"].as_str().unwrap().to_owned()
+}
+
+fn new_with(repo: &Repo, title: &str, links: &[&str], extra: &[&str]) -> Run {
+    let mut args = vec!["initiative", "new", "--title", title, "--goal", GOAL];
+    for link in links {
+        args.push("--link");
+        args.push(link);
+    }
+    args.extend_from_slice(extra);
+    repo.run(&args)
+}
+
+/// A repository with a debt (DBT-0001) and a question (QST-0001) at the project.
+fn with_notes() -> Repo {
+    let repo = repo();
+    assert_eq!(debt(&repo, "Rename the helper"), "DBT-0001");
+    assert_eq!(question(&repo, "Keep the old flag?"), "QST-0001");
+    repo
+}
+
+#[test]
+fn an_initiative_gathers_a_debt_and_a_question_and_says_so_in_json_and_show() {
+    let repo = with_notes();
+    let run = new_with(&repo, "Clean up", &["DBT-0001", "QST-0001"], &["--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let value = run.json();
+    assert_eq!(value["id"], "INI-0001", "{value}");
+    assert_eq!(value["state"], "draft", "{value}");
+    assert_eq!(value["links"], serde_json::json!(["DBT-0001", "QST-0001"]));
+    let shown = repo.run(&["show", "INI-0001", "--json"]).json();
+    assert_eq!(
+        shown["snapshot"]["links"],
+        serde_json::json!(["DBT-0001", "QST-0001"]),
+        "{shown}"
+    );
+    let gathered: Vec<(String, String)> = shown["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|link| {
+            (
+                link["relation"].as_str().unwrap().to_owned(),
+                link["id"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        gathered,
+        [
+            ("debt".to_owned(), "DBT-0001".to_owned()),
+            ("question".to_owned(), "QST-0001".to_owned())
+        ]
+    );
+    let text = repo.run(&["show", "INI-0001"]).stdout;
+    let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("link ")).collect();
+    assert_eq!(
+        lines,
+        [
+            "link debt DBT-0001 open Rename the helper",
+            "link question QST-0001 open Keep the old flag?"
+        ],
+        "{text}"
+    );
+}
+
+#[test]
+fn the_plain_lines_of_initiative_new_do_not_change_with_links() {
+    let repo = with_notes();
+    let run = new_with(&repo, "Clean up", &["DBT-0001"], &[]);
+    assert_eq!(
+        run.stdout,
+        "initiative INI-0001 draft Clean up\nnext minifactory initiative activate INI-0001\n"
+    );
+    // Without a link the JSON holds an empty list.
+    let run = new_with(&repo, "Plain", &[], &["--json"]);
+    assert_eq!(run.json()["links"], serde_json::json!([]), "{}", run.stdout);
+}
+
+#[test]
+fn the_links_are_listed_in_the_order_given() {
+    let repo = with_notes();
+    let run = new_with(&repo, "Clean up", &["QST-0001", "DBT-0001"], &["--json"]);
+    assert_eq!(
+        run.json()["links"],
+        serde_json::json!(["QST-0001", "DBT-0001"])
+    );
+    let text = repo.run(&["show", "INI-0001"]).stdout;
+    let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("link ")).collect();
+    assert!(lines[0].starts_with("link question QST-0001"), "{text}");
+    assert!(lines[1].starts_with("link debt DBT-0001"), "{text}");
+}
+
+#[test]
+fn the_gathered_notes_follow_the_mission_links_and_come_before_the_live_notes_of_the_scope() {
+    let repo = with_notes();
+    step(
+        &repo.path,
+        &["initiative", "new", "--title", "Scope", "--goal", GOAL],
+    );
+    step(&repo.path, &["initiative", "activate", "INI-0001"]);
+    step(
+        &repo.path,
+        &[
+            "note", "write", "note", "--title", "At scope", "--scope", "INI-0001",
+        ],
+    );
+    let run = new_with(&repo, "Gatherer", &["DBT-0001"], &[]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    step(&repo.path, &["initiative", "activate", "INI-0002"]);
+    step(
+        &repo.path,
+        &[
+            "note", "write", "note", "--title", "Own", "--scope", "INI-0002",
+        ],
+    );
+    let text = repo.run(&["show", "INI-0002"]).stdout;
+    let positions: Vec<usize> = ["link debt DBT-0001", "link note NTE-0002"]
+        .iter()
+        .map(|needle| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("{needle} in {text}"))
+        })
+        .collect();
+    assert!(positions[0] < positions[1], "{text}");
+}
+
+/// Every refusal of `--link` exits 1 naming the cause, writes nothing and allocates no
+/// identifier: the state of the repository is the same after it.
+fn refused(repo: &Repo, links: &[&str], cause: &str) {
+    let before = state_of(&repo.path);
+    let run = new_with(repo, "Refused", links, &[]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(cause), "{links:?}: {line}");
+    assert_eq!(state_of(&repo.path), before, "{links:?} wrote");
+}
+
+#[test]
+fn a_link_to_a_missing_note_is_refused_naming_it_and_notes() {
+    let repo = with_notes();
+    refused(&repo, &["DBT-0009"], "DBT-0009");
+    refused(&repo, &["DBT-0001", "QST-0009"], "QST-0009");
+    let line = new_with(&repo, "Refused", &["DBT-0009"], &[]).stderr;
+    assert!(line.contains("minifactory notes"), "{line}");
+}
+
+#[test]
+fn a_link_to_a_note_that_is_no_longer_live_is_refused_naming_its_status() {
+    let repo = with_notes();
+    step(&repo.path, &["note", "fix", "DBT-0001"]);
+    refused(&repo, &["DBT-0001"], "fixed");
+    refused(&repo, &["QST-0001", "DBT-0001"], "DBT-0001");
+    // An answered question is not live either.
+    step(&repo.path, &["answer", "QST-0001", "yes"]);
+    refused(&repo, &["QST-0001"], "answered");
+}
+
+#[test]
+fn a_link_to_a_mission_or_another_entity_is_refused() {
+    let repo = with_notes();
+    let plan = plan_file(&repo.outside(), "plan", &plan_text("Linked", &[]));
+    step(&repo.path, &["mission", "new", "--from", &plan]);
+    refused(&repo, &["MIS-0001"], "MIS-0001");
+    refused(&repo, &["DBT-0001", "DRV-0001"], "DRV-0001");
+}
+
+#[test]
+fn a_link_given_twice_is_refused() {
+    let repo = with_notes();
+    refused(&repo, &["DBT-0001", "QST-0001", "DBT-0001"], "DBT-0001");
+}
+
+#[test]
+fn a_value_that_is_no_identifier_is_refused_as_note_write_refuses_it() {
+    let repo = with_notes();
+    let before = state_of(&repo.path);
+    let run = new_with(&repo, "Refused", &["banana"], &[]);
+    assert_eq!(run.code, 2, "{}", run.stderr);
+    let note = repo.run(&[
+        "note", "write", "note", "--title", "T", "--scope", "project", "--link", "banana",
+    ]);
+    assert_eq!(note.code, 2, "{}", note.stderr);
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn a_note_gathered_by_a_draft_or_an_active_initiative_is_refused_naming_it() {
+    let repo = with_notes();
+    assert_eq!(new_with(&repo, "First", &["DBT-0001"], &[]).code, 0);
+    refused(&repo, &["DBT-0001"], "INI-0001");
+    refused(&repo, &["QST-0001", "DBT-0001"], "INI-0001");
+    step(&repo.path, &["initiative", "activate", "INI-0001"]);
+    refused(&repo, &["DBT-0001"], "INI-0001");
+    // Another note is free, and is then gathered too.
+    assert_eq!(new_with(&repo, "Second", &["QST-0001"], &[]).code, 0);
+    refused(&repo, &["QST-0001"], "INI-0002");
+}
+
+#[test]
+fn a_note_gathered_only_by_a_done_or_an_abandoned_initiative_is_accepted() {
+    let repo = with_notes();
+    assert_eq!(new_with(&repo, "First", &["DBT-0001"], &[]).code, 0);
+    assert_eq!(new_with(&repo, "Second", &["QST-0001"], &[]).code, 0);
+    step(&repo.path, &["initiative", "abandon", "INI-0001"]);
+    step(&repo.path, &["initiative", "activate", "INI-0002"]);
+    step(&repo.path, &["initiative", "done", "INI-0002"]);
+    let run = new_with(&repo, "Third", &["DBT-0001", "QST-0001"], &["--json"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(run.json()["id"], "INI-0003");
+}
+
+#[test]
+fn an_initiative_ref_that_cannot_be_read_refuses_naming_the_ref() {
+    let repo = with_notes();
+    assert_eq!(new_with(&repo, "First", &["DBT-0001"], &[]).code, 0);
+    let reference = "refs/minifactory/initiatives/INI-0002";
+    plant(&repo, reference, "not json");
+    let before = state_of(&repo.path);
+    let run = new_with(&repo, "Second", &["QST-0001"], &[]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains(reference), "{line}");
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn a_gathered_note_that_is_also_at_the_initiatives_scope_is_printed_once_among_the_gathered() {
+    // The CLI never makes this: a note at an initiative's scope is written after the
+    // initiative, whose links are written at its creation. The store can, so the rule of
+    // `show` is held here.
+    use minifactory_model::note::{NoteAuthor, NoteScope};
+    use minifactory_model::plain_note::Note;
+    use minifactory_model::{Initiative, InitiativeId, NoteId};
+    use minifactory_store::Record;
+
+    let repo = repo();
+    let store = repo.store();
+    let note_id = store.allocate::<NoteId>(HUMAN_ACTOR).unwrap();
+    let note = Note::write(
+        note_id,
+        "Gathered and local",
+        "",
+        NoteScope::Initiative(InitiativeId::new(1)),
+        NoteAuthor {
+            role: HUMAN_ACTOR,
+            session: None,
+        },
+        None,
+        Vec::new(),
+        at(1_000),
+    )
+    .unwrap();
+    store
+        .append::<Note>(note_id, None, &Record::Created(note), HUMAN_ACTOR)
+        .unwrap();
+    let id = store.allocate::<InitiativeId>(HUMAN_ACTOR).unwrap();
+    let initiative = Initiative::new(id, "Both", GOAL)
+        .unwrap()
+        .with_links(vec![minifactory_model::EntityId::Note(note_id)])
+        .unwrap();
+    store
+        .append::<Initiative>(id, None, &Record::Created(initiative), HUMAN_ACTOR)
+        .unwrap();
+    // Active, so its scope takes notes in the listing too.
+    step(&repo.path, &["initiative", "activate", "INI-0001"]);
+    let text = repo.run(&["show", "INI-0001"]).stdout;
+    assert_eq!(text.matches("NTE-0001").count(), 1, "{text}");
+    let json = repo.run(&["show", "INI-0001", "--json"]).json();
+    let ids: Vec<&str> = json["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|link| link["id"].as_str())
+        .collect();
+    assert_eq!(
+        ids.iter().filter(|id| **id == "NTE-0001").count(),
+        1,
+        "{json}"
     );
 }

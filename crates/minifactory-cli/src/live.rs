@@ -6,6 +6,8 @@
 use std::io::{IsTerminal, Write};
 use std::time::{Duration, Instant};
 
+use unicode_width::UnicodeWidthChar;
+
 use crate::form::{Form, reader};
 use crate::ui::{Tone, paint_with};
 
@@ -139,6 +141,40 @@ pub fn history(
     phases
 }
 
+/// The phases of a mission's `sessions`, for a screen that is not `run`'s: those
+/// [`history`] gives, then one running phase for each session live at `now`, oldest first,
+/// and `merge` last when `merged`. The caller keeps the sessions of one mission.
+pub fn phases(
+    sessions: &[minifactory_model::Session],
+    merged: bool,
+    now: minifactory_model::Timestamp,
+) -> Vec<Phase> {
+    let mut phases = history(sessions, false, now);
+    let mut running: Vec<&minifactory_model::Session> = sessions
+        .iter()
+        .filter(|session| session.state(now) == minifactory_model::SessionState::Running)
+        .collect();
+    running.sort_by_key(|session| session.id);
+    phases.extend(running.into_iter().map(|session| {
+        Phase {
+            label: session.role.to_string(),
+            state: PhaseState::Running {
+                session: session.id.to_string(),
+                seconds: now
+                    .as_unix_seconds()
+                    .saturating_sub(session.started_at.as_unix_seconds()),
+            },
+        }
+    }));
+    if merged {
+        phases.push(Phase {
+            label: "merge".to_owned(),
+            state: PhaseState::Settled,
+        });
+    }
+    phases
+}
+
 /// `frame` with the phases still to come after those it has: `checks` and `merge`, and
 /// before them the `reviewer` while the last phase is a coder or a fixer, whose work a
 /// review follows. They stay on the screen as `○` until the merge ends it.
@@ -257,10 +293,12 @@ pub fn plain(text: &str) -> String {
     out
 }
 
-/// `line` cut to `columns` visible characters, ending in `…` when it was cut. The
-/// colour codes of this module's own painting are kept whole and do not count, and a
-/// reset follows a cut so no colour leaks into the next row.
+/// `line` cut to `columns` display columns, ending in `…` when it was cut. The colour
+/// codes of this module's own painting are kept whole and do not count, and a reset
+/// follows a cut so no colour leaks into the next row. A double-width character counts as
+/// two columns and is never split: it is dropped whole when only one column is left.
 pub fn clip(line: &str, columns: usize) -> String {
+    let width = |c: char| UnicodeWidthChar::width(c).unwrap_or(0);
     let visible = |text: &str| {
         let mut count = 0;
         let mut chars = text.chars();
@@ -272,7 +310,7 @@ pub fn clip(line: &str, columns: usize) -> String {
                     }
                 }
             } else {
-                count += 1;
+                count += width(c);
             }
         }
         count
@@ -293,9 +331,9 @@ pub fn clip(line: &str, columns: usize) -> String {
                     break;
                 }
             }
-        } else if count < keep {
+        } else if count + width(c) <= keep {
             out.push(c);
-            count += 1;
+            count += width(c);
         } else {
             break;
         }
@@ -382,6 +420,8 @@ pub struct Screen {
     frame: Frame,
     drawn: usize,
     last: Option<Instant>,
+    /// The lines of the last drawing, so an equal one is not written again.
+    last_lines: Option<Vec<String>>,
 }
 
 impl Screen {
@@ -390,6 +430,7 @@ impl Screen {
             frame,
             drawn: 0,
             last: None,
+            last_lines: None,
         }
     }
 
@@ -412,8 +453,24 @@ impl Screen {
 
     /// Draws `frame` in place of the last drawing.
     pub fn draw_frame(&mut self, frame: &Frame) {
+        let mut stderr = std::io::stderr().lock();
+        self.draw_to(
+            &mut stderr,
+            frame,
+            reader().colour,
+            columns().saturating_sub(1).max(1),
+        );
+    }
+
+    /// [`Screen::draw_frame`] on `out`, with the colour and width given.
+    fn draw_to(&mut self, out: &mut impl Write, frame: &Frame, colour: bool, columns: usize) {
         self.last = Some(Instant::now());
-        let lines = render(frame, reader().colour, columns().saturating_sub(1).max(1));
+        let lines = render(frame, colour, columns);
+        // What is on the screen already is not written again: the refresh redraws a stopped
+        // frame every half second, and a terminal flickers on each erase.
+        if self.last_lines.as_ref() == Some(&lines) {
+            return;
+        }
         let mut text = String::new();
         if self.drawn > 0 {
             text.push_str(&format!("\u{1b}[{}A\u{1b}[J", self.drawn));
@@ -423,11 +480,10 @@ impl Screen {
             text.push('\n');
         }
         self.drawn = lines.len();
-        let mut stderr = std::io::stderr().lock();
+        self.last_lines = Some(lines);
         // Nowhere left to say it: a closed terminal. The run goes on.
-        stderr
-            .write_all(text.as_bytes())
-            .and_then(|()| stderr.flush())
+        out.write_all(text.as_bytes())
+            .and_then(|()| out.flush())
             .ok();
     }
 
@@ -439,6 +495,22 @@ impl Screen {
             .and_then(|()| stderr.flush())
             .ok();
         self.drawn = 0;
+        self.last_lines = None;
+    }
+
+    /// Leaves the last drawing on the screen, drawn first when nothing was, and one blank
+    /// line under it: the stop the caller prints next has the blank line before its `✗`
+    /// as a success has before its `✓`. A drawing already there is left as it is: it may
+    /// hold what the frame does not (a merge that failed).
+    pub fn stop(&mut self) {
+        if self.last_lines.is_none() {
+            let frame = with_pending(self.frame.clone());
+            self.draw_frame(&frame);
+        }
+        let mut stderr = std::io::stderr().lock();
+        writeln!(stderr).and_then(|()| stderr.flush()).ok();
+        self.drawn = 0;
+        self.last_lines = None;
     }
 }
 
@@ -489,6 +561,73 @@ mod tests {
             assert!(visible(line).chars().count() <= 80, "{line:?}");
         }
         assert!(visible(&lines[0]).starts_with("MIS-0001  TTT"));
+    }
+
+    #[test]
+    fn a_frame_drawn_again_unchanged_is_written_once() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        let frame = wide_frame(&["a tail line"]);
+        screen.draw_to(&mut out, &frame, false, 80);
+        let once = out.len();
+        assert!(once > 0);
+        screen.draw_to(&mut out, &frame, false, 80);
+        screen.draw_to(&mut out, &frame, false, 80);
+        assert_eq!(out.len(), once, "an unchanged frame was written again");
+    }
+
+    #[test]
+    fn a_frame_that_changed_is_written_in_place_of_the_last() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        screen.draw_to(&mut out, &wide_frame(&["one"]), false, 80);
+        let once = out.len();
+        screen.draw_to(&mut out, &wide_frame(&["two"]), false, 80);
+        let text = String::from_utf8(out.split_off(once)).unwrap();
+        // Erases the five lines drawn before, then draws the new ones.
+        assert!(text.starts_with("\u{1b}[5A\u{1b}[J"), "{text:?}");
+        assert!(text.contains("two") && !text.contains("one"), "{text:?}");
+    }
+
+    #[test]
+    fn a_frame_after_the_screen_was_finished_is_written_even_when_equal() {
+        let mut screen = Screen::new(Frame::default());
+        let mut out = Vec::new();
+        let frame = wide_frame(&[]);
+        screen.draw_to(&mut out, &frame, false, 80);
+        screen.drawn = 0;
+        screen.last_lines = None;
+        let once = out.len();
+        screen.draw_to(&mut out, &frame, false, 80);
+        assert!(
+            out.len() > once,
+            "a drawing below a finished one was skipped"
+        );
+    }
+
+    #[test]
+    fn a_line_of_double_width_characters_takes_at_most_the_columns() {
+        use unicode_width::UnicodeWidthStr;
+        let wide = "日本語".repeat(20);
+        let lines = render(&wide_frame(&[&wide]), true, 40);
+        for line in &lines {
+            let width = UnicodeWidthStr::width(visible(line).as_str());
+            assert!(width <= 40, "{width} columns: {line:?}");
+        }
+        // Cut, not dropped: the line still shows its start and that it went on.
+        let tail = visible(lines.last().unwrap());
+        assert!(tail.contains("日本語") && tail.contains('…'), "{tail:?}");
+    }
+
+    #[test]
+    fn clip_counts_a_wide_character_as_two_columns_and_never_splits_one() {
+        use unicode_width::UnicodeWidthStr;
+        // Room for 9 columns then the ellipsis: four wide characters (8), not five.
+        let cut = clip(&"日".repeat(30), 10);
+        assert_eq!(UnicodeWidthStr::width(cut.as_str()), 9, "{cut:?}");
+        assert_eq!(cut, format!("{}…", "日".repeat(4)));
+        // A line that fits is returned whole.
+        assert_eq!(clip("日日日", 6), "日日日");
     }
 
     #[test]
@@ -556,7 +695,7 @@ mod tests {
         fn session(n: u32, role: Role, start: u64, end: Option<SessionEnd>) -> Session {
             Session {
                 id: SessionId::new(n),
-                mission: MissionId::new(1),
+                mission: Some(MissionId::new(1)),
                 role,
                 host: "h".to_owned(),
                 started_at: Timestamp::from_unix_seconds(start),
@@ -565,6 +704,7 @@ mod tests {
                 end,
                 agent_session: None,
                 resumed: None,
+                round: None,
             }
         }
 
@@ -739,6 +879,88 @@ mod tests {
         #[test]
         fn a_merge_done_before_the_call_is_the_last_line() {
             let phases = history(&[done(1, Role::Coder, 0, 10)], true, NOW);
+            assert_eq!(lines(phases), ["✓ coder  SES-0001  10s", "✓ merge"]);
+        }
+
+        #[test]
+        fn phases_of_no_session_is_empty() {
+            assert!(phases(&[], false, NOW).is_empty());
+        }
+
+        #[test]
+        fn phases_gives_a_session_exited_0_as_done_and_one_interrupted_as_stopped() {
+            let both = phases(
+                &[
+                    done(1, Role::Coder, 0, 58),
+                    session(2, Role::Reviewer, 100, ended(130, Ending::Interrupted)),
+                ],
+                false,
+                NOW,
+            );
+            assert_eq!(
+                both,
+                [
+                    Phase {
+                        label: "coder".to_owned(),
+                        state: PhaseState::Done {
+                            session: "SES-0001".to_owned(),
+                            seconds: 58
+                        }
+                    },
+                    Phase {
+                        label: "reviewer".to_owned(),
+                        state: PhaseState::Stopped {
+                            session: "SES-0002".to_owned(),
+                            seconds: 30,
+                            how: "interrupted".to_owned()
+                        }
+                    },
+                ]
+            );
+        }
+
+        #[test]
+        fn phases_gives_a_stale_session_as_lost_and_never_as_running() {
+            let phases = phases(&[silent(1, Role::Coder, 100, 160)], false, NOW);
+            assert_eq!(
+                phases,
+                [Phase {
+                    label: "coder".to_owned(),
+                    state: PhaseState::Stopped {
+                        session: "SES-0001".to_owned(),
+                        seconds: 60,
+                        how: "lost".to_owned()
+                    }
+                }]
+            );
+        }
+
+        #[test]
+        fn phases_ends_with_each_running_session_in_identifier_order() {
+            let beat = NOW.as_unix_seconds() - 1;
+            let start = NOW.as_unix_seconds() - 90;
+            let phases = phases(
+                &[
+                    silent(4, Role::Reviewer, start, beat),
+                    done(1, Role::Coder, 0, 10),
+                    silent(3, Role::Fixer, start - 10, beat),
+                ],
+                false,
+                NOW,
+            );
+            assert_eq!(
+                lines(phases),
+                [
+                    "✓ coder     SES-0001  10s",
+                    "● fixer     SES-0003  1:40 running",
+                    "● reviewer  SES-0004  1:30 running",
+                ]
+            );
+        }
+
+        #[test]
+        fn phases_of_a_merged_mission_ends_with_the_merge_after_the_past_phases() {
+            let phases = phases(&[done(1, Role::Coder, 0, 10)], true, NOW);
             assert_eq!(lines(phases), ["✓ coder  SES-0001  10s", "✓ merge"]);
         }
 

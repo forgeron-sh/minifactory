@@ -153,7 +153,11 @@ impl ImageFormat {
             ImageFormat::Webp => &[".webp"],
         };
         let name = name.to_ascii_lowercase();
-        extensions.iter().any(|extension| name.ends_with(extension))
+        // A name that is only the extension (`.png`) is a hidden file, not an image.
+        extensions.iter().any(|extension| {
+            name.strip_suffix(extension)
+                .is_some_and(|stem| !stem.is_empty())
+        })
     }
 }
 
@@ -216,14 +220,16 @@ impl Default for DriveLimits {
     }
 }
 
-/// Whether a file name looks like one that holds a secret: `.env*`, `*.pem`, `*.key` or
-/// `id_rsa*`, in any case, since a case-insensitive file system opens `.ENV` as `.env`.
-fn is_secret(name: &str) -> bool {
-    let name = name.to_ascii_lowercase();
-    name.starts_with(".env")
-        || name.ends_with(".pem")
-        || name.ends_with(".key")
-        || name.starts_with("id_rsa")
+/// Whether a path segment looks like one that holds a secret: `.env*`, `id_rsa*`,
+/// `id_dsa*`, `id_ecdsa*`, `id_ed25519*`, `*.pem`, `*.key`, `*.p12` or `*.pfx`, in any
+/// case, since a case-insensitive file system opens `.ENV` as `.env`. Judged on every
+/// segment, folders included, so `.env/notes.md` is as refused as `.env` (DEC-0053).
+fn is_secret(segment: &str) -> bool {
+    const STARTS: [&str; 5] = [".env", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"];
+    const ENDS: [&str; 4] = [".pem", ".key", ".p12", ".pfx"];
+    let segment = segment.to_ascii_lowercase();
+    STARTS.iter().any(|start| segment.starts_with(start))
+        || ENDS.iter().any(|end| segment.ends_with(end))
 }
 
 impl DriveLimits {
@@ -250,8 +256,7 @@ impl DriveLimits {
                 EntryKind::Symlink => issues.push(ContentIssue::Symlink { path: path() }),
                 EntryKind::NotAFile => issues.push(ContentIssue::NotAFile { path: path() }),
             }
-            let name = entry.path.rsplit('/').next().unwrap_or(&entry.path);
-            if is_secret(name) {
+            if entry.path.split('/').any(is_secret) {
                 issues.push(ContentIssue::Secret { path: path() });
             }
         }

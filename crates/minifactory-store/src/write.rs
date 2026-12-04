@@ -14,7 +14,6 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::layout;
-use crate::lock::LOCK_WAIT;
 use crate::read::{EVENT_FILE, STATE_FILE};
 use crate::stored::{Record, RecordOf, Stored};
 use crate::{Head, Store, StoreError};
@@ -187,7 +186,7 @@ impl Store {
 
     /// Moves every ref of `moves` or none. A ref that no longer points at the head its
     /// writer read makes the whole transaction fail with a conflict carrying the head
-    /// found, and nothing moves. A writer waits [`LOCK_WAIT`] for another writer's lock
+    /// found, and nothing moves. A writer waits [`Store::lock_wait`] for another writer's lock
     /// on a ref; a lock still there after that is reported with its file, since a
     /// writer that crashed between preparing and committing leaves it behind.
     pub(crate) fn transact(&self, moves: &[Move]) -> Result<(), StoreError> {
@@ -247,7 +246,7 @@ impl Store {
                 deref: false,
             });
         }
-        let wait = gix::lock::acquire::Fail::AfterDurationWithBackoff(LOCK_WAIT);
+        let wait = gix::lock::acquire::Fail::AfterDurationWithBackoff(self.lock_wait);
         let committer = signature();
         let mut time = gix::date::parse::TimeBuf::default();
         let written = self
@@ -340,6 +339,11 @@ impl Store {
             reference: reference.clone(),
             reason,
         };
+        // Here and not in `append`, so that the commands which write a record themselves
+        // cannot skip it.
+        if let Some(reason) = S::refused_for(record, actor) {
+            return Err(wrong(reason));
+        }
         let snapshot = match (head, record) {
             (None, Record::Created(definition)) => {
                 if S::definition_id(definition) != id {

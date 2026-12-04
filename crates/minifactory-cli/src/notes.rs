@@ -44,7 +44,7 @@ pub(crate) struct Entry {
     pub(crate) title: String,
     pub(crate) scope: NoteScope,
     pub(crate) author: NoteAuthor,
-    written_at: Timestamp,
+    pub(crate) written_at: Timestamp,
     links: Vec<NoteLink>,
     /// The type's properties in the order of DEC-0046, none when the stored note has no value.
     properties: Vec<(&'static str, Option<&'static str>)>,
@@ -78,6 +78,15 @@ fn entry<I: NumberedId>(
 }
 
 impl Entry {
+    /// The value of the property `name` the type has, none when the type has no such
+    /// property or the stored note has no value.
+    pub(crate) fn property(&self, name: &str) -> Option<&'static str> {
+        self.properties
+            .iter()
+            .find(|(property, _)| *property == name)
+            .and_then(|(_, value)| *value)
+    }
+
     /// The entities the note links to, in the order of its links.
     pub(crate) fn entity_links(&self) -> Vec<EntityId> {
         self.links
@@ -267,7 +276,7 @@ fn statuses(kind: ListedType) -> Vec<&'static str> {
 }
 
 /// The statuses a note can still leave: what a reader acts on (DEC-0046).
-fn live(status: &str) -> bool {
+pub(crate) fn live(status: &str) -> bool {
     matches!(status, "open" | "active" | "raised" | "acknowledged")
 }
 
@@ -575,6 +584,41 @@ pub(crate) fn live_at(store: &Store, scope: NoteScope) -> Result<Vec<Entry>, Fai
     entries.retain(|entry| entry.scope == scope && live(entry.status));
     sort(&mut entries);
     Ok(entries)
+}
+
+/// Every note of the six types, not the questions, in the order of `notes`: what the
+/// Notes page of the view lists. A ref that cannot be read is left to `notes`, which
+/// names it.
+pub(crate) fn typed(store: &Store) -> Result<Vec<Entry>, Failure> {
+    let mut entries = Vec::new();
+    let mut strays = Vec::new();
+    for kind in ListedType::value_variants() {
+        match kind {
+            ListedType::Debt => collect::<Debt>(store, &mut entries, &mut strays)?,
+            ListedType::Defect => collect::<Defect>(store, &mut entries, &mut strays)?,
+            ListedType::Risk => collect::<Risk>(store, &mut entries, &mut strays)?,
+            ListedType::Note => collect::<Note>(store, &mut entries, &mut strays)?,
+            ListedType::Trap => collect::<Trap>(store, &mut entries, &mut strays)?,
+            ListedType::Alert => collect::<Alert>(store, &mut entries, &mut strays)?,
+            // The questions have their own page.
+            ListedType::Question => {}
+        }
+    }
+    sort(&mut entries);
+    Ok(entries)
+}
+
+/// The note or question `id`, in any status, or none when this clone holds no readable
+/// one. A ref that cannot be read is left to `notes`, which names it.
+pub(crate) fn find(store: &Store, id: EntityId) -> Result<Option<Entry>, Failure> {
+    let (entries, _) = gather(store, None)?;
+    let id = id.to_string();
+    Ok(entries.into_iter().find(|entry| entry.id == id))
+}
+
+/// Whether a status is one `notes` lists by default.
+pub(crate) fn is_live(status: &str) -> bool {
+    live(status)
 }
 
 impl Entry {

@@ -12,7 +12,7 @@ use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Decision, Drive, Ending, EntityId, EntityKind, FixSnapshot, Initiative, MilestoneSnapshot,
-    MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
+    MissionId, MissionSnapshot, NumberedId, Question, Session, SessionEnd, SessionId,
 };
 use minifactory_store::layout;
 use minifactory_store::{Store, StoreError, Stored, StrayReason};
@@ -106,7 +106,7 @@ impl Shown for Drive {
 
 impl Shown for Session {
     fn title(&self) -> Cow<'_, str> {
-        Cow::Owned(format!("{} on {}", self.role, self.mission))
+        Cow::Owned(format!("{} on {}", self.role, mission_word(self.mission)))
     }
     /// At the time of the call: `stale` is computed by the reader, never written.
     fn state(&self) -> Option<&'static str> {
@@ -357,6 +357,12 @@ pub fn drive_fields(store: &Store, id: minifactory_model::DriveId) -> Vec<String
 /// The plain fields of a session row, in order:
 /// `mission role host started heartbeat interval ended how`. `ended` is when it ended or
 /// was lost, and `how` the way it ended (`exited_0`, `lost`); both `-` while it runs.
+/// The steward's session is bound to the project, the word the CLI prints for a question
+/// that has no mission.
+pub fn mission_word(mission: Option<MissionId>) -> String {
+    mission.map_or_else(|| "project".to_owned(), |mission| mission.to_string())
+}
+
 pub fn session_fields(session: &Session) -> Vec<String> {
     let (ended, how) = match session.end {
         Some(SessionEnd::Ended { at, .. }) => (utc(at), session_words(session)),
@@ -364,7 +370,7 @@ pub fn session_fields(session: &Session) -> Vec<String> {
         None => ("-".to_owned(), "-".to_owned()),
     };
     vec![
-        session.mission.to_string(),
+        mission_word(session.mission),
         session.role.as_str().to_owned(),
         field(&session.host),
         utc(session.started_at),
@@ -400,7 +406,10 @@ pub fn question_fields(question: &Question) -> Vec<String> {
 /// times as text in UTC, and as Unix seconds in JSON like the snapshot.
 pub fn session_detail(session: &Session) -> (String, serde_json::Map<String, Value>) {
     let mut fields = serde_json::Map::new();
-    fields.insert("mission".to_owned(), json!(session.mission.to_string()));
+    fields.insert(
+        "mission".to_owned(),
+        json!(session.mission.map(|mission| mission.to_string())),
+    );
     fields.insert("role".to_owned(), json!(session.role.as_str()));
     fields.insert("host".to_owned(), json!(session.host));
     fields.insert(
@@ -587,6 +596,7 @@ pub fn parse<I: NumberedId>(input: &str, kind: EntityKind) -> Result<I, Failure>
                 plural(kind)
             )),
         )
+        .usage_error()
     })
 }
 
@@ -598,6 +608,7 @@ pub fn parse_any(input: &str) -> Result<EntityId, Failure> {
             err,
             Some("give an identifier such as MIS-0001; minifactory list missions".to_owned()),
         )
+        .usage_error()
     })
 }
 

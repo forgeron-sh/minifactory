@@ -948,3 +948,71 @@ fn ask_by_rule_is_refused_for_a_proposal_of_another_action() {
         ));
     }
 }
+
+// MIS-0091 milestone 1: the steward asks only at the project scope, not blocking.
+fn written_by(
+    role: Role,
+    place: Option<SessionPlace>,
+    scope: NoteScope,
+    blocking: bool,
+) -> Result<Question, QuestionError> {
+    Question::write(
+        qst(),
+        NoteAuthor {
+            role,
+            session: Some(SessionId::new(3)),
+        },
+        place,
+        scope,
+        blocking,
+        Vec::new(),
+        "Does the course follow DEC-0010?",
+        Vec::new(),
+        at(ASKED),
+    )
+}
+
+#[test]
+fn a_steward_asks_at_the_project_scope_not_blocking() {
+    let question = written_by(Role::Steward, None, NoteScope::Project, false).unwrap();
+    assert_eq!(question.role, Role::Steward);
+    assert_eq!(question.session, Some(SessionId::new(3)));
+    assert_eq!(question.mission, None);
+    assert_eq!(question.initiative, None);
+    assert!(!question.blocking);
+    assert_eq!(question.validate(), Ok(()));
+}
+
+#[test]
+fn a_steward_cannot_block_at_the_project_scope() {
+    assert_eq!(
+        written_by(Role::Steward, None, NoteScope::Project, true),
+        Err(QuestionError::CannotBlock)
+    );
+}
+
+#[test]
+fn a_steward_is_refused_at_a_mission_and_at_an_initiative_naming_the_project_scope() {
+    let place = Some(SessionPlace {
+        mission: MissionId::new(7),
+        initiative: Some(InitiativeId::new(1)),
+    });
+    for place in [None, place] {
+        for (scope, text) in [
+            (NoteScope::Mission(MissionId::new(7)), "MIS-0007"),
+            (NoteScope::Initiative(InitiativeId::new(1)), "INI-0001"),
+        ] {
+            for blocking in [false, true] {
+                let error = written_by(Role::Steward, place, scope, blocking).unwrap_err();
+                assert!(
+                    matches!(error, QuestionError::StewardScope { .. }),
+                    "{error:?}"
+                );
+                let message = error.to_string();
+                assert!(message.contains("steward"), "{message}");
+                assert!(message.contains("project scope"), "{message}");
+                assert!(message.contains(text), "{message}");
+            }
+        }
+    }
+}

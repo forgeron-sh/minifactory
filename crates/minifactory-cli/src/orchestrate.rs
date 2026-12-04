@@ -107,6 +107,8 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
                 "a draft is written and validated by the human first",
                 format!("minifactory mission ready {id}"),
             ),
+            // Never a mission's turn: the steward is bound to the project (DEC-0051).
+            Role::Steward => stop("the steward has no turn on a mission", board),
         },
         // Milestones under way at the start of a run are resumed; after a session of this
         // run they are something the human looks at before more sessions are spent.
@@ -249,7 +251,7 @@ const fn human_turn(turn: Turn) -> bool {
     match turn {
         Turn::Human | Turn::Held | Turn::Closed => true,
         Turn::Agent(role) => match role {
-            Role::Author | Role::Human(_) => true,
+            Role::Author | Role::Steward | Role::Human(_) => true,
             Role::Coder | Role::Reviewer | Role::Fixer => false,
         },
         Turn::Milestones => false,
@@ -435,6 +437,15 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
             dry_run: true,
             warn_outside: false,
         }),
+        // The wording of `merge` for the same case; `merge.rs` is not shared with this file.
+        Step::Merge if branch_merged(id)? => Ok(Output::new(
+            vec![format!("already-merged {id}")],
+            json!({ "mission": id.to_string(), "phase": null, "already_merged": true }),
+        )
+        .with_human(vec![
+            crate::ui::ok(&format!("{id} already merged")),
+            crate::ui::note("its branch is in the base, and nothing changed"),
+        ])),
         Step::Merge => {
             let command = format!("minifactory run {id} --step");
             Ok(Output::new(
@@ -444,6 +455,14 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
         }
         Step::Stop(stop) => Ok(stopped_output(Verb::Run, id, &stop, &[])),
     }
+}
+
+/// Whether the mission's branch is already in the base, so a merge has nothing to do.
+fn branch_merged(id: MissionId) -> Result<bool> {
+    let store = crate::init::open()?;
+    store
+        .branch_merged(id)
+        .map_err(|err| Failure::store(format!("cannot read the branch of {id}"), &err).into())
 }
 
 /// The output of a mission that stopped: the stop line, and the failure that gives the exit.
@@ -505,6 +524,9 @@ fn run_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output> 
         Outcome::Merged => None,
         Outcome::Stopped(stop) => Some(stop),
     };
+    if stop.is_some() {
+        live.leave_screen();
+    }
     // A merge that stopped holds the mission as done, as in the queue (DEC-0042); a signal
     // seen first holds nothing (DEC-0026).
     let held = match stop {
@@ -548,6 +570,9 @@ fn step_one(id: MissionId, request: &Carry<'_>, watch: &Watch) -> Result<Output>
             &format!("minifactory show {id}"),
         )),
     };
+    if matches!(end, StepEnd::Stopped(_)) {
+        live.leave_screen();
+    }
     let value = |merged: bool, next: Option<&str>, stop: Option<&Stop>| {
         json!({
             "mission": id.to_string(),
@@ -769,6 +794,10 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
     // For each fate, whether a signal was seen by the time it was complete.
     let mut then: Vec<bool> = Vec::new();
     let mut interrupted = false;
+    // What was said about the steward after each mission, and whether an attempt of this
+    // run recorded no session.
+    let mut stewards: Vec<steward::Entry> = Vec::new();
+    let mut recorded_none = false;
     while let Some(id) = next {
         // An interrupt between two missions, or during one, starts nothing more.
         interrupted = interrupted || watch.raised();
@@ -783,6 +812,16 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         interrupted = fate == Fate::Interrupted;
         then.push(watch.raised());
         fates.push((id, fate, steps));
+        // Between two missions, a steward is launched when it is due; not after an
+        // interrupt, which starts nothing more (DEC-0026).
+        if !interrupted
+            && !watch.raised()
+            && let Some(entry) = steward::after_mission(id, request, watch, &mut recorded_none)
+        {
+            stewards.push(entry);
+            // A signal seen during the steward ends the queue as between two missions.
+            interrupted = watch.raised();
+        }
         // Read again: a mission validated while this one ran is carried too.
         let store = crate::init::open()?;
         next = next_of(&store, &carried)?;
@@ -804,8 +843,18 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
         .zip(&then)
         .map(|((id, fate, _), then)| line_of(*id, fate, *then))
         .collect();
-    let text = lines.clone();
-    let value = json!({
+    // The line of a steward follows the line of the mission it came after.
+    let mut text = Vec::new();
+    for ((id, ..), line) in fates.iter().zip(&lines) {
+        text.push(line.clone());
+        text.extend(
+            stewards
+                .iter()
+                .filter(|entry| entry.after == *id)
+                .map(steward::Entry::line),
+        );
+    }
+    let mut value = json!({
         "merged": merged,
         "missions": fates
             .iter()
@@ -827,6 +876,14 @@ fn run_queue(request: &Request, watch: &Watch) -> Result<Output> {
             })
             .collect::<Vec<_>>(),
     });
+    if !stewards.is_empty()
+        && let serde_json::Value::Object(map) = &mut value
+    {
+        map.insert(
+            "stewards".to_owned(),
+            stewards.iter().map(steward::Entry::json).collect(),
+        );
+    }
     let output = Output::new(text, value);
     if merged && watch.raised() {
         // The last mission merged and the signal came with it: the run was interrupted.
@@ -914,6 +971,14 @@ impl<'a> Live<'a> {
 }
 
 impl Live<'_> {
+    /// Before a stop is printed: the screen with the mission's history, drawn if nothing was
+    /// yet, and a blank line under it.
+    fn leave_screen(&mut self) {
+        if let Some(screen) = &mut self.screen {
+            screen.stop();
+        }
+    }
+
     fn what(&self) -> String {
         format!("cannot {} {}", self.verb.name(), self.id)
     }
@@ -952,7 +1017,7 @@ fn history_of(store: &Store, snapshot: &MissionSnapshot) -> Vec<crate::live::Pha
         .unwrap_or_default()
         .into_iter()
         .filter_map(|each| store.read::<Session>(each).ok().flatten())
-        .filter(|entry| entry.snapshot.mission == id)
+        .filter(|entry| entry.snapshot.mission == Some(id))
         .map(|entry| entry.snapshot)
         .collect();
     // Only a done mission can have been merged; a store that cannot say has not merged.
@@ -1051,22 +1116,20 @@ fn redraw(
     let Ok(store) = crate::init::open() else {
         return;
     };
-    let running = latest_session(&store, id, role, known);
-    let (label, tail) = match &running {
-        Some(session) => (
-            session.id.to_string(),
-            crate::logs::tail(
-                &crate::logs::path(common_dir, session.id),
-                crate::live::TAIL_LINES,
-            )
-            .unwrap_or_default(),
-        ),
-        None => (String::new(), Vec::new()),
+    // The phase runs once its session is recorded: a launch `run` refuses leaves none, and
+    // is never drawn as running.
+    let Some(session) = latest_session(&store, id, role, known) else {
+        return;
     };
+    let tail = crate::logs::tail(
+        &crate::logs::path(common_dir, session.id),
+        crate::live::TAIL_LINES,
+    )
+    .unwrap_or_default();
     frame.phases.push(crate::live::Phase {
         label: role.to_string(),
         state: crate::live::PhaseState::Running {
-            session: label,
+            session: session.id.to_string(),
             seconds: started.elapsed().as_secs(),
         },
     });
@@ -1088,7 +1151,7 @@ fn latest_session(
         .filter(|each| Some(*each) > known)
     {
         if let Ok(Some(entry)) = store.read::<Session>(session)
-            && entry.snapshot.mission == id
+            && entry.snapshot.mission == Some(id)
             && entry.snapshot.role == role
         {
             latest = Some(entry.snapshot);
@@ -1301,6 +1364,8 @@ impl Live<'_> {
             command.arg("--timeout").arg(seconds.to_string());
         }
         command.current_dir(&path);
+        // The launch is ours: `run --launch` refuses a caller that did not set this.
+        command.env(crate::run::LAUNCHED_BY_VAR, std::process::id().to_string());
         if self.screen.is_some() {
             command.env(crate::live::QUIET_VAR, "1");
         }
@@ -1363,7 +1428,7 @@ impl Live<'_> {
             .filter(|each| Some(*each) > known)
         {
             if let Ok(Some(entry)) = store.read::<Session>(session)
-                && entry.snapshot.mission == id
+                && entry.snapshot.mission == Some(id)
                 && entry.snapshot.role == role
             {
                 latest = Some(entry.snapshot);
@@ -1414,6 +1479,7 @@ impl Live<'_> {
 }
 
 pub mod queue;
+mod steward;
 
 #[cfg(test)]
 mod tests;

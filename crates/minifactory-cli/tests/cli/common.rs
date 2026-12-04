@@ -50,14 +50,26 @@ pub fn git_with_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// The variable that lets `run --launch` start by hand (DEC-0053): it holds the process
+/// id of the caller, which only `run` and `orchestrate` set.
+pub const LAUNCHED_BY: &str = "MINIFACTORY_LAUNCHED_BY";
+
+/// The value of [`LAUNCHED_BY`] for a binary this test process starts itself: its own
+/// process id, the binary's parent. The one place a test launches by hand.
+pub fn launched_by_tests() -> String {
+    std::process::id().to_string()
+}
+
 /// The binary, run in `dir` as the human: no role marker and no session is inherited
-/// from the session that runs the tests.
+/// from the session that runs the tests. It is launched by the test process, so a hand
+/// `run --launch` is accepted; a test of the refusal sets or removes [`LAUNCHED_BY`].
 pub fn minifactory(dir: &Path) -> Command {
     let mut command = Command::cargo_bin("minifactory").unwrap();
     command
         .current_dir(dir)
         .env_remove("MINIFACTORY_ROLE")
-        .env_remove("MINIFACTORY_SESSION");
+        .env_remove("MINIFACTORY_SESSION")
+        .env(LAUNCHED_BY, launched_by_tests());
     command
 }
 
@@ -463,8 +475,23 @@ fn is_note(line: &str) -> bool {
         || is_initiative_drive
         || line.starts_with("unsent ")
         || (line.starts_with("note ") && !line.starts_with("note NTE-"))
-        // What `init` says of the rules file.
-        || line.starts_with("rules ")
+        // What `init` says of the rules file, and nothing else that starts with the word.
+        || line == "rules written .minifactory/rules.toml"
+        || line == "rules kept .minifactory/rules.toml"
+}
+
+#[test]
+fn only_the_two_init_lines_about_the_rules_file_are_notes() {
+    assert!(is_note("rules written .minifactory/rules.toml"));
+    assert!(is_note("rules kept .minifactory/rules.toml"));
+    for line in [
+        "rules none",
+        "rules other",
+        "rules written elsewhere.toml",
+        "rules written .minifactory/rules.toml now",
+    ] {
+        assert!(!is_note(line), "{line}");
+    }
 }
 
 /// Asserts a write succeeded and printed one line, or one JSON value with `--json`. The
@@ -586,9 +613,17 @@ pub fn expected_hash(dir: &Path, files: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// Commits the test files under `tests` of the working tree at `dir`: `tests-written`
+/// hashes only what is committed (DEC-0053). Nothing new to commit is no failure.
+pub fn commit_tests(dir: &Path) {
+    git(dir, &["add", "tests"]);
+    git(dir, &["commit", "-q", "--allow-empty", "-m", "tests"]);
+}
+
 /// Every step of a milestone, run by the coder, with `tests` as its test files.
 pub fn run_milestone(dir: &Path, milestone: &str, tests: &str) {
     step_as(dir, "coder", &["milestone", "start", milestone]);
+    commit_tests(dir);
     step_as(
         dir,
         "coder",
@@ -712,4 +747,223 @@ pub fn with_initiatives() -> Repo {
         step(&repo.path, &["mission", "new", "--from", &plan]);
     }
     repo
+}
+
+/// The deadline of a wait on the whole of a `run`, or of any command that ends by itself.
+pub const WAIT: Duration = Duration::from_secs(60);
+
+/// Waits for `child` to end and returns its output, as `wait_with_output` does, but gives up
+/// at `deadline`: the child, and its process group when it leads one, are killed and the
+/// test panics with `label` and what the child had written to stdout and stderr.
+pub fn wait_with_deadline(
+    mut child: impl std::borrow::BorrowMut<std::process::Child>,
+    label: &str,
+    deadline: Duration,
+) -> std::process::Output {
+    use std::io::Read;
+    use std::sync::mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    let child = child.borrow_mut();
+    let limit = Instant::now() + deadline;
+    // Closed, as `wait_with_output` does, so a child that reads its input sees the end.
+    drop(child.stdin.take());
+    // The readers keep what they have read in shared buffers, so the panic can show it even
+    // when a descendant holds a pipe open and the readers never see the end of it.
+    let buffers = [
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(Mutex::new(Vec::new())),
+    ];
+    let (done, readers_done) = mpsc::channel();
+    let mut readers = 0;
+    let pipes: [Option<Box<dyn Read + Send>>; 2] = [
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn Read + Send>),
+    ];
+    for (pipe, buffer) in pipes.into_iter().zip(&buffers) {
+        let Some(mut pipe) = pipe else { continue };
+        readers += 1;
+        let (buffer, done) = (Arc::clone(buffer), done.clone());
+        thread::spawn(move || {
+            let mut chunk = [0u8; 4096];
+            while let Ok(read) = pipe.read(&mut chunk) {
+                if read == 0 {
+                    break;
+                }
+                if let Ok(mut buffer) = buffer.lock() {
+                    buffer.extend_from_slice(&chunk[..read]);
+                }
+            }
+            done.send(()).ok();
+        });
+    }
+    drop(done);
+
+    let mut status = None;
+    while Instant::now() < limit {
+        match child.try_wait() {
+            Ok(Some(ended)) => {
+                status = Some(ended);
+                break;
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(10)),
+            Err(error) => panic!("{label}: waiting for the child failed: {error}"),
+        }
+    }
+    if let Some(status) = status {
+        let mut finished = 0;
+        while finished < readers
+            && readers_done
+                .recv_timeout(limit.saturating_duration_since(Instant::now()))
+                .is_ok()
+        {
+            finished += 1;
+        }
+        if finished == readers {
+            let [stdout, stderr] = buffers.map(|b| b.lock().map(|b| b.clone()).unwrap_or_default());
+            return std::process::Output {
+                status,
+                stdout,
+                stderr,
+            };
+        }
+    }
+
+    kill_with_group(child);
+    // The readers end with the pipes; a moment lets them hand over the last bytes.
+    thread::sleep(Duration::from_millis(200));
+    let [stdout, stderr] = buffers.map(|b| {
+        let bytes = b.lock().map(|b| b.clone()).unwrap_or_default();
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    panic!(
+        "{label}: no end within {deadline:?}; the child and its group were killed\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
+    );
+}
+
+/// Kills `child`, and its process group when it leads one, then reaps it.
+fn kill_with_group(child: &mut std::process::Child) {
+    #[cfg(unix)]
+    if let Some(pid) = i32::try_from(child.id())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+    {
+        // A child that did not call `process_group(0)` shares the test's own group, which
+        // must stay alive.
+        if rustix::process::getpgid(Some(pid)) == Ok(pid) {
+            rustix::process::kill_process_group(pid, rustix::process::Signal::KILL).ok();
+        }
+    }
+    child.kill().ok();
+    child.wait().ok();
+}
+
+/// [`wait_with_deadline`] for a command that is run to its end with its output captured, as
+/// `Command::output` does.
+pub fn output_with_deadline(
+    command: &mut Process,
+    label: &str,
+    deadline: Duration,
+) -> std::process::Output {
+    use std::process::Stdio;
+    let child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|error| panic!("{label}: the command did not start: {error}"));
+    wait_with_deadline(child, label, deadline)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod deadline_tests {
+    use super::*;
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+
+    fn shell(script: &str) -> Process {
+        let mut command = Process::new("sh");
+        command
+            .args(["-c", script])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    fn gone(pid: i32) -> bool {
+        // A killed process nobody has reaped yet is a zombie: it is stopped all the same.
+        for _ in 0..50 {
+            match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
+                Err(_) => return true,
+                Ok(stat)
+                    if stat
+                        .rsplit(')')
+                        .next()
+                        .is_some_and(|r| r.trim_start().starts_with('Z')) =>
+                {
+                    return true;
+                }
+                Ok(_) => thread::sleep(Duration::from_millis(100)),
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_child_that_never_ends_is_killed_with_its_group_and_its_output_is_in_the_panic() {
+        let dir = TempDir::new().unwrap();
+        let pid_file = dir.path().join("grandchild");
+        let script = format!(
+            "sleep 1000 & echo $! > {}; echo out-line; echo err-line >&2; wait",
+            pid_file.display()
+        );
+        let child = shell(&script).process_group(0).spawn().unwrap();
+        let child_pid = i32::try_from(child.id()).unwrap();
+        let started = std::time::Instant::now();
+        let caught = std::panic::catch_unwind(|| {
+            wait_with_deadline(child, "the sleeper", Duration::from_secs(1))
+        });
+        let message = *caught
+            .expect_err("the wait must panic")
+            .downcast::<String>()
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5), "{message}");
+        for needed in ["the sleeper", "out-line", "err-line"] {
+            assert!(message.contains(needed), "{needed} missing from: {message}");
+        }
+        assert!(gone(child_pid), "the child is still running");
+        let grandchild: i32 = std::fs::read_to_string(&pid_file)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        assert!(gone(grandchild), "the grandchild is still running");
+    }
+
+    #[test]
+    fn a_child_that_ends_in_time_gives_its_output_and_code() {
+        let child = shell("echo hello; echo oops >&2; exit 3").spawn().unwrap();
+        let output = wait_with_deadline(child, "the quick one", Duration::from_secs(30));
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "hello\n");
+        assert_eq!(String::from_utf8(output.stderr).unwrap(), "oops\n");
+    }
+
+    #[test]
+    fn output_with_deadline_runs_a_command_to_its_end() {
+        let output = output_with_deadline(
+            &mut shell("echo done; exit 2"),
+            "the command",
+            Duration::from_secs(30),
+        );
+        assert_eq!(output.status.code(), Some(2));
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "done\n");
+    }
 }

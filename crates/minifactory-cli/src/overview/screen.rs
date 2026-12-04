@@ -1,5 +1,6 @@
 //! The screen of the overview: one line per project, and the view of the one opened.
 
+use std::path::PathBuf;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -22,7 +23,8 @@ use crate::session::Raised;
 use crate::time::utc;
 use crate::view::act::Act;
 use crate::view::model::{Snapshot, read};
-use crate::view::{Exit, Input, Next, REFRESH, World, event_loop, interrupts};
+use crate::view::project;
+use crate::view::{Context, Exit, Input, Next, REFRESH, World, event_loop, interrupts};
 
 const CONFIRM: &str =
     "Quit minifactory view --all? Ctrl-C again or y to quit, any other key to stay.";
@@ -193,12 +195,21 @@ fn row_line(line: &Line, selected: bool, width: usize, colour: bool) -> TextLine
 /// What the opened project's screen reads and writes: its store, and no act.
 struct Opened<'a> {
     store: Store,
+    /// Where `agent.toml` is, as `run` reads it: the Project page judges the launches by it.
+    agent: Result<PathBuf, String>,
     raised: &'a dyn Fn() -> Raised,
 }
 
 impl World for Opened<'_> {
     fn read(&mut self, now: Timestamp) -> Result<Snapshot, Failure> {
-        read(&self.store, now)
+        let mut snapshot = read(&self.store, now)?;
+        let agent = self
+            .agent
+            .as_ref()
+            .map(PathBuf::as_path)
+            .map_err(|why| why.as_str());
+        snapshot.project = Some(project::read(&self.store, agent));
+        Ok(snapshot)
     }
 
     fn carry(&mut self, _act: &Act) -> Result<Output> {
@@ -209,6 +220,14 @@ impl World for Opened<'_> {
     fn raised(&self) -> Raised {
         (self.raised)()
     }
+
+    /// A project of `view --all` has no selector, and `q` goes back (DEC-0060).
+    fn context(&self) -> Context {
+        Context {
+            selector: false,
+            back: true,
+        }
+    }
 }
 
 /// The view of `project`, read-only, over its own store, until it returns.
@@ -216,10 +235,21 @@ fn open_project<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
     project: &Project,
+    agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
     let store = open(project)?;
-    event_loop(terminal, input, &mut Opened { store, raised }, true)
+    let agent = agent.clone();
+    event_loop(
+        terminal,
+        input,
+        &mut Opened {
+            store,
+            agent,
+            raised,
+        },
+        true,
+    )
 }
 
 /// Draws the overview and acts on its keys until the human quits or a signal comes. Every
@@ -228,6 +258,7 @@ pub fn overview_loop<B: Backend>(
     terminal: &mut Terminal<B>,
     input: &mut impl Input,
     projects: &[Project],
+    agent: &Result<PathBuf, String>,
     raised: &dyn Fn() -> Raised,
 ) -> Result<Exit> {
     let now = crate::write::now();
@@ -244,6 +275,9 @@ pub fn overview_loop<B: Backend>(
         if let Some(code) = raised().exit_code() {
             return Ok(Exit::Signal(code));
         }
+        if matches!(next, Next::Hangup) {
+            return Ok(Exit::Hangup);
+        }
         let mut reread = matches!(next, Next::Timeout);
         if let Next::Key(key) = next {
             match screen.press(key) {
@@ -251,10 +285,11 @@ pub fn overview_loop<B: Backend>(
                 Flow::Reread => reread = true,
                 Flow::Open(index) => {
                     if let Some(project) = projects.get(index) {
-                        match open_project(terminal, input, project, raised) {
+                        match open_project(terminal, input, project, agent, raised) {
                             Ok(Exit::Quit) => {}
                             Ok(Exit::Interrupt) => screen.confirming = true,
                             Ok(Exit::Signal(code)) => return Ok(Exit::Signal(code)),
+                            Ok(Exit::Hangup) => return Ok(Exit::Hangup),
                             Err(err) => {
                                 screen.status = Failure::from_error(&err).to_string();
                             }

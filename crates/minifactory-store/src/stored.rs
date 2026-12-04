@@ -9,8 +9,9 @@ use minifactory_model::trap::{Trap, TrapStatus};
 use minifactory_model::{AlertId, DebtId, DefectId, NoteId, RiskId, TrapId};
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem, FixSnapshot, Initiative,
-    InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot, Mission, MissionId,
-    MissionSnapshot, NumberedId, Question, QuestionId, Session, SessionId, Snapshot,
+    InitiativeEvent, InitiativeId, InitiativeStatus, Milestone, MilestoneId, MilestoneSnapshot,
+    Mission, MissionId, MissionSnapshot, NumberedId, Question, QuestionId, Role, Session,
+    SessionId, Snapshot,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,14 @@ pub trait Stored:
     /// the command, if there is one. Nothing is refused by default.
     #[doc(hidden)]
     fn refused_by_append(_: &RecordOf<Self>) -> Option<&'static str> {
+        None
+    }
+
+    /// Why the record is refused to `actor`, whatever the snapshot it follows: a gate that
+    /// belongs to one role. It is checked by every write path, `append` and the commands
+    /// of the store alike. Nothing is refused by default.
+    #[doc(hidden)]
+    fn refused_for(_: &RecordOf<Self>, _: Role) -> Option<&'static str> {
         None
     }
 }
@@ -269,6 +278,27 @@ impl Stored for Initiative {
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// The three events are an initiative's human gates (DEC-0010): the model's `apply`
+    /// has no actor, so the store holds them. Creating one is open to every role, a draft
+    /// waits on the human.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        match record {
+            Record::Created(_) => None,
+            Record::Event(
+                InitiativeEvent::Activated { .. }
+                | InitiativeEvent::Done { .. }
+                | InitiativeEvent::Abandoned { .. },
+            ) if !actor.is_human() => Some(
+                "an initiative is activated, finished or abandoned by the human alone (DEC-0010)",
+            ),
+            Record::Event(
+                InitiativeEvent::Activated { .. }
+                | InitiativeEvent::Done { .. }
+                | InitiativeEvent::Abandoned { .. },
+            ) => None,
         }
     }
 }

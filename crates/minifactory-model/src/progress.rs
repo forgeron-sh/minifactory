@@ -462,6 +462,15 @@ pub enum SnapshotIssue {
     DuplicateFix { item: FixId },
     #[error("{session} is run by {role}: a session runs an agent role")]
     SessionNotAnAgent { session: SessionId, role: Role },
+    #[error("{session} is run by the steward, which is bound to the project and has no mission")]
+    SessionStewardWithMission { session: SessionId },
+    #[error("{session} is run by {role} and names no mission: only the steward has none")]
+    SessionWithoutMission { session: SessionId, role: Role },
+    #[error("{initiative}: {error}")]
+    InitiativeLinks {
+        initiative: InitiativeId,
+        error: crate::initiative::InitiativeError,
+    },
     #[error("{session} has a heartbeat interval of 0 seconds")]
     SessionZeroInterval { session: SessionId },
     #[error("{session} has a time earlier than the one before it")]

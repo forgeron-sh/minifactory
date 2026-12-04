@@ -25,6 +25,7 @@ fn the_coder_runs_a_milestone_through_its_four_steps() {
         "running"
     );
 
+    commit_tests(&repo.path);
     let value = coder(
         &repo,
         &[
@@ -183,6 +184,7 @@ fn a_step_out_of_order_is_refused_naming_the_expected_step_and_writes_nothing() 
     let repo = Repo::new();
     ready_mission(&repo.path);
     write_file(&repo.path, "tests/a.rs", "");
+    commit_tests(&repo.path);
     let refused = |args: &[&str], expected: &[&str]| {
         let before = refs(&repo.path);
         let run = run_as(&repo.path, "coder", args);
@@ -199,7 +201,15 @@ fn a_step_out_of_order_is_refused_naming_the_expected_step_and_writes_nothing() 
     refused(&["milestone", "done", "MIL-0001"], &["milestone started"]);
     refused(&["milestone", "start", "MIL-0002"], &["MIL-0001"]);
     refused(&["milestone", "start", "MIL-0009"], &["MIL-0009"]);
-    refused(&["milestone", "start", "MIS-0001"], &["MIS-0001"]);
+    // Another kind of identifier is a usage error (DEC-0053).
+    let before = refs(&repo.path);
+    let run = run_as(&repo.path, "coder", &["milestone", "start", "MIS-0001"]);
+    assert!(
+        run.assert_usage_error().contains("MIS-0001"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(refs(&repo.path), before);
 
     coder(&repo, &["milestone", "start", "MIL-0001"]);
     refused(
@@ -243,4 +253,91 @@ fn a_step_out_of_order_is_refused_naming_the_expected_step_and_writes_nothing() 
         &["milestone", "tests-written", "MIL-0001"],
     );
     run.assert_usage_error();
+}
+
+/// DEC-0053 (NB-0184): `tests-written` records the hash of committed files only.
+#[test]
+fn tests_written_refuses_files_that_are_not_committed_and_writes_nothing() {
+    let repo = Repo::new();
+    ready_mission(&repo.path);
+    write_file(&repo.path, "tests/first.rs", "#[test] fn first() {}\n");
+    coder(&repo, &["milestone", "start", "MIL-0001"]);
+    let refused = |files: &[&str], expected: &str| {
+        let before = refs(&repo.path);
+        let mut args = vec!["milestone", "tests-written", "MIL-0001", "--files"];
+        args.extend(files);
+        let run = run_as(&repo.path, "coder", &args);
+        let line = run.assert_one_line_error().to_owned();
+        assert!(line.contains(expected), "{files:?}: {line}");
+        assert_eq!(refs(&repo.path), before, "{files:?} wrote something");
+    };
+    // Untracked.
+    refused(&["tests"], "tests/first.rs");
+    // Tracked, not committed.
+    repo.git(&["add", "tests"]);
+    refused(&["tests"], "tests/first.rs");
+    // Committed, then modified in the working tree.
+    repo.git(&["commit", "-q", "-m", "tests"]);
+    write_file(&repo.path, "tests/first.rs", "#[test] fn changed() {}\n");
+    refused(&["tests"], "tests/first.rs");
+    // One committed file and one that is not: the first path that is not committed.
+    repo.git(&["checkout", "-q", "--", "tests/first.rs"]);
+    write_file(&repo.path, "tests/second.rs", "#[test] fn second() {}\n");
+    refused(&["tests"], "tests/second.rs");
+    // A directory with no file.
+    std::fs::create_dir_all(repo.path.join("empty")).unwrap();
+    refused(&["empty"], "empty");
+    assert_eq!(
+        repo.run(&["show", "MIL-0001", "--json"]).json()["state"],
+        "started"
+    );
+    // Committed and unchanged: the hash is recorded as before.
+    repo.git(&["add", "tests"]);
+    repo.git(&["commit", "-q", "-m", "more tests"]);
+    let value = coder(
+        &repo,
+        &[
+            "milestone",
+            "tests-written",
+            "MIL-0001",
+            "--files",
+            "tests",
+            "--json",
+        ],
+    )
+    .json();
+    assert_eq!(value["state"], "tests_written");
+    assert_eq!(
+        value["hash"].as_str().unwrap(),
+        expected_hash(&repo.path, &["tests/first.rs", "tests/second.rs"])
+    );
+}
+
+/// `implementation-done` is unchanged: it hashes the working tree, committed or not.
+#[test]
+fn implementation_done_still_hashes_files_that_are_not_committed() {
+    let repo = Repo::new();
+    ready_mission(&repo.path);
+    write_file(&repo.path, "tests/first.rs", "#[test] fn first() {}\n");
+    coder(&repo, &["milestone", "start", "MIL-0001"]);
+    commit_tests(&repo.path);
+    coder(
+        &repo,
+        &["milestone", "tests-written", "MIL-0001", "--files", "tests"],
+    );
+    write_file(&repo.path, "src/first.rs", "pub fn first() {}\n");
+    let value = coder(
+        &repo,
+        &[
+            "milestone",
+            "implementation-done",
+            "MIL-0001",
+            "--files",
+            "src",
+            "tests",
+            "--json",
+        ],
+    )
+    .json();
+    assert_eq!(value["state"], "implementation_done");
 }

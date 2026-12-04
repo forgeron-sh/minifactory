@@ -826,7 +826,9 @@ fn a_move_refuses_what_is_not_a_note() {
         ] {
             let args = move_args(name, id);
             let args = refs_of(&args);
-            let line = fails(&repo, 1, Some("reviewer"), None, &args);
+            // A malformed identifier is a usage error (DEC-0053), the rest a refusal.
+            let code = if id == "hello" { 2 } else { 1 };
+            let line = fails(&repo, code, Some("reviewer"), None, &args);
             assert!(!line.is_empty(), "{args:?}");
         }
     }
@@ -3330,6 +3332,39 @@ fn an_agent_is_refused_another_initiative_and_a_mission_that_names_none() {
                 let line = fails(&repo, 3, Some(marker), Some(&id), &args);
                 assert!(line.contains(initiative), "{marker} {mission}: {line}");
             }
+        }
+    }
+}
+
+/// What an agent's refusal at an initiative that is not its mission's says of it (NB-0251).
+const CAUSES: [(&str, &str); 4] = [
+    ("INI-0099", "INI-0099 does not exist in this repository"),
+    ("INI-0003", "INI-0003 is draft"),
+    ("INI-0004", "INI-0004 is done"),
+    ("INI-0005", "INI-0005 is abandoned"),
+];
+
+#[test]
+fn an_agent_refused_an_initiative_is_told_it_is_missing_or_not_active() {
+    let repo = with_initiatives();
+    let store = repo.store();
+    for (marker, role) in AGENTS {
+        // MIS-0001 names INI-0001.
+        let id = session(&store, MissionId::new(1), role, &[]).to_string();
+        for kind in &TYPES {
+            for (initiative, cause) in CAUSES {
+                let args = write_args(kind, initiative, "Elsewhere");
+                let line = fails(&repo, 3, Some(marker), Some(&id), &args);
+                assert!(line.contains(cause), "{marker} {initiative}: {line}");
+                if initiative == "INI-0099" {
+                    assert!(line.contains("minifactory list initiatives"), "{line}");
+                }
+            }
+            // An active initiative that is not its mission's keeps today's line.
+            let args = write_args(kind, "INI-0002", "Elsewhere");
+            let line = fails(&repo, 3, Some(marker), Some(&id), &args);
+            assert!(line.contains("INI-0002"), "{marker}: {line}");
+            assert!(!line.contains("INI-0002 is "), "{marker}: {line}");
         }
     }
 }

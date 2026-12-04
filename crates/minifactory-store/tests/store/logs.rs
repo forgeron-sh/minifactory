@@ -88,6 +88,7 @@ fn a_stale_store_lock_stops_a_log_write_and_names_its_file() {
     std::fs::write(&file, b"").unwrap();
     let err = Store::open(&repo.path)
         .unwrap()
+        .with_lock_wait(SHORT_LOCK_WAIT)
         .write_log(ses(1), b"x", Role::Coder)
         .unwrap_err();
     assert!(matches!(err, StoreError::Locked { .. }), "{err}");
@@ -326,7 +327,7 @@ mod end_with_log {
 
         // A lock held on the log ref: the transaction cannot take both.
         let repo = Repo::new();
-        let store = repo.store();
+        let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
         let head = started(&store);
         let lock = repo.path.join(format!(".git/{}.lock", log_ref(ses(1))));
         std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
@@ -339,7 +340,7 @@ mod end_with_log {
 
         // A lock held on the session ref.
         let repo = Repo::new();
-        let store = repo.store();
+        let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
         let head = started(&store);
         let lock = repo.path.join(format!(".git/{}.lock", ref_of(ses(1))));
         std::fs::write(&lock, b"").unwrap();
@@ -353,7 +354,7 @@ mod end_with_log {
     #[test]
     fn a_store_lock_held_by_another_writer_stops_the_whole_call() {
         let repo = Repo::new();
-        let store = repo.store();
+        let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
         let head = started(&store);
         std::fs::write(repo.path.join(".git/minifactory.lock"), b"").unwrap();
         let file = file_with(&repo, b"x");

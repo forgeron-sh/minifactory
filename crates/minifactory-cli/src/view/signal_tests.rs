@@ -120,3 +120,26 @@ fn the_wait_is_cut_so_a_signal_is_seen_within_250_ms() {
     assert!(started.elapsed() < Duration::from_secs(1));
     let _ = key(KeyCode::Esc);
 }
+
+#[test]
+fn a_hangup_ends_the_loop_with_its_own_exit_and_reads_no_more_keys() {
+    let f = acting();
+    let mut terminal = Terminal::new(TestBackend::new(200, 40)).expect("terminal");
+    // The `q` after the hang-up must never be read: it would end the loop as a quit.
+    let mut input = Script(VecDeque::from([Next::Hangup, Next::Key(k('q'))]));
+    let mut world = world(&f, Raised::NONE, Raised::NONE);
+    let exit = event_loop(&mut terminal, &mut input, &mut world, false).expect("ends");
+    assert_eq!(exit, Exit::Hangup);
+    assert_ne!(exit, Exit::Signal(129), "a real SIGHUP keeps its own path");
+}
+
+#[test]
+fn the_poll_flags_that_mean_a_dead_terminal() {
+    use rustix::event::PollFlags;
+    for gone in [PollFlags::HUP, PollFlags::ERR, PollFlags::NVAL] {
+        assert!(super::is_gone(gone), "{gone:?}");
+        assert!(super::is_gone(gone | PollFlags::IN), "{gone:?} with input");
+    }
+    assert!(!super::is_gone(PollFlags::IN));
+    assert!(!super::is_gone(PollFlags::empty()));
+}

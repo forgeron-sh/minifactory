@@ -1,0 +1,155 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same ref makes the older run useless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Modules of crates/minifactory-cli/tests/cli/ run by cli-a. cli-b runs every
+  # other test by skipping these; the guard step in cli-a checks the lists.
+  # Libtest filters are substrings, so each ends in "::" ("run::" never
+  # matches "run_push::").
+  CLI_A_MODULES: run run_detached run_missions run_push run_questions run_resume run_screen run_sessions orchestrate orchestrate_queue
+  CLI_B_MODULES: abandon agents boundary caps checks clean coder create diff drive errors exit_codes flow forms forms_commands held help init initiatives instructions logs marker status merge merge_round note_import notebook notes overview pipe questions race read review roles rules search sessions steward sync view worktree
+
+jobs:
+  lint:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
+      # longer installs it on first use, so install it explicitly.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Show tool versions
+        run: |
+          git --version
+          cargo --version
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # The Windows branch of the session code is compiled by nobody else.
+      - name: Check the Windows target
+        env:
+          RUSTFLAGS: -D warnings
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo check --workspace --target x86_64-pc-windows-gnu
+
+  core:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
+      # longer installs it on first use, so install it explicitly.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Show tool versions
+        run: |
+          git --version
+          cargo --version
+
+      # One step per test binary, each stopped by `timeout` before the step's own limit,
+      # so a hung test is named in a log the runner still uploads.
+      - name: Test the model
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-model
+
+      - name: Test the store
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-store
+
+      - name: Test the binary's units
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-cli --bins
+
+  cli-a:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
+      # longer installs it on first use, so install it explicitly.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Show tool versions
+        run: |
+          git --version
+          cargo --version
+
+      - name: Check that the groups cover every module once
+        run: |
+          cargo test -p minifactory-cli --test cli -- --list --format terse 2>/dev/null | grep ': test$' | sed 's/: test$//' > tests.txt
+          test -s tests.txt
+          fail=0
+          for m in $(sed 's/::.*//' tests.txt | sort -u); do
+            a=0; b=0
+            for x in $CLI_A_MODULES; do [ "$x" = "$m" ] && a=1; done
+            for x in $CLI_B_MODULES; do [ "$x" = "$m" ] && b=1; done
+            if [ $((a + b)) -ne 1 ]; then echo "module $m is in $((a + b)) groups, expected 1"; fail=1; fi
+          done
+          for x in $CLI_A_MODULES $CLI_B_MODULES; do
+            grep -q "^$x::" tests.txt || { echo "listed module $x has no tests"; fail=1; }
+          done
+          # A substring filter must not catch a test of a module outside group A.
+          for x in $CLI_A_MODULES; do
+            for m in $(grep -F "$x::" tests.txt | sed 's/::.*//' | sort -u); do
+              case " $CLI_A_MODULES " in *" $m "*) ;; *) echo "filter $x:: catches module $m"; fail=1 ;; esac
+            done
+          done
+          exit $fail
+
+      - name: Test the command line, group A
+        timeout-minutes: 12
+        run: |
+          timeout -k 15 600 cargo test -p minifactory-cli --test cli -- $(for m in $CLI_A_MODULES; do printf '%s:: ' "$m"; done)
+
+  cli-b:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
+      # longer installs it on first use, so install it explicitly.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Show tool versions
+        run: |
+          git --version
+          cargo --version
+
+      - name: Test the command line, group B
+        timeout-minutes: 12
+        run: |
+          timeout -k 15 600 cargo test -p minifactory-cli --test cli -- $(for m in $CLI_A_MODULES; do printf -- '--skip %s:: ' "$m"; done)

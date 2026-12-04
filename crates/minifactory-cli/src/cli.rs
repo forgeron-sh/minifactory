@@ -10,21 +10,23 @@ use minifactory_model::{EntityKind, Lane, Layout, Resolution, Role, Scope};
 #[command(
     name = "minifactory",
     version,
-    about = "Missions, milestones, fix items and decisions, kept in git refs.",
-    arg_required_else_help = true
+    about = "Missions, milestones, fix items and decisions, kept in git refs."
 )]
 pub struct Cli {
     /// Print one JSON value instead of text.
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// None opens the view on a terminal, else prints the help (DEC-0098).
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Record the authority remote in this repository's git config.
+    /// Set up this repository for Minifactory: record the authority remote in its git config,
+    /// exclude /.minifactory/ from the code, write .minifactory/rules.toml when it is missing,
+    /// and create the project drive.
     Init {
         /// The name of a configured remote; `origin` when it exists and none is given.
         #[arg(long, value_name = "REMOTE", allow_hyphen_values = true)]
@@ -110,13 +112,15 @@ pub enum Command {
     /// What waits on a human, oldest first, then one line counting what runs and what is
     /// queued, with the command that opens the view.
     Status,
-    /// A full-screen view of what runs, what waits on you, what is queued and what was
-    /// done, where one key acts on the selected item once you confirm it. It needs a
-    /// terminal. With --all, one read-only line per project of projects.toml, in the user's
-    /// configuration directory ($XDG_CONFIG_HOME/minifactory, else
-    /// $HOME/.config/minifactory; %APPDATA%\minifactory on Windows): what runs, what waits
-    /// on you, what is queued, from any directory. Enter opens a project's view, which only
-    /// reads. Without a terminal, or with --json, it prints the lines once.
+    /// A full-screen view of the project, where one key acts on the selected item once you
+    /// confirm it: Home, Inbox, Initiatives, Missions, Sessions, Drives, Notes, Decisions,
+    /// Questions, Project, and Settings on `,`. `minifactory` alone opens it in a configured
+    /// project, a repository where `minifactory init` ran. It needs a terminal. With --all,
+    /// one read-only line per project of projects.toml, in the user's configuration
+    /// directory ($XDG_CONFIG_HOME/minifactory, else $HOME/.config/minifactory;
+    /// %APPDATA%\minifactory on Windows): what runs, what waits on you, what is queued, from
+    /// any directory. Enter opens a project's view, which only reads. Without a terminal, or
+    /// with --json, it prints the lines once.
     View {
         /// Bind no act key: the view only reads.
         #[arg(long, conflicts_with = "all")]
@@ -140,7 +144,7 @@ pub enum Command {
     /// Print the method of an agent role for a project that runs on Minifactory. It reads
     /// nothing and needs no repository.
     Instructions {
-        /// author, coder, reviewer or fixer.
+        /// author, coder, reviewer, fixer or steward.
         #[arg(value_name = "ROLE")]
         role: Role,
     },
@@ -156,8 +160,18 @@ pub enum Command {
     /// To stop a run started in the background, send it TERM: a shell starts a background
     /// command with INT ignored, and run leaves an ignored signal ignored.
     Run {
-        #[arg(value_name = "MIS-ID", required_unless_present = "launch", num_args = 1..)]
+        #[arg(
+            value_name = "MIS-ID",
+            required_unless_present_any = ["launch", "steward"],
+            num_args = 1..
+        )]
         ids: Vec<String>,
+        /// Launch one steward session, bound to the project and not to a mission: it
+        /// reads the open notes, the initiatives, the decisions and the direction, and
+        /// writes only draft initiatives and non-blocking questions (DEC-0051). Starts at
+        /// the root of the main working tree. A human gate.
+        #[arg(long, conflicts_with_all = ["ids", "step", "launch", "lane"])]
+        steward: bool,
         /// Take only the next phase (one session of the role whose turn it is, or the
         /// merge of a done mission), then stop and print `next:` with the phase after it.
         #[arg(long)]
@@ -173,7 +187,7 @@ pub enum Command {
         #[arg(long)]
         dry_run: bool,
         /// Internal: the session of one role that `run` and `orchestrate` start from a
-        /// mission's worktree.
+        /// mission's worktree. Refused by hand: only they set MINIFACTORY_LAUNCHED_BY.
         #[arg(
             long,
             hide = true,
@@ -337,6 +351,98 @@ impl Command {
                 | NoteCommand::Acknowledge { .. }
                 | NoteCommand::Close { .. }
                 | NoteCommand::Import { .. } => true,
+            },
+        }
+    }
+}
+
+impl Command {
+    /// Whether the steward may run this command (DEC-0051): every command that does not
+    /// write, `initiative new` and `question ask`. One exhaustive match beside
+    /// [`Command::writes`]: a new writing command is refused to the steward until it is
+    /// classed here.
+    pub fn steward_may(&self) -> bool {
+        match self {
+            Command::Init { .. }
+            | Command::Checks
+            | Command::Sync
+            | Command::Run { .. }
+            | Command::Worktree { .. }
+            | Command::Merge { .. }
+            | Command::Orchestrate { .. }
+            | Command::Answer { .. } => false,
+            Command::Agents { check } => *check,
+            Command::List { .. }
+            | Command::Show { .. }
+            | Command::Search { .. }
+            | Command::Diff { .. }
+            | Command::Notebook { .. }
+            | Command::Notes(_)
+            | Command::Log { .. }
+            | Command::Logs { .. }
+            | Command::Status
+            | Command::Instructions { .. }
+            | Command::View { .. } => true,
+            Command::Decision(command) => match command {
+                DecisionCommand::Propose { .. }
+                | DecisionCommand::Accept { .. }
+                | DecisionCommand::Reject { .. }
+                | DecisionCommand::Supersede { .. } => false,
+            },
+            Command::Initiative(command) => match command {
+                InitiativeCommand::New { .. }
+                | InitiativeCommand::Show { .. }
+                | InitiativeCommand::List => true,
+                InitiativeCommand::Activate { .. }
+                | InitiativeCommand::Done { .. }
+                | InitiativeCommand::Abandon { .. } => false,
+            },
+            Command::Mission(command) => match command {
+                MissionCommand::New { .. }
+                | MissionCommand::Ready { .. }
+                | MissionCommand::Resolve { .. }
+                | MissionCommand::Hold { .. }
+                | MissionCommand::Release { .. }
+                | MissionCommand::Abandon { .. } => false,
+            },
+            Command::Milestone(command) => match command {
+                MilestoneCommand::Start { .. }
+                | MilestoneCommand::TestsWritten { .. }
+                | MilestoneCommand::ImplementationDone { .. }
+                | MilestoneCommand::Done { .. } => false,
+            },
+            Command::Review(command) => match command {
+                ReviewCommand::Valid { .. } | ReviewCommand::NotValid { .. } => false,
+            },
+            Command::Fix(command) => match command {
+                FixCommand::Start { .. } | FixCommand::Done { .. } => false,
+            },
+            Command::Drive(command) => match command {
+                DriveCommand::Create { .. }
+                | DriveCommand::Save { .. }
+                | DriveCommand::Restore { .. }
+                | DriveCommand::Clean { .. }
+                | DriveCommand::Caps { .. } => false,
+                DriveCommand::Status { .. } => true,
+            },
+            Command::Question(command) => match command {
+                QuestionCommand::Ask { .. } => true,
+            },
+            Command::Rules(command) => match command {
+                RulesCommand::Check => true,
+            },
+            Command::Note(command) => match command {
+                NoteCommand::Write(_)
+                | NoteCommand::Claim { .. }
+                | NoteCommand::Fix { .. }
+                | NoteCommand::Mitigate { .. }
+                | NoteCommand::Obsolete { .. }
+                | NoteCommand::Archive { .. }
+                | NoteCommand::MoveToProject { .. }
+                | NoteCommand::Accept { .. }
+                | NoteCommand::Acknowledge { .. }
+                | NoteCommand::Close { .. }
+                | NoteCommand::Import { .. } => false,
             },
         }
     }
@@ -731,6 +837,11 @@ pub enum InitiativeCommand {
         /// What the initiative is for, in a few lines.
         #[arg(long, allow_hyphen_values = true)]
         goal: String,
+        /// A live note, debt, defect, risk, trap, question or alert it gathers, given
+        /// once for each; none is gathered by another draft or active initiative. The
+        /// steward gives at least one (DEC-0051).
+        #[arg(long = "link", value_name = "ID", allow_hyphen_values = true)]
+        links: Vec<String>,
     },
     /// Activate a draft initiative. A human gate.
     Activate {

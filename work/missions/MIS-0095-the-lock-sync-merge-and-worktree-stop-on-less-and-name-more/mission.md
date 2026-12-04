@@ -1,7 +1,7 @@
 +++
 id = "MIS-0095"
 title = "Hardening of the lock, sync, merge and worktree: a signal releases the store lock, cleaned content and an unborn base block nothing, sync refuses the coder and the fixer"
-status = "ready"
+status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
@@ -184,3 +184,7 @@ Fifteen open notebook notes concern the store lock, push and sync, the merge que
 - Milestone 1, 2 or 3 states its own.
 - If a change is needed outside `touches`, stop and say so in the report. This includes `run.rs`, `orchestrate.rs`, `live.rs`, the instruction texts and `layout.rs`.
 - If a decision listed above looks wrong, stop and say so. Do not edit it.
+
+## Human ruling after the coder's report
+
+2026-12-02. The `show <MIS-ID>` part of milestone 4, and its checklist line, are dropped. `show` of a mission with a listed fix item missing keeps its exit 1 and its one-line refusal naming the item: that already names the missing item, as DEC-0053 asks for NB-0165, and `review::a_deleted_fix_item_stops_the_fixer_and_the_board_naming_it` keeps stopping the fixer there. NB-0165 is closed as already covered; the other fourteen notes keep the Notes table.

@@ -6,7 +6,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{EntityId, InitiativeId};
+use crate::id::{EntityId, EntityKind, InitiativeId};
 use crate::note::{self, NoteError};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue};
 
@@ -41,6 +41,10 @@ impl fmt::Display for InitiativeStatus {
 pub enum InitiativeError {
     #[error(transparent)]
     Note(#[from] NoteError),
+    #[error("{link} is not a note: an initiative gathers notes, questions and alerts only")]
+    LinkNotANote { link: EntityId },
+    #[error("{link} is linked twice: a note is gathered once")]
+    LinkTwice { link: EntityId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,6 +54,11 @@ pub struct Initiative {
     /// What the initiative is for, in a few lines.
     pub goal: String,
     pub status: InitiativeStatus,
+    /// The notes it gathers (DEC-0051), written once at creation. An initiative stored
+    /// before has none, and its snapshot does not write the field, so it reads back the
+    /// same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<EntityId>,
 }
 
 /// The title and goal rules, those of a note: a title is one line, a goal is a few lines
@@ -60,6 +69,34 @@ fn check(title: &str, goal: &str) -> Result<(), NoteError> {
         return Err(NoteError::BlankLine { field: "goal" });
     }
     note::check_body(goal)
+}
+
+/// What an initiative gathers: the seven kinds of note, each once.
+fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
+    for (index, link) in links.iter().enumerate() {
+        match link.kind() {
+            EntityKind::Note
+            | EntityKind::Debt
+            | EntityKind::Defect
+            | EntityKind::Risk
+            | EntityKind::Trap
+            | EntityKind::Question
+            | EntityKind::Alert => {}
+            EntityKind::Mission
+            | EntityKind::Milestone
+            | EntityKind::Fix
+            | EntityKind::Decision
+            | EntityKind::Drive
+            | EntityKind::Session
+            | EntityKind::Initiative => {
+                return Err(InitiativeError::LinkNotANote { link: *link });
+            }
+        }
+        if links.iter().take(index).any(|earlier| earlier == link) {
+            return Err(InitiativeError::LinkTwice { link: *link });
+        }
+    }
+    Ok(())
 }
 
 impl Initiative {
@@ -82,7 +119,14 @@ impl Initiative {
             title,
             goal,
             status: InitiativeStatus::Draft,
+            links: Vec::new(),
         })
+    }
+
+    /// The same initiative gathering `links`, in the order given.
+    pub fn with_links(self, links: Vec<EntityId>) -> Result<Self, InitiativeError> {
+        check_links(&links)?;
+        Ok(Self { links, ..self })
     }
 }
 
@@ -156,6 +200,10 @@ impl Snapshot for Initiative {
     fn validate(&self) -> Result<(), SnapshotIssue> {
         check(&self.title, &self.goal).map_err(|error| SnapshotIssue::Note {
             note: EntityId::Initiative(self.id),
+            error,
+        })?;
+        check_links(&self.links).map_err(|error| SnapshotIssue::InitiativeLinks {
+            initiative: self.id,
             error,
         })
     }

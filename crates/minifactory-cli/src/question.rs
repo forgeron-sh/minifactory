@@ -14,7 +14,8 @@ use crate::actor::{Actor, require_human};
 use crate::drive::role_of;
 use crate::failure::Failure;
 use crate::note::{
-    check_scope_exists, parse_link, parse_scope, place_of, point_at, scope_text, usage_with,
+    check_scope_exists, parse_link, parse_scope, place_of, point_at, scope_refusal, scope_text,
+    usage_with,
 };
 use crate::output::Output;
 use crate::run::SESSION_VAR;
@@ -150,6 +151,16 @@ fn rule(error: QuestionError) -> Failure {
     if refused { failure.refused() } else { failure }
 }
 
+/// [`rule`] for a refusal met with the store open: a refusal at an initiative also says
+/// whether it exists and is active.
+fn rule_in(store: &Store, error: QuestionError) -> Failure {
+    // Every other refusal says all it has to without the store.
+    if let QuestionError::Note(note) = error {
+        return scope_refusal(store, ASK, ASK_FIX, note);
+    }
+    rule(error)
+}
+
 fn parse_blocking(input: &str) -> Result<bool, Failure> {
     match input {
         "true" => Ok(true),
@@ -209,7 +220,9 @@ pub fn ask(asking: &Asking) -> Result<Output> {
                         role,
                         session: Some(id),
                     },
-                    Some(place_of(writer.store(), live.mission)?),
+                    live.mission
+                        .map(|mission| place_of(writer.store(), mission))
+                        .transpose()?,
                 )
             }
             None => (
@@ -246,7 +259,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
             options.clone(),
             now(),
         )
-        .map_err(rule)?;
+        .map_err(|error| rule_in(writer.store(), error))?;
         check_scope_exists(ASK, writer.store(), scope)?;
         for link in &links {
             point_at(ASK, writer.store(), link)?;

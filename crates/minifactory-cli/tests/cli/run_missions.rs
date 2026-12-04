@@ -265,7 +265,8 @@ fn the_old_forms_are_refused() {
     let fx = Fx::new();
     // `run <MIS-ID> <role>`: the role is no mission.
     let run = fx.run_mission_ids(&["MIS-0001", "coder"]);
-    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    // A malformed identifier is a usage error (DEC-0053).
+    assert_eq!(run.code, 2, "{}{}", run.stdout, run.stderr);
     assert!(fx.launched().is_empty());
     assert_eq!(fx.mission().state, MissionState::Ready);
 }
