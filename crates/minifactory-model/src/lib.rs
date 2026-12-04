@@ -12,6 +12,7 @@ pub mod flow;
 pub mod glob;
 pub mod id;
 pub mod initiative;
+pub mod mission_check;
 pub mod note;
 pub mod plain_note;
 pub mod progress;

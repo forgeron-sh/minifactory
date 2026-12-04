@@ -46,7 +46,11 @@ fn commit(id: &str, subject: &str, paths: &[&str]) -> LoggedCommit {
 /// Two milestones, each with its tests committed before its code.
 fn good_log() -> Vec<LoggedCommit> {
     vec![
-        commit("c1", "MIS-0001 milestone 1 tests: x", &["crates/a/tests/x.rs"]),
+        commit(
+            "c1",
+            "MIS-0001 milestone 1 tests: x",
+            &["crates/a/tests/x.rs"],
+        ),
         commit("c2", "MIS-0001 milestone 1: x", &["crates/a/src/x.rs"]),
         commit(
             "c3",
@@ -54,7 +58,11 @@ fn good_log() -> Vec<LoggedCommit> {
             &["crates/a/src/y/tests.rs", "crates/a/src/y.rs"],
         ),
         commit("c4", "MIS-0001 milestone 2: y", &["crates/a/src/y.rs"]),
-        commit("c5", "MIS-0001: report", &["work/missions/MIS-0001-t/report.md"]),
+        commit(
+            "c5",
+            "MIS-0001: report",
+            &["work/missions/MIS-0001-t/report.md"],
+        ),
     ]
 }
 
@@ -126,7 +134,11 @@ fn the_mission_file_gives_its_touches_and_the_number_of_its_milestones() {
         ["crates/a/src/**", "crates/a/tests/**", "Cargo.lock"]
     );
     assert_eq!(mission.milestones, 2);
-    for bad in ["no front matter", "+++\ntouches = 3\n+++\n", "+++\nid = \"x\"\n"] {
+    for bad in [
+        "no front matter",
+        "+++\ntouches = 3\n+++\n",
+        "+++\nid = \"x\"\n",
+    ] {
         assert!(parse_mission(bad).is_err(), "{bad}");
     }
     // A mission without touches touches nothing.
@@ -200,14 +212,22 @@ fn a_milestone_whose_first_commit_changes_code_and_no_test_is_named() {
             commit: "c2".to_owned()
         }]
     );
-    assert!(found[0].to_string().starts_with("milestone 1: c2 "), "{}", found[0]);
+    assert!(
+        found[0].to_string().starts_with("milestone 1: c2 "),
+        "{}",
+        found[0]
+    );
 }
 
 #[test]
 fn a_milestone_squashed_into_one_commit_is_named() {
     let mut world = World::good();
     world.commits = vec![
-        commit("c1", "MIS-0001 milestone 1 tests: x", &["crates/a/tests/x.rs"]),
+        commit(
+            "c1",
+            "MIS-0001 milestone 1 tests: x",
+            &["crates/a/tests/x.rs"],
+        ),
         commit("c2", "MIS-0001 milestone 1: x", &["crates/a/src/x.rs"]),
         commit(
             "c3",
@@ -228,7 +248,10 @@ fn a_milestone_squashed_into_one_commit_is_named() {
 fn a_milestone_no_commit_names_is_named() {
     let mut world = World::good();
     world.milestones = 3;
-    assert_eq!(world.check(), [Breach::MilestoneWithoutCommit { milestone: 3 }]);
+    assert_eq!(
+        world.check(),
+        [Breach::MilestoneWithoutCommit { milestone: 3 }]
+    );
 }
 
 #[test]
@@ -324,7 +347,8 @@ fn an_added_package_the_report_does_not_name_is_named() {
     );
     assert_eq!(world.check(), []);
     world.report = Some(
-        "# Report\n\n## Dependencies\n\n- `left-pad-extra`: no.\n\n## Next\n\nleft-pad\n".to_owned(),
+        "# Report\n\n## Dependencies\n\n- `left-pad-extra`: no.\n\n## Next\n\nleft-pad\n"
+            .to_owned(),
     );
     assert_eq!(world.check().len(), 1);
     // No report at all.
