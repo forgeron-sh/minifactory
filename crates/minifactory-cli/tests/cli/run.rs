@@ -549,24 +549,18 @@ fn a_config_that_is_not_toml_names_the_file_and_the_line() {
     config_refused(&setup, &run, &["line 2"]);
 }
 
+/// MIS-0124: the lane is gone (DEC-0085), so `{lane}` is refused like any unknown
+/// placeholder, by a dry run too, even on a mission whose plan once named one.
 #[test]
-fn a_prompt_naming_the_lane_needs_the_lane() {
+fn a_prompt_naming_the_lane_is_refused_like_any_unknown_placeholder() {
     let setup = Setup::new();
-    // The mission's lane fills it, so no flag is needed.
-    let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--dry-run"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(run.stdout.contains("lane full."), "{}", run.stdout);
     setup.config(&format!(
-        "command = [\"/bin/sh\", {:?}]\nprompt = \"{{role}} of {{mission}}\"\n",
+        "command = [\"/bin/sh\", {:?}]\nprompt = \"{{role}} of {{mission}} in {{lane}}\"\n",
         setup.agent()
     ));
     let run = setup.run(&["run", "MIS-0001", "--launch", "coder", "--dry-run"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("\"coder of MIS-0001\""),
-        "{}",
-        run.stdout
-    );
+    config_refused(&setup, &run, &["prompt", "{lane}", "which is not {mission}"]);
+    assert!(!run.stderr.contains("--lane"), "{}", run.stderr);
 }
 
 #[test]

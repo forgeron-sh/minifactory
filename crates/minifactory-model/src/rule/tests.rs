@@ -32,7 +32,6 @@ at_least = 5
 
 [rule.propose]
 title = "Harden a file where small debts gather"
-lane = "light"
 difficulty = "low"
 model = "sonnet"
 
@@ -127,7 +126,6 @@ fn the_example_rules_parse_into_the_values_written() {
         debts.action,
         Action::Propose {
             title: "Harden a file where small debts gather".to_owned(),
-            lane: Lane::Light,
             difficulty: Difficulty::Low,
             model: "sonnet".parse().unwrap(),
         }
@@ -182,7 +180,7 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
         ("at_least", "4"),
         (
             "action",
-            "[rule.propose]\ntitle = \"T\"\nlane = \"full\"\ndifficulty = \"high\"\nmodel = \"opus\"\n",
+            "[rule.propose]\ntitle = \"T\"\ndifficulty = \"high\"\nmodel = \"opus\"\n",
         ),
     ]);
     assert_eq!(rule.types, [NoteType::Defect]);
@@ -203,13 +201,7 @@ fn a_rule_using_every_optional_key_a_type_set_allows_parses() {
     assert_eq!(rule.missions_since.map(NonZeroU32::get), Some(3));
     assert_eq!(rule.group, Some(Grouping::File));
     assert_eq!(rule.at_least.get(), 4);
-    assert!(matches!(
-        rule.action,
-        Action::Propose {
-            lane: Lane::Full,
-            ..
-        }
-    ));
+    assert!(matches!(rule.action, Action::Propose { .. }));
 
     let debt = ok(&[("priority", "[\"urgent\"]"), ("effort", "[\"M\"]")]);
     assert_eq!(debt.priority, [Priority::Urgent]);
@@ -243,7 +235,7 @@ fn a_status_may_belong_to_only_one_listed_type_and_a_property_is_shared_by_all()
         ("types", "[\"debt\", \"defect\"]"),
         (
             "action",
-            "[rule.propose]\ntitle = \"T\"\nlane = \"light\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\n",
+            "[rule.propose]\ntitle = \"T\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\n",
         ),
     ]);
 }
@@ -339,7 +331,7 @@ refuses!(
     an_unknown_key_in_propose,
     text(&[(
         "action",
-        "[rule.propose]\ntitle = \"T\"\nlane = \"light\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\ncolour = 1\n"
+        "[rule.propose]\ntitle = \"T\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\ncolour = 1\n"
     )]),
     "rule r",
     "propose.colour"
@@ -554,7 +546,7 @@ refuses!(
 );
 
 const PROPOSE_OK: &str =
-    "[rule.propose]\ntitle = \"T\"\nlane = \"light\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\n";
+    "[rule.propose]\ntitle = \"T\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\n";
 
 refuses!(
     propose_over_a_debt_and_a_question,
@@ -570,14 +562,16 @@ refuses!(
     propose_missing_a_key,
     text(&[(
         "action",
-        "[rule.propose]\ntitle = \"T\"\nlane = \"light\"\ndifficulty = \"low\"\n"
+        "[rule.propose]\ntitle = \"T\"\ndifficulty = \"low\"\n"
     )]),
     "rule r",
     "propose.model"
 );
+// MIS-0124: missions have no lane (DEC-0085), so a rule that still gives one is told
+// so, like any unknown key.
 refuses!(
-    a_lane_outside_its_list,
-    text(&[("action", &PROPOSE_OK.replace("light", "heavy"))]),
+    a_lane_is_an_unknown_key_in_propose,
+    text(&[("action", &format!("{PROPOSE_OK}lane = \"light\"\n"))]),
     "rule r",
     "propose.lane"
 );
@@ -611,7 +605,7 @@ fn actions_titled(title: &str) -> [(String, &'static str); 3] {
     [
         (
             format!(
-                "[rule.propose]\ntitle = {title}\nlane = \"light\"\ndifficulty = \"low\"\nmodel = \"sonnet\"\n"
+                "[rule.propose]\ntitle = {title}\ndifficulty = \"low\"\nmodel = \"sonnet\"\n"
             ),
             "propose.title",
         ),
@@ -1727,7 +1721,6 @@ fn the_body_of_an_alert_or_an_inbox_proposal_does_not_list_the_notes() {
 fn propose() -> Action {
     Action::Propose {
         title: "Harden a file".to_owned(),
-        lane: Lane::Light,
         difficulty: Difficulty::Low,
         model: "sonnet".parse().unwrap(),
     }
@@ -1753,7 +1746,6 @@ fn a_proposal_builds_a_mission_with_the_rules_fields_and_the_notes_as_links() {
     assert_eq!(mission.id, MissionId::new(30));
     assert_eq!(mission.title, "Harden a file");
     assert_eq!(mission.body, proposal.body);
-    assert_eq!(mission.lane, Some(Lane::Light));
     assert_eq!(mission.difficulty, Some(Difficulty::Low));
     assert_eq!(mission.model, Some("sonnet".parse().unwrap()));
     assert_eq!(mission.touches, ["a.rs", "m.rs", "z.rs"]);
