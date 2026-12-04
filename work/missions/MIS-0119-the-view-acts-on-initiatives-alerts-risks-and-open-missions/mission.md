@@ -1,14 +1,14 @@
 +++
 id = "MIS-0119"
-title = "View: the acts of DEC-0068 on initiatives, alerts, risks and any open mission"
+title = "View: the acts of DEC-0098 on initiatives, alerts, risks and any open mission"
 status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0028", "DEC-0061"]
+decided = ["DEC-0098", "DEC-0028", "DEC-0061"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/decisions/DEC-0028-the-view-acts-through-the-commands.md",
   "crates/minifactory-cli/src/view/act.rs",
   "crates/minifactory-cli/src/mission.rs",
@@ -31,14 +31,14 @@ drives = []
 
 ## Objective
 
-Today the view acts only on DEC-0028's table: a draft initiative, a raised alert and an open risk wait on the human with no key (`view/app.rs` filters the initiative out on purpose and has no kind for notes), `h` holds only a mission of `orchestrate`'s queue, and no key abandons a mission outside problem. After this mission the view binds the acts of DEC-0068's "Acts" table: `v` activates a draft initiative, acknowledges a raised alert and accepts an open risk; `d` finishes an active initiative; `x` abandons an initiative, closes an acknowledged alert and abandons an open mission with no live session; `h` holds any mission the model can hold. Each shows its command line, runs only on `y` (DEC-0028), calls the function its command calls, and shows its whole result in the result panel MIS-0118 adds. The human sees it on the Inbox, Missions, Initiatives and Notes pages and in the tickets of those records. This mission starts from MIS-0118 (and, before it, MIS-0116 and MIS-0117).
+Today the view acts only on DEC-0028's table: a draft initiative, a raised alert and an open risk wait on the human with no key (`view/app.rs` filters the initiative out on purpose and has no kind for notes), `h` holds only a mission of `orchestrate`'s queue, and no key abandons a mission outside problem. After this mission the view binds the acts of DEC-0098's "Acts" table: `v` activates a draft initiative, acknowledges a raised alert and accepts an open risk; `d` finishes an active initiative; `x` abandons an initiative, closes an acknowledged alert and abandons an open mission with no live session; `h` holds any mission the model can hold. Each shows its command line, runs only on `y` (DEC-0028), calls the function its command calls, and shows its whole result in the result panel MIS-0118 adds. The human sees it on the Inbox, Missions, Initiatives and Notes pages and in the tickets of those records. This mission starts from MIS-0118 (and, before it, MIS-0116 and MIS-0117).
 
 ## Scope
 
 **Out of scope.**
 - The result panel itself and making the existing `_in` functions return the command's whole output, unsent line included: MIS-0118. This mission reuses both.
 - The `next <command>` on rows, cards, ticket properties and the key line: MIS-0118.
-- View acts for `note fix`, `mitigate`, `obsolete`, `archive`, `move-to-project`, `decision supersede`, drives, `run`, `orchestrate`, `merge`: DEC-0068 leaves them undecided; DEC-0028 keeps the last ones out.
+- View acts for `note fix`, `mitigate`, `obsolete`, `archive`, `move-to-project`, `decision supersede`, drives, `run`, `orchestrate`, `merge`: DEC-0098 leaves them undecided; DEC-0028 keeps the last ones out.
 - The initiative ticket's Gathers tab, the note pills and filters, the Notes rename: MIS-0121 and MIS-0117.
 - Any change to the output, exit code or refusals of `initiative activate|done|abandon`, `note accept|acknowledge|close`, `mission abandon|hold`: the view calls them as they are.
 - The help overlay line `a v x u d h   the acts of the selected item, each asks first` (`view/draw.rs`): it stays true, no key is added.
@@ -46,7 +46,7 @@ Today the view acts only on DEC-0028's table: a draft initiative, a raised alert
 **Accepted risks.**
 - The keys are chosen from the snapshot read at the last refresh: a record that moved since is offered an act its command then refuses. Accepted: DEC-0028 already shows the command's error and reads the store again; this mission proves it for each new act.
 - "No live session" is judged at the snapshot's read time, the command judges it at its own `now`: a session that starts or goes silent in between is caught by the command. Accepted for the same reason.
-- `h` on a running mission with a live session holds it while its agent works, as the command does: DEC-0068 binds `h` on any mission the model can hold.
+- `h` on a running mission with a live session holds it while its agent works, as the command does: DEC-0098 binds `h` on any mission the model can hold.
 
 **Review focus.**
 - A mission's keys in each of its eight states, with and without a live session, and the same keys from the Inbox, Missions (board and list) and its ticket: milestone 2.
@@ -84,12 +84,12 @@ Today the view acts only on DEC-0028's table: a draft initiative, a raised alert
 
 ## Notes for the coder
 
-**Context.** DEC-0068's "### Acts" table is the authority for the keys; DEC-0028 for how an act is asked, confirmed and carried out; DEC-0061 for `d` deleting a saved view where no act takes it. `view/act.rs` and `mission.rs` show the `Act` value and the `_in` pattern to follow. `act_tests.rs` holds the fixtures (`acting()`, `Seen`, `play`, `play_as`, `goto`, `with_y`) to reuse; `ledger()` in `view/ledger_tests.rs` (exists, reuse it, it is `pub(super)`) has draft, active, done and abandoned initiatives (INI-0001 to INI-0004, INI-0002 with missions under way), open and accepted risks, and raised, acknowledged and closed alerts.
+**Context.** DEC-0098's "### Acts" table is the authority for the keys; DEC-0028 for how an act is asked, confirmed and carried out; DEC-0061 for `d` deleting a saved view where no act takes it. `view/act.rs` and `mission.rs` show the `Act` value and the `_in` pattern to follow. `act_tests.rs` holds the fixtures (`acting()`, `Seen`, `play`, `play_as`, `goto`, `with_y`) to reuse; `ledger()` in `view/ledger_tests.rs` (exists, reuse it, it is `pub(super)`) has draft, active, done and abandoned initiatives (INI-0001 to INI-0004, INI-0002 with missions under way), open and accepted risks, and raised, acknowledged and closed alerts.
 
 **Built on MIS-0118.** MIS-0118 replaces the one result line with a panel that shows the whole result, and makes the `_in` functions return what the command prints, unsent line included. Reuse both; do not build another. If MIS-0118 is not merged, or its panel does not show the whole output of an act, stop and say so in the report. Its mission is `work/missions/MIS-0118-*/mission.md`; read it before milestone 1.
 
 **Choices made by the author.**
-- `x` on an alert is bound on an acknowledged alert only. DEC-0068's table says "raised or acknowledged alert", but the model refuses to close a raised alert (`Refusal::NoteClosedBeforeAcknowledged`, `minifactory-model/src/alert.rs`), and the `note close` help says "Close an acknowledged alert": a key on a raised alert would always fail. DEC-0068's own title is that the view follows the model. If the human decides otherwise, this is the line to change.
+- `x` on an alert is bound on an acknowledged alert only. DEC-0098's table says "raised or acknowledged alert", but the model refuses to close a raised alert (`Refusal::NoteClosedBeforeAcknowledged`, `minifactory-model/src/alert.rs`), and the `note close` help says "Close an acknowledged alert": a key on a raised alert would always fail. DEC-0098's own title is that the view follows the model. If the human decides otherwise, this is the line to change.
 - `h` on a done mission only while its merge is still to do (it is in `orchestrate`'s queue), as today: the model holds any done mission, but holding a merged one stops nothing.
 - "Live session" is the command's rule (`mission::live_session`: `Session::state` is `Running`), judged at the snapshot's read time, not "listed in `snapshot.running`", which includes stale sessions the command lets pass.
 - A mission's keys come from its state, wherever it is picked: the Inbox row of an orphan (running, no live session) offers `h` and `x` like its card.

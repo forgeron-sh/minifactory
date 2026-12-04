@@ -378,7 +378,7 @@ fn the_command_line_of_each_act() {
     }
 }
 
-/// What the tables of DEC-0028 and DEC-0068 bind to an item of `acting()`, by what it is,
+/// What the tables of DEC-0028 and DEC-0098 bind to an item of `acting()`, by what it is,
 /// wherever it is picked: a mission's keys follow its state and its live session.
 pub(super) fn bound(id: &str) -> &'static str {
     match id {
@@ -549,7 +549,7 @@ fn an_agent_role_is_refused_by_every_gate_with_its_message() {
             assert!(screen.contains(REFUSAL), "{name} as {role}:\n{screen}");
             assert_eq!(refs(&f), before, "{name} as {role}");
         }
-        // The acts of DEC-0068, and `h` on a running mission (MIS-0009).
+        // The acts of DEC-0098, and `h` on a running mission (MIS-0009).
         let f = every_state_and_the_ledger();
         let before = refs(&f);
         let mut cases = new_act_cases(&f);
@@ -1107,7 +1107,7 @@ fn the_panel_lists_the_warnings_of_a_result_after_its_lines() {
     );
 }
 
-/// MIS-0119 milestone 1: the seven acts of DEC-0068, as values.
+/// MIS-0119 milestone 1: the seven acts of DEC-0098, as values.
 #[test]
 fn the_command_line_of_each_new_act() {
     let id = |s: &str| s.to_owned();

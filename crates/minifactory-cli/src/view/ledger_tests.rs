@@ -687,7 +687,7 @@ fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_an
 }
 
 #[test]
-fn the_pages_have_the_keys_of_dec_0068() {
+fn the_pages_have_the_keys_of_dec_0098() {
     for (page, key) in [
         (Page::Home, '1'),
         (Page::Inbox, '2'),

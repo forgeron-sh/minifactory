@@ -7,7 +7,7 @@ Chores: none.
 
 Judgment call (corner widened by one column in `draw_card`): within the mission. The stop condition is "if the new corner cannot be drawn whole at 120 columns without changing that test"; it was drawn whole without changing the test, and `draw.rs` is in `touches`. The mission's note that `draw_card` already gives the corner room was wrong by one column, and the coder said so in the report. Cost: a full-width corner starts in the padding column next to the left border, and only when the corner fills the card (`reviewer 2h00m` in a 17-column card). Cosmetic, a note.
 
-## Checks, case applied (DEC-0063)
+## Checks, case applied (DEC-0093)
 
 Case 1: `notes/checks.md` names 23ba616 and is complete; the only commit after it (d61e024) adds files under the mission folder. No CI red reported. The whole suite was not rerun.
 

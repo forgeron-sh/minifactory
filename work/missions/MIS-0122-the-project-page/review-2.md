@@ -37,7 +37,7 @@ None.
 - **Nothing else changed** at those sites.
 - **Store tests:** `sync::` 59 passed.
 
-## Checks (DEC-0063)
+## Checks (DEC-0093)
 
 Case applied: the head `70dc755` differs from the recorded `59db2a9` only by `fix-round-1.md` and `notes/checks.md`. The record holds a complete full run at `59db2a9` with no failure, so it stands. Every cargo command below used at most 2 test threads.
 

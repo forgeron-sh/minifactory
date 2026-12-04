@@ -1,5 +1,5 @@
 +++
-id = "DEC-0068"
+id = "DEC-0098"
 title = "The view follows today's model: Notes for Notebooks, a Project page, the next command on every record, phases of a running mission, the missing gates as acts, fuller tickets; `minifactory` alone opens the view in a configured project and says so when there is none"
 status = "accepted"
 kind = "architecture"

@@ -4,7 +4,7 @@ Reviewed head: `273b4c3` (MIS-0110 diff `902b995..7dd1726`, coder head `b5ba8d7`
 
 **Verdict: valid.** No blocking finding, no chore.
 
-## Checks (DEC-0063)
+## Checks (DEC-0093)
 
 Case applied: head code is the recorded commit `7dd1726` (diff touches only `.github/workflows/ci.yml` and `Cargo.toml`, both inside `touches`; `Cargo.lock` unchanged), `notes/checks.md` is complete, and CI on the session branch is green on `fad5e7c` and `91da685`. The whole suite was not rerun. No Rust code changed, so fmt and clippy are covered by the record and by the `lint` job.
 

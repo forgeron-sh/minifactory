@@ -1,4 +1,4 @@
-# SPK-CI: cached build, 4 vCPU, split jobs (DEC-0065 / MIS-0110)
+# SPK-CI: cached build, 4 vCPU, split jobs (DEC-0095 / MIS-0110)
 
 Spike on throwaway PR #101 (branch `claude/spike-ci-cache`, base 73763d5), 2026-12-02. PR closed. The branch could NOT be deleted: the proxy refused `DELETE git/refs/heads/claude/spike-ci-cache` (HTTP 403, "Write access to this GitHub API path is not permitted"). It is still on origin at a09fecf and needs a human to delete it. Worktree removed. No test was run locally.
 
@@ -216,7 +216,7 @@ Last successful run on `claude/bold-cannon-bcm5z3`: 73763d5, run 46917151403, `b
 
 Billed minutes are my arithmetic from job times (rounding up per job is an assumption), not an invoice. Warm, the cost is about 1.25 to 1.3 times the old one (20 against 16; 906 to 952 s against 909 s without rounding); cold about 1.9 times.
 
-Wall time falls from about 15.3 minutes to about 3.5 minutes warm (-77%) and 5 minutes cold (-67%). DEC-0065 expected about 5 minutes.
+Wall time falls from about 15.3 minutes to about 3.5 minutes warm (-77%) and 5 minutes cold (-67%). DEC-0095 expected about 5 minutes.
 
 ## Findings
 
@@ -228,7 +228,7 @@ Wall time falls from about 15.3 minutes to about 3.5 minutes warm (-77%) and 5 m
 
 ## Verdict
 
-DEC-0065's choice holds. Warm CI runs in about 3.5 minutes instead of 15, cold in 5. The cost in billed minutes goes up by about a quarter warm and nearly doubles cold, because the runner is twice the price; DEC-0065's "same order" is true of the order of magnitude only. The workflow worked on the first run and every test ran exactly once (985 passed, 1 ignored). The remaining wall time is `cli-a`, so the split needs rebalancing.
+DEC-0095's choice holds. Warm CI runs in about 3.5 minutes instead of 15, cold in 5. The cost in billed minutes goes up by about a quarter warm and nearly doubles cold, because the runner is twice the price; DEC-0095's "same order" is true of the order of magnitude only. The workflow worked on the first run and every test ran exactly once (985 passed, 1 ignored). The remaining wall time is `cli-a`, so the split needs rebalancing.
 
 ## Corrections MIS-0110 needs
 
@@ -236,7 +236,7 @@ DEC-0065's choice holds. Warm CI runs in about 3.5 minutes instead of 15, cold i
 2. Group B by `--skip`. Substring filters collide: `sessions::` matches `run_sessions::`, `questions::` matches `run_questions::`. The spike runs `cli-a` with positive filters and `cli-b` with `--skip <A module>::` for each A module, and keeps the B list only for the guard. The mission says "the workflow names the modules of each group as filters"; it should say this.
 3. The guard must also fail when an A filter catches a test of a module outside A (the spike's guard does), and must not require tests in helper modules: `common` has none, so it is in no list.
 4. The guard step compiles the CLI test binary, so the test step of `cli-a` shows 0.09 s of compile. The checklist line comparing compile times of the first two runs should read the job or guard step times (92 s cold, 10 to 12 s warm).
-5. The cost sentence in DEC-0065 ("stay of the same order") should give the measured ratio: about 1.25 to 1.3 times warm, about 1.9 times cold.
+5. The cost sentence in DEC-0095 ("stay of the same order") should give the measured ratio: about 1.25 to 1.3 times warm, about 1.9 times cold.
 6. The 12.2-minute baseline is one run; the latest successful run took 15.3 minutes and others 11.7 to 12.2. The before and after of the report should name the runs compared.
 7. Cache across branches: caches saved by a PR are scoped to its ref, and the first run of a new PR restores one only if the base branch saved it. Not tested; the mission's "second run restores the cache" is the right check.
 8. A GitHub incident dropped two pushes' runs here; the "three consecutive runs" item may need a retry for that reason.

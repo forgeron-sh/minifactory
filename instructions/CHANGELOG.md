@@ -15,7 +15,7 @@ Measure: `tests-written` refusals per mission in the coder's logs.
 
 ## 2.2.0 (2026-12-02)
 
-A commit is tested in full once (DEC-0063), the author lists the tests a mission makes false (DEC-0064), and a test has a time budget (DEC-0066). No role gains or loses a duty it had, so the version is minor.
+A commit is tested in full once (DEC-0093), the author lists the tests a mission makes false (DEC-0094), and a test has a time budget (DEC-0096). No role gains or loses a duty it had, so the version is minor.
 
 Added:
 - `author`: before the checklist, searches the tests and the source files that decide the behaviour for each behaviour the mission changes or removes, lists the existing tests that become false in Notes with their files, and puts those files in `touches`; the self-check gains the matching line.

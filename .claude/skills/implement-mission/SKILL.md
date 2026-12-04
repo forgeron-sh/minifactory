@@ -35,7 +35,7 @@ The contract is done when every requirement has a row and every row has a test. 
 ## Phase 2: each milestone, in order
 
 1. **Tests.** Format, then write the contract's tests for this milestone. Declare new items empty so the tests commit compiles alone. Run the tests and see each new one fail for the reason its requirement gives. A new test that already passes is a defect in the test, unless it guards preserved behaviour: say so in the notes. Commit.
-2. **Code.** Write it, with the check `CLAUDE.md` requires after each edit. Run the milestone's tests and the narrowest test modules of the files it changed, by `cargo test` filter (a narrow module such as `view::ticket_draw`, not `view::`, which is as slow as the whole binary). Not the whole crate: repeated full runs are the largest cost of a mission (DEC-0063). Commit.
+2. **Code.** Write it, with the check `CLAUDE.md` requires after each edit. Run the milestone's tests and the narrowest test modules of the files it changed, by `cargo test` filter (a narrow module such as `view::ticket_draw`, not `view::`, which is as slow as the whole binary). Not the whole crate: repeated full runs are the largest cost of a mission (DEC-0093). Commit.
 3. **Old-code run**, for a test that guards a fix: run it on the code before your change, in a worktree outside the repository with its own build directory, and note which tests fail there.
 4. **Notes.** Update `notes.md` for the milestone: status, both commits, test counts, rulings, surprises with their evidence, and `next:` with the exact next action. One fact per line.
 

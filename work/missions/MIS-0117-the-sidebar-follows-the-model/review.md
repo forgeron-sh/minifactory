@@ -6,7 +6,7 @@ Reviewer: fresh agent, branch `mis-0117`, head `d3e1f0e` (base `26a4ce9`).
 
 **valid.** No blocking finding, no chore.
 
-## Checks (DEC-0063)
+## Checks (DEC-0093)
 
 Case applied: the head differs from the recorded commit `43410fd`, but `git diff 43410fd HEAD` holds two test files (`ledger_draw_tests.rs`, `place_tests.rs`) and mission notes only, no code, and `notes/checks.md` is complete (full workspace run, 0 failures, fmt, clippy). The recorded run stands; I ran:
 

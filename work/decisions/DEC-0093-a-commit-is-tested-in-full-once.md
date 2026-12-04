@@ -1,5 +1,5 @@
 +++
-id = "DEC-0063"
+id = "DEC-0093"
 title = "A commit is tested in full once; the reviewer, the fixer and the orchestrator reuse the recorded result, and CI is the run of record of a merge"
 status = "accepted"
 kind = "process"
@@ -29,5 +29,5 @@ The checks are not useless: they caught a CI-only failure (a missing git identit
 - `implement-mission`, `apply-fixes` and `review-mission` change; the instructions set takes a minor version (MIS-0111). `work/FLOW.md` and the prompts change (MIS-0112).
 - A mission's report keeps mapping each checklist line to its proof; `notes/checks.md` becomes the proof of the two standard lines.
 - Risk: a coder writes a `checks.md` for a commit it did not run. The reviewer still runs fmt, clippy and the mission's tests, and CI runs everything on the merged head, so a false record is caught before the next merge at the latest.
-- Expected effect, measured by the spike of 2026-12-02 (`work/spikes/2026-12-02/SPK-DEC-0063-0067.md`): about 8 minutes less per mission on the coder's side (0 to 18), 5 to 7 on the reviewer's (its run falls from about 430 s to 12 to 142 s), and 7 minutes of machine time on the orchestrator's side. The gain comes from removing repeated full runs; filtering by module saves about 4 minutes per milestone only where the coder ran the whole crate.
+- Expected effect, measured by the spike of 2026-12-02 (`work/spikes/2026-12-02/SPK-DEC-0093-0097.md`): about 8 minutes less per mission on the coder's side (0 to 18), 5 to 7 on the reviewer's (its run falls from about 430 s to 12 to 142 s), and 7 minutes of machine time on the orchestrator's side. The gain comes from removing repeated full runs; filtering by module saves about 4 minutes per milestone only where the coder ran the whole crate.
 - Measure: `work/flow-log.md` gains no column; the elapsed minutes per mission are compared before and after.

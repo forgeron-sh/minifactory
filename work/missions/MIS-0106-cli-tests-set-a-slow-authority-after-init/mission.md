@@ -5,10 +5,10 @@ status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
-decided = ["DEC-0066"]
+decided = ["DEC-0096"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0066-a-test-has-a-time-budget.md",
+  "work/decisions/DEC-0096-a-test-has-a-time-budget.md",
   "work/spikes/2026-12-02/SPK-MIS-0106.md",
   "crates/minifactory-cli/tests/cli/run_push.rs",
 ]
@@ -28,7 +28,7 @@ Eight CLI end-to-end tests set a slow fake ssh authority (`core.sshCommand` = `s
 
 **Out of scope.** `run_push::an_interrupt_during_a_heartbeat_push_reaches_the_agent_at_once`: its counter script already makes `init` fast, so it gains nothing (spike: 11.8 s to 11.7 s). Tests slow for another reason (the store's lock wait: MIS-0107; the `checks::` race: MIS-0108). Any change to `init`, `run` or the product. Splitting or renaming tests.
 
-**Accepted risks.** After the change, five of the eight stay over the 10-second budget of DEC-0066 (12 to 28 s), because the slow push they prove takes that long by design: accepted, the reason is the behaviour under test, and the review lists them.
+**Accepted risks.** After the change, five of the eight stay over the 10-second budget of DEC-0096 (12 to 28 s), because the slow push they prove takes that long by design: accepted, the reason is the behaviour under test, and the review lists them.
 
 **Review focus.** A test whose assertion depended on `init` meeting the slow transport (for example one that counts `minifactory sync` warnings): milestone 1.
 

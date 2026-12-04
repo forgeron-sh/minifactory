@@ -2,7 +2,7 @@
 
 Reviewed head: fb4b19e. Verdict: **valid**. Blocking findings: none. Chores: none.
 
-## Checks (DEC-0063)
+## Checks (DEC-0093)
 
 Case applied: the code of the head is that of the recorded commit bf4ad7e (`git diff bf4ad7e HEAD -- crates` is empty; later commits touch the mission folder only), `notes/checks.md` is complete, so the full suite was not rerun.
 - `cargo fmt --check`: exit 0.

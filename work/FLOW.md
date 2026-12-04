@@ -46,13 +46,13 @@ From MIS-0005 to MIS-0027, the mapping was `low` on `sonnet`, `medium` and `high
 - A coder session stays open until the verdict, so a fix resumes it with its context.
 - Checks every 12 minutes. A notification that needs no action gets one line.
 - Reviews are read for the verdict, the blocking findings and the chores; notebook candidates go to the notebook as they are.
-- Up to three agents that build or test at once on a 4-core machine (DEC-0067).
-- After a merge with no conflict, no local test run: CI on the pushed head is the full run of the merge. After a merge with a conflict, run the tests of every crate that holds a conflicted file, before the push (DEC-0063).
-- One push per merged mission, the bookkeeping (status, flow log, notebook) included (DEC-0063).
-- A red CI on a merged head is fixed before the next merge (DEC-0063).
-- End any `minifactory view` or other long-lived process still running when an agent reports, and after any full run of the CLI test suite, with `kill -9` if it does not end, until MIS-0109 is merged (DEC-0067).
-- Launch no run under `nohup` or any wrapper that ignores SIGHUP: its children ignore the signal and tests fail. A detached run uses `setsid` (DEC-0067).
-- Remove a mission's worktree and its build folder once the mission is merged (DEC-0067).
+- Up to three agents that build or test at once on a 4-core machine (DEC-0097).
+- After a merge with no conflict, no local test run: CI on the pushed head is the full run of the merge. After a merge with a conflict, run the tests of every crate that holds a conflicted file, before the push (DEC-0093).
+- One push per merged mission, the bookkeeping (status, flow log, notebook) included (DEC-0093).
+- A red CI on a merged head is fixed before the next merge (DEC-0093).
+- End any `minifactory view` or other long-lived process still running when an agent reports, and after any full run of the CLI test suite, with `kill -9` if it does not end, until MIS-0109 is merged (DEC-0097).
+- Launch no run under `nohup` or any wrapper that ignores SIGHUP: its children ignore the signal and tests fail. A detached run uses `setsid` (DEC-0097).
+- Remove a mission's worktree and its build folder once the mission is merged (DEC-0097).
 
 ## Measure
 

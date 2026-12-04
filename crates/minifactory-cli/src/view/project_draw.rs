@@ -1,4 +1,4 @@
-//! Draws the Project page (DEC-0068): the four sections of `project::Project` as text, each
+//! Draws the Project page (DEC-0098): the four sections of `project::Project` as text, each
 //! item with a glyph for how it stands and the command that changes it under it.
 
 use ratatui::Frame;

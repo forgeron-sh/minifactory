@@ -5,10 +5,10 @@ status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0060", "DEC-0032", "DEC-0047"]
+decided = ["DEC-0098", "DEC-0060", "DEC-0032", "DEC-0047"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/decisions/DEC-0060-the-view-is-a-shell-of-pages.md",
   "work/spikes/2026-12-03/view-model-delta.md",
   "docs/prototypes/view-shell.py",
@@ -32,7 +32,7 @@ drives = []
 
 ## Objective
 
-DEC-0068's section "Tickets" lists what five tickets of the view lack against the model; the audit `work/spikes/2026-12-03/view-model-delta.md` (rows "Mission ticket", "Session", "Drive", "Initiative", "Question", and gaps 4, 10, 11 and 17) cites the code. Today a mission ticket has no touches, no decided decisions, no hold reason and no cause for a problem, and its Activity tab prints bare event names (`review_requested`); a session ticket has one tab and no round, agent session, resume, drive or question; an initiative ticket does not show the notes it gathers, so a steward's draft cannot be judged; a question ticket hides its links and its rule; a drive ticket shows `lifetime`, which DEC-0047 made a consequence of the scope, and not what the drive is bound to or its caps. After this mission each of those tickets shows what the decision lists, read from the same store and words as `show`, `log` and `drive caps`, observed on `TestBackend` renders of the view. The mission runs in wave C: it starts from the tree where MIS-0116, MIS-0117, MIS-0118 and MIS-0120 are merged, and runs beside MIS-0119.
+DEC-0098's section "Tickets" lists what five tickets of the view lack against the model; the audit `work/spikes/2026-12-03/view-model-delta.md` (rows "Mission ticket", "Session", "Drive", "Initiative", "Question", and gaps 4, 10, 11 and 17) cites the code. Today a mission ticket has no touches, no decided decisions, no hold reason and no cause for a problem, and its Activity tab prints bare event names (`review_requested`); a session ticket has one tab and no round, agent session, resume, drive or question; an initiative ticket does not show the notes it gathers, so a steward's draft cannot be judged; a question ticket hides its links and its rule; a drive ticket shows `lifetime`, which DEC-0047 made a consequence of the scope, and not what the drive is bound to or its caps. After this mission each of those tickets shows what the decision lists, read from the same store and words as `show`, `log` and `drive caps`, observed on `TestBackend` renders of the view. The mission runs in wave C: it starts from the tree where MIS-0116, MIS-0117, MIS-0118 and MIS-0120 are merged, and runs beside MIS-0119.
 
 ## Scope
 
@@ -41,7 +41,7 @@ DEC-0068's section "Tickets" lists what five tickets of the view lack against th
 - The Phases tab, the phase and merge round on a mission card, and the Live tab keeping the last ended log: MIS-0120. This mission does not change the mission's tab list or the Live tab.
 - The next command in the ticket's properties, on the Inbox row, on the selected card and on the key line, the held mission's recorded `next` among them: MIS-0118. This mission adds the hold's reason only (see Notes for the stop condition).
 - The new acts (`v`, `d`, `x`, `h` on initiatives, alerts, risks and missions) and their keys on tickets: MIS-0119.
-- An initiative's drive and the open notes of its scope: not in DEC-0068's "Tickets".
+- An initiative's drive and the open notes of its scope: not in DEC-0098's "Tickets".
 - What superseded a decision, on the decision ticket: not decided (the audit lists it as not verified).
 - Readable dates outside the session ticket: the Activity tab keeps the UTC time `log` prints, so a line of Activity and a line of `log` carry the same time; the drive History and the note and question tickets keep theirs.
 - Interleaving other records' events (session starts and ends, questions, merges) into a mission's Activity: Activity lists the events of the mission's own log, as `minifactory log MIS-ID` does; sessions have their tab, and phases have MIS-0120's.
@@ -92,7 +92,7 @@ DEC-0068's section "Tickets" lists what five tickets of the view lack against th
 
 **Start.** This mission starts after MIS-0118 and MIS-0120 are merged (wave C). Read their diffs to `view/ticket.rs` and `view/ticket_draw.rs` first: MIS-0120 added the Phases tab and changed Live, MIS-0118 added the next command to the properties, MIS-0117 renamed the Notes page. Build on what they left. MIS-0119 runs beside this one and adds acts, likely in `view/app.rs`, `view/act.rs`, `view/act_tests.rs` and the key hints of `ticket_draw.rs`: keep your hunks in `ticket_draw.rs` to the functions named here (`mission_props`, `session_props`, `head_of`'s drive and question arms, `overview_lines`, `activity_lines`, `question_lines`, `draw_body`, `draw_props`, `keys_of_ticket`) and put your new tests in the new file `view/ticket_facts_tests.rs` (registered in `view.rs` beside the other `#[cfg(test)]` modules), not in `act_tests.rs`. `view/tests.rs` is in touches for fixture helpers only (a session with agent id, resume and round; a bound drive; a linked initiative; a question with links and a rule); add helpers, change none.
 
-**Context.** DEC-0068 is the authority; DEC-0060 is the ticket layout it extends; the prototype is read for two places only: `ticket_mission`, `events` and `mission_side` (`view-shell.py:1177-1340`), which show the Activity sentences and the Touches and Decided cards. Its data predates the model: follow its look, not its fields.
+**Context.** DEC-0098 is the authority; DEC-0060 is the ticket layout it extends; the prototype is read for two places only: `ticket_mission`, `events` and `mission_side` (`view-shell.py:1177-1340`), which show the Activity sentences and the Touches and Decided cards. Its data predates the model: follow its look, not its fields.
 
 **Activity sentences** (the actor word is the commit's role as `Role` displays it, `human` for the human, `unknown` when the commit names none; not `log`'s `agent:` form, which reads badly inside a sentence):
 
@@ -115,14 +115,14 @@ DEC-0068's section "Tickets" lists what five tickets of the view lack against th
 
 Tones: green for `valid` and `resolved it: done`, red for `not valid` and `conflicted`, orange for `held`, dim otherwise. The typed log is `Store::log::<MissionSnapshot>`, which `read.rs`'s `events_of` already calls; `events_in` and `EventLine` (`read.rs`) serve only this tab today (4 and 6 hits of `git grep`, all in `read.rs` and `view/ticket.rs`): replace them or extend them, and remove what ends up unused.
 
-**Choices made by the author** (no decision answered them; each fits DEC-0068 and the prototype):
+**Choices made by the author** (no decision answered them; each fits DEC-0098 and the prototype):
 - Touches and Decided are side cards under Properties, titled, as the prototype draws them, rather than more property rows: a mission has up to a dozen globs.
 - The cause of a problem is the findings of the last `not valid` verdict (DEC-0032 keeps them for that reader); they go first in the Overview, since a mission in problem is not running and Overview is its first tab.
 - Readable dates are `YYYY-MM-DD HH:MM UTC`, a new `crate::time::readable`, used on the session ticket only; no local time zone, since the CLI prints UTC everywhere.
 - Enter on the session's Log tab opens the mission: the properties card is not selectable, and the Log tab selects nothing, so Enter had no meaning there.
 - Gathers is the second tab of an initiative: the human reads it before activating a steward's draft, which has no mission yet.
 - A question's Links sit between its proposed answers and its answer section, so the answer line stays last, where `a` puts the cursor.
-- The drive's caps are worded as `drive caps` words them (`caps_text`), so the view and the CLI agree (DEC-0068, Consequences).
+- The drive's caps are worded as `drive caps` words them (`caps_text`), so the view and the CLI agree (DEC-0098, Consequences).
 
 **Stop condition.** A held mission's properties must show its hold's `next` command after MIS-0118. The held-mission test of milestone 1 asserts both `held: <reason>` and the hold's `next` text; if the second is absent from the ticket, do not add it here: stop and say so in the report.
 

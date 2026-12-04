@@ -1420,7 +1420,7 @@ fn run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after
 }
 
 // DEC-0044: the end is written with its log under the store lock, which it waits for during
-// 10 s. This test is over the 10 s budget of DEC-0066 on purpose (MIS-0113, accepted by the
+// 10 s. This test is over the 10 s budget of DEC-0096 on purpose (MIS-0113, accepted by the
 // human): the fallback it proves is defined by that wait, which the binary has no option to
 // shorten.
 #[test]

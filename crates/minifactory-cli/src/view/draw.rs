@@ -402,7 +402,7 @@ pub fn draw_at(frame: &mut Frame<'_>, app: &App, depth: Depth) {
     } else {
         super::ticket_draw::draw_ticket(frame, area, app, pal);
         // The card covers the sidebar from its fourth column; its row 4 is blank, so the
-        // line is drawn over it (DEC-0068 asks for it over tickets).
+        // line is drawn over it (DEC-0098 asks for it over tickets).
         draw_warning(frame, area, nw, app, pal);
         draw_status(frame, area, app, pal);
     }
@@ -445,7 +445,7 @@ pub(super) fn rule_of(pal: Pal, width: u16) -> String {
     )
 }
 
-/// The warning line of DEC-0068 on row 4 of the sidebar, under the project selector. Cut
+/// The warning line of DEC-0098 on row 4 of the sidebar, under the project selector. Cut
 /// with `…` where the sidebar ends; the Project entry's count names the page then.
 fn draw_warning(frame: &mut Frame<'_>, area: Rect, nw: u16, app: &App, pal: Pal) {
     let Some(warning) = sidebar(&app.snapshot).warning else {

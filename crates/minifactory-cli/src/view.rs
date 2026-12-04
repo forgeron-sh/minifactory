@@ -1,5 +1,5 @@
 //! `minifactory view`: a full-screen terminal view of the project, with the pages of
-//! DEC-0060 and DEC-0068: Home, what waits on the human, the missions and sessions, the
+//! DEC-0060 and DEC-0098: Home, what waits on the human, the missions and sessions, the
 //! records of the ledger, and the acts a human may take on them (DEC-0028).
 
 pub(crate) mod act;

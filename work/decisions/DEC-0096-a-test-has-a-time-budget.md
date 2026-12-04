@@ -1,5 +1,5 @@
 +++
-id = "DEC-0066"
+id = "DEC-0096"
 title = "A test has a time budget: a test never waits out a product delay, it shortens the delay"
 status = "accepted"
 kind = "process"

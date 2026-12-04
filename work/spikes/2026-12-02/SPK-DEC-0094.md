@@ -1,4 +1,4 @@
-# SPK-DEC-0064: would "the author lists the tests a mission makes false" have caught the three missions?
+# SPK-DEC-0094: would "the author lists the tests a mission makes false" have caught the three missions?
 
 Method: mission text as added (MIS-0091 and MIS-0095 at f4a7f7b, MIS-0102 at f8fe40b; MIS-0102 also re-run at 0662d00, the coder's start, which has the same test file). `git grep -E <pattern> <commit> -- <test files>`; "test files" = the 119-122 `.rs` files under `tests/`, `*/tests.rs`, `*_tests.rs`. Nothing written in the repository, no cargo run. Minutes are my estimate of an author reading hits.
 

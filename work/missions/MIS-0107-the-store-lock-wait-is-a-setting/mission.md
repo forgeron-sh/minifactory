@@ -5,10 +5,10 @@ status = "done"
 lane = "full"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0034", "DEC-0066"]
+decided = ["DEC-0034", "DEC-0096"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0066-a-test-has-a-time-budget.md",
+  "work/decisions/DEC-0096-a-test-has-a-time-budget.md",
   "work/decisions/DEC-0034-which-writes-take-the-store-lock.md",
   "work/spikes/2026-12-02/SPK-MIS-0107.md",
   "crates/minifactory-store/src/lock.rs",
@@ -33,7 +33,7 @@ The store waits a fixed 10 s (`LOCK_WAIT` in `lock.rs`) for another writer's sto
 
 ## Scope
 
-**Out of scope.** A command-line option or environment variable for the wait: the CLI does not change. Six CLI end-to-end tests also wait the 10 s (about 62 s in all, listed in the spike): they need a way to set the wait through the binary, which DEC-0066 does not decide. `lock::a_push_during_group_writes_never_sends_part_of_a_group` (about 50 s, ten rounds of a race, not a wait); it bounds the store binary's wall time, which this mission therefore does not change.
+**Out of scope.** A command-line option or environment variable for the wait: the CLI does not change. Six CLI end-to-end tests also wait the 10 s (about 62 s in all, listed in the spike): they need a way to set the wait through the binary, which DEC-0096 does not decide. `lock::a_push_during_group_writes_never_sends_part_of_a_group` (about 50 s, ten rounds of a race, not a wait); it bounds the store binary's wall time, which this mission therefore does not change.
 
 **Accepted risks.** A store set by a test to a short wait refuses sooner than a real one: accepted, the default is unchanged and tested on both constructors.
 

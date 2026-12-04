@@ -8,7 +8,7 @@ Reviewed head: 9afd1e5 (code 31fce76, base 89992d9). Lane: light.
 
 - `cargo fmt --check`: passed.
 - `cargo clippy --workspace --all-targets -- -D warnings`: passed.
-- Full workspace test run: reused, not rerun (DEC-0063). `notes/checks.md` records it on 31fce76 (cli 984 passed, 1 failed; unit 623, model 702, store 419). The one failure, `run::a_run_stopped_right_after_its_end_has_already_kept_the_log`, is the flaky test of NB-0268, in code the mission does not touch. I reran it alone: passed, 4.90 s. The recorded run stands. The commits after 31fce76 add only the report and `notes/checks.md`.
+- Full workspace test run: reused, not rerun (DEC-0093). `notes/checks.md` records it on 31fce76 (cli 984 passed, 1 failed; unit 623, model 702, store 419). The one failure, `run::a_run_stopped_right_after_its_end_has_already_kept_the_log`, is the flaky test of NB-0268, in code the mission does not touch. I reran it alone: passed, 4.90 s. The recorded run stands. The commits after 31fce76 add only the report and `notes/checks.md`.
 
 ## Tests alone (`--exact`, same binary, separate processes started in parallel, sleep-bound)
 
@@ -47,7 +47,7 @@ The mission's eight is right for its scope. Callers: `with_ssh_authority` x5 (ru
 
 Tests counting `minifactory sync` warnings or pushes: the heartbeat-push tests (`an_agent_that_exits_during_a_heartbeat_push_ends_exited`, the heartbeat interrupt test) pass unchanged with `init` now meeting `false`; their counts come from `run`, which meets the slow transport as before. No test depended on `init` seeing the slow transport.
 
-## Accepted risk (DEC-0066)
+## Accepted risk (DEC-0096)
 
 Five tests stay over 10 s by design of the slow push they prove: the 6, 8 and 3 s tests at 13.21, 29.09, 19.55, 12.88 and 13.11 s (mine, under load), listed as the mission asks. The two 60 s tests and the creation-push test sit near 11 s, at the edge.
 

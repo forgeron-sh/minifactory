@@ -5,10 +5,10 @@ status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0041", "DEC-0030", "DEC-0052", "DEC-0046", "DEC-0051"]
+decided = ["DEC-0098", "DEC-0041", "DEC-0030", "DEC-0052", "DEC-0046", "DEC-0051"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/decisions/DEC-0041-each-reader-gets-its-own-output.md",
   "work/spikes/2026-12-03/view-model-delta.md",
   "crates/minifactory-cli/src/main.rs",
@@ -33,21 +33,21 @@ drives = []
 
 ## Objective
 
-Today `minifactory` with no subcommand is a usage error, exit 2, whose reason is the `about` text (`cli.rs:14`, `main.rs:360-376`, `failure.rs:140-166`), and a git repository where `minifactory init` never ran opens the view as an empty project. After this mission, `minifactory` alone opens the view on a terminal in a configured project (a repository whose store holds the project drive, DEC-0052), refuses with exit 1 and the fix when there is none, and prints the help with exit 0 without a terminal; `minifactory view` refuses an unconfigured repository with the same words, through the same function. The stale words outside the view go too (DEC-0068 "Words" and its sidebar bullet): the `view`, `instructions` and `init` help, and `minifactory notebook` no longer tells a human to create a notebook drive. The human observes it by typing `minifactory` in a project, in a plain git repository and outside any repository.
+Today `minifactory` with no subcommand is a usage error, exit 2, whose reason is the `about` text (`cli.rs:14`, `main.rs:360-376`, `failure.rs:140-166`), and a git repository where `minifactory init` never ran opens the view as an empty project. After this mission, `minifactory` alone opens the view on a terminal in a configured project (a repository whose store holds the project drive, DEC-0052), refuses with exit 1 and the fix when there is none, and prints the help with exit 0 without a terminal; `minifactory view` refuses an unconfigured repository with the same words, through the same function. The stale words outside the view go too (DEC-0098 "Words" and its sidebar bullet): the `view`, `instructions` and `init` help, and `minifactory notebook` no longer tells a human to create a notebook drive. The human observes it by typing `minifactory` in a project, in a plain git repository and outside any repository.
 
 ## Scope
 
 **Out of scope.**
 - Every change inside the view's screen: Notebooks to Notes, the Project page, Settings on `,`, the warning line under the project selector, the stale words in the view's code comments (`view.rs:1-2`, `view/model.rs`): MIS-0117. This mission edits `view.rs` only in `run`.
-- The configured-project check on any command other than bare `minifactory` and `minifactory view` (single project): DEC-0068 says the other commands are unchanged. `status`, `list`, `notes` and the rest still open any git repository.
+- The configured-project check on any command other than bare `minifactory` and `minifactory view` (single project): DEC-0098 says the other commands are unchanged. `status`, `list`, `notes` and the rest still open any git repository.
 - `minifactory view --all`, and a project opened from the view's selector or from `view --all` that has no project drive: they open as today (DEC-0030 keeps `view --all`'s screen).
 - `minifactory note import`'s refusal without a `notebook` drive (`note/import.rs:859-860`): it still names `drive create --name notebook`, since importing needs that drive; the constant `notebook::CREATE` stays for it.
 - The audit's other gaps (the next command, acts, phases, tickets): MIS-0117 to MIS-0121.
 
 **Accepted risks.**
 - A project drive whose ref cannot be read is skipped by `Store::project_drive` (NB-0261), so such a repository reads as unconfigured and the refusal names `minifactory init`, which creates a second project drive: accepted, only a hand-written or corrupted ref does this, and NB-0261 stays open for its own mission.
-- The `view` help names the pages of DEC-0068's table (Notes, Project, Settings on `,`) while MIS-0117, in the same wave, builds them: until both merge, the help may be ahead of the screen. Accepted, DEC-0068 is the authority and the two land in the same wave.
-- `minifactory --json` alone on a terminal prints the help, not the view: a choice of this mission (Notes), not a contradiction of DEC-0068, which speaks of `minifactory` alone.
+- The `view` help names the pages of DEC-0098's table (Notes, Project, Settings on `,`) while MIS-0117, in the same wave, builds them: until both merge, the help may be ahead of the screen. Accepted, DEC-0098 is the authority and the two land in the same wave.
+- `minifactory --json` alone on a terminal prints the help, not the view: a choice of this mission (Notes), not a contradiction of DEC-0098, which speaks of `minifactory` alone.
 
 **Review focus.**
 - The order of the checks in `view::run`: terminal first, then the project, then the role marker; `view` outside a repository without a terminal still refuses for the terminal (milestone 3).
@@ -92,9 +92,9 @@ Today `minifactory` with no subcommand is a usage error, exit 2, whose reason is
 
 **Context.** DEC-0041 gives the three forms of a failure that milestone 1 extends: its JSON "only adds fields", which is why `also` is a new key present only when set. The audit (`work/spikes/2026-12-03/view-model-delta.md`, sections "`minifactory` with no subcommand" and "No project configured, precisely") verified today's outputs and where each comes from. `main.rs` holds the parse and the usage path; `view.rs` holds `run` and its terminal check; `tests/cli/view.rs` holds the pseudo-terminal harness (`Viewer`), which runs `init` and waits for a first drawing, so the refusal tests need a sibling helper that waits for the exit and returns the code and everything the terminal received.
 
-**Choices made by the author** (each a point DEC-0068 leaves open):
-- The second fix is a field `also` of `Failure`, printed as a second `→` line, `; also:` in the plain form and an `"also"` key in JSON only when set: DEC-0068 asks for "one more line", and DEC-0041 allows JSON to add fields only.
-- The why of the second case is `this repository has no project drive`: DEC-0068 gives the what (`no project configured here`) and the fix, and every failure has a why.
+**Choices made by the author** (each a point DEC-0098 leaves open):
+- The second fix is a field `also` of `Failure`, printed as a second `→` line, `; also:` in the plain form and an `"also"` key in JSON only when set: DEC-0098 asks for "one more line", and DEC-0041 allows JSON to add fields only.
+- The why of the second case is `this repository has no project drive`: DEC-0098 gives the what (`no project configured here`) and the fix, and every failure has a why.
 - "On a terminal" means stdout is a terminal, the test `view::run` already makes; the form of the refusal is the reader's as for any failure (human on a terminal, `MINIFACTORY_FORM` in tests).
 - `minifactory --json` with no subcommand prints the help whatever the terminal: `--json` asks for printed output, and a script must never open a screen.
 - `view::run` checks the terminal first, then the project, then the role marker, so `view` outside a repository without a terminal still answers `view needs a terminal` (the existing `view_refuses_before_it_reads_the_store` stays true).
@@ -110,7 +110,7 @@ Today `minifactory` with no subcommand is a usage error, exit 2, whose reason is
 
 **Searches run, with their hits:**
 - `arg_required_else_help`: 1 (`cli.rs:14`). `cli\.command`: 2 (`main.rs:93`, `:102`), both in touches.
-- `view needs a terminal`: 1 (`view.rs:572`). `init::open()`: 61 hits across `src/`; only `view.rs`'s changes, the others are false hits (DEC-0068: the other commands are unchanged).
+- `view needs a terminal`: 1 (`view.rs:572`). `init::open()`: 61 hits across `src/`; only `view.rs`'s changes, the others are false hits (DEC-0098: the other commands are unchanged).
 - `a human creates it`: 3 (`notebook.rs:251`, changed; `note/import.rs:860`, false hit: out of scope; `docs/getting-started.md:270`, changed). `drive create --name notebook`: 3 (`notebook.rs:22` the constant, kept for import; `tests/cli/notebook.rs:356`, changed; `docs/getting-started.md:214`, changed). `no drive named notebook`: 5 in tests, all stay true.
 - `Record the authority remote`: 2 (`cli.rs:27`, `help.rs:20`). `author, coder, reviewer or fixer`: 1 (`cli.rs:143`). `what is queued and what was`: 2 (`cli.rs:113`, changed; `view.rs:2`, a comment left to MIS-0117).
 - `json_flat()\|json_value()`: 5 (`failure.rs`, `output.rs:58`, `:217`, `orchestrate.rs:1063`, one test file): none changes, since `also` is absent unless set.

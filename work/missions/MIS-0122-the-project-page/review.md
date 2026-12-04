@@ -32,7 +32,7 @@ Positive control: the same repository under `minifactory view` and `0` gives `'P
 
 None.
 
-## Checks (DEC-0063)
+## Checks (DEC-0093)
 
 Case applied: the head `a60e4c8` differs from the recorded `d9bedb4` only by the mission folder (`git diff d9bedb4 a60e4c8 --stat`: four files under `work/missions/MIS-0122-the-project-page/`). `notes/checks.md` is complete: a full workspace run with 0 failures, plus fmt and clippy. The recorded run stands. Every cargo command below used at most 2 test threads.
 

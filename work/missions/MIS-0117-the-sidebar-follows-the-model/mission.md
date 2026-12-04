@@ -5,10 +5,10 @@ status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0046"]
+decided = ["DEC-0098", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0046"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/decisions/DEC-0061-saved-views-in-the-view.md",
   "work/spikes/2026-12-03/view-model-delta.md",
   "crates/minifactory-cli/src/view/pages.rs",
@@ -25,7 +25,7 @@ drives = []
 
 ## Objective
 
-The view's sidebar and Home still carry DEC-0060's first names and counts: page 7 is "Notebooks" though it lists the typed notes of DEC-0046 and `minifactory notebook` reads a legacy archive; Settings sits on `0`; every Inbox row has the same `◆` whatever its kind; "N running" counts missions placed under RUNNING, so a running steward shows `0 running` beside a "Running now" row; Home's "done" counts abandoned missions; "Running now" cannot be selected; and a digit does nothing while a ticket is open (audit gaps 5, 7, 15, 16, 18 and 19, `work/spikes/2026-12-03/view-model-delta.md`). After this mission, the sidebar and Home follow DEC-0068's "The sidebar", the last two bullets of "A running mission" and the view's part of "Words": page 7 is **Notes**, whose rows show an alert's level, a defect's or a risk's severity and a debt's priority as pills and whose saved views filter on them; Settings is on `,`; each Inbox row has its kind's glyph; "N running" counts the live sessions "Running now" lists; Home counts done and abandoned apart; "Running now" rows open their session's ticket; and a page key works over a ticket. The human sees it in `minifactory view`; `status` and `view --all` print exactly what they print today.
+The view's sidebar and Home still carry DEC-0060's first names and counts: page 7 is "Notebooks" though it lists the typed notes of DEC-0046 and `minifactory notebook` reads a legacy archive; Settings sits on `0`; every Inbox row has the same `◆` whatever its kind; "N running" counts missions placed under RUNNING, so a running steward shows `0 running` beside a "Running now" row; Home's "done" counts abandoned missions; "Running now" cannot be selected; and a digit does nothing while a ticket is open (audit gaps 5, 7, 15, 16, 18 and 19, `work/spikes/2026-12-03/view-model-delta.md`). After this mission, the sidebar and Home follow DEC-0098's "The sidebar", the last two bullets of "A running mission" and the view's part of "Words": page 7 is **Notes**, whose rows show an alert's level, a defect's or a risk's severity and a debt's priority as pills and whose saved views filter on them; Settings is on `,`; each Inbox row has its kind's glyph; "N running" counts the live sessions "Running now" lists; Home counts done and abandoned apart; "Running now" rows open their session's ticket; and a page key works over a ticket. The human sees it in `minifactory view`; `status` and `view --all` print exactly what they print today.
 
 ## Scope
 
@@ -37,7 +37,7 @@ The view's sidebar and Home still carry DEC-0060's first names and counts: page 
 - The Phases tab, the phase on cards and the Live tab keeping an ended log: MIS-0120.
 - The note ticket and every other ticket's content (properties, tabs, Gathers): MIS-0121. Only the note ticket's breadcrumb word changes here.
 - New default views on Notes (an "Alerts" tab, say): DEC-0061's defaults All, Open and Fixed stay; the new fields are reached through `n` and `e`.
-- `status`'s and `view --all`'s counts: DEC-0068 changes "N running" and "done" on the sidebar and Home only. `Snapshot::running_count` and `count(_, Section::Done)` keep their meaning, since `status.rs` and `overview/model.rs` read them.
+- `status`'s and `view --all`'s counts: DEC-0098 changes "N running" and "done" on the sidebar and Home only. `Snapshot::running_count` and `count(_, Section::Done)` keep their meaning, since `status.rs` and `overview/model.rs` read them.
 - The Questions page: it keeps its key `9`, its rows and its views.
 
 **Accepted risks.**
@@ -82,9 +82,9 @@ The view's sidebar and Home still carry DEC-0060's first names and counts: page 
 
 ## Notes for the coder
 
-**Context.** DEC-0068 is the authority for every point here; DEC-0060's sidebar table and DEC-0062's Settings key are changed by it. DEC-0061 is here for the `views.toml` format and the rule that a row without a field's value is dropped by a set on it. The audit cites the lines each gap lives at (`view/model.rs:253-258` for the count, `view/draw.rs:988` for the glyph, `view/app.rs:940-945` for the digit). `pages.rs` and `views.rs` hold the two enums this mission changes.
+**Context.** DEC-0098 is the authority for every point here; DEC-0060's sidebar table and DEC-0062's Settings key are changed by it. DEC-0061 is here for the `views.toml` format and the rule that a row without a field's value is dropped by a set on it. The audit cites the lines each gap lives at (`view/model.rs:253-258` for the count, `view/draw.rs:988` for the glyph, `view/app.rs:940-945` for the digit). `pages.rs` and `views.rs` hold the two enums this mission changes.
 
-**Choices made by the author**, each a point DEC-0068 leaves open:
+**Choices made by the author**, each a point DEC-0098 leaves open:
 - A risk's severity shows and filters with a defect's: same property, same values (`Severity` in `minifactory-model/src/note.rs`), and DEC-0046 gives both types the field.
 - The grade pill shows the value alone (`critical`, not `level critical`): the type pill beside it says which property it is.
 - `page = "notebooks"` stays readable in `views.toml`, so a human's saved views survive the rename; it is never written again.
@@ -109,7 +109,7 @@ The view's sidebar and Home still carry DEC-0060's first names and counts: page 
 - `view/views_tests.rs`: `each_page_has_the_fields_and_values_of_dec_0061` (three new fields), 30 and 377 (`ViewPage::Notes`).
 - `view/act_tests.rs:642` asserts `!screen.contains("◆ QST-0001")`; with the question glyph `?` it would pass vacuously: assert on `? QST-0001`.
 
-**Searches run, with their hits:** `Notebooks\|notebooks` in `src/view*`: 50 (all in `view/`, in touches). `notes::notebook`: 1 (`view/ledger.rs:137`). `running_count`: 15 (`status.rs:256` and `overview/model.rs:184` false hits, unchanged on purpose). `Section::Done`: `status.rs:260` and `overview/model.rs:187` false hits, unchanged. `\.digit()\|from_digit`: 4 (`app.rs:941`, `ledger_tests.rs`). `'0'\|"0"` in `src/view`: 22, of which `act_tests.rs:499` (`"a0"`, a typed answer) and `shell_tests.rs:434` (a digit typed into the answer line) are false hits. `Icon::Needs`: `draw.rs:766` (Home's `need you` count) and `:1272`, `:1442`, `ticket_draw.rs:356`, `pages.rs:60` stay `Needs`; only `draw.rs:893` and `:988` change. `NEEDS YOU\|four sections`: `view.rs:1`, `view/model.rs:1, 19, 98, 141, 615`, `view/act_tests.rs:800`, `view/tests.rs:405, 982, 1132` change; `status.rs:32` is a false hit (outside the view, DEC-0068 names the view's comments). Mechanical check: every file outside `touches` hit by these searches is named above as a false hit.
+**Searches run, with their hits:** `Notebooks\|notebooks` in `src/view*`: 50 (all in `view/`, in touches). `notes::notebook`: 1 (`view/ledger.rs:137`). `running_count`: 15 (`status.rs:256` and `overview/model.rs:184` false hits, unchanged on purpose). `Section::Done`: `status.rs:260` and `overview/model.rs:187` false hits, unchanged. `\.digit()\|from_digit`: 4 (`app.rs:941`, `ledger_tests.rs`). `'0'\|"0"` in `src/view`: 22, of which `act_tests.rs:499` (`"a0"`, a typed answer) and `shell_tests.rs:434` (a digit typed into the answer line) are false hits. `Icon::Needs`: `draw.rs:766` (Home's `need you` count) and `:1272`, `:1442`, `ticket_draw.rs:356`, `pages.rs:60` stay `Needs`; only `draw.rs:893` and `:988` change. `NEEDS YOU\|four sections`: `view.rs:1`, `view/model.rs:1, 19, 98, 141, 615`, `view/act_tests.rs:800`, `view/tests.rs:405, 982, 1132` change; `status.rs:32` is a false hit (outside the view, DEC-0098 names the view's comments). Mechanical check: every file outside `touches` hit by these searches is named above as a false hit.
 
 **Shared files.** MIS-0116 runs in the same wave and also touches `view.rs` (only `run`) and `docs/getting-started.md` (a new `minifactory` row and the two `notebook` rows): keep this mission's hunks to `view.rs`'s module comment and the `minifactory view` row. MIS-0118, MIS-0120, MIS-0121 and MIS-0122 build on this mission in `app.rs`, `draw.rs`, `pages.rs` and `model.rs`: keep hunks local to the functions each milestone names, and do not reorder or reformat neighbouring code.
 

@@ -4,11 +4,11 @@ Reviewed head: `fc9658e` on `mis-0113` (base `d0afe08`). Lane `full`, difficulty
 
 **Verdict: valid.** No blocking finding. No chores.
 
-Listed, not blocking (accepted risk of the mission): `run_sessions::an_end_that_cannot_take_the_lock_in_ten_seconds_is_recorded_alone_with_one_warning` takes 11.09 s here (11.11 to 11.16 s over five runs; the coder measured 11.256 s), over the 10 s budget of DEC-0066, with the human's reason in the mission's Notes and in the test's comment. It is the only test the mission adds over 10 s.
+Listed, not blocking (accepted risk of the mission): `run_sessions::an_end_that_cannot_take_the_lock_in_ten_seconds_is_recorded_alone_with_one_warning` takes 11.09 s here (11.11 to 11.16 s over five runs; the coder measured 11.256 s), over the 10 s budget of DEC-0096, with the human's reason in the mission's Notes and in the test's comment. It is the only test the mission adds over 10 s.
 
 ## Checks: which case
 
-`notes/checks.md` records `88c1798`. `git diff --stat 88c1798 fc9658e` changes only `notes/checks.md` and `report.md`, and the branch is not pushed, so no CI is red on it: the record stands for the whole suite (DEC-0063, first case). Run here at `fc9658e`, with `CARGO_TARGET_DIR=.../scratchpad/target-0113`, while MIS-0114 was building on the same machine (load average 1 to 3 at the time; no busy loops run by this review):
+`notes/checks.md` records `88c1798`. `git diff --stat 88c1798 fc9658e` changes only `notes/checks.md` and `report.md`, and the branch is not pushed, so no CI is red on it: the record stands for the whole suite (DEC-0093, first case). Run here at `fc9658e`, with `CARGO_TARGET_DIR=.../scratchpad/target-0113`, while MIS-0114 was building on the same machine (load average 1 to 3 at the time; no busy loops run by this review):
 
 - `cargo fmt --all -- --check`: passed.
 - `cargo clippy --workspace --all-targets -- -D warnings`: passed.

@@ -1,4 +1,4 @@
-//! The Project page (DEC-0068): how the project is set up, as data. Every fact is read by
+//! The Project page (DEC-0098): how the project is set up, as data. Every fact is read by
 //! the code the commands use (`init`, `sync`, `run --dry-run`, `rules check`), so the page
 //! and the commands cannot disagree. Pure of the screen, so it is tested without one.
 

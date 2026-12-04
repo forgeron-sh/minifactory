@@ -1,6 +1,6 @@
 # MIS-0119 report
 
-The view now binds the acts of DEC-0068's Acts table. `v` activates a draft initiative, acknowledges a raised alert and accepts an open risk. `d` finishes an active initiative. `x` abandons a draft or active initiative, closes an acknowledged alert, and abandons a draft, ready, running, review or held mission that no live session works on. `h` holds a ready, running or review mission, and a done one whose merge is still to do. The act and its result go through the result panel of MIS-0118. Nothing outside `touches` changed.
+The view now binds the acts of DEC-0098's Acts table. `v` activates a draft initiative, acknowledges a raised alert and accepts an open risk. `d` finishes an active initiative. `x` abandons a draft or active initiative, closes an acknowledged alert, and abandons a draft, ready, running, review or held mission that no live session works on. `h` holds a ready, running or review mission, and a done one whose merge is still to do. The act and its result go through the result panel of MIS-0118. Nothing outside `touches` changed.
 
 ## What changed
 - `view/act.rs`: seven `Act` variants, with their command lines. `Act::run` calls the new `_in` functions.

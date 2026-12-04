@@ -1,4 +1,4 @@
-# SPK-DEC-0065: cached 4-vCPU CI, split jobs, dependencies at opt-level 2
+# SPK-DEC-0095: cached 4-vCPU CI, split jobs, dependencies at opt-level 2
 
 Machine: 4 cores, nothing else running, one cargo command at a time; each command waited for a 1-minute load under 1 (0.3-0.98 at start, in `/tmp/.../scratchpad/s0110/out-*/log.txt`). Rust 1.93.0. Base `73763d5`, worktree `spk-0110`, nothing committed. Profile `opt` = `--config 'profile.dev.package."*".opt-level=2'`, `def` = nothing. Each profile had a fresh empty target dir (3.5 GB for def), deleted at the end. Raw outputs: `scratchpad/s0110/out-def`, `out-opt`, `out-grp`, `out-cached`.
 
@@ -39,7 +39,7 @@ No effect on the clippy an agent runs after an edit.
 | cli `--test cli` (985 + 1 ignored) | 241.22 | 238.84 | 226.72 | 223.26 | -15.0 s (-6%) |
 | cli, `--report-time` json run, suite `exec_time` | 239.5 | | 220.0 | | |
 
-Sum of the four binaries: def about 397 s, opt about 341 s (-56 s, -14%). The first def bins run (113 s) is 11 s above the second; opt runs agree within 1.2 s. The CLI gain (6-8%) is repeatable in all three runs but small: the suite is dominated by sleeping tests (the two 130 s ones), which dependencies at opt-level 2 cannot shorten. The DEC-0065 table (store 52 to 47, bins 102 to 78) agrees in direction; here the gains are larger for store and bins.
+Sum of the four binaries: def about 397 s, opt about 341 s (-56 s, -14%). The first def bins run (113 s) is 11 s above the second; opt runs agree within 1.2 s. The CLI gain (6-8%) is repeatable in all three runs but small: the suite is dominated by sleeping tests (the two 130 s ones), which dependencies at opt-level 2 cannot shorten. The DEC-0095 table (store 52 to 47, bins 102 to 78) agrees in direction; here the gains are larger for store and bins.
 
 ## 5. CI groups for the CLI binary
 
@@ -143,7 +143,7 @@ Keep it, with the cost named.
 1. The split is only balanced for one state of the base: after MIS-0106 (74 s / 74 s simulated, 76.4 s / 78.9 s real); before it (96 s / 188 s, best possible 158 s / 158 s). State which of the two missions lands first, or give both lists.
 2. The filter text: `questions`, `sessions` and `view` are substrings of other modules (`run_questions`, `run_sessions`, `overview`, `review`). `run` is not a problem for a `run::` filter (no module ends in `run`), but the Notes' warning is incomplete. The guard must compare test lists (`--list`), per group, as in section 5; the groups must keep these families together.
 3. The module times in Notes (`notes` 62 s, `orchestrate` 43, `merge_round` 37, ...) were inflated by load: measured here with load under 1: `notes` 37, `orchestrate` 32, `merge_round` 19 (def). Tell the coder to use its own measurement, which the Notes already allow.
-4. Milestone 1's `core` is the slowest job (about 190-245 s against 125-155 s for the CLI groups). Either accept it (wall about 3.2-4.1 min), or move the store tests into `lint` (changes DEC-0065 point 3). The decision's "about 5 minutes, bounded by cli-a/cli-b" is not what the numbers say.
+4. Milestone 1's `core` is the slowest job (about 190-245 s against 125-155 s for the CLI groups). Either accept it (wall about 3.2-4.1 min), or move the store tests into `lint` (changes DEC-0095 point 3). The decision's "about 5 minutes, bounded by cli-a/cli-b" is not what the numbers say.
 5. The checklist's local before/after wall times (store, bins, cli): the values of section 4 are the expected ones; the CLI gain is small (-15 s) and a coder measuring a single run on a loaded machine will not see it: say "twice, load under 1".
 6. `touches` lists `Cargo.lock`: the profile change does not alter it; keep only if a dependency change is expected.
 7. rust-cache keys: by default the key includes the job id, so core, cli-a and cli-b hold three caches of the same test build. `shared-key` (one key for core, cli-a, cli-b) with `save-if` set on one job would hold one cache; not tested here. A missed cache on the first PR run is normal; the Windows check's `x86_64-pc-windows-gnu` target is in the same `target` directory of the `lint` cache.

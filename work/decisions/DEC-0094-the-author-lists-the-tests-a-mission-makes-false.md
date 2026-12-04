@@ -1,5 +1,5 @@
 +++
-id = "DEC-0064"
+id = "DEC-0094"
 title = "The author lists the existing tests a mission makes false, and puts their files in touches"
 status = "accepted"
 kind = "process"
@@ -28,5 +28,5 @@ Each could have been found before validation by searching the tests for the beha
 
 - `write-mission` changes; the instructions set takes a minor version (MIS-0111).
 - A coder who still meets an unforeseen test stops as today; the reviewer names it in the review as a gap of the mission, not of the coder.
-- Replayed on the three missions above, searches on the behaviour's own words found the file or test of each, among 1 to 6 files, for 3 to 20 minutes of the author's time (`work/spikes/2026-12-02/SPK-DEC-0064.md`).
+- Replayed on the three missions above, searches on the behaviour's own words found the file or test of each, among 1 to 6 files, for 3 to 20 minutes of the author's time (`work/spikes/2026-12-02/SPK-DEC-0094.md`).
 - Measure: per mission, the files of the final diff outside `touches`, the changed tests that Notes did not name, and the stops and "needs a human" verdicts, counted in `work/flow-log.md` notes.

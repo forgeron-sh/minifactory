@@ -206,7 +206,7 @@ pub enum Origin {
     /// A row of Questions: an open one is answered.
     Question,
     /// A row of Initiatives, Drives or Notes: an initiative, an alert and a risk have acts
-    /// (DEC-0068), a drive and the other notes none.
+    /// (DEC-0098), a drive and the other notes none.
     Record,
 }
 

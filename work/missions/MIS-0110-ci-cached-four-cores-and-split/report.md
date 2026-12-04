@@ -50,7 +50,7 @@ Old step to new step:
 
 ## Assumptions that turned out false
 
-Load: other agents were building, so absolute times (clippy 98 s, workspace tests 491 s) are higher than the spike's. `core` is the slowest job by the spike's estimate (store and binary units run one after the other); not changed, DEC-0065 keeps it.
+Load: other agents were building, so absolute times (clippy 98 s, workspace tests 491 s) are higher than the spike's. `core` is the slowest job by the spike's estimate (store and binary units run one after the other); not changed, DEC-0095 keeps it.
 
 ## Not done
 

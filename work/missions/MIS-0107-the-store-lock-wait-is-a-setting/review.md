@@ -6,11 +6,11 @@ Reviewed head: `ec8da9f` (last code commit `d0801d9`, base `89992d9`). Lane `ful
 
 ## Checks
 
-- Full workspace run reused (DEC-0063): `notes/checks.md` records fmt, workspace clippy and `cargo test --workspace --no-fail-fast` green on `d0801d9`, and `ec8da9f` adds only `report.md` and `notes/checks.md` (`git diff --stat`), so no code differs.
+- Full workspace run reused (DEC-0093): `notes/checks.md` records fmt, workspace clippy and `cargo test --workspace --no-fail-fast` green on `d0801d9`, and `ec8da9f` adds only `report.md` and `notes/checks.md` (`git diff --stat`), so no code differs.
 - `cargo fmt --check -p minifactory-store`: clean. `cargo clippy -p minifactory-store --all-targets -- -D warnings`: clean.
 - `cargo test -p minifactory-store`: store binary 422 passed, 0 failed, 98.6 s (bounded by the 50 s race test, as the mission says); doc-tests 2 passed.
 - Concurrency and lock tests (`lock::`, the three `logs::` and the `drives::` test, race test skipped) run five times: 18 passed each time, 1.6 to 2.3 s.
-- The seven tests plus the three new ones, one thread: 10 passed, 4.3 s in all. The slowest of the seven is the two-ref-lock test (about 1.2 s per the report); none is near 10 s (DEC-0066: no test over 10 s).
+- The seven tests plus the three new ones, one thread: 10 passed, 4.3 s in all. The slowest of the seven is the two-ref-lock test (about 1.2 s per the report); none is near 10 s (DEC-0096: no test over 10 s).
 
 ## Checklist
 

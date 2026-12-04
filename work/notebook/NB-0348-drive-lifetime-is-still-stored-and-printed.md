@@ -9,4 +9,4 @@ priority = "low"
 effort = "S"
 +++
 
-DEC-0068 took `lifetime` off the drive ticket, but `Drive.lifetime` is still stored and the CLI still prints it. Either the field has a reader that needs it, or it goes from the model and the CLI output.
+DEC-0098 took `lifetime` off the drive ticket, but `Drive.lifetime` is still stored and the CLI still prints it. Either the field has a reader that needs it, or it goes from the model and the CLI output.

@@ -5,10 +5,10 @@ status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0028", "DEC-0041", "DEC-0060"]
+decided = ["DEC-0098", "DEC-0028", "DEC-0041", "DEC-0060"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/decisions/DEC-0028-the-view-acts-through-the-commands.md",
   "work/spikes/2026-12-03/view-model-delta.md",
   "crates/minifactory-cli/src/status.rs",
@@ -44,11 +44,11 @@ drives = []
 ## Scope
 
 **Out of scope.**
-- The new acts of DEC-0068's Acts table (`v`, `d`, `x`, `h` on initiatives, alerts, risks and missions): MIS-0119. The keys bound today, and `App::keys()`, are unchanged here; the tests that assert no key is bound for a raised alert or a draft initiative stay as they are.
+- The new acts of DEC-0098's Acts table (`v`, `d`, `x`, `h` on initiatives, alerts, risks and missions): MIS-0119. The keys bound today, and `App::keys()`, are unchanged here; the tests that assert no key is bound for a raised alert or a draft initiative stay as they are.
 - The hold's reason in the mission ticket's properties, touches, decided decisions and the problem's last verdict: MIS-0121 (tickets). This mission adds only the `next` property, which MIS-0121 reuses.
 - The kind glyphs of the Inbox, the Notes page, the Project page, Settings on `,`, the warning line under the project selector and the counts: MIS-0117. The phase and merge round on a card: MIS-0120.
-- A next command for a record outside the next set, among them a mission that waits on a question (its question carries the command), a ready mission waiting for `orchestrate`, and a done mission waiting for its merge: DEC-0068 names the records the human must act on, and `status` lists no others.
-- Running a next command from the view (`run`, `orchestrate`, `merge`, `sync`): DEC-0068 and DEC-0028 keep them outside.
+- A next command for a record outside the next set, among them a mission that waits on a question (its question carries the command), a ready mission waiting for `orchestrate`, and a done mission waiting for its merge: DEC-0098 names the records the human must act on, and `status` lists no others.
+- Running a next command from the view (`run`, `orchestrate`, `merge`, `sync`): DEC-0098 and DEC-0028 keep them outside.
 - Any change to `status`'s plain, human or JSON output: its wording is the reference. The JSON of `status` keeps `next` for held missions only.
 - The one-line messages that are not an act's result (a view saved or deleted, a refusal to change views, the selector's failure, the Settings file note): they stay on the status line as today.
 - Home's "Needs you" card keeps one line per row with its short fact: the selected row's next command shows on the key line only, since the card shares its height with the forge (DEC-0062).
@@ -90,10 +90,10 @@ drives = []
 
 **Start.** Start once MIS-0116 and MIS-0117 are merged, from the base, and read their diffs first: MIS-0117 renames Notebooks to Notes (the page is called Notes here), moves Settings to `,` (the key line test's expected text is the one it left), adds kind glyphs to the Inbox rows in `draw_inbox` and makes Home's "Running now" selectable. MIS-0120 runs beside this mission and also touches `draw.rs` (the card's corner), `ticket_draw.rs` and `app.rs`: keep each hunk local to the function this mission changes (`draw_inbox`, `draw_card`'s last line, `draw_list`'s pills, `draw_props`, `keys_of`, `draw_bottom`, `head_of`), so the second to merge rebases without conflict. MIS-0119 and MIS-0121 come after and reuse the panel and the `next` property.
 
-**Why the context entries are there.** DEC-0068 "### The next command" and the last bullet of "### Acts" are the requirement. DEC-0028 line 50 says an act's result is one line: DEC-0068, accepted later and specific, replaces that for a successful result; an error stays one line as DEC-0028 says. The audit gives the file and line of each gap. `status.rs` holds `Waiting::command` and the orphan lines; `view/act.rs` the acts and `result_line`; `sync.rs` the unsent line, which today opens the store of the working directory.
+**Why the context entries are there.** DEC-0098 "### The next command" and the last bullet of "### Acts" are the requirement. DEC-0028 line 50 says an act's result is one line: DEC-0098, accepted later and specific, replaces that for a successful result; an error stays one line as DEC-0028 says. The audit gives the file and line of each gap. `status.rs` holds `Waiting::command` and the orphan lines; `view/act.rs` the acts and `result_line`; `sync.rs` the unsent line, which today opens the store of the working directory.
 
 **Choices made by the author.**
-- The next set is exactly what `status` prints a `next` line for, so the view and the CLI cannot disagree (DEC-0068's consequence); records with a next step outside the view that `status` lists (an orphan, a held mission whose `next` is `run` or `merge`) are in it, and others are not.
+- The next set is exactly what `status` prints a `next` line for, so the view and the CLI cannot disagree (DEC-0098's consequence); records with a next step outside the view that `status` lists (an orphan, a held mission whose `next` is `run` or `merge`) are in it, and others are not.
 - The Inbox row is two lines, the second `→ <command>`, because that is `status`'s human form; other pages show it on the selected card or row only, in place of the last card line or the pills, so no layout changes height.
 - Home's card shows it on the key line only (see Out of scope).
 - On the key line, `next <command>` follows the act keys and precedes the screen's keys, and is whole or absent. It is not an entry of `App::keys()`, which stays the act keys.
@@ -104,7 +104,7 @@ drives = []
 
 **Existing code to reuse.** `Waiting::command`, `gather`, `waiting_output` of `status.rs`; `orphan_note`, `Snapshot.waiting`, `Snapshot.orphans` of `view/model.rs`; `Act::command`, `Act::run` and the `_in` functions; `sync::unsent`; `Store::set_authority` (needs a remote: add one with git in the fixture); `acting`, `seeded`, `goto`, `play`, `play_as`, `typed` of `act_tests.rs` and `tests.rs`; the alert of `a_raised_alert_is_listed_in_waiting_...`, `f.initiative`, and the orphan of `place_tests.rs:155` for the fixture of the next set; `clip`, `put_hints`, `boxed`, `draw_props`.
 
-**Tests this mission makes false (DEC-0064).** Searches run: `git grep -n 'result_line' -- crates` 4 hits (`view.rs:85`, `:470`, `act.rs:86`, a comment), all changed here; `git grep -n 'sync::unsent' -- crates` 15 hits in command files, unchanged (the new form is added beside); `git grep -n 'minifactory run {}' -- crates` 4 hits: `status.rs:297`, `:350` and `view/model.rs:561` changed here, `orchestrate.rs:1273` a false hit (`orchestrate`'s own stop line, not `status`'s); `git grep -n 'lines().last()\|last_row(\|last_line(' -- crates/minifactory-cli/src/view` 29 hits, read one by one:
+**Tests this mission makes false (DEC-0094).** Searches run: `git grep -n 'result_line' -- crates` 4 hits (`view.rs:85`, `:470`, `act.rs:86`, a comment), all changed here; `git grep -n 'sync::unsent' -- crates` 15 hits in command files, unchanged (the new form is added beside); `git grep -n 'minifactory run {}' -- crates` 4 hits: `status.rs:297`, `:350` and `view/model.rs:561` changed here, `orchestrate.rs:1273` a false hit (`orchestrate`'s own stop line, not `status`'s); `git grep -n 'lines().last()\|last_row(\|last_line(' -- crates/minifactory-cli/src/view` 29 hits, read one by one:
 - `shell_tests.rs::the_key_line_has_the_prototypes_order_and_three_spaces_between_hints`, second assertion (Inbox, QST-0001 selected, 140 columns): the line becomes `a answer`, then `next minifactory answer QST-0001 <text>`, then the screen keys that fit at 140 columns in their order, `q quit` last. The first assertion (Sessions) is unchanged.
 - `shell_tests.rs::the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_command` (line 603, `done.lines().last().starts_with(result)`): the result is the panel's first line; the confirmation assertion (line 594) is unchanged.
 - `ticket_tests.rs::acts_from_a_ticket_write_what_the_pages_write`: `line_ticket == line_page` compared the last rows, which are now the two different key lines; it compares the panels' lines instead. The confirmation comparison is unchanged.
@@ -113,4 +113,4 @@ drives = []
 - Not false: the other `last()` reads (`saved_tests.rs`, `settings_tests.rs`, `selector_tests.rs` read-only checks) assert one-line messages or notes, which stay on the status line or before the hints; `ticket_draw_tests.rs::a_mission_ticket_has_its_eight_properties_in_order...` searches in order and counts `none`, and the new last property keeps both true; `act_tests.rs` tests asserting `app.keys().is_empty()` for an alert and a draft initiative stay true since `next` is not in `App::keys()`.
 - Mechanical check: any other view test that fails only because the key line now carries `next` or the Inbox row now has a second line gets the new expected text, and the report names it with its reason; any other failure is a stop.
 
-**Stop conditions.** If giving the view the next command needs a change to `status`'s output, stop: its wording is the reference. If `unsent` cannot take the store without changing a command's output, stop and say why. If a file outside `touches` must change (another page's drawing, `overview/`), stop and say which. If DEC-0068 looks wrong on a point, stop and say so; do not edit it.
+**Stop conditions.** If giving the view the next command needs a change to `status`'s output, stop: its wording is the reference. If `unsent` cannot take the store without changing a command's output, stop and say why. If a file outside `touches` must change (another page's drawing, `overview/`), stop and say which. If DEC-0098 looks wrong on a point, stop and say so; do not edit it.

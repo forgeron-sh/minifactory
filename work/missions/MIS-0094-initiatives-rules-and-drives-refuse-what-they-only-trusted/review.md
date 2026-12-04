@@ -6,7 +6,7 @@ Reviewed head `83184a8` on `mis-0094`, base `cd0b6a4`. Reviewer: fresh agent.
 
 **valid.** No blocking finding, no chore. The notes below are for the notebook.
 
-## Check case (DEC-0063)
+## Check case (DEC-0093)
 
 `notes/checks.md` names code commit `764cd38`, not `1cc5c2d` (that hash does not exist in this repository). `git diff --stat 764cd38 83184a8` lists two files, `notes/checks.md` and `report.md`, 26 lines added, no code. So the record stands and I did not rerun the suite: the "head is the recorded commit" case applied. The record is complete (fmt, clippy, workspace tests with counts). Load on the machine during my runs: about 3 (uptime); no timing failure seen.
 

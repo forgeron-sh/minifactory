@@ -5,11 +5,11 @@ status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
-decided = ["DEC-0063", "DEC-0067"]
+decided = ["DEC-0093", "DEC-0097"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0063-a-commit-is-tested-in-full-once.md",
-  "work/decisions/DEC-0067-orchestration-on-one-machine.md",
+  "work/decisions/DEC-0093-a-commit-is-tested-in-full-once.md",
+  "work/decisions/DEC-0097-orchestration-on-one-machine.md",
   "work/FLOW.md",
 ]
 touches = [
@@ -23,7 +23,7 @@ drives = []
 
 ## Objective
 
-`work/FLOW.md` says what the orchestrator does and no more, and `work/prompts/` holds the launch prompts. Neither says how many agents may build at once, what the orchestrator tests after a merge, how a long run is launched, or what an agent does with a long-lived process it started. After this mission, `FLOW.md` and the three prompts say what DEC-0063 (points 4 and 5) and DEC-0067 decide.
+`work/FLOW.md` says what the orchestrator does and no more, and `work/prompts/` holds the launch prompts. Neither says how many agents may build at once, what the orchestrator tests after a merge, how a long run is launched, or what an agent does with a long-lived process it started. After this mission, `FLOW.md` and the three prompts say what DEC-0093 (points 4 and 5) and DEC-0097 decide.
 
 ## Scope
 
@@ -31,7 +31,7 @@ drives = []
 
 **Accepted risks.** None.
 
-**Review focus.** A rule of DEC-0067 or of DEC-0063's points 4 and 5 missing from `FLOW.md`: milestone 1.
+**Review focus.** A rule of DEC-0097 or of DEC-0093's points 4 and 5 missing from `FLOW.md`: milestone 1.
 
 ## Milestones
 

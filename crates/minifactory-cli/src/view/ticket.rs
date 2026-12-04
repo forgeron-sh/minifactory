@@ -55,7 +55,7 @@ impl Kind {
     }
 
     /// The tabs of the kind, in the order Tab goes through them (DEC-0060). A mission's
-    /// first tab is Phases while it is running or in review (DEC-0068), and its last
+    /// first tab is Phases while it is running or in review (DEC-0098), and its last
     /// otherwise, so the other tabs keep their places; `state` is none for any other kind.
     pub const fn tabs(self, state: Option<MissionState>) -> &'static [&'static str] {
         match self {

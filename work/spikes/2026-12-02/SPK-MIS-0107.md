@@ -7,7 +7,7 @@ Prototype: commit 2569550 on `spike-0107-local` (worktree `spk-0107`). Not kept.
 The mission has the effect it claims, and the design works as drafted. The seven tests go from 81.5 s alone (sum of the seven run one by one) to 3.0 s, all assertions kept, all seven pass. The CLI is unchanged by it. Three limits the mission must say:
 
 1. The store binary's wall time does not move (55.3 s before, 54.9 s after). It is bounded by `lock::a_push_during_group_writes_never_sends_part_of_a_group` (50 to 52 s) and the tests run in parallel. The claim "shown by --report-time on the store binary" is true for the per-test times and for the sum of test times, not for the wall.
-2. The "70 s of CPU" in DEC-0066 is test-thread time, not CPU. The wait polls every 2 ms and sleeps. Process user+sys CPU of the store binary was 62.3+44.9 = 107.2 s before, 60.1+48.4 = 108.5 s after (no change, within noise). Say "test time" in the report, not "CPU".
+2. The "70 s of CPU" in DEC-0096 is test-thread time, not CPU. The wait polls every 2 ms and sleeps. Process user+sys CPU of the store binary was 62.3+44.9 = 107.2 s before, 60.1+48.4 = 108.5 s after (no change, within noise). Say "test time" in the report, not "CPU".
 3. Six CLI end-to-end tests wait the 10 s store/ref lock out and stay (about 62 s), because the mission keeps the CLI unchanged. That is as much as the store side saves. Name them as left over (list below).
 
 ## The seven store tests
@@ -39,7 +39,7 @@ Load, `uptime` 1-minute figure at each run: baseline per-test runs 0.7 to 4.2 (m
 | of which all the others | 181.4 s | 211.4 s |
 | process user + sys | 62.3 + 44.9 s | 60.1 + 48.4 s |
 
-The others got 30 s slower between the two runs because the other spikes loaded the machine more (load 2 to 5.4), so the raw difference of the sums (-49.8 s) understates the gain. The clean figure is the seven alone: 83.4 s to 3.3 s, -80 s. DEC-0066 expects "about 70 s": the true figure is about 80 s.
+The others got 30 s slower between the two runs because the other spikes loaded the machine more (load 2 to 5.4), so the raw difference of the sums (-49.8 s) understates the gain. The clean figure is the seven alone: 83.4 s to 3.3 s, -80 s. DEC-0096 expects "about 70 s": the true figure is about 80 s.
 
 Binary: `target-spk-0107/debug/deps/store-109d64dbd1f3e9f0`, run from `crates/minifactory-store`.
 
@@ -56,7 +56,7 @@ Alone, `cli-fe9abf7242ad0562 --exact <name>` (load 3.1 to 4.2):
 | rules::a_proposal_that_cannot_be_written_is_named_and_the_command_still_succeeds | 10.25 | 11.2 |
 | rules::a_note_that_cannot_be_set_fixed_is_named_and_the_verdict_stands | 10.84 | 11.5 |
 
-About 62 s of test time remain in the CLI. `sync::signals::a_term_while_waiting_for_another_writers_lock_leaves_that_lock` holds a lock but takes 0.39 s (it sends TERM during the wait), so it is not one. I found these by searching for tests that write a `.lock` file; the full CLI run (290 s timeout, 937 of 986 tests finished) lists no other test at 10 to 11 s except `run_sessions::a_save_refused_once_reaches_the_authority_at_the_next_heartbeat` (10.4 s), which holds no lock file (a push wait, other cause, not checked further). The 49 unfinished tests may hide another, but the sync one is the only one my search found there. A CLI test cannot shorten the wait without an option or variable, which the mission puts out of scope: say so in the report as the remaining cost (DEC-0066 allows "a test over budget may stay when its mission names why").
+About 62 s of test time remain in the CLI. `sync::signals::a_term_while_waiting_for_another_writers_lock_leaves_that_lock` holds a lock but takes 0.39 s (it sends TERM during the wait), so it is not one. I found these by searching for tests that write a `.lock` file; the full CLI run (290 s timeout, 937 of 986 tests finished) lists no other test at 10 to 11 s except `run_sessions::a_save_refused_once_reaches_the_authority_at_the_next_heartbeat` (10.4 s), which holds no lock file (a push wait, other cause, not checked further). The 49 unfinished tests may hide another, but the sync one is the only one my search found there. A CLI test cannot shorten the wait without an option or variable, which the mission puts out of scope: say so in the report as the remaining cost (DEC-0096 allows "a test over budget may stay when its mission names why").
 
 ## Corrections the mission needs
 

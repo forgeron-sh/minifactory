@@ -74,7 +74,7 @@ impl Page {
     }
 
     /// The key that shows the page: DEC-0060's numbers, `0` for Project and `,` for
-    /// Settings (DEC-0068).
+    /// Settings (DEC-0098).
     pub const fn key(self) -> char {
         match self {
             Self::Home => '1',
@@ -161,7 +161,7 @@ pub struct Sidebar {
     pub top: Vec<Entry>,
     pub workshop: Vec<Entry>,
     pub ledger: Vec<Entry>,
-    /// The line under the project selector, when the project has a fault (DEC-0068).
+    /// The line under the project selector, when the project has a fault (DEC-0098).
     pub warning: Option<String>,
     pub running: usize,
     pub queued: usize,
@@ -225,7 +225,7 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
 
 /// Home's counts line. `need you` and `queued` are what `status` and `view --all` count;
 /// `running` is the live sessions of "Running now", every role included, so the two agree
-/// (DEC-0068); `done` and `abandoned` split the Done section, so they add up to `status`'s
+/// (DEC-0098); `done` and `abandoned` split the Done section, so they add up to `status`'s
 /// `done`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {

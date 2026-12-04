@@ -5,10 +5,10 @@ status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0060", "DEC-0042"]
+decided = ["DEC-0098", "DEC-0060", "DEC-0042"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/decisions/DEC-0060-the-view-is-a-shell-of-pages.md",
   "work/spikes/2026-12-03/view-model-delta.md",
   "crates/minifactory-cli/src/live.rs",
@@ -32,12 +32,12 @@ drives = []
 
 ## Objective
 
-Today the view shows no phase of a running mission: `run`'s live screen builds the phase list in `crates/minifactory-cli/src/live.rs` (`history`, `with_pending`, `render`), and nothing under `view/` uses it. A mission card's corner gives the live span but not the phase, and the merge round shows nowhere on a card or a row. The mission ticket's Live tab goes empty the moment its session ends, even between two phases of one `run` (audit gaps 2, 10 and 13). After this mission, as DEC-0068's "A running mission" rules (its first three bullets): the mission ticket has a **Phases** tab, first when the mission is `running` or in `review`, whose rows are the lines `run`'s live screen draws for the same sessions; a mission card shows the phase of its live session beside the live span, and its merge round when it has one; the Live tab keeps the last session's log after it ends, marked `ended`, until another session of the mission starts. The human sees it with `minifactory view`, page 4, Enter on a mission.
+Today the view shows no phase of a running mission: `run`'s live screen builds the phase list in `crates/minifactory-cli/src/live.rs` (`history`, `with_pending`, `render`), and nothing under `view/` uses it. A mission card's corner gives the live span but not the phase, and the merge round shows nowhere on a card or a row. The mission ticket's Live tab goes empty the moment its session ends, even between two phases of one `run` (audit gaps 2, 10 and 13). After this mission, as DEC-0098's "A running mission" rules (its first three bullets): the mission ticket has a **Phases** tab, first when the mission is `running` or in `review`, whose rows are the lines `run`'s live screen draws for the same sessions; a mission card shows the phase of its live session beside the live span, and its merge round when it has one; the Live tab keeps the last session's log after it ends, marked `ended`, until another session of the mission starts. The human sees it with `minifactory view`, page 4, Enter on a mission.
 
 ## Scope
 
 **Out of scope.**
-- Home's "Running now" selectable, and a digit while a ticket is open: the last two bullets of the same section of DEC-0068, taken by MIS-0117.
+- Home's "Running now" selectable, and a digit while a ticket is open: the last two bullets of the same section of DEC-0098, taken by MIS-0117.
 - The next command on cards, rows, ticket properties and the key line, and the act result panel: MIS-0118, in the same wave. Do not touch the card line or the key line.
 - New ticket properties (touches, decided, hold reason, verdict, session facts) and the session ticket's tabs: MIS-0121.
 - Changing `run`'s or `orchestrate`'s own screen, or `orchestrate.rs`: the view reuses `live.rs`; `run` draws exactly what it draws today.
@@ -84,7 +84,7 @@ Today the view shows no phase of a running mission: `run`'s live screen builds t
 
 ## Notes for the coder
 
-**Context.** DEC-0068 is the authority; only its "A running mission" section, first three bullets, is yours. DEC-0060 sets the ticket shell and its tabs. DEC-0042 is where merge rounds come from (`MissionSnapshot::merge_rounds`). The audit cites the code each gap comes from: rows 23, 24, 97 to 100 and findings 2, 10 and 13.
+**Context.** DEC-0098 is the authority; only its "A running mission" section, first three bullets, is yours. DEC-0060 sets the ticket shell and its tabs. DEC-0042 is where merge rounds come from (`MissionSnapshot::merge_rounds`). The audit cites the code each gap comes from: rows 23, 24, 97 to 100 and findings 2, 10 and 13.
 
 **Existing code to reuse.** `live::history`, `live::with_pending`, `live::render`, `live::elapsed`, `live::TAIL_LINES`, `live::Frame`, `live::Phase`, `live::PhaseState` exist in `crates/minifactory-cli/src/live.rs`; reuse them, do not copy their logic into `view/`. `orchestrate::history_of` (`orchestrate.rs:1014`) shows how `merged` is read; do not change `orchestrate.rs`. `crate::logs::shown` and `crate::shown::session_words` exist. The ticket already re-reads on every refresh (`app.rs:1433` calls `Ticket::reread`), so Phases and Live follow a run without new timers. `mission_body` in `view/ticket.rs` already holds a `Store`: read `branch_merged` there. `draw_card` in `view/draw.rs` already gives the corner room before the identifier.
 

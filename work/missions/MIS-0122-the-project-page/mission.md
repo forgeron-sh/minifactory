@@ -5,10 +5,10 @@ status = "done"
 lane = "full"
 difficulty = "high"
 model = "sonnet"
-decided = ["DEC-0068", "DEC-0060", "DEC-0052", "DEC-0050", "DEC-0051", "DEC-0029", "DEC-0033", "DEC-0014"]
+decided = ["DEC-0098", "DEC-0060", "DEC-0052", "DEC-0050", "DEC-0051", "DEC-0029", "DEC-0033", "DEC-0014"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0068-the-view-follows-the-model-and-minifactory-opens-it.md",
+  "work/decisions/DEC-0098-the-view-follows-the-model-and-minifactory-opens-it.md",
   "work/spikes/2026-12-03/view-model-delta.md",
   "crates/minifactory-store/src/transport.rs",
   "crates/minifactory-cli/src/rules.rs",
@@ -33,7 +33,7 @@ drives = []
 
 ## Objective
 
-The view never says how the project is set up: a repository without `init`, without an authority, with writes the authority has not seen, or where `run` could not launch a role looks like any other (audit gaps 9 and 14, `work/spikes/2026-12-03/view-model-delta.md`). After this mission, key `0` shows DEC-0068's **Project** page, read-only, at the end of the Ledger section: Configuration, Authority, Agent and Rules, each item with the command that changes it; and while the project has no authority, has unsent writes or has a role `run` could not launch, one line under the project selector says so on every page and names the Project page. Every fact comes from the code the commands use (`init`, `sync`, `run --dry-run`, `rules check`), so the page and the commands cannot disagree. It starts from MIS-0117, which moved Settings to `,` and left `0` free.
+The view never says how the project is set up: a repository without `init`, without an authority, with writes the authority has not seen, or where `run` could not launch a role looks like any other (audit gaps 9 and 14, `work/spikes/2026-12-03/view-model-delta.md`). After this mission, key `0` shows DEC-0098's **Project** page, read-only, at the end of the Ledger section: Configuration, Authority, Agent and Rules, each item with the command that changes it; and while the project has no authority, has unsent writes or has a role `run` could not launch, one line under the project selector says so on every page and names the Project page. Every fact comes from the code the commands use (`init`, `sync`, `run --dry-run`, `rules check`), so the page and the commands cannot disagree. It starts from MIS-0117, which moved Settings to `,` and left `0` free.
 
 ## Scope
 
@@ -47,7 +47,7 @@ The view never says how the project is set up: a repository without `init`, with
 
 **Accepted risks.**
 - A fetch that ends while a push records what it sent may leave a tracking ref one write behind, so a sent ref reads as unsent until the next fetch or push: bounded to that ref, display only, and the store's sync logic reads the tracking refs a fetch writes, never these.
-- At a 22-column sidebar the warning line is cut before ` · Project`; the Project entry's count, in the accent tone, names the page there: DEC-0068 asks for one line, and the sidebar is that wide under 140 columns.
+- At a 22-column sidebar the warning line is cut before ` · Project`; the Project entry's count, in the accent tone, names the page there: DEC-0098 asks for one line, and the sidebar is that wide under 140 columns.
 - The page is read again at every reading of the store (every two seconds), which reads `rules.toml`, `checks.toml`, `agent.toml` and every ref under `refs/minifactory/`: accepted, the same reads `rules check` and a push make, with no network.
 
 **Review focus.**
@@ -84,9 +84,9 @@ The view never says how the project is set up: a repository without `init`, with
 
 ## Notes for the coder
 
-**Context.** DEC-0068's "The Project page" is the authority for the four sections and the warning line. The audit's "No project configured, precisely" section lists what `init` writes and verified each missing piece. `transport.rs` holds the tracking refs (`tracking_root`, `tracking_ref`) and every push; `rules.rs` holds `rules check`; `run.rs` holds the configuration reading of `run`. MIS-0117's mission and report (`work/missions/MIS-0117-the-sidebar-follows-the-model/`, the report once it is written) say how it left `Page`, `Page::key` and the sidebar.
+**Context.** DEC-0098's "The Project page" is the authority for the four sections and the warning line. The audit's "No project configured, precisely" section lists what `init` writes and verified each missing piece. `transport.rs` holds the tracking refs (`tracking_root`, `tracking_ref`) and every push; `rules.rs` holds `rules check`; `run.rs` holds the configuration reading of `run`. MIS-0117's mission and report (`work/missions/MIS-0117-the-sidebar-follows-the-model/`, the report once it is written) say how it left `Page`, `Page::key` and the sidebar.
 
-**Choices made by the author**, each a point DEC-0068 leaves open:
+**Choices made by the author**, each a point DEC-0098 leaves open:
 - "Writes not yet sent" is a comparison with the tracking refs, kept exact by recording each successful push: the alternative, listing the authority, is a network call every two seconds, and comparing without recording would show every write of `run` as unsent until the next `sync`.
 - A refused authority (`sync::authority`'s failure: not a remote name) counts as no authority for the warning line.
 - The fixer is judged on the last fix round, the only launch that reads `[models]` (DEC-0029): a missing fixer entry is a fault, since a mission that reaches that round stops.

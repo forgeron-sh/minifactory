@@ -1,5 +1,5 @@
 +++
-id = "DEC-0067"
+id = "DEC-0097"
 title = "Orchestration on one machine: up to three building agents, no process left behind, no launcher that ignores SIGHUP"
 status = "accepted"
 kind = "process"
@@ -9,7 +9,7 @@ kind = "process"
 
 On 2026-12-02 the orchestrator ran up to three agents at once, each in its own worktree with its own `CARGO_TARGET_DIR`, on a 4-core container. Suites then ran 1.9 to 3.3 times slower than with one other agent, and four `minifactory view` processes started by a reviewer in tmux survived the end of their terminal for two hours, at about 75 % of a CPU each, ignoring SIGTERM (NB-0302).
 
-The spike of the same day (`work/spikes/2026-12-02/SPK-DEC-0063-0067.md`) separated the two causes:
+The spike of the same day (`work/spikes/2026-12-02/SPK-DEC-0093-0097.md`) separated the two causes:
 
 - On an otherwise idle machine, full test runs in parallel slow down by 1.24 times for two and 1.42 times for three; work done per hour rises from 9 full runs for one to 14.4 for two and 18.9 for three. The large slowdowns seen earlier came with the orphaned views, not with the number of agents.
 - The CLI test suite itself can leave a view spinning: two were found after one run.

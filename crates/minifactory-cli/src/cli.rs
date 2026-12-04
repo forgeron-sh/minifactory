@@ -17,7 +17,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub json: bool,
 
-    /// None opens the view on a terminal, else prints the help (DEC-0068).
+    /// None opens the view on a terminal, else prints the help (DEC-0098).
     #[command(subcommand)]
     pub command: Option<Command>,
 }

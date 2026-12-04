@@ -5,7 +5,7 @@
 **Blocking findings:** none.
 **Chores:** none required. Two optional notes below.
 
-## Which case of DEC-0063 applied
+## Which case of DEC-0093 applied
 
 The head is not the commit `notes/checks.md` names (73b48f0), but the three commits since (aca95d8, 6ba7bb7) change only `mission.md`, `report.md` and `notes/checks.md`: no source, no test (`git diff --stat 73b48f0 HEAD`). The record is complete, so the recorded run stands for the whole suite and I ran the targeted checks only.
 

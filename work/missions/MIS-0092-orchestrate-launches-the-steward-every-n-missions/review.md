@@ -6,7 +6,7 @@ Reviewed head `bef7273` on `mis-0092`, base `7babfd5`. Lane `full`, difficulty h
 
 **valid.** No blocking finding, no chore. The three notes below are for the notebook. Two of them are tests that cannot fail for part of what they claim. The behaviour they should prove holds at the head: I reproduced it with my own tests (see "What I tried to break").
 
-## Check case (DEC-0063)
+## Check case (DEC-0093)
 
 `notes/checks.md` names `726c6b4`. `git diff --stat 726c6b4 bef7273` lists only `notes/checks.md` and `report.md` (59 lines added, no code). The record is complete: fmt, clippy, the workspace run with counts, and the times of the new end-to-end tests. So the case that applied is "head is the recorded commit", and I did not rerun the whole suite. MIS-0113 was building on the machine during my runs, with load averages from 4 to 8. I saw no timing failure.
 

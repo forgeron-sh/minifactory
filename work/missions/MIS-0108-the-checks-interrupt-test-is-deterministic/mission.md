@@ -5,7 +5,7 @@ status = "done"
 lane = "light"
 difficulty = "low"
 model = "sonnet"
-decided = ["DEC-0026", "DEC-0066"]
+decided = ["DEC-0026", "DEC-0096"]
 context = [
   "CLAUDE.md",
   "work/decisions/DEC-0026-an-interrupt-starts-nothing-new.md",

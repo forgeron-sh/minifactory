@@ -5,7 +5,7 @@ Verdict: valid.
 Blocking findings: none.
 Chores: none.
 
-## Checks, case applied (DEC-0063)
+## Checks, case applied (DEC-0093)
 
 Case 1: `notes/checks.md` is complete and names b39f571; the only commit after it (cd79b74) adds `report.md` and `notes/checks.md`, no code. No CI red reported. The whole suite was not rerun.
 

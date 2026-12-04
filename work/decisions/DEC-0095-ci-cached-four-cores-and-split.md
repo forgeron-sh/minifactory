@@ -1,5 +1,5 @@
 +++
-id = "DEC-0065"
+id = "DEC-0095"
 title = "CI: a cached build on a 4-vCPU Blacksmith runner, the tests split into parallel jobs, and dependencies built with optimisation in the dev and test profiles"
 status = "accepted"
 kind = "architecture"
@@ -50,5 +50,5 @@ The CLI end-to-end binary took 285 s of wall time on 4 cores against 424 s on th
 - MIS-0110 changes `.github/workflows/ci.yml` and `Cargo.toml`. It is merged after MIS-0106, which removes about 270 s from the `run`, `run_push` and `run_sessions` modules; the groups are balanced on the times measured after MIS-0106.
 - Measured by a throwaway CI run on 2026-12-02 (`work/spikes/2026-12-02/SPK-CI.md`): wall time 921 s for the single job, 302 s with a cold cache, 205 to 213 s with a warm one. Billed at 4-vCPU price, a warm run costs about 1.25 to 1.3 times today's and a cold run about 1.9 times. Every test ran once: 985 passed and 1 ignored across `cli-a` and `cli-b`.
 - After MIS-0106 the slowest job is expected to be `core` (store then binary units, about 120 s of tests), not a CLI group.
-- `opt-level = 2` on dependencies (`work/spikes/2026-12-02/SPK-DEC-0065.md`): tests 397 s to 341 s locally, a cold build 55 s to 111 s, an incremental rebuild after one edit unchanged (about 3 s).
+- `opt-level = 2` on dependencies (`work/spikes/2026-12-02/SPK-DEC-0095.md`): tests 397 s to 341 s locally, a cold build 55 s to 111 s, an incremental rebuild after one edit unchanged (about 3 s).
 - Debugging a dependency in a debugger is less precise with optimisation on; accepted, the project debugs its own crates.

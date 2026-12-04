@@ -5,7 +5,7 @@ Verdict: **valid**.
 Blocking findings: none.
 Chores: none.
 
-## Checks (DEC-0063)
+## Checks (DEC-0093)
 
 Case applied: the head differs from the recorded commit f506262 only by `report.md` and `notes/checks.md` (`git diff f506262 HEAD --stat`: 2 files), the record is complete, so the full suite was not rerun.
 

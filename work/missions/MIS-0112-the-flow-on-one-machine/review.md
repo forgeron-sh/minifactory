@@ -8,7 +8,7 @@ Reviewed head: `45f9b72` (base `6477d65`). Lane `light`. Documentation only, no 
 
 | Line | Result |
 | --- | --- |
-| Seven rules in `FLOW.md` | Present, one bullet each, each tagged. Three agents and the process, `nohup` and worktree rules match DEC-0067 (choices 1, 3, 4, 5); no local test after a clean merge, conflicted crates tested, one push with bookkeeping match DEC-0063 point 4; red CI fixed before the next merge matches point 5. The "until MIS-0109 is merged" qualifier of DEC-0067 is kept. |
+| Seven rules in `FLOW.md` | Present, one bullet each, each tagged. Three agents and the process, `nohup` and worktree rules match DEC-0097 (choices 1, 3, 4, 5); no local test after a clean merge, conflicted crates tested, one push with bookkeeping match DEC-0093 point 4; red CI fixed before the next merge matches point 5. The "until MIS-0109 is merged" qualifier of DEC-0097 is kept. |
 | Three prompts hold both rules | `coder.md`, `fixer.md`, `reviewer.md` each carry the `kill -9` rule and the `nohup` rule, same wording. |
 | Preserved behaviour | `git diff 6477d65 45f9b72 -- work/FLOW.md` has only added lines. Files changed are all inside `touches` plus the report. |
 | Report | Maps each line to a proof. |

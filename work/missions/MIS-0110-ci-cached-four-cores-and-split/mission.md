@@ -5,13 +5,13 @@ status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"
-decided = ["DEC-0065"]
+decided = ["DEC-0095"]
 context = [
   "CLAUDE.md",
-  "work/decisions/DEC-0065-ci-cached-four-cores-and-split.md",
+  "work/decisions/DEC-0095-ci-cached-four-cores-and-split.md",
   "work/spikes/2026-12-02/SPK-CI.md",
   "work/spikes/2026-12-02/ci-spike.yml",
-  "work/spikes/2026-12-02/SPK-DEC-0065.md",
+  "work/spikes/2026-12-02/SPK-DEC-0095.md",
   ".github/workflows/ci.yml",
 ]
 touches = [".github/workflows/ci.yml", "Cargo.toml", "Cargo.lock"]
@@ -20,11 +20,11 @@ drives = []
 
 ## Objective
 
-CI is one job on a 2-vCPU Blacksmith runner with no cache: 921 s on the last run measured. After this mission, CI runs four jobs in parallel on `blacksmith-4vcpu-ubuntu-2404` with `Swatinem/rust-cache@v2`, and the workspace builds its dependencies with `opt-level = 2` in the dev and test profiles, as DEC-0065 decides. Every check that runs today still runs once per push. The spike workflow of 2026-12-02 (`work/spikes/2026-12-02/ci-spike.yml`) ran in 302 s cold and 205 to 213 s warm. This mission starts after MIS-0106 is merged: the groups are balanced on the times measured after it.
+CI is one job on a 2-vCPU Blacksmith runner with no cache: 921 s on the last run measured. After this mission, CI runs four jobs in parallel on `blacksmith-4vcpu-ubuntu-2404` with `Swatinem/rust-cache@v2`, and the workspace builds its dependencies with `opt-level = 2` in the dev and test profiles, as DEC-0095 decides. Every check that runs today still runs once per push. The spike workflow of 2026-12-02 (`work/spikes/2026-12-02/ci-spike.yml`) ran in 302 s cold and 205 to 213 s warm. This mission starts after MIS-0106 is merged: the groups are balanced on the times measured after it.
 
 ## Scope
 
-**Out of scope.** A sticky disk (DEC-0065 defers it). cargo-nextest or any new tool. Changing a test to balance the groups. A required-check setting on GitHub (a repository setting, done by the human). Moving the store tests out of `core` (DEC-0065 keeps them there).
+**Out of scope.** A sticky disk (DEC-0095 defers it). cargo-nextest or any new tool. Changing a test to balance the groups. A required-check setting on GitHub (a repository setting, done by the human). Moving the store tests out of `core` (DEC-0095 keeps them there).
 
 **Accepted risks.** The groups drift out of balance as tests are added: accepted, the guard ensures no test is missed; the balance is revisited when one group's tests take half again as long as the other's.
 
@@ -51,6 +51,6 @@ CI is one job on a 2-vCPU Blacksmith runner with no cache: 921 s on the last run
 ## Notes for the coder
 
 - Start from `work/spikes/2026-12-02/ci-spike.yml` (ran green three times) and fix what its report lists: its split was out of balance (`cli-a` 170 s of tests, `cli-b` 62 s) because it was measured before MIS-0106; its cache keys were per job.
-- Measure module times at your base: `cargo test -p minifactory-cli --test cli --no-run` prints the binary; run it from `crates/minifactory-cli` with `RUSTC_BOOTSTRAP=1 <binary> -Z unstable-options --report-time --format json` and `CARGO_BIN_EXE_minifactory` and `CARGO_MANIFEST_DIR` set as cargo sets them, in the foreground (never under `nohup`). `work/spikes/2026-12-02/SPK-DEC-0065.md` proposes a balanced split after MIS-0106.
+- Measure module times at your base: `cargo test -p minifactory-cli --test cli --no-run` prints the binary; run it from `crates/minifactory-cli` with `RUSTC_BOOTSTRAP=1 <binary> -Z unstable-options --report-time --format json` and `CARGO_BIN_EXE_minifactory` and `CARGO_MANIFEST_DIR` set as cargo sets them, in the foreground (never under `nohup`). `work/spikes/2026-12-02/SPK-DEC-0095.md` proposes a balanced split after MIS-0106.
 - You do not push: the orchestrator pushes your commits and records the CI lines. Write the CI lines of your report as "to be filled by the orchestrator". Validate the workflow's syntax locally (for example with `python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' .github/workflows/ci.yml`) and run each job's commands locally once.
 - Stop condition: if the 4-vCPU label gets no runner, stop and say so.

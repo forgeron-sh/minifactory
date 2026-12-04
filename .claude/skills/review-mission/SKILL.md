@@ -17,11 +17,11 @@ Each block costs a full review round, however small the fix. Past loops came fro
 
 ## Check
 
-4. Read `notes/checks.md` in the mission folder and compare the commit it names with the reviewed head. Run the repository's checks by case, and state in `review.md` which case applied (DEC-0063):
+4. Read `notes/checks.md` in the mission folder and compare the commit it names with the reviewed head. Run the repository's checks by case, and state in `review.md` which case applied (DEC-0093):
    - **Head is the recorded commit, the record is complete, CI on it is not red:** run format, lint with warnings denied, the tests the mission adds or changes, the old-code runs this review asks for, and your own attacks. Do not rerun the whole suite: the record stands in for it.
    - **Head differs from the recorded commit, `notes/checks.md` is missing or incomplete, or CI on the commit is red:** run the whole suite (`cargo test --workspace --no-fail-fast`) too.
    Record exact results and counts.
-   Measure the tests the mission adds (`--report-time` on the binary with a filter, or the time the runner prints). A test over 10 seconds with no reason in the mission or the report is a finding (DEC-0066); one with a reason is listed in the review.
+   Measure the tests the mission adds (`--report-time` on the binary with a filter, or the time the runner prints). A test over 10 seconds with no reason in the mission or the report is a finding (DEC-0096); one with a reason is listed in the review.
 5. For each checklist line, find the test that makes it true by reading it, and name it. A line with no test, or with a test that cannot fail, is a finding.
 6. Check that tests were committed before code, that every touched file is inside `touches`, that no dependency was added without a reason, and that no existing assertion was weakened.
 7. Try to break the one or two riskiest invariants, starting from the mission's Review focus, with inputs from the classes the mission names, plus normal use and plausible misuse. A failed attempt is a result: record it and move on. Do not keep searching for an input that works.

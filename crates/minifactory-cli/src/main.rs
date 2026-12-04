@@ -101,7 +101,7 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
     let result = match cli.command {
         Some(command) => execute(command, json),
-        // DEC-0068: the bare command opens the view on a terminal and prints the help
+        // DEC-0098: the bare command opens the view on a terminal and prints the help
         // anywhere else, without reading the store. `--json` asks for printed output.
         None if !json && std::io::IsTerminal::is_terminal(&std::io::stdout()) => view::run(false),
         None => return bare_help(),

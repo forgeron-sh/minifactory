@@ -10,7 +10,7 @@ context = [
   "CLAUDE.md",
   "work/decisions/DEC-0053-answers-to-the-open-notebook-questions.md",
   "work/decisions/DEC-0044-a-session-end-and-its-log-are-one-write.md",
-  "work/decisions/DEC-0066-a-test-has-a-time-budget.md",
+  "work/decisions/DEC-0096-a-test-has-a-time-budget.md",
   "crates/minifactory-cli/src/session.rs",
   "crates/minifactory-cli/tests/cli/logs.rs",
   "crates/minifactory-cli/tests/cli/view.rs",
@@ -58,7 +58,7 @@ Five notes of `work/notebook/` describe weak spots in the tests of `run` and its
 
 **Accepted risks.**
 - A flaky test that does not fail in the three load runs keeps only its deadline: a cause that never shows cannot be fixed.
-- The test of NB-0213 takes about 11 s, over the 10 s budget of DEC-0066: accepted by the human, with the reason in Notes. The reviewer lists it with its measured time and does not block on it.
+- The test of NB-0213 takes about 11 s, over the 10 s budget of DEC-0096: accepted by the human, with the reason in Notes. The reviewer lists it with its measured time and does not block on it.
 - A load run is one machine's load: a failure that needs another load shape does not show. Bounded to the three runs of milestone 3.
 
 **Review focus.**
@@ -93,7 +93,7 @@ Five notes of `work/notebook/` describe weak spots in the tests of `run` and its
 
 **Start.** MIS-0092 changes `orchestrate.rs`, `docs/getting-started.md` and adds `tests/cli/orchestrate_steward.rs`, whose stand-in agent is the one in `tests/cli/orchestrate.rs` that milestone 1 edits. Start once it is merged, from the base, and read its diff first. If MIS-0114 is merged before this mission, the tests that launch `run --launch` by hand set the launch variable through the helper MIS-0114 adds to `common.rs`, and the new test of milestone 2 does the same; if it is not, the test launches by hand as `CODER` does today and MIS-0114 adapts it. MIS-0114 and MIS-0115 touch the same test files for other lines (see the last section): whichever merges second rebases and keeps both.
 
-**Why the context entries are there.** DEC-0053 answers NB-0146, NB-0183 and NB-0193: signal tests that wait get a deadline, and those found timing-sensitive under load are made to pass under load without weakening what they assert; its other rows belong to MIS-0114 and MIS-0115. DEC-0044 is the end and its fallback that milestone 2 tests. DEC-0066 is the time budget the NB-0213 test exceeds on purpose. `session.rs` holds `stop` and `sweep`. `tests/cli/logs.rs` holds the bounded `wait` to generalise; `tests/cli/view.rs` the pseudo-terminal wiring tests whose waits (`wait_for`, `wait_for_the_first_drawing`) milestone 1 bounds.
+**Why the context entries are there.** DEC-0053 answers NB-0146, NB-0183 and NB-0193: signal tests that wait get a deadline, and those found timing-sensitive under load are made to pass under load without weakening what they assert; its other rows belong to MIS-0114 and MIS-0115. DEC-0044 is the end and its fallback that milestone 2 tests. DEC-0096 is the time budget the NB-0213 test exceeds on purpose. `session.rs` holds `stop` and `sweep`. `tests/cli/logs.rs` holds the bounded `wait` to generalise; `tests/cli/view.rs` the pseudo-terminal wiring tests whose waits (`wait_for`, `wait_for_the_first_drawing`) milestone 1 bounds.
 
 **Choices made by the author.**
 - The helper's name is `wait_with_deadline`; each call site passes the deadline, 60 s for a wait on the whole of a `run`, shorter when the test already had a shorter one, so no test grows slower to pass.
@@ -104,9 +104,9 @@ Five notes of `work/notebook/` describe weak spots in the tests of `run` and its
 
 **Existing code to reuse.** `wait` of `tests/cli/logs.rs`; `stop` of `session.rs` and its injected closures; `test_kill_process_group` and `adopted` in `session.rs`; `run_records_heartbeats_while_another_process_holds_the_lock_and_its_end_after` of `run_sessions.rs` (the lock held through `store.writer()`, `AGENT_PAUSE` and `AGENT_EXIT`); `kill_process_group` of `rustix`, as `tests/cli/sync.rs` uses it.
 
-**Tests this mission makes false (DEC-0064).** None: no behaviour of the product changes. Each wait of the twelve files changes its mechanism and keeps its assertions. Searches: `git grep -c -E 'wait_with_output\(\)|\.wait\(\)' -- <the twelve files>` 28 hits in ten of them (`run_detached.rs` and `run_resume.rs` have none and hold polling loops), `git grep -n '\.output()' -- <the twelve files>` 14 hits; outside the twelve, 16 hits in ten files, named as out of scope above, the 16th being `common.rs:585` (`expected_hash`, a `git hash-object` pipe: a false hit, it waits on git). `session.rs` changes the signature of `sweep` only: `git grep -n 'sweep(' -- crates` has the one caller in `session.rs`.
+**Tests this mission makes false (DEC-0094).** None: no behaviour of the product changes. Each wait of the twelve files changes its mechanism and keeps its assertions. Searches: `git grep -c -E 'wait_with_output\(\)|\.wait\(\)' -- <the twelve files>` 28 hits in ten of them (`run_detached.rs` and `run_resume.rs` have none and hold polling loops), `git grep -n '\.output()' -- <the twelve files>` 14 hits; outside the twelve, 16 hits in ten files, named as out of scope above, the 16th being `common.rs:585` (`expected_hash`, a `git hash-object` pipe: a false hit, it waits on git). `session.rs` changes the signature of `sweep` only: `git grep -n 'sweep(' -- crates` has the one caller in `session.rs`.
 
-**Time budget (DEC-0066).** The end-to-end test of NB-0213 holds the store lock past the 10 s wait of `LOCK_WAIT`, which the binary has no option to shorten (MIS-0107 made the wait a store setting for store tests only): it takes about 11 s, over the 10 s budget. The human accepts it. Its reason, for the reviewer to list and not block: the fallback it proves is defined by that 10 s wait, and a setting reachable from the binary is a decision no one has taken. The coder measures it alone with `--report-time` and names it in the report. The `sweep` unit test waits at most the 2 s `GRACE`. The three load runs of the whole `cli` target (about a thousand tests) beside `nproc` busy loops are long: the coder starts them in the background one after another and keeps their outputs.
+**Time budget (DEC-0096).** The end-to-end test of NB-0213 holds the store lock past the 10 s wait of `LOCK_WAIT`, which the binary has no option to shorten (MIS-0107 made the wait a store setting for store tests only): it takes about 11 s, over the 10 s budget. The human accepts it. Its reason, for the reviewer to list and not block: the fallback it proves is defined by that 10 s wait, and a setting reachable from the binary is a decision no one has taken. The coder measures it alone with `--report-time` and names it in the report. The `sweep` unit test waits at most the 2 s `GRACE`. The three load runs of the whole `cli` target (about a thousand tests) beside `nproc` busy loops are long: the coder starts them in the background one after another and keeps their outputs.
 
 **Notes whose points belong elsewhere.** NB-0268 is open, is not one of the five and is the same family as NB-0146 and NB-0183: if a load run fails it, apply the same rule (cause found and fixed, or the deadline), say so in the report, and leave its note to the orchestrator. NB-0302 (`view` without SIGHUP) and NB-0304 are fixed (MIS-0109, MIS-0108): the `view.rs` and `checks.rs` tests they changed already carry their deadlines; check them, do not rewrite them.
 
