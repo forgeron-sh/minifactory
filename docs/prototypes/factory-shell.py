@@ -17,7 +17,8 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
   Signals       how the factory works, not the code: rates of correction, steering and
                 frustration, measured telemetry, and an optimizer's proposals, each with
                 its cost, its expected gain and a trial that measures it
-  Notes         typed as DEC-0046, plus Idea, Research and Watch for the shaping track
+  Notes         typed as DEC-0046, plus Idea, Research and Watch for the shaping track;
+                decisions and questions are two of the types, each with its own page
   Context       what a session was given at its start: injected, on disk, on demand
 
 Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a Nerd Font)
@@ -25,7 +26,7 @@ Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a N
 
 Keys
   1-9, 0     Home, Inbox, Map, Shaping, Workspaces, Releases, Initiatives, Missions, Sessions; 0 Settings
-             (Decisions, Notes, Signals, Questions and Drives from the sidebar)
+             (Signals, Drives, and Notes with a page for each type, from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
   tab ⇧tab   saved views, the sections of Map and Signals, the tabs of a ticket
@@ -275,10 +276,19 @@ def progress(ini, width=10):
 DECISION_STYLE = {"proposed": "accent", "accepted": "green", "superseded": "faint", "rejected": "red"}
 
 # Typed notes (DEC-0046). IDA, RES and WAT are this prototype's proposal for the shaping track.
+# Decisions and questions are notes too: one place holds everything written down, and each
+# type keeps its own page and its own ticket.
 NOTE_TYPES = {
+    "DEC": ("Decision", "green"), "QST": ("Question", "accent"),
     "DEF": ("Defect", "red"), "DBT": ("Debt", "yellow"), "RSK": ("Risk", "orange"), "TRP": ("Trap", "violet"),
     "NTE": ("Note", "dim"), "IDA": ("Idea", "accent"), "RES": ("Research", "green"), "WAT": ("Watch", "accent"),
 }
+# The pages under Notes in the sidebar, one per type, in this order.
+NOTE_PAGES = [("decisions", "DEC", "Decisions"), ("questions", "QST", "Questions"), ("note_DEF", "DEF", "Defects"),
+              ("note_DBT", "DBT", "Debt"), ("note_RSK", "RSK", "Risks"), ("note_TRP", "TRP", "Traps"),
+              ("note_IDA", "IDA", "Ideas"), ("note_RES", "RES", "Research"), ("note_WAT", "WAT", "Watch"),
+              ("note_NTE", "NTE", "Other")]
+NOTE_PAGE_TYPE = {key: t for key, t, _ in NOTE_PAGES}
 WORKSPACE_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "archived": "faint"}
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
@@ -288,11 +298,13 @@ VIEW_FIELDS = {
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"])],
     "drives": [("scope", ["mission", "shared"]), ("state", ["active", "cleaned"])],
-    "notebook": [("type", list(NOTE_TYPES)), ("state", ["open", "active", "fixed", "obsolete"])],
+    "notebook": [("type", list(NOTE_TYPES)),
+                 ("state", ["open", "active", "fixed", "obsolete", "answered", "proposed", "accepted"])],
     "shaping": [("state", ["idea", "exploring", "shaped", "bet", "dropped"])],
     "releases": [("state", ["planned", "frozen", "candidate", "released"])],
     "workspaces": [("kind", ["prototype", "concept", "benchmark"]), ("status", list(WORKSPACE_STYLE))],
     "questions": [("state", ["open", "answered"]), ("asked_by", ["coder", "reviewer", "fixer"])],
+    **{key: [("state", ["open", "active", "fixed", "obsolete"])] for key, _, _ in NOTE_PAGES if key.startswith("note_")},
 }
 DEFAULT_VIEWS = {
     "initiatives": [("All", {}), ("Active", {"state": {"active"}}), ("Planned", {"state": {"planned"}}),
@@ -305,9 +317,9 @@ DEFAULT_VIEWS = {
                   ("Expired", {"state": {"superseded"}}), ("Rejected", {"state": {"rejected"}})],
     "drives": [("All", {}), ("Active", {"state": {"active"}}), ("Shared", {"scope": {"shared"}}),
                ("Cleaned", {"state": {"cleaned"}})],
-    "notebook": [("All", {}), ("Open", {"state": {"open", "active"}}),
-                 ("Code", {"type": {"DEF", "DBT", "RSK", "TRP"}}), ("Shaping", {"type": {"IDA", "RES", "WAT"}}),
-                 ("Closed", {"state": {"fixed", "obsolete"}})],
+    "notebook": [("All", {}), ("Open", {"state": {"open", "active", "proposed"}}),
+                 ("Ledger", {"type": {"DEC", "QST"}}), ("Code", {"type": {"DEF", "DBT", "RSK", "TRP"}}),
+                 ("Shaping", {"type": {"IDA", "RES", "WAT"}}), ("Closed", {"state": {"fixed", "obsolete"}})],
     "shaping": [("All", {"state": {"idea", "exploring", "shaped", "bet"}}), ("To bet", {"state": {"shaped"}}),
                 ("Dropped", {"state": {"dropped"}})],
     "releases": [("All", {}), ("Upcoming", {"state": {"planned", "frozen", "candidate"}}),
@@ -316,6 +328,8 @@ DEFAULT_VIEWS = {
                    ("Concepts", {"kind": {"concept"}}), ("Benchmarks", {"kind": {"benchmark"}}),
                    ("Archived", {"status": {"archived"}})],
     "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}})],
+    **{key: [("All", {}), ("Open", {"state": {"open", "active"}}), ("Closed", {"state": {"fixed", "obsolete"}})]
+       for key, _, _ in NOTE_PAGES if key.startswith("note_")},
 }
 NOTES = [
     {"id": "DEF-0001", "type": "DEF", "title": "count_words splits a word on a lone apostrophe", "state": "open",
@@ -746,22 +760,26 @@ DRIVES = [
 ]
 
 G["initiative"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
-# Two sections, named from the forge: the Workshop is where work is made, the Ledger is
-# what the work leaves written down.
-# Three sections: the Product is what is being made and why, the Workshop is where it is
-# made, the Ledger is what the work leaves written down.
+# Four sections: the Product is what is being made and why, Coders is the work given to the
+# agents, the Factory is the machine that runs them, the Ledger is what the work leaves
+# written down.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        (None, "", "Product"),
        ("map", G["map"], "Map"), ("shaping", G["pitch"], "Shaping"), ("workspaces", G["workspace"], "Workspaces"),
        ("releases", G["release"], "Releases"),
-       (None, "", "Workshop"),
+       (None, "", "Coders"),
        ("initiatives", G["initiative"], "Initiatives"), ("missions", G["running"], "Missions"),
-       ("sessions", G["session"], "Sessions"),
+       # the factory itself: what runs, what it costs, what it keeps
+       (None, "", "Factory"),
+       ("sessions", G["session"], "Sessions"), ("signals", G["signal"], "Signals"), ("drives", G["drive"], "Drives"),
+       # last, as its pages open under it
        (None, "", "Ledger"),
-       ("decisions", G["decision"], "Decisions"), ("notebook", G["note"], "Notes"),
-       ("signals", G["signal"], "Signals"), ("questions", G["wait"], "Questions"), ("drives", G["drive"], "Drives"),
+       ("notebook", G["note"], "Notes"),
+       *[(key, G["dot"], name) for key, _, name in NOTE_PAGES],
        (None, "", ""), ("settings", "\uf013" if NERD else ("◈" if not ASCII else "*"), "Settings")]
 VIEWS = [n[0] for n in NAV if n[0]]
+# The pages of the note types show under Notes only while Notes or one of them is open.
+NOTE_KEYS = {"notebook"} | {key for key, _, _ in NOTE_PAGES}
 # 1-9 give the first nine pages in sidebar order, 0 gives Settings; the rest from the sidebar
 DIGITS = {str(i + 1): v for i, v in enumerate(VIEWS[:9])}
 DIGITS["0"] = "settings"
@@ -1035,7 +1053,9 @@ class App:
         y = 5
         running, needs, queued, _ = counts()
         badge = {"questions": sum(1 for q in QUESTION_LIST if q["state"] == "open"), "inbox": needs, "initiatives": len(INITIATIVES), "missions": len(MISSIONS), "sessions": len(SESSIONS), "drives": len(DRIVES),
-                 "decisions": len(DECISIONS), "notebook": sum(1 for n in NOTES if n["state"] in ("open", "active")),
+                 "decisions": len(DECISIONS), "notebook": sum(1 for n in self.all_notes() if n["state"] in ("open", "active", "proposed")),
+                 **{key: sum(1 for n in NOTES if n["type"] == t and n["state"] in ("open", "active"))
+                    for key, t, _ in NOTE_PAGES if key.startswith("note_")},
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "signals": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
@@ -1044,22 +1064,43 @@ class App:
         tight, bare = h < 34, h < 25
         if bare:  # below 25 rows the sections lose their names, so every page still fits
             y = 4
+        lines = []
         for key, glyph, name in NAV:
             if key is None and bare:
                 continue
             if key is None:
-                y += 0 if tight else 1
+                if not tight:
+                    lines.append(None)
+                lines.append(("", "", name))
+            elif key in NOTE_PAGE_TYPE and not self.notes_open():
+                continue
+            else:
+                lines.append((key, glyph, name))
+        # a page past the bottom scrolls the list, as the notes' pages can push it there
+        cur = self.view if self.focus != "nav" or self.nav < 0 else VIEWS[self.nav]
+        room = h - 1 - y
+        at = next((i for i, ln in enumerate(lines) if ln and ln[0] == cur), 0)
+        shift = max(0, at - room + 2) if len(lines) > room else 0
+        for ln in lines[shift:shift + room]:
+            if ln is None:
+                y += 1
+                continue
+            key, glyph, name = ln
+            if not key:
                 put(win, y, 2, name, C["faint"])
                 y += 1
                 continue
+            child = key in NOTE_PAGE_TYPE
             on = key == self.view
             hl = self.focus == "nav" and self.nav >= 0 and VIEWS[self.nav] == key
             attr = C["sel"] if hl else (C["fg"] | curses.A_BOLD if on else C["dim"])
             if hl:
                 put(win, y, 1, " " * (nw - 2), C["sel"])
             gs = C["accent"] if key == "inbox" and needs else attr
-            put(win, y, 2, glyph, gs if not hl else C["sel"])
-            put(win, y, 4, name, attr)
+            if child:
+                gs = C["sel"] if hl else C[NOTE_TYPES[NOTE_PAGE_TYPE[key]][1]]
+            put(win, y, 4 if child else 2, glyph, gs if not hl else C["sel"])
+            put(win, y, 6 if child else 4, clip(name, nw - 12) if child else name, attr)
             n = badge.get(key)
             if n:
                 put(win, y, nw - 2 - len(str(n)), str(n), C["accent"] if key == "inbox" else C["faint"])
@@ -1071,6 +1112,9 @@ class App:
 
     # ------------------------------------------------------------ content views
     def content(self, win):
+        if self.view.startswith("note_"):
+            self.view_notebook(win, self.view, next(name for key, _, name in NOTE_PAGES if key == self.view))
+            return
         getattr(self, "view_" + self.view)(win)
 
     def topbar(self, win, title, extra=None):
@@ -1391,8 +1435,23 @@ class App:
 
     def base(self, page):
         return {"initiatives": INITIATIVES, "missions": self.ordered_missions(), "sessions": SESSIONS, "decisions": DECISIONS,
-                "drives": DRIVES, "notebook": NOTES, "questions": QUESTION_LIST, "shaping": PITCHES,
-                "releases": RELEASES, "workspaces": WORKSPACES}[page]
+                "drives": DRIVES, "notebook": self.all_notes(), "questions": QUESTION_LIST, "shaping": PITCHES,
+                "releases": RELEASES, "workspaces": WORKSPACES,
+                **{key: [n for n in NOTES if n["type"] == t] for key, t, _ in NOTE_PAGES if key.startswith("note_")}}[page]
+
+    @staticmethod
+    def all_notes():
+        """Every note, decisions and questions included, as the rows of the Notes page; a
+        decision or a question keeps its own object, so it opens its own ticket."""
+        decs = [{"id": d["id"], "type": "DEC", "title": d["title"], "state": d["state"], "props": [],
+                 "links": [], "kind": "decision", "obj": d} for d in DECISIONS]
+        qsts = [{"id": q["id"], "type": "QST", "title": q["title"], "state": q["state"], "props": [q["asked_by"]],
+                 "links": [q["mission"]], "kind": "question", "obj": q} for q in QUESTION_LIST]
+        return decs + qsts + NOTES
+
+    def notes_open(self):
+        cur = VIEWS[self.nav] if self.focus == "nav" and self.nav >= 0 else self.view
+        return cur in NOTE_KEYS
 
     def items(self, page, view=None):
         f = self.views[page][self.cur[page] if view is None else view]["filter"]
@@ -1583,18 +1642,21 @@ class App:
                          pills, f"{q['age']:>4}"))
         self.list_rows(win, "questions", rows, top=5)
 
-    def view_notebook(self, win):
-        self.topbar(win, "Notes")
-        self.view_tabs(win, "notebook")
+    def view_notebook(self, win, page="notebook", title="Notes"):
+        self.topbar(win, title)
+        self.view_tabs(win, page)
         rows = []
-        for n in self.items("notebook"):
+        for n in self.items(page):
             name, st = NOTE_TYPES[n["type"]]
             closed = n["state"] in ("fixed", "obsolete")
-            pills = [(G["dot"], st, name)] + [(G["dot"], "dim", p) for p in n["props"][:1]]
+            # a type's own page does not repeat the type
+            pills = [(G["dot"], st, name)] if page == "notebook" else []
+            pills += [(G["dot"], "dim", p) for p in n["props"][:1]]
             pills += [(G["arrow"], "faint", link) for link in n["links"][:1]]
             pills.append((G["dot"], "green" if closed else "dim", n["state"]))
-            rows.append((G["note"], "faint" if closed else st, n["id"], n["title"], pills, ""))
-        self.list_rows(win, "notebook", rows, top=5)
+            glyph = {"DEC": G["decision"], "QST": G["wait"]}.get(n["type"], G["note"])
+            rows.append((glyph, "faint" if closed else st, n["id"], n["title"], pills, ""))
+        self.list_rows(win, page, rows, top=5)
 
     # ------------------------------------------------------------ the product side (proposal)
     def section_tabs(self, win, names, cur, hint):
@@ -1948,6 +2010,11 @@ class App:
                     return None
                 it = its[min(self.row.get(v, 0), len(its) - 1)]
             return {"kind": {"missions": "mission", "sessions": "session", "shaping": "pitch"}[v], "obj": it}
+        if v == "notebook":
+            its = self.items(v)
+            n = its[min(self.row.get(v, 0), len(its) - 1)] if its else None
+            # only decisions and questions have a ticket in this prototype
+            return {"kind": n["kind"], "obj": n["obj"]} if n and "kind" in n else None
         if v in ("decisions", "drives", "initiatives", "questions", "releases"):
             its = self.items(v)
             if not its:
@@ -2826,7 +2893,7 @@ class App:
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
                  "1-9 0    Home Inbox Map Shaping Workspaces Releases Initiatives Missions Sessions, 0 Settings",
-                 "         Decisions, Notes, Signals, Questions, Drives: from the sidebar",
+                 "         Signals, Drives, Notes and their types: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
                  "tab ⇧tab next / previous saved view, section of Map and Signals, ticket tab",
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
@@ -3070,10 +3137,12 @@ class App:
             self.focus = "content"
             return
         if self.focus == "nav":
+            seen = [k for k in VIEWS if k not in NOTE_PAGE_TYPE or self.notes_open()]
+            at = seen.index(VIEWS[self.nav]) if self.nav >= 0 else -1
             if key in (curses.KEY_DOWN, ord("j")):
-                self.nav = min(len(VIEWS) - 1, self.nav + 1)
+                self.nav = VIEWS.index(seen[min(len(seen) - 1, at + 1)])
             elif key in (curses.KEY_UP, ord("k")):
-                self.nav = max(-1, self.nav - 1)
+                self.nav = VIEWS.index(seen[at - 1]) if at > 0 else -1
             elif key in (10, 13, curses.KEY_ENTER, curses.KEY_RIGHT) and self.nav == -1:
                 self.picker = PROJECTS.index(PROJECT)
             elif key in (10, 13, curses.KEY_ENTER, curses.KEY_RIGHT):

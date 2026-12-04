@@ -43,6 +43,12 @@ Signals are about the factory, not the code.
 - **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
 - **The optimizer** is an agent role run every N missions. It reads the telemetry, the clusters and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
 
+## Notes hold every written record
+
+Decisions and questions are two types of note, beside defects, debt, risks, traps, ideas, research and watch. Notes is one page with all of them; under it in the sidebar, each type has its own page, and a decision or a question keeps its own ticket. One place answers "what has been written down about this", whatever its type.
+
+The sidebar has four sections: Product (map, shaping, workspaces, releases), Coders (initiatives, missions), Factory (sessions, signals, drives) and Ledger (notes).
+
 ## Smaller additions
 
 - A non-blocking question shows what the agent assumes if nobody answers (Blume's "If unanswered", DEC-0049).
