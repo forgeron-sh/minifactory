@@ -26,7 +26,7 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
 | Knowledge | Note: trap, note, research, watch | written once; `active` or `obsolete` | store |
 | Questions | Question | routed, then answered or assumed | store |
 | Telemetry | Signal, time, cost | measured, never written by hand | store |
-| Current state | Product: identity, glossary, features. Architecture: components, libraries, third parties | one entry per thing, always "true now" | store |
+| Current state | Product: identity, glossary, features. Architecture: components, conventions, libraries, tools, third parties | one entry per thing, always "true now" | store |
 | Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Sketch, Bench, Check run | a life cycle | store |
 
 A ticket is not a note. A note says what is known and stays true or goes obsolete; a ticket says what is to be done and ends closed by a mission or refused. Mixing them, as DEC-0046 does with defects and debt, gives notes a life cycle they do not have and leaves work without a status a board can show.
@@ -60,7 +60,7 @@ Sources ──► Triage ──► Shaping ──► Bet ──────► D
 
 ## Knowledge
 
-Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components, libraries with their radar ring, third parties: what it is made with and what it depends on), the Decisions, the Questions and the Notes. It sits at the top of the sidebar because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
+Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components; conventions, how the code is written here; libraries and tools, each with its radar ring; third parties: what it is made with, how, and what it depends on), the Decisions, the Questions and the Notes. It sits at the top of the sidebar because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
 
 ## The Bench
 
@@ -127,7 +127,8 @@ Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar 
 ## Smaller additions
 
 - A decision carries "review it if": the condition that would make it wrong. Rules outlive the failures that caused them (*Lessons Outlive Their Failures*).
-- `architecture check` reports a component whose path is gone, a library no decision backs, a dependency the libraries do not list, and a third party no component uses.
+- `architecture check` reports a component whose path is gone, a library or tool no decision backs, and a convention only reviews enforce that they keep finding broken, since a lint would save those findings.
+- A convention names where it comes from (a decision, CLAUDE.md) and what enforces it: a lint, a check, or only the review. It is injected into the sessions whose paths it covers, as a glossary term is. A tool says where it runs: on the human's machine, in the checks, in the sessions.
 
 ## Sources
 

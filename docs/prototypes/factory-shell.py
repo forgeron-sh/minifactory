@@ -13,8 +13,8 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
                 a pitch holds the problem, the appetite, the solution, research, sketches
   Sketches      where an idea is thought through before the code: prototypes, mockups,
                 drawings; a human chooses a variant
-  Architecture  components, libraries with their radar ring, third parties, under an
-                architecture check
+  Architecture  components, conventions (where each comes from, what enforces it), libraries
+                and tools with their radar ring, third parties, under an architecture check
   Bench         a pipeline for a rational decision: a problem goes in, research, options and
                 tries come out, a workshop loops with the human until they are satisfied, then
                 a recommendation and a human choice
@@ -774,13 +774,44 @@ COMPONENTS = [
      "uses": ["CMP-0001", "CMP-0002"]},
 ]
 TECH_RINGS = [("adopt", "green"), ("trial", "accent"), ("assess", "yellow"), ("hold", "orange")]
-# Libraries: the toolchain, the crates and the tools, each on a ring of the tech radar.
+# Libraries: the toolchain and the crates the code is built with, each on a ring of the tech radar.
 TECH = [
     {"name": "Rust stable, edition 2021", "kind": "toolchain", "ring": "adopt", "why": "DEC-0001"},
-    {"name": "std only, no crate", "kind": "rule", "ring": "adopt", "why": "DEC-0001"},
-    {"name": "cargo-nextest", "kind": "tool", "ring": "trial", "why": "CLU-0001"},
     {"name": "clap", "kind": "crate", "ring": "assess", "why": "RES-0002"},
     {"name": "unicode-segmentation", "kind": "crate", "ring": "hold", "why": "DEC-0004"},
+]
+# Tools: what works on the code without being part of it, where each runs (on the human's
+# machine, in the checks, in the agents' sessions), on the same radar as the libraries.
+TOOLS = [
+    {"name": "rustfmt", "does": "formats the code", "where": ["local", "checks", "sessions"],
+     "ring": "adopt", "why": "DEC-0001", "version": "toolchain"},
+    {"name": "clippy", "does": "lints, -D warnings", "where": ["local", "checks", "sessions"],
+     "ring": "adopt", "why": "DEC-0001", "version": "toolchain"},
+    {"name": "cargo-nextest", "does": "runs the tests in parallel", "where": ["checks"],
+     "ring": "trial", "why": "OPT-0003", "version": "0.9.85"},
+    {"name": "gh", "does": "pull requests and runs from the factory", "where": ["sessions"],
+     "ring": "adopt", "why": "DEC-0064", "version": "2.63"},
+    {"name": "hyperfine", "does": "times wc-lite against GNU wc", "where": ["local"],
+     "ring": "assess", "why": "RES-0004", "version": "1.19"},
+]
+# Conventions: how the code is written here, each with where it comes from and what enforces
+# it. A convention only a review enforces costs a finding each time it is broken; the check
+# names the ones broken often enough that a lint should take over.
+CONVENTIONS = [
+    {"id": "CNV-0001", "rule": "std only: no crate in Cargo.toml", "why": "DEC-0001",
+     "enforced": "architecture check", "paths": "Cargo.toml", "broken": 0},
+    {"id": "CNV-0002", "rule": "No unwrap, panic or unchecked index outside tests", "why": "CLAUDE.md",
+     "enforced": "clippy", "paths": "src/", "broken": 1},
+    {"id": "CNV-0003", "rule": "Errors are an enum per module; main maps each to an exit code", "why": "DEC-0003",
+     "enforced": "review", "paths": "src/", "broken": 3},
+    {"id": "CNV-0004", "rule": "#[expect(lint, reason)], never #[allow]", "why": "CLAUDE.md",
+     "enforced": "clippy", "paths": "src/, tests/", "broken": 0},
+    {"id": "CNV-0005", "rule": "Exhaustive match on our enums, no _ arm", "why": "CLAUDE.md",
+     "enforced": "review", "paths": "src/", "broken": 1},
+    {"id": "CNV-0006", "rule": "A terminal scenario per feature, named after its id", "why": "DEC-0005",
+     "enforced": "product check", "paths": "tests/", "broken": 0},
+    {"id": "CNV-0007", "rule": "Comments say why, never what", "why": "CLAUDE.md",
+     "enforced": "review", "paths": "src/", "broken": 2},
 ]
 # Third parties: the services the project and the factory depend on, what each is used for,
 # what it costs, and what leaving it would take.
@@ -917,17 +948,18 @@ MISSION_DELTA = {"MIS-0011": [("+", "FEAT-0006")], "MIS-0012": [("+", "FEAT-0007
 
 def stack_check():
     """What `minifactory architecture check` would report: a component whose path is gone, a
-    radar entry no decision backs, a dependency of Cargo.lock the radar does not list."""
-    out = []
+    library or tool no decision backs, a convention reviews keep finding broken."""
+    # a convention a lint could enforce comes first: it is the one finding that saves reviews
+    out = [(c["id"], f"broken {c['broken']} times in reviews: a lint could enforce it")
+           for c in CONVENTIONS if c["enforced"] == "review" and c["broken"] >= 3]
     tree = {"src/lib.rs", "src/main.rs", "tests/"}
     for c in COMPONENTS:
         for path in c["path"].split(", "):
             if path not in tree:
                 out.append((c["id"], f"{path} does not exist"))
-    for t in TECH:
+    for t in TECH + TOOLS:
         if not t["why"].startswith("DEC-"):
             out.append((t["name"], f"backed by {t['why']}, not by a decision"))
-    out.append(("hyperfine", "in the dev tools, not in the radar"))
     return out
 
 
@@ -1317,7 +1349,7 @@ NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
 DIGITS = dict(zip("1234567890", ["home", "inbox", "tickets", "map", "shaping", "missions", "checks", "health",
                                  "cost", "settings"]))
-ARCH_SECTIONS = ["Components", "Libraries", "Third parties"]
+ARCH_SECTIONS = ["Components", "Conventions", "Libraries", "Tools", "Third parties"]
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
 
@@ -1642,7 +1674,7 @@ class App:
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "health": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
                  "sketches": sum(1 for x in SKETCHES if x["status"] != "archived"),
-                 "architecture": len(COMPONENTS) + len(TECH) + len(THIRD_PARTIES),
+                 "architecture": len(COMPONENTS) + len(CONVENTIONS) + len(TECH) + len(TOOLS) + len(THIRD_PARTIES),
                  "bench": sum(1 for b in BENCHES if b["state"] not in ("decided", "dropped"))}
         # a short terminal drops the blank row above each section's name, then the counts at the bottom
         tight, bare = h < 34, h < 25
@@ -2381,6 +2413,11 @@ class App:
         if sec == "Libraries":
             order = {k: i for i, (k, _) in enumerate(TECH_RINGS)}
             return [("tech", t) for t in sorted(TECH, key=lambda t: order[t["ring"]])]
+        if sec == "Tools":
+            order = {k: i for i, (k, _) in enumerate(TECH_RINGS)}
+            return [("tool", t) for t in sorted(TOOLS, key=lambda t: order[t["ring"]])]
+        if sec == "Conventions":
+            return [("convention", c) for c in CONVENTIONS]
         if sec == "Third parties":
             return [("party", p) for p in THIRD_PARTIES]
         return []
@@ -2438,6 +2475,17 @@ class App:
             elif kind == "component":
                 rows.append((G["file"], "dim", o["id"], f"{o['name']}: {o['does']}",
                              [(G["file"], "dim", o["path"])] + [(G["arrow"], "faint", u) for u in o["uses"]], ""))
+            elif kind == "tool":
+                ring_style = dict(TECH_RINGS)[o["ring"]]
+                rows.append((G["dot"], ring_style, o["ring"], f"{o['name']}: {o['does']}",
+                             [(G["dot"], "dim", " · ".join(o["where"])), (G["arrow"], "accent", o["why"])], ""))
+            elif kind == "convention":
+                by_review = o["enforced"] == "review"
+                pills = [(G["warn"] if by_review else G["check"], "orange" if by_review else "green", o["enforced"]),
+                         (G["arrow"], "accent", o["why"])]
+                if o["broken"]:
+                    pills.append((G["fail"], "orange" if o["broken"] >= 3 else "dim", f"broken {o['broken']}x"))
+                rows.append((G["dot"], "accent", o["id"], o["rule"], pills, ""))
             elif kind == "party":
                 ring_style = dict(TECH_RINGS)[o["ring"]]
                 rows.append((G["dot"], ring_style, o["ring"], f"{o['name']}: {o['use']}",
