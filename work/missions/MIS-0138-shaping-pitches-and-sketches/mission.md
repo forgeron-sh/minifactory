@@ -1,0 +1,94 @@
++++
+id = "MIS-0138"
+title = "Shaping: pitches (`PIT`) with appetite and product delta, a bet that is a decision and creates or extends a delivery; sketches (`SKT`) as a drive of scope `sketch` with variants a human chooses; the product role; the Shaping and Sketches pages"
+status = "draft"
+difficulty = "high"
+model = "sonnet"
+decided = ["DEC-0072", "DEC-0068", "DEC-0063", "DEC-0065", "DEC-0047", "DEC-0014", "DEC-0092", "DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084"]
+context = [
+  "CLAUDE.md",
+  "work/decisions/DEC-0072-shaping-pitches-and-sketches.md",
+  "work/decisions/DEC-0068-a-decision-says-what-we-gain-and-risk-and-carries-a-delta.md",
+  "crates/minifactory-model/src/delivery.rs",
+  "crates/minifactory-model/src/drive.rs",
+  "docs/prototypes/factory-shell.py",
+]
+touches = [
+  "crates/minifactory-model/src/pitch.rs",
+  "crates/minifactory-model/src/pitch/**",
+  "crates/minifactory-model/src/sketch.rs",
+  "crates/minifactory-model/src/sketch/**",
+  "crates/minifactory-model/src/drive.rs",
+  "crates/minifactory-model/src/drive/**",
+  "crates/minifactory-model/src/delivery.rs",
+  "crates/minifactory-model/src/delivery/**",
+  "crates/minifactory-model/src/decision.rs",
+  "crates/minifactory-model/src/decision/**",
+  "crates/minifactory-model/src/ticket.rs",
+  "crates/minifactory-model/src/ticket/**",
+  "crates/minifactory-model/src/agent.rs",
+  "crates/minifactory-model/src/id.rs",
+  "crates/minifactory-model/src/lib.rs",
+  "crates/minifactory-store/src/**",
+  "crates/minifactory-store/tests/**",
+  "crates/minifactory-cli/src/pitch.rs",
+  "crates/minifactory-cli/src/pitch/**",
+  "crates/minifactory-cli/src/sketch.rs",
+  "crates/minifactory-cli/src/sketch/**",
+  "crates/minifactory-cli/src/drive.rs",
+  "crates/minifactory-cli/src/decision.rs",
+  "crates/minifactory-cli/src/run.rs",
+  "crates/minifactory-cli/src/run/**",
+  "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/view/**",
+  "crates/minifactory-cli/instructions/**",
+  ".claude/skills/shape-pitch/**",
+  "crates/minifactory-cli/tests/**",
+]
+drives = []
++++
+
+## Objective
+
+Work starts at the mission; nothing holds the step where a problem is understood and a solution tried on paper. After this mission a **pitch** (`PIT`) holds the problem, the appetite, the solution, rabbit holes and no-gos, a proposed product delta, its research, sketches and the tickets it answers, and an optional initiative, with states `idea → exploring → shaped → bet | dropped`. `minifactory pitch bet` writes a proposed decision of kind `product` that authorizes the bet; accepting it is the bet: it creates a delivery with `origin = pitch`, or adds the pitch to an active delivery, and moves the requests the pitch answers from `shaping` along with it. A pitch never holds missions. A **sketch** (`SKT`) is a drive of the new scope `sketch` with a kind (`prototype`, `mockup`, `drawing`), variants side by side, states `active → in review → settled | archived`, and the variant a human chose; a mission links a sketch, whose files its coder reads under `.minifactory/sketches/`; an archived sketch's drive is cleaned by DEC-0014's gate. The `product` agent writes pitches and sketches and answers routed questions from pitches. The Shaping and Sketches pages under Discovery have their boards, views, tabs and acts (`b`, `x` on pitches; `v`, `l` on sketches), with shaped pitches and sketches in review in the Inbox.
+
+## Scope
+
+**Out of scope.**
+- The outcome review comparing a merged mission with the chosen variant: the human gate before the merge (MIS-0127) shows the variant; an automated comparison is not in this wave.
+- Cost against appetite: MIS-0139.
+
+**Accepted risks.**
+- A sketch's `prototype` runs only when a human or session runs it; the CLI stores it. Accepted by DEC-0072.
+
+**Review focus.**
+- A bet accepted on a pitch that is not `shaped`: milestone 2.
+- A bet adding a pitch to a delivery that is not `active`: milestone 2.
+- A sketch drive cleaned without the human gate: milestone 3.
+
+## Milestones
+
+Each milestone is a commit, tests first.
+
+1. **The model.** Pitch and sketch, their states, the fifth drive scope.
+2. **The bet.** `pitch bet` writes the decision; accepting it creates or extends the delivery and moves linked requests; `pitch {list,show,new,shape,drop}`.
+3. **Sketches.** `sketch {new,variant,review,choose,archive,link}`; the mission link and the coder's read path; the cleaning gate.
+4. **The product agent and the view.** The `product` agent's skill and run; Shaping and Sketches pages; Inbox rows.
+
+## Checklist
+
+- [ ] `pitch bet` on an `exploring` pitch is refused; on a `shaped` one it writes a proposed product decision naming the pitch, shown by tests.
+- [ ] Accepting that decision with no target creates `DLV-n` with `origin = pitch` naming the pitch, and the pitch is `bet`; with `--into DLV-m` on an active delivery it adds the pitch; on a draft delivery it is refused, shown by tests.
+- [ ] A request in `shaping` linked to the pitch follows the delivery once the bet is accepted, shown by a test.
+- [ ] `sketch choose` by an agent is refused; by the human on a sketch `in review` it records the variant and the sketch is `settled`, shown by tests.
+- [ ] A mission linking a sketch gives its coder session the sketch's files under `.minifactory/sketches/<SKT-ID>/`, shown by a `run --dry-run` test.
+- [ ] Cleaning an archived sketch's drive goes through the DEC-0014 gate, and an active sketch's drive cannot be cleaned, shown by tests.
+- [ ] `agents product run` launches with the `shape-pitch` skill, shown by a test with the fake agent.
+- [ ] Shaping shows columns idea, exploring, shaped, bet and Sketches active, in review, settled; `b` on a shaped pitch bets and `v` on a sketch in review opens the variant choice, shown by draw and key tests.
+- [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
+- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+
+## Notes for the coder
+
+- Depends on MIS-0126, MIS-0129, MIS-0131, MIS-0133 (decisions with deltas, product delta of a pitch) and MIS-0137 (research links, stale mark).
+- Exists, reuse: drive scopes and the cleaning gate in `drive.rs` (model and store).
