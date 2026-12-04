@@ -12,7 +12,7 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
  INI           PIT       DLV          MIS        DEF DBT RSK ALR TSK REQ QST
 ```
 
-- An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status (`active`, `achieved`, `dropped`). It sits at the top of the sidebar. A human creates it and moves its status; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
+- An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status: `draft` → `planned` → `active` → `review` → `achieved`, or `dropped`. Anyone writes a draft; only an accepted decision plans it; a human starts it; at the end of its period a session writes its review (measure against target, the deliveries that served it, their cost) and the human closes it. It sits at the top of the sidebar; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
 - A **pitch** is a proposal from the shaping track. It never holds missions.
 - A **delivery** is what DEC-0048 called an initiative: missions under one goal, with a drive of its scope. Its `origin` is a pitch (the bet created it), the steward (tickets it gathered, DEC-0051) or a human. `draft` → `active` → `done` or `abandoned`; it becomes active when the decision that bets on its pitches is accepted, or when a human activates a delivery the steward gathered. It sits under Build. DEC-0063 proposes the rename.
 - A **mission** declares the tickets it `closes`.

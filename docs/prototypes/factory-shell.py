@@ -492,6 +492,17 @@ DECISIONS = [
      "delta": [("+", "Product", "Features", "FEAT-0009", "Count a stream", "proposed"),
                ("~", "Product", "Features", "FEAT-0003", "Count lines: a stream too", "")],
      "review_if": "a script hangs on wc-lite with no input"},
+    {"id": "DEC-0008", "title": "Plan: counting is fast on large files", "state": "proposed", "kind": "product",
+     "body": "Plan INI-0004 for 2027 Q2: count 1 GB no slower than GNU wc.",
+     "gain": "CI jobs that count large logs stop waiting on wc-lite.",
+     "risk": "Speed work may fight DEC-0001 (std only); RES-0003 is stale and must be measured again first.",
+     "size": ("L", "a delivery of 3 to 5 missions"), "from": "INI-0004", "authorizes": ["plan INI-0004"],
+     "delta": [], "review_if": "RES-0003, measured again, shows no gap"},
+    {"id": "DEC-0007", "title": "Plan: machine-readable output for scripts", "state": "accepted", "kind": "product",
+     "body": "Plan INI-0005 for 2027 Q2: ten scripts of the corpus parse --json.",
+     "gain": "Scripts stop breaking when the spacing changes.", "risk": "Field names become a public contract.",
+     "size": ("M", "1 pitch, 2 missions"), "from": "INI-0005", "authorizes": ["plan INI-0005"], "delta": [],
+     "review_if": "users keep parsing the text output"},
     {"id": "DEC-0002", "title": "Invalid UTF-8 input is counted as bytes", "state": "proposed", "kind": "product",
      "body": "A byte sequence that is not valid UTF-8 is counted byte by byte, never rejected, so wc-lite never fails on input.",
      "gain": "wc-lite never fails on input, as GNU wc does.",
@@ -533,8 +544,18 @@ DECISION_SIZES = {"XS": "dim", "S": "green", "M": "yellow", "L": "orange", "XL":
 # Initiatives: the strategic level, as Linear's. The result aimed at over a period, how it
 # is measured, its target and where it stands. A pitch and a delivery name the initiative
 # they serve; the measure says whether the work reached it.
-INITIATIVE_STYLE = {"active": "accent", "achieved": "green", "dropped": "faint"}
+# draft → planned (only an accepted decision plans it) → active → review → achieved, or dropped.
+# The review is the big look at the end of the period: is the target reached, and was it worth it?
+INITIATIVE_STYLE = {"draft": "dim", "planned": "dim", "active": "yellow", "review": "accent", "achieved": "green",
+                    "dropped": "faint"}
 INITIATIVES = [
+    {"id": "INI-0004", "title": "Counting is fast on large files", "state": "draft", "period": "2027 Q2", "age": "1h",
+     "why": "Log files of several GB are counted in CI; wc-lite is 1.4 times slower than GNU wc there (RES-0003).",
+     "measure": "seconds to count 1 GB, against GNU wc", "now": 1.4, "target": 1.0, "unit": "x",
+     "history": [1.4], "lower": True},
+    {"id": "INI-0005", "title": "Machine-readable output for scripts", "state": "planned", "period": "2027 Q2",
+     "age": "3h", "why": "Scripts parse the counts with awk and break when the spacing changes.",
+     "measure": "scripts of the corpus that parse --json", "now": 0, "target": 10, "unit": "", "history": [0]},
     {"id": "INI-0001", "title": "wc-lite is safe in scripts", "state": "active", "period": "2027 Q1", "age": "2d",
      "why": "Most users call wc-lite from shell scripts. A change of spacing or an unread stdin breaks them.",
      "measure": "script scenarios that pass", "now": 12, "target": 20, "unit": "",
@@ -543,10 +564,22 @@ INITIATIVES = [
      "why": "A count that differs from GNU wc is reported as a bug, whatever the reason.",
      "measure": "differential tests that agree with GNU wc", "now": 1811, "target": 1823, "unit": "",
      "history": [1702, 1744, 1760, 1790, 1798, 1811]},
-    {"id": "INI-0003", "title": "Greet anyone", "state": "achieved", "period": "2026 Q4", "age": "1w",
+    {"id": "INI-0003", "title": "Greet anyone", "state": "review", "period": "2026 Q4", "age": "1w",
      "why": "The first library, to try the factory on.", "measure": "greet functions released", "now": 2,
      "target": 2, "unit": "", "history": [0, 1, 2]},
+    {"id": "INI-0000", "title": "The factory runs its first mission", "state": "achieved", "period": "2026 Q3",
+     "age": "2mo", "why": "Prove the loop end to end before anything else.", "measure": "missions merged",
+     "now": 1, "target": 1, "unit": "", "history": [0, 1]},
 ]
+INITIATIVE_GLYPH = {"draft": G["draft"], "planned": G["planned"], "active": G["running"], "review": G["review"],
+                    "achieved": G["done"], "dropped": "⊘" if not ASCII else "x"}
+
+
+def ini_frac(o):
+    """How far the measure is toward its target, 1 when reached, for a higher or a lower target."""
+    if o.get("lower"):
+        return min(1.0, o["target"] / max(o["now"], 1e-9))
+    return min(1.0, o["now"] / max(1, o["target"]))
 
 
 def initiative(oid):
@@ -690,7 +723,9 @@ DEFAULT_VIEWS = {
     "bench": [("All", {"state": {"asked", "researching", "trying", "workshop", "recommended", "decided"}}),
               ("Open", {"state": {"asked", "researching", "trying", "workshop", "recommended"}}),
               ("To choose", {"state": {"recommended"}}), ("Decided", {"state": {"decided"}})],
-    "initiatives": [("All", {}), ("Active", {"state": {"active"}}), ("Achieved", {"state": {"achieved"}})],
+    "initiatives": [("All", {"state": {"draft", "planned", "active", "review", "achieved"}}),
+                    ("Active", {"state": {"active", "review"}}), ("Drafts", {"state": {"draft", "planned"}}),
+                    ("Achieved", {"state": {"achieved"}}), ("Dropped", {"state": {"dropped"}})],
     **{key: [("Open", {"status": {"triage", "backlog", "shaping", "planned", "in progress"}}),
              ("Closed", {"status": {"done", "won't do"}})] for key, _, _ in TICKET_PAGES},
 }
@@ -1444,7 +1479,8 @@ HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
 SKETCH_COLUMNS = [("active", "Active"), ("in review", "In review"), ("settled", "Settled")]
 BENCH_COLUMNS = [("asked", "Asked"), ("researching", "Research"), ("trying", "Try"), ("workshop", "Workshop"),
                  ("recommended", "Recommended"), ("decided", "Decided")]
-INITIATIVE_COLUMNS = [("active", "Active"), ("achieved", "Achieved")]
+INITIATIVE_COLUMNS = [("draft", "Draft"), ("planned", "Planned"), ("active", "Active"), ("review", "Review"),
+                      ("achieved", "Achieved")]
 DELIVERY_COLUMNS = [("draft", "Draft"), ("active", "Active"), ("done", "Done")]
 RELEASE_COLUMNS = [("planned", "Planned"), ("frozen", "Frozen"), ("candidate", "Candidate"), ("released", "Released")]
 TICKET_COLUMNS = [("triage", "Triage"), ("backlog", "Backlog"), ("shaping", "Shaping"), ("planned", "Planned"),
@@ -1647,6 +1683,9 @@ def inbox():
     for q in QUESTION_LIST:
         if q["state"] == "open" and q["id"] not in QUESTIONS:
             items.append(("question", q["id"], q["title"], f"routed to you: {q['route'][0][1]}", q))
+    for o in INITIATIVES:
+        if o["state"] == "review":
+            items.append(("initiative", o["id"], o["title"], "review: is the target reached?", o))
     for dl in DELIVERIES:
         if dl["state"] == "draft":
             items.append(("delivery", dl["id"], dl["title"], f"draft from the {dl['origin'][0]}: activate is the bet", dl))
@@ -1726,7 +1765,7 @@ class App:
         self.nav = 0
         self.layout = {k: "board" for k in ("missions", "sessions", "shaping", "sketches", "bench", "initiatives",
                                             "deliveries", "releases", *TICKET_KEYS)}
-        self.col = {"missions": 2, "sessions": 0, "shaping": 2, "sketches": 1, "bench": 3, "initiatives": 0,
+        self.col = {"missions": 2, "sessions": 0, "shaping": 2, "sketches": 1, "bench": 3, "initiatives": 2,
                     "deliveries": 1, "releases": 0, **{key: 1 for key in TICKET_KEYS}}
         self.map_sec = MAP_SECTIONS.index("Features")  # the Product opens on its features
         self.sig_sec = 0
@@ -1770,7 +1809,7 @@ class App:
                  "decisions": sum(1 for d in DECISIONS if d["state"] == "proposed"),
                  "tickets": len(open_t),
                  **{key: sum(1 for t in open_t if t["type"] == tt) for key, tt, _ in TICKET_PAGES},
-                 "initiatives": sum(1 for o in INITIATIVES if o["state"] == "active"),
+                 "initiatives": sum(1 for o in INITIATIVES if o["state"] in ("active", "review")),
                  "checks": sum(1 for r in CHECK_RUNS if r["state"] in ("running", "failed")),
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
@@ -2031,6 +2070,8 @@ class App:
                 g = DELIVERY_STYLE[key][0]
             elif kind in TICKET_KEYS:
                 g = TICKET_GLYPH[key]
+            elif kind == "initiatives":
+                g = INITIATIVE_GLYPH[key]
             else:
                 g = G.get(key, G["dot"])
             put(win, 5, x + 1, f"{g} {name}", (C["fg"] | curses.A_BOLD) if focus else C["dim"])
@@ -2460,13 +2501,13 @@ class App:
             on = i == sel and self.focus == "content"
             st = INITIATIVE_STYLE[o["state"]]
             card = box(win, y, 2, 5, w - 4, C["accent"] if on else C["faint"])
-            put(card, 1, 2, G["initiative"], C[st])
+            put(card, 1, 2, INITIATIVE_GLYPH[o["state"]], C[st])
             put(card, 1, 4, o["id"], C["dim"])
             put(card, 1, 14, clip(o["title"], w - 50), C["fg"] | curses.A_BOLD)
             put(card, 1, w - 30, f"{o['period']} {G['dot']} {o['state']}", C[st])
-            frac = o["now"] / max(1, o["target"])
+            frac = ini_frac(o)
             bw = max(10, min(40, w - 60))
-            k = round(min(1.0, frac) * bw)
+            k = round(frac * bw)
             put(card, 2, 4, G["on"] * k + G["off"] * (bw - k), C["green"] if frac >= 1 else C["accent"])
             put(card, 2, 6 + bw, f"{o['now']} / {o['target']} {o['measure']}", C["fg"])
             put(card, 2, w - 18, self.spark(o["history"], 10), C[st])
@@ -2688,9 +2729,14 @@ class App:
                 line, st = f"{len(alive)} of {len(o['candidates'])} options left", "dim"
             foot = f"{o['kind']} {G['dot']} for " + " ".join(o["for"][:2])
         elif oid.startswith("INI"):
-            g, gs = G["initiative"], INITIATIVE_STYLE[o["state"]]
-            k = round(o["now"] / max(1, o["target"]) * 10)
-            line, st = f"{G['on'] * k}{G['off'] * (10 - k)} {o['now']}/{o['target']}", "accent"
+            g, gs = INITIATIVE_GLYPH[o["state"]], INITIATIVE_STYLE[o["state"]]
+            k = round(ini_frac(o) * 10)
+            line, st = f"{G['on'] * k}{G['off'] * (10 - k)} {o['now']}{o['unit']}/{o['target']}{o['unit']}", "accent"
+            plan = next((d for d in DECISIONS if f"plan {oid}" in d["authorizes"]), None)
+            if o["state"] == "draft":
+                line, st = (f"plan proposed in {plan['id']}" if plan else "draft: propose its plan"), "accent"
+            elif o["state"] == "review":
+                line, st = "review: is the target reached?", "accent"
             foot = f"{o['period']} {G['dot']} {o['measure']}"
         elif oid.startswith("DLV"):
             g, gs = DELIVERY_STYLE[o["state"]]
@@ -3687,16 +3733,23 @@ class App:
         o = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = INITIATIVE_STYLE[o["state"]]
-        self.crumb(win, ["Initiatives", f"{o['id']}  {o['title']}"], G["initiative"], st)
-        put(win, 3, 2, G["initiative"], C[st])
+        g = INITIATIVE_GLYPH[o["state"]]
+        self.crumb(win, ["Initiatives", f"{o['id']}  {o['title']}"], g, st)
+        put(win, 3, 2, g, C[st])
+        # the life line: a decision plans it, the human starts it, a review closes it
+        x = 2
+        for i, (key, name) in enumerate(INITIATIVE_COLUMNS):
+            on = key == o["state"]
+            put(win, 4, x, f" {name} ", (C["sel"] | curses.A_BOLD) if on else C["faint"])
+            x += len(name) + 3
         put(win, 3, 4, clip(o["title"], mw - 2), C["fg"] | curses.A_BOLD)
-        y = self.paragraph(win, 5, 2, mw, None, [o["why"]])
-        frac = o["now"] / max(1, o["target"])
+        y = self.paragraph(win, 6, 2, mw, None, [o["why"]])
+        frac = ini_frac(o)
         bw = max(10, min(40, mw - 30))
-        kk = round(min(1.0, frac) * bw)
+        kk = round(frac * bw)
         put(win, y, 2, "Measure", C["fg"] | curses.A_BOLD)
         put(win, y + 1, 2, G["on"] * kk + G["off"] * (bw - kk), C["green"] if frac >= 1 else C["accent"])
-        put(win, y + 1, 4 + bw, f"{o['now']} / {o['target']}  {o['measure']}", C["fg"])
+        put(win, y + 1, 4 + bw, f"{o['now']}{o['unit']} / {o['target']}{o['unit']}  {o['measure']}", C["fg"])
         put(win, y + 2, 2, self.spark(o["history"], bw), C[st])
         y += 4
         pts = [p for p in PITCHES if p.get("initiative") == o["id"]]
@@ -3707,9 +3760,16 @@ class App:
                        [f"{d['id']}  {d['title']}  ({d['state']}, {progress(d)[1]}/{progress(d)[2]})" for d in dls] or ["none"],
                        "dim", bullet=G["delivery"])
         if side:
-            properties(win, 3, w - side - 1, side, [(G["initiative"], st, o["state"].capitalize(), "fg"),
-                                                     (G["clock"], "dim", o["period"], "fg")])
-        keys_line(win, h - 1, 2, [("esc", "close")])
+            rows = [(g, st, o["state"].capitalize(), "fg"), (G["clock"], "dim", o["period"], "fg")]
+            plan = next((d for d in DECISIONS if f"plan {o['id']}" in d["authorizes"]), None)
+            if plan:
+                rows.append((G["decision"], DECISION_STYLE[plan["state"]],
+                             f"planned by {plan['id']}" if plan["state"] == "accepted" else f"plan proposed in {plan['id']}",
+                             "fg"))
+            properties(win, 3, w - side - 1, side, rows)
+        keys = {"draft": [("p", "propose its plan: a decision")], "planned": [("s", "start it")],
+                "active": [("v", "open its review")], "review": [("v", "achieved"), ("x", "drop it")]}.get(o["state"], [])
+        keys_line(win, h - 1, 2, keys + [("esc", "close")])
 
     def ticket_delivery(self, win, t):
         ini = t["obj"]
@@ -4640,6 +4700,12 @@ class App:
             cmd = {"v": f"minifactory ticket accept {obj['id']}" if obj["status"] == "triage" else None,
                    "x": f"minifactory ticket wontdo {obj['id']} \"<why>\"",
                    "l": f"minifactory mission new --closes {obj['id']}" if obj["status"] == "backlog" else None}.get(key)
+        elif kind == "initiative":
+            cmd = {("draft", "p"): f"minifactory initiative plan {obj['id']}   (writes a proposed decision; accepting it plans it)",
+                   ("planned", "s"): f"minifactory initiative start {obj['id']}",
+                   ("active", "v"): f"minifactory initiative review {obj['id']}   (a session writes the review: measure, deliveries, cost)",
+                   ("review", "v"): f"minifactory initiative achieved {obj['id']}",
+                   ("review", "x"): f"minifactory initiative drop {obj['id']} \"<why>\""}.get((obj["state"], key))
         elif kind == "delivery" and obj["state"] == "draft":
             cmd = {"v": f"minifactory delivery activate {obj['id']}", "x": f"minifactory delivery abandon {obj['id']}"}.get(key)
         elif kind == "checkrun" and obj["state"] == "failed":
@@ -4757,7 +4823,8 @@ class App:
         elif key == ord("a") and t["kind"] == "mission" and str(t["obj"].get("needs", "")).startswith("QST"):
             t["tab"] = 1
             self.input = ""
-        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("f"), ord("c"), ord("l"), ord("r")):
+        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("f"), ord("c"), ord("l"), ord("r"),
+                     ord("p"), ord("s")):
             self.act(chr(key))
 
     def key_main(self, key):
@@ -4856,7 +4923,7 @@ class App:
             if t:
                 t.setdefault("tab", 0)
                 self.stack.append(t)
-        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("l"), ord("r")):
+        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("l"), ord("r"), ord("p"), ord("s")):
             self.act(chr(key))
 
     def run(self):

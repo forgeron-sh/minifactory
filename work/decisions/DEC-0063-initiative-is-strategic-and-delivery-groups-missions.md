@@ -44,9 +44,9 @@ Blume uses "delivery" for the unit of work that crosses its phases, which is clo
 - a `measure`: what is counted, in words;
 - a `target`, and the `current` value with its history;
 - a `period`, such as a quarter;
-- a status: `active`, `achieved` or `dropped`.
+- a status: `draft` → `planned` → `active` → `review` → `achieved`, or `dropped` from any of them.
 
-Creating an initiative and moving its status are human gates (DEC-0010). An agent may update `current` from a measure the CLI can run, never the target. A pitch and a delivery may name one initiative.
+Anyone may write a draft initiative. Only an accepted decision moves it to `planned` (DEC-0068): the decision says what reaching the target gains, what it risks and how big it is. Starting it (`active`) is a human gate. At the end of its period, or when its measure reaches the target, it goes to `review`: a session writes the review (the measure against the target, the deliveries that served it, what they cost), and the human closes it as `achieved` or `dropped`, with the reason. Every move but the draft is a human gate (DEC-0010). An agent may update `current` from a measure the CLI can run, never the target. A pitch and a delivery may name one initiative.
 
 **The steward.** DEC-0051 stands, with "initiative" read as "delivery": the steward proposes draft deliveries, with `origin` set to `steward`. It proposes no initiative.
 

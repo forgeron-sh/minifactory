@@ -33,6 +33,7 @@ On 2026-12-04 the human asked for three things. A decision should say what we ga
 
 **What it traces.** Not every change is a decision. A decision traces a move that matters, and some moves require one:
 
+- the plan of an initiative: `minifactory initiative plan` writes a proposed decision that authorizes moving it from `draft` to `planned` (DEC-0063);
 - a bet on a pitch: `minifactory pitch bet` writes a proposed decision of kind `product` that authorizes the bet; accepting it is the bet;
 - the end of a bench (DEC-0075);
 - a question whose answer binds future work (DEC-0066).
