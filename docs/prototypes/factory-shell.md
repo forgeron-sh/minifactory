@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0081: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), the flow in Health (0079), the presentation of Cost (0080) and boards everywhere (0081).
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0081: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), production in Health (0079), the presentation of Cost (0080) and boards everywhere (0081).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 
@@ -79,11 +79,11 @@ Its states: `asked`, `researching`, `trying`, `workshop` (in the Inbox when it w
 
 ## Health and the optimizer
 
-Health is about the factory, not the code: its signals, where its time goes, and what the optimizer proposes.
+Health is about the factory, not the code: how fast it produces, its signals, where its time goes, and what the optimizer proposes.
 
+- **Production**, first: the line of stations (queue, coding, checks, review, your gate, merged) with the missions at each now, each station's yield at the first try and median time, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph; stoppages, what stopped a mission and the hours lost, with who answered the questions.
 - **Rates**: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
 - **Measured by the CLI**: minutes per mission, review rounds, check time, refusals. These need no agent: the CLI's log has them.
-- **Flow**: the pipeline of the last 30 days, what got through each step at the first try (checks, review, the human gate); missions merged a week; when the factory works, as a heatmap of sessions a day; who answered the questions (an agent from the record, you, or nobody).
 - **By role**: the rates split by the role of the session the message went to, so the role to fix first stands out.
 - **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 - **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
@@ -102,7 +102,7 @@ The Checks page lists the workflow runs, newest first, each with a strip of its 
 
 ## Cost
 
-Cost is a page of its own, in sections with titles in capitals as Health's. On top, four bold figures, each with its trend: the month against the last, a merged mission over the last 12, tokens a mission, the share of input read from the cache. Then the budget as one bar of one glyph, spent in colour and left in grey, with marks under it for where this pace ends the month and for the warning line. Then the spend a day over 30 days, against its average. Then the month by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product) as a Gantt of shares: the names on the left, each block starting where the one above ends, its share written in it. Under it, by model (with the sessions each ran) and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
+Cost is a page of its own, in sections with titles in capitals as Health's. On top, four tiles: the budget used first (the share spent, the amounts spent and left, a bar spent in colour and left in grey, and where this pace ends the month), then spent against last month, the average cost of a merged mission over the last 12, and the share of input read from the cache. Then the spend a day over 30 days, against its average. Then the month by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product) as a Gantt of shares: the names on the left, each block starting where the one above ends, its share written in it. Under it, by model (with the sessions each ran) and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
 
 ## Questions
 

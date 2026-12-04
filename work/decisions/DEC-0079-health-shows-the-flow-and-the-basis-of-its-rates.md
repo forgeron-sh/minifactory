@@ -1,6 +1,6 @@
 +++
 id = "DEC-0079"
-title = "Health has five sections: signals with the basis of each rate and the rates by role, the flow of work, time, proposals and clusters; each block has a title in capitals"
+title = "Health has five sections: production first, read as a production line, then signals with the basis of each rate, time, proposals and clusters; each block has a title in capitals"
 status = "proposed"
 kind = "architecture"
 +++
@@ -10,30 +10,31 @@ kind = "architecture"
 DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2026-12-04 the human asked for more:
 
 - titles in capitals for each block, so the page reads as a dashboard;
-- a richer account of what the rates rest on than the single line "n = 212 messages in 30 days";
-- more diagrams, to know everything about the factory.
+- more diagrams, to know everything about the factory;
+- a first section on the factory's speed of production, in industrial terms.
 
 ## Choice
 
 **Signals.**
 
 - **RATES:** the three rates of DEC-0073, each as a dial, with its value and its change on the 30 days before. Under each dial, a scale places the project among the factory's projects: the best on the left, the percentile on the right.
-- **The basis**, in two lines:
-  - **SAMPLE:** the messages and sessions the rates were counted on over 30 days, as a bar with the minimum of 50 marked on it. Under the minimum, the rates are not compared.
-  - **VERSUS:** what they are compared with (the 30 days before, how many projects, over 12 months), that lower is better, and when the rates were last read.
+- **The basis** is said once, in the line under RATES: how many messages the rates were counted on over 30 days, that lower is better, and how many projects the scale ranks this one among. Under 50 messages, the rates are not compared. Two lines of their own for it (SAMPLE and VERSUS) were tried and removed as noise.
 - **TREND:** the three rates over 30 days on one chart, with a legend in their colours.
 - **MEASURES:** what the CLI takes from its own log, per mission, over 12 weeks, each with its value, its change and a sparkline (DEC-0073, questions included).
 - **BY ROLE:** the three rates split by the role of the session the message went to, with the number of sessions, so the role to fix first stands out.
 
-**Flow**, from the CLI's log and GitHub's runs:
+**Production**, the first section, reads the factory as a production line, to see how fast it produces and where it stops. From the CLI's log and GitHub's runs:
 
-- **PIPELINE:** over 30 days, how many missions got through each step at the first try, and why the others did not. The steps are ready, coded, checks passed at the first run, review valid at the first round, human gate passed, and merged; the reasons are sent back by the checks, fix rounds, or sent back by the human.
-- **THROUGHPUT:** missions merged a week, over 12 weeks.
-- **ACTIVITY:** sessions a day over 12 weeks, as a heatmap of weeks by weekdays.
-- **QUESTIONS:** who answered the questions of the last 30 days, and what each part means (DEC-0066):
-  - an agent from the record: the knowledge was there but not injected;
-  - the human: the knowledge was missing;
-  - nobody, so the answer was assumed.
+- **THE LINE:** the stations a mission goes through (queue, coding, checks, review, the human's gate), then merged. Each station shows:
+  - the missions at it now;
+  - over 30 days, its yield: the share it lets through at the first try;
+  - the median time a mission spends there.
+
+  The station with the longest median is marked as the bottleneck. Under the line, the first pass yield: the share of missions merged without going back, with the yield of each station it is the product of.
+- **OUTPUT:** missions merged a week over 12 weeks, with the average of the last 4.
+- **LEAD TIME:** the median hours from ready to merged, a week, over 12 weeks.
+- **ACTIVITY:** sessions a day as GitHub draws contributions: one square a day, the weeks in columns over the whole width, five levels of green, an empty day in dark grey. With room, a square is three cells wide and a row and a half tall.
+- **STOPPAGES:** what stopped a mission over 30 days (waiting on the human's gate, questions to the human, fix rounds, sent back by the checks, assumed answers then contradicted), how often, and the hours lost, the largest first. Under it, who answered the questions (DEC-0066): an agent from the record, meaning the knowledge was there but not injected; the human, meaning it was missing; or nobody, so the answer was assumed.
 
 **Time** gives the last 30 days from ready to merged as a Gantt of shares, one row a phase in the order a mission meets them (DEC-0080 draws the same chart for Cost), then each mission's minutes by phase.
 
