@@ -1,7 +1,7 @@
 +++
 id = "DEC-0067"
 title = "Notes are retired: a trap becomes a pitfall of the Architecture, research and watch become Research, a free note becomes a file in the drive of its scope"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0078"
 title = "The view shows the checks as GitHub Actions does: a Checks page of workflow runs, a run as a graph of its jobs with their logs, and a mission's pull request and checks in two tabs"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

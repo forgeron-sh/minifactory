@@ -1,7 +1,7 @@
 +++
 id = "DEC-0091"
 title = "Agents report their own friction to a mailbox, at any time and in a debrief; an inspection agent, every 50 missions or on demand, checks reports against the events, turns what holds into tickets and improvements, and writes a report the human decides on"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

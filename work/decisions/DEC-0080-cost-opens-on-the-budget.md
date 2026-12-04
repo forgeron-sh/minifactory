@@ -1,7 +1,7 @@
 +++
 id = "DEC-0080"
 title = "Cost opens on four figures without frames, the budget used first, spent and projected, then the spend a day, a Gantt of the share by operation, and where the money goes"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0075"
 title = "The Bench is a pipeline for a rational decision: a problem goes in, research, options and tries come out, a workshop loops with the human until they are satisfied, and it ends in a proposed decision"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

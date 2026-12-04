@@ -1,7 +1,7 @@
 +++
 id = "DEC-0077"
 title = "A release gathers deliveries and missions; its bump and notes come from their product deltas and closed tickets; it freezes, its candidate is checked on its exact commit, and a human cuts it"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

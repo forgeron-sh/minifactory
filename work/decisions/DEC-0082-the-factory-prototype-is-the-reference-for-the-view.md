@@ -1,7 +1,7 @@
 +++
 id = "DEC-0082"
 title = "docs/prototypes/factory-shell.py is the reference for everything the view shows, as view-shell.py was; its keys replace those of DEC-0060 and DEC-0061"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

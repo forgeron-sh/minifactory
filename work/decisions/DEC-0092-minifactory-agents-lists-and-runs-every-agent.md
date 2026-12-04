@@ -1,7 +1,7 @@
 +++
 id = "DEC-0092"
 title = "`minifactory agents` lists every agent and gives each one the same verbs: run, instructions, status, history; AGENTS.md is written by `minifactory agents file`"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

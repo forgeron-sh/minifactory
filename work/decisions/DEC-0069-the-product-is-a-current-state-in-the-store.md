@@ -1,7 +1,7 @@
 +++
 id = "DEC-0069"
 title = "The Product is a current state kept in the store: an identity, a glossary of terms and features, changed only through deltas and guarded by product check"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0089"
 title = "Knowledge cites the code it speaks of and is checked at every change: agents propose deltas, reviews gate them, an entry is superseded and never deleted, and a session gets a small brief of what its paths need"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

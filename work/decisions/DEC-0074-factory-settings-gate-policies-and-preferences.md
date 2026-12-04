@@ -1,7 +1,7 @@
 +++
 id = "DEC-0074"
 title = "The factory has Settings shared by everyone on the project: the model and effort of each role, the flow, and a policy per gate; a person's display choices are Preferences"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

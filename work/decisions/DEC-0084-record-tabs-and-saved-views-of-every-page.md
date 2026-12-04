@@ -1,7 +1,7 @@
 +++
 id = "DEC-0084"
 title = "Each kind of record opens on its own tabs, and each page has its saved views and filter fields, as the factory prototype shows them"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

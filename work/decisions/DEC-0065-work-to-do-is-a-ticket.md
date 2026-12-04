@@ -1,7 +1,7 @@
 +++
 id = "DEC-0065"
 title = "Work to do is a ticket: defects, incidents, risks, debt, tasks, requests and questions are ticket types, with one status line that the mission closing them moves"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

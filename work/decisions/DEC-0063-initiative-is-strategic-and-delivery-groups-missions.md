@@ -1,7 +1,7 @@
 +++
 id = "DEC-0063"
 title = "An initiative is the strategic level: a result aimed at over a period, with a measure; what DEC-0048 called an initiative, a group of missions under one goal, is renamed a delivery"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
