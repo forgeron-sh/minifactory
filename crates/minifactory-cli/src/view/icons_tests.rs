@@ -12,7 +12,7 @@ use super::icons::{Icon, IconSet, SPINNER, ascii_of, spinner};
 use super::look::Look;
 use super::screen_tests::screen_of;
 use super::shell_tests::{app_of, press_all};
-use super::tests::{Fixture, seeded};
+use super::tests::{Fixture, keys_to, seeded};
 use super::theme::{Depth, Theme};
 
 /// The width ratatui draws `text` at.
@@ -65,7 +65,7 @@ fn the_sets_give_the_glyphs_of_dec_0062_for_the_marks_of_the_sidebar() {
         (Icon::Decision, "\u{f0e3}", "◇", "<"),
         (Icon::Note, "\u{f02d}", "✎", "n"),
         (Icon::Wait, "\u{f059}", "◆", "w"),
-        (Icon::Settings, "\u{f013}", "◈", "*"),
+        (Icon::Preferences, "\u{f1de}", "≡", "="),
         (Icon::Abandoned, "⊘", "⊘", "x"),
         (Icon::Mission, "\u{f0ae}", "◆", "M"),
         (Icon::Question, "\u{f128}", "?", "?"),
@@ -155,26 +155,40 @@ fn look_of(icons: IconSet) -> Look {
 }
 
 /// Every page and layout of the shell.
-const PAGES: [&str; 13] = [
-    "1", "2", "3", "4", "4t", "5", "5t", "6", "7", "8", "9", "0", ",",
-];
+fn pages() -> Vec<String> {
+    use super::pages::Page;
+    let sessions = keys_to(Page::Sessions);
+    vec![
+        "1".to_owned(),
+        "2".to_owned(),
+        "3".to_owned(),
+        "7".to_owned(),
+        "7t".to_owned(),
+        sessions.clone(),
+        format!("{sessions}t"),
+        keys_to(Page::Drives),
+        keys_to(Page::Decisions),
+        keys_to(Page::Preferences),
+    ]
+}
 
 #[test]
 fn in_ascii_the_frames_are_plus_minus_and_bar_and_no_cell_holds_a_character_outside_ascii() {
     let f = seeded();
-    for keys in PAGES {
+    for keys in pages() {
         let terminal = drawn(
             &f,
             look_of(IconSet::Ascii),
             Depth::Rich,
             Duration::ZERO,
-            keys,
+            &keys,
         );
         let screen = screen_of(&terminal);
         for c in screen.chars() {
             assert!(c.is_ascii(), "{c:?} on page {keys}:\n{screen}");
         }
-        let lines: Vec<&str> = screen.lines().collect();
+        // The first row is the margin above the shell (DEC-0081).
+        let lines: Vec<&str> = screen.lines().skip(1).collect();
         let first = lines.first().copied().unwrap_or_default();
         assert!(
             first.contains('+') && first.contains("--"),
@@ -189,7 +203,15 @@ fn in_ascii_the_frames_are_plus_minus_and_bar_and_no_cell_holds_a_character_outs
 
 #[test]
 fn in_ascii_a_ticket_and_the_help_are_ascii_too() {
-    for keys in ["4\n", "5\n", "9\n", "?", "6\n"] {
+    use super::pages::Page;
+    let (sessions, drives) = (keys_to(Page::Sessions), keys_to(Page::Drives));
+    for keys in [
+        "7\n".to_owned(),
+        format!("{sessions}\n"),
+        "2\n".to_owned(),
+        "?".to_owned(),
+        format!("{drives}\n"),
+    ] {
         let f = seeded();
         let mut app = app_of(&f).with_look(look_of(IconSet::Ascii));
         let events = keys
@@ -224,7 +246,7 @@ fn the_powerline_caps_surround_pills_with_nerd_font_and_in_no_other_set() {
         (IconSet::Unicode, false),
         (IconSet::Ascii, false),
     ] {
-        let terminal = drawn(&f, look_of(icons), Depth::Rich, Duration::ZERO, "4t");
+        let terminal = drawn(&f, look_of(icons), Depth::Rich, Duration::ZERO, "7t");
         let screen = screen_of(&terminal);
         assert_eq!(screen.contains('\u{e0b6}'), caps, "{icons:?}:\n{screen}");
         assert_eq!(screen.contains('\u{e0b4}'), caps, "{icons:?}");
@@ -242,17 +264,17 @@ fn each_set_draws_its_own_marks_in_the_sidebar_and_none_of_another() {
         look_of(IconSet::Nerd),
         Depth::Rich,
         Duration::ZERO,
-        "4",
+        "7",
     ));
     assert!(nerd.contains("\u{f015} Home"), "{nerd}");
     assert!(nerd.contains("\u{f06a} Inbox"), "{nerd}");
-    assert!(nerd.contains("\u{f013} Settings"), "{nerd}");
+    assert!(nerd.contains("\u{f1de} Preferences"), "{nerd}");
     let unicode = screen_of(&drawn(
         &f,
         look_of(IconSet::Unicode),
         Depth::Rich,
         Duration::ZERO,
-        "4",
+        "7",
     ));
     assert!(unicode.contains("⌂ Home") && unicode.contains("◆ Inbox"));
     assert!(unicode.chars().all(|c| !is_private(c)), "{unicode}");
@@ -261,7 +283,7 @@ fn each_set_draws_its_own_marks_in_the_sidebar_and_none_of_another() {
         look_of(IconSet::Ascii),
         Depth::Rich,
         Duration::ZERO,
-        "4",
+        "7",
     ));
     assert!(
         ascii.contains("^ Home") && ascii.contains("! Inbox"),
@@ -283,7 +305,7 @@ fn a_live_session_spins_with_the_clock_and_only_with_motion_outside_ascii() {
             look,
             Depth::Rich,
             Duration::from_millis(millis),
-            "5",
+            &keys_to(super::pages::Page::Sessions),
         ))
     };
     let first = at(IconSet::Unicode, true, 0);
@@ -320,7 +342,7 @@ fn the_theme_does_not_change_the_glyphs() {
         look_of(IconSet::Unicode),
         Depth::Rich,
         Duration::ZERO,
-        "4",
+        "7",
     ));
     let look = Look {
         theme: Theme::Quench,
@@ -328,6 +350,6 @@ fn the_theme_does_not_change_the_glyphs() {
     };
     assert_eq!(
         plain,
-        screen_of(&drawn(&f, look, Depth::Rich, Duration::ZERO, "4"))
+        screen_of(&drawn(&f, look, Depth::Rich, Duration::ZERO, "7"))
     );
 }

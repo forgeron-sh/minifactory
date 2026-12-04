@@ -705,7 +705,7 @@ fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_pro
             vec![
                 key(KeyCode::Enter),
                 // MIS-0006 is the second of the Ready column of the Missions board.
-                ch('4'),
+                ch('7'),
                 key(KeyCode::Right),
                 key(KeyCode::Down),
                 key(KeyCode::Enter),
@@ -773,32 +773,25 @@ fn opened_with(repo: &Repo, keys: Vec<Next>) -> String {
     screen_of(&terminal)
 }
 
+// DEC-0076 has no Project page: `0` is Cost, not built yet, and the facts of the project
+// are on the warning line under the project row.
 #[test]
-fn a_project_opened_from_view_all_without_init_shows_its_page_with_the_commands() {
+fn a_project_opened_from_view_all_without_init_has_no_project_page_and_warns_in_the_sidebar() {
     let repo = Repo::new();
     repo.agent(Some(AGENT));
     let screen = opened_with(&repo, vec![ch('0')]);
-    for word in [
-        "Configuration",
-        "Authority",
-        "Agent",
-        "Rules",
-        "Project drive",
-    ] {
-        assert!(screen.contains(word), "{word}:\n{screen}");
-    }
-    assert!(!screen.contains("Nothing here yet"), "{screen}");
-    assert!(screen.contains("→ minifactory init"), "{screen}");
+    assert!(screen.contains("0 Cost: not built yet"), "{screen}");
+    assert!(!screen.contains("Configuration"), "{screen}");
+    assert!(screen.contains("no authority"), "{screen}");
 }
 
 #[test]
-fn a_project_opened_from_view_all_after_init_shows_its_drive_and_no_unsent() {
+fn a_project_opened_from_view_all_after_init_has_no_warning_line() {
     let repo = Repo::initialised("");
     repo.agent(Some(AGENT_WITH_MODELS));
-    let screen = opened_with(&repo, vec![ch('0')]);
-    assert!(screen.contains("DRV-0001"), "{screen}");
-    assert!(screen.contains("0 unsent"), "{screen}");
-    assert!(!screen.contains("→ minifactory init"), "{screen}");
+    let screen = opened_with(&repo, vec![]);
+    assert!(!screen.contains("no authority"), "{screen}");
+    assert!(!screen.contains("unsent"), "{screen}");
 }
 
 #[test]
@@ -806,7 +799,9 @@ fn a_project_opened_from_view_all_without_authority_warns_on_row_4_of_the_sideba
     let repo = Repo::new();
     repo.agent(Some(AGENT));
     let screen = opened_with(&repo, vec![]);
-    let row = screen.lines().nth(4).unwrap_or_default();
-    // The glyph is the Alert icon of the default icon set.
-    assert!(row.contains("no authority +4 · Project"), "{screen}");
+    // Row 4 of the sidebar, under the top margin of DEC-0081.
+    let row = screen.lines().nth(5).unwrap_or_default();
+    // The glyph is the Alert icon of the default icon set; no page is named after it.
+    assert!(row.contains("no authority +4"), "{screen}");
+    assert!(!row.contains("Project"), "{screen}");
 }

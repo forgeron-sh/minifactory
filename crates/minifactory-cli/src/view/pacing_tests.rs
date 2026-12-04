@@ -157,13 +157,17 @@ fn home_draws_between_25_and_30_frames_in_a_second_and_missions_between_10_and_1
     let (home, _) = play(moving(), &[], SECOND);
     let frames = home.within(SECOND);
     assert!((25..=30).contains(&frames), "Home drew {frames}");
-    let (missions, _) = play(moving(), &['4'], SECOND);
+    let (missions, _) = play(moving(), &['7'], SECOND);
     let frames = missions.within(SECOND);
     assert!((10..=12).contains(&frames), "Missions drew {frames}");
     // Every page but Home is at the slow rate.
-    for page in ['2', '3', '5', '6', '7', '8', '9', '0', ','] {
-        let (other, _) = play(moving(), &[page], SECOND);
-        assert!((10..=12).contains(&other.within(SECOND)), "page {page}");
+    for page in super::pages::Page::ALL {
+        if page == super::pages::Page::Home {
+            continue;
+        }
+        let keys: Vec<char> = super::tests::keys_to(page).chars().collect();
+        let (other, _) = play(moving(), &keys, SECOND);
+        assert!((10..=12).contains(&other.within(SECOND)), "{page:?}");
     }
 }
 
@@ -186,13 +190,13 @@ fn without_motion_the_screen_is_drawn_only_after_a_key_and_a_read() {
     assert_eq!(home.keyed, 2);
     assert_eq!(home.calls.len(), 4, "{:?}", home.calls);
     assert_eq!(reads, 4, "the first reading and three more");
-    let (missions, _) = play(Look::still(), &['4', 'j'], Duration::from_secs(6));
+    let (missions, _) = play(Look::still(), &['7', 'j'], Duration::from_secs(6));
     assert_eq!(missions.calls.len(), 4, "{:?}", missions.calls);
 }
 
 #[test]
 fn the_store_is_read_every_two_seconds_whatever_the_frame_rate() {
-    for (keys, name) in [(&[][..], "Home"), (&['4'][..], "Missions")] {
+    for (keys, name) in [(&[][..], "Home"), (&['7'][..], "Missions")] {
         let (input, reads) = play(moving(), keys, Duration::from_secs(6));
         // The first reading, then one at 2, 4 and 6 seconds.
         assert_eq!(reads, 1 + 3, "{name}");

@@ -141,6 +141,17 @@ pub(super) fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
         }
         Section::Running | Section::Queued | Section::Done => {
             let columns = missions(&snapshot, f.now);
+            if columns.last().is_some_and(|cards| !cards.is_empty()) {
+                // An abandoned mission keeps the board off: the page shows the list.
+                let at = columns
+                    .iter()
+                    .flatten()
+                    .position(|card| card.id == id)
+                    .unwrap_or_else(|| panic!("{id} is not on the Missions list"));
+                let mut keys = typed("7");
+                keys.extend(std::iter::repeat_n(key(KeyCode::Down), at));
+                return keys;
+            }
             let (col, row) = columns
                 .iter()
                 .enumerate()
@@ -151,7 +162,7 @@ pub(super) fn goto(f: &Fixture, section: Section, id: &str) -> Vec<KeyEvent> {
                         .map(|row| (col, row))
                 })
                 .unwrap_or_else(|| panic!("{id} is not on the Missions board"));
-            let mut keys = typed("4");
+            let mut keys = typed("7");
             keys.extend(std::iter::repeat_n(key(KeyCode::Right), col));
             keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
             keys
@@ -619,7 +630,8 @@ pub(super) fn waiting_count(screen: &str) -> String {
 #[test]
 fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     let f = seeded();
-    assert_eq!(waiting_count(&play(&f, Vec::new())), "Inbox 2");
+    // The Inbox counts records (DEC-0076): two missions and the question.
+    assert_eq!(waiting_count(&play(&f, Vec::new())), "Inbox 3");
     let mut steps: VecDeque<Step<'_>> = cat(vec![
         goto(&f, Section::Waiting, "QST-0001"),
         typed("a"),
@@ -650,8 +662,6 @@ fn an_act_on_an_item_that_moved_shows_the_commands_error_then_the_new_state() {
     );
     // The store was read again at once: the question no longer waits.
     assert_eq!(waiting_count(&screen), "Inbox 2");
-    // The count is of missions: the question was on the held mission, which still waits, so
-    // the row is what shows that the question is gone.
     assert!(
         !screen.contains("? QST-0001"),
         "the answered question is listed:\n{screen}"
@@ -1002,10 +1012,10 @@ fn the_next_key_removes_the_panel_and_does_what_it_does_today() {
     let f = with_authority();
     let shown = play(&f, accepting(&f));
     assert!(panel_of(&shown, ACCEPT).is_some(), "{shown}");
-    // `4` goes to Missions: the panel is gone and the page changed.
+    // `7` goes to Missions: the panel is gone and the page changed.
     let f = with_authority();
     let mut keys = accepting(&f);
-    keys.extend(typed("4"));
+    keys.extend(typed("7"));
     let screen = play(&f, keys);
     assert_eq!(panel_of(&screen, ACCEPT), None, "{screen}");
     assert!(screen.contains("Draft"), "the key acted:\n{screen}");
@@ -1303,7 +1313,14 @@ fn each_new_act_is_refused_for_the_five_agent_roles_and_writes_nothing() {
 // MIS-0119 milestone 2: the keys follow the record, wherever it is picked.
 
 use super::app::Mode;
-use super::ticket_tests::{ids_of, opened};
+use super::pages::Layout;
+use super::tests::keys_to;
+use super::ticket_tests::{ids_of, opened, page_of};
+
+/// The keys that open `page` from the start of the view.
+fn keys(page: super::pages::Page) -> Vec<KeyEvent> {
+    typed(&keys_to(page))
+}
 
 type Keys<'a> = &'a [(char, &'a str)];
 
@@ -1330,20 +1347,27 @@ fn places(f: &Fixture, digit: char, id: &str) -> Vec<(&'static str, App)> {
         apps.push(("Inbox", app_after(f, cat(vec![typed("2"), downs(row)]))));
         apps.push(("Home", app_after(f, downs(row))));
     }
+    if digit == '7' {
+        // No page lists a note since DEC-0076: Inbox and its ticket are where it is picked.
+        apps.push(("ticket", opened(f, digit, id)));
+        return apps;
+    }
     let at = ids_of(&snapshot, f.now, digit)
         .iter()
         .position(|(row, _)| row == id)
         .unwrap_or_else(|| panic!("{id} is not on page {digit}"));
     if digit == '4' {
         apps.push(("Missions board", app_after(f, goto(f, Section::Queued, id))));
+        let list = app_after(f, typed("7")).missions_layout_shown() == Layout::List;
+        let toggle = if list { "" } else { "t" };
         apps.push((
             "Missions list",
-            app_after(f, cat(vec![typed("4"), typed("t"), downs(at)])),
+            app_after(f, cat(vec![typed("7"), typed(toggle), downs(at)])),
         ));
     } else {
         apps.push((
             "its page",
-            app_after(f, cat(vec![typed(&digit.to_string()), downs(at)])),
+            app_after(f, cat(vec![keys(page_of(digit)), downs(at)])),
         ));
     }
     apps.push(("ticket", opened(f, digit, id)));
@@ -1381,7 +1405,7 @@ fn every_state() -> Fixture {
 }
 
 /// A running mission that no session works on.
-fn add_running(f: &Fixture) -> MissionId {
+pub(super) fn add_running(f: &Fixture) -> MissionId {
     let (running, milestones) = f.mission("Going", 1);
     f.declare(
         running,
@@ -1406,6 +1430,10 @@ fn every_state_and_the_ledger() -> Fixture {
 /// The keys that put the selection on the row `id` of the page `digit` (the board of
 /// Missions for `4`).
 fn page_to(f: &Fixture, digit: char, id: &str) -> Vec<KeyEvent> {
+    if digit == '7' {
+        // No page lists a note since DEC-0076: a raised alert is reached from the Inbox.
+        return goto(f, Section::Waiting, id);
+    }
     if digit == '4' {
         return goto(f, Section::Queued, id);
     }
@@ -1414,7 +1442,7 @@ fn page_to(f: &Fixture, digit: char, id: &str) -> Vec<KeyEvent> {
         .iter()
         .position(|(row, _)| row == id)
         .unwrap_or_else(|| panic!("{id} is not on page {digit}"));
-    cat(vec![typed(&digit.to_string()), downs(at)])
+    cat(vec![keys(page_of(digit)), downs(at)])
 }
 
 /// Each new act: its name, the keys up to its confirmation, and the act, on a store made
@@ -1457,20 +1485,8 @@ fn new_act_cases(f: &Fixture) -> Vec<(&'static str, Vec<KeyEvent>, Act)> {
             'v',
             Act::Acknowledge { id: id("ALR-0001") },
         ),
-        case(
-            "accept a risk",
-            '7',
-            "RSK-0001",
-            'v',
-            Act::AcceptRisk { id: id("RSK-0001") },
-        ),
-        case(
-            "close",
-            '7',
-            "ALR-0003",
-            'x',
-            Act::Close { id: id("ALR-0003") },
-        ),
+        // An open risk and an acknowledged alert are on no page until Health is built
+        // (DEC-0076): their keys are tested on their ticket only.
         case(
             "abandon a mission",
             '4',
@@ -1602,7 +1618,7 @@ fn an_initiatives_keys_follow_its_status_wherever_it_is_picked() {
             seen.push(place);
         }
     }
-    for place in ["Inbox", "Home", "its page", "ticket"] {
+    for place in ["Inbox", "Home", "ticket"] {
         assert!(seen.contains(&place), "{place} was not tried: {seen:?}");
     }
 }
@@ -1646,7 +1662,7 @@ fn a_notes_keys_follow_its_type_and_status_wherever_it_is_picked() {
             seen.push(place);
         }
     }
-    for place in ["Inbox", "Home", "its page", "ticket"] {
+    for place in ["Inbox", "Home", "ticket"] {
         assert!(seen.contains(&place), "{place} was not tried: {seen:?}");
     }
     // `x` on a raised alert starts nothing, and `v` on an acknowledged one neither.
@@ -1713,7 +1729,7 @@ fn read_only_and_a_project_opened_from_the_selector_bind_none_of_the_new_keys() 
         error: None,
     };
     let mut tried = 0;
-    for (digit, rows) in [('4', ids('4')), ('3', ids('3')), ('7', ids('7'))] {
+    for (digit, rows) in [('4', ids('4')), ('3', ids('3'))] {
         for id in rows {
             for from_selector in [false, true] {
                 // The page, then the ticket of the row.
@@ -1729,7 +1745,7 @@ fn read_only_and_a_project_opened_from_the_selector_bind_none_of_the_new_keys() 
                         .iter()
                         .position(|(row, _)| *row == id)
                         .expect("row");
-                    for event in cat(vec![typed(&digit.to_string()), downs(at)]) {
+                    for event in cat(vec![keys(page_of(digit)), downs(at)]) {
                         app.press(event);
                     }
                     if ticket {
@@ -1887,7 +1903,7 @@ fn play_with_move(
 #[test]
 fn a_record_that_moved_before_y_shows_the_commands_own_error_and_nothing_more_is_written() {
     type Move = fn(&Fixture);
-    let cases: [(&str, Move); 9] = [
+    let cases: [(&str, Move); 7] = [
         ("activate", |f| {
             f.here(|| crate::initiative::activate("INI-0001"))
                 .expect("moved");
@@ -1903,12 +1919,6 @@ fn a_record_that_moved_before_y_shows_the_commands_own_error_and_nothing_more_is
         ("acknowledge", |f| {
             f.here(|| crate::note::acknowledge("ALR-0001"))
                 .expect("moved");
-        }),
-        ("close", |f| {
-            f.here(|| crate::note::close("ALR-0003")).expect("moved");
-        }),
-        ("accept a risk", |f| {
-            f.here(|| crate::note::accept("RSK-0001")).expect("moved");
         }),
         ("abandon a mission", |f| {
             f.here(|| crate::mission::abandon("MIS-0005"))
@@ -1929,7 +1939,7 @@ fn a_record_that_moved_before_y_shows_the_commands_own_error_and_nothing_more_is
     ];
     for (at, (name, between)) in cases.into_iter().enumerate() {
         // The last case finishes INI-0002, whose missions are under way: it is its own act.
-        let finishes_busy = at == 8;
+        let finishes_busy = at == 6;
         let f = plain();
         let (keys, act) = if finishes_busy {
             (
@@ -1963,7 +1973,7 @@ fn a_record_that_moved_before_y_shows_the_commands_own_error_and_nothing_more_is
             moved,
             "{name} #{at}: the view wrote after the move"
         );
-        if at == 7 {
+        if at == 5 {
             assert!(
                 line.contains("SES-") && line.contains("minifactory logs MIS-0005"),
                 "{line}"

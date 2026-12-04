@@ -76,8 +76,9 @@ fn play_live(f: &Fixture, config: &Config, read_only: bool, keys: Vec<KeyEvent>)
     screen_of(&terminal)
 }
 
+/// `<`, which moves the focus between the sidebar and the content (DEC-0082).
 fn tab() -> KeyEvent {
-    key(KeyCode::Tab)
+    key(KeyCode::Char('<'))
 }
 fn up() -> KeyEvent {
     key(KeyCode::Up)
@@ -114,11 +115,12 @@ fn last_line(screen: &str) -> &str {
 fn up_from_the_first_entry_takes_the_focus_to_the_project_row_which_shows_a_chevron() {
     let f = seeded();
     let config = Config::empty();
-    // The project's row is the third row of the sidebar, 32 columns wide at this size.
+    // The project's row is the third row of the sidebar, under the top margin, 32 columns
+    // wide at this size.
     let row = |screen: &str| -> String {
         screen
             .lines()
-            .nth(3)
+            .nth(4)
             .map(|line| line.chars().take(32).collect::<String>())
             .unwrap_or_default()
             .trim_end()
@@ -181,7 +183,7 @@ fn choosing_another_project_shows_its_missions_read_only_and_none_of_the_act_key
         &f,
         &config,
         false,
-        cat(vec![choose_alpha.clone(), typed("4")]),
+        cat(vec![choose_alpha.clone(), typed("7")]),
     );
     assert!(screen.contains("Alpha only mission"), "{screen}");
     assert!(!screen.contains("Running one"), "{screen}");
@@ -189,7 +191,7 @@ fn choosing_another_project_shows_its_missions_read_only_and_none_of_the_act_key
     // The sidebar names the project, and the key line says it is only read.
     let side: String = screen
         .lines()
-        .nth(3)
+        .nth(4)
         .map(|line| line.chars().take(32).collect())
         .unwrap_or_default();
     assert!(side.contains("alpha"), "{side}");
@@ -326,7 +328,7 @@ fn an_unreadable_entry_is_listed_with_its_error_and_does_not_open() {
         cat(vec![
             open_list(),
             vec![down(), enter(), key(KeyCode::Esc)],
-            typed("4"),
+            typed("7"),
         ]),
     );
     assert!(closed.contains("Running one"), "{closed}");
@@ -337,7 +339,7 @@ fn an_unreadable_entry_is_listed_with_its_error_and_does_not_open() {
         &f,
         &config,
         false,
-        cat(vec![open_list(), vec![down(), down(), enter()], typed("4")]),
+        cat(vec![open_list(), vec![down(), down(), enter()], typed("7")]),
     );
     assert!(screen.contains("Alpha only mission"), "{screen}");
 }

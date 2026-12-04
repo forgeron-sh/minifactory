@@ -14,7 +14,7 @@ use super::pages::Page;
 use super::saved::SavedViews;
 use super::screen_tests::{key, screen_of};
 use super::shell_tests::render;
-use super::tests::Fixture;
+use super::tests::{Fixture, shell_keys};
 use super::views::{Field, Filter, ViewPage, defaults};
 
 /// An app over `f` whose views are kept in memory: milestone 3 tests the file.
@@ -55,7 +55,7 @@ fn new_view(name: &str, downs: usize) -> Vec<crossterm::event::KeyEvent> {
 fn the_decisions_page_has_its_five_tabs_with_their_counts_and_pending_keeps_proposed_ones() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     assert_eq!(app.page, Page::Decisions);
     let shown = screen(&app);
     let tabs = line_with(&shown, " Accepted ");
@@ -69,7 +69,7 @@ fn the_decisions_page_has_its_five_tabs_with_their_counts_and_pending_keeps_prop
         assert!(tabs.contains(tab), "{tab}: {tabs}");
     }
     assert!(
-        tabs.contains("[ ] view   n new   e edit   d delete"),
+        tabs.contains("Tab view   n new   e edit   d delete"),
         "{tabs}"
     );
     // The tabs are under the title bar, after a blank row.
@@ -89,7 +89,7 @@ fn the_decisions_page_has_its_five_tabs_with_their_counts_and_pending_keeps_prop
         shown.contains("Accepted one") && shown.contains("Proposed one"),
         "{shown}"
     );
-    press(&mut app, typed("]]"));
+    press(&mut app, shell_keys("]]"));
     let shown = screen(&app);
     assert!(shown.contains("Proposed one"), "{shown}");
     for gone in [
@@ -108,18 +108,18 @@ fn the_decisions_page_has_its_five_tabs_with_their_counts_and_pending_keeps_prop
 fn on_the_missions_board_backlog_leaves_only_draft_and_ready_cards_in_their_columns() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("4"));
+    press(&mut app, shell_keys("4"));
     let all = screen(&app);
     assert!(
         all.contains("In review") && all.contains("Held one"),
         "{all}"
     );
     // Backlog is the third tab.
-    press(&mut app, typed("]]"));
+    press(&mut app, shell_keys("]]"));
     assert_eq!(app.current_index(ViewPage::Missions), 2);
     let shown = screen(&app);
     assert!(
-        line_with(&shown, " Backlog ").contains("[ ] view"),
+        line_with(&shown, " Backlog ").contains("Tab view"),
         "{shown}"
     );
     for kept in ["Draft one", "Ready one", "Running one"] {
@@ -153,42 +153,42 @@ fn on_the_missions_board_backlog_leaves_only_draft_and_ready_cards_in_their_colu
 fn a_view_moves_the_selection_to_the_first_row_and_the_keys_wrap_around() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     press(&mut app, vec![key(KeyCode::Down), key(KeyCode::Down)]);
     assert_eq!(app.cursor().list, 2);
-    // `]` shows Accepted, and the selection returns to its first row.
-    press(&mut app, typed("]"));
+    // Tab shows Accepted, and the selection returns to its first row.
+    press(&mut app, shell_keys("]"));
     assert_eq!(
         (app.current_index(ViewPage::Decisions), app.cursor().list),
         (1, 0)
     );
     press(&mut app, vec![key(KeyCode::Down)]);
     assert_eq!(app.cursor().list, 1);
-    // `[` goes back to All, again on the first row.
-    press(&mut app, typed("["));
+    // Shift-Tab goes back to All, again on the first row.
+    press(&mut app, shell_keys("["));
     assert_eq!(
         (app.current_index(ViewPage::Decisions), app.cursor().list),
         (0, 0)
     );
-    // `f` is `]`, and both wrap: `[` from the first view reaches the last.
-    press(&mut app, vec![key(KeyCode::Down), k('f')]);
+    // Both wrap: Shift-Tab from the first view reaches the last.
+    press(&mut app, vec![key(KeyCode::Down), key(KeyCode::Tab)]);
     assert_eq!(
         (app.current_index(ViewPage::Decisions), app.cursor().list),
         (1, 0)
     );
-    press(&mut app, typed("[["));
+    press(&mut app, shell_keys("[["));
     assert_eq!(app.current_index(ViewPage::Decisions), 4);
-    press(&mut app, typed("]"));
+    press(&mut app, shell_keys("]"));
     assert_eq!(app.current_index(ViewPage::Decisions), 0);
     // Each page keeps its own current view.
-    press(&mut app, typed("]4"));
+    press(&mut app, shell_keys("]4"));
     assert_eq!(app.current_index(ViewPage::Missions), 0);
     // The selected row is the first of the view, on a board too.
-    press(&mut app, typed("t]"));
+    press(&mut app, shell_keys("t]"));
     let first = app.selected().expect("a row");
     assert!(first.starts_with("MIS-"), "{first}");
     press(&mut app, vec![key(KeyCode::Down)]);
-    press(&mut app, typed("]"));
+    press(&mut app, shell_keys("]"));
     assert_eq!(app.cursor().list, 0);
 }
 
@@ -199,14 +199,14 @@ fn the_view_keys_do_nothing_on_a_page_without_views_and_with_a_ticket_open() {
     // Home and Inbox have no tabs.
     for page in ["1", "2"] {
         press(&mut app, typed(page));
-        press(&mut app, typed("]nedf["));
+        press(&mut app, shell_keys("]nedf["));
         assert!(app.editor.is_none(), "{page}");
     }
     // With a ticket open the page behind it is not the one the keys are for.
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     press(&mut app, vec![key(KeyCode::Enter)]);
     assert!(!app.tickets.is_empty());
-    press(&mut app, typed("]n"));
+    press(&mut app, shell_keys("]n"));
     assert!(app.editor.is_none());
     assert_eq!(app.current_index(ViewPage::Decisions), 0);
 }
@@ -215,7 +215,7 @@ fn the_view_keys_do_nothing_on_a_page_without_views_and_with_a_ticket_open() {
 fn n_a_name_one_value_checked_and_enter_adds_a_tab_in_the_accent_colour() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     // The card: the name line, then the values of the page's one field.
     press(&mut app, typed("n"));
     assert!(app.editor.is_some());
@@ -255,7 +255,7 @@ fn n_a_name_one_value_checked_and_enter_adds_a_tab_in_the_accent_colour() {
         "{shown}"
     );
     // Away from it, its tab is drawn in the accent colour, and the defaults are not.
-    press(&mut app, typed("["));
+    press(&mut app, shell_keys("["));
     let terminal = render(&app, 200, 40, true);
     let buffer = terminal.backend().buffer();
     let row = (0..buffer.area.height)
@@ -286,10 +286,10 @@ fn n_a_name_one_value_checked_and_enter_adds_a_tab_in_the_accent_colour() {
 fn e_on_a_default_view_makes_a_copy_and_leaves_the_default_as_it_was() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     let before = app.views_of(ViewPage::Decisions);
     // Accepted is the second tab: its copy opens with its filter checked and a new name.
-    press(&mut app, typed("]e"));
+    press(&mut app, shell_keys("]e"));
     let editor = app.editor.clone().expect("the editor");
     assert_eq!(editor.name, "Accepted copy");
     assert_eq!(editor.editing, None);
@@ -318,7 +318,7 @@ fn e_on_a_default_view_makes_a_copy_and_leaves_the_default_as_it_was() {
 fn d_removes_one_of_the_humans_views_from_the_tabs() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     press(&mut app, new_view("First", 1));
     press(&mut app, new_view("Second", 2));
     assert_eq!(app.views_of(ViewPage::Decisions).len(), 7);
@@ -346,7 +346,7 @@ fn d_removes_one_of_the_humans_views_from_the_tabs() {
         .collect();
     assert_eq!(names, ["First"]);
     // The last of them.
-    press(&mut app, typed("]]]]]d"));
+    press(&mut app, shell_keys("]]]]]d"));
     assert_eq!(app.views_of(ViewPage::Decisions).len(), 5);
     assert!(app.saved.own(ViewPage::Decisions).is_empty());
 }
@@ -355,7 +355,7 @@ fn d_removes_one_of_the_humans_views_from_the_tabs() {
 fn d_on_a_default_view_writes_nothing_and_says_what_to_do() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     for tab in 0..5 {
         press(&mut app, typed("d"));
         let shown = screen(&app);
@@ -365,7 +365,7 @@ fn d_on_a_default_view_writes_nothing_and_says_what_to_do() {
         );
         assert_eq!(app.views_of(ViewPage::Decisions).len(), 5);
         assert_eq!(app.current_index(ViewPage::Decisions), tab);
-        press(&mut app, typed("]"));
+        press(&mut app, shell_keys("]"));
     }
     assert!(app.saved.own(ViewPage::Decisions).is_empty());
 }
@@ -374,7 +374,7 @@ fn d_on_a_default_view_writes_nothing_and_says_what_to_do() {
 fn an_empty_name_and_the_name_of_another_view_are_refused_on_the_card_and_nothing_is_kept() {
     let f = ledger();
     let mut app = app_of(&f);
-    press(&mut app, typed("8"));
+    press(&mut app, shell_keys("8"));
     // Empty, and only spaces.
     press(&mut app, typed("n"));
     press(&mut app, vec![key(KeyCode::Enter)]);
@@ -425,7 +425,7 @@ fn with_a_mission_in_problem_selected_d_is_the_act_and_the_hint_says_done() {
     let f = acting();
     let mut app = app_of(&f);
     // A view of the human's, which keeps the missions in problem, is the current one.
-    press(&mut app, typed("4"));
+    press(&mut app, shell_keys("4"));
     press(&mut app, new_view("Stuck", 6));
     assert_eq!(app.views_of(ViewPage::Missions).len(), 6);
     assert_eq!(app.current_index(ViewPage::Missions), 5);
@@ -451,7 +451,7 @@ fn with_a_mission_in_problem_selected_d_is_the_act_and_the_hint_says_done() {
     assert_eq!(app.press(k('y')), Flow::Carry(expected));
     assert_eq!(app.saved.own(ViewPage::Missions).len(), 1);
     // With a mission that has no such act selected, `d` is a view's again.
-    press(&mut app, typed("]"));
+    press(&mut app, shell_keys("]"));
     press(&mut app, vec![key(KeyCode::Left), key(KeyCode::Left)]);
     assert_eq!(app.selected().as_deref(), Some("MIS-0005"));
     let shown = screen(&app);

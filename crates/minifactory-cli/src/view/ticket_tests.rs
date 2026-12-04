@@ -6,15 +6,29 @@ use minifactory_model::Timestamp;
 
 use super::act_tests::{cat, k, play, typed};
 use super::app::App;
-use super::ledger::{decisions, drives, initiatives, notes, questions};
+use super::ledger::{decisions, drives, initiatives};
 use super::ledger_tests::ledger;
 use super::model::{Snapshot, read};
-use super::pages::{missions, sessions};
+use super::pages::{Page, inbox, missions, sessions};
 use super::screen_tests::{key, screen_of};
 use super::shell_tests::{app_of, press_all, render};
-use super::tests::Fixture;
+use super::tests::{Fixture, keys_to};
 use super::ticket::Kind;
 use crossterm::event::KeyCode;
+
+/// The page that `digit` named before DEC-0076, as these tests still name them: `9`, the
+/// Questions page, is the Inbox, which lists the open questions.
+pub(super) fn page_of(digit: char) -> Page {
+    match digit {
+        '2' | '9' => Page::Inbox,
+        '3' => Page::Initiatives,
+        '4' => Page::Missions,
+        '5' => Page::Sessions,
+        '6' => Page::Drives,
+        '8' => Page::Decisions,
+        other => panic!("no page {other}"),
+    }
+}
 
 /// The ids of the rows of the page `digit`, in the order the list layout shows them.
 pub(super) fn ids_of(snapshot: &Snapshot, now: Timestamp, digit: char) -> Vec<(String, String)> {
@@ -38,15 +52,12 @@ pub(super) fn ids_of(snapshot: &Snapshot, now: Timestamp, digit: char) -> Vec<(S
             .iter()
             .map(|row| pair(&row.id, &row.name))
             .collect(),
-        '7' => notes(snapshot, now)
-            .iter()
-            .map(|row| pair(&row.id, &row.title))
-            .collect(),
         '8' => decisions(snapshot)
             .iter()
             .map(|row| pair(&row.id, &row.title))
             .collect(),
-        '9' => questions(snapshot, now)
+        // Questions have no page of their own any more: the open ones are in the Inbox.
+        '2' | '9' => inbox(snapshot, now)
             .iter()
             .map(|row| pair(&row.id, &row.title))
             .collect(),
@@ -63,7 +74,7 @@ pub(super) fn open_keys(f: &Fixture, digit: char, needle: &str) -> Vec<KeyEvent>
         .iter()
         .position(|(id, title)| id == needle || title == needle)
         .unwrap_or_else(|| panic!("{needle} is not on page {digit}: {rows:?}"));
-    let mut keys = typed(&digit.to_string());
+    let mut keys = typed(&keys_to(page_of(digit)));
     if matches!(digit, '4' | '5') {
         keys.push(k('t'));
     }
@@ -74,8 +85,41 @@ pub(super) fn open_keys(f: &Fixture, digit: char, needle: &str) -> Vec<KeyEvent>
 
 pub(super) fn opened(f: &Fixture, digit: char, needle: &str) -> App {
     let mut app = app_of(f);
-    f.here(|| press_all(&mut app, open_keys(f, digit, needle)));
+    open_into(f, &mut app, digit, needle);
     app
+}
+
+/// Opens the ticket of `needle` in `app`: from its row of the page `digit`, or, for a note
+/// (`7`) or an answered question (`9`), which no page lists since DEC-0076, as a link of
+/// another ticket opens it.
+pub(super) fn open_into(f: &Fixture, app: &mut App, digit: char, needle: &str) {
+    let snapshot = read(&f.store, f.now).expect("reads");
+    let listed = digit != '7'
+        && ids_of(&snapshot, f.now, digit)
+            .iter()
+            .any(|(id, title)| id == needle || title == needle);
+    if listed {
+        f.here(|| press_all(app, open_keys(f, digit, needle)));
+        return;
+    }
+    let ledger = &snapshot.ledger;
+    let id = ledger
+        .notes
+        .iter()
+        .find(|note| note.id == needle || note.title == needle)
+        .map(|note| note.id.clone())
+        .or_else(|| {
+            ledger
+                .questions
+                .iter()
+                .find(|question| {
+                    question.id.to_string() == needle || question.first_line() == needle
+                })
+                .map(|question| question.id.to_string())
+        })
+        .unwrap_or_else(|| panic!("{needle} is no note or question"));
+    let ticket = super::ticket::Ticket::open(&app.snapshot, &id).expect("a ticket");
+    app.tickets.push(ticket);
 }
 
 /// The rows of `screen` that are inside the card, which starts at `top` and `left`.
@@ -100,7 +144,6 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
         ('6', "project drive", Kind::Drive, "▣", "project drive"),
         ('8', "Proposed one", Kind::Decision, "◇", "Proposed one"),
         ('9', "Which grammar?", Kind::Question, "◆", "Which grammar?"),
-        ('9', "Which format?", Kind::Question, "✓", "Which format?"),
         (
             '3',
             "Active initiative",
@@ -115,8 +158,6 @@ fn enter_opens_the_ticket_of_each_kind_with_its_glyph_and_title_on_the_first_lin
             "○",
             "Draft initiative",
         ),
-        ('7', "a live debt", Kind::Note, "✎", "a live debt"),
-        ('7', "a live alert", Kind::Note, "✎", "a live alert"),
     ];
     for (digit, needle, kind, glyph, title) in cases {
         let app = opened(&f, digit, needle);
@@ -227,7 +268,7 @@ fn the_current_tab_is_the_one_highlighted() {
     let marked: String = (0..buffer.area.height)
         .flat_map(|y| (0..buffer.area.width).map(move |x| (x, y)))
         .filter(|(x, y)| {
-            buffer[(*x, *y)].bg == ratatui::style::Color::Indexed(237) && *y == 7 && *x > 4
+            buffer[(*x, *y)].bg == ratatui::style::Color::Indexed(237) && *y == 8 && *x > 4
         })
         .map(|(x, y)| buffer[(x, y)].symbol().to_owned())
         .collect();
@@ -782,7 +823,7 @@ fn read_only_binds_no_act_key_on_any_ticket() {
             }
             // Read-only: no key starts anything, and the key line binds none.
             let mut app = app_of(&f).read_only();
-            f.here(|| press_all(&mut app, open_keys(&f, digit, row)));
+            open_into(&f, &mut app, digit, row);
             assert_eq!(app.tickets.len(), 1, "{row}");
             assert!(app.keys().is_empty(), "{row}: the key line binds none");
             for act in "avxudh".chars() {
