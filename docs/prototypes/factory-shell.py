@@ -23,9 +23,10 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
   Releases      a version gathers deliveries and missions; bump and notes from the deltas
   Signals       rates with their sample and percentile basis, measures, cost, clusters,
                 and the optimizer's proposals
-  Checks        the jobs of checks.toml on a mission's merged result, run by the reviewer's
-                session in the cloud: side by side, after what they need, or skipped by
-                their condition; a failure goes back to the coder with a brief
+  Checks        the coder is done: minifactory opens a pull request with its text, GitHub
+                Actions runs the jobs (side by side, after what they need, or skipped by
+                their condition); a failure goes back to the coder, a pass calls the
+                reviewer, and a valid review merges the pull request
   Questions     routed to an agent first, then to the human; closing one says what the
                 answer becomes: local, a decision, a note or a ticket
   Notes         knowledge only: traps, notes, research, watch
@@ -63,7 +64,7 @@ ASCII = "--ascii" in sys.argv
 NERD = not ASCII and "--plain" not in sys.argv
 
 G = {
-    "draft": "◌", "ready": "○", "running": "◍", "review": "◉", "done": "●", "held": "‖",
+    "draft": "◌", "ready": "○", "running": "◍", "checks": "◐", "review": "◉", "done": "●", "held": "‖",
     "problem": "✕", "needs": "◆", "check": "✓", "fail": "✗", "wait": "◆", "dot": "·",
     "on": "▮", "off": "▯", "box": "☐", "boxed": "☑", "decision": "◇", "file": "▤",
     "model": "◎", "drive": "▣", "dir_open": "▾", "dir_shut": "▸", "home": "⌂", "session": "▸", "note": "✎", "arrow": "›", "lane": "≡",
@@ -77,7 +78,7 @@ G = {
 }
 if ASCII:
     G.update({
-        "draft": ".", "ready": "o", "running": "~", "review": "@", "done": "*", "held": "|",
+        "draft": ".", "ready": "o", "running": "~", "checks": "%", "review": "@", "done": "*", "held": "|",
         "problem": "x", "needs": "!", "check": "v", "fail": "x", "wait": "w", "dot": "-",
         "on": "#", "off": ".", "box": "[ ]", "boxed": "[x]", "decision": "<>", "file": "#",
         "model": "@", "drive": "D", "dir_open": "v", "dir_shut": ">", "home": "^", "session": ">", "note": "n", "arrow": ">", "lane": "=",
@@ -101,7 +102,7 @@ if NERD:
         "user": "\uf007", "cap_l": "\ue0b6", "cap_r": "\ue0b4", "bolt": "\uf0e7",
     })
 else:
-    G.update({"branch": "", "merge": G["check"], "commit": G["dot"], "host": G["home"], "clock": G["wait"],
+    G.update({"branch": "", "merge": "⎇" if not ASCII else "Y", "commit": G["dot"], "host": G["home"], "clock": G["wait"],
               "user": G["session"], "cap_l": "", "cap_r": "", "bolt": G["dot"]})
 
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
@@ -139,10 +140,9 @@ LOGS = {
               "Writing tests first: tests/greet.rs", "cargo test: 3 failed (expected)",
               "Implementing greet in src/lib.rs", "cargo test: 6 passed", "git commit -m 'greet'",
               "minifactory milestone done MIL-{n}"],
-    "reviewer": ["Reading mission and report.md", "Merging master into the branch: clean",
-                 "minifactory checks --record: 9 jobs on the merged result", "Replaying checklist line 1",
+    "reviewer": ["Reading mission and report.md",                  "Checks of the pull request passed: reviewing", "Replaying checklist line 1",
                  "Checking the touches against the diff", "Writing review.md", "minifactory review valid"],
-    "fix": ["Reading fix-brief-1.md: checks failed on the merged result (CHK-0043)",
+    "fix": ["Reading FIX-0004: run #213 failed, test (stable), log attached",
             "minifactory fix start FIX-0004", "lone_cr_is_a_line_end: 'a\\rb' gives 1 line, wants 2",
             "Ending a line on a lone CR in src/lib.rs", "cargo +stable test: 17 passed",
             "cargo +1.80 test: 17 passed", "git commit -m 'Count a lone CR as a line end'",
@@ -165,7 +165,7 @@ def ses(sid, mission, role, state, dur="", how="", start=None, log="coder"):
 SESSIONS = [
     ses("SES-0027", "MIS-0003", "coder", "running", start=NOW - 18, log="fix"),
     ses("SES-0024", "MIS-0008", "coder", "running", start=NOW - 42, log="merge"),
-    ses("SES-0026", "MIS-0010", "reviewer", "running", start=NOW - 31, log="reviewer"),
+    ses("SES-0026", "MIS-0010", "coder", "ended", "1m14s", "exited 0: fix round 1 pushed"),
     ses("SES-0023", "MIS-0008", "coder", "waiting", "21s", "waiting on QST-0002", log="merge"),
     ses("SES-0022", "MIS-0008", "reviewer", "ended", "25s", "exited 0", log="reviewer"),
     ses("SES-0020", "MIS-0008", "coder", "ended", "1m02s", "exited 0"),
@@ -177,75 +177,80 @@ SESSIONS = [
     ses("SES-0005", "MIS-0003", "coder", "ended", "2m10s", "exited 0"),
 ]
 
-# What .minifactory/checks.toml says (DEC-0023, grown into jobs): jobs run side by side
-# unless one needs another, `if` skips a job whose condition is false, a matrix runs a job
-# once per value. The reviewer's session runs them on the merged result; the CLI records it.
-CHECKS_TOML = [
-    "# .minifactory/checks.toml",
-    "[job.fmt]",
-    'run = ["cargo", "fmt", "--check"]',
-    "",
-    "[job.clippy]",
-    'run = ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]',
-    "",
-    "[job.build]",
-    'run = ["cargo", "build", "--locked"]',
-    "",
-    "[job.deny]",
-    "if = \"changed('Cargo.lock')\"",
-    'run = ["cargo", "deny", "check"]',
-    "",
-    "[job.test]",
-    'needs = ["build"]',
-    'matrix.toolchain = ["stable", "1.80"]',
-    'run = ["cargo", "+${toolchain}", "test", "--locked"]',
-    "timeout_seconds = 600",
-    "",
-    "[job.doc]",
-    'needs = ["build"]',
-    'run = ["cargo", "doc", "--no-deps"]',
-    "",
-    "[job.bench]",
-    'needs = ["test"]',
-    "if = \"changed('src/lib.rs')\"",
-    'run = ["hyperfine", "--export-json", "drive/bench.json", "target/release/greet World"]',
-    "",
-    "[job.outcome]",
-    'needs = ["test"]',
-    'if = "mission.outcome_review"',
-    'run = ["minifactory", "outcome", "record"]',
+# The project's GitHub workflow is the gate: minifactory opens a pull request when the coder
+# is done, GitHub Actions runs the jobs on the merged result (refs/pull/N/merge), a failure
+# goes back to the coder, a pass calls the reviewer, and a valid review merges the pull request.
+CI_YML = [
+    "# .github/workflows/ci.yml",
+    "on: pull_request",
+    "jobs:",
+    "  fmt:",
+    "    runs-on: ubuntu-latest",
+    "    steps: [checkout, run: cargo fmt --check]",
+    "  clippy:",
+    "    runs-on: ubuntu-latest",
+    "    steps: [checkout, rust-cache, run: cargo clippy --all-targets -- -D warnings]",
+    "  build:",
+    "    runs-on: ubuntu-latest",
+    "    steps: [checkout, rust-cache, run: cargo build --locked]",
+    "  deny:",
+    "    if: needs.changes.outputs.lockfile == 'true'",
+    "    steps: [checkout, run: cargo deny check]",
+    "  test:",
+    "    needs: build",
+    "    strategy:",
+    "      matrix: {toolchain: [stable, '1.80']}",
+    "    steps: [checkout, rust-cache, run: cargo +${{ matrix.toolchain }} test --locked]",
+    "  doc:",
+    "    needs: build",
+    "    steps: [checkout, rust-cache, run: cargo doc --no-deps]",
+    "  bench:",
+    "    needs: test",
+    "    if: contains(github.event.pull_request.labels.*.name, 'perf')",
+    "    steps: [checkout, run: hyperfine ...]",
+    "  outcome:",
+    "    needs: test",
+    "    if: contains(github.event.pull_request.labels.*.name, 'outcome-review')",
+    "    steps: [checkout, run: minifactory outcome record]",
 ]
 CHECK_CMD = {"fmt": "cargo fmt --check", "clippy": "cargo clippy --all-targets -- -D warnings",
              "build": "cargo build --locked", "deny": "cargo deny check", "test": "cargo +{m} test --locked",
-             "doc": "cargo doc --no-deps", "bench": "hyperfine --export-json drive/bench.json ...",
+             "doc": "cargo doc --no-deps", "bench": "hyperfine --export-json bench.json ...",
              "outcome": "minifactory outcome record"}
 CHECK_NEEDS = {"test": ["build"], "doc": ["build"], "bench": ["test"], "outcome": ["test"]}
-CHECK_IF = {"deny": "changed('Cargo.lock')", "bench": "changed('src/lib.rs')", "outcome": "mission.outcome_review"}
+CHECK_IF = {"deny": "Cargo.lock changed", "bench": "the pull request is labelled perf",
+            "outcome": "the pull request is labelled outcome-review"}
 CHECK_STYLE = {"passed": "green", "failed": "red", "running": "yellow", "queued": "dim", "skipped": "faint",
                "cancelled": "faint", "stale": "orange"}
 CHECK_LOG = {
     "fmt": ["Checking formatting of 4 files", "ok"],
     "clippy": ["Checking greet v0.3.0", "Finished `dev` profile in 38.2s", "0 warnings"],
-    "build": ["Compiling greet v0.3.0", "Finished `dev` profile [unoptimized + debuginfo] in 1m09s"],
+    "build": ["Restored cache key v1-rust-ubuntu-9f2c (hit)", "Compiling greet v0.3.0",
+              "Finished `dev` profile [unoptimized + debuginfo] in 41s"],
     "test": ["Finished `test` profile in 4.1s", "Running unittests src/lib.rs", "running 14 tests",
              "test greet::tests::greets_world ... ok", "test count::tests::words_ascii ... ok",
              "test count::tests::words_unicode ... ok", "test count::tests::crlf_one_line_end ... ok",
              "test result: ok. 14 passed; 0 failed"],
     "doc": ["Documenting greet v0.3.0", "Finished in 16.8s", "Generated target/doc/greet/index.html"],
     "bench": ["Benchmark 1: target/release/greet World", "Time (mean ± σ): 1.2 ms ± 0.1 ms",
-              "against master: 1.03 ± 0.05 times faster", "wrote drive/bench.json"],
+              "against master: 1.03 ± 0.05 times faster"],
 }
-CHECK_FAIL_LOG = ["Finished `test` profile in 4.0s", "Running tests/crlf.rs", "running 3 tests",
-                  "test crlf_one_line_end ... ok", "test crlf_mixed_with_lf ... ok",
-                  "test lone_cr_is_a_line_end ... FAILED", "",
-                  "---- lone_cr_is_a_line_end stdout ----",
-                  "thread 'lone_cr_is_a_line_end' panicked at tests/crlf.rs:31:5:",
-                  "assertion `left == right` failed", "  left: 1", " right: 2",
-                  "test result: FAILED. 2 passed; 1 failed"]
+CHECK_FAIL_LOG = {
+    "test": ["Finished `test` profile in 4.0s", "Running tests/crlf.rs", "running 3 tests",
+             "test crlf_one_line_end ... ok", "test crlf_mixed_with_lf ... ok",
+             "test lone_cr_is_a_line_end ... FAILED", "",
+             "---- lone_cr_is_a_line_end stdout ----",
+             "thread 'lone_cr_is_a_line_end' panicked at tests/crlf.rs:31:5:",
+             "assertion `left == right` failed", "  left: 1", " right: 2",
+             "test result: FAILED. 2 passed; 1 failed"],
+    "clippy": ["Checking greet v0.3.0", "error: this `if` has identical blocks",
+               "  --> src/count.rs:44:9", "   = note: `-D clippy::if-same-then-else` implied by `-D warnings`",
+               "error: could not compile `greet` (lib) due to 1 previous error"],
+}
 
 
 def check_jobs(states, durs, why=None):
-    """The jobs of one run, in the order of checks.toml; test runs once per toolchain."""
+    """The jobs of one run, in the order of the workflow; test runs once per toolchain."""
     jobs = []
     for name, label, matrix in [("fmt", "fmt", None), ("clippy", "clippy", None), ("build", "build", None),
                                 ("deny", "deny", None), ("test", "test (stable)", "stable"),
@@ -253,8 +258,8 @@ def check_jobs(states, durs, why=None):
                                 ("outcome", "outcome", None)]:
         st = states.get(label, "passed")
         log = CHECK_LOG.get(name, [])
-        if st == "failed" and name == "test":
-            log = CHECK_FAIL_LOG
+        if st == "failed":
+            log = CHECK_FAIL_LOG[name]
         elif st in ("skipped", "cancelled", "queued"):
             log = []
         jobs.append({"name": name, "label": label, "state": st, "dur": durs.get(label, ""),
@@ -263,47 +268,69 @@ def check_jobs(states, durs, why=None):
     return jobs
 
 
-SKIP_DENY = {"deny": "if changed('Cargo.lock') was false"}
-SKIP_OUT = {"outcome": "if mission.outcome_review was false"}
+SKIPS = {"deny": "skipped: Cargo.lock did not change", "bench": "skipped: the pull request is not labelled perf",
+         "outcome": "skipped: the pull request is not labelled outcome-review"}
+DONE = {"fmt": "12s", "clippy": "48s", "build": "52s", "test (stable)": "21s", "test (1.80)": "24s", "doc": "19s"}
+SKIPPED = {"deny": "skipped", "bench": "skipped", "outcome": "skipped"}
 CHECK_RUNS = [
-    {"id": "CHK-0044", "mission": "MIS-0010", "state": "running", "start": NOW - 31, "dur": "",
-     "commit": "4f0c9e1", "base": "master d83065c", "head": "9ab31f0", "session": "SES-0026",
-     "setup": "clone 9s, merge 1s, cargo cache restored",
-     "jobs": check_jobs({"deny": "skipped", "test (stable)": "running", "test (1.80)": "running", "bench": "queued",
+    {"id": "#214", "mission": "MIS-0010", "pr": 61, "state": "running", "start": NOW - 31, "dur": "",
+     "head": "9ab31f0", "base": "master d83065c", "push": "coder SES-0026, fix round 1",
+     "then": "the reviewer starts when it passes",
+     "jobs": check_jobs({**SKIPPED, "test (stable)": "running", "test (1.80)": "running", "doc": "running",
                          "outcome": "skipped"},
-                        {"fmt": "3s", "clippy": "41s", "build": "1m12s", "doc": "18s"}, {**SKIP_DENY, **SKIP_OUT})},
-    {"id": "CHK-0043", "mission": "MIS-0003", "state": "failed", "dur": "2m31s",
-     "commit": "c41d07b", "base": "master d83065c", "head": "e5a8f12", "session": "SES-0006",
-     "setup": "clone 8s, merge 1s, cargo cache restored",
-     "jobs": check_jobs({"deny": "skipped", "test (stable)": "failed", "test (1.80)": "failed", "bench": "cancelled",
-                         "outcome": "skipped"},
-                        {"fmt": "2s", "clippy": "39s", "build": "1m08s", "test (stable)": "6s", "test (1.80)": "7s",
-                         "doc": "17s"},
-                        {**SKIP_DENY, **SKIP_OUT, "bench": "test failed, so a job that needs it does not run"}),
-     "diagnosis": {"by": "reviewer SES-0006", "brief": "FIX-0004", "to": "coder SES-0027, resumed",
-                   "cause": "lines() ends a line on CRLF and LF, not on a lone CR. QST-0005 answered that a lone "
-                            "CR is a line end, and master's tests/crlf.rs asks for it since MIS-0005.",
-                   "items": ["Make lines() end a line on a lone CR, as on LF and CRLF",
-                             "Keep CRLF one line end: crlf_one_line_end must still pass",
-                             "Run cargo test on both toolchains before fix done"]}},
-    {"id": "CHK-0042", "mission": "MIS-0010", "state": "stale", "dur": "2m02s",
-     "commit": "52d7e10", "base": "master d83065c", "head": "71bc0aa", "session": "SES-0025",
-     "setup": "clone 9s, merge 1s, cargo cache restored", "note": "the branch moved to 9ab31f0: this run does not count",
-     "jobs": check_jobs({"deny": "skipped", "outcome": "skipped"},
-                        {"fmt": "3s", "clippy": "40s", "build": "1m10s", "test (stable)": "5s", "test (1.80)": "6s",
-                         "doc": "17s", "bench": "21s"}, {**SKIP_DENY, **SKIP_OUT})},
-    {"id": "CHK-0041", "mission": "MIS-0007", "state": "passed", "dur": "2m05s",
-     "commit": "a1b2c3d", "base": "master 69b9751", "head": "3e4f5a6", "session": "SES-0021",
-     "setup": "clone 8s, merge 1s, cargo cache restored",
-     "jobs": check_jobs({"deny": "skipped", "outcome": "skipped"},
-                        {"fmt": "2s", "clippy": "37s", "build": "1m06s", "test (stable)": "5s", "test (1.80)": "6s",
-                         "doc": "16s", "bench": "20s"}, {**SKIP_DENY, **SKIP_OUT})},
-    {"id": "CHK-0040", "mission": "MIS-0008", "state": "cancelled", "dur": "11s",
-     "commit": "-", "base": "master d83065c", "head": "b7c8d9e", "session": "SES-0022",
-     "setup": "clone 9s, merge: CONFLICT in src/lib.rs", "note": "the merge conflicted: the mission went back to its coder (DEC-0042)",
-     "jobs": check_jobs({label: "cancelled" for label in ["fmt", "clippy", "build", "deny", "test (stable)", "test (1.80)",
-                                                          "doc", "bench", "outcome"]}, {})},
+                        {"fmt": "11s", "clippy": "47s", "build": "55s"}, SKIPS)},
+    {"id": "#213", "mission": "MIS-0003", "pr": 59, "state": "failed", "dur": "1m38s",
+     "head": "e5a8f12", "base": "master d83065c", "push": "coder SES-0005",
+     "then": "sent back to the coder: FIX-0004, SES-0027 resumed",
+     "jobs": check_jobs({**SKIPPED, "test (stable)": "failed", "test (1.80)": "failed"}, DONE,
+                        {**SKIPS, "bench": "skipped: test failed and bench needs it"}),
+     "sent": {"fix": "FIX-0004", "to": "coder SES-0027, resumed", "job": "test (stable)",
+              "line": "tests/crlf.rs:31: lone_cr_is_a_line_end: left 1, right 2"}},
+    {"id": "#212", "mission": "MIS-0010", "pr": 61, "state": "failed", "dur": "1m21s",
+     "head": "71bc0aa", "base": "master d83065c", "push": "coder SES-0025",
+     "then": "sent back to the coder: FIX-0005, fixed in 9ab31f0",
+     "jobs": check_jobs({**SKIPPED, "clippy": "failed"}, {**DONE, "clippy": "39s"}, SKIPS),
+     "sent": {"fix": "FIX-0005", "to": "coder SES-0026, resumed", "job": "clippy",
+              "line": "src/count.rs:44: this `if` has identical blocks"}},
+    {"id": "#211", "mission": "MIS-0007", "pr": 58, "state": "passed", "dur": "1m44s",
+     "head": "3e4f5a6", "base": "master 69b9751", "push": "coder SES-0019",
+     "then": "reviewer SES-0021 valid, pull request merged as a1b2c3d",
+     "jobs": check_jobs({**SKIPPED, "bench": "passed"}, {**DONE, "bench": "18s"},
+                        {**SKIPS, "bench": ""})},
+    {"id": "#209", "mission": "MIS-0008", "pr": 60, "state": "cancelled", "dur": "-",
+     "head": "b7c8d9e", "base": "master d83065c", "push": "coder SES-0020",
+     "then": "the pull request conflicts with master: back to the coder (DEC-0042)",
+     "jobs": check_jobs({label: "cancelled" for label in ["fmt", "clippy", "build", "deny", "test (stable)",
+                                                          "test (1.80)", "doc", "bench", "outcome"]}, {},
+                        {label: "GitHub builds no merge ref for a pull request that conflicts"
+                         for label in ["fmt", "clippy", "build", "deny", "test (stable)", "test (1.80)", "doc",
+                                       "bench", "outcome"]})},
 ]
+# The pull request minifactory opens for a mission: the title and body it writes from the
+# mission and the coder's report, and where the pull request stands.
+PULLS = {
+    "MIS-0010": {"number": 61, "state": "open", "title": "MIS-0010 Count words in Unicode text",
+                 "labels": ["minifactory", "full lane"], "review": "waits for the checks",
+                 "body": ["Count words by Unicode word boundaries, so that accented and non-Latin text is counted "
+                          "like ASCII.", "",
+                          "Milestones: MIL-0011 Unicode word boundaries, MIL-0013 Tests.",
+                          "Closes DEF-0001. Map: ~ FEAT-0004.",
+                          "Report: words split on UAX #29 boundaries; 6 new tests on French, Greek and Japanese text.",
+                          "Fix round 1: clippy found identical branches in src/count.rs (run #212)."]},
+    "MIS-0003": {"number": 59, "state": "open", "title": "MIS-0003 Fix CRLF input",
+                 "labels": ["minifactory", "light lane"], "review": "not yet: checks failed",
+                 "body": ["Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the "
+                          "same counts.", "", "Closes DEF-0002, ALR-0001. Map: ~ FEAT-0003.",
+                          "Fix round 1 in progress: run #213 failed on lone_cr_is_a_line_end."]},
+    "MIS-0008": {"number": 60, "state": "open", "title": "MIS-0008 Greet with Greetings",
+                 "labels": ["minifactory", "light lane"], "review": "not yet: the pull request conflicts",
+                 "body": ['Change greet in src/lib.rs to return "Greetings, <name>!".', "",
+                          "Map: ~ FEAT-0001.", "Merge round 1: master changed greet in MIS-0007; QST-0002 asked which."]},
+    "MIS-0007": {"number": 58, "state": "merged", "title": "MIS-0007 Greet with Yo",
+                 "labels": ["minifactory", "light lane"], "review": "valid, by reviewer SES-0021",
+                 "body": ["Make greet return \"Yo, <name>!\".", "", "Merged by minifactory as a1b2c3d (squash), "
+                          "on the reviewer's valid verdict."]},
+}
 
 
 def checks_of(mid):
@@ -357,7 +384,8 @@ MISSIONS = [
                      ("frame", "80 columns, first try", "4b0d3f2", False,
                       ["  42 318 1904 a.txt", "  7 51 260 notes.txt"]),
                  ]}},
-    {"id": "MIS-0010", "title": "Count words in Unicode text", "state": "review", "lane": "full",
+    {"id": "MIS-0010", "title": "Count words in Unicode text", "state": "checks", "lane": "full",
+     "round": "fix round 1",
      "diff": "medium", "age": "3m",
      "body": "Count words by Unicode word boundaries, so that accented and non-Latin text is counted like ASCII.",
      "milestones": [("MIL-0011", True, "Unicode word boundaries"), ("MIL-0013", True, "Tests")],
@@ -549,7 +577,7 @@ WORKSPACE_STYLE = {"active": "yellow", "in review": "accent", "settled": "green"
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
     "deliveries": [("state", ["draft", "active", "done", "abandoned"])],
-    "missions": [("state", ["draft", "ready", "running", "review", "outcome", "done"]), ("lane", ["light", "full"]),
+    "missions": [("state", ["draft", "ready", "running", "checks", "review", "outcome", "done"]), ("lane", ["light", "full"]),
                  ("diff", ["low", "medium", "high"])],
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"])],
@@ -568,7 +596,7 @@ VIEW_FIELDS = {
 DEFAULT_VIEWS = {
     "deliveries": [("All", {}), ("Active", {"state": {"active"}}), ("Draft", {"state": {"draft"}}),
                     ("Done", {"state": {"done"}})],
-    "missions": [("All", {}), ("Active", {"state": {"running", "review", "outcome"}}), ("Backlog", {"state": {"draft", "ready"}}),
+    "missions": [("All", {}), ("Active", {"state": {"running", "checks", "review", "outcome"}}), ("Backlog", {"state": {"draft", "ready"}}),
                  ("Needs you", {"_needs": {True}}), ("Done", {"state": {"done"}})],
     "sessions": [("All", {}), ("Running", {"state": {"running"}}), ("Waiting", {"state": {"waiting"}}),
                  ("Ended", {"state": {"ended"}}), ("Failed", {"state": {"failed"}})],
@@ -1024,7 +1052,7 @@ MIN_SAMPLE = 50
 # What the factory costs, from the CLI's log and the model provider's usage: per mission, per
 # role, and per delivery against the appetite its pitch set.
 COST = {"per_mission": series(3.9, 2.6, 0.4, 8, 12), "tokens": "1.9 M tokens a mission", "month": "$212 this month",
-        "machine": "41 min of checks today",
+        "machine": "CI on GitHub's free runners",
         "roles": [("coder", 61), ("reviewer", 18), ("fixer", 9), ("author", 5), ("steward", 4), ("optimizer", 3)],
         "deliveries": [("DLV-0003", "Command line", 9.4, 12.0), ("DLV-0002", "Counting", 7.8, 6.0),
                        ("DLV-0001", "Greetings", 11.2, 15.0)]}
@@ -1156,7 +1184,7 @@ DRIVES = [
 G["delivery"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
 G["initiative"] = "\uf140" if NERD else ("◎" if not ASCII else "O")
 G["ticket"] = "\uf02b" if NERD else ("◇" if not ASCII else "t")
-G["checks"] = "\uf144" if NERD else ("▷" if not ASCII else "C")
+G["ci"] = "\uf144" if NERD else ("▷" if not ASCII else "C")
 for _k, _g, _a, _n in [("passed", "✓", "v", "\uf00c"), ("failed", "✗", "x", "\uf00d"), ("queued", "○", "o", "\uf10c"),
                        ("skipped", "⊘", "-", "\uf05e"), ("cancelled", "✕", "x", "\uf05c"), ("stale", "◌", ".", "\uf017")]:
     G["c_" + _k] = _n if NERD else (_g if not ASCII else _a)
@@ -1183,7 +1211,7 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        ("releases", G["release"], "Releases"),
        # the factory itself: what runs, where, what it costs, what it keeps
        (None, "", "Factory"),
-       ("sessions", G["session"], "Sessions"), ("checks", G["checks"], "Checks"), ("signals", G["signal"], "Signals"),
+       ("sessions", G["session"], "Sessions"), ("checks", G["ci"], "Checks"), ("signals", G["signal"], "Signals"),
        ("drives", G["drive"], "Drives"),
        (None, "", "Ledger"),
        ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
@@ -1198,7 +1226,7 @@ MAP_SECTIONS = ["Identity", "Features", "Concepts"]
 SIGNAL_SECTIONS = ["Overview", "Cost", "Proposals", "Clusters"]
 
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
-                   ("review", "In review"), ("outcome", "Outcome"), ("done", "Done")]
+                   ("checks", "Checks"), ("review", "In review"), ("outcome", "Outcome"), ("done", "Done")]
 SESSION_COLUMNS = [("running", "Running"), ("waiting", "Waiting"), ("ended", "Ended"), ("failed", "Failed")]
 
 # ---------------------------------------------------------------- colours and drawing
@@ -1220,7 +1248,7 @@ SETTINGS = {"theme": 0, "motion": True, "backdrop": True}
 # human waits for you, veto passes after a delay unless you stop it, auto passes at once.
 GATE_POLICIES = ["human", "veto 2h", "auto"]
 GATES = [["Activate a delivery (the bet)", "human"], ["Accept a decision", "human"],
-         ["Validate a mission", "veto 2h"], ["Triage a ticket", "auto"], ["Outcome review", "human"],
+         ["Validate a mission", "veto 2h"], ["Merge a pull request on a valid review", "auto"], ["Triage a ticket", "auto"], ["Outcome review", "human"],
          ["Freeze a release", "auto"], ["Cut a release", "human"], ["Start an optimizer trial", "veto 2h"]]
 PAIRNO = {}
 RICH = [True]
@@ -1340,7 +1368,7 @@ def bars(diff):
 def mmark(m):
     if m.get("held"):
         return G["held"], "orange"
-    return G[m["state"]], {"draft": "dim", "ready": "dim", "running": "yellow", "review": "violet",
+    return G[m["state"]], {"draft": "dim", "ready": "dim", "running": "yellow", "checks": "accent", "review": "violet",
                            "outcome": "accent", "done": "green"}[m["state"]]
 
 
@@ -1420,7 +1448,7 @@ def inbox():
 
 
 def counts():
-    running = sum(1 for m in MISSIONS if m["state"] in ("running", "review") and not m.get("held"))
+    running = sum(1 for m in MISSIONS if m["state"] in ("running", "checks", "review") and not m.get("held"))
     queued = sum(1 for m in MISSIONS if m["state"] == "ready")
     done = sum(1 for m in MISSIONS if m["state"] == "done")
     return running, len({i[1] if i[0] != "question" else i[3] for i in inbox()}), queued, done
@@ -1806,6 +1834,9 @@ class App:
             line, st = "outcome waits on you", "accent"
         elif m["state"] == "ready":
             line, st = m.get("note", ""), "dim"
+        elif m["state"] == "checks":
+            run = checks_of(m["id"])[0]
+            line, st = f"PR #{run['pr']} {G['dot']} run {run['id']} {run['state']}", "dim"
         else:
             line, st = f"merged {m['age']} ago", "faint"
         put(card, 3, 2, clip(line, iw), C[st])
@@ -2165,7 +2196,8 @@ class App:
             y += 5
 
     def view_checks(self, win):
-        """Check runs, newest first, as GitHub Actions lists its runs: one strip of jobs a row."""
+        """The workflow runs of the pull requests minifactory opened, newest first, read from
+        GitHub; one strip of jobs a row, and what the run led to."""
         self.topbar(win, "Checks")
         rows = []
         for r in CHECK_RUNS:
@@ -2174,9 +2206,9 @@ class App:
             strip = "".join(cmark(j["state"])[0] for j in r["jobs"])
             done = sum(1 for j in r["jobs"] if j["state"] == "passed")
             ran = sum(1 for j in r["jobs"] if j["state"] not in ("skipped", "cancelled"))
-            pills = [(mmark(m)[0], mmark(m)[1], m["id"]), (G["commit"], "dim", r["commit"]),
-                     (G["session"], "dim", r["session"]), ("", "dim", strip), (G["dot"], gs, f"{done}/{ran}")]
-            title = m["title"] + (f" {G['dot']} {r['note']}" if r.get("note") else "")
+            pills = [(mmark(m)[0], mmark(m)[1], m["id"]), (G["merge"], "dim", f"PR #{r['pr']}"),
+                     (G["commit"], "dim", r["head"]), ("", "dim", strip), (G["dot"], gs, f"{done}/{ran}")]
+            title = f"{m['title']} {G['dot']} {r['then']}"
             rows.append((g, gs, r["id"], title, pills, f"{rdur(r):>6}"))
         self.list_rows(win, "checks", rows, top=3)
 
@@ -2725,11 +2757,29 @@ class App:
 
     @staticmethod
     def mission_tabs(m):
-        return ["Overview", "Activity", "Sessions", "Live", "Drive"] + (["Checks"] if checks_of(m["id"]) else []) + \
+        return ["Overview", "Activity", "Sessions", "Live", "Drive"] + (["PR"] if m["id"] in PULLS else []) + \
+            (["Checks"] if checks_of(m["id"]) else []) + \
             (["Outcome"] if m.get("outcome") else [])
 
+    def mtab_pr(self, win, m, t):
+        """The pull request minifactory opened: the text it wrote, and where it stands."""
+        h, w = win.getmaxyx()
+        pr = PULLS[m["id"]]
+        st = {"open": "green", "merged": "violet", "closed": "red"}[pr["state"]]
+        put(win, 0, 0, G["merge"], C[st])
+        put(win, 0, 2, clip(f"#{pr['number']} {pr['title']}", w - 3), C["fg"] | curses.A_BOLD)
+        put(win, 1, 2, clip(f"{pr['state']} {G['dot']} {', '.join(pr['labels'])} {G['dot']} review: {pr['review']}",
+                            w - 3), C["dim"])
+        y = 3
+        for line in pr["body"]:
+            for part in textwrap.wrap(line, w - 3) or [""]:
+                if y >= h - 1:
+                    return
+                put(win, y, 2, part, C["fg"])
+                y += 1
+
     def mtab_checks(self, win, m, t):
-        """The mission's check runs; only the newest, at the branch's head, can let it merge."""
+        """The runs of the mission's pull request; only the one at its head counts."""
         h, w = win.getmaxyx()
         runs = checks_of(m["id"])
         sel = t.get("sel", 0) % len(runs)
@@ -2739,10 +2789,10 @@ class App:
             if on:
                 put(win, i, 0, " " * (w - 1), C["sel"])
             put(win, i, 1, g, C["sel"] if on else C[gs])
-            put(win, i, 3, f"{r['id']}  {r['state']:<9} {r['commit']}  {rdur(r):>6}", C["sel"] if on else C["fg"])
+            put(win, i, 3, f"{r['id']:<5} {r['state']:<9} {r['head']}  {rdur(r):>6}", C["sel"] if on else C["fg"])
             strip = "".join(cmark(j["state"])[0] for j in r["jobs"])
-            put(win, i, 39, strip, C["sel"] if on else C["dim"])
-            put(win, i, 41 + len(strip), clip(r.get("note", ""), w - 43 - len(strip)), C["sel"] if on else C["faint"])
+            put(win, i, 35, strip, C["sel"] if on else C["dim"])
+            put(win, i, 37 + len(strip), clip(r["then"], w - 39 - len(strip)), C["sel"] if on else C["faint"])
         t["flat"] = runs
 
     def mtab_outcome(self, win, m, t):
@@ -2907,7 +2957,7 @@ class App:
 
     def mission_side(self, win, m, x, w):
         g, gs = mmark(m)
-        label = {"draft": "Draft", "ready": "Ready", "running": "In progress", "review": "In review",
+        label = {"draft": "Draft", "ready": "Ready", "running": "In progress", "checks": "Checks", "review": "In review",
                  "outcome": "Outcome review", "done": "Done"}[m["state"]]
         rows = [(g, gs, label + (" · held" if m.get("held") else ""), "fg")]
         if m.get("needs"):
@@ -2931,7 +2981,7 @@ class App:
         runs = checks_of(m["id"])
         if runs:
             g_, gs_ = cmark(runs[0]["state"])
-            rows.append((g_, gs_, f"checks {runs[0]['state']} {G['dot']} {runs[0]['id']}", "fg"))
+            rows.append((g_, gs_, f"PR #{runs[0]['pr']} {G['dot']} checks {runs[0]['state']}", "fg"))
         rel = release_of(m["id"])
         if rel:
             rows.append((G["release"], RELEASE_STYLE[rel["state"]], f"release {rel['id']}", "fg"))
@@ -3645,35 +3695,31 @@ class App:
     # ------------------------------------------------------------ check runs
     @staticmethod
     def check_tabs(r):
-        return ["Graph", "Logs"] + (["Brief"] if r.get("diagnosis") else []) + ["checks.toml"]
+        return ["Graph", "Logs"] + (["Sent back"] if r.get("sent") else []) + ["ci.yml"]
 
     def ticket_checkrun(self, win, t):
         r = t["obj"]
         h, w, side, mw = self.two_columns(win)
         g, gs = cmark(r["state"])
         m = mission(r["mission"])
-        self.crumb(win, ["Checks", f"{r['id']}  {m['id']} {m['title']}"], g, gs)
+        self.crumb(win, ["Checks", f"{r['id']}  ci {G['dot']} PR #{r['pr']} {m['title']}"], g, gs)
         put(win, 3, 2, g, C[gs])
-        put(win, 3, 4, clip(f"Checks of {m['id']} on the merged result", mw - 2), C["fg"] | curses.A_BOLD)
+        put(win, 3, 4, clip(f"ci on PR #{r['pr']}, {m['id']} {m['title']}", mw - 2), C["fg"] | curses.A_BOLD)
         names = self.check_tabs(r)
         tab = t.get("tab", 0) % len(names)
         tabs(win, 5, 2, names, tab)
         body = win.derwin(h - 9, mw, 7, 2)
         t["sel"] = t.get("sel", 0) % len(r["jobs"])
-        {"Graph": self.check_graph, "Logs": self.check_logs, "Brief": self.check_brief,
-         "checks.toml": self.check_toml}[names[tab]](body, r, t)
+        {"Graph": self.check_graph, "Logs": self.check_logs, "Sent back": self.check_sent,
+         "ci.yml": self.check_yml}[names[tab]](body, r, t)
         if side:
             rows = [(g, gs, r["state"].capitalize(), "fg"), (mmark(m)[0], mmark(m)[1], m["id"], "fg"),
-                    (G["commit"], "dim", f"{r['commit']} merged result", "fg"),
-                    (G["branch"] or G["dot"], "dim", f"{r['base']} + {r['head']}", "fg"),
-                    (G["session"], "dim", f"in {r['session']} (cloud)", "fg"), (G["clock"], "dim", rdur(r) or "-", "fg")]
-            if r["state"] == "stale":
-                rows.append((G["warn"], "orange", "does not count", "orange"))
-            elif r["state"] == "passed":
-                rows.append((G["check"], "green", "lets the merge go", "fg"))
+                    (G["merge"], "dim", f"PR #{r['pr']}, refs/pull/{r['pr']}/merge", "fg"),
+                    (G["commit"], "dim", f"head {r['head']}", "fg"),
+                    (G["branch"] or G["dot"], "dim", f"on {r['base']}", "fg"),
+                    (G["session"], "dim", f"pushed by {r['push']}", "fg"), (G["clock"], "dim", rdur(r) or "-", "fg")]
             y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
-            properties(win, y, w - side - 1, side,
-                       [(G["drive"], "faint", f"refs/minifactory/checks/{r['commit']}", "dim")], "Recorded by the CLI")
+            properties(win, y, w - side - 1, side, [(G["arrow"], gs, r["then"], "dim")], "Then")
         keys = [("tab", "next tab"), ("↑↓", "job"), ("⏎", "logs")] + \
             ([("r", "rerun failed")] if r["state"] == "failed" else []) + [("esc", "back")]
         keys_line(win, h - 1, 2, keys)
@@ -3682,7 +3728,7 @@ class App:
         """The jobs as GitHub Actions draws a workflow: a column per stage, a line from what a
         job needs to the job; a skipped job keeps its place, greyed, with its condition below."""
         h, w = win.getmaxyx()
-        put(win, 0, 0, clip(f"set up {G['dot']} {r['setup']}", w - 1), C["faint"])
+        put(win, 0, 0, clip(f"GitHub Actions {G['dot']} ubuntu-latest {G['dot']} {r['then']}", w - 1), C["faint"])
         jobs = r["jobs"]
         level = {}
         for j in jobs:  # checks.toml lists a job after what it needs
@@ -3781,26 +3827,30 @@ class App:
             return
         room = h - 2
         for i, line in enumerate(log[-room:]):
-            bad = "FAILED" in line or "panicked" in line or line.strip().startswith(("left", "right", "assertion"))
+            bad = "FAILED" in line or "panicked" in line or line.strip().startswith(("left", "right", "assertion", "error"))
             put(win, 2 + i, x, f"{i + 1 + max(0, len(log) - room):>3}", C["faint"])
             put(win, 2 + i, x + 5, clip(line, lw2 - 6), C["red"] if bad else C["fg"])
 
-    def check_brief(self, win, r, t):
-        """What the reviewer made of the failure: the cause and the fix brief the coder got."""
+    def check_sent(self, win, r, t):
+        """What went back to the coder: no agent reads the failure first, the coder gets the
+        failing job's log in its fix item and reads it itself."""
         h, w = win.getmaxyx()
-        d = r["diagnosis"]
-        put(win, 0, 0, clip(f"Read by {d['by']} {G['dot']} sent back to the {d['to']}", w - 1), C["dim"])
-        y = self.paragraph(win, 2, 0, w - 1, "Cause", [d["cause"]])
-        put(win, y, 0, f"{d['brief']} {G['dot']} fix-brief-1.md", C["accent"] | curses.A_BOLD)
-        for i, item in enumerate(d["items"]):
-            put(win, y + 1 + i, 0, f"{i + 1}.", C["faint"])
-            put(win, y + 1 + i, 3, clip(item, w - 4), C["fg"])
+        d = r["sent"]
+        put(win, 0, 0, clip(f"{d['fix']} {G['dot']} sent back to the {d['to']}", w - 1), C["accent"] | curses.A_BOLD)
+        put(win, 1, 0, clip(f"{d['job']}: {d['line']}", w - 1), C["red"])
+        put(win, 3, 0, "Attached to the fix item", C["fg"] | curses.A_BOLD)
+        job = next(j for j in r["jobs"] if j["label"] == d["job"])
+        for i, line in enumerate(job["log"][: h - 5]):
+            bad = "FAILED" in line or "panicked" in line or line.strip().startswith(("left", "right", "assertion", "error"))
+            put(win, 4 + i, 2, clip(line, w - 3), C["red"] if bad else C["dim"])
 
-    def check_toml(self, win, r, t):
+    def check_yml(self, win, r, t):
         h, w = win.getmaxyx()
-        for i, line in enumerate(CHECKS_TOML[: h]):
-            st = C["faint"] if line.startswith("#") else C["accent"] if line.startswith("[") else \
-                C["violet"] if line.startswith(("needs", "if", "matrix")) else C["fg"]
+        for i, line in enumerate(CI_YML[: h]):
+            key = line.strip()
+            st = C["faint"] if key.startswith("#") else C["accent"] if line.startswith("  ") and \
+                not line.startswith("   ") else C["violet"] if key.startswith(("needs", "if", "strategy", "matrix")) \
+                else C["fg"]
             put(win, i, 0, clip(line, w - 1), st)
 
     def ticket_cluster(self, win, t):
@@ -3847,7 +3897,7 @@ class App:
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
                  "a        answer, in a mission ticket", "v h u x  acts: shown, never run",
                  "b f c    bet a pitch, freeze a release, ask changes to an outcome",
-                 "r        rerun the failed jobs of a check run", "q        quit"]
+                 "r        rerun the failed jobs of a workflow run", "q        quit"]
         ow, oh = min(84, w - 4), len(lines) + 4
         win = curses.newwin(oh, ow, max(0, (h - oh) // 2), max(0, (w - ow) // 2))
         win.erase()
@@ -3984,7 +4034,7 @@ class App:
         elif kind == "delivery" and obj["state"] == "draft":
             cmd = {"v": f"minifactory delivery activate {obj['id']}", "x": f"minifactory delivery abandon {obj['id']}"}.get(key)
         elif kind == "checkrun" and obj["state"] == "failed":
-            cmd = {"r": f"minifactory checks rerun {obj['id']} --failed"}.get(key)
+            cmd = {"r": f"minifactory checks rerun {obj['mission']} --failed   (gh run rerun {obj['id'][1:]} --failed)"}.get(key)
         elif kind == "question" and obj["state"] == "assumed":
             cmd = {"c": f"minifactory question contradict {obj['id']} \"<answer>\""}.get(key)
         elif kind == "bench" and obj["state"] == "recommended":
