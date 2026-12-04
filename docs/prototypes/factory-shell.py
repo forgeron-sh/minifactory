@@ -1466,6 +1466,7 @@ G["initiative"] = "\uf140" if NERD else ("◎" if not ASCII else "O")
 G["ticket"] = "\uf02b" if NERD else ("◇" if not ASCII else "t")
 G["health"] = "\uf21e" if NERD else ("♡" if not ASCII else "h")
 G["cost"] = "\uf155" if NERD else ("$" if not ASCII else "$")
+G["production"] = "\uf275" if NERD else ("⚙" if not ASCII else "p")
 G["ci"] = "\uf144" if NERD else ("▷" if not ASCII else "C")
 for _k, _g, _a, _n in [("passed", "✓", "v", "\uf00c"), ("failed", "✗", "x", "\uf00d"), ("queued", "○", "o", "\uf10c"),
                        ("skipped", "⊘", "-", "\uf05e"), ("cancelled", "✕", "x", "\uf05c"), ("stale", "◌", ".", "\uf017")]:
@@ -1499,18 +1500,20 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        ("checks", G["ci"], "Checks"), ("releases", G["release"], "Releases"),
        # the factory itself: how it does, what it costs, what runs underneath, how it is set
        (None, "", "Factory"),
-       ("health", G["health"], "Health"), ("cost", G["cost"], "Cost"), ("sessions", G["session"], "Sessions"),
+       ("production", G["production"], "Production"), ("health", G["health"], "Health"), ("cost", G["cost"], "Cost"), ("sessions", G["session"], "Sessions"),
        ("drives", G["drive"], "Drives"), ("settings", "\uf013" if NERD else ("◈" if not ASCII else "*"), "Settings"),
        (None, "", ""), ("preferences", "\uf1de" if NERD else ("☰" if not ASCII else "="), "Preferences")]
 VIEWS = [n[0] for n in NAV if n[0]]
 # The pages of the ticket types show under Tickets only while Tickets or one of them is open.
 NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
-DIGITS = dict(zip("1234567890", ["home", "inbox", "initiatives", "tickets", "map", "shaping", "missions", "health",
-                                  "cost", "settings"]))
+DIGITS = dict(zip("1234567890", ["home", "inbox", "initiatives", "tickets", "map", "shaping", "missions", "production",
+                                  "health", "cost"]))
 ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", "Third parties"]
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
-HEALTH_SECTIONS = ["Production", "Signals", "Time", "Proposals", "Clusters"]
+# how fast the factory produces, apart from how healthy it is
+PRODUCTION_SECTIONS = ["Overview", "Time"]
+HEALTH_SECTIONS = ["Signals", "Improvements", "Clusters"]
 
 # Boards for the records that move through states, as Linear's: a column per state; a state
 # not on the board (dropped, abandoned) shows only in a list view.
@@ -1813,6 +1816,7 @@ class App:
                     "deliveries": 1, "releases": 0, **{key: 1 for key in TICKET_KEYS}}
         self.map_sec = MAP_SECTIONS.index("Features")  # the Product opens on its features
         self.sig_sec = 0
+        self.prod_sec = 0
         self.arch_sec = 0
         self.row = {}
         self.views = {page: [{"name": n, "filter": f, "custom": False} for n, f in vs]
@@ -2986,6 +2990,14 @@ class App:
         for (cy, cx), (b, style) in cells.items():
             put(win, y + cy, x + 7 + cx, chr(0x2800 + b), C[style])
 
+    def view_production(self, win):
+        self.topbar(win, "Production")
+        self.section_tabs(win, PRODUCTION_SECTIONS, self.prod_sec, "tab section")
+        if PRODUCTION_SECTIONS[self.prod_sec] == "Overview":
+            self.health_production(win)
+        else:
+            self.health_time(win)
+
     def view_health(self, win):
         h, w = win.getmaxyx()
         self.topbar(win, "Health")
@@ -2994,13 +3006,7 @@ class App:
         if sec == "Signals":
             self.signals_overview(win)
             return
-        if sec == "Time":
-            self.health_time(win)
-            return
-        if sec == "Production":
-            self.health_production(win)
-            return
-        if sec == "Proposals":
+        if sec == "Improvements":
             rows = []
             for o in OPTIMIZATIONS:
                 st = OPT_STYLE[o["state"]]
@@ -3469,8 +3475,8 @@ class App:
             return {"kind": kind, "obj": obj}
         if v == "health":
             sec = HEALTH_SECTIONS[self.sig_sec]
-            its = OPTIMIZATIONS if sec == "Proposals" else CLUSTERS if sec == "Clusters" else []
-            kind = "optimization" if sec == "Proposals" else "cluster"
+            its = OPTIMIZATIONS if sec == "Improvements" else CLUSTERS if sec == "Clusters" else []
+            kind = "optimization" if sec == "Improvements" else "cluster"
             return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
         if v == "checks":
             return {"kind": "checkrun", "obj": CHECK_RUNS[min(self.row.get(v, 0), len(CHECK_RUNS) - 1)]}
@@ -3511,7 +3517,7 @@ class App:
         if v == "map":
             return len(self.map_rows())
         if v == "health":
-            return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(HEALTH_SECTIONS[self.sig_sec], 0)
+            return {"Improvements": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(HEALTH_SECTIONS[self.sig_sec], 0)
         if v == "architecture":
             return len(self.map_rows(ARCH_SECTIONS[self.arch_sec]))
         return {"settings": len(self.settings_rows()), "preferences": len(self.pref_rows()),
@@ -4441,7 +4447,7 @@ class App:
         o = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = OPT_STYLE[o["state"]]
-        self.crumb(win, ["Health", "Proposals", f"{o['id']}  {o['title']}"], G["signal"], st)
+        self.crumb(win, ["Health", "Improvements", f"{o['id']}  {o['title']}"], G["signal"], st)
         put(win, 3, 2, G["signal"], C[st])
         put(win, 3, 4, clip(o["title"], mw - 2), C["fg"] | curses.A_BOLD)
         y = 5
@@ -5198,6 +5204,8 @@ class App:
         elif key == curses.KEY_RIGHT and board:
             ncols = len(self.COLUMNS[v])
             self.col[v] = min(ncols - 1, self.col[v] + 1)
+        elif key in (9, curses.KEY_BTAB) and v == "production":
+            self.prod_sec = (self.prod_sec + (1 if key == 9 else -1)) % len(PRODUCTION_SECTIONS)
         elif key in (9, curses.KEY_BTAB) and v == "health":
             self.sig_sec = (self.sig_sec + (1 if key == 9 else -1)) % len(HEALTH_SECTIONS)
             self.row["health"] = 0

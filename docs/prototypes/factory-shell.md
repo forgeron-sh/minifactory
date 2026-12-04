@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0081: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), production in Health (0079), the presentation of Cost (0080) and boards everywhere (0081).
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0081: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) and boards everywhere (0081).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 
@@ -77,15 +77,18 @@ A **bench** is an agentic pipeline for a rational decision: a problem goes in, a
 
 Its states: `asked`, `researching`, `trying`, `workshop` (in the Inbox when it waits on the human), `recommended` (in the Inbox), `decided`, `dropped`. A bench ends in a decision; a sketch ends in a chosen variant, and a bench may open one to show its options.
 
-## Health and the optimizer
+## Production, Health and the optimizer
 
-Health is about the factory, not the code: how fast it produces, its signals, where its time goes, and what the optimizer proposes.
+Production says how fast the factory produces; Health, how well it works with you and what to improve. Production has two sections:
 
-- **Production**, first: the line of stations (queue, coding, checks, review, your gate, merged) with the missions at each now, each station's yield at the first try and median time, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph; stoppages, what stopped a mission and the hours lost, with who answered the questions.
+- **Overview**: the line of stations (queue, coding, checks, review, your gate, merged) with the missions at each now, each station's yield at the first try and median time, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph; stoppages, what stopped a mission and the hours lost, with who answered the questions.
+- **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
+
+Health has three: Signals (the rates, the measures, by role), Improvements (what the optimizer proposes) and Clusters.
+
 - **Rates**: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
 - **Measured by the CLI**: minutes per mission, review rounds, check time, refusals. These need no agent: the CLI's log has them.
 - **By role**: the rates split by the role of the session the message went to, so the role to fix first stands out.
-- **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 - **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
 - **The optimizer** is an agent role run every N missions. It reads the telemetry, the clusters and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
 
@@ -139,13 +142,13 @@ Home and Inbox on top; then, after a blank row, Initiatives, Decisions and Ticke
 - **Knowledge**: Product, Architecture.
 - **Discovery**: Shaping, Research, Sketches, Bench.
 - **Build**: Deliveries, Missions, Checks, Releases.
-- **Factory**: Health, Cost, Sessions, Drives, Settings.
+- **Factory**: Production, Health, Cost, Sessions, Drives, Settings.
 
 Settings are the factory's: the model and effort of each role, the flow (fix rounds, merge method, gating workflow, sessions at once, the steward's and the optimizer's cadence, the monthly budget) and the gate policies. Preferences are the person's: theme, motion, backdrop. They are apart because a setting changes what the factory does for everyone, a preference only how one person sees it.
 
 A drive's files show as an editor's window: one frame around the explorer and the file, the file's name in its border, where it was saved at the bottom.
 
-Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Initiatives, 4 Tickets, 5 Product, 6 Shaping, 7 Missions, 8 Health, 9 Cost, 0 Settings.
+Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Initiatives, 4 Tickets, 5 Product, 6 Shaping, 7 Missions, 8 Production, 9 Health, 0 Cost.
 
 ## Smaller additions
 

@@ -1,6 +1,6 @@
 +++
 id = "DEC-0079"
-title = "Health has five sections: production first, read as a production line, then signals with the basis of each rate, time, proposals and clusters; each block has a title in capitals"
+title = "Production is a page of its own, with an overview read as a production line and the time by phase; Health keeps signals, improvements and clusters; each block has a title in capitals"
 status = "proposed"
 kind = "architecture"
 +++
@@ -11,9 +11,11 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 
 - titles in capitals for each block, so the page reads as a dashboard;
 - more diagrams, to know everything about the factory;
-- a first section on the factory's speed of production, in industrial terms.
+- a page of its own on the factory's speed of production, in industrial terms, apart from its health.
 
 ## Choice
+
+**Two pages.** Production says how fast the factory produces and where it stops; Health says how well it works with the human and what to improve. Production has two sections, Overview and Time. Health has three: Signals, Improvements (DEC-0073's proposals, renamed: what the optimizer proposes to change) and Clusters.
 
 **Signals.**
 
@@ -23,7 +25,7 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 - **MEASURES:** what the CLI takes from its own log, per mission, over 12 weeks, each with its value, its change and a sparkline (DEC-0073, questions included).
 - **BY ROLE:** the three rates split by the role of the session the message went to, with the number of sessions, so the role to fix first stands out.
 
-**Production**, the first section, reads the factory as a production line, to see how fast it produces and where it stops. From the CLI's log and GitHub's runs:
+**Production › Overview** reads the factory as a production line, to see how fast it produces and where it stops. From the CLI's log and GitHub's runs:
 
 - **THE LINE:** the stations a mission goes through (queue, coding, checks, review, the human's gate), then merged. Each station shows:
   - the missions at it now;
@@ -36,9 +38,9 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 - **ACTIVITY:** sessions a day as GitHub draws contributions: one square a day, the weeks in columns over the whole width, five levels of green, an empty day in dark grey. With room, a square is three cells wide and a row and a half tall.
 - **STOPPAGES:** what stopped a mission over 30 days (waiting on the human's gate, questions to the human, fix rounds, sent back by the checks, assumed answers then contradicted), how often, and the hours lost, the largest first. Under it, who answered the questions (DEC-0066): an agent from the record, meaning the knowledge was there but not injected; the human, meaning it was missing; or nobody, so the answer was assumed.
 
-**Time** gives the last 30 days from ready to merged as a Gantt of shares, one row a phase in the order a mission meets them (DEC-0080 draws the same chart for Cost), then each mission's minutes by phase.
+**Production › Time** gives the last 30 days from ready to merged as a Gantt of shares, one row a phase in the order a mission meets them (DEC-0080 draws the same chart for Cost), then each mission's minutes by phase.
 
-**Proposals, Clusters** stay as DEC-0073 says.
+**Improvements, Clusters** stay as DEC-0073 says of proposals and clusters.
 
 **Every block** starts with its title in capitals, and a line in grey saying what it shows, then a blank row before its content. Two blank rows, not a rule, part one block from the next. A block that does not fit the terminal is left out whole, never cut.
 
