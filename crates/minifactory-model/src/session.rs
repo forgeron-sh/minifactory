@@ -53,7 +53,11 @@ impl SessionEnd {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub id: SessionId,
-    pub mission: MissionId,
+    /// The mission it works on. Only the steward's session has none: it is bound to the
+    /// project (DEC-0051). A session stored before the steward always has one, and a
+    /// session without one does not write the field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mission: Option<MissionId>,
     /// An agent role: a human is not launched by `run`.
     pub role: Role,
     /// Free text written by `run`, not a machine identity.
@@ -68,6 +72,11 @@ pub struct Session {
     /// The agent session id this session resumed, when it did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resumed: Option<AgentSessionId>,
+    /// The mission's fix round when the session started, which tells a fixer of round 1
+    /// from one of round 3 (NB-0222). Absent from a session recorded before it, and from
+    /// the steward's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u8>,
 }
 
 /// A random UUID, version 4: the id of an agent's session, made by `run` and offered to
@@ -148,6 +157,8 @@ impl fmt::Display for AgentSessionId {
 pub enum SessionError {
     #[error("a session runs an agent role, not {role}")]
     NotAnAgent { role: Role },
+    #[error("a steward session has no mission: start it with Session::for_steward")]
+    StewardHasNoMission,
     #[error("a session needs a heartbeat interval of at least one second")]
     ZeroInterval,
     #[error("a session host cannot hold a control character")]
@@ -201,10 +212,47 @@ impl Session {
         if role.is_human() {
             return Err(SessionError::NotAnAgent { role });
         }
+        if role == Role::Steward {
+            return Err(SessionError::StewardHasNoMission);
+        }
+        Self::build(
+            id,
+            Some(mission),
+            role,
+            host.into(),
+            started_at,
+            interval_seconds,
+        )
+    }
+
+    /// The steward's session: bound to the project, so it has no mission (DEC-0051).
+    pub fn for_steward(
+        id: SessionId,
+        host: impl Into<String>,
+        started_at: Timestamp,
+        interval_seconds: u64,
+    ) -> Result<Self, SessionError> {
+        Self::build(
+            id,
+            None,
+            Role::Steward,
+            host.into(),
+            started_at,
+            interval_seconds,
+        )
+    }
+
+    fn build(
+        id: SessionId,
+        mission: Option<MissionId>,
+        role: Role,
+        host: String,
+        started_at: Timestamp,
+        interval_seconds: u64,
+    ) -> Result<Self, SessionError> {
         if interval_seconds == 0 {
             return Err(SessionError::ZeroInterval);
         }
-        let host = host.into();
         if host.chars().any(char::is_control) {
             return Err(SessionError::ControlInHost);
         }
@@ -219,6 +267,7 @@ impl Session {
             end: None,
             agent_session: None,
             resumed: None,
+            round: None,
         })
     }
 
@@ -233,6 +282,15 @@ impl Session {
         Self {
             agent_session: Some(agent_session),
             resumed,
+            ..self
+        }
+    }
+
+    /// The same session with the mission's fix round when it started.
+    #[must_use]
+    pub fn with_round(self, round: u8) -> Self {
+        Self {
+            round: Some(round),
             ..self
         }
     }
@@ -315,6 +373,18 @@ impl Snapshot for Session {
         }
         if self.interval_seconds == 0 {
             return Err(SnapshotIssue::SessionZeroInterval { session });
+        }
+        // Only the steward is bound to the project; the role's own variant is tested, not
+        // the others, so a new role starts as a mission's role.
+        match (self.role == Role::Steward, self.mission.is_some()) {
+            (true, true) => return Err(SnapshotIssue::SessionStewardWithMission { session }),
+            (false, false) => {
+                return Err(SnapshotIssue::SessionWithoutMission {
+                    session,
+                    role: self.role,
+                });
+            }
+            (true, false) | (false, true) => {}
         }
         one_line(EntityId::Session(session), "host", &self.host)?;
         let ends_before = self.end.is_some_and(|end| end.at() < self.last_heartbeat);

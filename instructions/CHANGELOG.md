@@ -1,5 +1,50 @@
 # Changelog
 
+## 2.2.1 (2026-12-03)
+
+`minifactory milestone tests-written` refuses a test file that is not committed (DEC-0053). No role gains or loses a duty, so the version is a patch.
+
+Changed:
+- `coder` (the text shipped by the binary): `git commit` the tests, then `minifactory milestone tests-written`, which refuses a file that is untracked or differs from `HEAD`.
+
+Not changed: the skills of `.claude/skills/`, which already say to commit the tests first.
+
+Expected effect: the hash recorded at `tests-written` names tests the commit holds, so a reviewer can read them at that hash.
+
+Measure: `tests-written` refusals per mission in the coder's logs.
+
+## 2.2.0 (2026-12-02)
+
+A commit is tested in full once (DEC-0093), the author lists the tests a mission makes false (DEC-0094), and a test has a time budget (DEC-0096). No role gains or loses a duty it had, so the version is minor.
+
+Added:
+- `author`: before the checklist, searches the tests and the source files that decide the behaviour for each behaviour the mission changes or removes, lists the existing tests that become false in Notes with their files, and puts those files in `touches`; the self-check gains the matching line.
+- `coder` and `fixer`: a record of the final checks in `notes/checks.md` (commit, each command, passed, failed and ignored counts per binary, wall time), with a flaky test named in an open note rerun alone once.
+- `reviewer`: states which case of the reuse rule applied, and measures the tests the mission adds against the 10-second budget.
+
+Changed:
+- `coder` and `fixer`: after a milestone, run the milestone's tests and the narrowest test modules of the changed files instead of the whole crate; at the end, one run of fmt, clippy and `cargo test --workspace --no-fail-fast`.
+- `reviewer`: when the head is the commit of `notes/checks.md`, runs fmt, clippy, the tests the mission adds or changes, the old-code runs and its attacks, and not the whole suite; it runs the whole suite when the head differs, the record is missing or incomplete, or CI on that commit is red.
+
+Not changed: the texts shipped by the binary (`crates/minifactory-cli/instructions/`), which run `minifactory checks` in a project's store; reusing a recorded result there needs a product change and its own decision. `work/FLOW.md` and `work/prompts/` follow in MIS-0112.
+
+Expected effect: about 8 minutes less per mission on the coder's side and 5 to 7 on the reviewer's, and fewer stops on a test or file the mission had not foreseen.
+
+Measure: elapsed minutes per mission in `work/flow-log.md`, compared before and after; per mission, the files of the final diff outside `touches` and the changed tests Notes did not name.
+
+## 2.1.0 (2026-12-02)
+
+A fifth role, the steward (DEC-0051), is added to the set. No existing role behaves differently, so the version is minor.
+
+Added:
+- `steward`: launched by `minifactory run --steward`, bound to the project and not to a mission. Reads `minifactory notes`, `minifactory list initiatives`, `minifactory list decisions` and the project's `AGENTS.md`; groups the live notes that no draft or active initiative gathers into draft initiatives with `minifactory initiative new --title --goal --link <ID>...`; asks one non-blocking question at the project (`minifactory question ask --scope project --blocking false`) where the course and an accepted decision or the direction disagree. Every other command is refused to it, and it never moves a status.
+
+Not changed: `author`, `coder`, `reviewer` and `fixer`. The skills of `.claude/skills/` and `work/` do not gain a steward, because this repository does not run on Minifactory (DEC-0001) and has no store for a steward to read.
+
+Expected effect: the notes agents write are grouped into proposals a human can activate, instead of waiting until a hardening mission is written by hand.
+
+Measure: logging only, in `work/flow-log.md`.
+
 ## 2.0.0 (2026-12-02)
 
 The notebook of DEC-0005 is replaced by the typed notes of DEC-0046 and DEC-0049. The channel between coder and reviewer changes, so the version is major.

@@ -21,6 +21,7 @@ use super::model::read_all;
 use super::projects::Project;
 use super::screen::{Screen, overview_loop};
 use crate::session::Raised;
+use crate::view::project_tests::{AGENT, AGENT_WITH_MODELS, Repo};
 use crate::view::tests::{Fixture, seeded};
 use crate::view::{Exit, Input, Next, scoped};
 
@@ -119,7 +120,14 @@ fn play_steps(projects: &[Project], steps: Vec<Step<'_>>) -> Played {
             Raised::NONE
         }
     };
-    let exit = overview_loop(&mut terminal, &mut input, projects, &raised).expect("ends");
+    let exit = overview_loop(
+        &mut terminal,
+        &mut input,
+        projects,
+        &Err(String::new()),
+        &raised,
+    )
+    .expect("ends");
     Played {
         exit,
         screen: screen_of(&terminal),
@@ -409,6 +417,37 @@ fn enter_opens_the_project_read_only_q_comes_back_and_q_quits() {
 }
 
 #[test]
+fn an_opened_project_draws_no_selector_and_its_key_line_says_q_back() {
+    // NB-0151: `q` goes back to the overview, and the key line says so; the project
+    // selector is the view's own, and moving between projects stays the overview's.
+    let three = Three::new();
+    let projects = three.projects();
+    let opened = play(&projects, vec![key(KeyCode::Enter)]);
+    let keys = opened.screen.lines().last().unwrap_or_default().to_owned();
+    assert!(keys.contains("q back"), "{keys}");
+    assert!(!keys.contains("q quit"), "{keys}");
+    let moved = play(
+        &projects,
+        vec![
+            key(KeyCode::Enter),
+            key(KeyCode::Tab),
+            key(KeyCode::Up),
+            key(KeyCode::Up),
+        ],
+    );
+    assert!(!moved.screen.contains('⌄'), "{}", moved.screen);
+    // The overview's own key line still says quit.
+    let overview = play(&projects, Vec::new());
+    let keys = overview
+        .screen
+        .lines()
+        .last()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(keys.contains("quit"), "{keys}");
+}
+
+#[test]
 fn the_second_project_opens_over_its_own_store() {
     let three = Three::new();
     let projects = three.projects();
@@ -492,6 +531,7 @@ fn clone_key(next: &Next) -> Next {
         Next::Key(key) => Next::Key(*key),
         Next::Timeout => Next::Timeout,
         Next::Other => Next::Other,
+        Next::Hangup => Next::Hangup,
     }
 }
 
@@ -594,7 +634,13 @@ fn a_signal_ends_the_overview_opened_project_or_not_with_the_code_run_gives_and_
                     ended: Rc::new(Cell::new(false)),
                 };
                 let seen = || if flag.get() { raised } else { Raised::NONE };
-                overview_loop(&mut terminal, &mut input, &projects, &seen)
+                overview_loop(
+                    &mut terminal,
+                    &mut input,
+                    &projects,
+                    &Err(String::new()),
+                    &seen,
+                )
             })
             .expect("ends");
             assert_eq!(exit, Exit::Signal(code), "opened={opened}");
@@ -666,11 +712,101 @@ fn a_detail_opened_in_a_project_that_is_not_the_process_directory_shows_that_pro
             ],
         )
     });
-    for line in board.lines().take(4) {
+    // The ticket of MIS-0006 is the one of project alpha: its crumb and title come from the
+    // snapshot, and its milestones are read from alpha's store, not from the directory the
+    // screen runs in.
+    let first = board.lines().nth(1).expect("a title line");
+    let milestones: Vec<&str> = board
+        .split_whitespace()
+        .filter(|word| word.starts_with("MIL-"))
+        .collect();
+    assert!(!milestones.is_empty(), "{board}");
+    for milestone in milestones {
         assert!(
-            played.screen.contains(line.trim()),
-            "{line:?} missing:\n{}",
+            played.screen.contains(milestone),
+            "{milestone} missing:\n{}",
             played.screen
         );
     }
+    assert!(
+        played.screen.contains("MIS-0006  Ready one") && first.contains("Ready one"),
+        "{first:?} missing:\n{}",
+        played.screen
+    );
+}
+
+#[test]
+fn a_hangup_ends_the_overview_and_a_project_opened_from_it() {
+    let three = Three::new();
+    let projects = three.projects();
+    let at_top = play(&projects, vec![Next::Hangup, ch('q')]);
+    assert_eq!(at_top.exit, Exit::Hangup);
+    // Inside a project the view loop meets it first; the overview must end too.
+    let inside = play(&projects, vec![key(KeyCode::Enter), Next::Hangup, ch('q')]);
+    assert_eq!(inside.exit, Exit::Hangup);
+}
+
+/// `view --all`, Enter on `repo`, and `keys` after it: the screen the project shows, with
+/// `agent.toml` where `repo` keeps it.
+fn opened_with(repo: &Repo, keys: Vec<Next>) -> String {
+    let projects = vec![Project {
+        name: "alpha".to_owned(),
+        path: repo.f.path().to_path_buf(),
+    }];
+    let mut steps: Vec<Step<'_>> = vec![key(KeyCode::Enter).into()];
+    steps.extend(keys.into_iter().map(Step::from));
+    let ended = Rc::new(Cell::new(false));
+    let mut input = Script {
+        steps: steps.into(),
+        ended: Rc::clone(&ended),
+    };
+    let mut terminal = Terminal::new(TestBackend::new(200, 60)).expect("terminal");
+    let raised = || {
+        if ended.get() {
+            Raised::TERM
+        } else {
+            Raised::NONE
+        }
+    };
+    let agent = Ok(repo.agent(None));
+    overview_loop(&mut terminal, &mut input, &projects, &agent, &raised).expect("ends");
+    screen_of(&terminal)
+}
+
+#[test]
+fn a_project_opened_from_view_all_without_init_shows_its_page_with_the_commands() {
+    let repo = Repo::new();
+    repo.agent(Some(AGENT));
+    let screen = opened_with(&repo, vec![ch('0')]);
+    for word in [
+        "Configuration",
+        "Authority",
+        "Agent",
+        "Rules",
+        "Project drive",
+    ] {
+        assert!(screen.contains(word), "{word}:\n{screen}");
+    }
+    assert!(!screen.contains("Nothing here yet"), "{screen}");
+    assert!(screen.contains("→ minifactory init"), "{screen}");
+}
+
+#[test]
+fn a_project_opened_from_view_all_after_init_shows_its_drive_and_no_unsent() {
+    let repo = Repo::initialised("");
+    repo.agent(Some(AGENT_WITH_MODELS));
+    let screen = opened_with(&repo, vec![ch('0')]);
+    assert!(screen.contains("DRV-0001"), "{screen}");
+    assert!(screen.contains("0 unsent"), "{screen}");
+    assert!(!screen.contains("→ minifactory init"), "{screen}");
+}
+
+#[test]
+fn a_project_opened_from_view_all_without_authority_warns_on_row_4_of_the_sidebar() {
+    let repo = Repo::new();
+    repo.agent(Some(AGENT));
+    let screen = opened_with(&repo, vec![]);
+    let row = screen.lines().nth(4).unwrap_or_default();
+    // The glyph is the Alert icon of the default icon set.
+    assert!(row.contains("no authority +4 · Project"), "{screen}");
 }

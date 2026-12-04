@@ -245,6 +245,8 @@ fn a_repository_with_no_working_tree_gets_no_line_and_null() {
     let run = run(&pair.authority, &["init", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     let json = run.json();
+    let object = json.as_object().unwrap();
+    assert!(object.contains_key("checks_tracked"), "{json}");
     assert!(json["checks_tracked"].is_null(), "{json}");
     let text = crate::common::run(&pair.authority, &["init"]);
     // The `init` line and the project drive's.
@@ -322,8 +324,33 @@ fn the_written_file_without_its_prefixes_passes_rules_check_and_lists_the_three_
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "rule small-debts-on-one-file none\nrule critical-defect-or-risk none\nrule question-left-open none\n"
+        "rule small-debts-on-one-file none\nrule critical-defect-or-risk none\nrule question-left-open none\nsteward every 20 done 0 launch no\n"
     );
+}
+
+#[test]
+fn the_written_file_shows_the_steward_table_commented_out_after_the_header() {
+    let repo = Repo::new();
+    repo.run(&["init"]);
+    let text = std::fs::read_to_string(repo.path.join(RULES)).unwrap();
+    assert!(text.contains("# [steward]\n# every = 20\n"), "{text}");
+    let lines: Vec<&str> = text.lines().collect();
+    let table = lines
+        .iter()
+        .position(|line| *line == "# [steward]")
+        .unwrap();
+    let first_rule = lines.iter().position(|line| *line == "# [[rule]]").unwrap();
+    assert!(table < first_rule, "{text}");
+    let note = lines[..table]
+        .iter()
+        .rev()
+        .find(|line| line.starts_with("## "))
+        .unwrap();
+    assert!(
+        note.contains("DEC-0051") && note.contains("orchestrate"),
+        "{note}"
+    );
+    assert!(lines[3..table].iter().any(|line| line.contains("DEC-0051")));
 }
 
 #[test]
@@ -390,7 +417,9 @@ fn a_bare_repository_gets_no_rules_file_and_the_json_says_null() {
     let pair = Pair::new();
     let run = run(&pair.authority, &["init", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(run.json()["rules"].is_null(), "{}", run.stdout);
+    let json = run.json();
+    assert!(json.as_object().unwrap().contains_key("rules"), "{json}");
+    assert!(json["rules"].is_null(), "{json}");
     assert!(!pair.authority.join(".minifactory").exists());
     let text = crate::common::run(&pair.authority, &["init"]);
     assert!(!text.stdout.contains("rules"), "{}", text.stdout);

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0103"
 title = "View: saved views as tabs on every page with rows, defaults and the human's own, kept in views.toml"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"

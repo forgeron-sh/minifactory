@@ -1,7 +1,7 @@
 +++
 id = "MIS-0105"
 title = "View: the home page with the name in geometric blocks, its shimmer, the dithered forge behind it, and frames paced on the clock"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"

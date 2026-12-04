@@ -11,7 +11,9 @@ use minifactory_model::defect::Defect;
 use minifactory_model::note::NoteAuthor;
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
-use minifactory_model::rule::{self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet};
+use minifactory_model::rule::{
+    self, Action, Facts, MissionFacts, NoteFacts, Proposal, RuleSet, Steward, StewardDue,
+};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Role, SessionId,
@@ -38,7 +40,7 @@ const FORMAT: &str = "[[rule]] tables with name, types, status, at_least and one
 
 /// The rules of the worktree at `root`, none when it has no file: a repository without
 /// one has no rules (DEC-0050).
-fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
+pub(crate) fn read_set(root: &Path) -> Result<Option<RuleSet>, Failure> {
     let path = root.join(FILE);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
@@ -161,6 +163,71 @@ const fn word(action: &Action) -> &'static str {
     }
 }
 
+/// What one rule does now: the proposals the facts give it, none when it has no say.
+pub(crate) struct Outcome<'a> {
+    pub rule: &'a rule::Rule,
+    pub action: &'static str,
+    pub proposals: Vec<&'a Proposal>,
+}
+
+/// What each rule of `set` does of `proposals`, in the file's order: the one answer
+/// `rules check` and the view's Project page print from.
+pub(crate) fn outcomes<'a>(set: &'a RuleSet, proposals: &'a [Proposal]) -> Vec<Outcome<'a>> {
+    set.rules()
+        .iter()
+        .map(|rule| Outcome {
+            rule,
+            action: word(rule.action()),
+            proposals: proposals
+                .iter()
+                .filter(|proposal| proposal.rule == *rule.name())
+                .collect(),
+        })
+        .collect()
+}
+
+/// What a rule that acts would do, in words, from the notes it counts.
+fn would(action: &Action, ids: &[String]) -> String {
+    let what = match action {
+        Action::Propose { .. } => "propose a mission",
+        Action::Alert { .. } => "raise an alert",
+        Action::Inbox { .. } => "ask a question",
+    };
+    format!("would {what} from {}", ids.join(" "))
+}
+
+/// What the rules of `set` would do now and where the steward's schedule stands, for the
+/// view's Project page: the same facts, the same evaluation and the same due count as
+/// `rules check`.
+pub(crate) struct Judged {
+    /// For each rule, its name and a sentence for each proposal, none when it has no say.
+    pub rules: Vec<(String, Vec<String>)>,
+    pub steward: Option<(Steward, StewardDue)>,
+}
+
+pub(crate) fn judged(store: &Store, set: &RuleSet) -> Result<Judged, Failure> {
+    let proposals = rule::evaluate(set, &facts(store)?);
+    let rules = outcomes(set, &proposals)
+        .into_iter()
+        .map(|outcome| {
+            let says = outcome
+                .proposals
+                .iter()
+                .map(|proposal| {
+                    let ids: Vec<String> = proposal.notes.iter().map(ToString::to_string).collect();
+                    would(outcome.rule.action(), &ids)
+                })
+                .collect();
+            (outcome.rule.name().to_string(), says)
+        })
+        .collect();
+    let steward = match set.steward() {
+        Some(steward) => Some((steward, steward_due_now(store, steward)?)),
+        None => None,
+    };
+    Ok(Judged { rules, steward })
+}
+
 /// `minifactory rules check`: what each rule would do, one line for each proposal.
 pub fn check() -> Result<Output> {
     let store = crate::init::open()?;
@@ -183,25 +250,25 @@ pub fn check() -> Result<Output> {
     let proposals = rule::evaluate(&set, &facts(&store)?);
     let mut text = Vec::new();
     let mut rules = Vec::new();
-    for rule in &set.rules {
-        let action = word(&rule.action);
-        let own: Vec<&Proposal> = proposals
-            .iter()
-            .filter(|proposal| proposal.rule == rule.name)
-            .collect();
+    for Outcome {
+        rule,
+        action,
+        proposals: own,
+    } in outcomes(&set, &proposals)
+    {
         if own.is_empty() {
-            text.push(format!("rule {} none", rule.name));
+            text.push(format!("rule {} none", rule.name()));
         }
         for proposal in &own {
             let ids: Vec<String> = proposal.notes.iter().map(ToString::to_string).collect();
-            let mut line = format!("rule {} {action} {}", rule.name, ids.join(" "));
+            let mut line = format!("rule {} {action} {}", rule.name(), ids.join(" "));
             if let Some(file) = &proposal.file {
                 line.push_str(&format!(" file {file}"));
             }
             text.push(line);
         }
         rules.push(json!({
-            "name": rule.name.as_str(),
+            "name": rule.name().as_str(),
             "action": action,
             "proposals": own
                 .iter()
@@ -216,7 +283,46 @@ pub fn check() -> Result<Output> {
     if text.is_empty() {
         text.push("rules none".to_owned());
     }
-    Ok(Output::new(text, json!({ "rules": rules })))
+    let mut value = json!({ "rules": rules });
+    if let Some(steward) = set.steward() {
+        let due = steward_due_now(&store, steward)?;
+        text.push(steward_line(steward, &due));
+        if let Value::Object(map) = &mut value {
+            map.insert(
+                "steward".to_owned(),
+                json!({
+                    "every": steward.every.get(),
+                    "done": due.done,
+                    "launch": due.launch,
+                    "running": due.running.map(|id| id.to_string()),
+                }),
+            );
+        }
+    }
+    Ok(Output::new(text, value))
+}
+
+/// Whether a steward is due now, over every mission and session of the store: the answer
+/// of `rules check` and of `orchestrate` between two missions.
+pub(crate) fn steward_due_now(store: &Store, steward: Steward) -> Result<StewardDue, Failure> {
+    let missions = facts(store)?.missions;
+    let sessions = crate::run::sessions(store)
+        .map_err(|err| Failure::store("cannot read the steward sessions", &err))?;
+    Ok(rule::steward_due(&steward, &missions, &sessions, now()))
+}
+
+/// The `steward` line of `rules check`.
+fn steward_line(steward: Steward, due: &StewardDue) -> String {
+    let mut line = format!(
+        "steward every {} done {} launch {}",
+        steward.every,
+        due.done,
+        if due.launch { "yes" } else { "no" }
+    );
+    if let Some(running) = due.running {
+        line.push_str(&format!(" running {running}"));
+    }
+    line
 }
 
 /// What one run of the rules wrote, or why it stopped.
@@ -357,7 +463,7 @@ fn proposals(store: &Store) -> Result<Vec<Proposal>, Failure> {
     let Some(set) = read_set(root)? else {
         return Ok(Vec::new());
     };
-    if set.rules.is_empty() {
+    if set.rules().is_empty() {
         return Ok(Vec::new());
     }
     Ok(rule::evaluate(&set, &facts(store)?))

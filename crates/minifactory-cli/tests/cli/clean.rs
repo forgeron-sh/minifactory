@@ -587,6 +587,7 @@ fn clean_skips_the_project_drive_and_a_running_missions_session_drive_then_clean
 
     // The mission found valid: done. Its session drives are cleaned, the project's is not.
     write_file(dir, "tests/a.rs", "#[test] fn a() {}\n");
+    commit_tests(dir);
     step_as(
         dir,
         "coder",

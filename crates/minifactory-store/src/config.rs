@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::path::Path;
 
+use crate::lock::LOCK_WAIT;
 use crate::{Store, StoreError};
 
 /// The git config key that names the authority remote.
@@ -18,6 +19,7 @@ impl Store {
         Ok(Self {
             repo,
             holds_lock: Cell::new(false),
+            lock_wait: LOCK_WAIT,
         })
     }
 
@@ -32,22 +34,44 @@ impl Store {
         self.repo.workdir()
     }
 
+    /// The line of `info/exclude` that keeps the drives' folders out of the code, and the
+    /// file that holds it.
+    fn exclusion(&self) -> (String, std::path::PathBuf) {
+        let line = format!("/{}/", crate::layout::LOCAL_DIR);
+        (line, self.repo.common_dir().join("info").join("exclude"))
+    }
+
+    /// What `file` holds, empty when it does not exist.
+    fn read_exclude(file: &Path) -> Result<String, StoreError> {
+        match std::fs::read_to_string(file) {
+            Ok(text) => Ok(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(err) => Err(StoreError::DriveFolder {
+                path: file.to_path_buf(),
+                reason: err.to_string(),
+            }),
+        }
+    }
+
+    /// Whether `info/exclude` holds the line [`Self::exclude_local_dir`] writes. It
+    /// writes nothing.
+    pub fn excludes_local_dir(&self) -> Result<bool, StoreError> {
+        let (line, file) = self.exclusion();
+        let current = Self::read_exclude(&file)?;
+        Ok(current.lines().any(|existing| existing.trim() == line))
+    }
+
     /// Adds `/.minifactory/` to `info/exclude` in the directory every worktree shares,
     /// so the drives' folders stay out of the code's history in each of them. Returns
     /// whether the line was added; it is added once.
     pub fn exclude_local_dir(&self) -> Result<bool, StoreError> {
-        let line = format!("/{}/", crate::layout::LOCAL_DIR);
+        let (line, file) = self.exclusion();
         let info = self.repo.common_dir().join("info");
-        let file = info.join("exclude");
         let fail = |err: std::io::Error| StoreError::DriveFolder {
             path: file.clone(),
             reason: err.to_string(),
         };
-        let current = match std::fs::read_to_string(&file) {
-            Ok(text) => text,
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(err) => return Err(fail(err)),
-        };
+        let current = Self::read_exclude(&file)?;
         if current.lines().any(|existing| existing.trim() == line) {
             return Ok(false);
         }

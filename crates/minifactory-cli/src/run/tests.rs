@@ -364,14 +364,11 @@ prompt = "p""#,
 fn a_lane_flag_equal_to_the_missions_is_accepted_and_a_different_one_refused() {
     let mission = ready(4);
     for flag in [None, Some(Lane::Full)] {
-        assert_eq!(
-            resolve_lane(&mission, flag, Role::Coder),
-            Ok(Some(Lane::Full))
-        );
+        assert_eq!(resolve_lane(&mission, flag), Ok(Some(Lane::Full)));
     }
-    let (why, fix) = resolve_lane(&mission, Some(Lane::Light), Role::Reviewer).unwrap_err();
+    let (why, fix) = resolve_lane(&mission, Some(Lane::Light)).unwrap_err();
     assert!(why.contains("light") && why.contains("full"), "{why}");
-    assert_eq!(fix, "minifactory run MIS-0004 --launch reviewer");
+    assert_eq!(fix, "minifactory run MIS-0004 --step");
 }
 
 #[test]
@@ -398,10 +395,10 @@ fn the_missions_lane_fills_the_prompt_whatever_the_flag_says() {
 fn a_mission_without_a_lane_takes_the_flag_or_refuses_naming_the_fix() {
     let mission = bare(2);
     assert_eq!(
-        resolve_lane(&mission, Some(Lane::Light), Role::Coder),
+        resolve_lane(&mission, Some(Lane::Light)),
         Ok(Some(Lane::Light))
     );
-    assert_eq!(resolve_lane(&mission, None, Role::Coder), Ok(None));
+    assert_eq!(resolve_lane(&mission, None), Ok(None));
     let plan = plan(&config(), &mission, Role::Coder, Some(Lane::Light)).unwrap();
     assert!(
         plan.args
@@ -414,7 +411,9 @@ fn a_mission_without_a_lane_takes_the_flag_or_refuses_naming_the_fix() {
     assert!(found.why.contains("{lane}"), "{found:?}");
     assert_eq!(
         found.fix.as_deref(),
-        Some("minifactory run MIS-0002 --launch coder --lane light|full")
+        Some(
+            "remove {lane} from the prompt of agent.toml, or create the mission again with a lane in its plan"
+        )
     );
 }
 
@@ -1809,7 +1808,7 @@ fn no_resume_without_an_earlier_coder_session() {
     let mut other_role = coder_session(1, "box", 100, Some(uuid(9)));
     other_role.role = Role::Reviewer;
     let mut other_mission = coder_session(2, "box", 100, Some(uuid(9)));
-    other_mission.mission = MissionId::new(2);
+    other_mission.mission = Some(MissionId::new(2));
     assert_eq!(
         resumable(
             &config,
@@ -1951,6 +1950,57 @@ fn a_merge_round_after_the_last_round_resumes_the_session_before_the_last_fixer(
 }
 
 #[test]
+fn a_merge_round_after_round_three_resumes_a_fresh_fallback_of_round_two_that_recorded_it() {
+    let config = resumable_config();
+    // The fixer of round 2 fell back to a fresh launch (it resumed nothing) and recorded
+    // its round; the round-3 fixer started fresh by design and recorded round 3.
+    let sessions = vec![
+        coder_session(1, "box", 100, Some(uuid(9))),
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None).with_round(2),
+        lineage_session(3, Role::Fixer, 300, Some(uuid(7)), None).with_round(MAX_FIX_ROUNDS),
+    ];
+    assert_eq!(
+        resumable(
+            &config,
+            &running_at(MAX_FIX_ROUNDS, true),
+            Role::Coder,
+            &sessions,
+            "box"
+        ),
+        Some(uuid(8))
+    );
+}
+
+#[test]
+fn a_fixer_session_is_counted_by_its_recorded_round_not_by_whether_it_resumed() {
+    let fresh = |round| lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None).with_round(round);
+    let resumed = |round| {
+        lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9))).with_round(round)
+    };
+    for round in [0, 1, 2] {
+        assert!(
+            in_lineage(&fresh(round), MAX_FIX_ROUNDS),
+            "fresh, round {round}"
+        );
+        assert!(
+            in_lineage(&resumed(round), MAX_FIX_ROUNDS),
+            "resumed, round {round}"
+        );
+    }
+    assert!(!in_lineage(&fresh(MAX_FIX_ROUNDS), MAX_FIX_ROUNDS));
+    assert!(!in_lineage(&resumed(MAX_FIX_ROUNDS), MAX_FIX_ROUNDS));
+}
+
+#[test]
+fn a_session_with_no_round_keeps_the_guess_of_the_round_asked() {
+    let fresh = lineage_session(2, Role::Fixer, 200, Some(uuid(8)), None);
+    let resumed = lineage_session(2, Role::Fixer, 200, Some(uuid(8)), Some(uuid(9)));
+    assert!(in_lineage(&fresh, 2));
+    assert!(!in_lineage(&fresh, MAX_FIX_ROUNDS));
+    assert!(in_lineage(&resumed, MAX_FIX_ROUNDS));
+}
+
+#[test]
 fn the_deadline_leaves_nothing_at_or_past_it() {
     let now = std::time::Instant::now();
     let later = now + std::time::Duration::from_secs(5);
@@ -2006,4 +2056,280 @@ fn the_last_coder_session_is_the_one_that_started_last() {
         ),
         Some(uuid(8))
     );
+}
+
+// MIS-0115 milestone 3 (NB-0095): one warning per drive and kind of cause.
+
+fn drive(number: u32) -> DriveId {
+    format!("DRV-{number:04}").parse().unwrap()
+}
+
+#[test]
+fn a_save_refused_again_for_the_same_kind_of_cause_warns_once() {
+    let mut warned = SaveWarned::default();
+    let content = SaveCause::Save(crate::drive::SaveClass::Content);
+    // Two scans, two file lists: the class is the same, the text is not.
+    assert!(warned.first(drive(2), content));
+    assert!(!warned.first(drive(2), content));
+    assert!(!warned.first(drive(2), content));
+}
+
+#[test]
+fn a_refusal_of_another_class_or_of_another_drive_warns_again() {
+    use crate::drive::SaveClass;
+    let mut warned = SaveWarned::default();
+    assert!(warned.first(drive(2), SaveCause::Save(SaveClass::Content)));
+    assert!(warned.first(drive(2), SaveCause::Save(SaveClass::Moved)));
+    assert!(warned.first(drive(2), SaveCause::Listing));
+    assert!(warned.first(drive(2), SaveCause::Writer));
+    assert!(warned.first(drive(3), SaveCause::Save(SaveClass::Content)));
+    // Each is now known.
+    assert!(!warned.first(drive(2), SaveCause::Save(SaveClass::Moved)));
+    assert!(!warned.first(drive(2), SaveCause::Listing));
+    assert!(!warned.first(drive(3), SaveCause::Save(SaveClass::Content)));
+}
+
+#[test]
+fn a_refusal_after_a_save_that_succeeded_is_new() {
+    let mut warned = SaveWarned::default();
+    let content = SaveCause::Save(crate::drive::SaveClass::Content);
+    assert!(warned.first(drive(2), content));
+    assert!(warned.first(drive(3), content));
+    warned.saved(drive(2));
+    assert!(warned.first(drive(2), content), "drive 2 saved in between");
+    assert!(!warned.first(drive(3), content), "drive 3 did not");
+}
+
+// MIS-0122 milestone 2: whether `run` could launch each role now.
+
+mod readiness {
+    use super::*;
+
+    const ROLES: [Role; 5] = [
+        Role::Author,
+        Role::Coder,
+        Role::Reviewer,
+        Role::Fixer,
+        Role::Steward,
+    ];
+
+    /// A repository, and a folder outside it for the configuration.
+    struct Place {
+        repo: tempfile::TempDir,
+        outside: tempfile::TempDir,
+    }
+
+    impl Place {
+        fn new() -> Self {
+            let repo = tempfile::tempdir().unwrap();
+            let status = Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success());
+            Self {
+                repo,
+                outside: tempfile::tempdir().unwrap(),
+            }
+        }
+
+        fn store(&self) -> Store {
+            Store::open(self.repo.path()).unwrap()
+        }
+
+        fn agent(&self) -> PathBuf {
+            self.outside.path().join(CONFIG)
+        }
+
+        fn write(&self, text: &str) -> PathBuf {
+            let path = self.agent();
+            std::fs::write(&path, text).unwrap();
+            path
+        }
+
+        fn judged(&self, file: &Path) -> AgentReadiness {
+            agent_readiness(&self.store(), Ok(file))
+        }
+    }
+
+    fn launchable(readiness: &AgentReadiness) -> Vec<(Role, bool)> {
+        readiness
+            .roles
+            .iter()
+            .map(|(role, can)| (*role, can.is_ok()))
+            .collect()
+    }
+
+    fn cannot(readiness: &AgentReadiness, role: Role) -> CannotLaunch {
+        let (_, can) = readiness
+            .roles
+            .iter()
+            .find(|(found, _)| *found == role)
+            .unwrap_or_else(|| panic!("{role} is not judged"));
+        can.clone().expect_err("the role cannot launch")
+    }
+
+    fn with_models(models: &str) -> String {
+        format!("{CONFIG_TEXT}\n[models]\n{models}\n")
+    }
+
+    #[test]
+    fn the_five_roles_are_judged_in_the_order_of_the_flow() {
+        let place = Place::new();
+        let path = place.write(CONFIG_TEXT);
+        let readiness = place.judged(&path);
+        assert_eq!(readiness.file, Ok(path));
+        let roles: Vec<Role> = readiness.roles.iter().map(|(role, _)| *role).collect();
+        assert_eq!(roles, ROLES);
+    }
+
+    #[test]
+    fn a_missing_file_refuses_every_role_with_the_reason_run_gives() {
+        let place = Place::new();
+        let path = place.agent();
+        let readiness = place.judged(&path);
+        let wanted = read_config(&path, "x", None).unwrap_err();
+        for role in ROLES {
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("does not exist"), "{refused:?}");
+            assert!(refused.why.contains(&path.display().to_string()));
+            assert_eq!(
+                serde_json::json!(refused.why),
+                wanted.json_value()["why"],
+                "the reason is `run`'s"
+            );
+        }
+    }
+
+    #[test]
+    fn a_file_that_does_not_parse_refuses_every_role_naming_the_key() {
+        let place = Place::new();
+        let path = place.write("command = 3\nprompt = \"p\"\n");
+        let readiness = place.judged(&path);
+        for role in ROLES {
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("command"), "{refused:?}");
+            assert!(refused.why.contains(&path.display().to_string()));
+        }
+    }
+
+    #[test]
+    fn a_file_inside_the_working_tree_refuses_every_role() {
+        let place = Place::new();
+        let path = place.repo.path().join(CONFIG);
+        std::fs::write(&path, CONFIG_TEXT).unwrap();
+        let readiness = place.judged(&path);
+        for role in ROLES {
+            let refused = cannot(&readiness, role);
+            assert!(refused.why.contains("inside"), "{refused:?}");
+            assert!(refused.fix.unwrap().contains("outside"));
+        }
+    }
+
+    #[test]
+    fn an_unplaceable_file_refuses_every_role_with_its_reason() {
+        let place = Place::new();
+        let readiness = agent_readiness(&place.store(), Err("HOME is not set"));
+        assert_eq!(readiness.file, Err("HOME is not set".to_owned()));
+        for role in ROLES {
+            assert!(cannot(&readiness, role).why.contains("HOME is not set"));
+        }
+    }
+
+    #[test]
+    fn without_models_only_the_coder_can_launch_and_the_others_say_what_to_add() {
+        let place = Place::new();
+        let path = place.write(CONFIG_TEXT);
+        let readiness = place.judged(&path);
+        assert_eq!(
+            launchable(&readiness),
+            [
+                (Role::Author, false),
+                (Role::Coder, true),
+                (Role::Reviewer, false),
+                (Role::Fixer, false),
+                (Role::Steward, false),
+            ]
+        );
+        for role in [Role::Author, Role::Reviewer, Role::Fixer, Role::Steward] {
+            assert_eq!(
+                cannot(&readiness, role).fix,
+                Some(format!(
+                    "add {role} = \"<model>\" under [models] in {}",
+                    path.display()
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn every_entry_makes_its_role_launchable() {
+        let place = Place::new();
+        let path = place.write(&with_models(
+            "author = \"opus\"\nreviewer = \"opus\"\nfixer = \"sonnet\"\nsteward = \"sonnet\"",
+        ));
+        let readiness = place.judged(&path);
+        assert_eq!(
+            launchable(&readiness),
+            ROLES.map(|role| (role, true)).to_vec()
+        );
+    }
+
+    #[test]
+    fn each_missing_entry_alone_stops_that_role_only() {
+        let all = [
+            ("author", Role::Author),
+            ("reviewer", Role::Reviewer),
+            ("fixer", Role::Fixer),
+            ("steward", Role::Steward),
+        ];
+        for (missing, role) in all {
+            let place = Place::new();
+            let models: Vec<String> = all
+                .iter()
+                .filter(|(key, _)| *key != missing)
+                .map(|(key, _)| format!("{key} = \"opus\""))
+                .collect();
+            let path = place.write(&with_models(&models.join("\n")));
+            let readiness = place.judged(&path);
+            let stopped: Vec<Role> = readiness
+                .roles
+                .iter()
+                .filter(|(_, can)| can.is_err())
+                .map(|(role, _)| *role)
+                .collect();
+            assert_eq!(stopped, [role], "without {missing}");
+        }
+    }
+
+    #[test]
+    fn a_reviewer_by_difficulty_can_launch() {
+        let place = Place::new();
+        let path = place.write(&with_models(
+            "reviewer = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
+        ));
+        let readiness = place.judged(&path);
+        assert!(
+            readiness
+                .roles
+                .iter()
+                .any(|(role, can)| *role == Role::Reviewer && can.is_ok())
+        );
+    }
+
+    #[test]
+    fn a_steward_entry_that_is_a_table_refuses_every_role_as_run_does() {
+        let place = Place::new();
+        let path = place.write(&with_models(
+            "steward = { low = \"haiku\", medium = \"sonnet\", high = \"opus\" }",
+        ));
+        let readiness = place.judged(&path);
+        for role in ROLES {
+            assert!(
+                cannot(&readiness, role).why.contains("models.steward"),
+                "{role}"
+            );
+        }
+    }
 }

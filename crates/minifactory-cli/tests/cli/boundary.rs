@@ -44,6 +44,7 @@ fn the_coders_boundaries_save_the_mission_drive_when_its_folder_exists() {
     let drive = folder(&repo.path, "DRV-0002");
     write_file(&drive, "milestones/MIL-0001/notes.md", "tests first\n");
     // Not a boundary: no save.
+    commit_tests(&repo.path);
     step_as(
         &repo.path,
         "coder",
@@ -73,6 +74,7 @@ fn the_coders_boundaries_save_the_mission_drive_when_its_folder_exists() {
     step_as(&repo.path, "coder", &["milestone", "start", "MIL-0002"]);
     assert_eq!(content_commits(&repo.path), 2);
     // A boundary with nothing new writes no commit.
+    commit_tests(&repo.path);
     step_as(
         &repo.path,
         "coder",
@@ -179,6 +181,10 @@ fn a_failed_boundary_save_leaves_the_exit_code_and_stdout_unchanged() {
             ]),
         ] {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            if args.contains(&"tests-written") {
+                commit_tests(&good.path);
+                commit_tests(&bad.path);
+            }
             if args.contains(&"start") {
                 same_but_warned(&good.path, &bad.path, Some("coder"), &args);
             } else {

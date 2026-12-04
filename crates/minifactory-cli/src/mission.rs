@@ -337,6 +337,11 @@ pub fn abandon(input: &str) -> Result<Output> {
     abandon_of(&crate::init::open()?, id).map(crate::sync::unsent)
 }
 
+/// [`abandon`] on an opened store, for `actor`: what `minifactory view` calls.
+pub fn abandon_in(store: &Store, actor: Actor, input: &str) -> Result<Output> {
+    abandon_of(store, gated(actor, "mission abandon", input)?)
+}
+
 /// The mission's session that is live: no end recorded and a heartbeat younger than three
 /// of its intervals. Abandoning under it would leave an agent working on a closed mission.
 fn live_session(store: &Store, id: MissionId, what: &str) -> Result<(), Failure> {
@@ -344,7 +349,7 @@ fn live_session(store: &Store, id: MissionId, what: &str) -> Result<(), Failure>
     let sessions =
         crate::run::sessions(store).map_err(|err| Failure::store(what.to_owned(), &err))?;
     let live = sessions.iter().find(|session| {
-        session.mission == id
+        session.mission == Some(id)
             && match session.state(now) {
                 SessionState::Running => true,
                 SessionState::Stale | SessionState::Ended | SessionState::Lost => false,

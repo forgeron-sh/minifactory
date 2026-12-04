@@ -142,6 +142,38 @@ fn push_reason(stdout: &[u8], stderr: &[u8]) -> String {
     }
 }
 
+/// What a push that succeeded put on the remote, from git's porcelain lines
+/// (`<flag> TAB <from>:<to> TAB <summary>`): the refs it created or moved, or found up
+/// to date, and the refs it deleted.
+#[derive(Default)]
+struct Landed {
+    sent: BTreeSet<String>,
+    deleted: Vec<String>,
+}
+
+fn landed(porcelain: &str) -> Landed {
+    let mut landed = Landed::default();
+    for line in porcelain.lines() {
+        let mut fields = line.split('\t');
+        let (Some(flag), Some(update)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let Some((from, to)) = update.split_once(':') else {
+            continue;
+        };
+        // A rejected or failed ref (`!`) landed nowhere: the push was atomic, so a
+        // success has none, and the flag is read all the same.
+        match flag {
+            " " | "*" | "=" if !from.is_empty() => {
+                landed.sent.insert(to.to_owned());
+            }
+            "-" if from.is_empty() => landed.deleted.push(to.to_owned()),
+            _ => {}
+        }
+    }
+    landed
+}
+
 /// The push's own error, which is the one a caller is told about, with the reason the
 /// deletion of cleaned content failed too.
 fn both_failed(pushed: StoreError, deleted: &StoreError) -> StoreError {
@@ -286,6 +318,101 @@ impl Store {
         };
         let snapshot = self.snapshot_at(&reference, id, head)?;
         Ok(Some(Entry { head, snapshot }))
+    }
+
+    /// The refs under `refs/minifactory/` here whose object differs from what the
+    /// tracking ref of `remote` holds, or that have none, in name order: what this clone
+    /// knows, from its last fetch or push, the authority has not been sent. The content
+    /// of a cleaned drive is left out, as a push leaves it out (DEC-0014), and so is a
+    /// ref that cannot be read. It reads only: no lock, no git command, no network.
+    pub fn unsent(&self, remote: &str) -> Result<Vec<String>, StoreError> {
+        let cleaned: BTreeSet<String> = self
+            .cleaned_drives()?
+            .into_iter()
+            .map(layout::content_ref)
+            .collect();
+        let platform = self
+            .repo
+            .references()
+            .map_err(StoreError::git("cannot list refs"))?;
+        let refs = platform
+            .prefixed(layout::ROOT)
+            .map_err(StoreError::git("cannot list refs"))?;
+        let mut unsent = Vec::new();
+        for found in refs {
+            // The listing of what is unsent is for display: a ref that cannot be read
+            // is neither listed nor an error (`push` names it when it is sent).
+            let Ok(mut found) = found else { continue };
+            let name = found.name().as_bstr().to_string();
+            if cleaned.contains(&name) {
+                continue;
+            }
+            let Ok(id) = found.follow_to_object() else {
+                continue;
+            };
+            let sent = matches!(
+                self.head_of(&tracking_ref(remote, &name)),
+                Ok(Some(Head(tracked))) if tracked == id.detach()
+            );
+            if !sent {
+                unsent.push(name);
+            }
+        }
+        unsent.sort();
+        Ok(unsent)
+    }
+
+    /// Sets the tracking ref of `remote` of each of `sent`, the refs a push that git
+    /// reported done has put there, to the object sent, so [`Self::unsent`] stays exact
+    /// between fetches. The push is done whatever this does: a tracking ref that a
+    /// fetch moved meanwhile, or one that cannot be written, is left, and reads as
+    /// unsent until the next fetch or push.
+    fn record_sent(&self, remote: &str, sent: &[(String, gix::ObjectId)]) {
+        let mut moves = Vec::new();
+        for (reference, id) in sent {
+            let tracking = tracking_ref(remote, reference);
+            let Ok(expected) = self.head_of(&tracking) else {
+                continue;
+            };
+            if expected == Some(Head(*id)) {
+                continue;
+            }
+            moves.push(Move {
+                reference: tracking,
+                expected,
+                new: Head(*id),
+            });
+        }
+        if moves.is_empty() {
+            return;
+        }
+        // Exception to the rule on discarded results, as CLAUDE.md allows once, here: the
+        // push has landed, so reporting its success as a failure would be false, and a
+        // record that missed only reads as unsent until the next fetch or push.
+        match self.transact(&moves) {
+            Ok(()) | Err(_) => {}
+        }
+    }
+
+    /// Deletes the tracking ref of `remote` of each of `deleted`, the refs a push that
+    /// git reported done has deleted there, under the rules of [`Self::record_sent`].
+    fn record_deleted(&self, remote: &str, deleted: &[String]) {
+        let mut deletions = Vec::new();
+        for reference in deleted {
+            let tracking = tracking_ref(remote, reference);
+            if let Ok(Some(head)) = self.head_of(&tracking) {
+                deletions.push((tracking, head));
+            }
+        }
+        if deletions.is_empty() {
+            return;
+        }
+        // Exception to the rule on discarded results, as at `record_sent`: the
+        // push has landed, so reporting its success as a failure would be false, and a
+        // deletion that missed only reads as unsent until the next fetch or push.
+        match self.delete_refs(&deletions) {
+            Ok(()) | Err(_) => {}
+        }
     }
 
     /// Fetches what `remote` holds under `refs/minifactory/`, then moves each local ref
@@ -449,7 +576,9 @@ impl Store {
         let mut deletions = Vec::new();
         for id in self.cleaned_drives()? {
             let reference = layout::content_ref(id);
-            if let Some(head) = self.head_of(&reference)? {
+            // A ref that cannot be read has no head to delete by: it is left as it is,
+            // and blocks nothing (DEC-0053).
+            if let Ok(Some(head)) = self.head_of(&reference) {
                 deletions.push((reference, head));
             }
         }
@@ -500,8 +629,12 @@ impl Store {
             .map_err(not_pushed(true))?;
         // The content of the other cleaned drives, in a push of its own. The next push or
         // sync deletes what stays, so a refusal is not reported here.
-        let others: Vec<DriveId> = self
-            .cleaned_drives()?
+        // Both pushes succeeded, so a drive that cannot be listed here is no failure of
+        // this clean: the next push or sync deletes what stays (NB-0153).
+        let Ok(cleaned) = self.cleaned_drives() else {
+            return Ok(());
+        };
+        let others: Vec<DriveId> = cleaned
             .into_iter()
             .filter(|cleaned| *cleaned != id)
             .collect();
@@ -673,7 +806,9 @@ impl Store {
                 remote,
                 &format!("{head}:{reference}"),
             ],
-        )
+        )?;
+        self.record_sent(remote, &[(reference, head.0)]);
+        Ok(())
     }
 
     /// Pushes the ref of session `id` and, when it has one here, its log ref (DEC-0039),
@@ -699,11 +834,17 @@ impl Store {
             })?;
             (head, log_head)
         };
-        let mut refspecs = vec![format!("{head}:{reference}")];
-        refspecs.extend(log_head.map(|head| format!("{head}:{log}")));
+        let mut sent = vec![(reference, head.0)];
+        sent.extend(log_head.map(|head| (log, head.0)));
+        let refspecs: Vec<String> = sent
+            .iter()
+            .map(|(name, id)| format!("{id}:{name}"))
+            .collect();
         let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
         args.extend(refspecs.iter().map(String::as_str));
-        self.run_git("push", &args)
+        self.run_git("push", &args)?;
+        self.record_sent(remote, &sent);
+        Ok(())
     }
 
     /// Pushes the ref of drive `id` and the drive counter ref, in one atomic push, under
@@ -714,9 +855,9 @@ impl Store {
     pub fn push_drive(&self, remote: &str, id: DriveId) -> Result<(), StoreError> {
         let reference = layout::ref_of(id);
         let counter = layout::counter_ref(EntityKind::Drive);
-        let refspecs = {
+        let sent = {
             let _held = self.lock()?;
-            let mut refspecs = Vec::new();
+            let mut sent = Vec::new();
             for name in [&reference, &counter] {
                 let head = self
                     .head_of(name)
@@ -727,13 +868,19 @@ impl Store {
                     .ok_or_else(|| StoreError::Missing {
                         reference: name.clone(),
                     })?;
-                refspecs.push(format!("{head}:{name}"));
+                sent.push((name.clone(), head.0));
             }
-            refspecs
+            sent
         };
+        let refspecs: Vec<String> = sent
+            .iter()
+            .map(|(name, id)| format!("{id}:{name}"))
+            .collect();
         let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
         args.extend(refspecs.iter().map(String::as_str));
-        self.run_git("push", &args)
+        self.run_git("push", &args)?;
+        self.record_sent(remote, &sent);
+        Ok(())
     }
 
     /// Pushes every local Minifactory ref to `remote` in one atomic push: the remote
@@ -749,24 +896,32 @@ impl Store {
     /// (DEC-0014). When both fail, the push's error is returned with the deletion's
     /// reason added.
     pub fn push(&self, remote: &str) -> Result<(), StoreError> {
-        let (refspecs, nothing_to_do) = {
+        let (sent, nothing_to_do) = {
             let _held = self.lock()?;
-            let refspecs = self.snapshot_refspecs()?;
+            let sent = self.snapshot_refs()?;
             // With no cleaned drive either, nothing below runs git.
-            let nothing_to_do = refspecs.is_empty() && self.cleaned_drives()?.is_empty();
-            (refspecs, nothing_to_do)
+            let nothing_to_do = sent.is_empty() && self.cleaned_drives()?.is_empty();
+            (sent, nothing_to_do)
         };
         // Since git 2.49 a push with nothing to send fails; there is nothing to send. A
         // remote git cannot reach is still said, so that a push to a mistyped name does
         // not look done (NB-0040): one listing, when no other command reaches it.
         let pushed = if nothing_to_do {
             self.run_git("ls-remote", &["--refs", "--end-of-options", remote])
-        } else if refspecs.is_empty() {
+        } else if sent.is_empty() {
             Ok(())
         } else {
+            let refspecs: Vec<String> = sent
+                .iter()
+                .map(|(name, id)| format!("{id}:{name}"))
+                .collect();
             let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
             args.extend(refspecs.iter().map(String::as_str));
-            self.run_git("push", &args)
+            let pushed = self.run_git("push", &args);
+            if pushed.is_ok() {
+                self.record_sent(remote, &sent);
+            }
+            pushed
         };
         // Whatever git said: a push that failed may still have landed, and content that
         // landed by another path, or whose deletion failed earlier, goes too.
@@ -805,41 +960,44 @@ impl Store {
         let listed = self.git_output("ls-remote", &args)?;
         // A pattern of ls-remote matches the end of a name, so each line is checked
         // against the exact names asked.
-        let deletions: Vec<String> = listed
+        let held: Vec<String> = listed
             .lines()
             .filter_map(|line| line.split_once('\t').map(|(_, name)| name))
             .filter(|name| cleaned.iter().any(|reference| reference == name))
-            .map(|name| format!(":{name}"))
+            .map(str::to_owned)
             .collect();
-        if deletions.is_empty() {
+        if held.is_empty() {
             return Ok(());
         }
+        let deletions: Vec<String> = held.iter().map(|name| format!(":{name}")).collect();
         let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
         args.extend(deletions.iter().map(String::as_str));
-        self.run_git("push", &args)
+        self.run_git("push", &args)?;
+        self.record_deleted(remote, &held);
+        Ok(())
     }
 
-    /// One `<oid>:<ref>` refspec, without `+`, for each local Minifactory ref as it is
-    /// now, leaving out the content of every cleaned drive (DEC-0014).
-    fn snapshot_refspecs(&self) -> Result<Vec<String>, StoreError> {
+    /// Each local Minifactory ref as it is now with its object, leaving out the content
+    /// of every cleaned drive (DEC-0014): what a push sends.
+    fn snapshot_refs(&self) -> Result<Vec<(String, gix::ObjectId)>, StoreError> {
         let cleaned: BTreeSet<String> = self
             .cleaned_drives()?
             .into_iter()
             .map(layout::content_ref)
             .collect();
-        Ok(self
-            .readable_refs()?
-            .into_iter()
-            .filter(|(name, _)| !cleaned.contains(name))
-            .map(|(name, id)| format!("{id}:{name}"))
-            .collect())
+        self.readable_refs(&cleaned)
     }
 
     /// Every ref under `refs/minifactory/` here with the object it leads to, or the
     /// error of the first that cannot be read; the error names it. A symbolic ref is
     /// followed, as git's own push of a pattern sends it as the object it leads to; an
-    /// annotated tag is not peeled.
-    fn readable_refs(&self) -> Result<Vec<(String, gix::ObjectId)>, StoreError> {
+    /// annotated tag is not peeled. The refs named in `skip`, the content of the cleaned
+    /// drives, are neither read nor listed: they are never sent (DEC-0014), so one that
+    /// cannot be read blocks nothing (DEC-0053).
+    fn readable_refs(
+        &self,
+        skip: &BTreeSet<String>,
+    ) -> Result<Vec<(String, gix::ObjectId)>, StoreError> {
         let platform = self
             .repo
             .references()
@@ -849,8 +1007,17 @@ impl Store {
             .map_err(StoreError::git("cannot list refs"))?;
         let mut readable = Vec::new();
         for found in refs {
-            let mut found = found.map_err(StoreError::git("cannot read a ref"))?;
+            let mut found = match found {
+                Ok(found) => found,
+                // A ref that cannot be parsed is reported with its path, which is how a
+                // skipped one is recognised.
+                Err(err) if skip.iter().any(|name| err.to_string().contains(name)) => continue,
+                Err(err) => return Err(StoreError::git("cannot read a ref")(err)),
+            };
             let name = found.name().as_bstr().to_string();
+            if skip.contains(&name) {
+                continue;
+            }
             let id = found
                 .follow_to_object()
                 .map_err(StoreError::git("cannot read a ref"))?;
@@ -871,7 +1038,12 @@ impl Store {
         // The pattern below is sent as git reads it, and git turns a loose ref whose
         // file is no object id into a deletion on the authority: nothing is sent while
         // a ref cannot be read.
-        self.readable_refs()?;
+        let cleaned: BTreeSet<String> = self
+            .cleaned_drives()?
+            .into_iter()
+            .map(layout::content_ref)
+            .collect();
+        let local = self.readable_refs(&cleaned)?;
         // No `+`: a ref that does not move forward is refused.
         let mut refspecs = vec![format!("{root}*:{root}*", root = layout::ROOT)];
         // The content of a cleaned drive is never sent (DEC-0014). A deletion rides in
@@ -879,7 +1051,9 @@ impl Store {
         // content gone without the event that says why.
         for id in self.cleaned_drives()? {
             let content = layout::content_ref(id);
-            if self.head_of(&content)?.is_some() {
+            // A content ref that cannot be read is left out like one that can: it is not
+            // read, so it blocks nothing.
+            if !matches!(self.head_of(&content), Ok(None)) {
                 refspecs.push(format!("^{content}"));
             } else if after_fetch && self.head_of(&tracking_ref(remote, &content))?.is_some() {
                 refspecs.push(format!(":{content}"));
@@ -887,7 +1061,17 @@ impl Store {
         }
         let mut args = vec!["--atomic", "--porcelain", "--end-of-options", remote];
         args.extend(refspecs.iter().map(String::as_str));
-        self.run_git("push", &args)
+        let reported = self.git_output("push", &args)?;
+        // The store lock is held, so each ref still holds what `local` read. The pattern
+        // does not name the refs it sent: git's porcelain lines do.
+        let landed = landed(&reported);
+        let sent: Vec<(String, gix::ObjectId)> = local
+            .into_iter()
+            .filter(|(name, _)| landed.sent.contains(name))
+            .collect();
+        self.record_sent(remote, &sent);
+        self.record_deleted(remote, &landed.deleted);
+        Ok(())
     }
 
     /// Whether any ref exists under `refs/minifactory/` here. An entry that cannot be

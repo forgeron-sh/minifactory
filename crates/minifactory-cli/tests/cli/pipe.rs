@@ -22,7 +22,22 @@ enum Closed {
 /// A shell holds the binary back until the read end is dropped, then execs it.
 fn run_closed(dir: &Path, closed: Closed, args: &[&str]) -> Run {
     let binary = assert_cmd::cargo::cargo_bin("minifactory");
-    let mut child = Process::new("sh")
+    // The pipe is made here, not by `spawn`: another test's child forked in the same moment
+    // holds a copy of the read end until it execs, and the write would not fail. The read
+    // end is closed, and the pipe is probed until a write to it fails, before the binary
+    // gets it.
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while writer.write(b"x").is_ok() {
+        assert!(
+            std::time::Instant::now() < until,
+            "the read end of the pipe stays open"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let mut command = Process::new("sh");
+    command
         .args(["-c", "read _; exec \"$0\" \"$@\""])
         .arg(binary)
         .args(args)
@@ -30,15 +45,15 @@ fn run_closed(dir: &Path, closed: Closed, args: &[&str]) -> Run {
         .env_remove("MINIFACTORY_ROLE")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+        .stderr(Stdio::piped());
+    match closed {
+        Closed::Stdout => command.stdout(Stdio::from(writer)),
+        Closed::Stderr => command.stderr(Stdio::from(writer)),
+    };
+    let mut child = command.spawn().unwrap();
+    drop(command);
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
-    match closed {
-        Closed::Stdout => drop(stdout.take()),
-        Closed::Stderr => drop(stderr.take()),
-    }
     let mut stdin = child.stdin.take().unwrap();
     stdin.write_all(b"\n").unwrap();
     drop(stdin);
@@ -52,7 +67,7 @@ fn run_closed(dir: &Path, closed: Closed, args: &[&str]) -> Run {
     };
     let out = read(stdout.as_mut().map(|s| s as &mut dyn std::io::Read));
     let err = read(stderr.as_mut().map(|s| s as &mut dyn std::io::Read));
-    let status = child.wait().unwrap();
+    let status = wait_with_deadline(&mut child, "run_closed", WAIT).status;
     Run {
         code: status.code().unwrap_or(-1),
         stdout: out,

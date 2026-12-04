@@ -49,7 +49,7 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high, and steward, a model name";
 
 /// What `[models]` of `agent.toml` holds (DEC-0029).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -57,6 +57,8 @@ pub struct Models {
     author: Option<ModelEntry>,
     reviewer: Option<ModelEntry>,
     fixer: Option<ModelEntry>,
+    /// A model name only: the steward has no mission, so no difficulty to choose by.
+    steward: Option<ModelName>,
 }
 
 /// One model for every difficulty, or one for each.
@@ -118,11 +120,33 @@ impl ModelEntry {
     }
 }
 
+/// The `[models]` entry of the steward: one model name. A table by difficulty is refused,
+/// since the steward works on no mission and has none.
+fn steward_model(key: &str, value: &toml::Value) -> Result<ModelName, ConfigIssue> {
+    match value {
+        toml::Value::String(text) => text
+            .parse::<ModelName>()
+            .map_err(|err| ConfigIssue::key(key, format!("is not a model name: {err}"))),
+        toml::Value::Table(_) => Err(ConfigIssue::key(
+            key,
+            "is a table, and the steward has no mission, hence no difficulty to choose a model by: give one model name",
+        )),
+        other => Err(ConfigIssue::key(
+            key,
+            format!("must be a model name, not a {}", other.type_str()),
+        )),
+    }
+}
+
 impl Models {
     fn parse(table: &toml::Table) -> Result<Self, ConfigIssue> {
         let mut models = Models::default();
         for (role, value) in table {
             let key = format!("models.{role}");
+            if role == "steward" {
+                models.steward = Some(steward_model(&key, value)?);
+                continue;
+            }
             let slot = match role.as_str() {
                 "author" => &mut models.author,
                 "reviewer" => &mut models.reviewer,
@@ -136,7 +160,7 @@ impl Models {
                 _ => {
                     return Err(ConfigIssue::key(
                         &key,
-                        "is unknown: only author, reviewer and fixer are read",
+                        "is unknown: only author, reviewer, fixer and steward are read",
                     ));
                 }
             };
@@ -151,7 +175,7 @@ impl Models {
             Role::Author => self.author.as_ref(),
             Role::Reviewer => self.reviewer.as_ref(),
             Role::Fixer => self.fixer.as_ref(),
-            Role::Coder | Role::Human(HumanForm::Terminal) => None,
+            Role::Coder | Role::Steward | Role::Human(HumanForm::Terminal) => None,
         }
     }
 }
@@ -353,7 +377,30 @@ fn model_of(models: &Models, mission: &MissionSnapshot, role: Role) -> Result<St
                 }
             }
         },
+        Role::Steward => Err("the steward has no mission, hence no model of one".to_owned()),
         Role::Human(HumanForm::Terminal) => Err(format!("the {role} is not an agent role")),
+    }
+}
+
+/// What a prompt is about: a mission, with the lane `--lane` gave, or the project, which
+/// is the steward's (DEC-0051) and has neither lane nor difficulty.
+#[derive(Clone, Copy)]
+enum Subject<'a> {
+    Mission(&'a MissionSnapshot, Option<Lane>),
+    Project,
+}
+
+/// The value of `{model}` for the steward: its `[models]` entry.
+fn steward_model_of(models: &Models, role: Role) -> Result<String, String> {
+    match role {
+        Role::Steward => models
+            .steward
+            .as_ref()
+            .map(ToString::to_string)
+            .ok_or_else(|| "agent.toml has no [models] entry for the steward".to_owned()),
+        Role::Author | Role::Coder | Role::Reviewer | Role::Fixer | Role::Human(_) => {
+            Err(format!("the project has no {role} to give a model to"))
+        }
     }
 }
 
@@ -364,12 +411,10 @@ fn render(
     template: &str,
     key: &str,
     models: &Models,
-    mission: &MissionSnapshot,
+    subject: Subject<'_>,
     role: Role,
-    lane: Option<Lane>,
     agent_session: &AgentSessionId,
 ) -> Result<String, ConfigIssue> {
-    let id = mission.mission.id;
     let mut rendered = String::new();
     let mut rest = template;
     while let Some(open) = rest.find('{') {
@@ -387,34 +432,59 @@ fn render(
             continue;
         };
         let value = match name {
-            "mission" => id.to_string(),
+            "mission" => match subject {
+                Subject::Mission(mission, _) => mission.mission.id.to_string(),
+                // The word the CLI prints for what has no mission.
+                Subject::Project => "project".to_owned(),
+            },
             "role" => role.as_str().to_owned(),
             "agent_session" => agent_session.to_string(),
-            "lane" => match mission.mission.lane.or(lane) {
-                Some(lane) => lane.as_str().to_owned(),
-                None => {
-                    return Err(ConfigIssue {
-                        fix: Some(format!(
-                            "minifactory run {id} --launch {role} --lane light|full"
-                        )),
-                        ..ConfigIssue::key(
-                            key,
-                            "uses {lane}, and the mission has none and no --lane was given",
-                        )
-                    });
-                }
-            },
-            "difficulty" => match mission.mission.difficulty {
-                Some(difficulty) => difficulty.as_str().to_owned(),
-                None => {
+            "lane" => match subject {
+                Subject::Mission(mission, lane) => match mission.mission.lane.or(lane) {
+                    Some(lane) => lane.as_str().to_owned(),
+                    None => {
+                        return Err(ConfigIssue {
+                            // No command: `--step` would meet the same issue again.
+                            fix: Some(
+                                "remove {lane} from the prompt of agent.toml, or create the mission again with a lane in its plan"
+                                    .to_owned(),
+                            ),
+                            ..ConfigIssue::key(
+                                key,
+                                "uses {lane}, and the mission has none and no --lane was given",
+                            )
+                        });
+                    }
+                },
+                Subject::Project => {
                     return Err(ConfigIssue::key(
                         key,
-                        "uses {difficulty}, and the mission has no difficulty",
+                        "uses {lane}, and the steward has no mission",
                     ));
                 }
             },
-            "model" => model_of(models, mission, role)
-                .map_err(|why| ConfigIssue::key(key, format!("uses {{model}}, and {why}")))?,
+            "difficulty" => match subject {
+                Subject::Mission(mission, _) => match mission.mission.difficulty {
+                    Some(difficulty) => difficulty.as_str().to_owned(),
+                    None => {
+                        return Err(ConfigIssue::key(
+                            key,
+                            "uses {difficulty}, and the mission has no difficulty",
+                        ));
+                    }
+                },
+                Subject::Project => {
+                    return Err(ConfigIssue::key(
+                        key,
+                        "uses {difficulty}, and the steward has no mission, hence no difficulty",
+                    ));
+                }
+            },
+            "model" => match subject {
+                Subject::Mission(mission, _) => model_of(models, mission, role),
+                Subject::Project => steward_model_of(models, role),
+            }
+            .map_err(|why| ConfigIssue::key(key, format!("uses {{model}}, and {why}")))?,
             unknown => {
                 return Err(ConfigIssue::key(
                     key,
@@ -482,7 +552,7 @@ pub fn resumable(
     let last = sessions
         .iter()
         .filter(|session| {
-            session.mission == mission.mission.id
+            session.mission == Some(mission.mission.id)
                 && session.agent_session.is_some()
                 && in_lineage(session, mission.round)
         })
@@ -494,15 +564,19 @@ pub fn resumable(
 }
 
 /// Whether `session` is of the coder's lineage: the coder, or a fixer of round 1 or 2.
-/// A session does not record its round. At the last round, a fixer session that resumed
-/// nothing is taken for that round's fixer, which starts fresh and holds none of the
-/// earlier work; a fresh fallback of an earlier round is lost with it, and the session
-/// before is resumed instead.
+/// A fixer session that recorded its round is counted by it: the fixer of the last round
+/// starts fresh and holds none of the earlier work. One that did not (recorded before the
+/// round was) is guessed: at the last round, a fixer session that resumed nothing is taken
+/// for that round's fixer, so a fresh fallback of an earlier round is lost with it and the
+/// session before is resumed instead (NB-0222).
 fn in_lineage(session: &Session, round: u8) -> bool {
     match session.role {
         Role::Coder => true,
-        Role::Fixer => round < MAX_FIX_ROUNDS || session.resumed.is_some(),
-        Role::Author | Role::Reviewer | Role::Human(_) => false,
+        Role::Fixer => match session.round {
+            Some(recorded) => recorded < MAX_FIX_ROUNDS,
+            None => round < MAX_FIX_ROUNDS || session.resumed.is_some(),
+        },
+        Role::Author | Role::Reviewer | Role::Steward | Role::Human(_) => false,
     }
 }
 
@@ -544,14 +618,27 @@ pub fn plan(
     lane: Option<Lane>,
     launching: &Launching,
 ) -> Result<LaunchPlan, ConfigIssue> {
+    plan_for(config, Subject::Mission(mission, lane), role, launching)
+}
+
+/// [`plan`] for the steward: the subject is the project.
+fn plan_steward(config: &AgentConfig, launching: &Launching) -> Result<LaunchPlan, ConfigIssue> {
+    plan_for(config, Subject::Project, Role::Steward, launching)
+}
+
+fn plan_for(
+    config: &AgentConfig,
+    subject: Subject<'_>,
+    role: Role,
+    launching: &Launching,
+) -> Result<LaunchPlan, ConfigIssue> {
     let agent_session = launching.agent_session();
     let prompt = render(
         &config.prompt,
         "prompt",
         &config.models,
-        mission,
+        subject,
         role,
-        lane,
         agent_session,
     )?;
     let (key, list) = match (launching, &config.resume) {
@@ -566,7 +653,7 @@ pub fn plan(
     // The program is copied as it is, so a mission's data never chooses what runs.
     let mut filled = args
         .iter()
-        .map(|arg| render(arg, key, &config.models, mission, role, lane, agent_session))
+        .map(|arg| render(arg, key, &config.models, subject, role, agent_session))
         .collect::<Result<Vec<String>, ConfigIssue>>()?;
     filled.push(prompt);
     Ok(LaunchPlan {
@@ -680,6 +767,7 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
                 Role::Coder | Role::Reviewer | Role::Fixer => {
                     format!("minifactory run {id} --step")
                 }
+                Role::Steward => "minifactory run --steward".to_owned(),
             },
         ),
         Turn::Milestones => (
@@ -704,7 +792,6 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
 pub fn resolve_lane(
     mission: &MissionSnapshot,
     flag: Option<Lane>,
-    role: Role,
 ) -> Result<Option<Lane>, (String, String)> {
     let id = mission.mission.id;
     match (mission.mission.lane, flag) {
@@ -712,7 +799,7 @@ pub fn resolve_lane(
             format!(
                 "{id} has the lane {own}, and --lane {asked} was given: its lane is not changed"
             ),
-            format!("minifactory run {id} --launch {role}"),
+            format!("minifactory run {id} --step"),
         )),
         (own, asked) => Ok(own.or(asked)),
     }
@@ -734,7 +821,14 @@ pub enum Launch {
 /// Whether `role` may launch on `mission` at `now` (DEC-0016): refused while a session
 /// of that role runs there, allowed otherwise, with the stale ones to record as lost.
 /// A refusal records nothing, so a stale session beside a running one stays as it is.
-pub fn launch(sessions: &[Session], mission: MissionId, role: Role, now: Timestamp) -> Launch {
+pub fn launch(
+    sessions: &[Session],
+    mission: impl Into<Option<MissionId>>,
+    role: Role,
+    now: Timestamp,
+) -> Launch {
+    // None is the steward's session, bound to the project.
+    let mission = mission.into();
     let mut lost = Vec::new();
     for session in sessions
         .iter()
@@ -820,7 +914,7 @@ pub fn answers(
 ) -> Option<String> {
     let mut own: Vec<&Session> = sessions
         .iter()
-        .filter(|session| session.mission == mission && session.role == role)
+        .filter(|session| session.mission == Some(mission) && session.role == role)
         .collect();
     own.sort_by_key(|session| std::cmp::Reverse((session.started_at, session.id)));
     // Walked from the latest back: a session whose agent did not run to an end of its
@@ -1057,7 +1151,7 @@ fn resolve_existing(path: &Path) -> std::io::Result<PathBuf> {
 /// inside the main working tree that holds the mission worktrees (DEC-0033): a session
 /// writes its tree, so it could rewrite the command the next session runs. Both sides
 /// are compared after symbolic links are resolved. A bare repository has no tree.
-fn refuse_inside_tree(store: &Store, path: &Path, what: &str) -> Result<(), Failure> {
+pub(crate) fn refuse_inside_tree(store: &Store, path: &Path, what: &str) -> Result<(), Failure> {
     let Some(workdir) = store.workdir() else {
         return Ok(());
     };
@@ -1162,7 +1256,7 @@ fn outside_worktree_line(store: &Store, id: MissionId, role: Role) -> Option<Str
     match role {
         Role::Coder | Role::Reviewer | Role::Fixer => {}
         // Not a mission role: no worktree to run in. A human role never gets here.
-        Role::Author | Role::Human(_) => return None,
+        Role::Author | Role::Steward | Role::Human(_) => return None,
     }
     let here = std::env::current_dir().ok()?.canonicalize().ok()?;
     let expected = match store.mission_worktree(id).ok()? {
@@ -1187,6 +1281,106 @@ fn outside_worktree_line(store: &Store, id: MissionId, role: Role) -> Option<Str
     ))
 }
 
+/// Why `run` could not launch a role now, and what to change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CannotLaunch {
+    pub why: String,
+    pub fix: Option<String>,
+}
+
+/// Whether `run` could launch each role now, and the file it judged them by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentReadiness {
+    pub file: Result<PathBuf, String>,
+    /// Author, coder, reviewer, fixer and steward, in that order.
+    pub roles: Vec<(Role, Result<(), CannotLaunch>)>,
+}
+
+/// The roles `run` launches, in the order of the flow, each judged by
+/// [`agent_readiness`].
+const LAUNCHED: [Role; 5] = [
+    Role::Author,
+    Role::Coder,
+    Role::Reviewer,
+    Role::Fixer,
+    Role::Steward,
+];
+
+impl CannotLaunch {
+    /// The refusal `run` would give for the configuration: its reason and its fix.
+    fn refused(failure: &Failure) -> Self {
+        let value = failure.json_value();
+        let text = |key: &str| value.get(key).and_then(|v| v.as_str()).map(str::to_owned);
+        Self {
+            why: text("why").unwrap_or_else(|| failure.to_string()),
+            fix: text("fix"),
+        }
+    }
+}
+
+/// The configuration at `file`, read by the code `run` reads it with, or why `run` would
+/// refuse it.
+fn config_for(store: &Store, file: &Path) -> Result<AgentConfig, CannotLaunch> {
+    let what = "cannot run";
+    refuse_inside_tree(store, file, what).map_err(|failure| CannotLaunch::refused(&failure))?;
+    let planted = planted_config(store);
+    read_config(file, what, planted.as_deref()).map_err(|failure| CannotLaunch::refused(&failure))
+}
+
+/// Whether `run` could launch each role now, judged as `run --dry-run` judges a launch,
+/// by the configuration at `file`: the file `run` refuses refuses every role with the
+/// same reason. The coder always can, its model is the mission's (DEC-0029); the others
+/// need their `[models]` entry. The fixer is judged on the last fix round, the only one
+/// that reads `[models]`, and an entry by difficulty counts: a mission has a difficulty.
+pub fn agent_readiness(store: &Store, file: Result<&Path, &str>) -> AgentReadiness {
+    let config = match file {
+        Ok(path) => config_for(store, path),
+        Err(why) => Err(CannotLaunch {
+            why: format!("cannot place {CONFIG}: {why}"),
+            fix: None,
+        }),
+    };
+    let roles = LAUNCHED
+        .into_iter()
+        .map(|role| {
+            let launch = match &config {
+                Err(refused) => Err(refused.clone()),
+                Ok(config) => launchable(&config.models, role, file.ok()),
+            };
+            (role, launch)
+        })
+        .collect();
+    AgentReadiness {
+        file: file.map(Path::to_path_buf).map_err(str::to_owned),
+        roles,
+    }
+}
+
+/// Whether `models` lets `run` launch `role`.
+fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), CannotLaunch> {
+    let missing = || CannotLaunch {
+        why: format!("agent.toml has no [models] entry for the {role}"),
+        fix: Some(match file {
+            Some(file) => format!(
+                "add {role} = \"<model>\" under [models] in {}",
+                file.display()
+            ),
+            None => format!("add {role} = \"<model>\" under [models]"),
+        }),
+    };
+    match role {
+        Role::Coder => Ok(()),
+        Role::Author | Role::Reviewer | Role::Fixer => {
+            models.entry(role).map(drop).ok_or_else(missing)
+        }
+        Role::Steward => models.steward.as_ref().map(drop).ok_or_else(missing),
+        Role::Human(HumanForm::Terminal) => Err(CannotLaunch {
+            why: format!("the {role} is not an agent role"),
+            fix: None,
+        }),
+    }
+}
+
 /// What `minifactory run` was asked.
 pub struct Request<'a> {
     pub mission: &'a str,
@@ -1197,6 +1391,41 @@ pub struct Request<'a> {
     /// Whether a launch outside the mission's worktree is said. A dry run from the main
     /// tree is how a human sees the next phase, so `run --dry-run` says nothing of it.
     pub warn_outside: bool,
+}
+
+/// The variable that lets `run --launch` start: `run` and `orchestrate` set it to their own
+/// process id on the `run` they spawn (DEC-0053). It stops a hand launch by mistake, not a
+/// caller that sets it on purpose, and the agent never gets it.
+pub const LAUNCHED_BY_VAR: &str = "MINIFACTORY_LAUNCHED_BY";
+
+/// Refuses `run --launch` unless its parent put its process id in [`LAUNCHED_BY_VAR`]; on
+/// a system without Unix process ids, unless the variable is set. Before any other step,
+/// so a refused launch reads no store.
+pub fn require_launcher(ids: &[String]) -> Result<(), Failure> {
+    let value = std::env::var_os(LAUNCHED_BY_VAR);
+    let allowed = match &value {
+        None => false,
+        #[cfg(unix)]
+        Some(value) => {
+            value.to_str().and_then(|text| text.parse::<u32>().ok())
+                == Some(std::os::unix::process::parent_id())
+        }
+        #[cfg(not(unix))]
+        Some(_) => true,
+    };
+    if allowed {
+        return Ok(());
+    }
+    let id = match ids {
+        [id] => id.as_str(),
+        _ => "<MIS-ID>",
+    };
+    Err(Failure::new(
+        "cannot launch a session by hand",
+        format!("{LAUNCHED_BY_VAR} does not hold the process id of the command that launches"),
+        Some(format!("minifactory run {id} --step")),
+    )
+    .refused())
 }
 
 pub fn run(request: &Request<'_>) -> Result<Output> {
@@ -1213,6 +1442,15 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         )
         .into());
     }
+    if role == Role::Steward {
+        return Err(Failure::new(
+            &what,
+            "the steward has no mission: it is bound to the project",
+            Some("minifactory run --steward".to_owned()),
+        )
+        .refused()
+        .into());
+    }
     let id: MissionId = shown::parse(request.mission, EntityKind::Mission)?;
     let store = crate::init::open()?;
     let read = crate::mission::board(&store, id, &what).map_err(|fault| match fault {
@@ -1221,7 +1459,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     })?;
     fits(read.board().mission(), role)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)).refused())?;
-    resolve_lane(read.board().mission(), request.lane, role)
+    resolve_lane(read.board().mission(), request.lane)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let (asked, unreadable) = questions(&store).map_err(|err| Failure::store(&what, &err))?;
     if let Some(question) = waiting_on(&asked, id, role) {
@@ -1266,7 +1504,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     if request.dry_run {
         // Refused the same way as a launch, so a dry run shows what a launch would do.
         deadline(request.timeout, &what)?;
-        let mut output = dry_run(id, &plan, answered.as_deref());
+        let mut output = dry_run(Some(id), &plan, answered.as_deref());
         if let Some(line) = outside_line {
             output.warn(line);
         }
@@ -1315,13 +1553,14 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     deadline(request.timeout, &what)?;
     let mut told = unreadable;
     let mut ctx = Attempt {
-        request,
+        timeout: request.timeout,
         store: &store,
-        id,
+        id: Some(id),
         role,
+        cwd: None,
         what: &what,
         path: &path,
-        read: &read,
+        read: Some(&read),
         config_heartbeat: config.heartbeat_seconds,
         answered: answered.as_deref(),
         ignored,
@@ -1350,7 +1589,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // Nothing left of the phase's timeout: the phase times out, with no second launch.
     if !time_left(ctx.deadline.flatten(), Instant::now()) {
         let session = ctx.last_session.clone().unwrap_or_default();
-        let (output, failure) = timed_out(id, role, request.timeout, &session);
+        let (output, failure) = timed_out(Some(id), role, request.timeout, &session);
         return Ok(output.failed(failure).with_code(TIMED_OUT));
     }
     ctx.resume_failed = false;
@@ -1361,18 +1600,117 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     Ok(next)
 }
 
+/// What `minifactory run --steward` was asked.
+pub struct StewardRequest {
+    pub timeout: Option<NonZeroU64>,
+    pub dry_run: bool,
+}
+
+/// `run --steward`: one session of the steward, bound to the project and not to a mission
+/// (DEC-0051), started at the root of the main working tree. Never resumed, and no
+/// mission's board is read. A human gate, checked before anything is read.
+pub fn run_steward(request: &StewardRequest) -> Result<Output> {
+    require_human(Actor::from_env()?, "run")?;
+    let role = Role::Steward;
+    let what = "cannot run the steward".to_owned();
+    let store = crate::init::open()?;
+    if store.workdir().is_none() {
+        return Err(Failure::new(
+            &what,
+            "the repository has no working tree, and the steward runs from the root of one",
+            Some("run it in a clone with a working tree".to_owned()),
+        )
+        .into());
+    }
+    let root = store
+        .main_root()
+        .map_err(|err| Failure::store_or(&what, &err, "minifactory status".to_owned()))?;
+    let path = config_path(&what)?;
+    refuse_inside_tree(&store, &path, &what)?;
+    let planted = planted_config(&store);
+    let config = read_config(&path, &what, planted.as_deref())?;
+    // Never resumed: each steward session reads the course afresh.
+    let launching = Launching::Fresh(new_agent_session(&what)?);
+    let plan =
+        plan_steward(&config, &launching).map_err(|issue| config_failure(&what, &path, &issue))?;
+    let planted_line = planted.as_ref().map(|planted| {
+        format!(
+            "{} is not read: the configuration is read from {}; delete it, or move it there",
+            planted.display(),
+            path.display()
+        )
+    });
+    if request.dry_run {
+        deadline(request.timeout, &what)?;
+        let mut output = dry_run(None, &plan, None);
+        if let Some(line) = planted_line {
+            output.warn(line);
+        }
+        return Ok(output);
+    }
+    if let Some(line) = &planted_line {
+        warn_now(line);
+    }
+    let ignored = ignored_signals().map_err(|why| {
+        Failure::new(
+            &what,
+            why,
+            Some(
+                "run minifactory run where /proc is mounted: it reads which signals its caller ignores"
+                    .to_owned(),
+            ),
+        )
+    })?;
+    let watch = Watch::start().map_err(|why| {
+        Failure::new(
+            &what,
+            why,
+            Some(
+                "run minifactory run where /proc is mounted: it reads which signals its caller ignores"
+                    .to_owned(),
+            ),
+        )
+    })?;
+    deadline(request.timeout, &what)?;
+    let mut told = Vec::new();
+    let mut ctx = Attempt {
+        timeout: request.timeout,
+        store: &store,
+        id: None,
+        role,
+        cwd: Some(root),
+        what: &what,
+        path: &path,
+        read: None,
+        config_heartbeat: config.heartbeat_seconds,
+        answered: None,
+        ignored,
+        watch: &watch,
+        told: &mut told,
+        resume_failed: false,
+        deadline: None,
+        last_session: None,
+    };
+    launch_session(&mut ctx, &launching, &plan)
+}
+
 /// What one launch of a session needs besides how it starts; the same for the resume and
 /// the fresh launch that may follow it.
 struct Attempt<'a> {
-    request: &'a Request<'a>,
+    /// `--timeout`, which bounds the whole phase.
+    timeout: Option<NonZeroU64>,
     store: &'a Store,
-    id: MissionId,
+    /// The mission, none for the steward's session, which is bound to the project.
+    id: Option<MissionId>,
     role: Role,
+    /// Where the agent starts: the root of the main working tree for the steward, which
+    /// works in no worktree. None keeps the directory `run` was started in.
+    cwd: Option<PathBuf>,
     what: &'a str,
     /// The configuration file, named when the program cannot be launched.
     path: &'a Path,
-    /// The mission's board as the run read it, before any session.
-    read: &'a minifactory_store::BoardRead,
+    /// The mission's board as the run read it, before any session; none for the steward.
+    read: Option<&'a minifactory_store::BoardRead>,
     config_heartbeat: NonZeroU64,
     answered: Option<&'a str>,
     ignored: crate::session::Ignored,
@@ -1425,8 +1763,12 @@ fn launch_session(
         ctx.store, ctx.id, ctx.role, ctx.what, ctx.path, ctx.read, ctx.watch,
     );
     let config_heartbeat = ctx.config_heartbeat;
-    let mut recorder = Recorder::start(store, id, role, config_heartbeat, what, launching)?;
-    recorder.watch(&read.board().mission().mission);
+    // The steward has no mission and so no round.
+    let round = read.map(|read| read.board().mission().round);
+    let mut recorder = Recorder::start(store, id, role, config_heartbeat, what, launching, round)?;
+    if let Some(read) = read {
+        recorder.watch(&read.board().mission().mission);
+    }
     // Taken again at the spawn: the session's creation and its push are `run`'s time,
     // not the agent's.
     // A launch that fails once the session exists still prints the session's warnings
@@ -1441,7 +1783,7 @@ fn launch_session(
     ctx.last_session = Some(recorder.id.to_string());
     let deadline = match ctx.deadline {
         Some(shared) => shared,
-        None => match deadline(ctx.request.timeout, what) {
+        None => match deadline(ctx.timeout, what) {
             Ok(fixed) => {
                 ctx.deadline = Some(fixed);
                 fixed
@@ -1453,7 +1795,12 @@ fn launch_session(
         },
     };
     let mut command = plan.command();
+    if let Some(dir) = &ctx.cwd {
+        command.current_dir(dir);
+    }
     command.env(SESSION_VAR, recorder.id.to_string());
+    // The agent could otherwise launch by hand through its own parent (DEC-0053).
+    command.env_remove(LAUNCHED_BY_VAR);
     // Never inherited: a value left in the caller's shell would name answers that are
     // not this session's.
     match ctx.answered {
@@ -1467,7 +1814,7 @@ fn launch_session(
         let code = watch.pending().exit_code().unwrap_or(1);
         let mut output = Output::new(
             Vec::new(),
-            json!({ "mission": id.to_string(), "role": role.as_str(), "session": recorder.id.to_string(), "status": code }),
+            json!({ "mission": id.map(|id| id.to_string()), "role": role.as_str(), "session": recorder.id.to_string(), "status": code }),
         )
         .with_code(code);
         for warning in &recorder.warnings {
@@ -1541,6 +1888,7 @@ fn launch_session(
     // (DEC-0045). Said in the resumed session's log before its end keeps the log.
     if let Some(earlier) = launching.resumed()
         && matches!(how, Ending::Exited { code } if code != 0)
+        && let (Some(id), Some(read)) = (id, read)
         && !moved_since(store, id, what, read.board())
     {
         let line = format!("resume of {earlier} failed, launching fresh");
@@ -1556,7 +1904,7 @@ fn launch_session(
         }
         output
     };
-    let summary = |status: serde_json::Value| json!({ "mission": id.to_string(), "role": role.as_str(), "session": session, "status": status });
+    let summary = |status: serde_json::Value| json!({ "mission": id.map(|id| id.to_string()), "role": role.as_str(), "session": session, "status": status });
     match ended {
         Ended::Exited(status) | Ended::Interrupted(status) => {
             let code = exit_code(status);
@@ -1571,7 +1919,7 @@ fn launch_session(
             ))
         }
         Ended::TimedOut => {
-            let (output, failure) = timed_out(id, role, ctx.request.timeout, &session);
+            let (output, failure) = timed_out(id, role, ctx.timeout, &session);
             Ok(warn(output).failed(failure).with_code(TIMED_OUT))
         }
     }
@@ -1579,7 +1927,7 @@ fn launch_session(
 
 /// The outcome of a phase that used its whole `--timeout`.
 fn timed_out(
-    id: MissionId,
+    id: Option<MissionId>,
     role: Role,
     timeout: Option<NonZeroU64>,
     session: &str,
@@ -1588,16 +1936,58 @@ fn timed_out(
     let unit = if seconds == 1 { "second" } else { "seconds" };
     let output = Output::new(
         Vec::new(),
-        json!({ "mission": id.to_string(), "role": role.as_str(), "session": session, "status": "timed out" }),
+        json!({ "mission": id.map(|id| id.to_string()), "role": role.as_str(), "session": session, "status": "timed out" }),
     );
+    let (title, fix) = match id {
+        Some(id) => (
+            format!("{id} {role} session stopped"),
+            format!("minifactory run {id} --step with a longer --timeout"),
+        ),
+        None => (
+            format!("{role} session stopped"),
+            "minifactory run --steward with a longer --timeout".to_owned(),
+        ),
+    };
     let failure = Failure::new(
-        format!("{id} {role} session stopped"),
+        title,
         format!("it timed out after {seconds} {unit}, so it was stopped with its children"),
-        Some(format!(
-            "minifactory run {id} --step with a longer --timeout"
-        )),
+        Some(fix),
     );
     (output, failure)
+}
+
+/// What refused the save of a drive folder, as far as a second warning is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SaveCause {
+    /// The folder cannot be listed.
+    Listing,
+    /// The store's writer cannot be taken.
+    Writer,
+    /// The save itself was refused, for this kind of reason.
+    Save(crate::drive::SaveClass),
+}
+
+/// The drives and causes already warned of: a save refused again for the same drive and
+/// kind of cause says nothing more, until a save of that drive has succeeded.
+#[derive(Default)]
+struct SaveWarned {
+    warned: Vec<(DriveId, SaveCause)>,
+}
+
+impl SaveWarned {
+    /// Whether a refusal of `id` for `cause` is new, and so warned of.
+    fn first(&mut self, id: DriveId, cause: SaveCause) -> bool {
+        if self.warned.contains(&(id, cause)) {
+            return false;
+        }
+        self.warned.push((id, cause));
+        true
+    }
+
+    /// A save of `id` succeeded: its next refusal is news again.
+    fn saved(&mut self, id: DriveId) {
+        self.warned.retain(|(drive, _)| *drive != id);
+    }
 }
 
 /// A drive folder `run` saves while its session runs (DEC-0020).
@@ -1639,9 +2029,11 @@ struct Recorder<'a> {
     watched: Vec<Watched>,
     /// When the watched folders were last listed.
     last_scan: Instant,
-    /// Each drive and cause already warned of, so a save refused again for the same
-    /// reason says nothing more.
-    save_warned: Vec<(DriveId, String)>,
+    /// Each drive and kind of cause already warned of, so a save refused again for the
+    /// same kind of reason says nothing more.
+    save_warned: SaveWarned,
+    /// The folders `watch` made read-only for this session's role: given back when it ends.
+    fitted_read_only: Vec<PathBuf>,
 }
 
 impl<'a> Recorder<'a> {
@@ -1650,11 +2042,12 @@ impl<'a> Recorder<'a> {
     /// `run` on one clone cannot both pass.
     fn start(
         store: &'a Store,
-        mission: MissionId,
+        mission: Option<MissionId>,
         role: Role,
         interval: NonZeroU64,
         what: &str,
         launching: &Launching,
+        round: Option<u8>,
     ) -> Result<Self, Failure> {
         let stored = |err: StoreError| Failure::store(what, &err);
         let writer = crate::write::writer(store)?;
@@ -1679,7 +2072,8 @@ impl<'a> Recorder<'a> {
                 return Err(Failure::new(
                     what,
                     format!(
-                        "{running} is running the {role} on {mission}, on {host} since {}",
+                        "{running} is running the {role}{}, on {host} since {}",
+                        mission.map_or_else(String::new, |mission| format!(" on {mission}")),
                         crate::time::utc(started_at)
                     ),
                     Some(format!(
@@ -1705,12 +2099,19 @@ impl<'a> Recorder<'a> {
         let id = writer
             .allocate::<SessionId>(role_of(Actor::Human))
             .map_err(stored)?;
-        let session = Session::start(id, mission, role, host(), now, interval.get())
-            .map_err(|err| Failure::new(what, err, None))?
-            .with_agent_session(
-                launching.agent_session().clone(),
-                launching.resumed().cloned(),
-            );
+        let session = match mission {
+            Some(mission) => Session::start(id, mission, role, host(), now, interval.get()),
+            None => Session::for_steward(id, host(), now, interval.get()),
+        }
+        .map_err(|err| Failure::new(what, err, None))?
+        .with_agent_session(
+            launching.agent_session().clone(),
+            launching.resumed().cloned(),
+        );
+        let session = match round {
+            Some(round) => session.with_round(round),
+            None => session,
+        };
         // The session's drive is created with it, in the same ref transaction: a session
         // that exists has exactly one (DEC-0052).
         let drive_id = writer
@@ -1723,9 +2124,13 @@ impl<'a> Recorder<'a> {
         drop(writer);
         // Restored empty and writable, here and not by `worktree`, which runs before the
         // session exists: the agent finds the folder, and the end save compares against it.
-        if let Err(failure) = crate::drive::restore_folder(store, &drive, role, false, |err| {
-            Failure::store(what, &err)
-        }) {
+        // Not for the steward's: DEC-0051 closes what it writes, so its drive's folder is
+        // neither restored nor watched and nothing is saved into it.
+        if mission.is_some()
+            && let Err(failure) = crate::drive::restore_folder(store, &drive, role, false, |err| {
+                Failure::store(what, &err)
+            })
+        {
             warn_now(&one_line(&format!(
                 "the drive {drive_id} of {id} is not restored: {failure}"
             )));
@@ -1746,7 +2151,8 @@ impl<'a> Recorder<'a> {
             write_warned: false,
             watched: Vec::new(),
             last_scan: Instant::now(),
-            save_warned: Vec::new(),
+            save_warned: SaveWarned::default(),
+            fitted_read_only: Vec::new(),
         };
         recorder.pusher = recorder.pusher();
         recorder.push();
@@ -1883,11 +2289,14 @@ impl<'a> Recorder<'a> {
             let may_save = drive.may_save_from(self.role, Some(self.id), mission.initiative);
             if let Ok(folder) = crate::drive::folder(self.store, id)
                 && folder.is_dir()
-                && let Err(err) = minifactory_store::fit_folder(&folder, !may_save)
             {
-                warn_now(&one_line(&format!(
-                    "{id} keeps the access its last restore gave: {err}"
-                )));
+                match minifactory_store::fit_folder(&folder, !may_save) {
+                    Ok(()) if !may_save => self.fitted_read_only.push(folder),
+                    Ok(()) => {}
+                    Err(err) => warn_now(&one_line(&format!(
+                        "{id} keeps the access its last restore gave: {err}"
+                    ))),
+                }
             }
             if !may_save {
                 continue;
@@ -1964,7 +2373,7 @@ impl<'a> Recorder<'a> {
             }
         }
         for (id, cause) in unlisted {
-            self.save_warning(id, &cause);
+            self.save_warning(id, SaveCause::Listing, &cause);
         }
         if due.is_empty() {
             return;
@@ -1983,7 +2392,7 @@ impl<'a> Recorder<'a> {
             Err(err) => {
                 let cause = err.to_string();
                 for id in ids {
-                    self.save_warning(*id, &cause);
+                    self.save_warning(*id, SaveCause::Writer, &cause);
                 }
                 return false;
             }
@@ -1993,9 +2402,15 @@ impl<'a> Recorder<'a> {
             if self.has_nothing_to_save(*id) {
                 continue;
             }
-            match crate::drive::save_folder(&writer, *id, Actor::Agent(self.role), message) {
-                Ok(saved) => written |= saved.written,
-                Err(failure) => self.save_warning(*id, &failure.to_string()),
+            match crate::drive::save_folder_classed(&writer, *id, Actor::Agent(self.role), message)
+            {
+                Ok(saved) => {
+                    written |= saved.written;
+                    self.save_warned.saved(*id);
+                }
+                Err((class, failure)) => {
+                    self.save_warning(*id, SaveCause::Save(class), &failure.to_string());
+                }
             }
         }
         written
@@ -2015,18 +2430,15 @@ impl<'a> Recorder<'a> {
         crate::drive::unsaved(store, &folder, None).is_ok_and(|paths| paths.is_empty())
     }
 
-    /// One warning per drive and cause.
-    fn save_warning(&mut self, id: DriveId, cause: &str) {
-        let cause = one_line(cause);
-        if self
-            .save_warned
-            .iter()
-            .any(|(drive, warned)| *drive == id && *warned == cause)
-        {
-            return;
+    /// One warning per drive and kind of cause, until a save of the drive succeeds.
+    fn save_warning(&mut self, id: DriveId, kind: SaveCause, cause: &str) {
+        if self.save_warned.first(id, kind) {
+            warn_now(&format!(
+                "{id} not saved by {}: {}",
+                self.id,
+                one_line(cause)
+            ));
         }
-        warn_now(&format!("{id} not saved by {}: {cause}", self.id));
-        self.save_warned.push((id, cause));
     }
 
     /// Saves every watched folder that exists and pushes, then writes the end: a reader
@@ -2051,7 +2463,23 @@ impl<'a> Recorder<'a> {
             }
         }
         self.write_end(how);
+        self.give_folders_back();
         self.finish(limit);
+    }
+
+    /// Makes the folders `watch` made read-only writable again, so the human finds them
+    /// so between sessions (NB-0227). The next session fits its own access.
+    fn give_folders_back(&mut self) {
+        for folder in std::mem::take(&mut self.fitted_read_only) {
+            if folder.is_dir()
+                && let Err(err) = minifactory_store::fit_folder(&folder, false)
+            {
+                warn_now(&one_line(&format!(
+                    "{} stays read-only: {err}",
+                    folder.display()
+                )));
+            }
+        }
     }
 
     /// Records the end and keeps the session's log in the same write (DEC-0044): both
@@ -2226,7 +2654,7 @@ fn time_left(deadline: Option<Instant>, now: Instant) -> bool {
     deadline.is_none_or(|deadline| now < deadline)
 }
 
-fn dry_run(id: MissionId, plan: &LaunchPlan, answers: Option<&str>) -> Output {
+fn dry_run(id: Option<MissionId>, plan: &LaunchPlan, answers: Option<&str>) -> Output {
     let (name, value) = plan.environment();
     let arguments = plan
         .args
@@ -2248,7 +2676,7 @@ fn dry_run(id: MissionId, plan: &LaunchPlan, answers: Option<&str>) -> Output {
     Output::new(
         lines,
         json!({
-            "mission": id.to_string(),
+            "mission": id.map(|id| id.to_string()),
             "role": plan.role.as_str(),
             "command": plan.program,
             "arguments": plan.args,

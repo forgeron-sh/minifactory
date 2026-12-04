@@ -60,6 +60,7 @@ fn two_writers_racing_on_one_step_never_both_take_it() {
         let repo = Repo::new();
         ready_mission(&repo.path);
         write_file(&repo.path, "tests/a.rs", "");
+        commit_tests(&repo.path);
         race(
             &repo.path,
             "coder",

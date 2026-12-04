@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-const WRITING: [&[&str]; 47] = [
+pub(crate) const WRITING: [&[&str]; 47] = [
     &["init"],
     &["agents"],
     &["sync"],
@@ -80,7 +80,7 @@ const MALFORMED: [&str; 7] = [
 
 /// A repository where DEC-0001 is proposed, DEC-0002 and DEC-0003 accepted, MIS-0001 a
 /// draft with a test file, and its drive DRV-0001 saved once with a file in its folder.
-fn repository() -> Repo {
+pub(crate) fn repository() -> Repo {
     let repo = Repo::new();
     code_commit(&repo);
     step(&repo.path, &["init"]);
