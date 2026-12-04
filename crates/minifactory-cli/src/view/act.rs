@@ -192,14 +192,16 @@ pub const ACTS: [ActKey; 15] = [
         'x',
         "abandon",
     ),
-    // A mission refused after its last round of fix (DEC-0028); the human settles it.
-    row(Record::Mission, &["problem"], 'd', "done"),
+    // A mission refused after its last round of fix (DEC-0028); the human settles it. `v`
+    // as DEC-0082 gives the human gate, so `d` stays the deletion of a view.
+    row(Record::Mission, &["problem"], 'v', "done"),
     row(Record::Mission, &["problem"], 'x', "abandoned"),
     row(Record::Decision, &["proposed"], 'v', "accept"),
     row(Record::Decision, &["proposed"], 'x', "reject"),
     row(Record::Question, &["open"], 'a', "answer"),
     row(Record::Initiative, &["draft"], 'v', "activate"),
-    row(Record::Initiative, &["active"], 'd', "done"),
+    // `v` on an active initiative, as DEC-0082 has it; today it finishes the initiative.
+    row(Record::Initiative, &["active"], 'v', "done"),
     row(Record::Initiative, &["draft", "active"], 'x', "abandon"),
     row(Record::Alert, &["raised"], 'v', "acknowledge"),
     // A raised alert cannot be closed: the model refuses it.

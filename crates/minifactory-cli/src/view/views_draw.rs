@@ -28,11 +28,8 @@ fn tab_style(pal: Pal, current: bool, own: bool) -> Style {
 pub(super) fn draw_tabs(frame: &mut Frame<'_>, win: Rect, app: &App, page: ViewPage, pal: Pal) {
     let views = app.views_of(page);
     let current = app.current_index(page);
-    let hint = format!(
-        "Tab view   n new   e edit   d {}",
-        if app.d_acts() { "done" } else { "delete" }
-    );
-    let hint_x = win.width.saturating_sub(2 + width_of(&hint));
+    let hint = "Tab view   n new   e edit   d delete";
+    let hint_x = win.width.saturating_sub(2 + width_of(hint));
     let labels: Vec<String> = views
         .iter()
         .map(|view| format!(" {} {} ", view.name, app.view_count(page, view)))
@@ -72,7 +69,7 @@ pub(super) fn draw_tabs(frame: &mut Frame<'_>, win: Rect, app: &App, page: ViewP
         );
         x += width + 1;
     }
-    put(frame, win, hint_x, TABS_ROW, &hint, pal.faint());
+    put(frame, win, hint_x, TABS_ROW, hint, pal.faint());
 }
 
 /// The text of a field's header: its key, in capitals, with spaces for underscores.

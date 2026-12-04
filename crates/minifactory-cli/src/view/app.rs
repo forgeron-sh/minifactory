@@ -466,15 +466,6 @@ impl App {
         )
     }
 
-    /// Whether `d` is DEC-0028's act now, and so not the deletion of a view.
-    pub fn d_acts(&self) -> bool {
-        !self.read_only
-            && self.tickets.is_empty()
-            && self
-                .target()
-                .is_some_and(|target| self.bound(&target).iter().any(|(key, _)| *key == 'd'))
-    }
-
     /// The same app, run where `context` says.
     #[must_use]
     pub fn with_context(self, context: Context) -> Self {
@@ -575,14 +566,17 @@ impl App {
                 Shape::List(inbox(&self.snapshot, now).len() + self.snapshot.running.len())
             }
             Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
-            Page::Missions => columns(
-                self.missions_shown()
-                    .iter()
-                    .take(MissionColumn::ALL.len())
-                    .map(Vec::len)
-                    .collect(),
-                self.missions_layout_shown(),
-            ),
+            Page::Missions => {
+                let layout = self.missions_layout_shown();
+                let shown = self.missions_shown();
+                let lens = shown.iter().map(Vec::len);
+                // The board has a column per state; a list holds the cards off the board too.
+                let lens = match layout {
+                    Layout::Board => lens.take(MissionColumn::ALL.len()).collect(),
+                    Layout::List => lens.collect(),
+                };
+                columns(lens, layout)
+            }
             Page::Sessions => columns(
                 self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
@@ -1034,12 +1028,12 @@ impl App {
         match (record, c) {
             (Record::Question, 'a') => ask(Ask::Answer),
             (Record::Mission, 'h') => ask(Ask::Hold),
-            (Record::Mission, 'v') => confirm(Act::Ready { id }),
-            (Record::Mission, 'u') => confirm(Act::Release { id }),
-            (Record::Mission, 'd') => confirm(Act::Resolve {
+            (Record::Mission, 'v') if state == "problem" => confirm(Act::Resolve {
                 id,
                 resolution: Resolution::Done,
             }),
+            (Record::Mission, 'v') => confirm(Act::Ready { id }),
+            (Record::Mission, 'u') => confirm(Act::Release { id }),
             (Record::Mission, 'x') if state == "problem" => confirm(Act::Resolve {
                 id,
                 resolution: Resolution::Abandoned,
@@ -1047,8 +1041,8 @@ impl App {
             (Record::Mission, 'x') => confirm(Act::AbandonMission { id }),
             (Record::Decision, 'v') => confirm(Act::Accept { id }),
             (Record::Decision, 'x') => confirm(Act::Reject { id }),
+            (Record::Initiative, 'v') if state == "active" => confirm(Act::Finish { id }),
             (Record::Initiative, 'v') => confirm(Act::Activate { id }),
-            (Record::Initiative, 'd') => confirm(Act::Finish { id }),
             (Record::Initiative, 'x') => confirm(Act::AbandonInitiative { id }),
             (Record::Alert, 'v') => confirm(Act::Acknowledge { id }),
             (Record::Alert, 'x') => confirm(Act::Close { id }),
