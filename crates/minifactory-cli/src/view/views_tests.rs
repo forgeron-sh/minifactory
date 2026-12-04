@@ -125,7 +125,6 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
                         "abandoned",
                     ],
                 ),
-                ("lane", &["light", "full"]),
                 ("difficulty", &["low", "medium", "high"]),
             ],
         ),
@@ -466,7 +465,7 @@ fn a_row_is_kept_when_every_field_with_a_set_has_its_value_in_it() {
         filter_missions(all(), &View::own("mine", filter), &snapshot)
             .into_iter()
             .flatten()
-            .map(|card| (card.id, card.lane, card.difficulty))
+            .map(|card| (card.id, card.state.as_str().to_owned(), card.difficulty))
             .collect()
     };
     let everything = cards(Filter::default());
@@ -480,11 +479,11 @@ fn a_row_is_kept_when_every_field_with_a_set_has_its_value_in_it() {
         .count();
     assert!(wanted >= 2);
     assert_eq!(states.len(), wanted, "{states:?}");
-    // Two fields: both must hold. The fixture's missions have no lane, so a lane that
-    // none has leaves nothing, though the state alone would keep some.
+    // Two fields: both must hold. The fixture's missions have no difficulty, so a
+    // difficulty that none has leaves nothing, though the state alone would keep some.
     let both = cards(Filter::of(&[
         (Field::State, &["draft", "held"]),
-        (Field::Lane, &["light"]),
+        (Field::Difficulty, &["low"]),
     ]));
     assert!(both.is_empty(), "{both:?}");
     // An empty set sets nothing.
@@ -494,13 +493,16 @@ fn a_row_is_kept_when_every_field_with_a_set_has_its_value_in_it() {
 #[test]
 fn a_row_with_no_value_for_a_field_with_a_set_is_dropped() {
     let (f, snapshot) = world();
-    // Missions of the fixture have a lane and a difficulty only when they declared one.
-    let lane = View::own("lane", Filter::of(&[(Field::Lane, &["light", "full"])]));
-    let kept = filter_missions(missions(&snapshot, f.now), &lane, &snapshot);
+    // Missions of the fixture have a difficulty only when they declared one.
+    let difficulty = View::own(
+        "difficulty",
+        Filter::of(&[(Field::Difficulty, &["low", "medium", "high"])]),
+    );
+    let kept = filter_missions(missions(&snapshot, f.now), &difficulty, &snapshot);
     assert!(
         kept.iter()
             .flatten()
-            .all(|card| card.lane == "light" || card.lane == "full"),
+            .all(|card| ["low", "medium", "high"].contains(&card.difficulty.as_str())),
         "{kept:?}"
     );
 }

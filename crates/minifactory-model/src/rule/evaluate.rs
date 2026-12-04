@@ -192,7 +192,6 @@ impl Proposal {
         // Any other action is refused, so a new one needs no answer here.
         let Action::Propose {
             title,
-            lane,
             difficulty,
             model,
         } = &self.action
@@ -201,7 +200,6 @@ impl Proposal {
         };
         let mut mission = Mission::new(id, title.clone()).with_body(self.body.clone());
         mission.touches = self.touches.clone();
-        mission.lane = Some(*lane);
         mission.difficulty = Some(*difficulty);
         mission.model = Some(model.clone());
         mission.rule = Some(self.rule.clone());

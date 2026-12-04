@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use minifactory_model::session::AgentSessionId;
 use minifactory_model::{
-    Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, Lane, MAX_FIX_ROUNDS, Mission,
-    MissionId, MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role,
-    Session, SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
+    Difficulty, Drive, DriveId, Ending, EntityKind, HumanForm, MAX_FIX_ROUNDS, Mission, MissionId,
+    MissionSnapshot, MissionState, ModelName, Question, QuestionId, QuestionState, Role, Session,
+    SessionEnd, SessionEvent, SessionId, SessionState, Timestamp,
 };
 use minifactory_store::layout::LOCAL_DIR;
 use minifactory_store::{Head, LogKept, Record, Store, StoreError};
@@ -49,7 +49,7 @@ const LAST_PUSH: Duration = Duration::from_secs(10);
 pub const CONFIG: &str = "agent.toml";
 
 /// What a configuration looks like, for the fix of a failure.
-const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {lane}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high, and steward, a model name";
+const CONFIG_FORMAT: &str = "write command = [\"<program>\", \"<argument>\", …] and prompt = \"<text using {mission}, {role}, {difficulty}, {model} and {agent_session}>\", optionally a [models] table with author, reviewer and fixer, each a model name or a table of low, medium and high, and steward, a model name";
 
 /// What `[models]` of `agent.toml` holds (DEC-0029).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -207,7 +207,7 @@ pub const DEFAULT_HEARTBEAT: NonZeroU64 = match NonZeroU64::new(300) {
 pub struct ConfigIssue {
     pub key: Option<String>,
     pub why: String,
-    /// The fix when it is not in the file, such as a lane to give.
+    /// The fix when it is not in the file.
     pub fix: Option<String>,
 }
 
@@ -346,7 +346,7 @@ impl AgentConfig {
 }
 
 /// The placeholders a prompt or an argument of `command` may use.
-const PLACEHOLDERS: &str = "{mission}, {role}, {lane}, {difficulty}, {model} or {agent_session}";
+const PLACEHOLDERS: &str = "{mission}, {role}, {difficulty}, {model} or {agent_session}";
 
 /// The value of `{model}` for `role` on `mission`: the mission's own for the coder and
 /// for the fixer of the rounds before the last, the `[models]` entry of the role for the
@@ -382,11 +382,11 @@ fn model_of(models: &Models, mission: &MissionSnapshot, role: Role) -> Result<St
     }
 }
 
-/// What a prompt is about: a mission, with the lane `--lane` gave, or the project, which
-/// is the steward's (DEC-0051) and has neither lane nor difficulty.
+/// What a prompt is about: a mission, or the project, which is the steward's (DEC-0051)
+/// and has no difficulty.
 #[derive(Clone, Copy)]
 enum Subject<'a> {
-    Mission(&'a MissionSnapshot, Option<Lane>),
+    Mission(&'a MissionSnapshot),
     Project,
 }
 
@@ -433,38 +433,14 @@ fn render(
         };
         let value = match name {
             "mission" => match subject {
-                Subject::Mission(mission, _) => mission.mission.id.to_string(),
+                Subject::Mission(mission) => mission.mission.id.to_string(),
                 // The word the CLI prints for what has no mission.
                 Subject::Project => "project".to_owned(),
             },
             "role" => role.as_str().to_owned(),
             "agent_session" => agent_session.to_string(),
-            "lane" => match subject {
-                Subject::Mission(mission, lane) => match mission.mission.lane.or(lane) {
-                    Some(lane) => lane.as_str().to_owned(),
-                    None => {
-                        return Err(ConfigIssue {
-                            // No command: `--step` would meet the same issue again.
-                            fix: Some(
-                                "remove {lane} from the prompt of agent.toml, or create the mission again with a lane in its plan"
-                                    .to_owned(),
-                            ),
-                            ..ConfigIssue::key(
-                                key,
-                                "uses {lane}, and the mission has none and no --lane was given",
-                            )
-                        });
-                    }
-                },
-                Subject::Project => {
-                    return Err(ConfigIssue::key(
-                        key,
-                        "uses {lane}, and the steward has no mission",
-                    ));
-                }
-            },
             "difficulty" => match subject {
-                Subject::Mission(mission, _) => match mission.mission.difficulty {
+                Subject::Mission(mission) => match mission.mission.difficulty {
                     Some(difficulty) => difficulty.as_str().to_owned(),
                     None => {
                         return Err(ConfigIssue::key(
@@ -481,7 +457,7 @@ fn render(
                 }
             },
             "model" => match subject {
-                Subject::Mission(mission, _) => model_of(models, mission, role),
+                Subject::Mission(mission) => model_of(models, mission, role),
                 Subject::Project => steward_model_of(models, role),
             }
             .map_err(|why| ConfigIssue::key(key, format!("uses {{model}}, and {why}")))?,
@@ -615,10 +591,9 @@ pub fn plan(
     config: &AgentConfig,
     mission: &MissionSnapshot,
     role: Role,
-    lane: Option<Lane>,
     launching: &Launching,
 ) -> Result<LaunchPlan, ConfigIssue> {
-    plan_for(config, Subject::Mission(mission, lane), role, launching)
+    plan_for(config, Subject::Mission(mission), role, launching)
 }
 
 /// [`plan`] for the steward: the subject is the project.
@@ -681,12 +656,11 @@ fn plan_of(
     config: &AgentConfig,
     mission: &MissionSnapshot,
     role: Role,
-    lane: Option<Lane>,
     launching: &Launching,
     path: &Path,
     what: &str,
 ) -> Result<LaunchPlan, Failure> {
-    plan(config, mission, role, lane, launching).map_err(|issue| config_failure(what, path, &issue))
+    plan(config, mission, role, launching).map_err(|issue| config_failure(what, path, &issue))
 }
 
 /// Who has the next step on a mission, read from its board.
@@ -784,25 +758,6 @@ pub fn fits(mission: &MissionSnapshot, role: Role) -> Result<(), (String, String
             format!("minifactory show {id}"),
         ),
     })
-}
-
-/// The lane `{lane}` takes: the mission's own, else the one `--lane` gave. A `--lane`
-/// that differs from the mission's is refused, since the human validated the mission's.
-/// On refusal: why, and the fix.
-pub fn resolve_lane(
-    mission: &MissionSnapshot,
-    flag: Option<Lane>,
-) -> Result<Option<Lane>, (String, String)> {
-    let id = mission.mission.id;
-    match (mission.mission.lane, flag) {
-        (Some(own), Some(asked)) if own != asked => Err((
-            format!(
-                "{id} has the lane {own}, and --lane {asked} was given: its lane is not changed"
-            ),
-            format!("minifactory run {id} --step"),
-        )),
-        (own, asked) => Ok(own.or(asked)),
-    }
 }
 
 /// Whether a role may launch on a mission, from the sessions recorded there.
@@ -1385,7 +1340,6 @@ fn launchable(models: &Models, role: Role, file: Option<&Path>) -> Result<(), Ca
 pub struct Request<'a> {
     pub mission: &'a str,
     pub role: Role,
-    pub lane: Option<Lane>,
     pub timeout: Option<NonZeroU64>,
     pub dry_run: bool,
     /// Whether a launch outside the mission's worktree is said. A dry run from the main
@@ -1459,8 +1413,6 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     })?;
     fits(read.board().mission(), role)
         .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)).refused())?;
-    resolve_lane(read.board().mission(), request.lane)
-        .map_err(|(why, fix)| Failure::new(&what, why, Some(fix)))?;
     let (asked, unreadable) = questions(&store).map_err(|err| Failure::store(&what, &err))?;
     if let Some(question) = waiting_on(&asked, id, role) {
         return Err(Failure::new(
@@ -1488,7 +1440,6 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
         &config,
         read.board().mission(),
         role,
-        request.lane,
         &launching,
         &path,
         &what,
@@ -1577,15 +1528,7 @@ pub fn run(request: &Request<'_>) -> Result<Output> {
     // One fresh launch of the same role, and no other: whatever it does is the outcome.
     // What the failed one printed is already out; its warnings go with the new output.
     let fresh = Launching::Fresh(new_agent_session(&what)?);
-    let plan = plan_of(
-        &config,
-        read.board().mission(),
-        role,
-        request.lane,
-        &fresh,
-        &path,
-        &what,
-    )?;
+    let plan = plan_of(&config, read.board().mission(), role, &fresh, &path, &what)?;
     // Nothing left of the phase's timeout: the phase times out, with no second launch.
     if !time_left(ctx.deadline.flatten(), Instant::now()) {
         let session = ctx.last_session.clone().unwrap_or_default();

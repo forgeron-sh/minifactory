@@ -1195,7 +1195,7 @@ fn mission_view(card: &MissionCard) -> CardView {
     } else {
         Tone::Dim
     };
-    let foot: Vec<String> = [bars(&card.difficulty), card.lane.clone()]
+    let foot: Vec<String> = [bars(&card.difficulty)]
         .into_iter()
         .filter(|part| !part.is_empty())
         .collect();
@@ -1435,14 +1435,6 @@ fn mission_row(card: &MissionCard) -> ListRow {
             Tone::Violet,
             format!("merge round {}", card.merge_rounds),
         ));
-    }
-    if !card.lane.is_empty() {
-        let tone = if card.lane == "light" {
-            Tone::Green
-        } else {
-            Tone::Violet
-        };
-        pills.push((Icon::Dot.into(), tone, card.lane.clone()));
     }
     if !card.difficulty.is_empty() {
         pills.push((

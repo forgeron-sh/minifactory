@@ -529,10 +529,10 @@ fn each_session_the_orchestrator_launches_has_exactly_one_drive_naming_it() {
     );
 }
 
-/// MIS-0042: the lane and the model each role gets reach the agent's command through
+/// MIS-0042: the difficulty and the model each role gets reach the agent's command through
 /// `run`, with no change to the orchestrator.
 #[test]
-fn every_session_gets_the_missions_lane_and_the_model_of_its_role_and_round() {
+fn every_session_gets_the_missions_difficulty_and_the_model_of_its_role_and_round() {
     let fx = Fx::new();
     fx.verdicts(&["notvalid", "notvalid", "notvalid", "valid"]);
     let agent = fx.repo.outside().join("agent.sh");
@@ -540,7 +540,7 @@ fn every_session_gets_the_missions_lane_and_the_model_of_its_role_and_round() {
         &fx.xdg,
         "minifactory/agent.toml",
         &format!(
-            "command = [\"/bin/sh\", {:?}, \"{{lane}}\", \"{{model}}\"]\nprompt = \"You are the {{role}} of {{mission}}.\"\n\n[models]\nreviewer = {{ low = \"r-low\", medium = \"r-medium\", high = \"r-high\" }}\nfixer = \"f-model\"\n",
+            "command = [\"/bin/sh\", {:?}, \"{{difficulty}}\", \"{{model}}\"]\nprompt = \"You are the {{role}} of {{mission}}.\"\n\n[models]\nreviewer = {{ low = \"r-low\", medium = \"r-medium\", high = \"r-high\" }}\nfixer = \"f-model\"\n",
             agent.to_str().unwrap()
         ),
     );
@@ -551,14 +551,14 @@ fn every_session_gets_the_missions_lane_and_the_model_of_its_role_and_round() {
     assert_eq!(
         seen.lines().collect::<Vec<_>>(),
         [
-            "coder full sonnet",
-            "reviewer full r-medium",
-            "fixer full sonnet",
-            "reviewer full r-medium",
-            "fixer full sonnet",
-            "reviewer full r-medium",
-            "fixer full f-model",
-            "reviewer full r-medium",
+            "coder medium sonnet",
+            "reviewer medium r-medium",
+            "fixer medium sonnet",
+            "reviewer medium r-medium",
+            "fixer medium sonnet",
+            "reviewer medium r-medium",
+            "fixer medium f-model",
+            "reviewer medium r-medium",
         ]
     );
 }

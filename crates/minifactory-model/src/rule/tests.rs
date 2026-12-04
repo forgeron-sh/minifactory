@@ -604,9 +604,7 @@ refuses!(
 fn actions_titled(title: &str) -> [(String, &'static str); 3] {
     [
         (
-            format!(
-                "[rule.propose]\ntitle = {title}\ndifficulty = \"low\"\nmodel = \"sonnet\"\n"
-            ),
+            format!("[rule.propose]\ntitle = {title}\ndifficulty = \"low\"\nmodel = \"sonnet\"\n"),
             "propose.title",
         ),
         (

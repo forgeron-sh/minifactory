@@ -402,7 +402,6 @@ pub struct MissionCard {
     pub corner: String,
     /// What the column does not already say.
     pub line: String,
-    pub lane: String,
     pub difficulty: String,
     pub round: u8,
     /// How many merge rounds the mission has had (DEC-0042).
@@ -513,10 +512,6 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
         column: mission_column(mission.state),
         corner,
         line,
-        lane: mission
-            .mission
-            .lane
-            .map_or_else(String::new, |lane| lane.to_string()),
         difficulty: mission
             .mission
             .difficulty

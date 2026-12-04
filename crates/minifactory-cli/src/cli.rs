@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use minifactory_model::{EntityKind, Lane, Layout, Resolution, Role, Scope};
+use minifactory_model::{EntityKind, Layout, Resolution, Role, Scope};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -170,7 +170,7 @@ pub enum Command {
         /// reads the open notes, the initiatives, the decisions and the direction, and
         /// writes only draft initiatives and non-blocking questions (DEC-0051). Starts at
         /// the root of the main working tree. A human gate.
-        #[arg(long, conflicts_with_all = ["ids", "step", "launch", "lane"])]
+        #[arg(long, conflicts_with_all = ["ids", "step", "launch"])]
         steward: bool,
         /// Take only the next phase (one session of the role whose turn it is, or the
         /// merge of a done mission), then stop and print `next:` with the phase after it.
@@ -196,10 +196,6 @@ pub enum Command {
             requires = "ids"
         )]
         launch: Option<Role>,
-        /// Internal, with --launch: the lane of a mission that has none, for a prompt that
-        /// uses {lane}. Refused when the mission has a different one.
-        #[arg(long, hide = true, requires = "launch", value_parser = |word: &str| word.parse::<Lane>())]
-        lane: Option<Lane>,
     },
     /// Create a mission's branch and worktree, or find them, restore the mission's drives
     /// there and print the worktree's path; with --remove, remove the worktree and keep
@@ -873,7 +869,7 @@ pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
     New {
-        /// A TOML file: title, body, decided, lane, difficulty, model, and [[milestones]] with
+        /// A TOML file: title, body, decided, difficulty, model, and [[milestones]] with
         /// position, title, body.
         #[arg(long, value_name = "PLAN")]
         from: PathBuf,

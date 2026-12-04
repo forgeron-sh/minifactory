@@ -169,7 +169,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             timeout,
             dry_run,
             launch,
-            lane,
             steward: false,
         } => match launch {
             Some(role) => match run::require_launcher(&ids).map(|()| ids.as_slice()) {
@@ -177,7 +176,6 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                 Ok([id]) => run::run(&run::Request {
                     mission: id,
                     role,
-                    lane,
                     timeout,
                     dry_run,
                     warn_outside: true,

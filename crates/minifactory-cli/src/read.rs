@@ -689,12 +689,11 @@ fn touches(snapshot: &MissionSnapshot) -> serde_json::Map<String, Value> {
     fields
 }
 
-/// A mission's lane, difficulty and model as `show` has them in its plain and JSON forms
+/// A mission's difficulty and model as `show` has them in its plain and JSON forms
 /// (DEC-0029): `null` when a mission created before them lacks it.
 fn mission_fields(snapshot: &MissionSnapshot) -> serde_json::Map<String, Value> {
     let mission = &snapshot.mission;
     let mut fields = serde_json::Map::new();
-    fields.insert("lane".to_owned(), json!(mission.lane));
     fields.insert("difficulty".to_owned(), json!(mission.difficulty));
     fields.insert("model".to_owned(), json!(mission.model));
     fields
@@ -712,7 +711,6 @@ fn mission_rows(snapshot: &MissionSnapshot) -> Vec<(&'static str, String)> {
     };
     vec![
         ("touches", touches),
-        ("lane", word(mission.lane.map(|lane| lane.to_string()))),
         (
             "difficulty",
             word(mission.difficulty.map(|difficulty| difficulty.to_string())),
@@ -1593,12 +1591,10 @@ mod tests {
             mission_rows(&snapshot),
             [
                 ("touches", "none".to_owned()),
-                ("lane", "none".to_owned()),
                 ("difficulty", "none".to_owned()),
                 ("model", "none".to_owned()),
             ]
         );
-        assert_eq!(fields.get("lane"), Some(&json!(null)));
         assert_eq!(fields.get("difficulty"), Some(&json!(null)));
         assert_eq!(fields.get("model"), Some(&json!(null)));
     }

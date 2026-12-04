@@ -33,7 +33,6 @@ at_least = 5
 
 [rule.propose]
 title = "Harden a file"
-lane = "light"
 difficulty = "low"
 model = "sonnet"
 "#;
@@ -76,7 +75,6 @@ at_least = 5
 
 [rule.propose]
 title = "Fix five notes"
-lane = "light"
 difficulty = "low"
 model = "sonnet"
 "#;
@@ -982,8 +980,8 @@ fn a_plan_file_cannot_set_the_rule_or_the_links() {
     let repo = repo();
     for extra in ["rule = \"small-debts\"\n", "links = [\"DBT-0001\"]\n"] {
         let text = plan_text("Planned", &[]).replacen(
-            "lane = \"full\"\n",
-            &format!("lane = \"full\"\n{extra}"),
+            "difficulty = \"medium\"\n",
+            &format!("difficulty = \"medium\"\n{extra}"),
             1,
         );
         let plan = plan_file(&repo.outside(), "plan", &text);

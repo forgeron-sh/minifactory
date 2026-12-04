@@ -101,7 +101,6 @@ fn show_of_a_mission_in_the_human_form_is_the_board_then_its_fields() {
          \x20 1  MIL-0001  ○ planned  First\n\
          \x20 2  MIL-0002  ○ planned  Second\n\
          touches     none\n\
-         lane        full\n\
          difficulty  medium\n\
          model       sonnet\n\
          \n\

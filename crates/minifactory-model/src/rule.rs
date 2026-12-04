@@ -10,7 +10,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::entity::{Difficulty, Lane, ModelName};
+use crate::entity::{Difficulty, ModelName};
 use crate::note::{Actor, Effort, Evidence, Level, NoteError, NoteScope, Priority, Severity};
 use crate::question::QuestionError;
 
@@ -227,7 +227,6 @@ pub enum Action {
     /// A draft mission, over debts and defects only.
     Propose {
         title: String,
-        lane: Lane,
         difficulty: Difficulty,
         model: ModelName,
     },

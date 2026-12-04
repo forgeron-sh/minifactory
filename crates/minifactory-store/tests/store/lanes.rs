@@ -2,8 +2,8 @@
 //! by DEC-0085) still reads, and the next write of it no longer carries the key.
 
 use minifactory_model::{Declaration, MilestoneSnapshot, MissionSnapshot};
-use minifactory_store::Record;
 use minifactory_store::layout::ref_of;
+use minifactory_store::{Record, RecordOf};
 
 use crate::common::*;
 
@@ -19,7 +19,7 @@ fn a_snapshot_with_a_lane_reads_and_the_next_write_has_none() {
     let repo = Repo::new();
     let store = repo.store();
     allocated_up_to(&store, mis(1));
-    let created = Record::<MissionSnapshot>::Created(mission(&[1]));
+    let created: RecordOf<MissionSnapshot> = Record::Created(mission(&[1]));
     let snapshot = MissionSnapshot::new(mission(&[1]));
     repo.write_commit(
         &ref_of(mis(1)),
@@ -35,7 +35,11 @@ fn a_snapshot_with_a_lane_reads_and_the_next_write_has_none() {
     assert!(store.verify::<MissionSnapshot>(mis(1)).unwrap().is_none());
 
     declare(&store, vec![Declaration::Validate]);
-    let state = repo.git(&["cat-file", "blob", &format!("{}:state.json", ref_of(mis(1)))]);
-    assert!(state.contains("\"drives\":[]"), "{state}");
+    let state = repo.git(&[
+        "cat-file",
+        "blob",
+        &format!("{}:state.json", ref_of(mis(1))),
+    ]);
+    assert!(state.contains("\"state\": \"ready\""), "{state}");
     assert!(!state.contains("lane"), "{state}");
 }

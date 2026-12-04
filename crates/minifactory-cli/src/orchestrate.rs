@@ -432,7 +432,6 @@ fn dry_run_of(id: MissionId, request: &Carry<'_>) -> Result<Output> {
         Step::Launch(role) => crate::run::run(&crate::run::Request {
             mission: &id.to_string(),
             role,
-            lane: None,
             timeout: request.timeout,
             dry_run: true,
             warn_outside: false,
@@ -1236,8 +1235,7 @@ impl Ports for Live<'_> {
             let frame = screen.frame_mut();
             frame.title.clone_from(&mission.title);
             frame.meta = format!(
-                "lane {} · difficulty {} · model {}",
-                word(mission.lane.map(|lane| lane.to_string())),
+                "difficulty {} · model {}",
                 word(mission.difficulty.map(|difficulty| difficulty.to_string())),
                 word(mission.model.as_ref().map(ToString::to_string)),
             );

@@ -205,11 +205,7 @@ fn a_question_does_not_block_another_role_or_mission() {
     ask_and_exit(&setup, &["Which name?"]);
 
     let _ = std::fs::remove_file(&setup.mark);
-    let run = launch(
-        &setup,
-        &[],
-        &["run", "MIS-0002", "--launch", "coder", "--lane", "full"],
-    );
+    let run = launch(&setup, &[], &["run", "MIS-0002", "--launch", "coder"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 
@@ -218,11 +214,7 @@ fn a_question_does_not_block_another_role_or_mission() {
     run_milestone(&setup.repo.path, "MIL-0001", "tests");
     run_milestone(&setup.repo.path, "MIL-0002", "tests");
     let _ = std::fs::remove_file(&setup.mark);
-    let run = launch(
-        &setup,
-        &[],
-        &["run", "MIS-0001", "--launch", "reviewer", "--lane", "full"],
-    );
+    let run = launch(&setup, &[], &["run", "MIS-0001", "--launch", "reviewer"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(setup.ran());
 }

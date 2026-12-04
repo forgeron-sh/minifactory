@@ -37,7 +37,6 @@ const EXAMPLE_RULES: &str = r##"## Rules of this repository (DEC-0050): `minifac
 #
 # [rule.propose]
 # title = "Harden a file where small debts gather"
-# lane = "light"
 # difficulty = "low"
 # model = "sonnet"
 
