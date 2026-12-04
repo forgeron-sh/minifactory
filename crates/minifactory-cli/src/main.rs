@@ -9,6 +9,7 @@ mod cli;
 mod decision;
 mod diff;
 mod drive;
+mod events;
 mod failure;
 mod fix;
 mod form;
@@ -53,8 +54,9 @@ use minifactory_model::Role;
 
 use crate::actor::Actor;
 use crate::cli::{
-    CheckCommand, Cli, Command, DecisionCommand, DriveCommand, FixCommand, InitiativeCommand,
-    MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand, ReviewCommand, RulesCommand,
+    CheckCommand, Cli, Command, DecisionCommand, DriveCommand, EventsCommand, FixCommand,
+    InitiativeCommand, MilestoneCommand, MissionCommand, NoteCommand, QuestionCommand,
+    ReviewCommand, RulesCommand,
 };
 use crate::failure::Failure;
 use crate::output::Output;
@@ -286,6 +288,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Rules(command) => match command {
             RulesCommand::Check => rules::check(),
+        },
+        Command::Events(command) => match command {
+            EventsCommand::Query { target } => events::query(&target),
+            EventsCommand::Ingest => events::ingest(),
         },
         Command::Note(command) => match command {
             NoteCommand::Write(args) => note::write(&args),

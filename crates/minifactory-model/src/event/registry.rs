@@ -1,0 +1,98 @@
+//! Minifactory's own event types. Each has a JSON Schema in `schemas/` and a version
+//! suffix: a breaking change is a new type, never an edited one (DEC-0090).
+
+use crate::EntityKind;
+
+/// One type of the registry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegisteredType {
+    pub name: &'static str,
+    /// The JSON Schema of the type's `data`.
+    pub schema: &'static str,
+    /// The keys of `data`, at any depth, whose values are content (DEC-0090): kept for
+    /// the content horizon only, while every other value is kept for good.
+    pub content: &'static [&'static str],
+}
+
+/// The free text of the store's records: bodies, reasons, answers and the like.
+const RECORD_CONTENT: &[&str] = &[
+    "body", "text", "reason", "next", "goal", "input", "options", "cause", "answer",
+];
+
+macro_rules! recorded {
+    ($kind:literal) => {
+        RegisteredType {
+            name: concat!("dev.minifactory.", $kind, ".recorded.v1"),
+            schema: include_str!(concat!(
+                "../../schemas/dev.minifactory.",
+                $kind,
+                ".recorded.v1.json"
+            )),
+            content: RECORD_CONTENT,
+        }
+    };
+}
+
+pub const ALERT_FIRED: &str = "dev.minifactory.events.alert.fired.v1";
+pub const ALERT_RESOLVED: &str = "dev.minifactory.events.alert.resolved.v1";
+
+pub const REGISTRY: &[RegisteredType] = &[
+    recorded!("mission"),
+    recorded!("milestone"),
+    recorded!("fix"),
+    recorded!("decision"),
+    recorded!("drive"),
+    recorded!("session"),
+    recorded!("question"),
+    recorded!("debt"),
+    recorded!("defect"),
+    recorded!("risk"),
+    recorded!("note"),
+    recorded!("trap"),
+    recorded!("alert"),
+    recorded!("initiative"),
+    RegisteredType {
+        name: ALERT_FIRED,
+        schema: include_str!("../../schemas/dev.minifactory.events.alert.fired.v1.json"),
+        content: &[],
+    },
+    RegisteredType {
+        name: ALERT_RESOLVED,
+        schema: include_str!("../../schemas/dev.minifactory.events.alert.resolved.v1.json"),
+        content: &[],
+    },
+];
+
+/// The registered type named `name`.
+pub fn registered(name: &str) -> Option<&'static RegisteredType> {
+    REGISTRY.iter().find(|known| known.name == name)
+}
+
+/// The type of a commit of an entity of `kind`, as the `cli` source writes it.
+pub const fn recorded_type(kind: EntityKind) -> &'static str {
+    match kind {
+        EntityKind::Mission => "dev.minifactory.mission.recorded.v1",
+        EntityKind::Milestone => "dev.minifactory.milestone.recorded.v1",
+        EntityKind::Fix => "dev.minifactory.fix.recorded.v1",
+        EntityKind::Decision => "dev.minifactory.decision.recorded.v1",
+        EntityKind::Drive => "dev.minifactory.drive.recorded.v1",
+        EntityKind::Session => "dev.minifactory.session.recorded.v1",
+        EntityKind::Question => "dev.minifactory.question.recorded.v1",
+        EntityKind::Debt => "dev.minifactory.debt.recorded.v1",
+        EntityKind::Defect => "dev.minifactory.defect.recorded.v1",
+        EntityKind::Risk => "dev.minifactory.risk.recorded.v1",
+        EntityKind::Note => "dev.minifactory.note.recorded.v1",
+        EntityKind::Trap => "dev.minifactory.trap.recorded.v1",
+        EntityKind::Alert => "dev.minifactory.alert.recorded.v1",
+        EntityKind::Initiative => "dev.minifactory.initiative.recorded.v1",
+    }
+}
+
+/// The version of a type name: the `N` of its `.vN` suffix.
+pub fn version_of(name: &str) -> Option<u32> {
+    let (_, suffix) = name.rsplit_once(".v")?;
+    if suffix.is_empty() || !suffix.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    suffix.parse().ok()
+}

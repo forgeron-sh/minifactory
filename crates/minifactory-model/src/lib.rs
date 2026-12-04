@@ -8,6 +8,7 @@ pub mod debt;
 pub mod defect;
 pub mod drive;
 pub mod entity;
+pub mod event;
 pub mod flow;
 pub mod glob;
 pub mod id;

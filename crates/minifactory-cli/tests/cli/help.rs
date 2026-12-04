@@ -44,7 +44,7 @@ fn the_help_lists_work_then_read_in_their_order() {
         under(&run.stdout, "Read"),
         [
             "status", "view", "show", "logs", "log", "list", "search", "notes", "notebook", "diff",
-            "rules"
+            "rules", "events"
         ]
     );
     let all = headings(&run.stdout);

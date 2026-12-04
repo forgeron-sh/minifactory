@@ -15,6 +15,8 @@ path = "src/main.rs"
 minifactory-model = { path = "../minifactory-model" }
 # Every ref and every object is read and written through the store, never here.
 minifactory-store = { path = "../minifactory-store" }
+# The warehouse of events (DEC-0090): `events query` and `events ingest`.
+minifactory-events = { path = "../minifactory-events" }
 # Parses the commands and their options, with the help text derived from them.
 clap.workspace = true
 # The binary's errors: one line built from the chain of causes.

@@ -1,0 +1,389 @@
+//! `minifactory events`: the local warehouse of events (DEC-0090).
+//!
+//! The warehouse is under the user's data directory and its sources, views and alert
+//! rules under the user's configuration directory (DEC-0013): none of it is in the
+//! repository or the store.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use anyhow::Result;
+use minifactory_events::alert::{self, Rule};
+use minifactory_events::cli_source::CliAdapter;
+use minifactory_events::compact::CONTENT_DAYS;
+use minifactory_events::query::{Table, is_view_name, view_sql};
+use minifactory_events::scrub::{Scrubber, load_key};
+use minifactory_events::source::{Adapter, SourceKind, Sources, Stamp, ingest as run_source};
+use minifactory_events::write::Writer;
+use minifactory_events::{EventsError, Warehouse};
+use serde_json::{Value, json};
+
+use crate::failure::Failure;
+use crate::output::Output;
+use crate::run::{ConfigVars, Platform, config_location, host_name};
+
+/// The views every warehouse has; a file of the same name in the views directory wins.
+const BUILTIN_VIEWS: &[(&str, &str)] = &[
+    ("per_type", include_str!("events/views/per_type.sql")),
+    ("per_day", include_str!("events/views/per_day.sql")),
+    ("verdicts", include_str!("events/views/verdicts.sql")),
+];
+
+const SOURCES_FORMAT: &str =
+    "[source.<name>] tables with kind = \"cli\", for example [source.cli] kind = \"cli\"";
+
+/// `events query <view | sql>`.
+pub fn query(target: &str) -> Result<Output> {
+    let places = Places::from_env()?;
+    let sql = if is_view_name(target) {
+        view_sql(target, &places.views(), BUILTIN_VIEWS).map_err(|err| match err {
+            EventsError::UnknownView { .. } => Failure::new(
+                format!("cannot answer the view {target}"),
+                &err,
+                Some(format!(
+                    "write {}, or use one of {}",
+                    places.views().join(format!("{target}.sql")).display(),
+                    BUILTIN_VIEWS
+                        .iter()
+                        .map(|(name, _)| *name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            ),
+            other => fail("cannot read the view", &other),
+        })?
+    } else {
+        target.to_owned()
+    };
+    let table = places
+        .warehouse()
+        .query(&sql)
+        .map_err(|err| fail("cannot answer the query", &err))?;
+    Ok(table_output(&table))
+}
+
+/// `events ingest`: every declared source, then compaction, the content horizon and
+/// the alert rules.
+pub fn ingest() -> Result<Output> {
+    let places = Places::from_env()?;
+    let sources_path = places.config.join("sources.toml");
+    let sources = Sources::read(&sources_path)
+        .map_err(|err| fail("cannot read the sources", &err))?
+        .ok_or_else(|| {
+            Failure::new(
+                "cannot ingest",
+                format!("{} does not exist", sources_path.display()),
+                Some(format!("write it: {SOURCES_FORMAT}")),
+            )
+        })?;
+    let warehouse = places.warehouse();
+    let host = host();
+    let now = now_ms();
+    let key = load_key(&warehouse.root().join("key"))
+        .map_err(|err| fail("cannot read the warehouse's key", &err))?;
+    let env: Vec<(String, String)> = std::env::vars_os()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    let scrubber = Scrubber::new(env, &key).map_err(|err| fail("cannot scrub", &err))?;
+    let mut writer =
+        Writer::for_process(&warehouse, &host).map_err(|err| fail("cannot write events", &err))?;
+    let mut text = Vec::new();
+    let mut warnings = Vec::new();
+    let mut reports = Vec::new();
+    for (name, declared) in &sources.source {
+        let input = match declared.kind {
+            SourceKind::Cli => cli_input()?,
+            SourceKind::Checks
+            | SourceKind::ClaudeCode
+            | SourceKind::Git
+            | SourceKind::Transcript
+            | SourceKind::Report
+            | SourceKind::GithubIssues
+            | SourceKind::Sentry
+            | SourceKind::HttpLogs => {
+                warnings.push(format!(
+                    "source {name}: kind {} has no adapter in this version, skipped",
+                    declared.kind.as_str()
+                ));
+                continue;
+            }
+        };
+        let adapter: &dyn Adapter = match declared.kind {
+            SourceKind::Cli => &CliAdapter,
+            // Skipped above.
+            SourceKind::Checks
+            | SourceKind::ClaudeCode
+            | SourceKind::Git
+            | SourceKind::Transcript
+            | SourceKind::Report
+            | SourceKind::GithubIssues
+            | SourceKind::Sentry
+            | SourceKind::HttpLogs => continue,
+        };
+        let source = if name == declared.kind.as_str() {
+            format!("minifactory://{}/{host}", declared.kind.as_str())
+        } else {
+            format!("minifactory://{}/{host}/{name}", declared.kind.as_str())
+        };
+        let stamp = Stamp {
+            name: name.clone(),
+            project: declared.project.clone().or_else(project_name),
+            source: source.clone(),
+            cliversion: Some(env!("CARGO_PKG_VERSION").to_owned()),
+            instrversion: Some(
+                include_str!("../../../instructions/VERSION")
+                    .trim()
+                    .to_owned(),
+            ),
+            now_ms: now,
+        };
+        let known = warehouse
+            .known_ids(&source)
+            .map_err(|err| fail("cannot read the warehouse", &err))?;
+        let report = run_source(
+            adapter,
+            &input,
+            &stamp,
+            &scrubber,
+            &known,
+            &mut writer,
+            &now_ms,
+        )
+        .map_err(|err| fail(&format!("cannot ingest source {name}"), &err))?;
+        text.push(format!(
+            "source {name}: {} read, {} written, {} already held, {} masked",
+            report.read, report.written, report.duplicates, report.scrubbed
+        ));
+        for refused in &report.refused {
+            warnings.push(format!("source {name}: refused {refused}"));
+        }
+        reports.push(json!({
+            "source": name,
+            "read": report.read,
+            "written": report.written,
+            "duplicates": report.duplicates,
+            "masked": report.scrubbed,
+            "refused": report.refused,
+        }));
+    }
+    let compacted = warehouse
+        .compact(now)
+        .map_err(|err| fail("cannot compact", &err))?;
+    for day in &compacted.days {
+        text.push(format!("compacted day={day}"));
+    }
+    for mismatch in &compacted.mismatches {
+        warnings.push(format!(
+            "day={} stays as JSONL: {} lines, {} rows read back; see {}",
+            mismatch.day,
+            mismatch.expected,
+            mismatch.read,
+            warehouse.compaction_log().display()
+        ));
+    }
+    let dropped = warehouse
+        .drop_content(now, CONTENT_DAYS)
+        .map_err(|err| fail("cannot drop old content", &err))?;
+    for day in &dropped {
+        text.push(format!("content dropped day={day}"));
+    }
+    let rules = Rule::read_dir(&places.alert_rules())
+        .map_err(|err| fail("cannot read the alert rules", &err))?;
+    let transitions = alert::evaluate(
+        &warehouse,
+        &rules,
+        &format!("minifactory://events/{host}"),
+        now_ms(),
+        &mut writer,
+    )
+    .map_err(|err| fail("cannot evaluate the alert rules", &err))?;
+    for event in &transitions {
+        text.push(format!("alert {}", alert::describe(event)));
+    }
+    let mut output = Output::new(
+        text,
+        json!({
+            "sources": reports,
+            "compacted": compacted.days,
+            "mismatches": compacted.mismatches.iter().map(|m| json!({"day": m.day, "expected": m.expected, "read": m.read})).collect::<Vec<_>>(),
+            "content_dropped": dropped,
+            "alerts": transitions.iter().map(|event| event.data.clone().unwrap_or(Value::Null)).collect::<Vec<_>>(),
+        }),
+    );
+    for warning in warnings {
+        output.warn(warning);
+    }
+    Ok(output)
+}
+
+/// The store's log of the repository the command runs in.
+fn cli_input() -> Result<Vec<u8>> {
+    let log = crate::read::log(None)?;
+    Ok(serde_json::to_vec(log.value())?)
+}
+
+/// The name of the working tree's folder, which stands for the project.
+fn project_name() -> Option<String> {
+    let store = crate::init::open().ok()?;
+    let workdir = store.workdir()?;
+    workdir
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+}
+
+fn table_output(table: &Table) -> Output {
+    let cell = |value: &Value| match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => value.to_string(),
+    };
+    let mut lines = vec![table.columns.join("\t")];
+    lines.extend(
+        table
+            .rows
+            .iter()
+            .map(|row| row.iter().map(cell).collect::<Vec<_>>().join("\t")),
+    );
+    let rows: Vec<Value> = table
+        .rows
+        .iter()
+        .map(|row| {
+            Value::Object(
+                table
+                    .columns
+                    .iter()
+                    .cloned()
+                    .zip(row.iter().cloned())
+                    .collect(),
+            )
+        })
+        .collect();
+    Output::new(lines, json!({"columns": table.columns, "rows": rows}))
+}
+
+fn fail(what: &str, err: &EventsError) -> Failure {
+    Failure::new(what, err, None)
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|elapsed| i64::try_from(elapsed.as_millis()).ok())
+        .unwrap_or(0)
+}
+
+fn host() -> String {
+    #[cfg(unix)]
+    {
+        let uname = rustix::system::uname();
+        let name = uname.nodename().to_string_lossy();
+        host_name(Some(&name))
+    }
+    #[cfg(not(unix))]
+    {
+        let name = std::env::var("COMPUTERNAME").ok();
+        host_name(name.as_deref())
+    }
+}
+
+/// The user's directories the warehouse uses.
+struct Places {
+    config: PathBuf,
+    data: PathBuf,
+}
+
+impl Places {
+    fn from_env() -> Result<Self, Failure> {
+        let xdg_config_home = std::env::var_os("XDG_CONFIG_HOME");
+        let home = std::env::var_os("HOME");
+        let appdata = std::env::var_os("APPDATA");
+        let vars = ConfigVars {
+            xdg_config_home: xdg_config_home.as_deref(),
+            home: home.as_deref(),
+            appdata: appdata.as_deref(),
+        };
+        let fix = || match Platform::CURRENT {
+            Platform::Unix => "set HOME, or XDG_CONFIG_HOME and XDG_DATA_HOME, to an absolute path",
+            Platform::Windows => "set APPDATA and LOCALAPPDATA to an absolute path",
+        };
+        let config = config_location(Platform::CURRENT, &vars).map_err(|why| {
+            Failure::new(
+                "cannot find the configuration directory",
+                why,
+                Some(fix().to_owned()),
+            )
+        })?;
+        // `config_location` names agent.toml in the directory.
+        let config = config.parent().map(Path::to_path_buf).unwrap_or(config);
+        let xdg_data_home = std::env::var_os("XDG_DATA_HOME");
+        let local_appdata = std::env::var_os("LOCALAPPDATA");
+        let data = data_location(
+            Platform::CURRENT,
+            xdg_data_home.as_deref(),
+            home.as_deref(),
+            local_appdata.as_deref(),
+        )
+        .ok_or_else(|| {
+            Failure::new(
+                "cannot find the data directory",
+                "no absolute path to place it under",
+                Some(fix().to_owned()),
+            )
+        })?;
+        Ok(Self { config, data })
+    }
+
+    fn warehouse(&self) -> Warehouse {
+        Warehouse::new(self.data.join("events"))
+    }
+
+    fn views(&self) -> PathBuf {
+        self.config.join("views")
+    }
+
+    fn alert_rules(&self) -> PathBuf {
+        self.config.join("rules").join("alerts")
+    }
+}
+
+/// The user's data directory for Minifactory: `$XDG_DATA_HOME/minifactory` when it is
+/// absolute, else `$HOME/.local/share/minifactory`; `%LOCALAPPDATA%\minifactory` on
+/// Windows.
+fn data_location<'a>(
+    platform: Platform,
+    xdg_data_home: Option<&'a OsStr>,
+    home: Option<&'a OsStr>,
+    local_appdata: Option<&'a OsStr>,
+) -> Option<PathBuf> {
+    let absolute = |value: Option<&'a OsStr>| {
+        value.filter(|value| match platform {
+            Platform::Unix => value.as_encoded_bytes().first() == Some(&b'/'),
+            Platform::Windows => {
+                Path::new(value).is_absolute() || value.as_encoded_bytes().get(1) == Some(&b':')
+            }
+        })
+    };
+    match platform {
+        Platform::Unix => absolute(xdg_data_home)
+            .map(|xdg| Path::new(xdg).join("minifactory"))
+            .or_else(|| {
+                absolute(home).map(|home| {
+                    Path::new(home)
+                        .join(".local")
+                        .join("share")
+                        .join("minifactory")
+                })
+            }),
+        Platform::Windows => absolute(local_appdata).map(|dir| Path::new(dir).join("minifactory")),
+    }
+}
+
+#[cfg(test)]
+mod tests;
