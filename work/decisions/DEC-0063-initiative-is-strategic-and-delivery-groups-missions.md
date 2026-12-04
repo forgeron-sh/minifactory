@@ -25,7 +25,12 @@ On 2026-12-04 the human decided the naming: "initiative" becomes the strategic l
   - `human`;
 - an optional `initiative`: the strategic initiative it serves.
 
-Its life cycle is `draft` → `active` → `done` or `abandoned`. Moving a delivery from `draft` to `active` is the bet: the human gate of DEC-0048, unchanged.
+Its life cycle is the initiative's, with the same glyphs: `draft` → `planned` → `active` → `review` → `done`, or `abandoned` from any state but `done`.
+
+- Anyone may write a draft delivery, the steward included (DEC-0051).
+- Only an accepted decision moves it to `planned` (DEC-0068): the bet on its pitches, or a decision that authorizes `plan DLV-x`. The bet of DEC-0048 is that decision.
+- Starting it (`active`) is a human gate; the author then writes its missions.
+- When its missions are merged it goes to `review`: a session sets the goal against what merged, and the human closes it as `done` or `abandoned`, with the reason.
 
 A pitch never holds missions. The bet on a pitch creates a delivery, or adds the pitch to an active delivery; the author then writes the missions, which name the delivery.
 

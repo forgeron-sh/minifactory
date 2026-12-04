@@ -26,7 +26,7 @@ On 2026-12-04 the human asked:
 | Shaping | idea, exploring, shaped, bet (DEC-0072) |
 | Sketches | active, in review, settled (DEC-0072) |
 | Bench | asked, research, try, workshop, recommended, decided (DEC-0075) |
-| Deliveries | draft, active, done (DEC-0063) |
+| Deliveries | draft, planned, active, review, done (DEC-0063) |
 | Releases | planned, frozen, candidate, released (DEC-0077) |
 | Missions, Sessions | as DEC-0060 |
 

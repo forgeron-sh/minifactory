@@ -35,7 +35,9 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
   - the human: the knowledge was missing;
   - nobody, so the answer was assumed.
 
-**Time, Proposals, Clusters** stay as DEC-0073 says.
+**Time** gives the last 30 days from ready to merged as a Gantt of shares, one row a phase in the order a mission meets them (DEC-0080 draws the same chart for Cost), then each mission's minutes by phase.
+
+**Proposals, Clusters** stay as DEC-0073 says.
 
 **Every block** starts with its title in capitals, and a line in grey saying what it shows, then a blank row before its content. Two blank rows, not a rule, part one block from the next. A block that does not fit the terminal is left out whole, never cut.
 

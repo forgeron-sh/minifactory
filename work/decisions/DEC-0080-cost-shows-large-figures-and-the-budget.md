@@ -19,13 +19,12 @@ The page, top to bottom, each block titled in capitals:
   - tokens a mission;
   - the share of input read from the cache.
 
-  Each figure is three rows tall, drawn with box-drawing strokes, in its own colour. Each tile has its trend in green or red, and a sparkline or a bar. Below 34 rows of terminal, or in ASCII mode, the figures are bold text of one row.
-- **BUDGET**, one bar:
-  - what is spent;
-  - what will be spent by the end of the month at the pace so far, shaded;
-  - the warning threshold, as a mark.
+  Each figure is bold, in its own colour, with a blank row above it. Large digits drawn in strokes were tried and read as ASCII art. Each tile has its trend in green or red, and a sparkline or a bar.
+- **BUDGET**, one bar of at most 50 cells, all of the same glyph:
+  - what is spent, in colour;
+  - what is left, in grey.
 
-  The text beside it gives the three amounts. It turns orange when the projection passes the threshold. The budget and the threshold are the factory's Settings (DEC-0074).
+  Beside it, the amount spent and the amount left. Under it, two marks: where the month ends at the pace so far, and the warning threshold, with a legend. It turns orange when the projection passes the threshold. The budget and the threshold are the factory's Settings (DEC-0074).
 - **SPEND A DAY:** 30 days, with the average as a faint line, and the average and the highest day in the title.
 - **WHERE IT GOES:**
   - the month by operation as a Gantt of shares: one row an operation, its name on the left, its block starting where the block above ends, its share written in the block (after it when the block is too small), and its amount on the right;

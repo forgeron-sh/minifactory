@@ -501,7 +501,7 @@ DECISIONS = [
     {"id": "DEC-0007", "title": "Plan: machine-readable output for scripts", "state": "accepted", "kind": "product",
      "body": "Plan INI-0005 for 2027 Q2: ten scripts of the corpus parse --json.",
      "gain": "Scripts stop breaking when the spacing changes.", "risk": "Field names become a public contract.",
-     "size": ("M", "1 pitch, 2 missions"), "from": "INI-0005", "authorizes": ["plan INI-0005"], "delta": [],
+     "size": ("M", "1 pitch, 2 missions"), "from": "INI-0005", "authorizes": ["plan INI-0005", "plan DLV-0005"], "delta": [],
      "review_if": "users keep parsing the text output"},
     {"id": "DEC-0002", "title": "Invalid UTF-8 input is counted as bytes", "state": "proposed", "kind": "product",
      "body": "A byte sequence that is not valid UTF-8 is counted byte by byte, never rejected, so wc-lite never fails on input.",
@@ -591,10 +591,14 @@ def initiative(oid):
 # tickets, or from the human. A pitch never holds missions: the bet hands them to a delivery.
 # Unlike Blume's delivery, which is closer to our mission, it groups missions.
 DELIVERIES = [
+    {"id": "DLV-0000", "title": "Say hello", "state": "review", "age": "2h", "initiative": "INI-0003",
+     "origin": ("human", []),
+     "body": "greet prints a greeting, with a name or without one.",
+     "missions": ["MIS-0001", "MIS-0002", "MIS-0004"]},
     {"id": "DLV-0001", "title": "Greetings", "state": "active", "age": "2h", "initiative": "INI-0003",
      "origin": ("human", []),
      "body": "Everything greet says, and how it changes when two missions disagree.",
-     "missions": ["MIS-0001", "MIS-0002", "MIS-0004", "MIS-0005", "MIS-0006", "MIS-0007", "MIS-0008", "MIS-0009"]},
+     "missions": ["MIS-0005", "MIS-0006", "MIS-0007", "MIS-0008", "MIS-0009"]},
     {"id": "DLV-0002", "title": "Counting", "state": "active", "age": "1h", "initiative": "INI-0002",
      "origin": ("steward", ["DEF-0001", "DEF-0002", "ALR-0001"]),
      "body": "Lines, words and characters counted right, whatever the input.",
@@ -608,9 +612,21 @@ DELIVERIES = [
      "body": "wc-lite must neither crash nor fill the memory, whatever the input. Gathered by the steward "
              "(SES-0040) after five missions done.",
      "missions": ["MIS-0014"]},
+    {"id": "DLV-0005", "title": "JSON output", "state": "planned", "age": "3h", "initiative": "INI-0005",
+     "origin": ("human", []),
+     "body": "--json prints the counts as one object a file, with stable field names. The author writes "
+             "its missions once it starts.",
+     "missions": []},
 ]
-DELIVERY_STYLE = {"draft": ("○", "dim"), "active": ("◍", "yellow"), "done": ("●", "green"),
-                    "abandoned": ("⊘", "faint")}
+# the same glyphs as an initiative's: a decision plans it, the human starts it, a review closes it
+DELIVERY_STYLE = {"draft": (G["draft"], "dim"), "planned": (G["planned"], "dim"), "active": (G["running"], "yellow"),
+                  "review": (G["review"], "accent"), "done": (G["done"], "green"),
+                  "abandoned": ("⊘" if not ASCII else "x", "faint")}
+
+
+def plan_of(oid):
+    """The decision that plans an initiative or a delivery, accepted or proposed."""
+    return next((d for d in DECISIONS if f"plan {oid}" in d["authorizes"]), None)
 
 
 def delivery_of(mid):
@@ -681,7 +697,7 @@ RESEARCH_KINDS = {"benchmark": "green", "survey": "accent", "study": "violet", "
 SKETCH_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "archived": "faint"}
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
-    "deliveries": [("state", ["draft", "active", "done", "abandoned"])],
+    "deliveries": [("state", ["draft", "planned", "active", "review", "done", "abandoned"])],
     "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]), ("lane", ["light", "full"]),
                  ("diff", ["low", "medium", "high"])],
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
@@ -698,8 +714,8 @@ VIEW_FIELDS = {
     **{key: [("status", TICKET_STATES)] for key, _, _ in TICKET_PAGES},
 }
 DEFAULT_VIEWS = {
-    "deliveries": [("All", {}), ("Active", {"state": {"active"}}), ("Draft", {"state": {"draft"}}),
-                    ("Done", {"state": {"done"}})],
+    "deliveries": [("All", {}), ("In progress", {"state": {"planned", "active", "review"}}), ("Draft", {"state": {"draft"}}),
+                    ("Done", {"state": {"done"}}), ("Abandoned", {"state": {"abandoned"}})],
     "missions": [("All", {}), ("Active", {"state": {"running", "checks", "review", "human"}}), ("Backlog", {"state": {"draft", "ready"}}),
                  ("Needs you", {"_needs": {True}}), ("Done", {"state": {"done"}})],
     "sessions": [("All", {}), ("Running", {"state": {"running"}}), ("Waiting", {"state": {"waiting"}}),
@@ -1494,7 +1510,7 @@ BENCH_COLUMNS = [("asked", "Asked"), ("researching", "Research"), ("trying", "Tr
                  ("recommended", "Recommended"), ("decided", "Decided")]
 INITIATIVE_COLUMNS = [("draft", "Draft"), ("planned", "Planned"), ("active", "Active"), ("review", "Review"),
                       ("achieved", "Achieved")]
-DELIVERY_COLUMNS = [("draft", "Draft"), ("active", "Active"), ("done", "Done")]
+DELIVERY_COLUMNS = [("draft", "Draft"), ("planned", "Planned"), ("active", "Active"), ("review", "Review"), ("done", "Done")]
 RELEASE_COLUMNS = [("planned", "Planned"), ("frozen", "Frozen"), ("candidate", "Candidate"), ("released", "Released")]
 TICKET_COLUMNS = [("triage", "Triage"), ("backlog", "Backlog"), ("shaping", "Shaping"), ("planned", "Planned"),
                   ("in progress", "In progress"), ("done", "Done")]
@@ -1700,8 +1716,10 @@ def inbox():
         if o["state"] == "review":
             items.append(("initiative", o["id"], o["title"], "review: is the target reached?", o))
     for dl in DELIVERIES:
-        if dl["state"] == "draft":
-            items.append(("delivery", dl["id"], dl["title"], f"draft from the {dl['origin'][0]}: activate is the bet", dl))
+        if dl["state"] == "draft" and not plan_of(dl["id"]):
+            items.append(("delivery", dl["id"], dl["title"], f"draft from the {dl['origin'][0]}: propose its plan", dl))
+        elif dl["state"] == "review":
+            items.append(("delivery", dl["id"], dl["title"], "review: is its goal met?", dl))
     triage = [t for t in TICKETS if t["status"] == "triage" and t["type"] != "QST"]  # questions are listed above
     for t in triage:
         items.append(("ticket", t["id"], t["title"], "to triage", t))
@@ -1818,7 +1836,7 @@ class App:
         running, needs, queued, _ = counts()
         open_t = [t for t in TICKETS if t["status"] not in ("done", "won't do")]
         badge = {"inbox": needs, "research": sum(1 for x in RESEARCH if x["state"] == "stale"),
-                 "deliveries": sum(1 for d in DELIVERIES if d["state"] in ("draft", "active")),
+                 "deliveries": sum(1 for d in DELIVERIES if d["state"] in ("draft", "review")),
                  "missions": len(MISSIONS), "sessions": len(SESSIONS), "drives": len(DRIVES),
                  "decisions": sum(1 for d in DECISIONS if d["state"] == "proposed"),
                  "tickets": len(open_t),
@@ -2451,9 +2469,15 @@ class App:
             ms = [mission(m) for m in ini["missions"]]
             kind, srcs = ini["origin"]
             pills = [(G["arrow"], "dim", f"{kind}" + (f" {srcs[0]}" if kind == "pitch" else "")),
-                     (bar, "green" if done == total else "accent", f"{done}/{total}")]
+                     (bar, "green" if done == total else "accent", f"{done}/{total}") if total
+                     else (G["dot"], "faint", "no missions yet")]
+            plan = plan_of(ini["id"])
             if ini["state"] == "draft":
-                pills.append((G["needs"], "accent", "activate: your bet"))
+                pills.append((G["needs"], "accent", f"plan proposed in {plan['id']}" if plan else "propose its plan"))
+            elif ini["state"] == "planned" and plan:
+                pills.append((G["decision"], "dim", f"planned by {plan['id']}"))
+            elif ini["state"] == "review":
+                pills.append((G["needs"], "accent", "review: is its goal met?"))
             running = sum(1 for m in ms if live_of(m["id"]))
             if running:
                 pills.append((G["running"], "yellow", f"{running} running"))
@@ -2757,9 +2781,14 @@ class App:
         elif oid.startswith("DLV"):
             g, gs = DELIVERY_STYLE[o["state"]]
             bar, done, total = progress(o)
-            line, st = f"{bar} {done}/{total}", gs if o["state"] != "draft" else "accent"
+            line, st = f"{bar} {done}/{total}", gs
+            plan = plan_of(oid)
             if o["state"] == "draft":
-                line = "draft: activating it waits on you"
+                line, st = (f"plan proposed in {plan['id']}" if plan else "draft: propose its plan"), "accent"
+            elif o["state"] == "planned":
+                line, st = f"planned by {plan['id']}" if plan else "planned", "dim"
+            elif o["state"] == "review":
+                line, st = "review: goal met?", "accent"
             foot = f"from the {o['origin'][0]}" + (f" {G['dot']} {o['initiative']}" if o.get("initiative") else "")
         else:
             g, gs = G["release"], {"planned": "dim", "frozen": "accent", "candidate": "yellow", "released": "green"}[o["state"]]
@@ -2836,29 +2865,6 @@ class App:
 
     # ------------------------------------------------------------ charts
     SPARK = "▁▂▃▄▅▆▇█"
-
-    # three-row digits for the figures that matter, drawn with box-drawing strokes
-    BIG = {"0": ("╭─╮", "│ │", "╰─╯"), "1": ("╶┐ ", " │ ", "╶┴╴"), "2": ("╶─╮", "╭─╯", "╰─╴"),
-           "3": ("╶─╮", " ─┤", "╶─╯"), "4": ("╷ ╷", "╰─┤", "  ╵"), "5": ("╭─╴", "╰─╮", "╶─╯"),
-           "6": ("╭─╴", "├─╮", "╰─╯"), "7": ("╶─╮", "  │", "  ╵"), "8": ("╭─╮", "├─┤", "╰─╯"),
-           "9": ("╭─╮", "╰─┤", "╶─╯"), ".": (" ", " ", "▪"), "$": ("╭┼╴", "╰┼╮", "╶┼╯"),
-           "%": ("○ ╱", " ╱ ", "╱ ○"), "M": ("╭┬╮", "│││", "╵╵╵"), " ": (" ", " ", " ")}
-
-    def big_width(self, text):
-        return sum(len(self.BIG.get(ch, (ch,))[0]) + 1 for ch in text) - 1
-
-    def big(self, win, y, x, text, attr):
-        """A figure three rows tall; plain bold text in ASCII mode. Returns its width."""
-        if ASCII:
-            put(win, y + 1, x, text, attr | curses.A_BOLD)
-            return len(text)
-        at = x
-        for ch in text:
-            rows = self.BIG.get(ch, (" ", ch, " "))
-            for j, part in enumerate(rows):
-                put(win, y + j, at, part, attr)
-            at += len(rows[0]) + 1
-        return at - x - 1
 
     def head(self, win, y, x, w, title, sub=""):
         """A section title in capitals and what it shows in grey; the content starts two rows
@@ -3000,6 +3006,37 @@ class App:
             rows.append((G["signal"], st, c["id"], c["title"], pills, f"{c['age']:>4}"))
         self.list_rows(win, "health", rows, top=5)
 
+    def gantt(self, win, y, x, width, rows, total=None):
+        """A Gantt of shares: one row a part, its name on the left, its block starting where the
+        block above ends, its share written in it (after it when too small), a note on the right.
+        Order and size read at once, which one bar cut into segments does not give. Returns the
+        row after the last."""
+        h, _ = win.getmaxyx()
+        total = total or sum(v for _, v, _, _ in rows) or 1
+        lw = max(len(name) for name, *_ in rows) + 2
+        nw = max((len(note) for *_, note in rows), default=0)
+        # room after the bar for a share too small to hold its label
+        gw = max(20, width - lw - nw - 8)
+        at = 0.0
+        for name, v, st, note in rows:
+            if y >= h - 1:
+                break
+            share = v / total
+            x0, x1 = round(at * gw), max(round(at * gw) + 1, round((at + share) * gw))
+            at += share
+            put(win, y, x, name, C["dim"])
+            label = f"{share * 100:.0f}%"
+            block = x1 - x0
+            if block >= len(label) + 2:
+                put(win, y, x + lw + x0, f" {label} ".center(block), C[st] | curses.A_REVERSE | curses.A_BOLD)
+            else:
+                put(win, y, x + lw + x0, ("█" if not ASCII else "#") * block, C[st])
+                put(win, y, x + lw + x1 + 1, label, C[st])
+            if note:
+                put(win, y, x + lw + gw + 6, note, C["fg"])
+            y += 1
+        return y
+
     def stacked(self, win, y, x, width, parts):
         """One horizontal bar cut into coloured segments, each as wide as its share."""
         total = sum(v for v, _ in parts) or 1
@@ -3014,21 +3051,12 @@ class App:
         """Where the time goes, from the telemetry: the last 30 days, then mission by mission."""
         h, w = win.getmaxyx()
         y = 6
-        bw = w - 6
-        put(win, y, 2, "Last 30 days, ready to merged", C["fg"] | curses.A_BOLD)
-        self.stacked(win, y + 1, 2, bw, [(TIME_30D[k], st) for k, _, st in PHASES])
-        x = 2
-        for k, name, st in PHASES:
-            label = f"{name} {TIME_30D[k]}%"
-            if x + len(label) + 4 > w:
-                break
-            put(win, y + 2, x, "█" if not ASCII else "#", C[st])
-            put(win, y + 2, x + 2, label, C["dim"])
-            x += len(label) + 5
-        y += 4
-        if y + 3 >= h:
+        self.head(win, y, 2, w - 4, "Last 30 days", "from ready to merged, the time by phase, in the order a mission meets them")
+        y = self.gantt(win, y + 2, 2, w - 4, [(name, TIME_30D[k], st, "") for k, name, st in PHASES]) + 2
+        if y + 4 >= h:
             return
-        put(win, y, 2, "By mission", C["fg"] | curses.A_BOLD)
+        self.head(win, y, 2, w - 4, "By mission", "minutes in each phase")
+        y += 1
         longest = max(sum(t.values()) for _, t, _ in TIME)
         lw = 36
         width = max(10, w - lw - 16)
@@ -3068,18 +3096,15 @@ class App:
                   f"{abs(last - first) / first * 100:.0f}% over 12", last < first, c["per_mission"]),
                  ("TOKENS A MISSION", f"{c['tokens']}M", "violet", "in and out", True, None),
                  ("FROM THE CACHE", f"{c['cache']}%", "yellow", "of the input", True, None)]
-        tall = h >= 34 and not ASCII
-        th = 7 if tall else 4
+        # large digits drawn in strokes read as ASCII art: a bold figure with room around it reads better
+        tall = h >= 30
+        th = 6 if tall else 4
         tw = (w - 4) // len(tiles)
         for i, (label, value, style, delta, good, series_) in enumerate(tiles):
             b = box(win, y, 2 + i * tw, th, tw - 2, C["faint"])
             put(b, 0, 2, f" {label} ", C["dim"])
-            if tall and self.big_width(value) <= tw - 5:
-                self.big(b, 1, 2, value, C[style])
-                ly = 4
-            else:
-                put(b, 1, 2, value, C[style] | curses.A_BOLD)
-                ly = 2
+            put(b, 1 + tall, 2, value, C[style] | curses.A_BOLD)
+            ly = 2 + tall
             arrow_style = "green" if good else "red"
             if delta.startswith(("↓", "↑")):
                 put(b, ly, 2, clip(delta, tw - 5), C[arrow_style])
@@ -3092,19 +3117,24 @@ class App:
         y += th + 2
         # the budget: what is spent, where the month is heading, and the warning line
         put(win, y, 2, "BUDGET", C["faint"])
-        bw = max(20, w - 46)
+        # one cell a few dollars, the same glyph for both: what is spent in colour, what is left in grey
+        bw = max(20, min(50, w - 50))
+        cell = G["on"] if not ASCII else "#"
         k_spent = round(c["month"] / budget * bw)
         k_proj = min(bw, round(projected / budget * bw))
-        put(win, y, 10, (G["on"] if not ASCII else "#") * k_spent, C["accent"])
-        put(win, y, 10 + k_spent, ("▒" if not ASCII else "+") * (k_proj - k_spent), C["accent"])
-        put(win, y, 10 + k_proj, (G["off"] if not ASCII else ".") * (bw - k_proj), C["faint"])
-        put(win, y, 10 + round(warn * bw), "┃" if not ASCII else "|", C["orange"] | curses.A_BOLD)
         over = projected > budget * warn
-        put(win, y, 12 + bw, clip(f"${c['month']:.0f} spent, ${projected:.0f} by the 31st, of ${budget:.0f}", w - bw - 14),
-            C["orange"] if over else C["dim"])
-        put(win, y + 1, 10, clip(f"{G['on']} spent  ▒ projected at this pace  ┃ warns at {warn * 100:.0f}%" if not ASCII
-                                 else "# spent  + projected  | warning", bw), C["faint"])
-        y += 4
+        put(win, y, 10, cell * k_spent, C["accent"])
+        put(win, y, 10 + k_spent, cell * (bw - k_spent), C["faint"])
+        put(win, y, 12 + bw, f"${c['month']:.0f}", C["accent"] | curses.A_BOLD)
+        put(win, y, 13 + bw + len(f"${c['month']:.0f}"), clip(f"spent, ${budget - c['month']:.0f} left of ${budget:.0f}",
+                                                             w - bw - 20), C["dim"])
+        # under the bar: where this pace ends the month, and the warning line
+        put(win, y + 1, 10 + round(warn * bw), "┴" if not ASCII else "^", C["orange"])
+        put(win, y + 1, 10 + min(bw - 1, k_proj), "▲" if not ASCII else "^", C["orange"] if over else C["dim"])
+        put(win, y + 2, 10, clip(f"▲ ${projected:.0f} by the 31st at this pace   ┴ warns at {warn * 100:.0f}%" if not ASCII
+                                 else f"^ ${projected:.0f} by the 31st at this pace, warns at {warn * 100:.0f}%", w - 12),
+            C["orange"] if over else C["faint"])
+        y += 5
         rows = max(len(c["models"]), len(c["deliveries"]))
         ch = max(0, min(5, h - y - rows - len(c["operations"]) - 15 - (len(c["missions"]) + 3 if h >= 40 else 0)))
         if ch >= 3:
@@ -3114,31 +3144,9 @@ class App:
             y += ch + 4
         self.head(win, y, 2, w - 4, "Where it goes", "the month by operation, each block where the last one ends")
         y += 2
-        # a Gantt of shares: one row an operation, its block starting where the one above ends,
-        # so the order and the size read at once and the labels stay on the left
-        ops = c["operations"]
         palette = ["accent", "violet", "orange", "yellow", "green", "red", "dim", "fg"]
-        lw = max(len(o) for o, _ in ops) + 2
-        # room after the bar for a share too small to hold its label
-        gw = max(20, w - 4 - lw - 14)
-        at = 0.0
-        for i, (o, v) in enumerate(ops):
-            if y >= h - 1:
-                break
-            st = palette[i % len(palette)]
-            share = v / c["month"]
-            x0, x1 = round(at * gw), max(round(at * gw) + 1, round((at + share) * gw))
-            at += share
-            put(win, y, 2, o, C["dim"])
-            label = f"{share * 100:.0f}%"
-            block = x1 - x0
-            if block >= len(label) + 2:
-                put(win, y, 2 + lw + x0, f" {label} ".center(block), C[st] | curses.A_REVERSE | curses.A_BOLD)
-            else:
-                put(win, y, 2 + lw + x0, ("█" if not ASCII else "#") * block, C[st])
-                put(win, y, 2 + lw + x1 + 1, label, C[st])
-            put(win, y, 2 + lw + gw + 7, f"${v:>4.0f}", C["fg"])
-            y += 1
+        y = self.gantt(win, y, 2, w - 4, [(o, v, palette[i % len(palette)], f"${v:>4.0f}")
+                                         for i, (o, v) in enumerate(c["operations"])], c["month"])
         y += 2
         cw = (w - 4) // 3
         cw = (w - 4) // 2
@@ -4008,8 +4016,14 @@ class App:
         self.crumb(win, ["Deliveries", f"{ini['id']}  {ini['title']}"], g, gs)
         put(win, 3, 2, g, C[gs])
         put(win, 3, 4, clip(ini["title"], mw - 2), C["fg"] | curses.A_BOLD)
-        tabs(win, 5, 2, ["Overview", "Missions"], t.get("tab", 0))
-        body = win.derwin(h - 9, mw, 7, 2)
+        # the life line, as an initiative's
+        x = 4
+        for key, name in DELIVERY_COLUMNS:
+            on = key == ini["state"]
+            put(win, 4, x, f" {name} ", (C["sel"] | curses.A_BOLD) if on else C["faint"])
+            x += len(name) + 3
+        tabs(win, 6, 2, ["Overview", "Missions"], t.get("tab", 0))
+        body = win.derwin(h - 10, mw, 8, 2)
         ms = [mission(m) for m in ini["missions"]]
         if t.get("tab", 0) == 0:
             y = 0
@@ -4048,8 +4062,14 @@ class App:
                     (G["running"], "yellow", f"{running} running", "fg")]
             if needs:
                 rows.append((G["needs"], "accent", f"{needs} need you", "accent"))
+            plan = plan_of(ini["id"])
+            if plan:
+                rows.append((G["decision"], DECISION_STYLE[plan["state"]],
+                             f"planned by {plan['id']}" if plan["state"] == "accepted" else f"plan proposed in {plan['id']}",
+                             "fg"))
             properties(win, 3, w - side - 1, side, rows)
-        gate = [("v", "activate: the bet"), ("x", "abandon")] if ini["state"] == "draft" else []
+        gate = {"draft": [("p", "propose its plan: a decision"), ("x", "abandon")], "planned": [("s", "start it")],
+                "active": [("v", "open its review")], "review": [("v", "done"), ("x", "abandon")]}.get(ini["state"], [])
         keys_line(win, h - 1, 2, gate + [("tab", "next tab"), ("↑↓", "select"), ("⏎", "open mission"), ("esc", "close")])
 
     def ticket_drive(self, win, t):
@@ -4955,8 +4975,13 @@ class App:
                    ("active", "v"): f"minifactory initiative review {obj['id']}   (a session writes the review: measure, deliveries, cost)",
                    ("review", "v"): f"minifactory initiative achieved {obj['id']}",
                    ("review", "x"): f"minifactory initiative drop {obj['id']} \"<why>\""}.get((obj["state"], key))
-        elif kind == "delivery" and obj["state"] == "draft":
-            cmd = {"v": f"minifactory delivery activate {obj['id']}", "x": f"minifactory delivery abandon {obj['id']}"}.get(key)
+        elif kind == "delivery":
+            cmd = {("draft", "p"): f"minifactory delivery plan {obj['id']}   (writes a proposed decision; accepting it plans it)",
+                   ("draft", "x"): f"minifactory delivery abandon {obj['id']} \"<why>\"",
+                   ("planned", "s"): f"minifactory delivery start {obj['id']}   (the author writes its missions)",
+                   ("active", "v"): f"minifactory delivery review {obj['id']}   (a session checks the goal against what merged)",
+                   ("review", "v"): f"minifactory delivery done {obj['id']}",
+                   ("review", "x"): f"minifactory delivery abandon {obj['id']} \"<why>\""}.get((obj["state"], key))
         elif kind == "checkrun" and obj["state"] == "failed":
             cmd = {"r": f"minifactory checks rerun {obj['mission']} --failed   (gh run rerun {obj['id'][1:]} --failed)"}.get(key)
         elif kind == "question" and obj["state"] == "assumed":
