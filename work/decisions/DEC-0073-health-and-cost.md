@@ -24,7 +24,7 @@ On 2026-12-04 the human asked for two pages. Health holds the signals and where 
 
 **Cost** shows:
 
-- the figures: the month against the last, a merged mission, tokens a mission, the share of input read from the cache;
+- the figures: the budget used, the month against the last, the average cost of a merged mission, the share of input read from the cache (DEC-0080);
 - the spend a day over 30 days;
 - where it goes: by model, by operation (coder, reviewer, fixer, author, steward, bench, optimizer, product), and each delivery against the appetite its pitch set;
 - the missions that cost the most this month.

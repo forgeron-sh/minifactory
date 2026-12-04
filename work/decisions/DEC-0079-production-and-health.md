@@ -48,4 +48,4 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 
 - This amends DEC-0073 on the sections of Health.
 - The CLI keeps, per mission, whether each step passed at the first try. It already logs each step (DEC-0003); the first try is read from it, not stored apart.
-- The optimizer reads the pipeline and the questions as it reads the rates (DEC-0073).
+- The optimizer reads the line, the stoppages and the questions as it reads the rates (DEC-0073).
