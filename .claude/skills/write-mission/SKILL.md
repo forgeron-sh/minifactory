@@ -18,7 +18,7 @@ Most review loops are decided here. Past missions looped when a checklist line s
 5. **Write the checklist first**, before the milestones, so the plan does not shape it. Rules below.
 6. **Write the scope**: Out of scope, Accepted risks, Review focus.
 7. **Cut the milestones** with the `write-milestone` skill: 2 to 5, unknowns first, pure core before I/O, end to end last. More than 5 is two missions.
-8. **Fill the front matter.** `touches`: narrow globs covering every file the milestones need, tests included. `context`: as few entries as possible. `lane`, `difficulty`, `model`: rules below.
+8. **Fill the front matter.** `touches`: narrow globs covering every file the milestones need, tests included. `context`: as few entries as possible. `difficulty`, `model`: rules below. A mission has no lane (DEC-0085).
 9. **Write Notes for the coder**: why each non-obvious context entry is there, the choices you made and why, existing code to reuse (say "exists, reuse"), stop conditions, notebook notes that apply.
 10. **Run the self-check**, fix, then hand the file to the human with three lines: the intent, the choices you made, what you left out.
 
@@ -45,9 +45,8 @@ Put it between Objective and Milestones. The reviewer may decline to block only 
 
 List what changes a decision. Always: `CLAUDE.md`, the accepted decisions the mission depends on, one or two files whose pattern to follow, the previous report and review when this mission continues one. Exclude whole design documents when one decision is enough, `proposed` decisions, and rules already in `CLAUDE.md`. Five to eight entries is normal. More than ten means the mission is too big.
 
-## Lane, difficulty and model
+## Difficulty and model
 
-- `lane`: `full` for the store, concurrency, a security rule or a human gate, or when the checklist names an adversary. `light` otherwise.
 - `difficulty`: judge five things in plain words, with no score: size, novelty, ambiguity left after writing, coupling (contracts crossed, concurrency, roles), and whether tests can decide correctness. `high` if novelty, coupling or the oracle is at the hard end. `low` if all five are easy. `medium` otherwise.
 - `model`: from the repository's difficulty to model mapping (DEC-0008). A mission that is hard by size alone is split, not given a stronger model.
 

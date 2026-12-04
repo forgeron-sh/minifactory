@@ -34,8 +34,8 @@ The contract is done when every requirement has a row and every row has a test. 
 
 ## Phase 2: each milestone, in order
 
-1. **Tests.** Format, then write the contract's tests for this milestone. Declare new items empty so the tests commit compiles alone. Run the tests and see each new one fail for the reason its requirement gives. A new test that already passes is a defect in the test, unless it guards preserved behaviour: say so in the notes. Commit.
-2. **Code.** Write it, with the check `CLAUDE.md` requires after each edit. Run the milestone's tests and the narrowest test modules of the files it changed, by `cargo test` filter (a narrow module such as `view::ticket_draw`, not `view::`, which is as slow as the whole binary). Not the whole crate: repeated full runs are the largest cost of a mission (DEC-0093). Commit.
+1. **Tests.** Format, then write the contract's tests for this milestone. Declare new items empty so the tests commit compiles alone. Run the tests and see each new one fail for the reason its requirement gives. A new test that already passes is a defect in the test, unless it guards preserved behaviour: say so in the notes. Commit, with `milestone N` in the subject (`MIS-NNNN milestone N tests: ...`): `minifactory check mission` finds a milestone's commits by it, and fails a milestone whose first commit changes code and no test, or holds its tests and all its code.
+2. **Code.** Write it, with the check `CLAUDE.md` requires after each edit. Run the milestone's tests and the narrowest test modules of the files it changed, by `cargo test` filter (a narrow module such as `view::ticket_draw`, not `view::`, which is as slow as the whole binary). Not the whole crate: repeated full runs are the largest cost of a mission (DEC-0093). Commit, with `milestone N` in the subject (`MIS-NNNN milestone N: ...`).
 3. **Old-code run**, for a test that guards a fix: run it on the code before your change, in a worktree outside the repository with its own build directory, and note which tests fail there.
 4. **Notes.** Update `notes.md` for the milestone: status, both commits, test counts, rulings, surprises with their evidence, and `next:` with the exact next action. One fact per line.
 
@@ -43,7 +43,7 @@ Tests verify the requirement. They do not define it. Never weaken, loosen or rem
 
 ## Phase 3: verify, once, on the final commit
 
-Run the repository's final checks once: format, lint with warnings denied, and `cargo test --workspace --no-fail-fast` (without `--no-fail-fast` the run stops at the first failing binary and a second command is needed). In the `full` lane, run the concurrency tests several times in a row. Send output to a file and keep only the summary lines and the first error.
+Run the repository's final checks once: format, lint with warnings denied, and `cargo test --workspace --no-fail-fast` (without `--no-fail-fast` the run stops at the first failing binary and a second command is needed). Send output to a file and keep only the summary lines and the first error.
 
 Write the result to `notes/checks.md` in the mission folder, so the reviewer can reuse it instead of running the suite again. Four fields: the commit, each command, the passed, failed and ignored counts per test binary, and the wall time. A failing test that an open notebook note names as flaky is rerun alone once, and both results are written. Any other unexpected failure is rerun alone once and named in the report. A commit made after the record that only adds or changes tests is followed by the test binaries it touched, added to `notes/checks.md`, not by a new full run; a commit that changes anything else needs a new record. Every count the mission asks for is a number in the report, never "in progress".
 
@@ -56,7 +56,7 @@ Replay what the reviewer will do, on artifacts, not on impressions. Each item pa
 3. Every file in the diff is inside `touches` or the mission folder.
 4. Each milestone has its tests commit before its code commit, and each tests commit compiles alone.
 5. Every existing test you changed: setup only, or an assertion? No assertion weakened.
-6. The code rules of `CLAUDE.md` hold in the diff, and no dependency was added without a stated reason.
+6. The code rules of `CLAUDE.md` hold in the diff, and each package `Cargo.lock` gains is named, with its reason, in the report's Dependencies section. `minifactory check mission <MIS-ID>` runs items 3, 4 and this one as the checks will, and the removed or ignored tests: run it once here.
 7. Every claim in the report was measured. The report has evidence for every contract row.
 
 Do not ask a subagent to review or verify your work: the reviewer is the independent check. Do not rerun a check that already passed on the same commit.

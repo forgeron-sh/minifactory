@@ -1,6 +1,6 @@
 # Comparing two versions of the instructions
 
-A version is called better only on a paired comparison: both versions replay the same missions, on the same model, in the same lane, and a speed gain counts only if the quality guardrails hold.
+A version is called better only on a paired comparison: both versions replay the same missions, on the same model, and a speed gain counts only if the quality guardrails hold.
 
 ## Measures for a release report
 
@@ -27,7 +27,7 @@ First-pass valid rate rises when the reviewer gets more lenient. Read it only ne
 ## Protocol
 
 1. Write the changelog entry first: the change, the expected effect, the measure, the number of runs. No stopping early when the numbers look good.
-2. Run A and B on the same missions, same model identifier, same harness version, same lane, in the order A, B, B, A over the same days.
+2. Run A and B on the same missions, same model identifier, same harness version, in the order A, B, B, A over the same days.
 3. Per mission, average the logarithm of the clean time over the runs of each version, and take the difference B minus A.
 4. The headline is the exponential of the mean difference, with a 95% t interval over missions. Report every per-mission ratio under it.
 5. Rates are compared in percentage points, never as a relative percentage.

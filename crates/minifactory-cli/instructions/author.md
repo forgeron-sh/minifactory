@@ -43,7 +43,6 @@ body = """
 """
 decided = ["DEC-NNNN"]        # accepted decisions the mission depends on
 touches = ["<path glob>"]     # narrow globs covering every file the milestones need, tests included
-lane = "light"                # light or full
 difficulty = "medium"         # low, medium or high
 model = "<model name>"
 
@@ -78,9 +77,8 @@ Put it between Objective and Checklist. The reviewer may decline to block only o
 
 `decided` lists what changes a decision: the accepted decisions the mission depends on, and no `proposed` one. `touches` covers every file the milestones need and nothing more. When the mission adds a variant to an enum, a search for its exhaustive matches, tests included, found every file, and the milestone that adds the variant also adds every arm. When the mission changes a function's signature, a search for its callers, tests included, found every file. Keep the list of documents a coder must read short: five to eight entries is normal, more than ten means the mission is too big.
 
-## Lane, difficulty and model
+## Difficulty and model
 
-- `lane`: `full` for the store, concurrency, a security rule or a human gate, or when the checklist names an adversary. `light` otherwise.
 - `difficulty`: judge five things in plain words, with no score: size, novelty, ambiguity left after writing, coupling (contracts crossed, concurrency, roles), and whether tests can decide correctness. `high` if novelty, coupling or the oracle is at the hard end. `low` if all five are easy. `medium` otherwise.
 - `model`: the model the project maps to that difficulty; ask the human with `minifactory question ask` when the project does not say. A mission that is hard by size alone is split, not given a stronger model.
 

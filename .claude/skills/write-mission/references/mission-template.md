@@ -5,7 +5,6 @@
 id = "MIS-NNNN"
 title = "<area>: <outcome in a few words>"
 status = "draft"
-lane = "full"
 difficulty = "medium"
 model = "<from the difficulty mapping>"
 decided = ["DEC-NNNN"]
