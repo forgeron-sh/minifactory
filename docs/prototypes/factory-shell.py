@@ -23,8 +23,11 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
                 one: an outcome review, or a plain validation
   Outcome       what a mission shows it did, pinned to a commit
   Releases      a version gathers deliveries and missions; bump and notes from the deltas
-  Signals       rates with their sample and percentile basis, measures, cost, clusters,
-                and the optimizer's proposals
+  Health        the signals (rates with their sample and percentile basis, measures),
+                where the time goes, mission by mission, the clusters and the optimizer's
+                proposals
+  Cost          the month, a merged mission, the spend a day, and where the money goes:
+                by model, by operation, each delivery against its appetite
   Checks        the coder is done: minifactory opens a pull request with its text, GitHub
                 Actions runs the jobs (side by side, after what they need, or skipped by
                 their condition); a failure goes back to the coder, a pass calls the
@@ -39,11 +42,11 @@ Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a N
        python3 factory-shell.py --plain    Unicode only      --ascii   ASCII only
 
 Keys
-  1-9, 0     Home, Inbox, Spec, Shaping, Tickets, Missions, Releases, Sessions, Signals; 0 Settings
+  1-9, 0     Home, Inbox, Spec, Shaping, Tickets, Missions, Checks, Health, Cost; 0 Settings
              (the other pages from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
-  tab ⇧tab   saved views, the sections of Spec and Signals, the tabs of a ticket
+  tab ⇧tab   saved views, the sections of Spec and Health, the tabs of a ticket
   ⏎          open          esc  close / back
   t          list / board  a    answer a question (in a ticket)
   v h u x l  acts of view; b f c on pitches, releases and outcomes, r on a failed check run:
@@ -1066,13 +1069,29 @@ def series(start, end, wobble, seed, n=30):
 # percentile compares with the projects of this factory over 12 months, not with strangers.
 SAMPLE = {"messages": 212, "projects": 3}
 MIN_SAMPLE = 50
-# What the factory costs, from the CLI's log and the model provider's usage: per mission, per
-# role, and per delivery against the appetite its pitch set.
-COST = {"per_mission": series(3.9, 2.6, 0.4, 8, 12), "tokens": "1.9 M tokens a mission", "month": "$212 this month",
-        "machine": "CI on GitHub's free runners",
-        "roles": [("coder", 61), ("reviewer", 18), ("fixer", 9), ("author", 5), ("steward", 4), ("optimizer", 3)],
+# What the factory costs, from the model provider's usage and the CLI's log: the month, a
+# merged mission, where the money goes by model and by operation, and each delivery against
+# the appetite its pitch set.
+COST = {"month": 212.0, "last_month": 248.0, "per_mission": series(5.8, 3.9, 0.4, 8, 12),
+        "tokens": 1.9, "cache": 71, "daily": series(9.5, 6.8, 1.6, 11, 30),
+        "models": [("sonnet", 109.0, 41), ("opus", 88.0, 7), ("haiku", 15.0, 63)],
+        "operations": [("coder", 118.0), ("reviewer", 33.0), ("fixer", 21.0), ("author", 14.0), ("steward", 9.0),
+                       ("bench spikes", 8.0), ("optimizer", 5.0), ("product", 4.0)],
         "deliveries": [("DLV-0003", "Command line", 9.4, 12.0), ("DLV-0002", "Counting", 7.8, 6.0),
-                       ("DLV-0001", "Greetings", 11.2, 15.0)]}
+                       ("DLV-0001", "Greetings", 11.2, 15.0)],
+        "missions": [("MIS-0012", "Wrap long lines", "opus", 14.6), ("MIS-0010", "Count words in Unicode", "sonnet", 6.1),
+                     ("MIS-0008", "Greet with Greetings", "sonnet", 4.8), ("MIS-0003", "Fix CRLF input", "sonnet", 4.2)]}
+# Where a mission's time goes, from the CLI's log and GitHub's runs: each phase from ready to
+# merged. The factory's own time is what the optimizer can shorten; the human's is a choice.
+PHASES = [("queue", "queue", "faint"), ("coder", "coder", "accent"), ("checks", "checks", "yellow"),
+          ("fix", "fix rounds", "orange"), ("review", "review", "violet"), ("human", "waits on you", "fg")]
+TIME = [("MIS-0010", {"queue": 4, "coder": 22, "checks": 7, "fix": 9, "review": 0, "human": 0}, "in checks"),
+        ("MIS-0003", {"queue": 2, "coder": 11, "checks": 3, "fix": 6, "review": 1, "human": 0}, "fix round 1"),
+        ("MIS-0008", {"queue": 1, "coder": 8, "checks": 0, "fix": 3, "review": 2, "human": 31}, "waits on QST-0002"),
+        ("MIS-0013", {"queue": 3, "coder": 14, "checks": 4, "fix": 0, "review": 2, "human": 26}, "outcome review"),
+        ("MIS-0015", {"queue": 1, "coder": 6, "checks": 3, "fix": 0, "review": 1, "human": 2}, "validation"),
+        ("MIS-0007", {"queue": 2, "coder": 9, "checks": 2, "fix": 0, "review": 1, "human": 0}, "merged")]
+TIME_30D = {"queue": 7, "coder": 38, "checks": 11, "fix": 14, "review": 8, "human": 22}
 RATES = [
     {"name": "Corrections", "glyph": "↺", "style": "violet", "now": series(11.5, 7.0, 0.3, 1), "before": 11.9, "max": 15,
      "pct": 63},
@@ -1201,6 +1220,8 @@ DRIVES = [
 G["delivery"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
 G["initiative"] = "\uf140" if NERD else ("◎" if not ASCII else "O")
 G["ticket"] = "\uf02b" if NERD else ("◇" if not ASCII else "t")
+G["health"] = "\uf21e" if NERD else ("♡" if not ASCII else "h")
+G["cost"] = "\uf155" if NERD else ("$" if not ASCII else "$")
 G["ci"] = "\uf144" if NERD else ("▷" if not ASCII else "C")
 for _k, _g, _a, _n in [("passed", "✓", "v", "\uf00c"), ("failed", "✗", "x", "\uf00d"), ("queued", "○", "o", "\uf10c"),
                        ("skipped", "⊘", "-", "\uf05e"), ("cancelled", "✕", "x", "\uf05c"), ("stale", "◌", ".", "\uf017")]:
@@ -1211,9 +1232,10 @@ G["tech"] = "\uf121" if NERD else ("✦" if not ASCII else "T")
 for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("spiking", "◑", "s"),
                    ("recommended", "◉", "@"), ("decided", "●", "*")]:
     G.setdefault(_k, _g if not ASCII else _a)
-# Five sections: the Product is what is being made and why, the Stack is what it is made
-# with, Build is the work and its delivery, the Factory is the machine that runs the agents,
-# the Ledger is what the work leaves written down: rules, answers, knowledge.
+# The Product is what is being made and why, the Stack is what it is made with, Build is the
+# work and its delivery, the Factory is how the factory itself does (its health and its cost),
+# the Ledger is what the work leaves written down: rules, answers, knowledge. More holds the
+# sessions and drives underneath, for when something needs a closer look.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        (None, "", "Product"),
        ("map", G["map"], "Spec"), ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
@@ -1225,22 +1247,24 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        ("tickets", G["ticket"], "Tickets"),
        *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
        ("deliveries", G["delivery"], "Deliveries"), ("missions", G["running"], "Missions"),
-       ("releases", G["release"], "Releases"),
+       ("checks", G["ci"], "Checks"), ("releases", G["release"], "Releases"),
        # the factory itself: what runs, where, what it costs, what it keeps
        (None, "", "Factory"),
-       ("sessions", G["session"], "Sessions"), ("checks", G["ci"], "Checks"), ("signals", G["signal"], "Signals"),
-       ("drives", G["drive"], "Drives"),
+       ("health", G["health"], "Health"), ("cost", G["cost"], "Cost"),
        (None, "", "Ledger"),
        ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
+       # what runs underneath, for when something needs a closer look
+       (None, "", "More"),
+       ("sessions", G["session"], "Sessions"), ("drives", G["drive"], "Drives"),
        (None, "", ""), ("settings", "\uf013" if NERD else ("◈" if not ASCII else "*"), "Settings")]
 VIEWS = [n[0] for n in NAV if n[0]]
 # The pages of the ticket types show under Tickets only while Tickets or one of them is open.
 NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
-DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "tickets", "missions", "releases", "sessions",
-                                 "signals", "settings"]))
+DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "tickets", "missions", "checks", "health",
+                                 "cost", "settings"]))
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
-SIGNAL_SECTIONS = ["Overview", "Cost", "Proposals", "Clusters"]
+HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
 
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
                    ("checks", "Checks"), ("review", "In review"), ("human", "Human"), ("done", "Done")]
@@ -1551,7 +1575,7 @@ class App:
                  "checks": sum(1 for r in CHECK_RUNS if r["state"] in ("running", "failed")),
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
-                 "signals": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
+                 "health": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
                  "workspaces": sum(1 for x in WORKSPACES if x["status"] != "archived"),
                  "architecture": len(COMPONENTS), "tech": len(TECH),
                  "bench": sum(1 for b in BENCHES if b["state"] not in ("decided", "dropped"))}
@@ -2470,7 +2494,7 @@ class App:
         put(win, y + rows - 1, x + int(cx), "●", C["fg"] | curses.A_BOLD)
         return rows
 
-    def chart(self, win, y, x, w, h, lines, top):
+    def chart(self, win, y, x, w, h, lines, top, unit="%"):
         """Several series on one braille grid, each in its colour, with a 0 and a top label."""
         if ASCII or h < 3 or w < 20:
             return
@@ -2495,21 +2519,21 @@ class App:
                     b, _ = cells.get(key, (0, style))
                     cells[key] = (b | bits[yy % 4][px % 2], style)
                 prev = py
-        put(win, y, x, f"{top:>4.0f}%", C["faint"])
-        put(win, y + h - 1, x, f"{0:>4}%", C["faint"])
+        put(win, y, x, f"{top:>4.0f}{unit}" if unit == "%" else f"{unit}{top:>3.0f}", C["faint"])
+        put(win, y + h - 1, x, f"{0:>4}{unit}" if unit == "%" else f"{unit}{0:>3}", C["faint"])
         for (cy, cx), (b, style) in cells.items():
             put(win, y + cy, x + 7 + cx, chr(0x2800 + b), C[style])
 
-    def view_signals(self, win):
+    def view_health(self, win):
         h, w = win.getmaxyx()
-        self.topbar(win, "Signals")
-        sec = SIGNAL_SECTIONS[self.sig_sec]
-        self.section_tabs(win, SIGNAL_SECTIONS, self.sig_sec, "tab section   ⏎ open")
-        if sec == "Overview":
+        self.topbar(win, "Health")
+        sec = HEALTH_SECTIONS[self.sig_sec]
+        self.section_tabs(win, HEALTH_SECTIONS, self.sig_sec, "tab section   ⏎ open")
+        if sec == "Signals":
             self.signals_overview(win)
             return
-        if sec == "Cost":
-            self.signals_cost(win)
+        if sec == "Time":
+            self.health_time(win)
             return
         if sec == "Proposals":
             rows = []
@@ -2517,7 +2541,7 @@ class App:
                 st = OPT_STYLE[o["state"]]
                 pills = [(G["dot"], st, o["state"]), (G["clock"], "dim", "payback " + o["payback"].split(" at ")[0])]
                 rows.append((G[o["state"]] if o["state"] in G else G["dot"], st, o["id"], o["title"], pills, f"{o['age']:>4}"))
-            self.list_rows(win, "signals", rows, top=5)
+            self.list_rows(win, "health", rows, top=5)
             o = OPTIMIZER
             put(win, h - 2, 2, clip(f"{G['signal']} optimizer {o['session']} ran after {o['after']}, every {o['every']} missions, "
                                     f"read {o['read']}. {len(o['below'])} ideas under the bar were not proposed.", w - 4), C["faint"])
@@ -2528,37 +2552,112 @@ class App:
             sessions = len({x[2] for x in c["signals"]})
             pills = [(G["dot"], st, c["state"]), (G["signal"], "dim", f"{len(c['signals'])} in {sessions} sessions")]
             rows.append((G["signal"], st, c["id"], c["title"], pills, f"{c['age']:>4}"))
-        self.list_rows(win, "signals", rows, top=5)
+        self.list_rows(win, "health", rows, top=5)
 
-    def signals_cost(self, win):
+    def stacked(self, win, y, x, width, parts):
+        """One horizontal bar cut into coloured segments, each as wide as its share."""
+        total = sum(v for v, _ in parts) or 1
+        at = 0.0
+        for v, style in parts:
+            a, at = round(at), at + v / total * width
+            seg = round(at) - a
+            if seg > 0:
+                put(win, y, x + a, ("█" if not ASCII else "#") * seg, C[style])
+
+    def health_time(self, win):
+        """Where the time goes, from the telemetry: the last 30 days, then mission by mission."""
         h, w = win.getmaxyx()
-        c = COST
         y = 6
-        last, first = c["per_mission"][-1], c["per_mission"][0]
-        put(win, y, 2, f"${last:.2f}", C["fg"] | curses.A_BOLD)
-        put(win, y, 10, f"a mission {G['dot']} {'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}% "
-                        f"over 12 missions", C["green"] if last < first else C["red"])
-        put(win, y + 1, 2, self.spark(c["per_mission"], min(36, w - 6)), C["accent"])
-        put(win, y + 2, 2, clip(f"{c['tokens']} {G['dot']} {c['month']} {G['dot']} {c['machine']}", w - 4), C["dim"])
+        bw = w - 6
+        put(win, y, 2, "Last 30 days, ready to merged", C["fg"] | curses.A_BOLD)
+        self.stacked(win, y + 1, 2, bw, [(TIME_30D[k], st) for k, _, st in PHASES])
+        x = 2
+        for k, name, st in PHASES:
+            label = f"{name} {TIME_30D[k]}%"
+            if x + len(label) + 4 > w:
+                break
+            put(win, y + 2, x, "█" if not ASCII else "#", C[st])
+            put(win, y + 2, x + 2, label, C["dim"])
+            x += len(label) + 5
         y += 4
-        if y + len(c["roles"]) + 2 < h:
-            put(win, y, 2, "BY ROLE", C["faint"])
-            for i, (role, share) in enumerate(c["roles"]):
-                put(win, y + 1 + i, 4, f"{role:<10}", C["dim"])
-                put(win, y + 1 + i, 15, G["on"] * max(1, share * 30 // 100), C["accent"])
-                put(win, y + 1 + i, 47, f"{share}%", C["faint"])
-            y += len(c["roles"]) + 2
-        if y + 3 < h:
-            put(win, y, 2, "DELIVERIES AGAINST THEIR APPETITE", C["faint"])
-            for i, (did, title, spent, appetite) in enumerate(c["deliveries"]):
-                if y + 1 + i >= h - 1:
+        if y + 3 >= h:
+            return
+        put(win, y, 2, "By mission", C["fg"] | curses.A_BOLD)
+        longest = max(sum(t.values()) for _, t, _ in TIME)
+        lw = 36
+        width = max(10, w - lw - 16)
+        for i, (mid, t, now) in enumerate(TIME):
+            yy = y + 1 + i
+            if yy >= h - 2:
+                break
+            m = mission(mid)
+            put(win, yy, 2, mmark(m)[0], C[mmark(m)[1]])
+            put(win, yy, 4, f"{mid} {clip(m['title'], lw - 14)}", C["dim"])
+            total = sum(t.values())
+            self.stacked(win, yy, lw, round(width * total / longest), [(t[k], st) for k, _, st in PHASES])
+            put(win, yy, lw + width + 2, f"{total:>3} min", C["fg"])
+            put(win, yy, lw + width + 10, clip(now, w - lw - width - 11), C["faint"])
+        yy = y + 2 + len(TIME)
+        if yy < h - 1:
+            put(win, yy, 2, clip(f"median 38 min {G['dot']} p90 1h52 {G['dot']} the human holds 22% of the time, "
+                                 f"the factory 78%", w - 4), C["faint"])
+
+    def view_cost(self, win):
+        """What the factory costs: the figures, the month day by day, then where the money goes."""
+        h, w = win.getmaxyx()
+        self.topbar(win, "Cost")
+        c = COST
+        y = 2
+        last, first = c["per_mission"][-1], c["per_mission"][0]
+        month = (c["month"] - c["last_month"]) / c["last_month"] * 100
+        tiles = [(f"${c['month']:.0f}", "this month", f"{'↓' if month < 0 else '↑'} {abs(month):.0f}% on last month", month < 0),
+                 (f"${last:.2f}", "a merged mission", f"{'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}% "
+                  f"over 12", last < first),
+                 (f"{c['tokens']} M", "tokens a mission", "", True),
+                 (f"{c['cache']}%", "of input from cache", "", True)]
+        tw = (w - 4) // len(tiles)
+        for i, (value, label, delta, good) in enumerate(tiles):
+            b = box(win, y, 2 + i * tw, 4, tw - 1, C["faint"])
+            put(b, 1, 2, value, C["fg"] | curses.A_BOLD)
+            put(b, 1, 3 + len(value), clip(label, tw - len(value) - 7), C["dim"])
+            if delta:
+                put(b, 2, 2, clip(delta, tw - 5), C["green"] if good else C["red"])
+            else:
+                put(b, 2, 2, self.spark(c["per_mission"], min(16, tw - 5)) if i == 2 else "", C["faint"])
+        y += 5
+        rows = max(len(c["models"]), len(c["operations"]), len(c["deliveries"]))
+        ch = max(0, min(8, h - y - rows - 4))
+        if ch >= 4:
+            put(win, y, 2, "Spend a day, 30 days", C["fg"] | curses.A_BOLD)
+            self.chart(win, y + 1, 2, w - 4, ch, [(c["daily"], "accent")], 14, "$")
+            y += ch + 2
+        cw = (w - 4) // 3
+        cols = [("By model", [(f"{m:<7}", v, f"${v:.0f}", f"{n} sessions", "violet") for m, v, n in c["models"]]),
+                ("By operation", [(f"{o:<12}", v, f"${v:.0f}", "", "accent") for o, v in c["operations"]]),
+                ("Deliveries against appetite",
+                 [(f"{d} {clip(t, 8):<8}", s_, f"${s_:.1f}/{a:.0f}", "over" if s_ > a else "", "red" if s_ > a else "green")
+                  for d, t, s_, a in c["deliveries"]])]
+        for k, (title, items) in enumerate(cols):
+            x = 2 + k * cw
+            put(win, y, x, title, C["fg"] | curses.A_BOLD)
+            top = max(v for _, v, _, _, _ in items) if k < 2 else max(a for *_, a in c["deliveries"])
+            for i, (name, v, money, note, st) in enumerate(items):
+                yy = y + 1 + i
+                if yy >= h - 1:
                     break
-                over = spent > appetite
-                k = min(30, round(spent / appetite * 20))
-                put(win, y + 1 + i, 4, f"{did}  {clip(title, 14):<14}", C["dim"])
-                put(win, y + 1 + i, 30, G["on"] * k, C["red"] if over else C["green"])
-                put(win, y + 1 + i, 62, f"${spent:.1f} of ${appetite:.0f}" + ("  over" if over else ""),
-                    C["red"] if over else C["faint"])
+                put(win, yy, x, clip(name, cw - 1), C["dim"])
+                bx = x + len(name) + 1
+                text = f"{money} {note}".strip()
+                bar = max(1, round(v / top * max(4, cw - len(name) - len(text) - 4)))
+                put(win, yy, bx, (G["on"] if not ASCII else "#") * bar, C[st])
+                put(win, yy, bx + bar + 1, clip(text, cw - (bx - x) - bar - 2), C["faint"])
+        y += rows + 2
+        if y + 2 < h:
+            put(win, y, 2, "Most expensive missions this month", C["fg"] | curses.A_BOLD)
+            for i, (mid, title, model, spent) in enumerate(c["missions"][: h - y - 2]):
+                put(win, y + 1 + i, 2, f"{mid}  {clip(title, 26):<26}", C["dim"])
+                put(win, y + 1 + i, 40, f"{G['model']} {model:<7}", C["violet"])
+                put(win, y + 1 + i, 51, f"${spent:>5.2f}", C["fg"])
 
     def signals_overview(self, win):
         h, w = win.getmaxyx()
@@ -2667,8 +2766,8 @@ class App:
             kind = {"deliveries": "delivery", "tickets": "ticket", "initiatives": "initiative"}.get(
                 v, "ticket" if v in NOTE_PAGE_TYPE else v[:-1])
             return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]}
-        if v == "signals":
-            sec = SIGNAL_SECTIONS[self.sig_sec]
+        if v == "health":
+            sec = HEALTH_SECTIONS[self.sig_sec]
             its = OPTIMIZATIONS if sec == "Proposals" else CLUSTERS if sec == "Clusters" else []
             kind = "optimization" if sec == "Proposals" else "cluster"
             return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
@@ -2710,8 +2809,8 @@ class App:
             return len(self.map_rows())
         if v in ("architecture", "tech"):
             return len(self.map_rows(v.capitalize()))
-        if v == "signals":
-            return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(SIGNAL_SECTIONS[self.sig_sec], 0)
+        if v == "health":
+            return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(HEALTH_SECTIONS[self.sig_sec], 0)
         return {"settings": len(self.settings_rows()), "checks": len(CHECK_RUNS)}.get(v, 0)
 
     def row_key(self):
@@ -3084,32 +3183,43 @@ class App:
             return
         sel = min(t.get("sel", 0), len(nodes) - 1)
         t["sel"] = sel
+        # one frame around the explorer and the file, as an editor's window: the tree, a
+        # divider, the file; the names in the top border, where the file was saved in the bottom
+        frame(win, C["faint"])
         tw = min(36, w // 3)
-        for i, (path, name, is_dir, depth) in enumerate(nodes[: h - 1]):
-            on = i == sel
-            if on:
-                put(win, i, 0, " " * (tw - 1), C["sel"])
-            x = 1 + depth * 2
-            if is_dir:
-                put(win, i, x, G["dir_shut"] if path in shut else G["dir_open"], C["dim"] if not on else C["sel"])
-                put(win, i, x + 2, clip(name + "/", tw - x - 3), (C["fg"] | curses.A_BOLD) if not on else C["sel"])
-            else:
-                put(win, i, x, G["file"], C["faint"] if not on else C["sel"])
-                put(win, i, x + 2, clip(name, tw - x - 3), C["fg"] if not on else C["sel"])
-        for y in range(h):
+        put(win, 0, tw, "┬" if not ASCII else "+", C["faint"])
+        put(win, h - 1, tw, "┴" if not ASCII else "+", C["faint"])
+        for y in range(1, h - 1):
             put(win, y, tw, G["v"], C["faint"])
+        put(win, 0, 2, " Explorer ", C["dim"])
+        rows = h - 2
+        top = max(0, sel - rows + 1)
+        for i, (path, name, is_dir, depth) in enumerate(nodes[top: top + rows]):
+            on = i + top == sel
+            y = 1 + i
+            if on:
+                put(win, y, 1, " " * (tw - 1), C["sel"])
+            x = 2 + depth * 2
+            if is_dir:
+                put(win, y, x, G["dir_shut"] if path in shut else G["dir_open"], C["dim"] if not on else C["sel"])
+                put(win, y, x + 2, clip(name + "/", tw - x - 3), (C["fg"] | curses.A_BOLD) if not on else C["sel"])
+            else:
+                put(win, y, x, G["file"], C["faint"] if not on else C["sel"])
+                put(win, y, x + 2, clip(name, tw - x - 3), C["fg"] if not on else C["sel"])
         path, name, is_dir, _ = nodes[sel]
-        px = tw + 2
+        px, pw = tw + 2, w - tw - 4
         if is_dir:
             n = sum(1 for f in d["files"] if f.startswith(path + "/"))
-            put(win, 0, px, f"{path}/", C["fg"] | curses.A_BOLD)
+            put(win, 0, px, clip(f" {path}/ ", pw), C["fg"] | curses.A_BOLD)
             put(win, 1, px, f"{n} file{'s' if n != 1 else ''}  {G['dot']}  ⏎ fold", C["faint"])
             return
-        put(win, 0, px, path, C["fg"] | curses.A_BOLD)
-        put(win, 1, px, f"saved at {d['head']} by {d['saves'][0][1]}", C["faint"])
-        for i, line in enumerate(d["files"][path][: h - 3]):
-            put(win, 3 + i, px, f"{i + 1:>3}", C["faint"])
-            put(win, 3 + i, px + 5, clip(line, w - px - 6), C["fg"])
+        lines = d["files"][path]
+        put(win, 0, px, clip(f" {path} ", pw), C["fg"] | curses.A_BOLD)
+        foot = f" {len(lines)} lines {G['dot']} saved at {d['head']} by {d['saves'][0][1]} "
+        put(win, h - 1, max(px, w - 2 - len(foot)), clip(foot, pw), C["faint"])
+        for i, line in enumerate(lines[: h - 2]):
+            put(win, 1 + i, px, f"{i + 1:>3}", C["faint"])
+            put(win, 1 + i, px + 5, clip(line, pw - 6), C["fg"])
 
     def ticket_question(self, win, t):
         q = t["obj"]
@@ -3295,8 +3405,11 @@ class App:
         put(win, 3, 4, f"{d['id']}  {d['name']}", C["fg"] | curses.A_BOLD)
         names = ["Files", "History"]
         tabs(win, 5, 2, names, t.get("tab", 0))
-        body = win.derwin(h - 9, mw, 7, 2)
-        if t.get("tab", 0) == 0:
+        files = t.get("tab", 0) == 0
+        if files:  # the files take the whole width; the properties stay on History
+            side = 0
+        body = win.derwin(h - 9, w - 4 if files else mw, 7, 2)
+        if files:
             self.browse(body, d, t)
         else:
             for i, (head, sid, how) in enumerate(d["saves"]):
@@ -3548,7 +3661,7 @@ class App:
         o = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = OPT_STYLE[o["state"]]
-        self.crumb(win, ["Signals", "Proposals", f"{o['id']}  {o['title']}"], G["signal"], st)
+        self.crumb(win, ["Health", "Proposals", f"{o['id']}  {o['title']}"], G["signal"], st)
         put(win, 3, 2, G["signal"], C[st])
         put(win, 3, 4, clip(o["title"], mw - 2), C["fg"] | curses.A_BOLD)
         y = 5
@@ -3874,7 +3987,7 @@ class App:
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = SIGNAL_STYLE[c["state"]]
-        self.crumb(win, ["Signals", f"{c['id']}  {c['title']}"], G["signal"], st)
+        self.crumb(win, ["Health", "Clusters", f"{c['id']}  {c['title']}"], G["signal"], st)
         put(win, 3, 2, G["signal"], C[st])
         put(win, 3, 4, clip(c["title"], mw - 2), C["fg"] | curses.A_BOLD)
         y = 5
@@ -3907,10 +4020,10 @@ class App:
     # ------------------------------------------------------------ help and acts
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
-                 "1-9 0    Home Inbox Spec Shaping Tickets Missions Releases Sessions Signals, 0 Settings",
+                 "1-9 0    Home Inbox Spec Shaping Tickets Missions Checks Health Cost, 0 Settings",
                  "         the other pages: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
-                 "tab ⇧tab next / previous saved view, section of Spec and Signals, ticket tab",
+                 "tab ⇧tab next / previous saved view, section of Spec and Health, ticket tab",
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
                  "a        answer, in a mission ticket", "v h u x  acts: shown, never run",
                  "b f c    bet a pitch, freeze a release, ask changes to an outcome",
@@ -4202,9 +4315,9 @@ class App:
         elif key == curses.KEY_RIGHT and board:
             ncols = len(self.COLUMNS[v])
             self.col[v] = min(ncols - 1, self.col[v] + 1)
-        elif key in (9, curses.KEY_BTAB) and v == "signals":
-            self.sig_sec = (self.sig_sec + (1 if key == 9 else -1)) % len(SIGNAL_SECTIONS)
-            self.row["signals"] = 0
+        elif key in (9, curses.KEY_BTAB) and v == "health":
+            self.sig_sec = (self.sig_sec + (1 if key == 9 else -1)) % len(HEALTH_SECTIONS)
+            self.row["health"] = 0
         elif key in (9, curses.KEY_BTAB) and v == "map":
             self.map_sec = (self.map_sec + (1 if key == 9 else -1)) % len(MAP_SECTIONS)
             self.row["map"] = 0

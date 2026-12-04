@@ -25,7 +25,7 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
 | Rules | Decision | written once; a status moves | store |
 | Knowledge | Note: trap, note, research, watch | written once; `active` or `obsolete` | store |
 | Questions | Question | routed, then answered or assumed | store |
-| Signals | Signal, cost | measured, never written by hand | store |
+| Telemetry | Signal, time, cost | measured, never written by hand | store |
 | Current state | Product spec: identity, glossary, features. Stack: architecture, tech | one entry per thing, always "true now" | store |
 | Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Workspace, Bench, Check run | a life cycle | store |
 
@@ -66,13 +66,13 @@ A **bench** answers "which technology for this problem?" before anyone builds on
 
 Its states: `asked`, `researching`, `spiking`, `recommended` (in the Inbox), `decided`, `dropped`.
 
-## Signals and the optimizer
+## Health and the optimizer
 
-Signals are about the factory, not the code.
+Health is about the factory, not the code: its signals, where its time goes, and what the optimizer proposes.
 
 - **Rates**: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
 - **Measured by the CLI**: minutes per mission, review rounds, check time, refusals. These need no agent: the CLI's log has them.
-- **Cost**: per mission, per role and per delivery against its appetite. A delivery that spends past its appetite asks the human whether to go on, as Shape Up's circuit breaker does.
+- **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 - **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
 - **The optimizer** is an agent role run every N missions. It reads the telemetry, the clusters and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
 
@@ -87,6 +87,10 @@ The repository is public, so GitHub's runners are free, and the factory uses Git
 
 The Checks page lists the workflow runs, newest first, each with a strip of its jobs and what it led to. A run opens on its graph, drawn as GitHub Actions draws a workflow: a column per stage, a line from what a job needs to the job, a skipped job greyed with its condition. Logs shows each job's output, Sent back what the coder got, `ci.yml` the workflow. A mission has a PR tab and a Checks tab.
 
+## Cost
+
+Cost is a page of its own. On top, the figures: the month against the last, a merged mission over the last 12, tokens a mission, the share of input read from the cache. Then the spend a day over 30 days. Under it, where the money goes: by model (with the sessions each ran), by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product), and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
+
 ## Questions
 
 A question is its own family, not a note: it has a recipient and an end. It goes first to an agent that can answer it (the author of the mission, or the product role), then to the human. Its states are `open`, `answered` and `assumed`. A non-blocking question shows what the agent assumes if nobody answers (Blume's "If unanswered", DEC-0049); an assumed answer can still be contradicted (`c`), which reopens the work that relied on it. Closing a question says what the answer became: nothing beyond the session, a decision, a note or a ticket.
@@ -97,15 +101,18 @@ Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passe
 
 ## The sidebar
 
-Five sections and Settings:
+Six sections and Settings:
 
 - **Product**: Spec, Initiatives, Shaping, Workspaces.
 - **Stack**: Architecture, Tech, Bench.
-- **Build**: Tickets (one page per type under it), Deliveries, Missions, Releases.
-- **Factory**: Sessions, Checks, Signals, Drives.
-- **Ledger**: Decisions, Questions, Notebook.
+- **Build**: Tickets (one page per type under it), Deliveries, Missions, Checks, Releases.
+- **Factory**: Health, Cost.
+- **Ledger**: Decisions, Questions, Notes.
+- **More**: Sessions, Drives.
 
-Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Spec, 4 Shaping, 5 Tickets, 6 Missions, 7 Releases, 8 Sessions, 9 Signals, 0 Settings.
+A drive's files show as an editor's window: one frame around the explorer and the file, the file's name in its border, where it was saved at the bottom.
+
+Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Spec, 4 Shaping, 5 Tickets, 6 Missions, 7 Checks, 8 Health, 9 Cost, 0 Settings.
 
 ## Smaller additions
 
