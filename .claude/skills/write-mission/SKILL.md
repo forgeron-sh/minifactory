@@ -18,7 +18,7 @@ Most review loops are decided here. Past missions looped when a checklist line s
 5. **Write the checklist first**, before the milestones, so the plan does not shape it. Rules below.
 6. **Write the scope**: Out of scope, Accepted risks, Review focus.
 7. **Cut the milestones** with the `write-milestone` skill: 2 to 5, unknowns first, pure core before I/O, end to end last. More than 5 is two missions.
-8. **Fill the front matter.** `touches`: narrow globs covering every file the milestones need, tests included. `context`: as few entries as possible. `difficulty`, `model`: rules below. A mission has no lane (DEC-0085).
+8. **Fill the front matter.** `touches`: narrow globs covering every file the milestones need, tests included. `context`: as few entries as possible. `difficulty`, `model`: rules below.
 9. **Write Notes for the coder**: why each non-obvious context entry is there, the choices you made and why, existing code to reuse (say "exists, reuse"), stop conditions, notebook notes that apply.
 10. **Run the self-check**, fix, then hand the file to the human with three lines: the intent, the choices you made, what you left out.
 

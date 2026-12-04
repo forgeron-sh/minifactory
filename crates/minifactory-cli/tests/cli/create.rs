@@ -202,7 +202,7 @@ fn mission_new_refuses_a_plan_with_a_gap_or_a_duplicate_naming_the_issue() {
         .replace("position = X", "position = 2");
     let unknown = plan_text("Unknown decision", &["DEC-0007"]);
     let malformed = plan_text("Malformed decision", &["DEC-7"]);
-    let empty = "title = \"Empty\"\nbody = \"\"\ndecided = []\nlane = \"full\"\ndifficulty = \"medium\"\nmodel = \"sonnet\"\nmilestones = []\n";
+    let empty = "title = \"Empty\"\nbody = \"\"\ndecided = []\ndifficulty = \"medium\"\nmodel = \"sonnet\"\nmilestones = []\n";
     let untitled = good.replace("title = \"First\"", "title = \"  \"");
     let extra = format!("{good}\nreviewer = \"me\"\n");
     for (name, text, expected) in [
