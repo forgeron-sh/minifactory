@@ -2,6 +2,7 @@
 id = "DEC-0042"
 title = "A merge conflict opens a merge round: the coder merges the base into the mission branch, the reviewer judges that merge, then the merge is tried again; a human is needed only after two such rounds"
 status = "accepted"
+amended_by = ["DEC-0064"]
 kind = "architecture"
 +++
 

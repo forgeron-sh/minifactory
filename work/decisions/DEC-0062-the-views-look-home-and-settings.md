@@ -2,6 +2,7 @@
 id = "DEC-0062"
 title = "The view's look: a home page with the name over a dithered forge, six themes named from the forge, Nerd Font icons with Unicode and ASCII sets, and a Settings page kept in view.toml"
 status = "accepted"
+amended_by = ["DEC-0074"]
 kind = "architecture"
 +++
 

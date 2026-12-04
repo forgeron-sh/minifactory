@@ -2,6 +2,7 @@
 id = "DEC-0061"
 title = "Saved views: each page of the view has tabs of filters, fixed defaults and the human's own, kept per user in views.toml next to agent.toml"
 status = "accepted"
+amended_by = ["DEC-0082", "DEC-0084", "DEC-0085"]
 kind = "architecture"
 +++
 

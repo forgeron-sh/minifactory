@@ -2,6 +2,7 @@
 id = "DEC-0013"
 title = "The agent configuration of run lives in the user's configuration directory, outside the repository"
 status = "accepted"
+amended_by = ["DEC-0074", "DEC-0086"]
 kind = "architecture"
 +++
 
