@@ -26,45 +26,55 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
 | Knowledge | Note: trap, note, research, watch | written once; `active` or `obsolete` | store |
 | Questions | Question | routed, then answered or assumed | store |
 | Telemetry | Signal, time, cost | measured, never written by hand | store |
-| Current state | Product spec: identity, glossary, features. Stack: architecture, tech | one entry per thing, always "true now" | store |
-| Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Workspace, Bench, Check run | a life cycle | store |
+| Current state | Product: identity, glossary, features. Architecture: components, libraries, third parties | one entry per thing, always "true now" | store |
+| Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Sketch, Bench, Check run | a life cycle | store |
 
 A ticket is not a note. A note says what is known and stays true or goes obsolete; a ticket says what is to be done and ends closed by a mission or refused. Mixing them, as DEC-0046 does with defects and debt, gives notes a life cycle they do not have and leaves work without a status a board can show.
 
 The code and what runs against it (tests, checks, outcome checks) stay in the tree. A session gets a local, read-only view of the store in `.minifactory/`, built for its role and mission (the Context tab of a session).
 
-**Why the product spec is in the store and not in the tree.** The product has one truth, not one per branch; what a branch proposes is the delta its mission carries. A release freezes the spec, which answers "what did v0.4 do". A spec in the tree would also tie it to git for good, and a hosted store is on the horizon.
+**Why the product is in the store and not in the tree.** The product has one truth, not one per branch; what a branch proposes is the delta its mission carries. A release freezes the product, which answers "what did v0.4 do". A product in the tree would also tie it to git for good, and a hosted store is on the horizon.
 
-**Why the spec changes only through deltas.** A description of "what is true now" rots silently: most repositories carry stale references to code (Tan, Wagner and Treude), and 23% of AI configuration files do (Treude and Baltes). A mission declares `+`, `~` or `-` on features, the reviewer checks it, the merge applies it, and `spec check` refuses a live feature without an outcome check or a term of the glossary no feature uses.
+**Why the product changes only through deltas.** A description of "what is true now" rots silently: most repositories carry stale references to code (Tan, Wagner and Treude), and 23% of AI configuration files do (Treude and Baltes). A mission declares `+`, `~` or `-` on features, the reviewer checks it, the merge applies it, and `product check` refuses a live feature without an outcome check or a term of the glossary no feature uses.
 
-**Why the spec has a glossary.** An agent reads each word of the product in its everyday sense. A term says what a word means here and what it does not ("Word: a run between two Unicode word boundaries; not a run between spaces"), so the coder and the reviewer judge the code against the same meaning. It is injected into the sessions whose paths use it.
+**Why the product has a glossary.** An agent reads each word of the product in its everyday sense. A term says what a word means here and what it does not ("Word: a run between two Unicode word boundaries; not a run between spaces"), so the coder and the reviewer judge the code against the same meaning. It is injected into the sessions whose paths use it.
 
-**Why the spec is not loaded whole.** Context files do not raise agents' success rates and cost over 20% more (the ETH study of AGENTS.md). A session is given identity, its mission and the decisions marked to inject; the features, glossary terms and notes linked to its paths are on disk; the rest is a command away.
+**Why the product is not loaded whole.** Context files do not raise agents' success rates and cost over 20% more (the ETH study of AGENTS.md). A session is given identity, its mission and the decisions marked to inject; the features, glossary terms and notes linked to its paths are on disk; the rest is a command away.
 
 ## The flow
 
 ```
 Sources ──► Triage ──► Shaping ──► Bet ──────► Delivery ─► Missions ─► Human ─────────► Release
  users,      tickets    pitch,      a human     active      coder,      optional:          a human
- issues,     accepted   workspaces, activates   DLV         checks,     outcome review     cuts it
+ issues,     accepted   sketches,   activates   DLV         checks,     outcome review     cuts it
  agents      or not     research    it                      reviewer    or validation
 ```
 
 - **Sources.** A GitHub issue, a user's feedback, a review finding, an incident or an agent writes a ticket in `triage`. The Inbox shows them; a human accepts one into the backlog (`v`) or refuses it with a reason (`x`).
 - **Two paths from the backlog.** Product work goes to shaping: a pitch links the requests it answers. Technical work does not need a pitch: the steward gathers tickets into a draft delivery, or a human writes a mission that closes one (`l`).
-- **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a sketch, rabbit holes, no-gos, the spec delta it proposes, its research notes and its workspaces. A human bets on a shaped pitch: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
-- **Workspaces** are where the product is built before the code: prototypes, which run, and sketches, text frames or mockups to compare. A workspace is a drive of the `workspace` scope, with a kind, a status (`active`, `in review`, `settled`, `archived`) and variants. Agents of the shaping track write it; a human chooses a variant; a mission links it as a resource, so its coder reads it in `.minifactory/workspaces/`; the outcome review compares the result with the chosen variant. For a terminal product, the chosen variant is a text frame, which becomes the outcome check itself.
+- **Shaping** holds ideation and conception. A pitch carries the problem, the appetite (what it is worth, not what it costs), a solution, rabbit holes, no-gos, the product delta it proposes, its research notes and its sketches. A human bets on a shaped pitch: the bet creates a delivery, or adds the pitch to an active one; the author then writes its missions. This is Shape Up's betting table.
+- **Sketches** are the space where a question is thought through before the code: prototypes, which run, mockups and text frames to compare, drawings. A sketch is a drive of the `sketch` scope, with a kind (`prototype`, `mockup`, `drawing`), a status (`active`, `in review`, `settled`, `archived`) and variants. Agents of the shaping track or a bench write it; a human chooses a variant; a mission links it as a resource, so its coder reads it in `.minifactory/sketches/`; the outcome review compares the result with the chosen variant. For a terminal product, the chosen variant is a text frame, which becomes the outcome check itself.
 - **Outcome** is what a mission shows it did: terminal frames, screenshots, a benchmark, each pinned to a commit. Evidence at an older commit stays readable and does not count (Blume's rule).
 - **Human** is the human gate between a valid review and the merge, whatever it asks: an outcome review, where the human compares the evidence with the chosen variant, or a plain validation. It runs when something asks for it: the mission (`outcome_review = "visual"`), its pitch, the project's gate policy (every mission, or every change to some paths), or an agent that asks for a human. Otherwise a valid review merges the pull request at once. `v` approves and merges, `c` sends the mission back with what to change.
-- **Release** gathers deliveries and missions. Its bump and the skeleton of its notes are computed from the spec deltas of its missions, as Changesets computes them from intent recorded with the work; its Fixed list comes from the tickets its missions close. Frozen, its unfinished missions slip to the next release (Linear's default). A candidate's outcome checks run on its exact commit. Cutting it is a human gate; the factory then makes the tag and the GitHub release, which is a view, never the source.
+- **Release** gathers deliveries and missions. Its bump and the skeleton of its notes are computed from the product deltas of its missions, as Changesets computes them from intent recorded with the work; its Fixed list comes from the tickets its missions close. Frozen, its unfinished missions slip to the next release (Linear's default). A candidate's outcome checks run on its exact commit. Cutting it is a human gate; the factory then makes the tag and the GitHub release, which is a view, never the source.
 
-## Stack and the Bench
+## Knowledge
 
-The product and the technical side are apart. The Spec says what the product does and for whom; the Stack says what it is made with: the architecture, the tech radar, and the Bench.
+Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components, libraries with their radar ring, third parties: what it is made with and what it depends on), the Decisions, the Questions and the Notes. It sits at the top of the sidebar because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
 
-A **bench** answers "which technology for this problem?" before anyone builds on one, as `forgeron-sh/bench` does for its own stack. The human, the product role or the steward states the problem. Its constraints come from the decisions and the tech radar, its criteria are weighted (`must`, `high`, `low`). Research drops the candidates that break a constraint, each with its reason. A spike session per surviving candidate does the same small task in a throwaway worktree, measured by the same script: lines, binary size, build time, tests passed. The bench recommends, with its confidence; a human chooses (`minifactory bench choose`), and the choice is written as a proposed decision and tech radar entries. A bench is technical and ends in a decision written in the MADR format; a workspace is product and ends in a chosen variant.
+## The Bench
 
-Its states: `asked`, `researching`, `spiking`, `recommended` (in the Inbox), `decided`, `dropped`.
+A **bench** is an agentic pipeline for a rational decision: a problem goes in, a recommended solution comes out, whether the problem is technical (which library), product (which behaviour) or process. The human, the product role or the steward states it. Its stages:
+
+1. **Frame**: the problem, its constraints, taken from the decisions and the architecture, and its weighted criteria (`must`, `high`, `low`).
+2. **Research**: candidates gathered, those that break a constraint dropped with their reason.
+3. **Options**: the survivors, side by side.
+4. **Try**: a session per option does the same small task in a throwaway worktree or a sketch, measured by the same script.
+5. **Workshop**: a human gate in a loop. The bench shows what it found; the human answers in the view (`a`), with `minifactory bench feedback`, or from their own Claude with `minifactory bench workshop BEN-x`, which pulls the bench and pushes back what they said. Each round records who spoke, where, what was said and what it changed (a criterion, an option, a must). The bench tries again, and the loop runs until the human is satisfied.
+6. **Recommend**: an option, with its confidence and the evidence.
+7. **Decide**: a human chooses (`minifactory bench choose`); the choice is written as a proposed decision, and as architecture entries when it is technical.
+
+Its states: `asked`, `researching`, `trying`, `workshop` (in the Inbox when it waits on the human), `recommended` (in the Inbox), `decided`, `dropped`. A bench ends in a decision; a sketch ends in a chosen variant, and a bench may open one to show its options.
 
 ## Health and the optimizer
 
@@ -80,7 +90,7 @@ Health is about the factory, not the code: its signals, where its time goes, and
 
 The repository is public, so GitHub's runners are free, and the factory uses GitHub officially. A mission's flow becomes: in progress, **checks**, in review, **human** when a gate asks for one, merged (DEC-0064 proposes it).
 
-- When the coder is done, minifactory pushes the branch and opens a pull request. It writes the title and body from the mission and the coder's report: milestones, closed tickets, spec delta, fix rounds. The PR tab of a mission shows it.
+- When the coder is done, minifactory pushes the branch and opens a pull request. It writes the title and body from the mission and the coder's report: milestones, closed tickets, product delta, fix rounds. The PR tab of a mission shows it.
 - GitHub Actions runs the project's workflow on the merged result (`refs/pull/N/merge`). Jobs run side by side unless one `needs` another; `if` skips a job; a `matrix` runs it once per value.
 - A failure goes back to the coder as a fix round. No agent reads it first: the fix item carries the failing job's log, and the coder reads it.
 - The reviewer starts only when the checks pass at the pull request's head. A valid verdict makes minifactory merge the pull request, or wait for the human gate first; a conflict goes back to the coder (DEC-0042).
@@ -97,27 +107,27 @@ A question is its own family, not a note: it has a recipient and an end. It goes
 
 ## Gates
 
-Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passes unless a human refuses within two hours) or `auto`. The policy is in Settings; Enter cycles it. Activating a delivery (the bet), accepting a decision and cutting a release stay `human`; a policy never changes who the actor of a gate is (DEC-0010), only whether that actor must act.
+Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passes unless a human refuses within two hours) or `auto`. The policy is in the factory's Settings; Enter cycles it. Activating a delivery (the bet), accepting a decision and cutting a release stay `human`; a policy never changes who the actor of a gate is (DEC-0010), only whether that actor must act.
 
 ## The sidebar
 
-Home, Inbox and Tickets on top, then six sections and Settings. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
+Home, Inbox and Tickets on top, then four sections, then Preferences. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
 
-- **Product**: Spec, Initiatives, Shaping, Workspaces.
-- **Stack**: Architecture, Tech, Bench.
+- **Knowledge**: Product, Architecture, Decisions, Questions, Notes.
+- **Discovery**: Initiatives, Shaping, Sketches, Bench.
 - **Build**: Deliveries, Missions, Checks, Releases.
-- **Factory**: Health, Cost.
-- **Ledger**: Decisions, Questions, Notes.
-- **More**: Sessions, Drives.
+- **Factory**: Health, Cost, Sessions, Drives, Settings.
+
+Settings are the factory's: the model and effort of each role, the flow (fix rounds, merge method, gating workflow, sessions at once, the steward's and the optimizer's cadence, the monthly budget) and the gate policies. Preferences are the person's: theme, motion, backdrop. They are apart because a setting changes what the factory does for everyone, a preference only how one person sees it.
 
 A drive's files show as an editor's window: one frame around the explorer and the file, the file's name in its border, where it was saved at the bottom.
 
-Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Spec, 4 Shaping, 5 Tickets, 6 Missions, 7 Checks, 8 Health, 9 Cost, 0 Settings.
+Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Tickets, 4 Product, 5 Shaping, 6 Missions, 7 Checks, 8 Health, 9 Cost, 0 Settings.
 
 ## Smaller additions
 
 - A decision carries "review it if": the condition that would make it wrong. Rules outlive the failures that caused them (*Lessons Outlive Their Failures*).
-- `stack check`, on Architecture and Tech, reports a component whose path is gone, a radar entry no decision backs, and a dependency the radar does not list.
+- `architecture check` reports a component whose path is gone, a library no decision backs, a dependency the libraries do not list, and a third party no component uses.
 
 ## Sources
 

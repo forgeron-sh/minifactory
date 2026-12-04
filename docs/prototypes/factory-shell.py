@@ -6,14 +6,18 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
 
   Hierarchy     Initiative (strategy) > Pitch (proposal) > Delivery (deliverable) >
                 Mission (execution) > Ticket (unit of work)
-  Product spec   identity, glossary, features: what the product is now, in the store,
+  Product       identity, glossary, features: what the product is now, in the store,
                 edited through deltas that missions carry
   Initiatives   the result aimed at over a period: a measure, a target, where it stands
   Shaping       idea, exploring, shaped, then a human bet that hands the pitch to a delivery;
-                a pitch holds the problem, the appetite, the sketch, research, workspaces
-  Workspaces    where the product is tried before the code: prototypes and sketches
-  Stack         the technical side: architecture, tech radar (both under a stack check),
-                and the Bench, where a problem gets a technology through research and spikes
+                a pitch holds the problem, the appetite, the solution, research, sketches
+  Sketches      where an idea is thought through before the code: prototypes, mockups,
+                drawings; a human chooses a variant
+  Architecture  components, libraries with their radar ring, third parties, under an
+                architecture check
+  Bench         a pipeline for a rational decision: a problem goes in, research, options and
+                tries come out, a workshop loops with the human until they are satisfied, then
+                a recommendation and a human choice
   Tickets       work to do: bugs, incidents, risks, debt, tasks, requests; triage and
                 backlog by hand, then planned, in progress and done follow the mission
                 that closes the ticket
@@ -35,18 +39,20 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
   Questions     routed to an agent first, then to the human; closing one says what the
                 answer becomes: local, a decision, a note or a ticket
   Notes         knowledge only: traps, notes, research, watch
-  Gates         Settings names who acts at each gate: human, veto after a delay, or auto
+  Gates         the factory's Settings name who acts at each gate: human, veto after a
+                delay, or auto; Settings also hold the agents and the flow, and Preferences
+                one person's display
   Context       what a session was given at its start: injected, on disk, on demand
 
 Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a Nerd Font)
        python3 factory-shell.py --plain    Unicode only      --ascii   ASCII only
 
 Keys
-  1-9, 0     Home, Inbox, Spec, Shaping, Tickets, Missions, Checks, Health, Cost; 0 Settings
+  1-9, 0     Home, Inbox, Tickets, Product, Shaping, Missions, Checks, Health, Cost; 0 Settings
              (the other pages from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
-  tab ⇧tab   saved views, the sections of Spec and Health, the tabs of a ticket
+  tab ⇧tab   saved views, the sections of Product, Architecture and Health, the tabs of a ticket
   ⏎          open          esc  close / back
   t          list / board  a    answer a question (in a ticket)
   v h u x l  acts of view; b f c on pitches, releases and outcomes, r on a failed check run:
@@ -78,7 +84,7 @@ G = {
     "planned": "○", "frozen": "◇", "candidate": "◉", "released": "●",
     "proposed": "◌", "building": "◍", "live": "●", "deprecated": "◐", "removed": "✕",
     "map": "▦", "pitch": "✧", "release": "⬡", "signal": "≈", "warn": "▲",
-    "outcome": "⊙", "human": "◈", "workspace": "◫", "settled": "●", "active": "◍", "in review": "◉", "archived": "○",
+    "outcome": "⊙", "human": "◈", "sketch": "◫", "settled": "●", "active": "◍", "in review": "◉", "archived": "○",
     "trial": "◑", "adopted": "●", "dismissed": "✕",
 }
 if ASCII:
@@ -92,7 +98,7 @@ if ASCII:
         "planned": "o", "frozen": "=", "candidate": "@", "released": "*",
         "proposed": ".", "building": "~", "live": "*", "deprecated": "-", "removed": "x",
         "map": "M", "pitch": "?", "release": "R", "signal": "s", "warn": "!",
-        "outcome": "O", "human": "H", "workspace": "W", "settled": "*", "active": "~", "in review": "@", "archived": "o",
+        "outcome": "O", "human": "H", "sketch": "K", "settled": "*", "active": "~", "in review": "@", "archived": "o",
         "trial": "~", "adopted": "*", "dismissed": "x",
     })
 
@@ -317,31 +323,31 @@ PULLS = {
     "MIS-0015": {"number": 63, "state": "open", "title": "MIS-0015 Print usage on --help",
                  "labels": ["minifactory", "light lane"], "review": "valid; the human gate is a validation",
                  "body": ["Print one usage line and the list of flags on --help, and exit 0.",
-                          "", "Spec: + FEAT-0010.", "Checks passed (run #215). Review valid (SES-0029).",
+                          "", "Product: + FEAT-0010.", "Checks passed (run #215). Review valid (SES-0029).",
                           "Waits for a human validation before the merge: the project's gate policy asks one for "
                           "every change to src/main.rs."]},
     "MIS-0013": {"number": 62, "state": "open", "title": "MIS-0013 Print counts as an aligned table",
                  "labels": ["minifactory", "light lane", "outcome-review"], "review": "valid; the human gate is an outcome review",
                  "body": ["When several files are given, print one row per file and a total row, columns aligned.",
-                          "", "Spec: + FEAT-0009.", "Checks passed, outcome recorded at 2d4e6f8. Review valid.",
-                          "Waits for an outcome review: compare the frames with the chosen variant of WSP-0001."]},
+                          "", "Product: + FEAT-0009.", "Checks passed, outcome recorded at 2d4e6f8. Review valid.",
+                          "Waits for an outcome review: compare the frames with the chosen variant of SKT-0001."]},
     "MIS-0010": {"number": 61, "state": "open", "title": "MIS-0010 Count words in Unicode text",
                  "labels": ["minifactory", "full lane"], "review": "waits for the checks",
                  "body": ["Count words by Unicode word boundaries, so that accented and non-Latin text is counted "
                           "like ASCII.", "",
                           "Milestones: MIL-0011 Unicode word boundaries, MIL-0013 Tests.",
-                          "Closes DEF-0001. Spec: ~ FEAT-0004.",
+                          "Closes DEF-0001. Product: ~ FEAT-0004.",
                           "Report: words split on UAX #29 boundaries; 6 new tests on French, Greek and Japanese text.",
                           "Fix round 1: clippy found identical branches in src/count.rs (run #212)."]},
     "MIS-0003": {"number": 59, "state": "open", "title": "MIS-0003 Fix CRLF input",
                  "labels": ["minifactory", "light lane"], "review": "not yet: checks failed",
                  "body": ["Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the "
-                          "same counts.", "", "Closes DEF-0002, ALR-0001. Spec: ~ FEAT-0003.",
+                          "same counts.", "", "Closes DEF-0002, ALR-0001. Product: ~ FEAT-0003.",
                           "Fix round 1 in progress: run #213 failed on lone_cr_is_a_line_end."]},
     "MIS-0008": {"number": 60, "state": "open", "title": "MIS-0008 Greet with Greetings",
                  "labels": ["minifactory", "light lane"], "review": "not yet: the pull request conflicts",
                  "body": ['Change greet in src/lib.rs to return "Greetings, <name>!".', "",
-                          "Spec: ~ FEAT-0001.", "Merge round 1: master changed greet in MIS-0007; QST-0002 asked which."]},
+                          "Product: ~ FEAT-0001.", "Merge round 1: master changed greet in MIS-0007; QST-0002 asked which."]},
     "MIS-0007": {"number": 58, "state": "merged", "title": "MIS-0007 Greet with Yo",
                  "labels": ["minifactory", "light lane"], "review": "valid, by reviewer SES-0021",
                  "body": ["Make greet return \"Yo, <name>!\".", "", "Merged by minifactory as a1b2c3d (squash), "
@@ -387,7 +393,7 @@ MISSIONS = [
      "diff": "low", "age": "7m", "needs": "outcome review", "gate": "outcome review",
      "body": "When several files are given, print one row per file and a total row, columns aligned on the widest count.",
      "milestones": [("MIL-0018", True, "Table layout"), ("MIL-0019", True, "Total row")],
-     "touches": ["src/main.rs"], "workspaces": ["WSP-0001"],
+     "touches": ["src/main.rs"], "sketches": ["SKT-0001"],
      "outcome": {"sentence": "Counts of several files read as one aligned table, at 80 columns and in a 40-column pane.",
                  "why": "the mission asks for it: outcome_review = \"visual\"",
                  "evidence": [
@@ -593,7 +599,7 @@ TICKET_PAGES = [("tk_DEF", "DEF", "Bugs"), ("tk_ALR", "ALR", "Incidents"), ("tk_
 NOTE_PAGE_TYPE = {key: t for key, t, _ in TICKET_PAGES}
 NOTE_TYPES = {"TRP": ("Trap", "violet"), "NTE": ("Note", "dim"), "RES": ("Research", "green"),
               "WAT": ("Watch", "accent")}
-WORKSPACE_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "archived": "faint"}
+SKETCH_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "archived": "faint"}
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
     "deliveries": [("state", ["draft", "active", "done", "abandoned"])],
@@ -607,9 +613,9 @@ VIEW_FIELDS = {
     "notebook": [("type", list(NOTE_TYPES)), ("state", ["active", "obsolete"])],
     "shaping": [("state", ["idea", "exploring", "shaped", "bet", "dropped"])],
     "releases": [("state", ["planned", "frozen", "candidate", "released"])],
-    "workspaces": [("kind", ["prototype", "sketch"]), ("status", list(WORKSPACE_STYLE))],
+    "sketches": [("kind", ["prototype", "mockup", "drawing"]), ("status", list(SKETCH_STYLE))],
     "questions": [("state", ["open", "answered", "assumed"]), ("asked_by", ["coder", "reviewer", "author", "steward"])],
-    "bench": [("state", ["asked", "researching", "spiking", "recommended", "decided", "dropped"]), ("asked_by", ["human", "product", "steward"])],
+    "bench": [("state", ["asked", "researching", "trying", "workshop", "recommended", "decided", "dropped"]), ("kind", ["tech", "product", "process"]), ("asked_by", ["human", "product", "steward"])],
     "initiatives": [("state", list(INITIATIVE_STYLE))],
     **{key: [("status", TICKET_STATES)] for key, _, _ in TICKET_PAGES},
 }
@@ -634,12 +640,12 @@ DEFAULT_VIEWS = {
                 ("Dropped", {"state": {"dropped"}})],
     "releases": [("All", {}), ("Upcoming", {"state": {"planned", "frozen", "candidate"}}),
                  ("Released", {"state": {"released"}})],
-    "workspaces": [("All", {"status": {"active", "in review", "settled"}}), ("Prototypes", {"kind": {"prototype"}}),
-                   ("Sketches", {"kind": {"sketch"}}), ("Archived", {"status": {"archived"}})],
+    "sketches": [("All", {"status": {"active", "in review", "settled"}}), ("Prototypes", {"kind": {"prototype"}}),
+                   ("Mockups", {"kind": {"mockup"}}), ("Archived", {"status": {"archived"}})],
     "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}}),
                   ("Assumed", {"state": {"assumed"}})],
-    "bench": [("All", {"state": {"asked", "researching", "spiking", "recommended", "decided"}}),
-              ("Open", {"state": {"asked", "researching", "spiking", "recommended"}}),
+    "bench": [("All", {"state": {"asked", "researching", "trying", "workshop", "recommended", "decided"}}),
+              ("Open", {"state": {"asked", "researching", "trying", "workshop", "recommended"}}),
               ("To choose", {"state": {"recommended"}}), ("Decided", {"state": {"decided"}})],
     "initiatives": [("All", {}), ("Active", {"state": {"active"}}), ("Achieved", {"state": {"achieved"}})],
     **{key: [("Open", {"status": {"triage", "backlog", "shaping", "planned", "in progress"}}),
@@ -690,7 +696,7 @@ for _t in TICKETS:
 
 # ---------------------------------------------------------------- the product spec (proposal)
 # What the product is now. It lives in the store, beside the decisions; only deltas that
-# missions carry, checked by the reviewer, change it. SPEC.md is generated from it.
+# missions carry, checked by the reviewer, change it. PRODUCT.md is generated from it.
 IDENTITY = {
     "vision": "Count what is in a text file in one glance, and greet whoever runs it.",
     "for": ["People who live in a terminal and pipe text around", "Scripts that need counts they can parse"],
@@ -768,25 +774,70 @@ COMPONENTS = [
      "uses": ["CMP-0001", "CMP-0002"]},
 ]
 TECH_RINGS = [("adopt", "green"), ("trial", "accent"), ("assess", "yellow"), ("hold", "orange")]
+# Libraries: the toolchain, the crates and the tools, each on a ring of the tech radar.
 TECH = [
-    {"name": "Rust stable, edition 2021", "ring": "adopt", "why": "DEC-0001"},
-    {"name": "std only, no crate", "ring": "adopt", "why": "DEC-0001"},
-    {"name": "cargo-nextest in CI", "ring": "trial", "why": "CLU-0001"},
-    {"name": "clap for flags", "ring": "assess", "why": "RES-0002"},
-    {"name": "unicode-segmentation crate", "ring": "hold", "why": "DEC-0004"},
+    {"name": "Rust stable, edition 2021", "kind": "toolchain", "ring": "adopt", "why": "DEC-0001"},
+    {"name": "std only, no crate", "kind": "rule", "ring": "adopt", "why": "DEC-0001"},
+    {"name": "cargo-nextest", "kind": "tool", "ring": "trial", "why": "CLU-0001"},
+    {"name": "clap", "kind": "crate", "ring": "assess", "why": "RES-0002"},
+    {"name": "unicode-segmentation", "kind": "crate", "ring": "hold", "why": "DEC-0004"},
+]
+# Third parties: the services the project and the factory depend on, what each is used for,
+# what it costs, and what leaving it would take.
+THIRD_PARTIES = [
+    {"name": "GitHub", "use": "repository, pull requests, Actions on free runners, issues", "ring": "adopt",
+     "why": "DEC-0064", "cost": "free: public repository", "exit": "a git host with CI and an API"},
+    {"name": "Anthropic API (Claude)", "use": "every agent session: opus, sonnet, haiku", "ring": "adopt",
+     "why": "DEC-0011", "cost": "$212 this month", "exit": "the roles' skills are plain files; the CLI runs any agent"},
+    {"name": "crates.io", "use": "the toolchain's registry; no crate is used (DEC-0001)", "ring": "hold",
+     "why": "DEC-0001", "cost": "free", "exit": "-"},
+    {"name": "Unicode data files", "use": "UAX #29 word boundary tables, generated at build", "ring": "adopt",
+     "why": "BEN-0002", "cost": "free", "exit": "pinned to Unicode 15.1"},
 ]
 
 
-# A bench answers "which technology for this problem?" before anyone builds on one, as
-# forgeron-sh/bench does for its own stack. The human states the problem; the constraints
-# come from the decisions and the tech radar; research drops what breaks them; a spike
-# session per surviving candidate does the same small task in a throwaway worktree, measured
-# by the same script; the bench recommends, a human chooses, and the choice becomes a
-# proposed decision and a tech radar entry. A bench is technical; a workspace is product.
-BENCH_STYLE = {"asked": "dim", "researching": "yellow", "spiking": "accent", "recommended": "violet",
+# A bench is a pipeline for a rational decision: a problem goes in, technical, product or
+# process, and a choice comes out with its reasons. It frames the problem (constraints from
+# the decisions, weighted criteria), researches, lists the options, tries the survivors
+# (a spike session each for code, a sketch for product), then holds a workshop with the
+# human: the human answers here or from their own Claude, the bench reworks, and it loops
+# until the human is satisfied. It then recommends; a human decides, and the choice is
+# written as a proposed decision (MADR) and the entries it changes.
+BENCH_STAGES = ["Frame", "Research", "Options", "Try", "Workshop", "Recommend", "Decide"]
+BENCH_STAGE = {"asked": 0, "researching": 1, "trying": 3, "workshop": 4, "recommended": 5, "decided": 6, "dropped": 6}
+BENCH_STYLE = {"asked": "dim", "researching": "yellow", "trying": "accent", "workshop": "accent", "recommended": "violet",
                "decided": "green", "dropped": "faint"}
 BENCHES = [
+    {"id": "BEN-0006", "title": "Read standard input when no file is named", "state": "workshop", "age": "25m",
+     "kind": "product", "asked_by": "product", "for": ["PIT-0003", "SKT-0002"],
+     "problem": "wc-lite counts named files. At the end of a pipe it gets no name. What should it read, and "
+                "what should it do when nothing is piped and stdin is a terminal?",
+     "constraints": [("DEC-0001", "std only, no crate"), ("RES-0001", "GNU wc reads stdin when no file is named"),
+                     ("you", "a script must never hang waiting on a terminal")],
+     "criteria": [("never hangs in a script", "must"), ("works like GNU wc", "high"), ("explicit", "low")],
+     "research": ["RES-0001"],
+     "candidates": [
+         {"name": "explicit dash (SKT-0002 A)", "verdict": "spiked", "session": None, "measures": {}, "score": 5,
+          "note": "clear, but every pipe needs the dash; unlike GNU wc"},
+         {"name": "read stdin when no file (SKT-0002 B)", "verdict": "spiked", "session": None, "measures": {},
+          "score": 7, "note": "GNU wc's behaviour; hangs when run alone in a terminal"},
+         {"name": "B, refused when stdin is a terminal (SKT-0002 C)", "verdict": "trying", "session": "SES-0041",
+          "measures": {"lines": "12", "tests": "6/6"}, "score": None,
+          "note": "added in round 2; std::io::IsTerminal, stable since Rust 1.70"},
+     ],
+     "workshop": [("bench", "SES-0040", "Two options sketched in SKT-0002: A, an explicit dash; B, stdin when no "
+                   "file is named, as GNU wc does.", ""),
+                  ("you", "your Claude", "B, but a script that pipes nothing must not hang. What happens when "
+                   "stdin is a terminal?", "a must: never hangs in a script; a third option, C"),
+                  ("bench", "SES-0041", "C sketched as SKT-0002 variant C and spiked: 12 lines on std only, "
+                   "6 of 6 scenarios pass, refused with 'wc-lite: no input' in a terminal.", "")],
+     "waiting": True, "recommend": None},
     {"id": "BEN-0003", "title": "Parse the command-line flags", "state": "recommended", "age": "40m",
+     "kind": "tech", "workshop": [("bench", "SES-0033", "Two spikes measured; only the hand-rolled parser keeps "
+                                   "DEC-0001.", ""),
+                                  ("you", "this view", "Fine if the messages match GNU wc's.", "a criterion: messages"),
+                                  ("bench", "SES-0033", "Messages checked against GNU wc 9.4: same text.", "")],
+     "waiting": False,
      "asked_by": "human", "for": ["PIT-0001", "MIS-0011"],
      "problem": "wc-lite takes -l, -w, -c, combined (-lw), --help and file names after --. The parser must "
                 "refuse an unknown flag with a message that names it.",
@@ -812,15 +863,16 @@ BENCHES = [
                    "confidence": "high: two spikes measured with the same script",
                    "then": ["DEC-0005 proposed: flags are parsed by hand, on std only",
                             "tech radar: hand-rolled flags adopt, lexopt assess, clap hold"]}},
-    {"id": "BEN-0004", "title": "Write the JSON output", "state": "spiking", "age": "12m",
+    {"id": "BEN-0004", "title": "Write the JSON output", "state": "trying", "age": "12m", "kind": "tech",
+     "workshop": [], "waiting": False,
      "asked_by": "product", "for": ["PIT-0004"],
-     "problem": "--json prints one object per file, as WSP-0003's variant A. Names of files that are not "
+     "problem": "--json prints one object per file, as SKT-0003's variant A. Names of files that are not "
                 "UTF-8 must survive.",
-     "constraints": [("DEC-0001", "std only, no crate"), ("WSP-0003", "the shape of variant A")],
+     "constraints": [("DEC-0001", "std only, no crate"), ("SKT-0003", "the shape of variant A")],
      "criteria": [("fits the constraints", "must"), ("escapes correctly", "must"), ("speed on 1 000 files", "medium")],
      "research": ["WAT-0001"],
      "candidates": [
-         {"name": "a small writer on std::fmt", "verdict": "spiking", "session": "SES-0034",
+         {"name": "a small writer on std::fmt", "verdict": "trying", "session": "SES-0034",
           "measures": {"lines": "71", "tests": "9/12"}, "score": None, "note": "escaping of control characters left"},
          {"name": "serde_json", "verdict": "dropped", "session": None, "measures": {}, "score": None,
           "note": "research: on hold by DEC-0001"},
@@ -828,6 +880,7 @@ BENCHES = [
           "note": "research: a crate as well, and no raw bytes for names"},
      ], "recommend": None},
     {"id": "BEN-0005", "title": "Read a 2 GB file without holding it in memory", "state": "researching", "age": "5m",
+     "kind": "tech", "workshop": [], "waiting": False,
      "asked_by": "steward", "for": ["RSK-0001"],
      "problem": "wc-lite reads the whole file before counting. A 2 GB file takes 2 GB of memory.",
      "constraints": [("DEC-0001", "std only, no crate"), ("TRM-0003", "a CRLF split across two chunks is one line end")],
@@ -839,6 +892,8 @@ BENCHES = [
           "note": "a crate, and unsafe"},
      ], "recommend": None},
     {"id": "BEN-0002", "title": "Find word boundaries in Unicode text", "state": "decided", "age": "3d",
+     "kind": "tech", "workshop": [("bench", "SES-0012", "The generated table passes the whole UAX #29 file.", ""),
+                                  ("you", "this view", "Chosen.", "")], "waiting": False,
      "asked_by": "human", "for": ["FEAT-0004"],
      "problem": "A word is a run between two Unicode word boundaries (TRM-0002).",
      "constraints": [("DEC-0001", "std only, no crate")],
@@ -853,16 +908,16 @@ BENCHES = [
      "recommend": {"choice": "a table generated from UAX #29 data", "why": "passes the whole UAX #29 test file",
                    "confidence": "high", "then": ["DEC-0004 rejected the crate"]}},
 ]
-BENCH_VERDICT = {"spiked": "accent", "spiking": "yellow", "dropped": "faint", "candidate": "dim", "chosen": "green"}
+BENCH_VERDICT = {"spiked": "accent", "trying": "yellow", "dropped": "faint", "candidate": "dim", "chosen": "green"}
 
-# The spec delta each mission carries: + adds a feature, ~ changes one, - removes one.
+# The product delta each mission carries: + adds a feature, ~ changes one, - removes one.
 MISSION_DELTA = {"MIS-0011": [("+", "FEAT-0006")], "MIS-0012": [("+", "FEAT-0007")], "MIS-0009": [("+", "FEAT-0008")],
                  "MIS-0010": [("~", "FEAT-0004")], "MIS-0013": [("+", "FEAT-0009")], "MIS-0003": [("~", "FEAT-0003")], "MIS-0008": [("~", "FEAT-0001")]}
 
 
 def stack_check():
-    """What `minifactory stack check` would report: a component whose path is gone, a radar
-    entry no decision backs, a dependency of Cargo.lock the radar does not list."""
+    """What `minifactory architecture check` would report: a component whose path is gone, a
+    radar entry no decision backs, a dependency of Cargo.lock the radar does not list."""
     out = []
     tree = {"src/lib.rs", "src/main.rs", "tests/"}
     for c in COMPONENTS:
@@ -881,7 +936,7 @@ def feature(fid):
 
 
 def map_check():
-    """What `minifactory spec check` would report: the guard against a spec that rots."""
+    """What `minifactory product check` would report: the guard against a product description that rots."""
     out = []
     for f in FEATURES:
         if f["status"] == "live" and not f["proofs"]:
@@ -899,51 +954,51 @@ PITCHES = [
     {"id": "PIT-0003", "title": "Count from standard input", "state": "shaped", "age": "20m", "delivery": None,
      "appetite": "1 mission, light lane",
      "problem": "Scripts pipe text into wc-lite; today it only reads files, so `cat x | wc-lite` prints nothing.",
-     "sketch": "With no file argument, or with -, read stdin in chunks and count as for a file.",
+     "solution": "With no file argument, or with -, read stdin in chunks and count as for a file.",
      "holes": ["a 2 GB stream must not be read at once (RSK-0001)", "a CR at the end of one chunk and LF at the start of the next"],
      "nogos": ["no reading of several streams at once"],
      "delta": [("+", "Count a stream", "new"), ("~", "FEAT-0003", "Count lines")],
-     "research": ["RES-0001"], "workspaces": ["WSP-0002"], "initiative": "INI-0001", "requests": ["REQ-0001"]},
+     "research": ["RES-0001"], "sketches": ["SKT-0002"], "initiative": "INI-0001", "requests": ["REQ-0001"]},
     {"id": "PIT-0004", "title": "Machine-readable output", "state": "exploring", "age": "1h", "delivery": None,
      "appetite": "2 missions", "problem": "Scripts parse the counts with awk and break when the spacing changes.",
-     "sketch": "--json prints one object per file. Open: field names, and whether totals are a last object.",
+     "solution": "--json prints one object per file. Open: field names, and whether totals are a last object.",
      "holes": ["field names become a public contract"], "nogos": ["no YAML, no CSV"],
-     "delta": [("+", "JSON output", "new")], "research": ["WAT-0001"], "workspaces": ["WSP-0003"],
+     "delta": [("+", "JSON output", "new")], "research": ["WAT-0001"], "sketches": ["SKT-0003"],
      "initiative": "INI-0001", "requests": [], "benches": ["BEN-0004"]},
     {"id": "PIT-0005", "title": "Colour the counts", "state": "idea", "age": "2h", "delivery": None,
-     "appetite": "-", "problem": "Counts are hard to tell apart at a glance.", "sketch": "", "holes": [], "nogos": [],
-     "delta": [], "research": [], "workspaces": [], "initiative": None, "requests": ["REQ-0002"]},
+     "appetite": "-", "problem": "Counts are hard to tell apart at a glance.", "solution": "", "holes": [], "nogos": [],
+     "delta": [], "research": [], "sketches": [], "initiative": None, "requests": ["REQ-0002"]},
     {"id": "PIT-0001", "title": "Choose what to print", "state": "bet", "age": "1h", "delivery": "DLV-0003",
      "appetite": "1 mission, full lane", "problem": "Scripts want one count; they cut the others out with awk.",
-     "sketch": "-l, -w and -c, combined in a fixed order whatever the order on the command line.",
+     "solution": "-l, -w and -c, combined in a fixed order whatever the order on the command line.",
      "holes": ["GNU and BSD order counts differently (RES-0002)"], "nogos": ["no --format string"],
      "delta": [("+", "FEAT-0006", "Choose what to print")], "research": ["RES-0001", "RES-0002"],
-     "workspaces": ["WSP-0005"], "initiative": "INI-0001", "requests": [], "benches": ["BEN-0003"]},
+     "sketches": ["SKT-0005"], "initiative": "INI-0001", "requests": [], "benches": ["BEN-0003"]},
     {"id": "PIT-0002", "title": "Wrap long lines", "state": "bet", "age": "1h", "delivery": "DLV-0003",
      "appetite": "1 mission, full lane", "problem": "Long file names push the counts off a narrow terminal.",
-     "sketch": "--wrap N wraps output lines at N columns, 80 by default.", "holes": ["wide characters take two columns"],
+     "solution": "--wrap N wraps output lines at N columns, 80 by default.", "holes": ["wide characters take two columns"],
      "nogos": ["no hyphenation"], "delta": [("+", "FEAT-0007", "Wrap long lines")], "research": [],
-     "workspaces": [], "initiative": "INI-0001", "requests": []},
+     "sketches": [], "initiative": "INI-0001", "requests": []},
     {"id": "PIT-0007", "title": "Print several files as a table", "state": "bet", "age": "2h", "delivery": "DLV-0003",
      "appetite": "1 mission, light lane", "problem": "With several files, the counts are hard to compare.",
-     "sketch": "One row per file, a total row, columns aligned on the widest count.", "holes": ["a long file name"],
+     "solution": "One row per file, a total row, columns aligned on the widest count.", "holes": ["a long file name"],
      "nogos": ["no colours"], "delta": [("+", "FEAT-0009", "Aligned table")], "research": [],
-     "workspaces": ["WSP-0001"], "initiative": "INI-0001", "requests": []},
+     "sketches": ["SKT-0001"], "initiative": "INI-0001", "requests": []},
     {"id": "PIT-0006", "title": "An interactive mode", "state": "dropped", "age": "3h", "delivery": None,
-     "appetite": "-", "problem": "Browse counts of a folder interactively.", "sketch": "",
-     "holes": [], "nogos": [], "delta": [], "research": [], "workspaces": [], "initiative": None, "requests": [],
+     "appetite": "-", "problem": "Browse counts of a folder interactively.", "solution": "",
+     "holes": [], "nogos": [], "delta": [], "research": [], "sketches": [], "initiative": None, "requests": [],
      "why": "Dropped: identity says not interactive."},
 ]
 PITCH_COLUMNS = [("idea", "Idea"), ("exploring", "Exploring"), ("shaped", "Shaped"), ("bet", "Bet")]
 PITCH_STYLE = {"idea": "dim", "exploring": "yellow", "shaped": "accent", "bet": "green", "dropped": "faint"}
 
-# ---------------------------------------------------------------- workspaces (proposal)
-# A workspace is a permanent drive with a kind, a status and a viewer: where the product is
+# ---------------------------------------------------------------- sketches (proposal)
+# A sketch is a permanent drive with a kind, a status and a viewer: where the product is
 # built before the code. Agents of the shaping track write it; coders get it read-only in
 # their context; the outcome review compares the result with its chosen variant.
 STAGES = ["Ideation", "Conception", "Planning", "Integration"]
-WORKSPACES = [
-    {"id": "WSP-0001", "title": "Aligned table output", "kind": "prototype", "status": "settled", "stage": "Integration",
+SKETCHES = [
+    {"id": "SKT-0001", "title": "Aligned table output", "kind": "prototype", "status": "settled", "stage": "Integration",
      "age": "1h", "purpose": "Try table layouts in a real terminal before MIS-0013 writes the code.",
      "chosen": "B", "links": ["FEAT-0009", "MIS-0013", "DLV-0003"], "writers": "product", "readers": "every role",
      "variants": [("A", "counts first", ["  42  318  1904  a.txt", "   7   51   260  notes.txt"]),
@@ -954,7 +1009,7 @@ WORKSPACES = [
                "variants/B.txt": ["  lines  words  chars  file", "     42    318   1904  a.txt", "   1252  10245  63186  total"],
                "frames/40-columns.txt": ["  lines  words  chars file", "     42    318   1904 a.txt"],
                "decision.md": ["Human chose B on 2026-12-03: the header names the columns for a newcomer."]}},
-    {"id": "WSP-0002", "title": "Reading standard input", "kind": "sketch", "status": "in review", "stage": "Conception",
+    {"id": "SKT-0002", "title": "Reading standard input", "kind": "mockup", "status": "in review", "stage": "Conception",
      "age": "20m", "purpose": "Compare an explicit dash with detecting a pipe, for PIT-0003.",
      "chosen": None, "links": ["PIT-0003", "FEAT-0003"], "writers": "product", "readers": "every role",
      "variants": [("A", "explicit dash", ["$ cat notes.txt | wc-lite -", "  42 lines  318 words  1904 chars"]),
@@ -962,14 +1017,14 @@ WORKSPACES = [
      "files": {"README.md": ["# Reading standard input", "", "A: GNU and BSD both accept -.",
                              "B: friendlier, but a script that forgets a file then hangs on a terminal."],
                "variants/A.txt": ["$ cat notes.txt | wc-lite -"], "variants/B.txt": ["$ cat notes.txt | wc-lite"]}},
-    {"id": "WSP-0003", "title": "Shape of the JSON output", "kind": "sketch", "status": "active", "stage": "Conception",
+    {"id": "SKT-0003", "title": "Shape of the JSON output", "kind": "mockup", "status": "active", "stage": "Conception",
      "age": "1h", "purpose": "Settle the field names before they become a public contract.",
      "chosen": None, "links": ["PIT-0004", "WAT-0001"], "writers": "product", "readers": "every role",
      "variants": [("A", "one object per file", ['{"file":"a.txt","lines":42,"words":318}']),
                   ("B", "one document", ['{"files":[{"name":"a.txt","lines":42}],', ' "total":{"lines":42}}'])],
      "files": {"README.md": ["# Shape of the JSON output"], "variants/A.json": ['{"file":"a.txt","lines":42}'],
                "variants/B.json": ['{"files":[{"name":"a.txt","lines":42}]}']}},
-    {"id": "WSP-0005", "title": "Flag order", "kind": "sketch", "status": "settled", "stage": "Planning", "age": "1h",
+    {"id": "SKT-0005", "title": "Flag order", "kind": "mockup", "status": "settled", "stage": "Planning", "age": "1h",
      "purpose": "Pick the order of counts when several flags are given.", "chosen": "A",
      "links": ["PIT-0001", "FEAT-0006", "MIS-0011", "RES-0002"], "writers": "product", "readers": "every role",
      "variants": [("A", "fixed order l w c", ["$ wc-lite -c -l notes.txt", "  42 lines  1904 chars"]),
@@ -978,8 +1033,8 @@ WORKSPACES = [
 ]
 
 
-def workspace(wid):
-    return next((x for x in WORKSPACES if x["id"] == wid), None)
+def sketch(wid):
+    return next((x for x in SKETCHES if x["id"] == wid), None)
 
 
 # ---------------------------------------------------------------- releases (proposal)
@@ -1004,7 +1059,7 @@ def release_of(mid):
 
 
 def release_delta(r):
-    """The spec changes of the release's missions: the source of its bump and of its notes."""
+    """The product changes of the release's missions: the source of its bump and of its notes."""
     out = []
     for f in FEATURES:
         ms = [m for m in f["missions"] if m in r["missions"]]
@@ -1153,28 +1208,28 @@ def context_of(s):
              "- identity: vision, principles, non-goals",
              *[f"- {d} (must): {next((x['title'] for x in DECISIONS if x['id'] == d), '')}" for d in decisions],
              "", "## On disk (read with cat and grep)",
-             *[f"- spec/{f['id']}.md" for f in feats], *[f"- spec/{c}.md" for c in terms],
+             *[f"- product/{f['id']}.md" for f in feats], *[f"- product/{c}.md" for c in terms],
              *[f"- notes/{n['id']}.md" for n in notes], "",
-             "## On demand", "- minifactory spec context <path>", "- minifactory search <words>", "",
+             "## On demand", "- minifactory product context <path>", "- minifactory search <words>", "",
              "Proposed decisions are not rules: do not rely on them."]
-    files = {"brief.md": brief, "spec/identity.md": [IDENTITY["vision"], "", *IDENTITY["principles"]]}
+    files = {"brief.md": brief, "product/identity.md": [IDENTITY["vision"], "", *IDENTITY["principles"]]}
     for f in feats:
-        files[f"spec/{f['id']}.md"] = [f"# {f['id']} {f['title']} ({f['status']})", "", f["outcome"], "",
+        files[f"product/{f['id']}.md"] = [f"# {f['id']} {f['title']} ({f['status']})", "", f["outcome"], "",
                                       *[f"- {b}" for b in f["behaviour"]]]
     for c in terms:
         cc = next(x for x in TERMS if x["id"] == c)
-        files[f"spec/{c}.md"] = [f"# {cc['term']}", "", cc["def"], "", cc["not"]]
+        files[f"product/{c}.md"] = [f"# {cc['term']}", "", cc["def"], "", cc["not"]]
     for d in decisions:
         dd = next(x for x in DECISIONS if x["id"] == d)
         files[f"decisions/{d}.md"] = [f"# {d} {dd['title']}", f"status: {dd['state']}", "", dd["body"]]
     for n in notes:
         files[f"notes/{n['id']}.md"] = [f"# {n['title']}",
                                         f"{(NOTE_TYPES.get(n['type']) or TICKET_TYPES[n['type']])[0]}, {n.get('status') or n['state']}"]
-    for wid in m.get("workspaces", []):
-        ws = workspace(wid)
+    for wid in m.get("sketches", []):
+        ws = sketch(wid)
         for path, lines in ws["files"].items():
-            files[f"workspaces/{wid}/{path}"] = lines
-        brief.insert(brief.index("## On demand") - 1, f"- workspaces/{wid}/ ({ws['title']}, chosen {ws['chosen']})")
+            files[f"sketches/{wid}/{path}"] = lines
+        brief.insert(brief.index("## On demand") - 1, f"- sketches/{wid}/ ({ws['title']}, chosen {ws['chosen']})")
     files["drive/README.md"] = ["The mission's drive, the only writable folder here."]
     h = format(abs(hash(s["id"])) % 0xFFFFFFF, "07x")
     return {"id": ".minifactory", "state": "active", "files": files, "head": h, "saves": [(h, s["id"], "")]}
@@ -1229,41 +1284,40 @@ for _k, _g, _a, _n in [("passed", "✓", "v", "\uf00c"), ("failed", "✗", "x", 
 G["bench"] = "\uf24e" if NERD else ("⚖" if not ASCII else "B")
 G["arch"] = "\uf1b3" if NERD else ("⊞" if not ASCII else "A")
 G["tech"] = "\uf121" if NERD else ("✦" if not ASCII else "T")
-for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("spiking", "◑", "s"),
+for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("trying", "◑", "s"), ("workshop", "◆", "!"),
                    ("recommended", "◉", "@"), ("decided", "●", "*")]:
     G.setdefault(_k, _g if not ASCII else _a)
-# The Product is what is being made and why, the Stack is what it is made with, Build is the
-# work and its delivery, the Factory is how the factory itself does (its health and its cost),
-# the Ledger is what the work leaves written down: rules, answers, knowledge. More holds the
-# sessions and drives underneath, for when something needs a closer look.
+# Knowledge is what every role reads before it works: the product, the architecture, the rules,
+# answers and notes. Discovery is where the next work is found and thought through, Build is the
+# work and its delivery, the Factory is how the factory itself runs and is set. Preferences sit
+# apart: they are one person's, not the factory's.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        # tickets feed both sides, product requests and technical debt alike, so they sit above both
        ("tickets", G["ticket"], "Tickets"),
        *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
-       (None, "", "Product"),
-       ("map", G["map"], "Spec"), ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
-       ("workspaces", G["workspace"], "Workspaces"),
-       # the technical side, apart from the product
-       (None, "", "Stack"),
-       ("architecture", G["arch"], "Architecture"), ("tech", G["tech"], "Tech"), ("bench", G["bench"], "Bench"),
+       # what is known: the product, how it is built, the rules, the answers, the notes
+       (None, "", "Knowledge"),
+       ("map", G["map"], "Product"), ("architecture", G["arch"], "Architecture"),
+       ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
+       # where the next thing is found: the aim, the proposals, the thinking, the choices
+       (None, "", "Discovery"),
+       ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
+       ("sketches", G["sketch"], "Sketches"), ("bench", G["bench"], "Bench"),
        (None, "", "Build"),
        ("deliveries", G["delivery"], "Deliveries"), ("missions", G["running"], "Missions"),
        ("checks", G["ci"], "Checks"), ("releases", G["release"], "Releases"),
-       # the factory itself: what runs, where, what it costs, what it keeps
+       # the factory itself: how it does, what it costs, what runs underneath, how it is set
        (None, "", "Factory"),
-       ("health", G["health"], "Health"), ("cost", G["cost"], "Cost"),
-       (None, "", "Ledger"),
-       ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
-       # what runs underneath, for when something needs a closer look
-       (None, "", "More"),
-       ("sessions", G["session"], "Sessions"), ("drives", G["drive"], "Drives"),
-       (None, "", ""), ("settings", "\uf013" if NERD else ("◈" if not ASCII else "*"), "Settings")]
+       ("health", G["health"], "Health"), ("cost", G["cost"], "Cost"), ("sessions", G["session"], "Sessions"),
+       ("drives", G["drive"], "Drives"), ("settings", "\uf013" if NERD else ("◈" if not ASCII else "*"), "Settings"),
+       (None, "", ""), ("preferences", "\uf1de" if NERD else ("☰" if not ASCII else "="), "Preferences")]
 VIEWS = [n[0] for n in NAV if n[0]]
 # The pages of the ticket types show under Tickets only while Tickets or one of them is open.
 NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
-DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "tickets", "missions", "checks", "health",
+DIGITS = dict(zip("1234567890", ["home", "inbox", "tickets", "map", "shaping", "missions", "checks", "health",
                                  "cost", "settings"]))
+ARCH_SECTIONS = ["Components", "Libraries", "Third parties"]
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
 
@@ -1288,6 +1342,13 @@ THEMES = [
 SETTINGS = {"theme": 0, "motion": True, "backdrop": True}
 # Who acts at each gate of this project (DEC-0010 keeps one actor a gate; the policy names it):
 # human waits for you, veto passes after a delay unless you stop it, auto passes at once.
+MODELS = ["opus", "sonnet", "haiku"]
+AGENTS = [("author", "opus", "high"), ("coder", "sonnet", "medium"), ("reviewer", "opus", "high"),
+          ("fixer", "sonnet", "high"), ("product", "opus", "high"), ("bench", "opus", "high"),
+          ("steward", "sonnet", "low"), ("optimizer", "haiku", "low")]
+FLOW = [("Fix rounds before the human", "3"), ("Merge method", "squash"), ("Gating workflow", ".github/workflows/ci.yml"),
+        ("Pull request label", "minifactory"), ("Sessions at once", "4"), ("Steward runs", "every 5 missions"),
+        ("Optimizer runs", "every 10 missions"), ("Monthly budget", "$300, warn at 80%")]
 GATE_POLICIES = ["human", "veto 2h", "auto"]
 GATES = [["Activate a delivery (the bet)", "human"], ["Accept a decision", "human"],
          ["Validate a mission", "veto 2h"], ["Merge a pull request on a valid review", "auto"], ["Triage a ticket", "auto"], ["Human gate before the merge", "human"],
@@ -1480,12 +1541,14 @@ def inbox():
     for o in OPTIMIZATIONS:
         if o["state"] == "proposed":
             items.append(("optimization", o["id"], o["title"], "proposal: trial or dismiss", o))
-    for x in WORKSPACES:
+    for x in SKETCHES:
         if x["status"] == "in review":
-            items.append(("workspace", x["id"], x["title"], "choose a variant", x))
+            items.append(("sketch", x["id"], x["title"], "choose a variant", x))
     for b in BENCHES:
         if b["state"] == "recommended":
             items.append(("bench", b["id"], b["title"], "recommended: choose", b))
+        if b["waiting"]:
+            items.append(("bench", b["id"], b["title"], f"workshop, round {len(b['workshop']) + 1}: your turn", b))
     return items
 
 
@@ -1531,8 +1594,9 @@ class App:
         self.nav = 0
         self.layout = {"missions": "board", "sessions": "board", "shaping": "board"}
         self.col = {"missions": 2, "sessions": 0, "shaping": 2}
-        self.map_sec = MAP_SECTIONS.index("Features")  # the Spec opens on its features
+        self.map_sec = MAP_SECTIONS.index("Features")  # the Product opens on its features
         self.sig_sec = 0
+        self.arch_sec = 0
         self.row = {}
         self.views = {page: [{"name": n, "filter": f, "custom": False} for n, f in vs]
                       for page, vs in DEFAULT_VIEWS.items()}
@@ -1577,8 +1641,8 @@ class App:
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "health": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
-                 "workspaces": sum(1 for x in WORKSPACES if x["status"] != "archived"),
-                 "architecture": len(COMPONENTS), "tech": len(TECH),
+                 "sketches": sum(1 for x in SKETCHES if x["status"] != "archived"),
+                 "architecture": len(COMPONENTS) + len(TECH) + len(THIRD_PARTIES),
                  "bench": sum(1 for b in BENCHES if b["state"] not in ("decided", "dropped"))}
         # a short terminal drops the blank row above each section's name, then the counts at the bottom
         tight, bare = h < 34, h < 25
@@ -1596,6 +1660,8 @@ class App:
                 continue
             else:
                 lines.append((key, glyph, name))
+        if len(lines) > h - 1 - y:  # the blank rows go first when the list does not fit
+            lines = [ln for ln in lines if ln is not None]
         # a page past the bottom scrolls the list, as the notes' pages can push it there
         cur = self.view if self.focus != "nav" or self.nav < 0 else VIEWS[self.nav]
         room = h - 1 - y
@@ -1959,7 +2025,7 @@ class App:
     def base(self, page):
         return {"deliveries": DELIVERIES, "missions": self.ordered_missions(), "sessions": SESSIONS, "decisions": DECISIONS,
                 "drives": DRIVES, "notebook": NOTES, "questions": QUESTION_LIST, "shaping": PITCHES,
-                "releases": RELEASES, "workspaces": WORKSPACES, "bench": BENCHES, "tickets": TICKETS,
+                "releases": RELEASES, "sketches": SKETCHES, "bench": BENCHES, "tickets": TICKETS,
                 "initiatives": INITIATIVES,
                 **{key: [t for t in TICKETS if t["type"] == tt] for key, tt, _ in TICKET_PAGES}}[page]
 
@@ -2068,27 +2134,71 @@ class App:
             rows.append((g, gs, d["id"], title, pills, d["head"]))
         self.list_rows(win, "drives", rows, top=5)
 
-    def settings_rows(self):
-        rows = [("theme", i) for i in range(len(THEMES))]
-        rows += [("motion", None), ("backdrop", None)]
-        rows += [("gate", i) for i in range(len(GATES))]
-        return rows
+    @staticmethod
+    def pref_rows():
+        return [("theme", i) for i in range(len(THEMES))] + [("motion", None), ("backdrop", None)]
+
+    @staticmethod
+    def settings_rows():
+        return [("agent", i) for i in range(len(AGENTS))] + [("flow", i) for i in range(len(FLOW))] + \
+            [("gate", i) for i in range(len(GATES))]
 
     def view_settings(self, win):
+        """The factory's settings, shared by everyone on the project: who runs each role, how the
+        flow goes, who acts at each gate. Preferences are one person's display."""
         self.topbar(win, "Settings")
         h, w = win.getmaxyx()
         sel = self.row.get("settings", 0)
+        y = 2
+        heads = {("agent", 0): "AGENTS   the model and effort of each role",
+                 ("flow", 0): "FLOW", ("gate", 0): "GATES   who acts at each gate"}
+        rows = self.settings_rows()
+        # the rows scroll with the selection on a short screen
+        first = max(0, sel - (h - 12))
+        for i, (kind, arg) in enumerate(rows):
+            head = heads.get((kind, arg))
+            if i < first:
+                continue
+            if head:
+                y += 1
+                put(win, y, 2, head, C["faint"])
+                y += 2
+            if y >= h - 2:
+                break
+            on = i == sel and self.focus == "content"
+            if on:
+                put(win, y, 1, " " * (w - 2), C["sel"])
+            if kind == "agent":
+                role, model, effort = AGENTS[arg]
+                put(win, y, 3, G["session"], C["dim"] if not on else C["sel"])
+                put(win, y, 6, role, (C["fg"] | curses.A_BOLD) if not on else (C["sel"] | curses.A_BOLD))
+                put(win, y, 20, f"{G['model']} {model}", C["violet"] if not on else C["sel"])
+                put(win, y, 34, f"effort {effort}", C["dim"] if not on else C["sel"])
+            elif kind == "flow":
+                name, value = FLOW[arg]
+                put(win, y, 3, G["dot"], C["dim"] if not on else C["sel"])
+                put(win, y, 6, name, (C["fg"] | curses.A_BOLD) if not on else (C["sel"] | curses.A_BOLD))
+                put(win, y, w - 4 - len(value), value, C["accent"] if not on else C["sel"])
+            else:
+                name, pol = GATES[arg]
+                put(win, y, 3, G["needs"] if pol == "human" else G["dot"], C["accent"] if not on else C["sel"])
+                put(win, y, 6, name, (C["fg"] | curses.A_BOLD) if not on else (C["sel"] | curses.A_BOLD))
+                put(win, y, w - 14, f"{pol:>10}", C[{"human": "accent", "veto 2h": "yellow", "auto": "green"}[pol]]
+                    if not on else C["sel"])
+            y += 1
+        put(win, h - 1, 2, "⏎ cycle a model or a gate; the rest from minifactory config", C["faint"])
+
+    def view_preferences(self, win):
+        self.topbar(win, "Preferences")
+        h, w = win.getmaxyx()
+        sel = self.row.get("preferences", 0)
         y = 3
         put(win, y, 2, "THEME", C["faint"])
         y += 2
-        for i, (kind, arg) in enumerate(self.settings_rows()):
+        for i, (kind, arg) in enumerate(self.pref_rows()):
             if kind == "motion":
                 y += 1
                 put(win, y, 2, "HOME PAGE", C["faint"])
-                y += 2
-            if kind == "gate" and arg == 0:
-                y += 1
-                put(win, y, 2, "GATES   who acts at each gate of this project", C["faint"])
                 y += 2
             if y >= h - 2:
                 break
@@ -2105,12 +2215,6 @@ class App:
                 for k in range(10):
                     curses_pair = self.swatch_pair(arg, k)
                     put(win, y, w - 26 + k * 2, "██", curses_pair)
-            elif kind == "gate":
-                name, pol = GATES[arg]
-                put(win, y, 3, G["needs"] if pol == "human" else G["dot"], C["accent"] if not on else C["sel"])
-                put(win, y, 6, name, (C["fg"] | curses.A_BOLD) if not on else (C["sel"] | curses.A_BOLD))
-                put(win, y, w - 14, f"{pol:>10}", C[{"human": "accent", "veto 2h": "yellow", "auto": "green"}[pol]]
-                    if not on else C["sel"])
             else:
                 label = {"motion": "Motion", "backdrop": "Forge background"}[kind]
                 hint = {"motion": "the forge and the shimmer on the name move",
@@ -2121,8 +2225,7 @@ class App:
                 put(win, y, 26, clip(hint, w - 50), C["dim"] if not on else C["sel"])
                 put(win, y, w - 8, "on" if val else "off", C["accent"] if val else C["faint"])
             y += 1
-        put(win, h - 1, 2, "⏎ apply or cycle   themes recolour the accent and the name; a gate cycles human, veto, auto",
-            C["faint"])
+        put(win, h - 1, 2, "⏎ apply   your display only; the factory's settings are under Factory", C["faint"])
 
     SWATCH = {}
 
@@ -2265,7 +2368,7 @@ class App:
             put(win, 3, w - 2 - len(hint), hint, C["faint"])
 
     def map_rows(self, sec=None):
-        """The rows of a section of the Spec, or of the Stack's Architecture and Tech pages, as
+        """The rows of a section of the Product or of the Architecture page, as
         (kind, obj) for opening."""
         sec = sec or MAP_SECTIONS[self.map_sec]
         if sec == "Features":
@@ -2273,18 +2376,20 @@ class App:
             return [("feature", f) for f in sorted(FEATURES, key=lambda f: (order[f["status"]], f["id"]))]
         if sec == "Glossary":
             return [("term", c) for c in TERMS]
-        if sec == "Architecture":
+        if sec == "Components":
             return [("component", c) for c in COMPONENTS]
-        if sec == "Tech":
+        if sec == "Libraries":
             order = {k: i for i, (k, _) in enumerate(TECH_RINGS)}
             return [("tech", t) for t in sorted(TECH, key=lambda t: order[t["ring"]])]
+        if sec == "Third parties":
+            return [("party", p) for p in THIRD_PARTIES]
         return []
 
     def view_map(self, win):
         h, w = win.getmaxyx()
         warns = map_check()
-        self.topbar(win, "Product spec")
-        status = f"{G['warn']} spec check: {len(warns)}" if warns else f"{G['check']} spec check"
+        self.topbar(win, "Product")
+        status = f"{G['warn']} product check: {len(warns)}" if warns else f"{G['check']} product check"
         put(win, 0, w - 2 - len(status), status, C["orange"] if warns else C["green"])
         self.section_tabs(win, MAP_SECTIONS, self.map_sec, "tab section   ⏎ open")
         sec = MAP_SECTIONS[self.map_sec]
@@ -2307,7 +2412,7 @@ class App:
             block("PRINCIPLES  we prefer the first over the second", [f"{G['check']} {x}" for x in IDENTITY["principles"]], "fg")
             block("NOT GOALS", [f"{G['fail']} {x}" for x in IDENTITY["non_goals"]], "dim")
             if warns and y < h - 2:
-                put(win, y, 2, "SPEC CHECK", C["faint"])
+                put(win, y, 2, "PRODUCT CHECK", C["faint"])
                 for i, (eid, why) in enumerate(warns[: h - y - 2]):
                     put(win, y + 1 + i, 4, f"{G['warn']} {eid}  {why}", C["orange"])
             return
@@ -2333,30 +2438,33 @@ class App:
             elif kind == "component":
                 rows.append((G["file"], "dim", o["id"], f"{o['name']}: {o['does']}",
                              [(G["file"], "dim", o["path"])] + [(G["arrow"], "faint", u) for u in o["uses"]], ""))
+            elif kind == "party":
+                ring_style = dict(TECH_RINGS)[o["ring"]]
+                rows.append((G["dot"], ring_style, o["ring"], f"{o['name']}: {o['use']}",
+                             [(G["cost"], "dim", o["cost"]), (G["arrow"], "accent", o["why"])], ""))
             else:
                 ring_style = dict(TECH_RINGS)[o["ring"]]
-                rows.append((G["dot"], ring_style, o["ring"], o["name"], [(G["arrow"], "accent", o["why"])], ""))
+                rows.append((G["dot"], ring_style, o["ring"], o["name"],
+                             [(G["dot"], "dim", o["kind"]), (G["arrow"], "accent", o["why"])], ""))
         self.list_rows(win, page, rows, top=top)
 
     # ------------------------------------------------------------ the stack (proposal)
     def stack_status(self, win):
-        """`minifactory stack check`: the Stack has a guard against rot, as the Spec has."""
+        """`minifactory architecture check`: a guard against rot, as the Product has."""
         h, w = win.getmaxyx()
         warns = stack_check()
-        status = f"{G['warn']} stack check: {len(warns)}" if warns else f"{G['check']} stack check"
+        status = f"{G['warn']} architecture check: {len(warns)}" if warns else f"{G['check']} architecture check"
         put(win, 0, w - 2 - len(status), status, C["orange"] if warns else C["green"])
         for i, (eid, why) in enumerate(warns[:3]):
             put(win, h - 2 - i, 2, clip(f"{G['warn']} {eid}  {why}", w - 4), C["orange"])
 
     def view_architecture(self, win):
+        """How the product is built: its components, the libraries and tools it uses, the
+        services it depends on; one page, a section each, under one check."""
         self.topbar(win, "Architecture")
         self.stack_status(win)
-        self.map_list(win, "architecture", self.map_rows("Architecture"))
-
-    def view_tech(self, win):
-        self.topbar(win, "Tech radar")
-        self.stack_status(win)
-        self.map_list(win, "tech", self.map_rows("Tech"))
+        self.section_tabs(win, ARCH_SECTIONS, self.arch_sec, "tab section")
+        self.map_list(win, "architecture", self.map_rows(ARCH_SECTIONS[self.arch_sec]), top=5)
 
     def view_bench(self, win):
         self.topbar(win, "Bench")
@@ -2365,8 +2473,10 @@ class App:
         for b in self.items("bench"):
             st = BENCH_STYLE[b["state"]]
             alive = [c for c in b["candidates"] if c["verdict"] != "dropped"]
-            pills = [(G["dot"], st, b["state"])]
-            if b["recommend"]:
+            pills = [(G["dot"], "dim", b["kind"]), (G["dot"], st, BENCH_STAGES[BENCH_STAGE[b["state"]]].lower())]
+            if b["waiting"]:
+                pills.append((G["needs"], "accent", "your turn"))
+            elif b["recommend"]:
                 pills.append((G["check"], "green", clip(b["recommend"]["choice"], 22)))
             else:
                 pills.append((G["dot"], "dim", f"{len(alive)} of {len(b['candidates'])} left"))
@@ -2385,7 +2495,7 @@ class App:
         else:
             line, st = pt["appetite"] if pt["appetite"] != "-" else "no appetite yet", "dim"
         put(card, 3, 2, clip(line, iw), C[st])
-        delta = " ".join(f"{k}{fid if fid.startswith('FEAT') else 'new'}" for k, fid, _ in pt["delta"]) or "no spec delta"
+        delta = " ".join(f"{k}{fid if fid.startswith('FEAT') else 'new'}" for k, fid, _ in pt["delta"]) or "no product delta"
         put(card, 4, 2, clip(f"{G['map']} {delta} {G['dot']} {len(pt['research'])} notes", iw), C["faint"])
 
     def view_shaping(self, win):
@@ -2714,18 +2824,18 @@ class App:
                     C["green"] if better else C["red"])
             put(win, y + 2, x, self.spark(m["now"], min(24, mw_ - 3)), C["green"] if better else C["orange"])
 
-    def view_workspaces(self, win):
-        self.topbar(win, "Workspaces")
-        self.view_tabs(win, "workspaces")
+    def view_sketches(self, win):
+        self.topbar(win, "Sketches")
+        self.view_tabs(win, "sketches")
         rows = []
-        for x in self.items("workspaces"):
-            st = WORKSPACE_STYLE[x["status"]]
+        for x in self.items("sketches"):
+            st = SKETCH_STYLE[x["status"]]
             pills = [(G["dot"], "dim", x["kind"]), (G["dot"], st, x["status"]), (G["arrow"], "faint", x["stage"])]
             if x["chosen"]:
                 pills.append((G["check"], "green", f"chose {x['chosen']}"))
             pills += [(G["arrow"], "accent", link) for link in x["links"][:2]]
-            rows.append((G["workspace"], st, x["id"], x["title"], pills, f"{x['age']:>4}"))
-        self.list_rows(win, "workspaces", rows, top=5)
+            rows.append((G["sketch"], st, x["id"], x["title"], pills, f"{x['age']:>4}"))
+        self.list_rows(win, "sketches", rows, top=5)
 
     # ------------------------------------------------------------ selection
     COLUMNS = {"missions": MISSION_COLUMNS, "sessions": SESSION_COLUMNS, "shaping": PITCH_COLUMNS}
@@ -2778,10 +2888,12 @@ class App:
             its = self.items(v)
             return {"kind": "bench", "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
         if v == "architecture":
+            if ARCH_SECTIONS[self.arch_sec] != "Components":
+                return None
             return {"kind": "component", "obj": COMPONENTS[min(self.row.get(v, 0), len(COMPONENTS) - 1)]}
-        if v == "workspaces":
+        if v == "sketches":
             its = self.items(v)
-            return {"kind": "workspace", "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
+            return {"kind": "sketch", "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
         if v == "map":
             rows = [r for r in self.map_rows() if r[0] != "tech"]
             if not rows:
@@ -2808,11 +2920,12 @@ class App:
             return len(self.items(v))
         if v == "map":
             return len(self.map_rows())
-        if v in ("architecture", "tech"):
-            return len(self.map_rows(v.capitalize()))
         if v == "health":
             return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(HEALTH_SECTIONS[self.sig_sec], 0)
-        return {"settings": len(self.settings_rows()), "checks": len(CHECK_RUNS)}.get(v, 0)
+        if v == "architecture":
+            return len(self.map_rows(ARCH_SECTIONS[self.arch_sec]))
+        return {"settings": len(self.settings_rows()), "preferences": len(self.pref_rows()),
+                "checks": len(CHECK_RUNS)}.get(v, 0)
 
     def row_key(self):
         v = self.view
@@ -2957,7 +3070,7 @@ class App:
             y += 1
         if MISSION_DELTA.get(m["id"]):
             y += 1
-            put(win, y, 0, "Product spec", C["fg"] | curses.A_BOLD)
+            put(win, y, 0, "Product", C["fg"] | curses.A_BOLD)
             y += 1
             for k, fid in MISSION_DELTA[m["id"]]:
                 f = feature(fid)
@@ -3109,9 +3222,9 @@ class App:
             rows.append((G["outcome"], "accent", "outcome review on", "fg"))
         y = 3
         y += properties(win, y, x, w, rows) + 1
-        if m.get("workspaces"):
-            y += properties(win, y, x, w, [(G["workspace"], "accent", f"{wid} {workspace(wid)['title']}", "dim")
-                                           for wid in m["workspaces"]], "Resources") + 1
+        if m.get("sketches"):
+            y += properties(win, y, x, w, [(G["sketch"], "accent", f"{wid} {sketch(wid)['title']}", "dim")
+                                           for wid in m["sketches"]], "Resources") + 1
         y += properties(win, y, x, w, [(G["file"], "faint", f, "dim") for f in m["touches"]], "Touches") + 1
         properties(win, y, x, w, [(G["decision"], "accent", "DEC-0001 std-only Rust library", "dim")], "Decided")
 
@@ -3469,7 +3582,7 @@ class App:
         f = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = FEATURE_STYLE[f["status"]]
-        self.crumb(win, ["Spec", "Features", f"{f['id']}  {f['title']}"], G[f["status"]], st)
+        self.crumb(win, ["Product", "Features", f"{f['id']}  {f['title']}"], G[f["status"]], st)
         put(win, 3, 2, G[f["status"]], C[st])
         put(win, 3, 4, clip(f["title"], mw - 2), C["fg"] | curses.A_BOLD)
         tabs(win, 5, 2, ["Overview", "History"], t.get("tab", 0))
@@ -3514,7 +3627,7 @@ class App:
     def ticket_term(self, win, t):
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
-        self.crumb(win, ["Spec", "Glossary", f"{c['id']}  {c['term']}"], G["dot"], "accent")
+        self.crumb(win, ["Product", "Glossary", f"{c['id']}  {c['term']}"], G["dot"], "accent")
         put(win, 3, 2, c["term"], C["fg"] | curses.A_BOLD)
         y = self.paragraph(win, 5, 2, mw, None, [c["def"]])
         y = self.paragraph(win, y, 2, mw, "What it is not", [c["not"]], "dim")
@@ -3526,7 +3639,7 @@ class App:
     def ticket_component(self, win, t):
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
-        self.crumb(win, ["Stack", "Architecture", f"{c['id']}  {c['name']}"], G["arch"], "dim")
+        self.crumb(win, ["Knowledge", "Architecture", f"{c['id']}  {c['name']}"], G["arch"], "dim")
         put(win, 3, 2, c["name"], C["fg"] | curses.A_BOLD)
         y = self.paragraph(win, 5, 2, mw, None, [c["does"]])
         y = self.paragraph(win, y, 2, mw, "Where", [c["path"]], "dim", bullet=G["file"])
@@ -3543,21 +3656,21 @@ class App:
         self.crumb(win, ["Shaping", f"{pt['id']}  {pt['title']}"], G[pt["state"]], st)
         put(win, 3, 2, G[pt["state"]], C[st])
         put(win, 3, 4, clip(pt["title"], mw - 2), C["fg"] | curses.A_BOLD)
-        names = ["Pitch", "Research", "Workspaces"]
+        names = ["Pitch", "Research", "Sketches"]
         tab = t.get("tab", 0)
         tabs(win, 5, 2, names, tab)
         body = win.derwin(h - 9, mw, 7, 2)
         if tab == 0:
             y = self.paragraph(body, 0, 0, mw, "Problem", [pt["problem"]])
             y = self.paragraph(body, y, 0, mw, "Appetite", [pt["appetite"]], "dim")
-            if pt["sketch"]:
-                y = self.paragraph(body, y, 0, mw, "Sketch", [pt["sketch"]])
+            if pt["solution"]:
+                y = self.paragraph(body, y, 0, mw, "Solution", [pt["solution"]])
             if pt["holes"]:
                 y = self.paragraph(body, y, 0, mw, "Rabbit holes", pt["holes"], "dim", bullet=G["warn"])
             if pt["nogos"]:
                 y = self.paragraph(body, y, 0, mw, "No-gos", pt["nogos"], "dim", bullet=G["fail"])
             if pt["delta"]:
-                self.paragraph(body, y, 0, mw, "Spec delta",
+                self.paragraph(body, y, 0, mw, "Product delta",
                                [f"{k} {fid}  {title}" for k, fid, title in pt["delta"]], "accent")
         elif tab == 1:
             notes = [n for n in NOTES if n["id"] in pt["research"] or pt["id"] in n["links"]]
@@ -3570,12 +3683,12 @@ class App:
                 put(body, i * 2, 12, clip(n["title"], mw - 14), C["fg"])
                 put(body, i * 2 + 1, 12, f"{name} {G['dot']} {n['state']}", C["faint"])
         else:
-            wss = [workspace(wid) for wid in pt["workspaces"]]
+            wss = [sketch(wid) for wid in pt["sketches"]]
             if not wss:
-                put(body, 0, 0, "No workspace yet: the product agent opens one to try the idea.", C["dim"])
+                put(body, 0, 0, "No sketch yet: the product agent opens one to try the idea.", C["dim"])
             y = 0
             for ws in wss:
-                put(body, y, 0, G["workspace"], C[WORKSPACE_STYLE[ws["status"]]])
+                put(body, y, 0, G["sketch"], C[SKETCH_STYLE[ws["status"]]])
                 put(body, y, 2, ws["id"], C["dim"])
                 put(body, y, 12, clip(ws["title"], mw - 30), C["fg"] | curses.A_BOLD)
                 put(body, y, mw - 16, f"{ws['kind']}, {ws['status']}", C["faint"])
@@ -3600,7 +3713,7 @@ class App:
         keys_line(win, h - 1, 2, keys + [("esc", "close")])
 
     def variants(self, win, y, x, w, ws):
-        """The workspace's variants side by side; the chosen one in green. Returns the next row."""
+        """The sketch's variants side by side; the chosen one in green. Returns the next row."""
         if not ws["variants"]:
             return y
         vw = max(24, w // len(ws["variants"]))
@@ -3613,12 +3726,12 @@ class App:
                 put(card, 1 + j, 2, clip(line, vw - 6), C["fg"] if line.startswith("$") or chosen else C["dim"])
         return y + bh
 
-    def ticket_workspace(self, win, t):
+    def ticket_sketch(self, win, t):
         ws = t["obj"]
         h, w, side, mw = self.two_columns(win)
-        st = WORKSPACE_STYLE[ws["status"]]
-        self.crumb(win, ["Workspaces", f"{ws['id']}  {ws['title']}"], G["workspace"], st)
-        put(win, 3, 2, G["workspace"], C[st])
+        st = SKETCH_STYLE[ws["status"]]
+        self.crumb(win, ["Sketches", f"{ws['id']}  {ws['title']}"], G["sketch"], st)
+        put(win, 3, 2, G["sketch"], C[st])
         put(win, 3, 4, clip(ws["title"], mw - 2), C["fg"] | curses.A_BOLD)
         names = ["Overview", "Files"]
         tab = t.get("tab", 0)
@@ -3648,7 +3761,7 @@ class App:
             d = {"id": ws["id"], "state": "active", "files": ws["files"], "head": "drive", "saves": [("-", "product", "")]}
             self.browse(body, d, t)
         if side:
-            rows = [(G["workspace"], st, ws["status"].capitalize(), "fg"), (G["dot"], "dim", ws["kind"], "fg"),
+            rows = [(G["sketch"], st, ws["status"].capitalize(), "fg"), (G["dot"], "dim", ws["kind"], "fg"),
                     (G["session"], "dim", f"writers: {ws['writers']}", "fg"),
                     (G["session"], "dim", f"readers: {ws['readers']}", "fg")]
             y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
@@ -3692,11 +3805,16 @@ class App:
         b = t["obj"]
         h, w, side, mw = self.two_columns(win)
         st = BENCH_STYLE[b["state"]]
-        self.crumb(win, ["Stack", "Bench", f"{b['id']}  {b['title']}"], G["bench"], st)
+        self.crumb(win, ["Discovery", "Bench", f"{b['id']}  {b['title']}"], G["bench"], st)
         put(win, 3, 2, G["bench"], C[st])
         put(win, 3, 4, clip(b["title"], mw - 2), C["fg"] | curses.A_BOLD)
         tab = t.get("tab", 0)
-        tabs(win, 5, 2, ["Problem", "Candidates"], tab)
+        tabs(win, 5, 2, ["Pipeline", "Problem", "Options"], tab)
+        if tab == 0:
+            self.bench_pipeline(win.derwin(h - 9, mw, 7, 2), b, t)
+            tab = -1
+        else:
+            tab -= 1
         if tab == 0:
             y = self.paragraph(win, 7, 2, mw, None, [b["problem"]])
             y = self.paragraph(win, y, 2, mw, "Constraints", [f"{src:<9} {text}" for src, text in b["constraints"]],
@@ -3712,9 +3830,9 @@ class App:
             elif y < h - 3:
                 left = {"asked": "research next: candidates are not listed yet",
                         "researching": "research drops the candidates that break a constraint, then spikes the rest",
-                        "spiking": "one spike session a candidate, the same task, measured by the same script"}
+                        "trying": "one spike session a candidate, the same task, measured by the same script"}
                 put(win, y, 2, clip(left.get(b["state"], ""), mw - 4), C["dim"])
-        else:
+        elif tab == 1:
             y = 7
             keys = ["lines", "binary", "build", "tests"]
             put(win, y, 4, clip(f"{'candidate':<32}{'':10}" + "".join(f"{k:>10}" for k in keys) + f"{'score':>7}", mw - 4),
@@ -3738,10 +3856,65 @@ class App:
                     (G["user"], "dim", f"asked by {b['asked_by']}", "fg")]
             rows += [(G["arrow"], "accent", f"for {x}", "fg") for x in b["for"]]
             rows += [(G["note"], "green", x, "fg") for x in b["research"]]
-            rows += [(G["session"], "dim", f"spike {c['session']}", "fg") for c in b["candidates"] if c["session"]]
+            rows += [(G["session"], "dim", f"try {c['session']}", "fg") for c in b["candidates"] if c["session"]]
+            rows.insert(1, (G["dot"], "dim", f"{b['kind']} decision", "fg"))
             properties(win, 3, w - side - 1, side, rows)
-        keys = [("v", "choose"), ("x", "drop")] if b["state"] == "recommended" else []
-        keys_line(win, h - 1, 2, keys + [("esc", "close")])
+        keys = [("⏎", "send"), ("esc", "cancel")] if self.input is not None else \
+            ([("a", "answer the workshop")] if b["waiting"] else []) + \
+            ([("v", "choose"), ("x", "drop")] if b["state"] == "recommended" else []) + [("tab", "next tab"), ("esc", "close")]
+        keys_line(win, h - 1, 2, keys)
+
+    def bench_pipeline(self, win, b, t):
+        """The stages as a stepper, the loop between trying and the workshop, then the rounds."""
+        h, w = win.getmaxyx()
+        cur = BENCH_STAGE[b["state"]]
+        x = 0
+        for i, name in enumerate(BENCH_STAGES):
+            done = i < cur or b["state"] == "decided"
+            mark = G["check"] if done else (G["needs"] if i == cur else G["dot"])
+            st = C["green"] if done else (C["accent"] | curses.A_BOLD) if i == cur else C["faint"]
+            if i == 4:
+                loop_x = x
+            if i == 3:
+                try_x = x
+            put(win, 0, x, f"{mark} {name}", st)
+            x += len(name) + 2
+            if i < len(BENCH_STAGES) - 1:
+                put(win, 0, x, G["h"], C["faint"])
+                x += 2
+        # the workshop sends the bench back to trying as long as the human asks for more
+        arc = "╰" + "─" * max(0, loop_x - try_x - 2) + "╯" if not ASCII else "+" + "-" * max(0, loop_x - try_x - 2) + "+"
+        put(win, 1, try_x, arc, C["accent"] if cur in (3, 4) else C["faint"])
+        put(win, 1, try_x + len(arc) + 1, "↺ until you are satisfied" if not ASCII else "loops until you are satisfied",
+            C["accent"] if cur in (3, 4) else C["faint"])
+        y = 3
+        put(win, y, 0, "Workshop", C["fg"] | curses.A_BOLD)
+        if not b["workshop"]:
+            put(win, y + 1, 0, "Not yet: the bench opens one when it has options to show.", C["dim"])
+            return
+        y += 1
+        for n, (who, where, said, changed) in enumerate(b["workshop"]):
+            if y >= h - 5:
+                break
+            mine = who == "you"
+            put(win, y, 0, f"R{n + 1}", C["faint"])
+            put(win, y, 4, G["user"] if mine else G["bench"], C["accent"] if mine else C["violet"])
+            put(win, y, 6, f"{'you' if mine else 'the bench'} {G['dot']} {where}", C["dim"])
+            y += 1
+            for part in textwrap.wrap(said, w - 8)[: 3]:
+                put(win, y, 6, part, C["fg"])
+                y += 1
+            if changed:
+                put(win, y, 6, clip(f"{G['arrow']} changed: {changed}", w - 7), C["green"])
+                y += 1
+        if b["waiting"]:
+            active = self.input is not None
+            bx = box(win, max(y, h - 5), 0, 3, w, C["accent"] if active else C["faint"])
+            text = (self.input + ("▏" if not ASCII else "_")) if active else \
+                f"Your answer for round {len(b['workshop']) + 1}…   (a)"
+            put(bx, 1, 2, clip(text, w - 6), C["fg"] if active else C["faint"])
+            put(win, h - 1, 0, clip(f"or from your own Claude: minifactory bench workshop {b['id']} pulls the drive "
+                                    f"and pushes your answer", w - 1), C["faint"])
 
     def ticket_release(self, win, t):
         r = t["obj"]
@@ -3776,7 +3949,7 @@ class App:
         elif tab == 1:
             groups = [("Added", [d for d in delta if d[0] == "+"]), ("Changed", [d for d in delta if d[0] == "~"])]
             y = 0
-            put(body, y, 0, f"# {r['id']}  (generated from the spec deltas; the release agent writes the prose)", C["faint"])
+            put(body, y, 0, f"# {r['id']}  (generated from the product deltas; the release agent writes the prose)", C["faint"])
             y += 2
             for title, items in groups:
                 if not items:
@@ -3815,7 +3988,7 @@ class App:
             y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
             if delta:
                 properties(win, y, w - side - 1, side, [(G["map"], "accent", f"{k}{fid} {title}", "dim")
-                                                       for k, fid, title in delta], "Spec delta")
+                                                       for k, fid, title in delta], "Product delta")
         keys = [("tab", "next tab")]
         if r["state"] == "candidate":
             keys += [("v", "cut the release")]
@@ -4021,10 +4194,10 @@ class App:
     # ------------------------------------------------------------ help and acts
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
-                 "1-9 0    Home Inbox Spec Shaping Tickets Missions Checks Health Cost, 0 Settings",
+                 "1-9 0    Home Inbox Tickets Product Shaping Missions Checks Health Cost, 0 Settings",
                  "         the other pages: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
-                 "tab ⇧tab next / previous saved view, section of Spec and Health, ticket tab",
+                 "tab ⇧tab next / previous saved view, section of Product, Architecture, Health, ticket tab",
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
                  "a        answer, in a mission ticket", "v h u x  acts: shown, never run",
                  "b f c    bet a pitch, freeze a release, ask changes to an outcome",
@@ -4171,8 +4344,8 @@ class App:
         elif kind == "bench" and obj["state"] == "recommended":
             cmd = {"v": f"minifactory bench choose {obj['id']} \"{obj['recommend']['choice']}\"",
                    "x": f"minifactory bench drop {obj['id']} \"<why>\""}.get(key)
-        elif kind == "workspace":
-            cmd = {"v": f"minifactory workspace choose {obj['id']} <variant>" if obj["status"] == "in review" else None,
+        elif kind == "sketch":
+            cmd = {"v": f"minifactory sketch choose {obj['id']} <variant>" if obj["status"] == "in review" else None,
                    "l": f"minifactory mission link <MIS-ID> {obj['id']}"}.get(key)
         self.toast = ((f"would run: {cmd}   (prototype: nothing is run)" if cmd else "nothing to do here for that key"),
                       time.time())
@@ -4216,15 +4389,19 @@ class App:
     def key_ticket(self, key):
         t = self.stack[-1]
         ntabs = {"mission": len(self.mission_tabs(t["obj"])) if t["kind"] == "mission" else 0, "session": 3,
-                 "workspace": 2, "optimization": 1, "decision": 1, "drive": 2, "delivery": 2, "question": 1,
-                 "feature": 2, "term": 1, "component": 1, "bench": 2,
+                 "sketch": 2, "optimization": 1, "decision": 1, "drive": 2, "delivery": 2, "question": 1,
+                 "feature": 2, "term": 1, "component": 1, "bench": 3,
                  "checkrun": len(self.check_tabs(t["obj"])) if t["kind"] == "checkrun" else 0, "ticket": 1, "initiative": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
         browsing = (t["kind"] == "drive" and t.get("tab", 0) == 0) or (t["kind"] == "mission" and t.get("tab") == 4) \
-            or (t["kind"] == "session" and t.get("tab") == 1) or (t["kind"] == "workspace" and t.get("tab") == 1)
+            or (t["kind"] == "session" and t.get("tab") == 1) or (t["kind"] == "sketch" and t.get("tab") == 1)
         if self.input is not None:
             if key in (10, 13, curses.KEY_ENTER):
-                q = t["obj"]["id"] if t["kind"] == "question" else t["obj"].get("needs")
-                self.toast = (f'would run: minifactory answer {q} "{self.input}"   (prototype: nothing is run)', time.time())
+                if t["kind"] == "bench":
+                    cmd = f'minifactory bench feedback {t["obj"]["id"]} "{self.input}"'
+                else:
+                    q = t["obj"]["id"] if t["kind"] == "question" else t["obj"].get("needs")
+                    cmd = f'minifactory answer {q} "{self.input}"'
+                self.toast = (f"would run: {cmd}   (prototype: nothing is run)", time.time())
                 self.input = None
             elif key == 27:
                 self.input = None
@@ -4267,6 +4444,9 @@ class App:
             self.stack.append({"kind": "checkrun", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])], "tab": 0})
         elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "mission" and t.get("tab") == 2 and t.get("flat"):
             self.stack.append({"kind": "session", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])]})
+        elif key == ord("a") and t["kind"] == "bench" and t["obj"]["waiting"]:
+            t["tab"] = 0
+            self.input = ""
         elif key == ord("a") and t["kind"] == "question" and t["obj"]["state"] == "open":
             self.input = ""
         elif key == ord("a") and t["kind"] == "mission" and str(t["obj"].get("needs", "")).startswith("QST"):
@@ -4319,6 +4499,9 @@ class App:
         elif key in (9, curses.KEY_BTAB) and v == "health":
             self.sig_sec = (self.sig_sec + (1 if key == 9 else -1)) % len(HEALTH_SECTIONS)
             self.row["health"] = 0
+        elif key in (9, curses.KEY_BTAB) and v == "architecture":
+            self.arch_sec = (self.arch_sec + (1 if key == 9 else -1)) % len(ARCH_SECTIONS)
+            self.row["architecture"] = 0
         elif key in (9, curses.KEY_BTAB) and v == "map":
             self.map_sec = (self.map_sec + (1 if key == 9 else -1)) % len(MAP_SECTIONS)
             self.row["map"] = 0
@@ -4345,16 +4528,24 @@ class App:
                 self.toast = ("a default view cannot be deleted: e makes an editable copy", time.time())
         elif key == ord("t") and v in self.layout:
             self.layout[v] = "list" if self.layout[v] == "board" else "board"
-        elif key in (10, 13, curses.KEY_ENTER) and v == "settings":
-            kind, arg = self.settings_rows()[min(self.row.get("settings", 0), len(self.settings_rows()) - 1)]
+        elif key in (10, 13, curses.KEY_ENTER) and v == "preferences":
+            kind, arg = self.pref_rows()[min(self.row.get("preferences", 0), len(self.pref_rows()) - 1)]
             if kind == "theme":
                 apply_theme(arg)
                 self.toast = (f"theme {THEMES[arg][0]}", time.time())
-            elif kind == "gate":
-                g = GATES[arg]
-                g[1] = GATE_POLICIES[(GATE_POLICIES.index(g[1]) + 1) % len(GATE_POLICIES)]
             else:
                 SETTINGS[kind] = not SETTINGS[kind]
+        elif key in (10, 13, curses.KEY_ENTER) and v == "settings":
+            kind, arg = self.settings_rows()[min(self.row.get("settings", 0), len(self.settings_rows()) - 1)]
+            if kind == "gate":
+                g = GATES[arg]
+                g[1] = GATE_POLICIES[(GATE_POLICIES.index(g[1]) + 1) % len(GATE_POLICIES)]
+            elif kind == "agent":
+                role, model, effort = AGENTS[arg]
+                AGENTS[arg] = (role, MODELS[(MODELS.index(model) + 1) % len(MODELS)], effort)
+            else:
+                name, value = FLOW[arg]
+                self.toast = (f"would run: minifactory config set \"{name.lower()}\" <value>   (prototype)", time.time())
         elif key in (10, 13, curses.KEY_ENTER):
             t = self.selected()
             if t:
