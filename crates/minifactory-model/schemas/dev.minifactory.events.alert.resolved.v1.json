@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.events.alert.resolved.v1",
+  "title": "An alert rule resolved",
+  "type": "object",
+  "required": [
+    "rule",
+    "group",
+    "value",
+    "threshold",
+    "severity"
+  ],
+  "properties": {
+    "rule": {
+      "type": "string"
+    },
+    "group": {
+      "type": "string"
+    },
+    "value": {
+      "type": "number",
+      "description": "The value of the long window when it resolved."
+    },
+    "threshold": {
+      "type": "number"
+    },
+    "count": {
+      "type": "integer"
+    },
+    "severity": {
+      "enum": [
+        "inbox",
+        "inspection"
+      ]
+    },
+    "annotation": {
+      "type": "string"
+    },
+    "since": {
+      "type": "string",
+      "description": "When the condition started to hold."
+    }
+  }
+}
