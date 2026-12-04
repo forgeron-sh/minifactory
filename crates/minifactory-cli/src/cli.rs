@@ -257,6 +257,21 @@ pub enum Command {
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
+    /// The local warehouse of events (DEC-0090), under the user's data directory.
+    #[command(subcommand)]
+    Events(EventsCommand),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EventsCommand {
+    /// Answer a view by name, or SQL over the view `events`.
+    Query {
+        #[arg(value_name = "VIEW | SQL")]
+        target: String,
+    },
+    /// Run the sources of sources.toml, compact the closed days, drop content past 90
+    /// days and evaluate the alert rules.
+    Ingest,
 }
 
 #[derive(Debug, Subcommand)]
@@ -355,6 +370,10 @@ impl Command {
             Command::Rules(command) => match command {
                 RulesCommand::Check => false,
             },
+            // The warehouse is outside the store and the repository.
+            Command::Events(command) => match command {
+                EventsCommand::Query { .. } | EventsCommand::Ingest => false,
+            },
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => false,
             },
@@ -449,6 +468,9 @@ impl Command {
             },
             Command::Rules(command) => match command {
                 RulesCommand::Check => true,
+            },
+            Command::Events(command) => match command {
+                EventsCommand::Query { .. } | EventsCommand::Ingest => true,
             },
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => true,

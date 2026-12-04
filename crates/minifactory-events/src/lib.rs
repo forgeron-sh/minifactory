@@ -5,7 +5,9 @@
 //! every read is SQL through the DuckDB command line over the files. Every path is a parameter: nothing
 //! here decides where the user's directories are.
 
+pub mod alert;
 pub mod cli_source;
+pub mod compact;
 pub mod engine;
 mod error;
 pub mod query;
