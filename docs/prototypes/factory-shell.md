@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0077: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076) and releases (0077).
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0081: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), the flow in Health (0079), the presentation of Cost (0080) and boards everywhere (0081).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 

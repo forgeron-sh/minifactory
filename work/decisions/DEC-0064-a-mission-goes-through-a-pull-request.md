@@ -49,6 +49,6 @@ A later round updates the body. The pull request carries the label `minifactory`
   - DEC-0024: the base moves on GitHub, and a local clone follows it by fetch;
   - DEC-0042: a check that fails goes back to the coder instead of holding the mission.
 - The project depends on GitHub, and on a public repository for free runners. A private project pays for its runners or uses its own.
-- The view gets a Checks page under Factory, and PR and Checks tabs in a mission (`docs/prototypes/factory-shell.py`).
+- The view gets a Checks page under Build, and PR and Checks tabs in a mission (DEC-0078).
 - The mission gets the states `checks` and `human`. `human` takes the place of the outcome review as a state: an outcome review is one kind of human gate.
 - A run is named by GitHub's run number; minifactory keeps no copy of the logs beyond what it puts in a fix item.

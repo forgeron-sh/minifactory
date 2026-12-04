@@ -41,6 +41,6 @@ An idea under the bar is counted, not proposed. A human starts the trial or dism
 
 ## Consequences
 
-- The view shows Health and Cost under Factory.
+- The view shows Health and Cost under Factory. DEC-0079 and DEC-0080 say how each page is drawn.
 - Every session records its model, its tokens in and out, and its cached input, so Cost needs no estimate.
 - The optimizer, like the steward, decides nothing: its proposals end at a human gate.
