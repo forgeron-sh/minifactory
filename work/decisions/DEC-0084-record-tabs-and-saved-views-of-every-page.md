@@ -50,7 +50,7 @@ A record with a life line (initiative, delivery) shows its states in a row under
 | Sketches | All (but archived), Prototypes, Mockups, Archived | kind, status |
 | Bench | All (but dropped), Open, To choose (recommended), Decided | state, kind, asked by |
 | Deliveries | All, In progress (planned, active, review), Draft, Done, Abandoned | state |
-| Missions | All, Active (running, checks, review, human), Backlog (draft, ready), Needs you, Done | state, lane, diff |
+| Missions | All, Active (running, checks, review, human), Backlog (draft, ready), Needs you, Done | state, diff |
 | Sessions | All, Running, Waiting, Ended, Failed | state, role |
 | Drives | All, Active, Project, Cleaned | scope, state |
 | Releases | All, Upcoming (planned, frozen, candidate), Released | state |

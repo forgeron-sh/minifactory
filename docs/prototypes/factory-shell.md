@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` is the accepted reference for the view (DEC-0060 to DEC-0062) until DEC-0082, if accepted, puts this prototype in its place. Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0084: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) boards everywhere (0081), this prototype as the reference with its keys (0082), the Inbox (0083), and the tabs and saved views of every page (0084).
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` is the accepted reference for the view (DEC-0060 to DEC-0062) until DEC-0082, if accepted, puts this prototype in its place. Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0085: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) boards everywhere (0081), this prototype as the reference with its keys (0082), the Inbox (0083), the tabs and saved views of every page (0084), and missions without lanes (0085).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 
@@ -119,7 +119,7 @@ A decision is the trace of a choice that matters, written to be read fast and in
 
 - what is decided, in one or two sentences;
 - **we gain**, **we risk**;
-- a **size**, `XS` to `XL`, with what it means ("1 mission, light lane");
+- a **size**, `XS` to `XL`, with what it means ("1 mission");
 - "review it if": the condition that would make it wrong;
 - its kind: `product`, `architecture` or `process`.
 

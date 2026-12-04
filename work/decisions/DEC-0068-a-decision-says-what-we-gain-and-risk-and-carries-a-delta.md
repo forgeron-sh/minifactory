@@ -19,7 +19,7 @@ On 2026-12-04 the human asked for three things. A decision should say what we ga
 - what is decided, in one or two sentences;
 - `gain`: what we gain;
 - `risk`: what we risk;
-- `size`: `XS`, `S`, `M`, `L` or `XL`, with what it means here ("1 mission, light lane");
+- `size`: `XS`, `S`, `M`, `L` or `XL`, with what it means here ("1 mission");
 - `review_if`: the condition that would make it wrong;
 - `from`: what it came from (a pitch, a bench, a question, a ticket, the human);
 - optional context, alternatives and consequences in prose, for a decision that needs them.

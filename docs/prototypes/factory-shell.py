@@ -84,7 +84,7 @@ G = {
     "draft": "◌", "ready": "○", "running": "◍", "checks": "◐", "review": "◉", "done": "●", "held": "‖",
     "problem": "✕", "needs": "◆", "check": "✓", "fail": "✗", "wait": "◆", "dot": "·",
     "on": "▮", "off": "▯", "box": "☐", "boxed": "☑", "decision": "◇", "file": "▤",
-    "model": "◎", "drive": "▣", "dir_open": "▾", "dir_shut": "▸", "home": "⌂", "session": "▸", "note": "✎", "arrow": "›", "lane": "≡",
+    "model": "◎", "drive": "▣", "dir_open": "▾", "dir_shut": "▸", "home": "⌂", "session": "▸", "note": "✎", "arrow": "›",
     "tl": "╭", "tr": "╮", "bl": "╰", "br": "╯", "h": "─", "v": "│", "lt": "├", "rt": "┤",
     "idea": "✧", "exploring": "◔", "shaped": "◑", "bet": "◆", "dropped": "✕",
     "planned": "○", "frozen": "◇", "candidate": "◉", "released": "●",
@@ -98,7 +98,7 @@ if ASCII:
         "draft": ".", "ready": "o", "running": "~", "checks": "%", "review": "@", "done": "*", "held": "|",
         "problem": "x", "needs": "!", "check": "v", "fail": "x", "wait": "w", "dot": "-",
         "on": "#", "off": ".", "box": "[ ]", "boxed": "[x]", "decision": "<>", "file": "#",
-        "model": "@", "drive": "D", "dir_open": "v", "dir_shut": ">", "home": "^", "session": ">", "note": "n", "arrow": ">", "lane": "=",
+        "model": "@", "drive": "D", "dir_open": "v", "dir_shut": ">", "home": "^", "session": ">", "note": "n", "arrow": ">",
         "tl": "+", "tr": "+", "bl": "+", "br": "+", "h": "-", "v": "|", "lt": "+", "rt": "+",
         "idea": "?", "exploring": "~", "shaped": "o", "bet": "!", "dropped": "x",
         "planned": "o", "frozen": "=", "candidate": "@", "released": "*",
@@ -112,7 +112,7 @@ if NERD:
     # Font Awesome 4 and Octicons glyphs as Nerd Fonts patch them; Powerline caps for pills.
     G.update({
         "home": "\uf015", "needs": "\uf06a", "session": "\uf120", "drive": "\uf0a0",
-        "decision": "\uf0e3", "note": "\uf02d", "model": "\uf0e7", "lane": "\uf0c9",
+        "decision": "\uf0e3", "note": "\uf02d", "model": "\uf0e7",
         "file": "\uf016", "dir_open": "\uf07c", "dir_shut": "\uf07b", "wait": "\uf059",
         "held": "\uf04c", "check": "\uf00c", "fail": "\uf00d", "branch": "\ue0a0",
         "merge": "\uf419", "commit": "\uf417", "host": "\uf108", "clock": "\uf017",
@@ -157,8 +157,9 @@ LOGS = {
               "Writing tests first: tests/greet.rs", "cargo test: 3 failed (expected)",
               "Implementing greet in src/lib.rs", "cargo test: 6 passed", "git commit -m 'greet'",
               "minifactory milestone done MIL-{n}"],
-    "reviewer": ["Reading mission and report.md",                  "Checks of the pull request passed: reviewing", "Replaying checklist line 1",
-                 "Checking the touches against the diff", "Writing review.md", "minifactory review valid"],
+    "reviewer": ["Checks of the pull request passed: reviewing", "Reading mission, report.md and git diff main..HEAD",
+                 "Checklist line 1: tested by greets_by_name", "Diff inside the touches; tests committed before code",
+                 "No weakened assertion, no new dependency", "Writing review.md", "minifactory review valid"],
     "fix": ["Reading FIX-0004: run #213 failed, test (stable), log attached",
             "minifactory fix start FIX-0004", "lone_cr_is_a_line_end: 'a\\rb' gives 1 line, wants 2",
             "Ending a line on a lone CR in src/lib.rs", "cargo +stable test: 17 passed",
@@ -327,18 +328,18 @@ CHECK_RUNS = [
 # mission and the coder's report, and where the pull request stands.
 PULLS = {
     "MIS-0015": {"number": 63, "state": "open", "title": "MIS-0015 Print usage on --help",
-                 "labels": ["minifactory", "light lane"], "review": "valid; the human gate is a validation",
+                 "labels": ["minifactory"], "review": "valid; the human gate is a validation",
                  "body": ["Print one usage line and the list of flags on --help, and exit 0.",
                           "", "Product: + FEAT-0010.", "Checks passed (run #215). Review valid (SES-0029).",
                           "Waits for a human validation before the merge: the project's gate policy asks one for "
                           "every change to src/main.rs."]},
     "MIS-0013": {"number": 62, "state": "open", "title": "MIS-0013 Print counts as an aligned table",
-                 "labels": ["minifactory", "light lane", "outcome-review"], "review": "valid; the human gate is an outcome review",
+                 "labels": ["minifactory", "outcome-review"], "review": "valid; the human gate is an outcome review",
                  "body": ["When several files are given, print one row per file and a total row, columns aligned.",
                           "", "Product: + FEAT-0009.", "Checks passed, outcome recorded at 2d4e6f8. Review valid.",
                           "Waits for an outcome review: compare the frames with the chosen variant of SKT-0001."]},
     "MIS-0010": {"number": 61, "state": "open", "title": "MIS-0010 Count words in Unicode text",
-                 "labels": ["minifactory", "full lane"], "review": "waits for the checks",
+                 "labels": ["minifactory"], "review": "waits for the checks",
                  "body": ["Count words by Unicode word boundaries, so that accented and non-Latin text is counted "
                           "like ASCII.", "",
                           "Milestones: MIL-0011 Unicode word boundaries, MIL-0013 Tests.",
@@ -346,16 +347,16 @@ PULLS = {
                           "Report: words split on UAX #29 boundaries; 6 new tests on French, Greek and Japanese text.",
                           "Fix round 1: clippy found identical branches in src/count.rs (run #212)."]},
     "MIS-0003": {"number": 59, "state": "open", "title": "MIS-0003 Fix CRLF input",
-                 "labels": ["minifactory", "light lane"], "review": "not yet: checks failed",
+                 "labels": ["minifactory"], "review": "not yet: checks failed",
                  "body": ["Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the "
                           "same counts.", "", "Closes DEF-0002, ALR-0001. Product: ~ FEAT-0003.",
                           "Fix round 1 in progress: run #213 failed on lone_cr_is_a_line_end."]},
     "MIS-0008": {"number": 60, "state": "open", "title": "MIS-0008 Greet with Greetings",
-                 "labels": ["minifactory", "light lane"], "review": "not yet: the pull request conflicts",
+                 "labels": ["minifactory"], "review": "not yet: the pull request conflicts",
                  "body": ['Change greet in src/lib.rs to return "Greetings, <name>!".', "",
                           "Product: ~ FEAT-0001.", "Merge round 1: master changed greet in MIS-0007; QST-0002 asked which."]},
     "MIS-0007": {"number": 58, "state": "merged", "title": "MIS-0007 Greet with Yo",
-                 "labels": ["minifactory", "light lane"], "review": "valid, by reviewer SES-0021",
+                 "labels": ["minifactory"], "review": "valid, by reviewer SES-0021",
                  "body": ["Make greet return \"Yo, <name>!\".", "", "Merged by minifactory as a1b2c3d (squash), "
                           "on the reviewer's valid verdict."]},
 }
@@ -366,37 +367,31 @@ def checks_of(mid):
 
 
 MISSIONS = [
-    {"id": "MIS-0011", "title": "Parse command-line flags", "state": "draft", "lane": "full",
-     "diff": "medium", "age": "4m", "needs": "to validate",
+    {"id": "MIS-0011", "title": "Parse command-line flags", "state": "draft", "diff": "medium", "age": "4m", "needs": "to validate",
      "body": "Accept -l, -w and -c to print only the line, word or character count, in that order when several are given.",
      "milestones": [("MIL-0014", False, "Flag parser"), ("MIL-0015", False, "Help text")],
      "touches": ["src/main.rs", "src/args.rs"]},
-    {"id": "MIS-0009", "title": "Shout: upper-case greeting", "state": "ready", "lane": "light",
-     "diff": "low", "age": "12m", "note": "queued 1st",
+    {"id": "MIS-0009", "title": "Shout: upper-case greeting", "state": "ready", "diff": "low", "age": "12m", "note": "queued 1st",
      "body": "Add pub fn shout(name: &str) -> String returning the greeting in upper case, with unit tests.",
      "milestones": [("MIL-0012", False, "shout()")], "touches": ["src/lib.rs"]},
-    {"id": "MIS-0012", "title": "Wrap long lines at 80 columns", "state": "ready", "lane": "full",
-     "diff": "high", "age": "9m", "note": "queued 2nd", "model": "opus",
+    {"id": "MIS-0012", "title": "Wrap long lines at 80 columns", "state": "ready", "diff": "high", "age": "9m", "note": "queued 2nd", "model": "opus",
      "body": "Add an option --wrap N that wraps output lines at N columns, 80 by default.",
      "milestones": [("MIL-0016", False, "Wrapper"), ("MIL-0017", False, "CLI option")],
      "touches": ["src/lib.rs", "src/main.rs"]},
-    {"id": "MIS-0008", "title": "Greet with Greetings", "state": "running", "lane": "light",
-     "diff": "low", "age": "6m", "round": "merge round 1", "needs": "QST-0002",
+    {"id": "MIS-0008", "title": "Greet with Greetings", "state": "running", "diff": "low", "age": "6m", "round": "merge round 1", "needs": "QST-0002",
      "body": 'Change greet in src/lib.rs to return "Greetings, <name>!" instead of "Welcome, <name>!", and update its tests.',
      "milestones": [("MIL-0008", True, "greet")],
      "fixes": [("FIX-0003", False, "Merge master into minifactory/MIS-0008")],
      "touches": ["src/lib.rs"]},
     {"id": "MIS-0003", "title": "Fix CRLF input", "state": "running", "round": "fix round 1",
      "fixes": [("FIX-0004", False, "Count a lone CR as a line end")],
-     "lane": "light", "diff": "low", "age": "1h",
+     "diff": "low", "age": "1h",
      "body": "Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the same counts.",
      "milestones": [("MIL-0005", True, "CRLF counted as one line end")], "touches": ["src/lib.rs"]},
-    {"id": "MIS-0015", "title": "Print usage on --help", "state": "human", "lane": "light",
-     "diff": "low", "age": "2m", "needs": "validation", "gate": "validation",
+    {"id": "MIS-0015", "title": "Print usage on --help", "state": "human", "diff": "low", "age": "2m", "needs": "validation", "gate": "validation",
      "body": "Print one usage line and the list of flags on --help, and exit 0.",
      "milestones": [("MIL-0020", True, "Usage text")], "touches": ["src/main.rs"]},
-    {"id": "MIS-0013", "title": "Print counts as an aligned table", "state": "human", "lane": "light",
-     "diff": "low", "age": "7m", "needs": "outcome review", "gate": "outcome review",
+    {"id": "MIS-0013", "title": "Print counts as an aligned table", "state": "human", "diff": "low", "age": "7m", "needs": "outcome review", "gate": "outcome review",
      "body": "When several files are given, print one row per file and a total row, columns aligned on the widest count.",
      "milestones": [("MIL-0018", True, "Table layout"), ("MIL-0019", True, "Total row")],
      "touches": ["src/main.rs"], "sketches": ["SKT-0001"],
@@ -416,8 +411,7 @@ MISSIONS = [
                      ("frame", "80 columns, first try", "4b0d3f2", False,
                       ["  42 318 1904 a.txt", "  7 51 260 notes.txt"]),
                  ]}},
-    {"id": "MIS-0010", "title": "Count words in Unicode text", "state": "checks", "lane": "full",
-     "round": "fix round 1",
+    {"id": "MIS-0010", "title": "Count words in Unicode text", "state": "checks", "round": "fix round 1",
      "diff": "medium", "age": "3m",
      "body": "Count words by Unicode word boundaries, so that accented and non-Latin text is counted like ASCII.",
      "milestones": [("MIL-0011", True, "Unicode word boundaries"), ("MIL-0013", True, "Tests")],
@@ -429,11 +423,10 @@ for i, t, hsh, age in [("MIS-0007", "Greet with Yo", "a1b2c3d", "8m"),
                        ("MIS-0004", "Greet with Welcome", "6856def", "2h"),
                        ("MIS-0002", "Farewell", "db4207c", "2h"),
                        ("MIS-0001", "Greet", "dccba3c", "2h")]:
-    MISSIONS.append({"id": i, "title": t, "state": "done", "lane": "light", "diff": "low", "age": age,
+    MISSIONS.append({"id": i, "title": t, "state": "done", "diff": "low", "age": age,
                      "hash": hsh, "body": f"Merged into {BRANCH} at {hsh}.", "milestones": [("MIL-x", True, t)],
                      "touches": ["src/lib.rs"]})
-MISSIONS.append({"id": "MIS-0014", "title": "Read input in 64 kB chunks", "state": "draft", "lane": "full",
-                 "diff": "medium", "age": "5m", "needs": "to validate",
+MISSIONS.append({"id": "MIS-0014", "title": "Read input in 64 kB chunks", "state": "draft", "diff": "medium", "age": "5m", "needs": "to validate",
                  "body": "Read files and stdin in 64 kB chunks, so a 2 GB file takes under 16 MB; a CRLF split "
                          "across two chunks is one line end.",
                  "milestones": [("MIL-0020", False, "Chunked reader"), ("MIL-0021", False, "Split CRLF")],
@@ -488,7 +481,7 @@ DECISIONS = [
      "body": "Bet on PIT-0003: with no file named, wc-lite reads standard input, as GNU wc does.",
      "gain": "Scripts can pipe into wc-lite; REQ-0001 is answered and INI-0001 moves.",
      "risk": "A script that pipes nothing could hang; SKT-0002 variant C refuses a terminal to avoid it.",
-     "size": ("S", "1 mission, light lane"), "from": "PIT-0003", "authorizes": ["bet on PIT-0003"],
+     "size": ("S", "1 mission"), "from": "PIT-0003", "authorizes": ["bet on PIT-0003"],
      "delta": [("+", "Product", "Features", "FEAT-0009", "Count a stream", "proposed"),
                ("~", "Product", "Features", "FEAT-0003", "Count lines: a stream too", "")],
      "review_if": "a script hangs on wc-lite with no input"},
@@ -515,7 +508,7 @@ DECISIONS = [
                                 "--wrap wraps, several files print as a table.",
      "gain": "Scripts stop cutting counts out with awk; narrow terminals read the output.",
      "risk": "Flag order differs between GNU and BSD (RES-0002): we follow GNU.",
-     "size": ("M", "3 missions, full lane"), "from": "PIT-0001",
+     "size": ("M", "3 missions"), "from": "PIT-0001",
      "authorizes": ["bet on PIT-0001", "bet on PIT-0002", "bet on PIT-0007", "delivery DLV-0003"],
      "delta": [("+", "Product", "Features", "FEAT-0006", "Choose what to print", "proposed"),
                ("+", "Product", "Features", "FEAT-0007", "Wrap long lines", "proposed"),
@@ -698,7 +691,7 @@ SKETCH_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
     "deliveries": [("state", ["draft", "planned", "active", "review", "done", "abandoned"])],
-    "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]), ("lane", ["light", "full"]),
+    "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]),
                  ("diff", ["low", "medium", "high"])],
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["author", "coder", "reviewer", "fixer", "product", "bench", "steward", "optimizer"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"]), ("kind", list(DECISION_KINDS))],
@@ -1111,7 +1104,7 @@ def map_check():
 # delivery, whose missions the author writes; the pitch itself never holds missions.
 PITCHES = [
     {"id": "PIT-0003", "title": "Count from standard input", "state": "shaped", "age": "20m", "delivery": None,
-     "appetite": "1 mission, light lane",
+     "appetite": "1 mission",
      "problem": "Scripts pipe text into wc-lite; today it only reads files, so `cat x | wc-lite` prints nothing.",
      "solution": "With no file argument, or with -, read stdin in chunks and count as for a file.",
      "holes": ["a 2 GB stream must not be read at once (RSK-0001)", "a CR at the end of one chunk and LF at the start of the next"],
@@ -1128,18 +1121,18 @@ PITCHES = [
      "appetite": "-", "problem": "Counts are hard to tell apart at a glance.", "solution": "", "holes": [], "nogos": [],
      "delta": [], "research": [], "sketches": [], "initiative": None, "requests": ["REQ-0002"]},
     {"id": "PIT-0001", "title": "Choose what to print", "state": "bet", "age": "1h", "delivery": "DLV-0003",
-     "appetite": "1 mission, full lane", "problem": "Scripts want one count; they cut the others out with awk.",
+     "appetite": "1 mission", "problem": "Scripts want one count; they cut the others out with awk.",
      "solution": "-l, -w and -c, combined in a fixed order whatever the order on the command line.",
      "holes": ["GNU and BSD order counts differently (RES-0002)"], "nogos": ["no --format string"],
      "delta": [("+", "FEAT-0006", "Choose what to print")], "research": ["RES-0001", "RES-0002"],
      "sketches": ["SKT-0005"], "initiative": "INI-0001", "requests": [], "benches": ["BEN-0003"]},
     {"id": "PIT-0002", "title": "Wrap long lines", "state": "bet", "age": "1h", "delivery": "DLV-0003",
-     "appetite": "1 mission, full lane", "problem": "Long file names push the counts off a narrow terminal.",
+     "appetite": "1 mission", "problem": "Long file names push the counts off a narrow terminal.",
      "solution": "--wrap N wraps output lines at N columns, 80 by default.", "holes": ["wide characters take two columns"],
      "nogos": ["no hyphenation"], "delta": [("+", "FEAT-0007", "Wrap long lines")], "research": [],
      "sketches": [], "initiative": "INI-0001", "requests": []},
     {"id": "PIT-0007", "title": "Print several files as a table", "state": "bet", "age": "2h", "delivery": "DLV-0003",
-     "appetite": "1 mission, light lane", "problem": "With several files, the counts are hard to compare.",
+     "appetite": "1 mission", "problem": "With several files, the counts are hard to compare.",
      "solution": "One row per file, a total row, columns aligned on the widest count.", "holes": ["a long file name"],
      "nogos": ["no colours"], "delta": [("+", "FEAT-0009", "Aligned table")], "research": [],
      "sketches": ["SKT-0001"], "initiative": "INI-0001", "requests": []},
@@ -1370,9 +1363,9 @@ OPTIMIZATIONS = [
      "gain": "fewer corrections and one review round less on counting", "cost": "about 300 tokens a session",
      "payback": "immediate", "confidence": "medium", "trial": "5 missions, done",
      "measured": "corrections on src/lib.rs 14% → 8.7%; review rounds 2.4 → 1.6"},
-    {"id": "OPT-0004", "title": "Run every light-lane coder on the larger model", "state": "dismissed", "age": "3h",
-     "from": [], "baseline": "light lane 31 min median", "gain": "about 4 min a mission",
-     "cost": "2.1 times the tokens of the light lane", "payback": "never at the current price",
+    {"id": "OPT-0004", "title": "Run every low-difficulty coder on the larger model", "state": "dismissed", "age": "3h",
+     "from": [], "baseline": "low difficulty 31 min median", "gain": "about 4 min a mission",
+     "cost": "2.1 times the tokens of a low-difficulty mission", "payback": "never at the current price",
      "confidence": "low", "trial": "-", "measured": None, "why": "Dismissed by the human: cost over gain."},
 ]
 
@@ -2188,7 +2181,7 @@ class App:
             line, st = f"merged {m['age']} ago", "faint"
         put(card, 3, 2, clip(line, iw), C[st])
         done = sum(1 for _, d, _ in m["milestones"] if d)
-        foot = f"{bars(m['diff'])} {m['lane']}"
+        foot = f"{bars(m['diff'])} {m['diff']}"
         if m["state"] != "done":
             foot += f" {G['dot']} {done}/{len(m['milestones'])}"
         if m.get("outcome"):
@@ -2305,7 +2298,6 @@ class App:
             pills.append((G["held"], "orange", "held"))
         if m.get("round"):
             pills.append((G["dot"], "violet", m["round"]))
-        pills.append((G["dot"], "green" if m["lane"] == "light" else "violet", m["lane"]))
         pills.append((bars(m["diff"]), "dim", m["diff"]))
         pills.append((G["decision"], "accent", "DEC-0001"))
         pills.append((G["model"], "violet", m.get("model", "sonnet")))
@@ -3815,8 +3807,7 @@ class App:
         if m.get("needs"):
             rows.append((G["needs"], "accent", "Waits on you", "accent"))
         rows += [(bars(m["diff"]), "dim", m["diff"].capitalize(), "fg"),
-                 (G["model"], "violet", m.get("model", "sonnet"), "fg"),
-                 (G["lane"], "dim", f"{m['lane']} lane", "fg")]
+                 (G["model"], "violet", m.get("model", "sonnet"), "fg")]
         if m.get("round"):
             rows.append((G["dot"], "violet", m["round"], "violet"))
         if m.get("hash"):
