@@ -1,7 +1,7 @@
 +++
 id = "DEC-0076"
 title = "The view's pages are regrouped: Home and Inbox on top, then Initiatives, Decisions and Tickets, then Knowledge, Discovery, Build and Factory, and Preferences at the bottom, after the prototype in docs/prototypes/factory-shell.py"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

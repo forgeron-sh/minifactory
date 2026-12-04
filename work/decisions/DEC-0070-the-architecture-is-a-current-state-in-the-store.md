@@ -1,7 +1,7 @@
 +++
 id = "DEC-0070"
 title = "The Architecture is a current state kept in the store: components, conventions, pitfalls, libraries, tools and third parties, guarded by architecture check"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

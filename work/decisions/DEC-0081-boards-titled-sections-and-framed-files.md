@@ -1,7 +1,7 @@
 +++
 id = "DEC-0081"
 title = "Every record that moves through states has a board as well as a list; dashboards use titled sections; content that reads as a file is framed"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

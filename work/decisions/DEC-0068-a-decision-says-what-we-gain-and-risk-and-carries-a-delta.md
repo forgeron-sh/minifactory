@@ -1,7 +1,7 @@
 +++
 id = "DEC-0068"
 title = "A decision says in plain words what we gain, what we risk and how big it is; it carries a delta of the entries it writes, applied when it is accepted; only a decision authorizes a bet"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

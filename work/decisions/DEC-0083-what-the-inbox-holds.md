@@ -1,7 +1,7 @@
 +++
 id = "DEC-0083"
 title = "The Inbox holds everything that waits on the human, in a fixed order by kind, and nothing else"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

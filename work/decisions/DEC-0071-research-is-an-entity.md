@@ -1,7 +1,7 @@
 +++
 id = "DEC-0071"
 title = "Research is an entity: a finding with its sources, when it was last checked and what it feeds; it goes stale, and a watch is research kept current"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0066"
 title = "A question is a ticket: it is routed to an agent that can answer from the record before the human, and closing it says where the answer goes, so the next session does not ask again"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

@@ -1,7 +1,7 @@
 +++
 id = "DEC-0072"
 title = "Shaping: a pitch is a proposal shaped before any mission, as in Shape Up, and a sketch is a space to think it through, with variants a human chooses"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

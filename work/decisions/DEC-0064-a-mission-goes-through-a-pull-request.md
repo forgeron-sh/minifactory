@@ -1,7 +1,7 @@
 +++
 id = "DEC-0064"
 title = "A mission goes through a pull request: GitHub Actions checks it before the review, a failure goes back to the coder, and a valid review merges it"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 

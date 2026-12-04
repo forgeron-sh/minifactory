@@ -1,7 +1,7 @@
 +++
 id = "DEC-0088"
 title = "The optimizer proposes diffs and never applies them; each trial is declared before it runs and judged on paired replays of the factory's own failed missions, with a part held out and a guard that must not get worse"
-status = "proposed"
+status = "accepted"
 kind = "process"
 +++
 

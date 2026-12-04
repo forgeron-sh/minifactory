@@ -1,7 +1,7 @@
 +++
 id = "DEC-0079"
 title = "Production is a page of its own, with an overview read as a production line and the time by phase; Health keeps its overview of the signals, improvements and clusters; each block has a title in capitals"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
