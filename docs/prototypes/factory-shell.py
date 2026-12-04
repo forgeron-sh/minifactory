@@ -1237,6 +1237,9 @@ for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("spiking
 # the Ledger is what the work leaves written down: rules, answers, knowledge. More holds the
 # sessions and drives underneath, for when something needs a closer look.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
+       # tickets feed both sides, product requests and technical debt alike, so they sit above both
+       ("tickets", G["ticket"], "Tickets"),
+       *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
        (None, "", "Product"),
        ("map", G["map"], "Spec"), ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
        ("workspaces", G["workspace"], "Workspaces"),
@@ -1244,8 +1247,6 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        (None, "", "Stack"),
        ("architecture", G["arch"], "Architecture"), ("tech", G["tech"], "Tech"), ("bench", G["bench"], "Bench"),
        (None, "", "Build"),
-       ("tickets", G["ticket"], "Tickets"),
-       *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
        ("deliveries", G["delivery"], "Deliveries"), ("missions", G["running"], "Missions"),
        ("checks", G["ci"], "Checks"), ("releases", G["release"], "Releases"),
        # the factory itself: what runs, where, what it costs, what it keeps

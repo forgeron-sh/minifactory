@@ -101,11 +101,11 @@ Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passe
 
 ## The sidebar
 
-Six sections and Settings:
+Home, Inbox and Tickets on top, then six sections and Settings. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
 
 - **Product**: Spec, Initiatives, Shaping, Workspaces.
 - **Stack**: Architecture, Tech, Bench.
-- **Build**: Tickets (one page per type under it), Deliveries, Missions, Checks, Releases.
+- **Build**: Deliveries, Missions, Checks, Releases.
 - **Factory**: Health, Cost.
 - **Ledger**: Decisions, Questions, Notes.
 - **More**: Sessions, Drives.
