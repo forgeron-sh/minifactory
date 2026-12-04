@@ -777,11 +777,13 @@ RESEARCH_STYLE = {"current": "green", "stale": "orange"}
 # into the sessions that touch them. A pitfall whose path is gone is reported by the check.
 PITFALLS = [
     {"id": "TRP-0001", "title": "A lone CR is a line end too, not only CRLF", "paths": ["src/lib.rs"],
-     "from": "QST-0005", "links": ["TRM-0003", "src/lib.rs"]},
+     "from": "QST-0005", "links": ["TRM-0003", "src/lib.rs"], "cites": "src/lib.rs:41-58 #a1f3",
+     "confirmed": "MIS-0003, 1h ago"},
     {"id": "TRP-0002", "title": "cargo test runs doc tests: an example in a comment must compile",
-     "paths": ["src/lib.rs"], "from": "review of MIS-0005", "links": ["src/lib.rs"]},
+     "paths": ["src/lib.rs"], "from": "review of MIS-0005", "links": ["src/lib.rs"], "cites": "src/lib.rs:12-20 #77c0",
+     "confirmed": "MIS-0007, 2d ago", "stale": "cited lines changed in MIS-0008, not confirmed since"},
     {"id": "TRP-0003", "title": "Drop the stdin lock before reading a file argument", "paths": ["src/stdin.rs"],
-     "from": "spike SES-0041", "links": ["src/stdin.rs"]},
+     "from": "spike SES-0041", "links": ["src/stdin.rs"], "cites": "src/stdin.rs", "confirmed": "spike SES-0041, 3d ago"},
 ]
 # A question is a ticket: someone lacked what they needed, which is work to do. It is routed to
 # an agent first; closing it says where the answer goes, so the gap is filled for the next one.
@@ -1078,6 +1080,8 @@ def stack_check():
            for c in CONVENTIONS if c["enforced"] == "review" and c["broken"] >= 3]
     tree = {"src/lib.rs", "src/main.rs", "tests/"}
     for x in PITFALLS:
+        if x.get("stale"):
+            out.append((x["id"], x["stale"]))
         for path in x["paths"]:
             if path not in tree:
                 out.append((x["id"], f"{path} does not exist: obsolete, or a path to fix"))
@@ -1302,8 +1306,8 @@ STOPPAGES = [("waiting on your gate", 14, 9.2), ("questions to you", 6, 4.1), ("
              ("sent back by the checks", 8, 2.6), ("assumed answers, then contradicted", 1, 0.8)]
 ANSWERS = {"agent": 11, "human": 6, "assumed": 2}
 # the same rates, split by the role of the session the message went to: where to look first
-RATES_BY_ROLE = [("coder", 41, 8.4, 6.1, 1.9), ("fixer", 9, 9.8, 4.0, 2.2), ("author", 7, 5.1, 7.6, 0.6),
-                 ("reviewer", 5, 2.3, 3.0, 0.4), ("product", 2, 1.2, 2.5, 0.0)]
+RATES_BY_ROLE = [("coder", 41, 8.4, 6.1, 3.0, 1.9), ("fixer", 9, 9.8, 4.0, 3.6, 2.2), ("author", 7, 5.1, 7.6, 1.8, 0.6),
+                 ("reviewer", 5, 2.3, 3.0, 1.1, 0.4), ("product", 2, 1.2, 2.5, 0.9, 0.0)]
 MIN_SAMPLE = 50
 # What the factory costs, from the model provider's usage and the CLI's log: the month, a
 # merged mission, where the money goes by model and by operation, and each delivery against
@@ -1333,9 +1337,15 @@ RATES = [
      "pct": 63},
     {"name": "Steering", "glyph": "⇥", "style": "accent", "now": series(8.2, 5.4, 0.35, 2), "before": 11.2, "max": 15,
      "pct": 48},
+    {"name": "Repetition", "glyph": "⟳", "style": "orange", "now": series(4.1, 2.6, 0.3, 7), "before": 4.4, "max": 8,
+     "pct": 52},
     {"name": "Frustration", "glyph": "♨", "style": "red", "now": series(2.0, 1.2, 0.3, 3), "before": 5.7, "max": 6,
      "pct": 61},
 ]
+# DEC-0087: each behaviour's precision, measured on the human's monthly sample of 50 labelled
+# messages; a rate holds in aggregate, never for one session, so its interval is shown too.
+RATE_PRECISION = {"Corrections": (0.86, 2.1), "Steering": (0.78, 2.4), "Repetition": (0.91, 1.6),
+                  "Frustration": (0.71, 1.1)}
 # What the CLI measures by itself, per mission.
 MEASURES = [
     {"name": "Minutes per mission", "unit": "min", "now": series(92, 64, 8, 4, 12), "better": "down"},
@@ -2701,8 +2711,12 @@ class App:
                     pills.append((G["fail"], "orange" if o["broken"] >= 3 else "dim", f"broken {o['broken']}x"))
                 rows.append((G["dot"], "accent", o["id"], o["rule"], pills, ""))
             elif kind == "pitfall":
+                # DEC-0089: an entry cites the code it speaks of; a changed citation is shown, never hidden
+                conf = ((G["warn"], "orange", "stale") if o.get("stale")
+                        else (G["check"], "faint", f"confirmed {o['confirmed']}"))
                 rows.append((G["warn"], "violet", o["id"], o["title"],
-                             [(G["file"], "dim", ", ".join(o["paths"])), (G["arrow"], "faint", f"from {o['from']}")], ""))
+                             [(G["file"], "dim", o.get("cites", ", ".join(o["paths"]))), conf,
+                              (G["arrow"], "faint", f"from {o['from']}")], ""))
             elif kind == "party":
                 ring_style = dict(TECH_RINGS)[o["ring"]]
                 rows.append((G["dot"], ring_style, o["ring"], f"{o['name']}: {o['use']}",
@@ -3206,9 +3220,9 @@ class App:
         y = 6
         self.head(win, y, 2, w - 4, "Rates", f"of your {SAMPLE['messages']} messages to agents in 30 days; lower is better; the scale ranks this project among {SAMPLE['projects']}")
         y += 3
-        tw = (w - 4) // 3
+        tw = (w - 4) // len(RATES)
         # a round dial is four columns wide for each row it is tall; it shrinks with the screen
-        dw = max(9, min(25, tw - 6))
+        dw = max(9, min(25, tw - 10))
         rows = max(2, min((dw + 3) // 4, (h - 27) // 2))
         # odd, so the hub sits in the middle of a cell
         dw = min(dw, rows * 4) | 1
@@ -3236,7 +3250,10 @@ class App:
             self.meter(win, y + 3 + used, sx, sw, 0, 100, "faint", [(r["pct"], "●" if not ASCII else "o",
                                                                      "green" if r["pct"] < 50 else "orange")])
             put(win, y + 3 + used, sx + sw + 1, f"p{r['pct']}", C["dim"])
-            block = 5 + used
+            prec, ci = RATE_PRECISION[r["name"]]
+            note = f"± {ci:.1f} {G['dot']} precision {prec:.2f}"
+            put(win, y + 4 + used, mid - len(note) // 2, clip(note, tw - 2), C["faint"])
+            block = 6 + used
         y += block
         y += 1
         ch = max(0, min(8, h - y - 10))
@@ -3261,7 +3278,7 @@ class App:
             return
         self.head(win, y, 2, w - 4, "By role", "the rates by the role of the session the message went to")
         y += 2
-        cw = max(14, (w - 22) // 3)
+        cw = max(14, (w - 22) // len(RATES))
         for i, r in enumerate(RATES):
             put(win, y, 18 + i * cw, f"{r['glyph']} {r['name']}", C[r["style"]])
         for j, (role, sessions, *vals) in enumerate(RATES_BY_ROLE):
