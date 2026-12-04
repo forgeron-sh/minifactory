@@ -5,11 +5,7 @@ Twenty-three missions, MIS-0123 to MIS-0145, implement the decisions accepted on
 ## Before the first wave
 
 - **PR #100 is merged first.** Its missions run to MIS-0122 and its code (notes, initiatives, lanes, the view of its own view decision, the steward) is what these missions migrate. Every mission here is written against `main` after that merge. A mission whose base lacks MIS-0122 stops.
-- **PR #100's decisions are renumbered** (DEC-0093 and up, in another thread). Two of them contradict accepted decisions here, and a renumbered decision would look newer than the ones that replace it:
-  - "A commit is tested in full once" has the reviewer rerun tests and the orchestrator merge locally. DEC-0064 and DEC-0085 replace both.
-  - "The view follows today's model" keeps a Notes page, a Project page on `0` and Settings on `,`. DEC-0067, DEC-0074, DEC-0076 and DEC-0082 replace those parts.
-
-  Which parts of them stand is the human's call (only a human changes a decision's status). The missions follow DEC-0063 to DEC-0092 where they disagree.
+- **PR #100's decisions are DEC-0093 to DEC-0098.** The human marked DEC-0093 (a commit tested in full once), DEC-0095 (the four-job CI) and DEC-0098 (the view of that PR) superseded; DEC-0064, DEC-0085, DEC-0067, DEC-0074, DEC-0076 and DEC-0082 replace them. DEC-0099 makes CI one job on GitHub-hosted runners, so every check these missions add is a step of that job, not a new job.
 
 ## Waves
 

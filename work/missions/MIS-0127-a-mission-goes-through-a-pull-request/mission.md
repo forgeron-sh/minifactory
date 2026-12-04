@@ -97,4 +97,4 @@ Each milestone is a commit, tests first.
 
 - Author's choice: the GitHub interface calls `gh api` in a process, as DEC-0090 does for the `checks` source, so no HTTP client or token handling enters the workspace. If `gh` cannot do one of the calls, stop and say which.
 - Depends on MIS-0124 (no lanes; the reviewer runs nothing). The view changes here are the mission states in the model the view reads and the `v` and `c` acts on a mission at `human`; the pages are MIS-0130.
-- The PR #100 decision "a commit is tested in full once" has the reviewer rerun tests and the orchestrator merge locally; DEC-0064 and DEC-0085 replace that. Say in the report which of its code you removed.
+- DEC-0093 (superseded) had the reviewer rerun tests and the orchestrator merge locally; DEC-0064 and DEC-0085 replace that. Say in the report which of its code you removed.
