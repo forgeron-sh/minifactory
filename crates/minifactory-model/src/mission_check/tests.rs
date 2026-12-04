@@ -67,6 +67,7 @@ fn good_log() -> Vec<LoggedCommit> {
 }
 
 struct World {
+    folder: String,
     touches: Vec<String>,
     milestones: usize,
     changed: Vec<Changed>,
@@ -80,6 +81,7 @@ struct World {
 impl World {
     fn good() -> Self {
         Self {
+            folder: "work/missions/MIS-0001-t".to_owned(),
             touches: touches(),
             milestones: 2,
             changed: vec![
@@ -102,6 +104,7 @@ impl World {
 
     fn check(&self) -> Vec<Breach> {
         check(&MissionCheck {
+            folder: &self.folder,
             touches: &self.touches,
             milestones: self.milestones,
             changed: &self.changed,
@@ -171,6 +174,20 @@ fn a_file_outside_touches_is_named() {
         found[0].to_string(),
         "crates/b/src/lib.rs: changed, and outside the mission's touches"
     );
+}
+
+/// The coder writes its report and notes in the mission's folder (CLAUDE.md), which no
+/// mission lists in its touches.
+#[test]
+fn the_missions_own_folder_is_inside_whatever_touches_says() {
+    let mut world = World::good();
+    world.changed.push(changed("work/missions/MIS-0001-t/report.md"));
+    world.changed.push(changed("work/missions/MIS-0001-t/notes/checks.md"));
+    assert_eq!(world.check(), []);
+    // Another mission's folder, or one whose name only starts the same, is not.
+    world.changed.push(changed("work/missions/MIS-0001-tx/report.md"));
+    world.changed.push(changed("work/missions/MIS-0002-u/report.md"));
+    assert_eq!(world.check().len(), 2);
 }
 
 #[test]

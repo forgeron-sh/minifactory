@@ -8,7 +8,7 @@ use crate::common::*;
 const MISSION: &str = r#"+++
 id = "MIS-0007"
 title = "Scratch"
-touches = ["src/**", "tests/**", "Cargo.lock", "work/missions/MIS-0007-scratch/**"]
+touches = ["src/**", "tests/**", "Cargo.lock"]
 +++
 
 ## Milestones
