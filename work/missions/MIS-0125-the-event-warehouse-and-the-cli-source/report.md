@@ -52,12 +52,15 @@ The cached build was not measured in CI. It did not need to be: CI builds the wo
 | An alert fires after `for`, not under `min_count`, resolves after `keep_firing_for`, each transition an event | `alert::a_rule_fires_after_for_and_not_before`, `a_rule_does_not_fire_under_min_count`, `a_rule_resolves_after_keep_firing_for`, `the_short_window_resets_fast`, `each_transition_is_an_event_of_the_warehouse`: ok |
 | Repository checks, `cargo deny`, code rules | `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --workspace --target x86_64-pc-windows-gnu` with `-D warnings`: clean. The repository has no `deny.toml` and CI runs no `cargo deny`; the licences of the fourteen new crates were read from `cargo metadata`: all MIT or Apache-2.0 (aho-corasick also Unlicense) |
 
+`write::child_writer` is ignored on purpose: it is the body of each of the two processes `two_processes_append_the_same_day_and_lose_nothing` starts, by running its own test binary with `--ignored`, and does nothing when run alone.
+
 Test runs: `cargo test -p minifactory-model --lib event::` 11 passed; `cargo test -p minifactory-events` 39 passed and 1 ignored (the child of the two-process test); `cargo test -p minifactory-cli --test events` 4 passed; `cargo test -p minifactory-cli --bins` 878 passed; `cargo test -p minifactory-cli --test cli help` 20 passed. The whole `--test cli` binary was left to CI.
 
 ## New dependencies
 
 - `regex`: the scrubber's patterns, in linear time, so a long payload cannot stall ingest.
-- `hmac` and `sha2`: the HMAC of joinable identifiers.
+- `hmac` and `sha2`: the HMAC of joinable identifiers. They bring RustCrypto's own crates `digest`, `block-buffer`, `crypto-common`, `hybrid-array`, `typenum`, `const-oid`, `cmov`, `ctutils` and `cpufeatures`.
+- `regex` brings `regex-syntax` and `aho-corasick`, its parser and its literal search.
 - `getrandom` (already in the tree): the random bits of ULIDs, of a writer's name and of the HMAC key.
 - No ULID, zstd or Parquet crate: ULIDs are 60 lines in the model, and DuckDB writes zstd Parquet itself.
 - The gitleaks rules are copied as fifteen patterns in `scrub.rs`, with their source named; gitleaks is MIT.
