@@ -13,7 +13,9 @@ use minifactory_model::{
 use minifactory_store::{Record, Store};
 use serde_json::Value;
 
+use super::look::Look;
 use super::model::{Section, Snapshot, count, detail, items, read};
+use super::ticket::{Body, Ticket};
 
 /// `status`, `board` and `show` open the repository of the current directory: tests that
 /// use them take turns, each in its own repository.
@@ -102,6 +104,145 @@ impl Fixture {
                 .expect("milestone");
         }
         (id, ids)
+    }
+
+    /// A draft mission with the globs `touches` and the decisions `decided`, which the
+    /// ledger may not hold.
+    pub fn mission_scoped(&self, title: &str, touches: &[&str], decided: &[&str]) -> MissionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<MissionId>(human).expect("id");
+        let mut definition = Mission::new(id, title).with_body("Scoped.\n");
+        definition.touches = touches.iter().map(|glob| (*glob).to_owned()).collect();
+        definition.decided = decided
+            .iter()
+            .map(|decision| decision.parse().expect("a decision id"))
+            .collect();
+        self.store
+            .append::<MissionSnapshot>(id, None, &Record::Created(definition), human)
+            .expect("mission");
+        id
+    }
+
+    /// A session of `role` on `mission` that recorded a fix `round`, an `agent` session and
+    /// the agent session it `resumed`.
+    pub fn session_detailed(
+        &self,
+        mission: MissionId,
+        role: Role,
+        started: u64,
+        (agent, resumed, round): (Option<&str>, Option<&str>, Option<u8>),
+    ) -> SessionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<SessionId>(human).expect("id");
+        let mut definition =
+            Session::start(id, mission, role, "laptop", at(started), 300).expect("start");
+        definition.agent_session = agent.map(|text| text.parse().expect("a UUID"));
+        definition.resumed = resumed.map(|text| text.parse().expect("a UUID"));
+        definition.round = round;
+        self.store
+            .append::<Session>(id, None, &Record::Created(definition), human)
+            .expect("session");
+        id
+    }
+
+    /// The drive of `session`, written by its role, holding `files` (path, text) in one save.
+    pub fn session_drive(
+        &self,
+        session: SessionId,
+        files: &[(&str, &str)],
+    ) -> minifactory_model::DriveId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self
+            .store
+            .allocate::<minifactory_model::DriveId>(human)
+            .expect("id");
+        self.store
+            .append::<minifactory_model::Drive>(
+                id,
+                None,
+                &Record::Created(minifactory_model::Drive::for_session(
+                    id,
+                    "a session drive",
+                    session,
+                    Role::Coder,
+                )),
+                human,
+            )
+            .expect("drive");
+        if !files.is_empty() {
+            let folder = tempfile::tempdir().expect("folder");
+            for (path, text) in files {
+                std::fs::write(folder.path().join(path), text).expect("file");
+            }
+            self.store
+                .save_drive(id, folder.path(), Role::Coder, None, "a save")
+                .expect("saved");
+        }
+        id
+    }
+
+    /// A draft initiative gathering the records `links` name, in that order; the store need
+    /// not hold them.
+    pub fn initiative_gathering(
+        &self,
+        title: &str,
+        links: &[&str],
+    ) -> minifactory_model::InitiativeId {
+        use minifactory_model::{Initiative, InitiativeId};
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<InitiativeId>(human).expect("id");
+        let definition = Initiative::new(id, title, "A goal.")
+            .expect("initiative")
+            .with_links(
+                links
+                    .iter()
+                    .map(|link| link.parse().expect("an entity id"))
+                    .collect(),
+            )
+            .expect("links");
+        self.store
+            .append::<Initiative>(id, None, &Record::Created(definition), human)
+            .expect("created");
+        id
+    }
+
+    /// A question asked on `mission` by `session` that holds `links`, written by the rule
+    /// `rule` when there is one.
+    pub fn question_linked(
+        &self,
+        mission: MissionId,
+        session: SessionId,
+        text: &str,
+        links: Vec<minifactory_model::note::NoteLink>,
+        rule: Option<&str>,
+    ) -> QuestionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<QuestionId>(human).expect("id");
+        let mut question = Question::write(
+            id,
+            minifactory_model::note::NoteAuthor {
+                role: Role::Coder,
+                session: Some(session),
+            },
+            Some(minifactory_model::note::SessionPlace {
+                mission,
+                initiative: None,
+            }),
+            minifactory_model::note::NoteScope::Mission(mission),
+            false,
+            links,
+            text,
+            Vec::new(),
+            at(self.now.as_unix_seconds() - 5),
+        )
+        .expect("question");
+        question.rule = rule.map(|name| {
+            minifactory_model::rule::RuleName::try_from(name.to_owned()).expect("a rule name")
+        });
+        self.store
+            .append::<Question>(id, None, &Record::Created(question), human)
+            .expect("asked");
+        id
     }
 
     /// A branch for `mission` with nothing the base lacks: its merge is done.
@@ -208,6 +349,24 @@ impl Fixture {
                     &Record::Event(event.clone()),
                     crate::drive::role_of(crate::actor::Actor::Human),
                 )
+                .expect("event");
+        }
+        id
+    }
+
+    /// The steward's session, bound to the project, started at `started`, then `events`.
+    pub fn steward_session(&self, started: u64, events: &[SessionEvent]) -> SessionId {
+        let human = crate::drive::role_of(crate::actor::Actor::Human);
+        let id = self.store.allocate::<SessionId>(human).expect("id");
+        let definition = Session::for_steward(id, "laptop", at(started), 300).expect("start");
+        let mut head = self
+            .store
+            .append::<Session>(id, None, &Record::Created(definition), human)
+            .expect("session");
+        for event in events {
+            head = self
+                .store
+                .append::<Session>(id, Some(head), &Record::Event(event.clone()), human)
                 .expect("event");
         }
         id
@@ -400,7 +559,7 @@ pub fn seeded() -> Fixture {
         }],
     );
     // On a held mission, which has no session of its own: a question puts a mission under
-    // NEEDS YOU whatever else it has (NB-0214).
+    // Needs you whatever else it has (NB-0214).
     f.ask(third, running, "Which parser?");
     f
 }
@@ -622,22 +781,25 @@ fn the_detail_is_read_from_the_repository_of_the_snapshot_not_the_process_direct
 fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     use super::app::{Action, App};
     let f = seeded();
-    let (board, show) = f.here(|| {
-        (
-            crate::read::board_in(&f.store, "MIS-0006")
-                .expect("board")
-                .text(),
-            crate::read::show("QST-0001").expect("show").text(),
-        )
+    let board = f.here(|| {
+        crate::read::board_in(&f.store, "MIS-0006")
+            .expect("board")
+            .text()
     });
     let other = elsewhere();
-    let mut app = App::new(read_seeded(&f));
+    let mut app = App::new(read_seeded(&f)).with_look(Look::still());
     other.here(|| {
         app.handle(Action::Enter);
     });
-    let open = app.detail.as_ref().expect("a detail is open");
-    assert_eq!((open.id.as_str(), open.text.as_str()), ("QST-0001", &*show));
-    // The first queued row is a mission: its detail is `board`.
+    let open = app.tickets.last().expect("a ticket is open");
+    assert_eq!(open.id.as_str(), "QST-0001");
+    // What a ticket of a record with no tab of its own reads is `show`, from the
+    // repository of the snapshot, and it is read again with a new reading.
+    let milestone = other.here(|| Ticket::open(&read_seeded(&f), "MIL-0001"));
+    let milestone = milestone.expect("a milestone has a ticket");
+    let shown = f.here(|| crate::read::show("MIL-0001").expect("show").text());
+    assert!(matches!(&milestone.body, Body::Text(text) if *text == shown));
+    // The ticket of a mission reads its milestones from the same repository.
     // MIS-0006 is the second of the Ready column of the Missions board.
     app.handle(Action::Esc);
     app.press(super::act_tests::k('4'));
@@ -646,10 +808,23 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     other.here(|| {
         app.handle(Action::Enter);
     });
-    assert_eq!(app.detail.as_ref().expect("open").text, board);
+    let ids_of_board: Vec<&str> = board
+        .split_whitespace()
+        .filter(|word| word.starts_with("MIL-"))
+        .collect();
+    assert!(!ids_of_board.is_empty(), "{board}");
+    let read_ids = |app: &App| -> Vec<String> {
+        let open = app.tickets.last().expect("open");
+        assert_eq!(open.id, "MIS-0006");
+        match &open.body {
+            Body::Mission(body) => body.milestones.iter().map(|m| m.id.clone()).collect(),
+            other => panic!("a mission body: {other:?}"),
+        }
+    };
+    assert_eq!(read_ids(&app), ids_of_board);
     let again = read_seeded(&f);
     other.here(|| app.refresh(again));
-    assert_eq!(app.detail.as_ref().expect("open").text, board);
+    assert_eq!(read_ids(&app), ids_of_board);
 }
 
 #[test]
@@ -961,7 +1136,7 @@ fn a_running_mission_in_a_fix_round_names_the_fixer() {
 
 #[test]
 fn a_running_mission_with_a_session_is_not_taken_for_one_that_stopped() {
-    // A live session: under RUNNING, never under NEEDS YOU.
+    // A live session: under RUNNING, never under Needs you.
     let f = running_mission(Some("live"));
     assert!(rows_of(&f, Section::Waiting).is_empty());
     assert_eq!(ids(&rows_of(&f, Section::Running)), ["SES-0001"]);
@@ -1111,7 +1286,7 @@ fn the_view_lists_a_non_blocking_question_after_what_is_newer() {
     );
 }
 
-/// MIS-0083 milestone 4: a draft initiative is a row of NEEDS YOU, counted once, and no
+/// MIS-0083 milestone 4: a draft initiative is a row of Needs you, counted once, and no
 /// other status of an initiative is.
 #[test]
 fn a_draft_initiative_is_a_needs_you_row_counted_once() {

@@ -17,10 +17,12 @@ use crate::question::QuestionError;
 mod evaluate;
 mod facts;
 mod parse;
+mod steward;
 
 pub use evaluate::{Proposal, evaluate};
 pub use facts::{Facts, MissionFacts, NoteFacts};
 pub use parse::parse;
+pub use steward::{StewardDue, steward_due};
 
 /// The most characters of a rule's name: it is read in a title and a body.
 pub const NAME_MAX: usize = 40;
@@ -254,31 +256,68 @@ impl Action {
 }
 
 /// One rule. A list that is empty was not given: a filter that is not set keeps every note.
+///
+/// Built by [`parse`] only: its fields are private, so a rule that `parse` would refuse
+/// (a type a filter does not fit, an empty status list) cannot be made by hand:
+///
+/// ```compile_fail,E0451
+/// use minifactory_model::rule::Rule;
+///
+/// let rule = Rule { name: "r".parse().unwrap() };
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
-    pub name: RuleName,
-    pub types: Vec<NoteType>,
+    name: RuleName,
+    types: Vec<NoteType>,
     /// Status words, each one of at least one listed type.
-    pub status: Vec<String>,
-    pub scope: Vec<ScopeKind>,
-    pub priority: Vec<Priority>,
-    pub severity: Vec<Severity>,
-    pub effort: Vec<Effort>,
-    pub evidence: Vec<Evidence>,
-    pub actor: Vec<Actor>,
-    pub level: Vec<Level>,
-    pub blocking: Option<bool>,
-    pub files: Vec<String>,
-    pub missions_since: Option<NonZeroU32>,
-    pub group: Option<Grouping>,
-    pub at_least: NonZeroU32,
-    pub action: Action,
+    status: Vec<String>,
+    scope: Vec<ScopeKind>,
+    priority: Vec<Priority>,
+    severity: Vec<Severity>,
+    effort: Vec<Effort>,
+    evidence: Vec<Evidence>,
+    actor: Vec<Actor>,
+    level: Vec<Level>,
+    blocking: Option<bool>,
+    files: Vec<String>,
+    missions_since: Option<NonZeroU32>,
+    group: Option<Grouping>,
+    at_least: NonZeroU32,
+    action: Action,
 }
 
 /// The rules of a file, in file order. Empty when the file declares none.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RuleSet {
-    pub rules: Vec<Rule>,
+    rules: Vec<Rule>,
+    steward: Option<Steward>,
+}
+
+/// The `[steward]` table of DEC-0051: `orchestrate` launches a steward session once
+/// `every` missions are done since the last one ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Steward {
+    pub every: NonZeroU32,
+}
+
+impl Rule {
+    pub fn name(&self) -> &RuleName {
+        &self.name
+    }
+
+    pub fn action(&self) -> &Action {
+        &self.action
+    }
+}
+
+impl RuleSet {
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
+    pub fn steward(&self) -> Option<Steward> {
+        self.steward
+    }
 }
 
 /// A rule in a refusal: by its name, or by its position from 1 when its name is the fault.
@@ -302,10 +341,16 @@ impl fmt::Display for RuleRef {
 pub enum RuleError {
     #[error("the rules are not valid TOML: {cause}")]
     NotToml { cause: String },
+    /// `found` says what the `rule` key holds instead of a list of tables.
+    #[error("rule must be a list of [[rule]] tables, not {found}")]
+    NotAList { found: &'static str },
     /// `rule` is none for a key at the top of the file. `key` is the path of the key, as
     /// `propose.colour` for a key of an action table.
     #[error("{}unknown key {key}", match rule { Some(rule) => format!("{rule}: "), None => String::new() })]
     UnknownKey { rule: Option<RuleRef>, key: String },
+    /// A fault in the `[steward]` table; `key` is `steward` or `steward.every`.
+    #[error("{key} {cause}")]
+    Steward { key: String, cause: String },
     #[error("{rule}: {key} {cause}")]
     Refused {
         rule: RuleRef,

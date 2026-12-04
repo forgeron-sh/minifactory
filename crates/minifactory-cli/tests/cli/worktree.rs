@@ -888,3 +888,28 @@ fn remove_is_refused_while_a_session_drive_holds_an_unsaved_file() {
     assert_eq!(removed.code, 0, "{}", removed.stderr);
     assert!(!path.exists());
 }
+
+// MIS-0095 milestone 4 (NB-0158): a file where a drive's folder should be is an entry.
+
+#[test]
+fn a_file_where_a_drive_folder_should_be_is_kept_with_the_warning() {
+    let repo = setup();
+    step_text(&repo, &["worktree", "MIS-0001"]);
+    let here = folder(&wt_path(&repo), "DRV-0001");
+    std::fs::remove_dir_all(&here).unwrap();
+    std::fs::write(&here, b"a plain file\n").unwrap();
+    remove_marker(&repo, "DRV-0001");
+    let run = repo.run(&["worktree", "MIS-0001"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout
+            .lines()
+            .any(|line| line == format!("drive DRV-0001 kept {}", here.display())),
+        "{}",
+        run.stdout
+    );
+    let warning = run.stderr.trim_end();
+    assert_eq!(warning.lines().count(), 1, "{warning}");
+    assert!(warning.contains("no restore marker"), "{warning}");
+    assert_eq!(std::fs::read(&here).unwrap(), b"a plain file\n");
+}

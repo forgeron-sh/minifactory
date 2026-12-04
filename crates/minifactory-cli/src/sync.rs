@@ -3,12 +3,13 @@
 
 use anyhow::Result;
 use minifactory_model::{
-    DecisionId, DriveId, EntityId, FixId, MilestoneId, MissionId, NumberedId, Question,
+    DecisionId, DriveId, EntityId, FixId, MilestoneId, MissionId, NumberedId, Question, Role,
 };
 use minifactory_store::layout::{self, Named};
 use minifactory_store::{Fetched, Flagged, Pushed, Store, Stray, Synced};
 use serde_json::{Value, json};
 
+use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
 use crate::shown::{plural, stray_reason};
@@ -21,12 +22,18 @@ const SET_AUTHORITY: &str = "git remote add <name> <url>, then minifactory init 
 /// nothing gives gates a push, so the human is told what sends it. Without an authority,
 /// or for a failed output, `output` is returned as it is.
 pub fn unsent(output: Output) -> Output {
+    match crate::init::open() {
+        Ok(store) => unsent_in(output, &store),
+        Err(_) => output,
+    }
+}
+
+/// [`unsent`] on an opened store: what `minifactory view` calls, which runs in the store it
+/// shows and not in the working directory of the process.
+pub fn unsent_in(output: Output, store: &Store) -> Output {
     if output.failure().is_some() {
         return output;
     }
-    let Ok(store) = crate::init::open() else {
-        return output;
-    };
     let Some(authority) = store.authority() else {
         return output;
     };
@@ -322,7 +329,18 @@ fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
     let content = diverged
         .iter()
         .find(|reference| matches!(layout::named(reference), Some(Named::Content(_))));
+    // A log holds one file and has no events to look at, so it gets its update-ref
+    // alone (NB-0206).
+    let log = diverged
+        .iter()
+        .find_map(|reference| layout::log_session(reference).map(|id| (reference, id)));
     let mut fixes = Vec::new();
+    if let Some((reference, id)) = log {
+        fixes.push(format!(
+            "git update-ref {reference} {} takes the authority's log of {id} and drops the one written here",
+            tracking(reference)
+        ));
+    }
     if let Some((reference, id)) = entity {
         fixes.push(format!(
             "minifactory log {id} shows the events written here; git update-ref {reference} {} takes the authority's head and drops them",
@@ -368,7 +386,23 @@ fn refused(authority: &str, diverged: &[String], reason: &str) -> Failure {
     }
 }
 
+/// Refuses the roles whose records are sent when their session ends (DEC-0053). Read
+/// before the store is opened, so nothing is fetched or pushed.
+fn require_not_a_builder(actor: Actor) -> Result<(), Failure> {
+    match actor {
+        Actor::Agent(Role::Coder | Role::Fixer) => Err(Failure::new(
+            format!("cannot run minifactory sync as {actor}"),
+            "this role's records are sent when its session ends (DEC-0053)",
+            Some("the human runs minifactory sync".to_owned()),
+        )
+        .refused()),
+        Actor::Human
+        | Actor::Agent(Role::Author | Role::Reviewer | Role::Steward | Role::Human(_)) => Ok(()),
+    }
+}
+
 pub fn run() -> Result<Output> {
+    require_not_a_builder(Actor::from_env()?)?;
     let store = crate::init::open()?;
     let authority = authority(&store)?;
     let junk = junk(&store)?;

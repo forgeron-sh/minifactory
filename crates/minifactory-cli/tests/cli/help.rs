@@ -203,3 +203,109 @@ fn the_help_says_anyone_answers_an_open_question_blocking_or_not() {
         "Answer an open question, blocking or not"
     );
 }
+
+/// MIS-0116 milestone 2: with stdout a pipe, `minifactory` alone prints the help, wherever
+/// it runs, and never opens the store.
+#[test]
+fn bare_without_a_terminal_prints_what_help_prints_where_it_runs() {
+    let configured = Repo::new();
+    assert_eq!(configured.run(&["init"]).code, 0);
+    let plain = Repo::new();
+    let outside = plain.outside();
+    for (where_, dir) in [
+        ("configured project", &configured.path),
+        ("git repository without init", &plain.path),
+        ("outside any repository", &outside),
+    ] {
+        let bare = run(dir, &[]);
+        let help = run(dir, &["--help"]);
+        assert_eq!(bare.code, 0, "{where_}: {}", bare.stderr);
+        assert_eq!(bare.stderr, "", "{where_}");
+        assert!(bare.stdout.contains("Usage:"), "{where_}: {}", bare.stdout);
+        assert_eq!(bare.stdout, help.stdout, "{where_}");
+    }
+}
+
+#[test]
+fn bare_with_an_agent_role_puts_the_agents_circle_first_as_help_does() {
+    let repo = Repo::new();
+    let bare = run_as(&repo.path, "coder", &[]);
+    let help = run_as(&repo.path, "coder", &["--help"]);
+    assert_eq!(bare.code, 0, "{}", bare.stderr);
+    assert_eq!(bare.stderr, "");
+    assert!(bare.stdout.contains("Agent:"), "{}", bare.stdout);
+    assert_eq!(bare.stdout, help.stdout);
+}
+
+#[test]
+fn bare_with_json_prints_the_help() {
+    let repo = Repo::new();
+    let bare = repo.run(&["--json"]);
+    assert_eq!(bare.code, 0, "{}", bare.stderr);
+    assert_eq!(bare.stderr, "");
+    assert_eq!(bare.stdout, repo.run(&["--help"]).stdout);
+}
+
+#[test]
+fn an_unknown_command_or_option_is_still_a_usage_error() {
+    let repo = Repo::new();
+    for args in [&["no-such-command"][..], &["--no-such-option"]] {
+        let run = repo.run(args);
+        assert_eq!(run.code, 2, "{args:?}: {}", run.stdout);
+        assert_eq!(run.stdout, "", "{args:?}");
+        let line = run.assert_usage_error();
+        assert!(line.contains("invalid command line"), "{line}");
+        assert!(line.contains("minifactory --help"), "{line}");
+    }
+}
+
+/// MIS-0116 milestone 4: the help of `view`, `instructions` and `init` says what they do now.
+#[test]
+fn the_help_of_view_names_the_pages_in_sidebar_order_and_the_bare_command() {
+    let repo = Repo::new();
+    let run = repo.run(&["view", "--help"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let help = &run.stdout;
+    let mut from = 0;
+    for page in [
+        "Home",
+        "Inbox",
+        "Initiatives",
+        "Missions",
+        "Sessions",
+        "Drives",
+        "Notes",
+        "Decisions",
+        "Questions",
+        "Project",
+        "Settings",
+    ] {
+        let at = help[from..]
+            .find(page)
+            .unwrap_or_else(|| panic!("{page} after byte {from} in\n{help}"));
+        from += at + page.len();
+    }
+    assert!(help.contains("Settings on `,`"), "{help}");
+    assert!(help.contains("`minifactory` alone opens it"), "{help}");
+    assert!(!help.contains("what is queued and what was done"), "{help}");
+    assert!(help.contains("--all"), "{help}");
+}
+
+#[test]
+fn the_help_of_instructions_names_five_roles_and_init_names_what_it_sets_up() {
+    let repo = Repo::new();
+    let run = repo.run(&["instructions", "--help"]);
+    assert!(run.stdout.contains("steward"), "{}", run.stdout);
+    let init = repo.run(&["init", "--help"]);
+    assert_eq!(init.code, 0, "{}", init.stderr);
+    for word in ["project drive", "rules.toml"] {
+        assert!(init.stdout.contains(word), "{word}: {}", init.stdout);
+    }
+    let top = repo.run(&["--help"]);
+    let line = top
+        .stdout
+        .lines()
+        .find(|line| line.trim_start().starts_with("init "))
+        .unwrap();
+    assert!(line.contains("project drive"), "{line}");
+}

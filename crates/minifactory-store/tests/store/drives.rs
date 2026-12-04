@@ -659,7 +659,7 @@ fn a_mission_and_its_drive_are_created_in_one_transaction() {
 #[test]
 fn a_mission_creation_that_fails_leaves_neither_the_mission_nor_its_drive() {
     let repo = Repo::new();
-    let store = repo.store();
+    let store = repo.store().with_lock_wait(SHORT_LOCK_WAIT);
     allocated_up_to(&store, mis(1));
     allocated_up_to(&store, drv(1));
     let (mission, drive) = mission_with_drive();

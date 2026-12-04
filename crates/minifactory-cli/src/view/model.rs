@@ -1,5 +1,6 @@
-//! The screen as data: a reading of the store into four sections, the selection among
-//! their items, and the text to draw. No terminal here, so it is tested without one.
+//! The screen as data: a reading of the store into the sections a mission is placed in,
+//! the selection among their items, and the text to draw. No terminal here, so it is
+//! tested without one.
 
 use minifactory_model::{
     Ending, MissionId, MissionSnapshot, MissionState, Question, QuestionId, Session, SessionEnd,
@@ -16,7 +17,7 @@ use crate::time::utc;
 /// How many finished missions the last section lists (DEC-0027).
 const DONE_SHOWN: usize = 10;
 
-/// The four sections, in the order they are drawn.
+/// The sections a mission is placed in (`place`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
     Running,
@@ -78,6 +79,14 @@ pub struct Snapshot {
     /// How many missions are `done` or `abandoned` and placed under DONE, whatever the
     /// section lists of them.
     pub done_total: usize,
+    /// How many of them are `abandoned`: `done_total` less these are the `done` ones.
+    pub abandoned_total: usize,
+    /// The records the ledger pages list.
+    pub ledger: super::ledger::Ledger,
+    /// How the project is set up, for the Project page and the warning line. Read apart
+    /// from the rest, with the place of `agent.toml` that only the view knows: `status` and
+    /// `view --all` read the snapshot without it.
+    pub project: Option<super::project::Project>,
 }
 
 /// What decides the section of a mission.
@@ -93,7 +102,7 @@ pub struct Facts {
     pub queue_takes: bool,
 }
 
-/// The one section of a mission, the first that applies (NB-0214): NEEDS YOU for a mission
+/// The one section of a mission, the first that applies (NB-0214): Needs you for a mission
 /// that waits on the human, on a question, or whose agent ended mid-way; RUNNING for one at
 /// work or with a live session; QUEUED for what the queue takes; DONE for the rest. A live
 /// session does not make a `done` or `abandoned` mission run.
@@ -136,9 +145,9 @@ pub struct Item {
     pub mission: Option<String>,
 }
 
-/// Reads the four sections from `store` at the clock `now`. Each one is read as the
-/// command it mirrors reads it, so the view never disagrees with `status`, with the queue
-/// of `orchestrate` or with `list sessions`.
+/// Reads the sections a mission is placed in from `store` at the clock `now`. Each one is
+/// read as the command it mirrors reads it, so the view never disagrees with `status`, with
+/// the queue of `orchestrate` or with `list sessions`.
 pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
     let sessions = crate::run::sessions(store)
         .map_err(|err| Failure::store("cannot read the sessions", &err))?;
@@ -167,9 +176,11 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .map(|(id, mission)| {
             let section = place(Facts {
                 state: mission.state,
-                live_session: running
-                    .iter()
-                    .any(|session| session.mission.to_string() == *id),
+                live_session: running.iter().any(|session| {
+                    session
+                        .mission
+                        .is_some_and(|mission| mission.to_string() == *id)
+                }),
                 open_question: asked.contains(id),
                 queue_takes: queue.contains(&mission.mission.id),
             });
@@ -196,6 +207,10 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         .collect();
     done.sort_by_key(|finished| std::cmp::Reverse((finished.at, finished.snapshot.mission.id)));
     let done_total = done.len();
+    let abandoned_total = done
+        .iter()
+        .filter(|finished| finished.snapshot.state == MissionState::Abandoned)
+        .count();
     done.truncate(DONE_SHOWN);
     Ok(Snapshot {
         repository: store
@@ -218,6 +233,9 @@ pub fn read(store: &Store, now: Timestamp) -> Result<Snapshot, Failure> {
         missions,
         places,
         done_total,
+        abandoned_total,
+        ledger: super::ledger::read(store)?,
+        project: None,
     })
 }
 
@@ -232,9 +250,11 @@ fn unattended_of(
         .iter()
         .filter(|(id, _)| {
             places.get(*id) == Some(&Section::Running)
-                && !running
-                    .iter()
-                    .any(|session| session.mission.to_string() == **id)
+                && !running.iter().any(|session| {
+                    session
+                        .mission
+                        .is_some_and(|mission| mission.to_string() == **id)
+                })
         })
         .map(|(_, mission)| mission.clone())
         .collect()
@@ -248,6 +268,11 @@ impl Snapshot {
             .values()
             .filter(|section| **section == Section::Running)
             .count()
+    }
+
+    /// The command that settles the record `id`, when `status` prints a `next` line for it.
+    pub fn next_command(&self, id: &str) -> Option<String> {
+        crate::status::next_command(&self.waiting, &self.orphans, id)
     }
 }
 
@@ -264,9 +289,11 @@ fn orphans_of(
         .filter(|(id, mission)| {
             // Any other state has its own place: only `running` says an agent is at work.
             matches!(mission.state, MissionState::Running)
-                && !running
-                    .iter()
-                    .any(|session| session.mission.to_string() == **id)
+                && !running.iter().any(|session| {
+                    session
+                        .mission
+                        .is_some_and(|mission| mission.to_string() == **id)
+                })
                 && !waiting.iter().any(|item| {
                     !item.non_blocking
                         && item.mission.is_some_and(|asked| asked.to_string() == **id)
@@ -429,7 +456,7 @@ fn running_text(session: &Session, now: Timestamp) -> String {
     format!(
         "{}  {}  {:<9} {:<12} {:<7} age {}  heartbeat {} ago",
         session.id,
-        session.mission,
+        crate::shown::mission_word(session.mission),
         session.role,
         session.host,
         session.state(now),
@@ -492,10 +519,16 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             // A session of a mission placed elsewhere (a leftover of a done mission, or a
             // mission that waits on a question) is not a row here.
             .filter(|session| {
-                snapshot.places.get(&session.mission.to_string()) == Some(&Section::Running)
+                session
+                    .mission
+                    .and_then(|mission| snapshot.places.get(&mission.to_string()))
+                    == Some(&Section::Running)
             })
             .map(|session| {
-                let mission = session.mission.to_string();
+                let mission = session
+                    .mission
+                    .map(|mission| mission.to_string())
+                    .unwrap_or_default();
                 Item {
                     id: session.id.to_string(),
                     text: running_text(session, now),
@@ -543,12 +576,14 @@ pub fn items(snapshot: &Snapshot, section: Section, now: Timestamp) -> Vec<Item>
             .chain(snapshot.orphans.iter().map(|mission| Item {
                 id: mission.mission.id.to_string(),
                 text: format!(
-                    "{}  {:<9} {}  {}  minifactory run {}",
+                    "{}  {:<9} {}  {}  {}",
                     mission.mission.id,
                     mission.state,
                     orphan_note(mission),
                     mission.mission.title,
-                    mission.mission.id
+                    snapshot
+                        .next_command(&mission.mission.id.to_string())
+                        .unwrap_or_default()
                 ),
                 label: mission.mission.id.to_string(),
                 title: orphan_note(mission),
@@ -597,7 +632,7 @@ pub fn count(snapshot: &Snapshot, section: Section) -> usize {
     }
 }
 
-/// How many missions NEEDS YOU holds, each once however many rows it has (a question, a
+/// How many missions Needs you holds, each once however many rows it has (a question, a
 /// held row, an orphan row), plus each item that waits on the human and belongs to no
 /// mission: a proposed decision counts as one. The one answer of `status`, `view` and
 /// `view --all` (NB-0214).
@@ -634,7 +669,10 @@ fn length(snapshot: &Snapshot, section: Section) -> usize {
                 .running
                 .iter()
                 .filter(|session| {
-                    snapshot.places.get(&session.mission.to_string()) == Some(&Section::Running)
+                    session
+                        .mission
+                        .and_then(|mission| snapshot.places.get(&mission.to_string()))
+                        == Some(&Section::Running)
                 })
                 .count()
                 + snapshot.unattended.len()
@@ -657,7 +695,12 @@ fn log_block(snapshot: &Snapshot, store: &Store, id: &str) -> String {
     let session = snapshot
         .running
         .iter()
-        .filter(|session| session.id.to_string() == id || session.mission.to_string() == id)
+        .filter(|session| {
+            session.id.to_string() == id
+                || session
+                    .mission
+                    .is_some_and(|mission| mission.to_string() == id)
+        })
         .max_by_key(|session| (session.started_at, session.id));
     let Some(session) = session else {
         return String::new();
@@ -671,18 +714,6 @@ fn log_block(snapshot: &Snapshot, store: &Store, id: &str) -> String {
         block.push_str(&format!("  {line}\n"));
     }
     block
-}
-
-/// A detail cut into what `show` prints and the block of log lines that ends
-/// it: its title line and its lines.
-pub fn split_log(text: &str) -> (&str, Option<(&str, Vec<&str>)>) {
-    let Some(at) = text.rfind(&format!("\n{LOG_TITLE}")) else {
-        return (text, None);
-    };
-    let (main, block) = text.split_at(at);
-    let mut lines = block.trim_start_matches('\n').lines();
-    let title = lines.next().unwrap_or_default();
-    (main, Some((title, lines.collect())))
 }
 
 /// What Enter opens: the text of the board part of `show` for a mission (`board_in`), of `show` for anything else, read

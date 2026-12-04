@@ -75,14 +75,25 @@ fn declare(
     Ok(output)
 }
 
-/// The hash of the files given, computed here so an agent never types one.
-fn hash(input: &str, files: &[PathBuf]) -> Result<ContentHash> {
+/// The hash of the files given, computed here so an agent never types one. With
+/// `committed`, only of files that `HEAD` holds as they are.
+fn hash(input: &str, files: &[PathBuf], committed: bool) -> Result<ContentHash> {
     let store = crate::init::open()?;
-    store.content_hash(files).map_err(|err| {
+    let hashed = if committed {
+        store.committed_content_hash(files)
+    } else {
+        store.content_hash(files)
+    };
+    hashed.map_err(|err| {
         Failure::new(
             format!("cannot hash the files given for {input}"),
             &err,
-            Some("give files or directories of the working tree to --files".to_owned()),
+            Some(if committed {
+                "give files or directories of the working tree to --files, and git commit them first"
+            } else {
+                "give files or directories of the working tree to --files"
+            }
+            .to_owned()),
         )
         .into()
     })
@@ -97,7 +108,7 @@ pub fn start(input: &str) -> Result<Output> {
 
 pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
     let actor = owned_by(Role::Coder, "milestone tests-written")?;
-    let tests = hash(input, files)?;
+    let tests = hash(input, files, true)?;
     declare(
         actor,
         input,
@@ -113,7 +124,7 @@ pub fn tests_written(input: &str, files: &[PathBuf]) -> Result<Output> {
 
 pub fn implementation_done(input: &str, files: &[PathBuf]) -> Result<Output> {
     let actor = owned_by(Role::Coder, "milestone implementation-done")?;
-    let tree = hash(input, files)?;
+    let tree = hash(input, files, false)?;
     declare(
         actor,
         input,

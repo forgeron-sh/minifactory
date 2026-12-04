@@ -88,3 +88,44 @@ fn launching_a_session_for_none_or_several_missions_is_a_usage_error_exit_2() {
     let human = run_form(&repo.path, "human", &["run", "A", "B", "--launch", "coder"]);
     assert_eq!(human.code, 2, "{}", human.stderr);
 }
+
+/// DEC-0053 (NB-0199): a malformed identifier is a usage error, a missing one a failure.
+#[test]
+fn a_malformed_identifier_exits_2_and_a_missing_one_exits_1() {
+    let repo = Repo::new();
+    let before = state_of(&repo.path);
+    for args in [
+        &["show", "nonsense"][..],
+        &["show", "MIS-9"],
+        &["log", "nonsense"],
+        &["logs", "nonsense"],
+        &["diff", "nonsense"],
+        &["worktree", "nonsense"],
+        &["run", "nonsense"],
+        &["run", "MIS-9"],
+        &["list", "sessions", "--mission", "nonsense"],
+    ] {
+        let run = repo.run(args);
+        let line = run.assert_usage_error();
+        assert!(line.contains("fix:"), "{args:?}: {line}");
+        assert_eq!(run.stdout, "", "{args:?}");
+    }
+    let run = repo.run(&["show", "MIS-0042"]);
+    run.assert_one_line_error();
+    let run = repo.run(&["list", "sessions", "--mission", "MIS-0042"]);
+    let line = run.assert_one_line_error();
+    assert!(line.contains("MIS-0042"), "{line}");
+    assert_eq!(run.stdout, "", "no `none sessions` for a missing mission");
+    assert_eq!(state_of(&repo.path), before);
+}
+
+#[test]
+fn a_missing_argument_names_itself() {
+    let repo = Repo::new();
+    let run = repo.run(&["run"]);
+    let line = run.assert_usage_error();
+    assert!(line.contains("<MIS-ID>"), "{line}");
+    let run = repo.run(&["show"]);
+    let line = run.assert_usage_error();
+    assert!(line.contains('<'), "{line}");
+}

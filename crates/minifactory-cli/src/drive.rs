@@ -434,6 +434,63 @@ pub fn read_failure(
     }
 }
 
+/// The kind of what refused a save, so a refusal repeated with other words (another list
+/// of files) is the same one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveClass {
+    Refused,
+    Moved,
+    Content,
+    Folder,
+    Missing,
+    Cleaned,
+    /// Any other store error.
+    Store,
+    /// What `save_folder` reads before it asks the store: the folder, its marker.
+    Setup,
+}
+
+/// The kind of `err` as a refusal of a save.
+pub fn save_class(err: &StoreError) -> SaveClass {
+    match err {
+        StoreError::DriveRefused { .. } => SaveClass::Refused,
+        StoreError::DriveMoved { .. } => SaveClass::Moved,
+        StoreError::DriveContent { .. } => SaveClass::Content,
+        StoreError::DriveFolder { .. } => SaveClass::Folder,
+        StoreError::Missing { .. } => SaveClass::Missing,
+        StoreError::DriveCleaned { .. } => SaveClass::Cleaned,
+        StoreError::Git { .. }
+        | StoreError::Corrupt { .. }
+        | StoreError::Invalid { .. }
+        | StoreError::Board(_)
+        | StoreError::Refused(_)
+        | StoreError::Conflict { .. }
+        | StoreError::Exhausted(_)
+        | StoreError::Transport { .. }
+        | StoreError::Rejected { .. }
+        | StoreError::WorktreeHeld { .. }
+        | StoreError::WorktreeDirty { .. }
+        | StoreError::MergeDetached
+        | StoreError::MergeOntoMissionBranch { .. }
+        | StoreError::MissionBranchMissing { .. }
+        | StoreError::MergeConflict { .. }
+        | StoreError::BaseDirty { .. }
+        | StoreError::BaseMoved { .. }
+        | StoreError::NeedsGroup { .. }
+        | StoreError::CounterLowered { .. }
+        | StoreError::NotAllocated { .. }
+        | StoreError::Locked { .. }
+        | StoreError::NoRepository { .. }
+        | StoreError::NotARemote { .. }
+        | StoreError::UnreadableItem { .. }
+        | StoreError::Unhashable { .. }
+        | StoreError::WrongRecord { .. }
+        | StoreError::NoSuchSave { .. }
+        | StoreError::NotCleanable(_)
+        | StoreError::CleanNotPushed { .. } => SaveClass::Store,
+    }
+}
+
 /// Why a save failed, with the command that fixes it.
 pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
     let what = format!("cannot save {id}");
@@ -512,9 +569,9 @@ pub fn save_failure(id: DriveId, actor: Actor, err: &StoreError) -> Failure {
 
 /// The session an agent runs in, from `MINIFACTORY_SESSION`, and the initiative of that
 /// session's mission. A variable that is missing, is no identifier, names no session or
-/// names a session whose mission cannot be read binds the agent to nothing, which is the
-/// safe answer: no session, no initiative.
-fn bound_to(store: &Store) -> (Option<SessionId>, Option<InitiativeId>) {
+/// names a session of another role or whose mission cannot be read binds the agent to
+/// nothing, which is the safe answer: no session, no initiative.
+fn bound_to(store: &Store, role: Role) -> (Option<SessionId>, Option<InitiativeId>) {
     let from = crate::question::FromSession {
         what: String::new(),
         subject: "a drive save",
@@ -526,9 +583,19 @@ fn bound_to(store: &Store) -> (Option<SessionId>, Option<InitiativeId>) {
     let Ok(Some(session)) = store.read::<Session>(id) else {
         return (None, None);
     };
-    let initiative = match store.read::<MissionSnapshot>(session.snapshot.mission) {
-        Ok(Some(mission)) => mission.snapshot.mission.initiative,
-        Ok(None) | Err(_) => None,
+    // A session of another role is not this agent's: binding to it would lend the agent
+    // that session's drive and initiative (DEC-0053).
+    if session.snapshot.role != role {
+        return (None, None);
+    }
+    // The steward's session has no mission, so no initiative either.
+    let initiative = match session
+        .snapshot
+        .mission
+        .map(|mission| store.read::<MissionSnapshot>(mission))
+    {
+        Some(Ok(Some(mission))) => mission.snapshot.mission.initiative,
+        Some(Ok(None) | Err(_)) | None => None,
     };
     (Some(id), initiative)
 }
@@ -540,7 +607,7 @@ pub(crate) fn may_save_as(store: &Store, drive: &Drive, actor: Actor) -> bool {
     let role = role_of(actor);
     match drive.scope {
         Scope::Initiative | Scope::Session if !role.is_human() => {
-            let (session, initiative) = bound_to(store);
+            let (session, initiative) = bound_to(store, role);
             drive.may_save_from(role, session, initiative)
         }
         Scope::Project | Scope::Initiative | Scope::Mission | Scope::Session => {
@@ -585,13 +652,24 @@ pub fn save_folder(
     actor: Actor,
     message: &str,
 ) -> Result<Saved, Failure> {
+    save_folder_classed(writer, id, actor, message).map_err(|(_, failure)| failure)
+}
+
+/// [`save_folder`], with the kind of what refused the save, for a caller that says it once.
+pub fn save_folder_classed(
+    writer: &Writer<'_>,
+    id: DriveId,
+    actor: Actor,
+    message: &str,
+) -> Result<Saved, (SaveClass, Failure)> {
+    let setup = |failure| (SaveClass::Setup, failure);
     let store = writer.store();
-    let folder = folder(store, id)?;
-    let expected = restored_at(store, id)?;
+    let folder = folder(store, id).map_err(setup)?;
+    let expected = restored_at(store, id).map_err(setup)?;
     let saved = writer
         .save_drive(id, &folder, role_of(actor), expected, message)
-        .map_err(|err| save_failure(id, actor, &err))?;
-    record(store, id, Some(saved.head))?;
+        .map_err(|err| (save_class(&err), save_failure(id, actor, &err)))?;
+    record(store, id, Some(saved.head)).map_err(setup)?;
     Ok(saved)
 }
 

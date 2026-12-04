@@ -1,7 +1,7 @@
 +++
 id = "MIS-0104"
 title = "View: six themes, three icon sets and the Settings page, kept in view.toml"
-status = "ready"
+status = "done"
 lane = "light"
 difficulty = "medium"
 model = "sonnet"

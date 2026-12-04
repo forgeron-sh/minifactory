@@ -4,17 +4,17 @@ use anyhow::Result;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
-use minifactory_model::note::NoteLink;
+use minifactory_model::note::{NoteBase, NoteLink};
 use minifactory_model::plain_note::Note;
 use minifactory_model::risk::Risk;
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     AlertId, DebtId, Decision, DecisionId, DefectId, Drive, DriveId, EntityId, EntityKind, FixId,
-    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Scope, Session, SessionId,
-    TrapId, parse_state,
+    FixSnapshot, Initiative, InitiativeId, MilestoneId, MilestoneSnapshot, Mission, MissionEvent,
+    MissionId, MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Role, Scope,
+    Session, SessionId, Timestamp, TrapId, parse_state,
 };
-use minifactory_store::{Logged, RecordOf, Store, StoreError};
+use minifactory_store::{Logged, Record, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -78,6 +78,7 @@ fn filters(
                     err,
                     Some(format!("minifactory list {list} --mission <MIS-ID>")),
                 )
+                .usage_error()
             })?)
         }
         Some(value) => {
@@ -178,6 +179,10 @@ pub fn list(
 ) -> Result<Output> {
     let filters = filters(kind, state, mission)?;
     let store = crate::init::open()?;
+    // A well-formed mission that does not exist is a failure, not an empty list.
+    if let Some(id) = filters.mission {
+        shown::read::<MissionSnapshot>(&store, id)?;
+    }
     let Listed {
         snapshots: rows,
         strays,
@@ -193,7 +198,7 @@ pub fn list(
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
         EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
         EntityKind::Session => {
-            listed_rows::<Session>(&store, filters, |snapshot| Some(snapshot.mission))?
+            listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
         EntityKind::Question => {
             listed_rows::<Question>(&store, filters, |snapshot| snapshot.mission)?
@@ -439,14 +444,26 @@ fn links_of_mission(store: &Store, snapshot: &MissionSnapshot) -> Result<Vec<Lin
     Ok(links)
 }
 
+/// The missions of `missions` that name the initiative, in their order: what `show` of an
+/// initiative lists, and what the view counts for its progress.
+pub(crate) fn missions_of<'a>(
+    missions: impl IntoIterator<Item = &'a MissionSnapshot>,
+    initiative: InitiativeId,
+) -> Vec<&'a MissionSnapshot> {
+    missions
+        .into_iter()
+        .filter(|mission| mission.mission.initiative == Some(initiative))
+        .collect()
+}
+
 /// The missions that name an initiative, in identifier order, read from the missions (the
-/// initiative holds no list, DEC-0048), then the live notes of its scope. A mission that cannot be read is left out,
+/// initiative holds no list, DEC-0048), the notes it gathers (DEC-0051), its drives, then
+/// the live notes of its scope. A mission that cannot be read is left out,
 /// as `list` leaves it to its strays.
 fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>, Failure> {
     let Listed { snapshots, .. } = listed::<MissionSnapshot>(store)?;
-    let missions = snapshots
-        .iter()
-        .filter(|mission| mission.mission.initiative == Some(snapshot.id))
+    let missions = missions_of(&snapshots, snapshot.id)
+        .into_iter()
         .map(|mission| Link {
             relation: "mission",
             row: Row::of(mission),
@@ -461,25 +478,43 @@ fn links_of_initiative(store: &Store, snapshot: &Initiative) -> Result<Vec<Link>
             row: Row::of(drive),
         })
         .collect::<Vec<_>>();
-    // Then its live notes and open questions, in the order of `notes` (DEC-0048).
+    // The notes it gathers, in the order given (DEC-0051), in any status.
+    let mut gathered = Vec::new();
+    for id in &snapshot.links {
+        if let Some(entry) = crate::notes::find(store, *id)? {
+            let (relation, row) = entry.row();
+            gathered.push(Link { relation, row });
+        }
+    }
+    // Then its live notes and open questions, in the order of `notes` (DEC-0048); one it
+    // also gathers is printed once, among the gathered.
     let notes = crate::notes::live_at(
         store,
         minifactory_model::note::NoteScope::Initiative(snapshot.id),
     )?
     .iter()
+    .filter(|entry| !snapshot.links.iter().any(|id| id.to_string() == entry.id))
     .map(|entry| {
         let (relation, row) = entry.row();
         Link { relation, row }
     })
     .collect::<Vec<_>>();
-    Ok(missions.chain(drives).chain(notes).collect())
+    Ok(missions
+        .chain(gathered)
+        .chain(drives)
+        .chain(notes)
+        .collect())
 }
 
 /// A session's mission, then each drive of scope `session` that names it, in identifier
 /// order (DEC-0052): the drive `run` made with it, which a session recorded before that
 /// has none of.
 fn links_of_session(store: &Store, snapshot: &Session) -> Result<Vec<Link>, Failure> {
-    let mut links = vec![link::<MissionSnapshot>(store, "mission", snapshot.mission)];
+    // The steward's session has no mission to link (DEC-0051).
+    let mut links = Vec::new();
+    if let Some(mission) = snapshot.mission {
+        links.push(link::<MissionSnapshot>(store, "mission", mission));
+    }
     let Listed { snapshots, .. } = listed::<Drive>(store)?;
     links.extend(
         snapshots
@@ -646,35 +681,60 @@ fn entity_forms(
     (plain, human)
 }
 
-/// A mission's touches, as `show` prints them: always, so a mission without any says so.
-fn touches(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
-    let touches = &snapshot.mission.touches;
-    let line = if touches.is_empty() {
-        "none".to_owned()
-    } else {
-        touches.join(", ")
-    };
+/// A mission's touches as `show` has them in its plain and JSON forms: always, so a
+/// mission without any says so.
+fn touches(snapshot: &MissionSnapshot) -> serde_json::Map<String, Value> {
     let mut fields = serde_json::Map::new();
-    fields.insert("touches".to_owned(), json!(touches));
-    (format!("touches: {line}"), fields)
+    fields.insert("touches".to_owned(), json!(snapshot.mission.touches));
+    fields
 }
 
-/// A mission's lane, difficulty and model, as `show` prints them (DEC-0029): each `none`
-/// in the text and `null` in JSON when a mission created before them lacks it.
-fn mission_fields(snapshot: &MissionSnapshot) -> (String, serde_json::Map<String, Value>) {
+/// A mission's lane, difficulty and model as `show` has them in its plain and JSON forms
+/// (DEC-0029): `null` when a mission created before them lacks it.
+fn mission_fields(snapshot: &MissionSnapshot) -> serde_json::Map<String, Value> {
     let mission = &snapshot.mission;
-    let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
-    let line = format!(
-        "lane: {}, difficulty: {}, model: {}",
-        word(mission.lane.map(|lane| lane.to_string())),
-        word(mission.difficulty.map(|difficulty| difficulty.to_string())),
-        word(mission.model.as_ref().map(ToString::to_string)),
-    );
     let mut fields = serde_json::Map::new();
     fields.insert("lane".to_owned(), json!(mission.lane));
     fields.insert("difficulty".to_owned(), json!(mission.difficulty));
     fields.insert("model".to_owned(), json!(mission.model));
-    (line, fields)
+    fields
+}
+
+/// The rows `show` prints for a mission in the human form: the name of each field and its
+/// value, as the prototype of DEC-0041 shows its properties.
+fn mission_rows(snapshot: &MissionSnapshot) -> Vec<(&'static str, String)> {
+    let mission = &snapshot.mission;
+    let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
+    let touches = if mission.touches.is_empty() {
+        "none".to_owned()
+    } else {
+        mission.touches.join("  ")
+    };
+    vec![
+        ("touches", touches),
+        ("lane", word(mission.lane.map(|lane| lane.to_string()))),
+        (
+            "difficulty",
+            word(mission.difficulty.map(|difficulty| difficulty.to_string())),
+        ),
+        (
+            "model",
+            word(mission.model.as_ref().map(ToString::to_string)),
+        ),
+    ]
+}
+
+/// [`mission_rows`] as lines of the human form: the name dimmed in a column as wide as the
+/// longest name and two spaces, then the value in normal text.
+fn mission_row_lines(snapshot: &MissionSnapshot) -> Vec<String> {
+    let name_width = "difficulty".len();
+    mission_rows(snapshot)
+        .into_iter()
+        .map(|(name, value)| {
+            let cell = format!("{name:<name_width$}  ");
+            format!("{}{value}", crate::ui::paint(crate::ui::Tone::Dim, &cell))
+        })
+        .collect()
 }
 
 /// The failure for a note type given to `list` or `search --type`, which the parser does
@@ -707,6 +767,120 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
     }
 }
 
+/// A note as the view's ticket shows it: its body, who wrote it, the properties of its
+/// type and what it links to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteView {
+    pub(crate) body: String,
+    pub(crate) author: String,
+    /// The type's properties in the order of DEC-0046, `none` where the note has no value.
+    pub(crate) properties: Vec<(&'static str, String)>,
+    pub(crate) links: Vec<NoteLinkView>,
+}
+
+/// One link of a note, as a line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NoteLinkView {
+    pub(crate) text: String,
+    /// The record whose ticket the link opens, when it names one.
+    pub(crate) opens: Option<String>,
+}
+
+fn note_view(
+    store: &Store,
+    base: &NoteBase,
+    properties: Vec<(&'static str, Option<&'static str>)>,
+) -> NoteView {
+    NoteView {
+        body: base.body.clone(),
+        author: base.author.role.as_str().to_owned(),
+        properties: properties
+            .into_iter()
+            .map(|(name, value)| (name, value.unwrap_or("none").to_owned()))
+            .collect(),
+        links: link_views(store, &base.links),
+    }
+}
+
+/// The links of a note or of a question as the view's ticket words them, one line each: an
+/// entity as its row, a drive file as `DRV-ID:path`, a file of the code as `path at commit`.
+pub(crate) fn link_views(store: &Store, links: &[NoteLink]) -> Vec<NoteLinkView> {
+    links
+        .iter()
+        .map(|link| match link {
+            NoteLink::Entity(entity) => {
+                let row = entity_link(store, "about", *entity).row;
+                NoteLinkView {
+                    text: format!("{}  {}", row.id, row.title),
+                    opens: Some(entity.to_string()),
+                }
+            }
+            NoteLink::Drive { drive, path } => NoteLinkView {
+                text: format!("{drive}:{path}"),
+                opens: Some(drive.to_string()),
+            },
+            NoteLink::Code { path, commit } => NoteLinkView {
+                text: format!("{path} at {commit}"),
+                opens: None,
+            },
+        })
+        .collect()
+}
+
+/// The note `id` as its ticket shows it; none when `id` is not a note of one of the six
+/// types. The properties are those `notes` lists for each type (DEC-0046).
+pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteView>, Failure> {
+    Ok(match id {
+        EntityId::Debt(id) => {
+            let note = shown::read::<Debt>(store, id)?;
+            let properties = vec![
+                ("priority", note.priority.map(|value| value.as_str())),
+                ("effort", note.effort.map(|value| value.as_str())),
+            ];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Defect(id) => {
+            let note = shown::read::<Defect>(store, id)?;
+            let properties = vec![
+                ("severity", note.severity.map(|value| value.as_str())),
+                ("effort", note.effort.map(|value| value.as_str())),
+                ("evidence", note.evidence.map(|value| value.as_str())),
+                ("actor", note.actor.map(|value| value.as_str())),
+            ];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Risk(id) => {
+            let note = shown::read::<Risk>(store, id)?;
+            let properties = vec![
+                ("severity", note.severity.map(|value| value.as_str())),
+                ("actor", note.actor.map(|value| value.as_str())),
+            ];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Note(id) => {
+            let note = shown::read::<Note>(store, id)?;
+            Some(note_view(store, &note.base, Vec::new()))
+        }
+        EntityId::Trap(id) => {
+            let note = shown::read::<Trap>(store, id)?;
+            Some(note_view(store, &note.base, Vec::new()))
+        }
+        EntityId::Alert(id) => {
+            let note = shown::read::<Alert>(store, id)?;
+            let properties = vec![("level", Some(note.level.as_str()))];
+            Some(note_view(store, &note.base, properties))
+        }
+        EntityId::Mission(_)
+        | EntityId::Milestone(_)
+        | EntityId::Fix(_)
+        | EntityId::Decision(_)
+        | EntityId::Drive(_)
+        | EntityId::Session(_)
+        | EntityId::Question(_)
+        | EntityId::Initiative(_) => None,
+    })
+}
+
 /// `show` of a note: its fields, and a `link` line for each entity it is about.
 fn note_shown<S: crate::notes::Noted>(store: &Store, id: S::Id) -> Result<Output> {
     shown::<S>(
@@ -735,18 +909,25 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
     let id = shown::parse_any(input)?;
     match id {
         EntityId::Mission(id) => {
+            let mut rows = Vec::new();
             let entity = shown::<MissionSnapshot>(store, id, links_of_mission, |_, snapshot| {
-                let (touches_line, mut fields) = touches(snapshot);
-                let (fields_line, more) = mission_fields(snapshot);
-                fields.extend(more);
-                let mut line = format!("{touches_line}\n{fields_line}");
+                let mut fields = touches(snapshot);
+                fields.extend(mission_fields(snapshot));
+                rows = mission_row_lines(snapshot);
                 // Only a mission a rule proposed has one: the others print what they did.
+                let mut line = String::new();
                 if let Some(rule) = &snapshot.mission.rule {
-                    line.push_str(&format!("\nrule: {rule}"));
+                    line = format!("rule: {rule}");
                     fields.insert("rule".to_owned(), json!(rule.as_str()));
                 }
                 Some((line, fields))
             })?;
+            // The rows go under the two header lines, before the rule's line and the body:
+            // the human form of the detail dims a whole line, and a row dims its name only.
+            let mut human = entity.human_lines().to_vec();
+            let at = human.len().min(2);
+            human.splice(at..at, rows);
+            let entity = entity.with_human(human);
             let board = board_in(store, &id.to_string())?;
             Ok(board_then_entity(board, &entity))
         }
@@ -793,7 +974,11 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
             },
         ),
         EntityId::Session(id) => shown::<Session>(store, id, links_of_session, |_, snapshot| {
-            let (line, fields) = shown::session_detail(snapshot);
+            let (line, mut fields) = shown::session_detail(snapshot);
+            // Only `show` has it: a row of `list sessions` is unchanged.
+            if let Some(round) = snapshot.round {
+                fields.insert("round".to_owned(), json!(round));
+            }
             Some((format!("session: {line}"), fields))
         }),
         EntityId::Question(id) => shown::<Question>(
@@ -960,6 +1145,32 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
     }
 }
 
+/// An event of a mission as the view's Activity tab shows it: its record as the model
+/// types it, so the tab can say it in words, and what `log` prints beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct EventLine {
+    pub(crate) at: Timestamp,
+    pub(crate) head: String,
+    /// Who wrote the commit; none when it names no role.
+    pub(crate) actor: Option<Role>,
+    pub(crate) record: Record<Mission, MissionEvent>,
+}
+
+/// The events of the mission `id`, oldest first, as `log MIS-ID` reads them.
+pub(crate) fn mission_events(store: &Store, id: MissionId) -> Result<Vec<EventLine>, Failure> {
+    Ok(store
+        .log::<MissionSnapshot>(id)
+        .map_err(|err| shown::unreadable(&id, &err))?
+        .into_iter()
+        .map(|logged| EventLine {
+            at: logged.at,
+            head: logged.head.to_string(),
+            actor: logged.actor,
+            record: logged.record,
+        })
+        .collect())
+}
+
 /// Every entity of every type, skipping the refs the store skips.
 fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     fn ids<I: NumberedId>(
@@ -1042,7 +1253,7 @@ fn sessions_of(store: &Store, mission: MissionId) -> Result<Vec<SessionRow>, Fai
     let mut rows = Vec::new();
     for id in listing.ids {
         if let Ok(Some(entry)) = store.read::<Session>(id)
-            && entry.snapshot.mission == mission
+            && entry.snapshot.mission == Some(mission)
         {
             let mut row = Row::of(&entry.snapshot);
             row.detail = Some(shown::session_detail(&entry.snapshot));
@@ -1371,14 +1582,22 @@ mod tests {
     use minifactory_store::Logged;
     use serde_json::{Value, json};
 
-    use super::{Event, mission_fields};
+    use super::{Event, mission_fields, mission_rows};
 
     /// A mission created before the fields has none, and `show` says so.
     #[test]
     fn a_mission_without_the_fields_shows_none_and_null() {
         let snapshot = MissionSnapshot::new(Mission::new(MissionId::new(1), "Older"));
-        let (line, fields) = mission_fields(&snapshot);
-        assert_eq!(line, "lane: none, difficulty: none, model: none");
+        let fields = mission_fields(&snapshot);
+        assert_eq!(
+            mission_rows(&snapshot),
+            [
+                ("touches", "none".to_owned()),
+                ("lane", "none".to_owned()),
+                ("difficulty", "none".to_owned()),
+                ("model", "none".to_owned()),
+            ]
+        );
         assert_eq!(fields.get("lane"), Some(&json!(null)));
         assert_eq!(fields.get("difficulty"), Some(&json!(null)));
         assert_eq!(fields.get("model"), Some(&json!(null)));

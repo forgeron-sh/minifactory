@@ -592,3 +592,171 @@ fn a_session_the_model_refuses_leaves_its_drive_uncreated() {
     assert!(matches!(err, StoreError::Invalid { .. }), "{err:?}");
     assert_eq!(repo.minifactory_refs(), before);
 }
+
+// MIS-0091 milestone 1: the steward's session is bound to the project, with no mission.
+
+fn steward_session(n: u32) -> Session {
+    Session::for_steward(ses(n), "laptop", at(START), 300).unwrap()
+}
+
+fn steward_drive(drive: u32, n: u32) -> Drive {
+    Drive::for_session(drv(drive), ses(n).to_string(), ses(n), Role::Steward)
+}
+
+#[test]
+fn a_steward_session_is_stored_without_a_mission_and_reads_back_equal() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let writer = store.writer().unwrap();
+    writer
+        .create_session_with_drive(&steward_session(1), &steward_drive(1, 1), HUMAN_ACTOR)
+        .unwrap();
+    drop(writer);
+    let read = store.read::<Session>(ses(1)).unwrap().unwrap();
+    assert_eq!(read.snapshot, steward_session(1));
+    assert_eq!(read.snapshot.mission, None);
+    assert_eq!(store.verify::<Session>(ses(1)).unwrap(), None);
+    assert_eq!(store.verify::<Drive>(drv(1)).unwrap(), None);
+}
+
+#[test]
+fn a_session_the_model_refuses_for_its_mission_is_not_stored() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let mut with_mission = steward_session(1);
+    with_mission.mission = Some(mis(1));
+    let mut without = session(1);
+    without.mission = None;
+    for refused in [with_mission, without] {
+        let before = repo.ref_target(&ref_of(ses(1)));
+        assert!(
+            store
+                .append::<Session>(ses(1), None, &Record::Created(refused), HUMAN_ACTOR)
+                .is_err()
+        );
+        assert_eq!(repo.ref_target(&ref_of(ses(1))), before);
+    }
+}
+
+#[test]
+fn a_steward_sessions_drive_is_bound_to_nothing_and_belongs_to_no_mission() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated(&store);
+    let writer = store.writer().unwrap();
+    writer
+        .create_session_with_drive(&steward_session(1), &steward_drive(1, 1), HUMAN_ACTOR)
+        .unwrap();
+    drop(writer);
+    // No mission lists it among its session drives.
+    for mission in 1..=3 {
+        assert_eq!(store.session_drives(mis(mission)).unwrap(), []);
+    }
+}
+
+/// A steward session SES-0001 (with `events` after it) and its drive DRV-0001, saved once.
+fn steward_with_content(repo: &Repo, events: &[SessionEvent]) {
+    let store = repo.store();
+    allocated(&store);
+    let writer = store.writer().unwrap();
+    writer
+        .create_session_with_drive(&steward_session(1), &steward_drive(1, 1), HUMAN_ACTOR)
+        .unwrap();
+    drop(writer);
+    let mut head = store.head(ses(1)).unwrap();
+    for event in events {
+        head = Some(
+            store
+                .append::<Session>(ses(1), head, &Record::Event(event.clone()), HUMAN_ACTOR)
+                .unwrap(),
+        );
+    }
+    let folder = repo.path.with_extension("content");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("notes.md"), b"# Notes\n").unwrap();
+    store
+        .save_drive(drv(1), &folder, Role::Steward, None, "first")
+        .unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+fn assert_steward_drive_cleaned(repo: &Repo) {
+    let store = repo.store();
+    let outcomes = store
+        .clean_drives(&[drv(1)], at(START + 10), None, HUMAN_ACTOR)
+        .unwrap();
+    assert!(matches!(outcomes[0].1, Ok(Some(_))), "{outcomes:?}");
+    let drive = store.read::<Drive>(drv(1)).unwrap().unwrap().snapshot;
+    assert_eq!(drive.cleaned, Some(at(START + 10)));
+    assert_eq!(repo.ref_target(&layout::content_ref(drv(1))), None);
+}
+
+#[test]
+fn a_running_steward_sessions_drive_is_cleaned_by_the_human() {
+    let repo = Repo::new();
+    steward_with_content(&repo, &[]);
+    assert_steward_drive_cleaned(&repo);
+}
+
+#[test]
+fn an_ended_steward_sessions_drive_is_cleaned_by_the_human() {
+    let repo = Repo::new();
+    let ended = SessionEvent::Ended {
+        at: at(START + 5),
+        how: Ending::Exited { code: 0 },
+    };
+    steward_with_content(&repo, &[ended]);
+    assert_steward_drive_cleaned(&repo);
+}
+
+#[test]
+fn a_lost_steward_sessions_drive_is_cleaned_by_the_human() {
+    let repo = Repo::new();
+    steward_with_content(
+        &repo,
+        &[SessionEvent::Lost {
+            at: at(START + 3 * 300),
+        }],
+    );
+    assert_steward_drive_cleaned(&repo);
+}
+
+#[test]
+fn a_steward_sessions_drive_is_cleaned_once_and_the_second_clean_is_refused() {
+    let repo = Repo::new();
+    steward_with_content(&repo, &[]);
+    assert_steward_drive_cleaned(&repo);
+    let before = repo.minifactory_refs();
+    let err = repo
+        .store()
+        .clean_drive(drv(1), at(START + 20), None, HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(err.to_string().contains("cleaned"), "{err}");
+    assert_eq!(repo.minifactory_refs(), before);
+}
+
+#[test]
+fn a_session_drive_whose_session_does_not_exist_is_still_refused_even_for_the_steward() {
+    let repo = Repo::new();
+    let store = repo.store();
+    allocated_up_to(&store, drv(1));
+    store
+        .append::<Drive>(
+            drv(1),
+            None,
+            &Record::Created(steward_drive(1, 7)),
+            HUMAN_ACTOR,
+        )
+        .unwrap();
+    let before = repo.minifactory_refs();
+    let err = store
+        .clean_drive(drv(1), at(START + 10), None, HUMAN_ACTOR)
+        .unwrap_err();
+    assert!(
+        matches!(&err, StoreError::NotCleanable(text) if text.to_string().contains("session")),
+        "{err:?}"
+    );
+    assert_eq!(repo.minifactory_refs(), before);
+}

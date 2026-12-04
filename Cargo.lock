@@ -1387,6 +1387,7 @@ dependencies = [
  "similar",
  "tempfile",
  "toml",
+ "unicode-width",
 ]
 
 [[package]]

@@ -21,22 +21,25 @@ pub enum Role {
     Coder,
     Reviewer,
     Fixer,
+    /// Launched by `run --steward`, bound to the project and not to a mission (DEC-0051).
+    Steward,
     Human(HumanForm),
 }
 
 impl Role {
-    pub const ALL: [Role; 5] = [
+    pub const ALL: [Role; 6] = [
         Role::Author,
         Role::Coder,
         Role::Reviewer,
         Role::Fixer,
+        Role::Steward,
         Role::Human(HumanForm::Terminal),
     ];
 
     pub const fn is_human(self) -> bool {
         match self {
             Role::Human(HumanForm::Terminal) => true,
-            Role::Author | Role::Coder | Role::Reviewer | Role::Fixer => false,
+            Role::Author | Role::Coder | Role::Reviewer | Role::Fixer | Role::Steward => false,
         }
     }
 
@@ -46,6 +49,7 @@ impl Role {
             Role::Coder => "coder",
             Role::Reviewer => "reviewer",
             Role::Fixer => "fixer",
+            Role::Steward => "steward",
             Role::Human(HumanForm::Terminal) => "human",
         }
     }

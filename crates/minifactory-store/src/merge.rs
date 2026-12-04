@@ -280,10 +280,16 @@ impl Store {
         if self.commit_of(&branch_ref)?.is_none() {
             return Ok(false);
         }
-        let head = self
-            .git_output("rev-parse", &["--symbolic-full-name", "HEAD"])?
-            .trim()
-            .to_owned();
+        // `symbolic-ref` reads HEAD without resolving it, so a branch with no commit
+        // yet is a base like another, and not merged. A detached HEAD makes the quiet
+        // form exit with no output at all, which `Rejected` carries as "no output".
+        let head = match self.git_output("symbolic-ref", &["-q", "HEAD"]) {
+            Ok(head) => head.trim().to_owned(),
+            Err(StoreError::Rejected { reason, .. }) if reason == "no output" => {
+                return Ok(false);
+            }
+            Err(err) => return Err(err),
+        };
         let Some(base) = head.strip_prefix("refs/heads/") else {
             return Ok(false);
         };

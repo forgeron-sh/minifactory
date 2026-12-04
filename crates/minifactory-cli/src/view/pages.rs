@@ -6,6 +6,7 @@ use minifactory_model::{
     Ending, MissionSnapshot, MissionState, Session, SessionEnd, SessionState, Timestamp,
 };
 
+use super::icons::Icon;
 use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 
 /// The pages this mission builds, in the order of the sidebar.
@@ -13,52 +14,100 @@ use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 pub enum Page {
     Home,
     Inbox,
+    Initiatives,
     Missions,
     Sessions,
+    Drives,
+    Notes,
+    Decisions,
+    Questions,
+    Project,
+    Settings,
 }
 
 impl Page {
-    pub const ALL: [Self; 4] = [Self::Home, Self::Inbox, Self::Missions, Self::Sessions];
+    pub const ALL: [Self; 11] = [
+        Self::Home,
+        Self::Inbox,
+        Self::Initiatives,
+        Self::Missions,
+        Self::Sessions,
+        Self::Drives,
+        Self::Notes,
+        Self::Decisions,
+        Self::Questions,
+        Self::Project,
+        Self::Settings,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::Home => "Home",
             Self::Inbox => "Inbox",
+            Self::Initiatives => "Initiatives",
             Self::Missions => "Missions",
             Self::Sessions => "Sessions",
+            Self::Drives => "Drives",
+            Self::Notes => "Notes",
+            Self::Decisions => "Decisions",
+            Self::Questions => "Questions",
+            Self::Project => "Project",
+            Self::Settings => "Settings",
         }
     }
 
-    /// The glyph of the sidebar's entry.
-    pub const fn glyph(self) -> &'static str {
+    /// The mark of the sidebar's entry.
+    pub const fn glyph(self) -> Icon {
         match self {
-            Self::Home => "⌂",
-            Self::Inbox => "◆",
-            Self::Missions => "◍",
-            Self::Sessions => "▸",
+            Self::Home => Icon::Home,
+            Self::Inbox => Icon::Needs,
+            Self::Initiatives => Icon::Initiative,
+            Self::Missions => Icon::Running,
+            Self::Sessions => Icon::Session,
+            Self::Drives => Icon::Drive,
+            Self::Notes => Icon::Note,
+            Self::Decisions => Icon::Decision,
+            Self::Questions => Icon::Wait,
+            Self::Project => Icon::File,
+            Self::Settings => Icon::Settings,
         }
     }
 
-    /// The key that shows the page, with DEC-0060's numbers: the pages that wait for a
-    /// later mission leave their digits free.
-    pub const fn digit(self) -> char {
+    /// The key that shows the page: DEC-0060's numbers, `0` for Project and `,` for
+    /// Settings (DEC-0098).
+    pub const fn key(self) -> char {
         match self {
             Self::Home => '1',
             Self::Inbox => '2',
+            Self::Initiatives => '3',
             Self::Missions => '4',
             Self::Sessions => '5',
+            Self::Drives => '6',
+            Self::Notes => '7',
+            Self::Decisions => '8',
+            Self::Questions => '9',
+            Self::Project => '0',
+            Self::Settings => ',',
         }
     }
 
-    pub fn from_digit(c: char) -> Option<Self> {
-        Self::ALL.into_iter().find(|page| page.digit() == c)
+    pub fn from_key(c: char) -> Option<Self> {
+        Self::ALL.into_iter().find(|page| page.key() == c)
     }
 
     /// Whether the page can be a board and a list (`t`).
     pub const fn has_layouts(self) -> bool {
         match self {
             Self::Missions | Self::Sessions => true,
-            Self::Home | Self::Inbox => false,
+            Self::Home
+            | Self::Inbox
+            | Self::Initiatives
+            | Self::Drives
+            | Self::Notes
+            | Self::Decisions
+            | Self::Questions
+            | Self::Project
+            | Self::Settings => false,
         }
     }
 
@@ -75,6 +124,20 @@ pub enum Layout {
 }
 
 impl Layout {
+    /// The word `view.toml` keeps.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Board => "board",
+            Self::List => "list",
+        }
+    }
+
+    pub fn parse(key: &str) -> Option<Self> {
+        [Self::Board, Self::List]
+            .into_iter()
+            .find(|layout| layout.key() == key)
+    }
+
     pub const fn other(self) -> Self {
         match self {
             Self::Board => Self::List,
@@ -90,13 +153,16 @@ pub struct Entry {
     pub count: Option<usize>,
 }
 
-/// The sidebar below the project's name: the top pages, the Workshop pages, and the two
-/// counts at the bottom.
+/// The sidebar below the project's name: the top pages, the Workshop and Ledger pages, and
+/// the two counts at the bottom.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sidebar {
     pub project: String,
     pub top: Vec<Entry>,
     pub workshop: Vec<Entry>,
+    pub ledger: Vec<Entry>,
+    /// The line under the project selector, when the project has a fault (DEC-0098).
+    pub warning: Option<String>,
     pub running: usize,
     pub queued: usize,
 }
@@ -110,29 +176,73 @@ pub fn sidebar(snapshot: &Snapshot) -> Sidebar {
             entry(Page::Inbox, Some(count(snapshot, Section::Waiting))),
         ],
         workshop: vec![
+            entry(Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
             entry(Page::Missions, Some(snapshot.missions.len())),
             entry(Page::Sessions, Some(snapshot.sessions.len())),
         ],
-        running: snapshot.running_count(),
+        ledger: vec![
+            entry(Page::Drives, Some(snapshot.ledger.drives.len())),
+            entry(
+                Page::Notes,
+                Some(
+                    snapshot
+                        .ledger
+                        .notes
+                        .iter()
+                        .filter(|note| note.live)
+                        .count(),
+                ),
+            ),
+            entry(Page::Decisions, Some(snapshot.ledger.decisions.len())),
+            entry(
+                Page::Questions,
+                Some(
+                    snapshot
+                        .ledger
+                        .questions
+                        .iter()
+                        .filter(|question| question.answer.is_none())
+                        .count(),
+                ),
+            ),
+            entry(
+                Page::Project,
+                snapshot
+                    .project
+                    .as_ref()
+                    .map(super::project::Project::count)
+                    .filter(|n| *n > 0),
+            ),
+        ],
+        warning: snapshot
+            .project
+            .as_ref()
+            .and_then(super::project::Project::warning),
+        running: snapshot.running.len(),
         queued: snapshot.queued.len(),
     }
 }
 
-/// Home's counts line: what `status` and `view --all` count.
+/// Home's counts line. `need you` and `queued` are what `status` and `view --all` count;
+/// `running` is the live sessions of "Running now", every role included, so the two agree
+/// (DEC-0098); `done` and `abandoned` split the Done section, so they add up to `status`'s
+/// `done`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Counts {
     pub need: usize,
     pub running: usize,
     pub queued: usize,
     pub done: usize,
+    pub abandoned: usize,
 }
 
 pub fn counts(snapshot: &Snapshot) -> Counts {
     Counts {
         need: count(snapshot, Section::Waiting),
-        running: snapshot.running_count(),
+        running: snapshot.running.len(),
         queued: snapshot.queued.len(),
-        done: count(snapshot, Section::Done),
+        done: count(snapshot, Section::Done).saturating_sub(snapshot.abandoned_total),
+        abandoned: snapshot.abandoned_total,
     }
 }
 
@@ -148,6 +258,19 @@ pub struct InboxRow {
     pub short: String,
     pub age: String,
     pub mission: Option<String>,
+}
+
+/// The mark of an Inbox row, from the kind of its identifier.
+pub fn kind_icon(id: &str) -> Icon {
+    match crate::ui::kind_word(id) {
+        "mission" => Icon::Mission,
+        "question" => Icon::Question,
+        "alert" => Icon::Alert,
+        "initiative" => Icon::Initiative,
+        "decision" => Icon::Decision,
+        // What waits on the human and has no glyph of its own.
+        _ => Icon::Needs,
+    }
 }
 
 pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
@@ -200,16 +323,16 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
 }
 
 /// The glyph of a mission's own state, in every column, row, card and ticket (DEC-0060).
-pub const fn mission_glyph(state: MissionState) -> &'static str {
+pub const fn mission_glyph(state: MissionState) -> Icon {
     match state {
-        MissionState::Draft => "◌",
-        MissionState::Ready => "○",
-        MissionState::Running => "◍",
-        MissionState::Review => "◉",
-        MissionState::Done => "●",
-        MissionState::Problem => "✕",
-        MissionState::Held => "‖",
-        MissionState::Abandoned => "⊘",
+        MissionState::Draft => Icon::Draft,
+        MissionState::Ready => Icon::Ready,
+        MissionState::Running => Icon::Running,
+        MissionState::Review => Icon::Review,
+        MissionState::Done => Icon::Done,
+        MissionState::Problem => Icon::Problem,
+        MissionState::Held => Icon::Held,
+        MissionState::Abandoned => Icon::Abandoned,
     }
 }
 
@@ -242,7 +365,7 @@ impl MissionColumn {
         }
     }
 
-    pub const fn glyph(self) -> &'static str {
+    pub const fn glyph(self) -> Icon {
         match self {
             Self::Draft => mission_glyph(MissionState::Draft),
             Self::Ready => mission_glyph(MissionState::Ready),
@@ -274,14 +397,16 @@ pub struct MissionCard {
     pub title: String,
     pub state: MissionState,
     pub column: MissionColumn,
-    /// The top-right fact of a card: the duration of a live session, `queued 1st`, the
-    /// round, or the head of a merge.
+    /// The top-right fact of a card: the phase and duration of a live session, `queued
+    /// 1st`, the round, or the head of a merge.
     pub corner: String,
     /// What the column does not already say.
     pub line: String,
     pub lane: String,
     pub difficulty: String,
     pub round: u8,
+    /// How many merge rounds the mission has had (DEC-0042).
+    pub merge_rounds: u8,
     /// The age at the far right of a row.
     pub age: String,
     /// The mission waits on its blocking question.
@@ -311,7 +436,7 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
     let live = snapshot
         .running
         .iter()
-        .filter(|session| session.mission == mission.mission.id)
+        .filter(|session| session.mission == Some(mission.mission.id))
         .max_by_key(|session| (session.started_at, session.id));
     let queued = snapshot
         .queued
@@ -333,8 +458,9 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
     });
     let live_span =
         live.map(|session| span(at.saturating_sub(session.started_at.as_unix_seconds())));
-    let corner = if let Some(span) = &live_span {
-        span.clone()
+    let corner = if let (Some(session), Some(span)) = (live, &live_span) {
+        // The phase is the role, as the Phases tab and `run` name it.
+        format!("{} {span}", session.role)
     } else if let Some(position) = queued {
         format!("queued {}", ordinal(position + 1))
     } else if let Some(finished) = finished {
@@ -396,6 +522,7 @@ fn card_of(snapshot: &Snapshot, mission: &MissionSnapshot, now: Timestamp) -> Mi
             .difficulty
             .map_or_else(String::new, |difficulty| difficulty.to_string()),
         round: mission.round,
+        merge_rounds: mission.merge_rounds,
         age,
         asked: question.is_some(),
         live: live.is_some(),
@@ -444,12 +571,23 @@ impl SessionColumn {
         }
     }
 
-    pub const fn glyph(self) -> &'static str {
+    /// The state this column holds, as a view's filter names it.
+    pub const fn word(self) -> &'static str {
         match self {
-            Self::Running => "◍",
-            Self::Waiting => "◆",
-            Self::Ended => "✓",
-            Self::Failed => "✗",
+            Self::Running => "running",
+            Self::Waiting => "waiting",
+            Self::Ended => "ended",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// The mark of the column. A running session spins where it is drawn.
+    pub const fn glyph(self) -> Icon {
+        match self {
+            Self::Running => Icon::Running,
+            Self::Waiting => Icon::Wait,
+            Self::Ended => Icon::Check,
+            Self::Failed => Icon::Fail,
         }
     }
 }
@@ -495,7 +633,7 @@ fn session_card(snapshot: &Snapshot, session: &Session, now: Timestamp) -> Sessi
     let state = session.state(now);
     let column = session_column(session, now);
     let ended = session.end.map_or(at, |end| end.at().as_unix_seconds());
-    let mission = session.mission.to_string();
+    let mission = crate::shown::mission_word(session.mission);
     let found = snapshot.missions.get(&mission);
     let title = found.map_or_else(String::new, |found| found.mission.title.clone());
     let line = match column {
@@ -560,11 +698,11 @@ pub fn running_now(snapshot: &Snapshot, now: Timestamp) -> Vec<RunningNow> {
         .iter()
         .map(|session| RunningNow {
             id: session.id.to_string(),
-            mission: session.mission.to_string(),
+            mission: crate::shown::mission_word(session.mission),
             role: session.role.to_string(),
             title: snapshot
                 .missions
-                .get(&session.mission.to_string())
+                .get(&crate::shown::mission_word(session.mission))
                 .map_or_else(String::new, |found| found.mission.title.clone()),
             duration: span(at.saturating_sub(session.started_at.as_unix_seconds())),
         })

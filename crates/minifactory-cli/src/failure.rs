@@ -11,6 +11,8 @@ pub struct Failure {
     what: String,
     why: String,
     fix: Option<String>,
+    /// A second command that also helps, when the first fix is not the only way out.
+    also: Option<String>,
     /// The exit code: 1 for a stop or a failure, 3 for a refusal (DEC-0041).
     code: u8,
 }
@@ -29,6 +31,9 @@ impl fmt::Display for Failure {
         if let Some(fix) = &self.fix {
             write!(f, "; fix: {fix}")?;
         }
+        if let Some(also) = &self.also {
+            write!(f, "; also: {also}")?;
+        }
         Ok(())
     }
 }
@@ -46,7 +51,17 @@ impl Failure {
             what: one_line(&what.into()),
             why: one_line(&why.to_string()),
             fix: fix.map(|fix| one_line(&fix)),
+            also: None,
             code: FAILED,
+        }
+    }
+
+    /// This failure with a second command after its fix.
+    #[must_use]
+    pub fn with_also(self, also: &str) -> Self {
+        Self {
+            also: Some(one_line(also)),
+            ..self
         }
     }
 
@@ -139,12 +154,25 @@ impl Failure {
     /// A command line clap cannot parse.
     pub fn usage(err: &clap::Error) -> Self {
         let rendered = err.render().to_string();
-        let first = rendered
+        let mut lines = rendered
             .lines()
             .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("cannot parse the command line");
-        let why = first.strip_prefix("error:").unwrap_or(first).trim();
+            .filter(|line| !line.is_empty());
+        let first = lines.next().unwrap_or("cannot parse the command line");
+        let mut why = first
+            .strip_prefix("error:")
+            .unwrap_or(first)
+            .trim()
+            .to_owned();
+        // A missing argument says what it is on the lines after its first (`<MIS-ID>`),
+        // which end at clap's own `Usage:` line.
+        if why.ends_with(':') {
+            for line in lines.take_while(|line| !line.starts_with("Usage:")) {
+                why.push(' ');
+                why.push_str(line);
+            }
+        }
+        let why = why.as_str();
         Self::new(
             "invalid command line",
             why,
@@ -172,6 +200,12 @@ impl Failure {
                 paint_with(colour, Tone::Dim, &format!("→ {fix}"))
             ));
         }
+        if let Some(also) = &self.also {
+            text.push_str(&format!(
+                "\n  {}",
+                paint_with(colour, Tone::Dim, &format!("→ {also}"))
+            ));
+        }
         text
     }
 
@@ -182,7 +216,9 @@ impl Failure {
 
     /// The failure for stderr in the JSON form: one flat object.
     pub fn json_flat(&self) -> String {
-        json!({ "error": self.what, "why": self.why, "fix": self.fix }).to_string()
+        let mut value = json!({ "error": self.what, "why": self.why, "fix": self.fix });
+        self.add_also(&mut value);
+        value.to_string()
     }
 
     /// The failure alone, as one JSON value.
@@ -191,10 +227,83 @@ impl Failure {
     }
 
     pub fn json_value(&self) -> serde_json::Value {
-        json!({
+        let mut value = json!({
             "what": self.what,
             "why": self.why,
             "fix": self.fix,
-        })
+        });
+        self.add_also(&mut value);
+        value
+    }
+
+    /// DEC-0041: the JSON only adds fields, so `also` is a key only when it is set.
+    fn add_also(&self, value: &mut serde_json::Value) {
+        if let (Some(also), Some(object)) = (&self.also, value.as_object_mut()) {
+            object.insert("also".to_owned(), json!(also));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn without() -> Failure {
+        Failure::new(
+            "no project",
+            "not a repository",
+            Some("minifactory init".into()),
+        )
+    }
+
+    fn with() -> Failure {
+        without().with_also("minifactory view --all")
+    }
+
+    #[test]
+    fn a_failure_without_also_prints_what_it_always_did() {
+        let failure = without();
+        assert_eq!(
+            failure.human(false),
+            "✗ no project\n  not a repository\n  → minifactory init"
+        );
+        assert_eq!(
+            failure.plain(),
+            "minifactory: no project: not a repository; fix: minifactory init"
+        );
+        assert_eq!(
+            failure.json_flat(),
+            r#"{"error":"no project","fix":"minifactory init","why":"not a repository"}"#
+        );
+        assert_eq!(
+            failure.json_value(),
+            serde_json::json!({"what":"no project","why":"not a repository","fix":"minifactory init"})
+        );
+    }
+
+    #[test]
+    fn also_is_one_more_arrow_line_in_the_human_form() {
+        assert_eq!(
+            with().human(false),
+            "✗ no project\n  not a repository\n  → minifactory init\n  → minifactory view --all"
+        );
+    }
+
+    #[test]
+    fn also_follows_the_fix_in_the_plain_form() {
+        assert_eq!(
+            with().plain(),
+            "minifactory: no project: not a repository; fix: minifactory init; also: minifactory view --all"
+        );
+    }
+
+    #[test]
+    fn also_is_a_key_of_both_json_forms_only_when_set() {
+        let flat: serde_json::Value = serde_json::from_str(&with().json_flat()).unwrap();
+        assert_eq!(flat["also"], "minifactory view --all");
+        assert_eq!(with().json_value()["also"], "minifactory view --all");
+        let flat: serde_json::Value = serde_json::from_str(&without().json_flat()).unwrap();
+        assert!(flat.get("also").is_none(), "{flat}");
+        assert!(without().json_value().get("also").is_none());
     }
 }

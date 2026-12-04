@@ -9,17 +9,18 @@ use ratatui::style::Color;
 
 use super::act::Act;
 use super::act_tests::{
-    ACT_KEYS, acting, cat, goto, k, play, play_as, prompt_shown, state_of, typed, with_y,
+    ACT_KEYS, acting, cat, goto, k, panel_of, play, play_as, prompt_shown, state_of, typed, with_y,
 };
 use super::app::{App, Flow, Mode};
 use super::draw::{draw_with, sidebar_width};
+use super::look::Look;
 use super::model::{Section, read};
 use super::pages::{missions, sessions};
 use super::screen_tests::{key, refs, screen_of};
 use super::tests::{Fixture, seeded};
 use crate::actor::Actor;
 
-fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBackend> {
+pub(super) fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBackend> {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("terminal");
     terminal
         .draw(|frame| draw_with(frame, app, colour))
@@ -27,11 +28,11 @@ fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBack
     terminal
 }
 
-fn app_of(f: &Fixture) -> App {
-    App::new(read(&f.store, f.now).expect("reads"))
+pub(super) fn app_of(f: &Fixture) -> App {
+    App::new(read(&f.store, f.now).expect("reads")).with_look(Look::still())
 }
 
-fn press_all(app: &mut App, keys: Vec<crossterm::event::KeyEvent>) {
+pub(super) fn press_all(app: &mut App, keys: Vec<crossterm::event::KeyEvent>) {
     for event in keys {
         app.press(event);
     }
@@ -121,15 +122,16 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
     }
     for word in [
         "Initiatives",
+        "Ledger",
         "Drives",
-        "Notebooks",
+        "Notes",
         "Decisions",
         "Questions",
-        "Settings",
-        "Ledger",
+        "Project",
     ] {
-        assert!(!screen.contains(word), "{word}:\n{screen}");
+        assert!(side.contains(word), "{word}:\n{side}");
     }
+    assert!(side.contains("Settings"), "{side}");
     // The counts: Inbox holds missions, Missions every mission, Sessions every session.
     assert_eq!(super::act_tests::waiting_count(&screen), "Inbox 2");
     let row = |name: &str| {
@@ -285,8 +287,9 @@ fn a_session_card_in_the_running_column_does_not_say_running_and_holds_its_durat
     let left = nw + 2 + 1;
     let card: Vec<String> = lines
         .iter()
-        // Under the title bar, the rule, a blank row and the head of the columns.
-        .skip(5)
+        // Under the title bar, the rule, a blank row, the tabs, a blank row and the head
+        // of the columns (DEC-0061 put the tabs and a blank row before them).
+        .skip(7)
         .map(|line| line.iter().skip(left).take(cw - 1).collect::<String>())
         .collect();
     let text = card.join("\n");
@@ -333,7 +336,7 @@ fn rows_and_cards_show_the_prototypes_state_glyphs_in_both_layouts() {
     ];
     let mut seen = std::collections::BTreeSet::new();
     for list in [false, true] {
-        let mut app = App::new(snapshot_again(&f));
+        let mut app = App::new(snapshot_again(&f)).with_look(Look::still());
         press_all(&mut app, page_keys('4', list));
         let screen = screen_of(&render(&app, 200, 50, false));
         for card in missions(&snapshot, f.now).iter().flatten() {
@@ -386,28 +389,40 @@ fn without_colour_the_layout_is_the_same_and_only_the_styles_go() {
 }
 
 #[test]
-fn digits_show_home_inbox_missions_and_sessions_and_the_other_digits_do_nothing() {
+fn digits_show_the_pages_and_the_comma_shows_settings_and_zero_changes_nothing() {
     use super::pages::Page;
     let f = seeded();
-    for (digit, page) in [
+    for (key, page) in [
         ('1', Page::Home),
         ('2', Page::Inbox),
+        ('3', Page::Initiatives),
         ('4', Page::Missions),
         ('5', Page::Sessions),
+        ('6', Page::Drives),
+        ('7', Page::Notes),
+        ('8', Page::Decisions),
+        ('9', Page::Questions),
+        (',', Page::Settings),
     ] {
         let mut app = app_of(&f);
-        assert_eq!(app.press(k(digit)), Flow::Continue);
-        assert_eq!(app.page, page, "{digit}");
+        assert_eq!(app.press(k(key)), Flow::Continue);
+        assert_eq!(app.page, page, "{key}");
     }
-    for digit in ['3', '6', '7', '8', '9', '0'] {
-        for start in ['1', '2', '4', '5'] {
-            let mut app = app_of(&f);
-            app.press(k(start));
-            let before = app.page;
-            assert_eq!(app.press(k(digit)), Flow::Continue, "{digit}");
-            assert_eq!(app.page, before, "{digit} from {start}");
-            assert!(matches!(app.mode, Mode::Browse), "{digit}");
-        }
+    for start in ['1', '2', '4', '5'] {
+        let mut app = app_of(&f);
+        app.press(k(start));
+        let at = app.page;
+        assert_eq!(app.press(k(',')), Flow::Continue, ", from {start}");
+        assert_eq!(app.page, Page::Settings, ", from {start}");
+        assert!(matches!(app.mode, Mode::Browse), ", from {start}");
+        // Another page again, then `0`: the Project page.
+        let mut app = app_of(&f);
+        app.press(k(start));
+        assert_ne!(app.page, Page::Project, "{at:?}");
+        assert_eq!(app.press(k('0')), Flow::Continue, "0 from {start}");
+        assert_eq!(app.page, Page::Project, "0 from {start}");
+        assert!(matches!(app.mode, Mode::Browse), "0 from {start}");
+        assert!(app.tickets.is_empty(), "0 from {start}");
     }
 }
 
@@ -445,6 +460,86 @@ fn with_the_answer_line_open_the_digits_fill_the_proposed_answer_and_do_not_chan
     assert_eq!(typing.text, "2");
 }
 
+/// The app with the ticket of the first mission open over Missions, and when `stacked`
+/// the ticket of a session over it.
+fn with_tickets(f: &Fixture, stacked: bool) -> App {
+    use super::ticket::Ticket;
+    let mut app = app_of(f);
+    press_all(&mut app, vec![k('4'), key(KeyCode::Enter)]);
+    assert_eq!(app.tickets.len(), 1, "a mission ticket is open");
+    if stacked {
+        let ticket = Ticket::open(&app.snapshot, "SES-0001").expect("a session ticket");
+        app.tickets.push(ticket);
+    }
+    app
+}
+
+#[test]
+fn a_page_key_over_one_ticket_or_two_closes_them_all_and_shows_the_page() {
+    use super::app::Focus;
+    use super::pages::Page;
+    let f = seeded();
+    for stacked in [false, true] {
+        for (key, page) in [
+            ('1', Page::Home),
+            ('2', Page::Inbox),
+            ('3', Page::Initiatives),
+            ('4', Page::Missions),
+            ('5', Page::Sessions),
+            ('6', Page::Drives),
+            ('7', Page::Notes),
+            ('8', Page::Decisions),
+            ('9', Page::Questions),
+            ('0', Page::Project),
+            (',', Page::Settings),
+        ] {
+            let mut app = with_tickets(&f, stacked);
+            assert_eq!(app.press(k(key)), Flow::Continue);
+            assert!(app.tickets.is_empty(), "{key} stacked {stacked}");
+            assert_eq!(app.page, page, "{key} stacked {stacked}");
+            assert_eq!(app.focus, Focus::Content, "{key}");
+            assert!(matches!(app.mode, Mode::Browse), "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_digit_still_cancels_a_confirmation_and_types_in_the_view_editor_over_a_ticket_or_not() {
+    let f = acting();
+    let draft = read(&f.store, f.now)
+        .expect("reads")
+        .missions
+        .values()
+        .find(|mission| mission.state == MissionState::Draft)
+        .map(|mission| mission.mission.id.to_string())
+        .expect("a draft mission");
+    // The confirmation of an act waits for `y`: any other key, a digit too, cancels it and
+    // does not change page.
+    let mut app = app_of(&f);
+    press_all(&mut app, goto(&f, Section::Waiting, &draft));
+    app.press(k('v'));
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    let page = app.page;
+    app.press(k('4'));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.page, page);
+    // The same from the ticket of the mission: the ticket stays, the act is cancelled.
+    let mut app = app_of(&f);
+    press_all(&mut app, goto(&f, Section::Waiting, &draft));
+    app.press(key(KeyCode::Enter));
+    app.press(k('v'));
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    app.press(k(','));
+    assert!(matches!(app.mode, Mode::Browse));
+    assert_eq!(app.tickets.len(), 1, "the ticket is where it was");
+    // The editor of a view takes the digit as a character of the name.
+    let mut app = app_of(&f).with_saved(super::saved::SavedViews::in_memory());
+    press_all(&mut app, vec![k('4'), k('n'), k('7'), k(',')]);
+    let editor = app.editor.as_ref().expect("the editor is open");
+    assert_eq!(editor.name, "7,");
+    assert_eq!(app.page, super::pages::Page::Missions);
+}
+
 #[test]
 fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     use super::app::Focus;
@@ -456,6 +551,9 @@ fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.focus, Focus::Sidebar);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Inbox);
+    // Initiatives sits between Inbox and Missions.
+    app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Initiatives);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Sessions);
@@ -477,22 +575,18 @@ fn enter_opens_the_detail_inside_the_frame_esc_closes_it_and_the_help_closes_on_
     let f = seeded();
     let mut app = app_of(&f);
     press_all(&mut app, typed("2"));
-    let show = f.here(|| {
-        app.press(key(KeyCode::Enter));
-        crate::read::show("QST-0001").expect("show").text()
-    });
+    f.here(|| app.press(key(KeyCode::Enter)));
     let screen = screen_of(&render(&app, 140, 40, false));
     let lines: Vec<&str> = screen.lines().collect();
+    // The page stays behind the card: its frame on the first row, the mark of the sidebar
+    // on the second, which the card (4 columns in) leaves visible.
     assert!(
-        lines[0].contains('╭') && screen.contains("Minifactory"),
+        lines[0].contains('╭') && lines[1].trim_start().starts_with('▟'),
         "{screen}"
     );
-    for line in show.lines() {
-        assert!(screen.contains(line.trim()), "{line:?}:\n{screen}");
-    }
-    assert!(screen.contains("minifactory answer QST-0001"), "{screen}");
+    assert!(screen.contains("QST-0001  Which parser?"), "{screen}");
     app.press(key(KeyCode::Esc));
-    assert!(app.detail.is_none());
+    assert!(app.tickets.is_empty());
     let screen = screen_of(&render(&app, 140, 40, false));
     assert!(screen.contains("MIS-0003"), "{screen}");
     app.press(k('?'));
@@ -595,8 +689,10 @@ fn the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_comm
             );
             assert_eq!(refs(&f), before, "showing the confirmation writes nothing");
             let done = play(&f, with_y(go));
+            // The result is the first line of the panel the act's command titles.
+            let panel = panel_of(&done, &act.command()).unwrap_or_default();
             assert!(
-                done.lines().last().expect("a line").starts_with(result),
+                panel.first().is_some_and(|line| line.starts_with(result)),
                 "{id} {act_key} list {list}:\n{done}"
             );
             let number = id[4..].parse::<u32>().expect("a number");
@@ -646,7 +742,7 @@ fn read_only_binds_no_act_key_on_any_of_the_four_pages_and_the_key_line_says_so(
 }
 
 #[test]
-fn a_draft_initiative_and_a_non_blocking_question_are_inbox_rows_with_no_act_but_the_questions() {
+fn a_draft_initiative_binds_activate_and_abandon_and_a_non_blocking_question_only_the_answer() {
     let f = seeded();
     f.initiative("Typed notes", vec![]);
     let free = f.ask_free(
@@ -657,8 +753,8 @@ fn a_draft_initiative_and_a_non_blocking_question_are_inbox_rows_with_no_act_but
     let before = refs(&f);
     let mut app = app_of(&f);
     press_all(&mut app, goto(&f, Section::Waiting, "INI-0001"));
-    assert!(app.keys().is_empty(), "{:?}", app.keys());
-    for c in ['v', 'x', 'h', 'u', 'd'] {
+    assert_eq!(app.keys(), [('v', "activate"), ('x', "abandon")]);
+    for c in ['h', 'u', 'd'] {
         assert_eq!(app.press(k(c)), Flow::Continue);
         assert!(matches!(app.mode, Mode::Browse), "{c}");
     }
@@ -713,7 +809,8 @@ fn every_mission_card_shows_its_corner_fact_whole_at_120_and_140_columns() {
         let lines = lines_at(&app, width, 40);
         for card in cards.iter().filter(|card| !card.corner.is_empty()) {
             let title: String = card.title.chars().take(8).collect();
-            let glyph = super::pages::mission_glyph(card.state);
+            let glyph =
+                super::pages::mission_glyph(card.state).glyph(super::icons::IconSet::Unicode);
             // The card's second inner row holds the glyph and the title; the first, the fact.
             let found = lines.iter().enumerate().any(|(y, line)| {
                 y > 0
@@ -734,17 +831,23 @@ fn every_mission_card_shows_its_corner_fact_whole_at_120_and_140_columns() {
 #[test]
 fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts() {
     let f = acting();
-    let app = app_of(&f);
+    // No forge, so the blank row above the counts is blank.
+    let app = app_of(&f).with_look(Look {
+        backdrop: false,
+        ..Look::still()
+    });
     let lines = lines_at(&app, 140, 40);
     let snapshot = read(&f.store, f.now).expect("reads");
     let (n, m) = (
         super::pages::inbox(&snapshot, f.now).len(),
         super::pages::running_now(&snapshot, f.now).len(),
     );
-    // view_home: block = counts + gap + (n+4) + gap + (m+4); y = max(1, (h - block) / 2).
+    // view_home: block = name + gap + line + gap + counts + gap + (n+4) + gap + (m+4);
+    // y = max(1, (h - block) / 2). At 140 columns the name has the three-row face, so the
+    // counts come six rows under the top of the block.
     let window = 40 - 1 - 2;
-    let block = n + m + 11;
-    let top = std::cmp::max(1, (window - block) / 2) + 1;
+    let block = n + m + 11 + 6;
+    let top = std::cmp::max(1, (window - block) / 2) + 1 + 6;
     assert!(
         lines[top].contains("need you"),
         "row {top}:\n{}",
@@ -777,37 +880,41 @@ fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts()
 #[test]
 fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
     let f = acting();
-    for (name, keys, first) in [
-        ("Inbox", page_keys('2', false), '◆'),
-        ("Missions", page_keys('4', false), '◌'),
-        ("Missions", page_keys('4', true), '◌'),
-        ("Sessions", page_keys('5', false), '◍'),
-        ("Sessions", page_keys('5', true), '✗'),
+    for (name, keys, tabs) in [
+        ("Inbox", page_keys('2', false), false),
+        ("Missions", page_keys('4', false), true),
+        ("Missions", page_keys('4', true), true),
+        ("Sessions", page_keys('5', false), true),
+        ("Sessions", page_keys('5', true), true),
     ] {
         let mut app = app_of(&f);
         press_all(&mut app, keys);
         let lines = lines_at(&app, 140, 40);
         let at = |line: &str, word: &str| line.find(word).map(|byte| line[..byte].chars().count());
         let title = at(&lines[1], name).expect("the title bar");
-        // The rule is on row 2, a blank row under it, and the first row or head under that.
+        // The rule is on row 2, a blank row under it, and under that the first row or head;
+        // a page with views has its tabs there, then a blank row, then the first row or head.
         assert!(lines[2].contains('├'), "{name}");
-        assert!(
-            lines[3]
-                .chars()
+        let blank = |line: &str| {
+            line.chars()
                 .skip(23)
                 .collect::<String>()
                 .trim_matches(|c| c == '│' || c == ' ')
-                .is_empty(),
-            "{name}: {}",
-            lines[3]
-        );
-        let row = &lines[4];
+                .is_empty()
+        };
+        assert!(blank(&lines[3]), "{name}: {}", lines[3]);
+        let row = if tabs {
+            assert!(lines[4].contains(" All "), "{name}: {}", lines[4]);
+            assert!(blank(&lines[5]), "{name}: {}", lines[5]);
+            &lines[6]
+        } else {
+            &lines[4]
+        };
         assert!(
             row.chars().skip(23).any(|c| c != ' ' && c != '│'),
             "{name}: {row}"
         );
         // Rows and heads start two cells in, as the title does.
-        let _ = first;
         let content = row
             .chars()
             .skip(usize::from(sidebar_width(140)) + 1)
@@ -906,7 +1013,7 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "1 2 4 5 pages   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+        "1-9 pages   , settings   0 project   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
     );
     // The keys of the selected item come first, then the same order.
     let mut app = app_of(&f);
@@ -914,6 +1021,45 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   1 2 4 5 pages   Tab sidebar   ↑↓←→ move   ⏎ open   ? help   q quit"
+        "a answer   next minifactory answer QST-0001 <text>   1-9 pages   , settings   0 project   Tab sidebar   q quit"
     );
+}
+
+// MIS-0120 milestone 4: the merge round on the card's foot and the row's pills.
+
+#[test]
+fn a_mission_with_a_merge_round_says_so_on_its_card_foot_and_as_a_pill_on_its_row() {
+    let f = super::pages_tests::with_a_merge_round();
+    for list in [false, true] {
+        let mut app = app_of(&f);
+        press_all(&mut app, page_keys('4', list));
+        let lines = lines_at(&app, 170, 40);
+        let rows: Vec<usize> = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.contains("merge round"))
+            .map(|(y, _)| y)
+            .collect();
+        assert_eq!(rows.len(), 1, "list {list}:\n{}", lines.join("\n"));
+        let at = rows[0];
+        assert!(lines[at].contains("merge round 1"), "{}", lines[at]);
+        if list {
+            // The pill is on the row of the mission, after its `round` pill.
+            assert!(lines[at].contains("Conflicted"), "{}", lines[at]);
+        } else {
+            // On the foot of the card, two rows under its title.
+            assert!(lines[at - 2].contains("Conflicted"), "{}", lines[at - 2]);
+        }
+    }
+}
+
+#[test]
+fn a_mission_with_no_merge_round_shows_no_merge_round_on_board_or_list() {
+    let f = acting();
+    for list in [false, true] {
+        let mut app = app_of(&f);
+        press_all(&mut app, page_keys('4', list));
+        let screen = screen_of(&render(&app, 170, 40, false));
+        assert!(!screen.contains("merge round"), "list {list}:\n{screen}");
+    }
 }

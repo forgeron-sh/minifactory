@@ -48,6 +48,7 @@ use std::process::ExitCode;
 
 use clap::FromArgMatches;
 use clap::error::ErrorKind;
+use minifactory_model::Role;
 
 use crate::actor::Actor;
 use crate::cli::{
@@ -62,6 +63,7 @@ use crate::question::Asking;
 const USAGE: u8 = 2;
 
 fn main() -> ExitCode {
+    minifactory_store::set_lock_hook(session::lock_hook);
     run(std::env::args_os())
 }
 
@@ -86,9 +88,9 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     };
     let json = cli.json || form::reader().form == form::Form::Json;
     // Only `run` has a count of missions to check; any other command passes as it is.
-    if let Command::Run {
+    if let Some(Command::Run {
         ids, step: true, ..
-    } = &cli.command
+    }) = &cli.command
         && ids.len() != 1
     {
         let err = help::command().error(
@@ -97,16 +99,38 @@ fn run(args: impl IntoIterator<Item = OsString>) -> ExitCode {
         );
         return usage(&err);
     }
-    match execute(cli.command, json) {
+    let result = match cli.command {
+        Some(command) => execute(command, json),
+        // DEC-0098: the bare command opens the view on a terminal and prints the help
+        // anywhere else, without reading the store. `--json` asks for printed output.
+        None if !json && std::io::IsTerminal::is_terminal(&std::io::stdout()) => view::run(false),
+        None => return bare_help(),
+    };
+    match result {
         Ok(output) => print(&output, json),
         Err(err) => fail(&Failure::from_error(&err), json),
+    }
+}
+
+/// What `minifactory --help` prints, for the command with no subcommand.
+fn bare_help() -> ExitCode {
+    let mut command = help::command();
+    match command.try_get_matches_from_mut(["minifactory", "--help"]) {
+        Err(err) => usage(&err.format(&mut command)),
+        // `--help` always ends in a help error; with anything else there is nothing to print.
+        Ok(_) => ExitCode::SUCCESS,
     }
 }
 
 fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
     // DEC-0035: a malformed role marker is refused before any command that writes.
     if command.writes() {
-        Actor::from_env()?;
+        let actor = Actor::from_env()?;
+        // Before the store is opened: the closed list of what the steward writes is
+        // `Command::steward_may` (DEC-0051).
+        if actor == Actor::Agent(Role::Steward) && !command.steward_may() {
+            return Err(steward_refusal(&command_words()).into());
+        }
     }
     match command {
         Command::Init { authority } => init::run(authority.as_deref()),
@@ -134,15 +158,23 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Checks => checks::run(),
         Command::Sync => sync::run(),
         Command::Run {
+            steward: true,
+            timeout,
+            dry_run,
+            ..
+        } => run::run_steward(&run::StewardRequest { timeout, dry_run }),
+        Command::Run {
             ids,
             step,
             timeout,
             dry_run,
             launch,
             lane,
+            steward: false,
         } => match launch {
-            Some(role) => match ids.as_slice() {
-                [id] => run::run(&run::Request {
+            Some(role) => match run::require_launcher(&ids).map(|()| ids.as_slice()) {
+                Err(refusal) => Err(refusal.into()),
+                Ok([id]) => run::run(&run::Request {
                     mission: id,
                     role,
                     lane,
@@ -150,7 +182,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
                     dry_run,
                     warn_outside: true,
                 }),
-                _ => Err(Failure::new(
+                Ok(_) => Err(Failure::new(
                     "cannot launch a session",
                     "it takes exactly one mission",
                     Some("minifactory run <MIS-ID> --step".to_owned()),
@@ -178,7 +210,7 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             DecisionCommand::Supersede { id, by } => decision::supersede(&id, &by),
         },
         Command::Initiative(command) => match command {
-            InitiativeCommand::New { title, goal } => initiative::new(&title, &goal),
+            InitiativeCommand::New { title, goal, links } => initiative::new(&title, &goal, &links),
             InitiativeCommand::Activate { id } => initiative::activate(&id),
             InitiativeCommand::Done { id } => initiative::done(&id),
             InitiativeCommand::Abandon { id } => initiative::abandon(&id),
@@ -269,6 +301,38 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
             NoteCommand::Import { dry_run } => note::import(dry_run),
         },
     }
+}
+
+/// The words of the command line that name the command, as the user typed them: the
+/// subcommand path, read from the parser's own tree.
+fn command_words() -> String {
+    let root = help::command();
+    let mut current = &root;
+    let mut words = Vec::new();
+    for arg in std::env::args_os().skip(1) {
+        let Some(arg) = arg.to_str() else { continue };
+        if arg.starts_with('-') {
+            continue;
+        }
+        let Some(next) = current.find_subcommand(arg) else {
+            break;
+        };
+        words.push(arg.to_owned());
+        current = next;
+    }
+    words.join(" ")
+}
+
+/// The refusal of a command the steward may not run: the steward's writes are closed.
+fn steward_refusal(command: &str) -> Failure {
+    Failure::new(
+        format!("cannot run minifactory {command} as agent:steward"),
+        "the steward writes only draft initiatives and non-blocking questions at the project (DEC-0051)",
+        Some(format!(
+            "the human runs minifactory {command}, or the role that owns it does"
+        )),
+    )
+    .refused()
 }
 
 /// The refusal of a note type given to `list` or `search --type`, which read the other

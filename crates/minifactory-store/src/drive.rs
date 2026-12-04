@@ -532,7 +532,7 @@ impl Store {
                 continue;
             };
             if let Ok(Some(read)) = self.read::<Session>(session)
-                && read.snapshot.mission == mission
+                && read.snapshot.mission == Some(mission)
             {
                 found.push(drive);
             }
@@ -900,6 +900,17 @@ impl Store {
     ) -> Result<Option<Head>, StoreError> {
         let drive = self.drive(id)?;
         let bound = self.bound_of(&drive)?;
+        // A session drive is cleaned only while its session exists; the model cannot tell
+        // a steward's drive from one whose session is gone, so the store says so.
+        if drive.scope == Scope::Session {
+            let exists = match drive.session {
+                Some(session) => self.read::<Session>(session)?.is_some(),
+                None => false,
+            };
+            if !exists {
+                return Err(minifactory_model::CleanRefusal::NoSession { drive: id }.into());
+            }
+        }
         drive.may_clean(&self.owners_of(id)?, bound)?;
         let head = self.head(id)?;
         self.append_unchecked::<Drive>(
@@ -935,7 +946,11 @@ impl Store {
                 let Some(entry) = self.read::<Session>(session)? else {
                     return Ok(BoundState::None);
                 };
-                let mission = entry.snapshot.mission;
+                // The steward's session is bound to the project, not to a mission: its drive
+                // reads as bound to nothing, and the clean of it is the human's (DEC-0052).
+                let Some(mission) = entry.snapshot.mission else {
+                    return Ok(BoundState::None);
+                };
                 Ok(self
                     .read::<MissionSnapshot>(mission)?
                     .map_or(BoundState::None, |entry| {
