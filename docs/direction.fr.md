@@ -6,7 +6,7 @@ Document de direction, en français. Les décisions de `work/decisions/` en sont
 
 Minifactory est une usine à produit menée par des agents. Elle ne se contente pas d'exécuter des missions : elle garde ce qui est vrai du produit et de son architecture, trouve et façonne le travail suivant, livre chaque mission par une pull request que la CI vérifie, et se mesure elle-même pour s'améliorer. Tu restes la seule porte pour les choix qui comptent.
 
-La direction tient en huit idées :
+La direction tient en neuf idées :
 
 1. **Une hiérarchie du travail** : Initiative (stratégie) > Pitch (proposition) > Delivery (livrable) > Mission (exécution) > Ticket (unité de travail) (DEC-0063).
 2. **Une mission passe par une pull request** : GitHub Actions lance les checks, un échec revient au coder, une review valide fusionne. Il n'y a plus de lanes : les checks exécutent le code, la review lit le diff (DEC-0064, DEC-0085).
@@ -16,6 +16,7 @@ La direction tient en huit idées :
 6. **La découverte avant le code** : pitches, sketches et bench préparent les décisions avant qu'une mission existe (DEC-0072, DEC-0075).
 7. **L'usine se mesure** : un entrepôt local d'événements bruts, une télémétrie exacte puis classée, Health et Cost, un optimizer qui propose des diffs jugés sur rejeu, des rapports de friction triés par une inspection (DEC-0073, DEC-0087 à DEC-0091).
 8. **Les portes humaines sont réglées par politique**, mais trois restent toujours humaines : accepter une décision, couper une release, accepter un risque (DEC-0074).
+9. **L'état de l'usine vit sur un serveur, l'exécution sur des runners** : un déploiement Cloudflare par projet porte tout l'état et la coordination, synchronisé en direct façon Linear ; le code reste sur GitHub ; chaque session tourne sur un runner, sur ta machine, dans le cloud de Claude ou ailleurs (DEC-0100 à DEC-0103).
 
 La garantie qu'on affaiblit : le reviewer ne lance plus rien. Les checks de la CI sont le seul contrôle par exécution, et un défaut que seule l'exécution montre et qu'aucun check ne couvre passe la review. La réponse est un check, pas un reviewer qui exécute du code.
 
@@ -114,7 +115,7 @@ Une release rassemble des deliveries et des missions et passe par `planned` → 
 
 ## Les drives
 
-Un drive est un vrai dossier dans l'espace de travail, sauvegardé dans une ref git (DEC-0004). L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. `run` le sauvegarde dès que l'écriture s'arrête, et toujours à la fin (DEC-0020). Une écriture de drive n'est pas un changement d'état : un push qui échoue ne bloque jamais l'agent.
+Un drive est un vrai dossier dans l'espace de travail, sauvegardé sur le serveur du projet, dans R2 (DEC-0004, DEC-0100). L'agent y lit et écrit avec `ls`, `cat` et `grep`, sans connaître le CLI. `run` le sauvegarde dès que l'écriture s'arrête, et toujours à la fin (DEC-0020). Une écriture de drive n'est pas un changement d'état : un envoi qui échoue ne bloque jamais l'agent.
 
 | Portée | Lié à | Durée de vie |
 | --- | --- | --- |
@@ -141,7 +142,7 @@ Le critère : est-ce que ça doit suivre le code, ou être identique partout mai
 | Préférences d'une personne | thème, icônes | `view.toml`, jamais dans le store |
 | Généré | `AGENTS.md` (`minifactory agents file`), et éventuellement `PRODUCT.md` ou `CLAUDE.md` | arbre git, jamais édité à la main |
 
-Le store, ce sont les refs git : une ref par entité sous un identifiant global, les numéros tirés d'une ref compteur par type (DEC-0006, DEC-0009). GitHub n'affiche pas ces refs, donc le CLI doit être excellent (`show`, `log`, `search`, `diff`).
+Le store, c'est le serveur du projet (DEC-0100) : un Durable Object Cloudflare avec SQLite garde chaque entité avec ses événements et son instantané, sous un identifiant global et séquentiel par type qu'il attribue lui-même (DEC-0009). Il refuse toute écriture que `minifactory-model`, compilé en wasm, refuse. Le CLI passe par un trait de store : l'ancien store en refs git ne sert plus qu'à importer un projet existant et à exporter un projet (bundle git et JSONL de chaque événement), pour qu'aucun projet ne soit enfermé. Les mesures qui ont mené là sont dans `docs/research/21-git-refs-limits-and-a-factory-server.md`.
 
 Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/` (DEC-0001).
 
@@ -163,7 +164,7 @@ Les **réglages** de l'usine sont partagés par tout le projet, gardés dans le 
 
 Une politique ne change jamais qui est l'acteur d'une porte, seulement s'il doit agir. Trois portes restent `human` quels que soient les réglages : accepter une décision (donc un pari ou un plan), couper une release, accepter un risque.
 
-Une porte est passée par l'humain, qu'il tape la commande ou qu'il la fasse lancer par un agent qu'il pilote : dans les deux cas l'acteur est `human`. Une session lancée pour un rôle porte un marqueur et le CLI lui refuse toute porte humaine (DEC-0010). Un agent qui retire son marqueur ou écrit les refs avec `git` peut passer une porte : on le détecte après coup, on ne l'empêche pas.
+Une porte est passée par l'humain, qu'il tape la commande ou qu'il la fasse lancer par un agent qu'il pilote : dans les deux cas l'acteur est `human`. Une session lancée pour un rôle porte un marqueur et le CLI lui refuse toute porte humaine (DEC-0010). Sur un projet servi, c'est le serveur qui l'impose : une session lancée par un runner ne tient qu'un jeton de job, qui ne passe jamais une porte, même si elle retire son marqueur (DEC-0100).
 
 ## Les agents
 
@@ -190,9 +191,19 @@ Chaque rôle suit un skill versionné dans un jeu d'instructions (DEC-0011). Auc
 
 L'Inbox contient tout ce qui t'attend, dans un ordre fixe par type, et rien d'autre (DEC-0083). Chaque type d'enregistrement a ses onglets, chaque page ses vues enregistrées (DEC-0084), chaque enregistrement qui change d'état a un board en plus de sa liste (DEC-0081).
 
-## Superviser plusieurs repos
+## Le serveur, la file et les runners
 
-Tout l'état étant dans des refs git standard, un outil externe peut le lire sans serveur dédié. `minifactory overview` liste les projets d'un fichier utilisateur et ouvre la vue de chacun (DEC-0030). Une application de supervision peut récupérer `refs/minifactory/*` et réutiliser la crate `minifactory-model`, sans I/O, plutôt que réimplémenter les règles. Un serveur MCP, si on en fait un un jour, n'est qu'un transport de plus pour les mêmes commandes, sans confirmation propre.
+**Un déploiement, un projet** (DEC-0100). Un bouton « Deploy to Cloudflare » crée le Worker, le Durable Object et le bucket R2 du projet ; l'URL du Worker est l'identité du projet. En local, `minifactory project add <url>` ajoute ce serveur à un dépôt et `minifactory login <url>` garde ton jeton humain. Le serveur parle GraphQL, et expose aussi un endpoint MCP distant avec les mêmes opérations, pour lancer ou lire le travail depuis Claude : un transport de plus, sans règle propre.
+
+**Trois jetons.** Un jeton humain passe les portes. Un jeton de runner prend et rend des jobs. Un jeton de job n'écrit que les entités de son job et ne passe jamais une porte.
+
+**Le moteur de sync** (DEC-0101). Le serveur numérote chaque mutation acceptée d'un `syncId` unique ; chaque client garde un cache local, applique ses actions tout de suite avec le même modèle, les met en file, et reçoit les deltas des autres par WebSocket. Une action paraît instantanée ; un refus du serveur l'annule avec son message. Sans réseau, on lit le cache et les écritures attendent.
+
+**La file et les runners** (DEC-0102). Le serveur crée les jobs depuis le flow (une session de coder, de review, de fix, ou un agent de l'usine) et les garde dans une file par projet. Un runner prend un job sous bail, renouvelé par un heartbeat ; un bail expiré rend le job à la file. Le serveur apparie un job à un runner selon ses besoins (outil, modèle, build), la priorité du projet et le budget, et fusionne la pull request d'un verdict valide aux checks verts par une GitHub App.
+
+**Les machines** (DEC-0103). `machine.toml` dit une fois pour toutes quels projets une machine sert, avec une priorité chacun, et ses pools de runners : `local` (sur la machine, borné par ses cœurs), `cloud` (une session distante, comme Claude Code dans le cloud, bornée par le compte et le budget) ou `container`. Chaque pool a son outil, ses modèles et son nombre de places. Un seul processus, `minifactory runner start`, les fait tous tourner.
+
+`minifactory overview` liste les projets par serveur et ouvre la vue de chacun (DEC-0030) ; la vue et l'overview se mettent à jour en direct.
 
 ## Ce qu'on retire, ce qu'on garde, ce qu'on perd
 
@@ -206,12 +217,16 @@ Tout l'état étant dans des refs git standard, un outil externe peut le lire sa
 | Lanes `light` et `full` | Retire | les checks exécutent, la review lit une checklist fixe (DEC-0085) |
 | Reviewer qui lance les checks | Retire | GitHub Actions les lance sur la pull request (DEC-0064) |
 | Fusion locale par l'orchestrateur | Retire | la fusion est celle de la pull request, par squash |
+| État dans des refs git, GitHub comme autorité | Remplace | un serveur par projet sur Cloudflare (DEC-0100) |
+| Orchestrateur au premier plan sur ta machine | Remplace | file sur le serveur, runners sur n'importe quelle machine (DEC-0102, DEC-0103) |
 | Carnet et notes typées | Retire | tickets, pièges de l'Architecture, Research, fichiers de drive (DEC-0067) |
 | Attaques en projet jetable, recherche de contournement | Retire | un contournement visible dans le diff est un finding comme un autre |
 | Une session de review unique | Remplace | pipeline de finders et de vérificateurs (DEC-0086) |
 | Initiative au sens de DEC-0048 | Renomme | devient delivery ; initiative désigne la stratégie |
 
 **La dépendance à GitHub.** Les checks tournent sur GitHub Actions et la fusion passe par l'API GitHub. Un dépôt privé paie ses runners ou fournit les siens.
+
+**La dépendance à Cloudflare.** L'état vit dans un Durable Object, produit propriétaire. Le coût est faible (environ 5 dollars par mois, une dizaine pour 10 humains et 40 agents), et l'export en bundle git et JSONL borne le coût d'un départ.
 
 ## Risques et limites
 
@@ -221,8 +236,8 @@ Tout l'état étant dans des refs git standard, un outil externe peut le lire sa
 - **Savoir périmé.** Atténué par les citations du code, vérifiées dans les checks, à la review et à l'injection.
 - **Signaux classés trompeurs.** Leur précision est mesurée, et un comportement qui ne prédit aucun résultat dur sur 100 missions est proposé au retrait.
 - **Optimizer qui triche avec sa mesure.** Rejeux appariés, part tenue à l'écart, métrique de garde, et revue humaine pour toute surface manipulable.
-- **Refs invisibles dans GitHub et sans protection réelle.** Le CLI doit proposer `show`, `log`, `search` et `diff` de qualité ; on détecte après coup.
-- **Portes humaines contournables.** Un agent de rôle qui retire son marqueur passe une porte. Détection après coup seulement (DEC-0010).
+- **Un seul écrivain par projet.** Un Durable Object traite une requête à la fois, avec une limite douce d'environ 1 000 par seconde ; une équipe de 40 agents en demande 10 à 20 en pointe. Au-delà, on découpe par mission.
+- **Hors ligne.** Le travail continue sur le cache, mais un runner ne prend pas de job sans le serveur, et une porte mise en file est refusée si son entité a bougé entre-temps.
 
 ## Tranché et encore ouvert
 
@@ -240,10 +255,14 @@ Tout l'état étant dans des refs git standard, un outil externe peut le lire sa
 - `factory-shell.py` est la référence de la vue (DEC-0082).
 - Tous les champs, rôles et commandes sont en anglais.
 - Ce dépôt ne fait pas de dogfooding : décisions et missions sont des fichiers dans `work/`.
+- L'état de l'usine vit sur un serveur Cloudflare par projet, le code sur GitHub ; un moteur de sync façon Linear ; une file par projet et des runners déclarés par machine (DEC-0100 à DEC-0103).
 
 **Encore ouvert.**
 
 - [ ] Ce dépôt adopte-t-il le gabarit de décision de DEC-0068 (gain, risque, taille, delta) ? Une décision ultérieure le dira.
 - [ ] DuckDB embarqué ou binaire externe pour l'entrepôt : à trancher après mesure du coût d'un build `duckdb` embarqué (DEC-0090).
 - [ ] Comment partager les agrégats entre plusieurs machines, chacune ayant son propre entrepôt (DEC-0090).
+- [ ] Un déploiement peut-il plus tard porter plusieurs projets, un Durable Object chacun (DEC-0100) ?
+- [ ] Une session Claude Code dans le cloud peut-elle être lancée et suivie par un programme de façon fiable ? Le spike de MIS-0153 le dira.
+- [ ] Quand les projets en refs git cessent d'être acceptés, une fois les projets existants importés (MIS-0148).
 - [ ] Le prochain jeu d'instructions : skills `review-contract`, `review-defects` et `verify-finding`, `review-mission` réduit à la synthèse, et plus de règle de lane dans `write-mission` (DEC-0085, DEC-0086).
