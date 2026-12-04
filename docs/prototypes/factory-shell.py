@@ -1264,7 +1264,20 @@ def series(start, end, wobble, seed, n=30):
 # with the 30 days before for the trend. The same rates as Blume's "Signal rates". A rate is
 # only as good as its sample: n is shown, the trend is hidden under MIN_SAMPLE, and the
 # percentile compares with the projects of this factory over 12 months, not with strangers.
-SAMPLE = {"messages": 212, "projects": 3}
+SAMPLE = {"messages": 212, "projects": 3, "sessions": 64, "read": "4m"}
+# The factory's flow over the last 30 days, from the CLI's log: how many missions got through
+# each step at the first try, so the steps that send work back stand out.
+PIPELINE = [("Ready", 42, "dim", ""), ("Coded", 41, "accent", "1 abandoned"),
+            ("Checks pass, 1st try", 33, "yellow", "8 sent back to the coder"),
+            ("Review valid, 1st round", 27, "violet", "6 fix rounds"),
+            ("Human gate passed", 38, "fg", "9 asked for one, 1 sent back"), ("Merged", 39, "green", "")]
+THROUGHPUT = [3, 4, 2, 5, 6, 4, 7, 6, 8, 7, 9, 11]
+# sessions a day over 12 weeks, Monday first: the factory works when the human is away too
+ACTIVITY = [[(d * 7 + w * 3 + (w * w) % 5) % 9 if d < 5 else (w * 2 + d) % 4 for w in range(12)] for d in range(7)]
+ANSWERS = {"agent": 11, "human": 6, "assumed": 2}
+# the same rates, split by the role of the session the message went to: where to look first
+RATES_BY_ROLE = [("coder", 41, 8.4, 6.1, 1.9), ("fixer", 9, 9.8, 4.0, 2.2), ("author", 7, 5.1, 7.6, 0.6),
+                 ("reviewer", 5, 2.3, 3.0, 0.4), ("product", 2, 1.2, 2.5, 0.0)]
 MIN_SAMPLE = 50
 # What the factory costs, from the model provider's usage and the CLI's log: the month, a
 # merged mission, where the money goes by model and by operation, and each delivery against
@@ -1443,15 +1456,15 @@ for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("trying"
 # work and its delivery, the Factory is how the factory itself runs and is set. Preferences sit
 # apart: they are one person's, not the factory's.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
-       # the results aimed at come first: everything under them serves one
-       ("initiatives", G["initiative"], "Initiatives"),
+       (None, "", ""),
+       # what steers the rest: the results aimed at, the choices that trace why, the work to do
+       ("initiatives", G["initiative"], "Initiatives"), ("decisions", G["decision"], "Decisions"),
        # tickets feed both sides, product requests and technical debt alike, so they sit above both
        ("tickets", G["ticket"], "Tickets"),
        *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
-       # what is true now, and why: the product, how it is built, the decisions that trace both
+       # what is true now: the product and how it is built
        (None, "", "Knowledge"),
        ("map", G["map"], "Product"), ("architecture", G["arch"], "Architecture"),
-       ("decisions", G["decision"], "Decisions"),
        # where the next thing is found: the aim, the proposals, the evidence, the thinking, the choices
        (None, "", "Discovery"),
        ("shaping", G["pitch"], "Shaping"),
@@ -1472,7 +1485,7 @@ DIGITS = dict(zip("1234567890", ["home", "inbox", "initiatives", "tickets", "map
                                   "cost", "settings"]))
 ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", "Third parties"]
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
-HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
+HEALTH_SECTIONS = ["Signals", "Flow", "Time", "Proposals", "Clusters"]
 
 # Boards for the records that move through states, as Linear's: a column per state; a state
 # not on the board (dropped, abandoned) shows only in a list view.
@@ -1825,7 +1838,9 @@ class App:
         for key, glyph, name in NAV:
             if key is None and bare:
                 continue
-            if key is None:
+            if key is None and not name:  # a gap with no title is one blank row
+                lines.append(None)
+            elif key is None:
                 if not tight:
                     lines.append(None)
                 lines.append(("", "", name))
@@ -2821,6 +2836,46 @@ class App:
     # ------------------------------------------------------------ charts
     SPARK = "▁▂▃▄▅▆▇█"
 
+    # three-row digits for the figures that matter, drawn with box-drawing strokes
+    BIG = {"0": ("╭─╮", "│ │", "╰─╯"), "1": ("╶┐ ", " │ ", "╶┴╴"), "2": ("╶─╮", "╭─╯", "╰─╴"),
+           "3": ("╶─╮", " ─┤", "╶─╯"), "4": ("╷ ╷", "╰─┤", "  ╵"), "5": ("╭─╴", "╰─╮", "╶─╯"),
+           "6": ("╭─╴", "├─╮", "╰─╯"), "7": ("╶─╮", "  │", "  ╵"), "8": ("╭─╮", "├─┤", "╰─╯"),
+           "9": ("╭─╮", "╰─┤", "╶─╯"), ".": (" ", " ", "▪"), "$": ("╭┼╴", "╰┼╮", "╶┼╯"),
+           "%": ("○ ╱", " ╱ ", "╱ ○"), "M": ("╭┬╮", "│││", "╵╵╵"), " ": (" ", " ", " ")}
+
+    def big_width(self, text):
+        return sum(len(self.BIG.get(ch, (ch,))[0]) + 1 for ch in text) - 1
+
+    def big(self, win, y, x, text, attr):
+        """A figure three rows tall; plain bold text in ASCII mode. Returns its width."""
+        if ASCII:
+            put(win, y + 1, x, text, attr | curses.A_BOLD)
+            return len(text)
+        at = x
+        for ch in text:
+            rows = self.BIG.get(ch, (" ", ch, " "))
+            for j, part in enumerate(rows):
+                put(win, y + j, at, part, attr)
+            at += len(rows[0]) + 1
+        return at - x - 1
+
+    def head(self, win, y, x, w, title, sub=""):
+        """A section title in capitals, what it shows in grey, and a rule to the edge."""
+        put(win, y, x, title.upper(), C["fg"] | curses.A_BOLD)
+        if sub:
+            put(win, y, x + len(title) + 2, clip(sub, w - len(title) - 4), C["faint"])
+        end = x + len(title) + (len(sub) + 4 if sub else 2)
+        if end < x + w - 1:
+            put(win, y, end, G["h"] * (x + w - end), C["faint"])
+
+    def meter(self, win, y, x, width, value, top, style, marks=()):
+        """A bar of `width` cells filled to value/top, with marks (position, glyph, style) on it."""
+        k = max(0, min(width, round(value / top * width)))
+        put(win, y, x, (G["on"] if not ASCII else "#") * k, C[style])
+        put(win, y, x + k, (G["off"] if not ASCII else ".") * (width - k), C["faint"])
+        for at, glyph, st in marks:
+            put(win, y, x + max(0, min(width - 1, round(at / top * width))), glyph, C[st] | curses.A_BOLD)
+
     def spark(self, values, width, lo=None, hi=None):
         """One row of blocks, the last `width` values resampled."""
         if not values:
@@ -2924,6 +2979,9 @@ class App:
         if sec == "Time":
             self.health_time(win)
             return
+        if sec == "Flow":
+            self.health_flow(win)
+            return
         if sec == "Proposals":
             rows = []
             for o in OPTIMIZATIONS:
@@ -2992,43 +3050,92 @@ class App:
                                  f"the factory 78%", w - 4), C["faint"])
 
     def view_cost(self, win):
-        """What the factory costs: the figures, the month day by day, then where the money goes."""
+        """What the factory costs: the figures, the budget, the month day by day, then where the
+        money goes and the missions that cost the most."""
         h, w = win.getmaxyx()
         self.topbar(win, "Cost")
         c = COST
+        budget, warn = 300.0, 0.8
+        day, days = 21, 31
+        projected = c["month"] / day * days
         y = 2
+        self.head(win, y, 2, w - 4, "This month", f"December, day {day} of {days}")
+        y += 1
         last, first = c["per_mission"][-1], c["per_mission"][0]
         month = (c["month"] - c["last_month"]) / c["last_month"] * 100
-        tiles = [(f"${c['month']:.0f}", "this month", f"{'↓' if month < 0 else '↑'} {abs(month):.0f}% on last month", month < 0),
-                 (f"${last:.2f}", "a merged mission", f"{'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}% "
-                  f"over 12", last < first),
-                 (f"{c['tokens']} M", "tokens a mission", "", True),
-                 (f"{c['cache']}%", "of input from cache", "", True)]
+        tiles = [("SPENT", f"${c['month']:.0f}", "accent", f"{'↓' if month < 0 else '↑'} {abs(month):.0f}% on November",
+                  month < 0, c["daily"]),
+                 ("A MERGED MISSION", f"${last:.2f}", "green", f"{'↓' if last < first else '↑'} "
+                  f"{abs(last - first) / first * 100:.0f}% over 12", last < first, c["per_mission"]),
+                 ("TOKENS A MISSION", f"{c['tokens']}M", "violet", "in and out", True, None),
+                 ("FROM THE CACHE", f"{c['cache']}%", "yellow", "of the input", True, None)]
+        tall = h >= 34 and not ASCII
+        th = 7 if tall else 4
         tw = (w - 4) // len(tiles)
-        for i, (value, label, delta, good) in enumerate(tiles):
-            b = box(win, y, 2 + i * tw, 4, tw - 1, C["faint"])
-            put(b, 1, 2, value, C["fg"] | curses.A_BOLD)
-            put(b, 1, 3 + len(value), clip(label, tw - len(value) - 7), C["dim"])
-            if delta:
-                put(b, 2, 2, clip(delta, tw - 5), C["green"] if good else C["red"])
+        for i, (label, value, style, delta, good, series_) in enumerate(tiles):
+            b = box(win, y, 2 + i * tw, th, tw - 1, C["faint"])
+            put(b, 0, 2, f" {label} ", C["dim"])
+            if tall and self.big_width(value) <= tw - 5:
+                self.big(b, 1, 2, value, C[style])
+                ly = 4
             else:
-                put(b, 2, 2, self.spark(c["per_mission"], min(16, tw - 5)) if i == 2 else "", C["faint"])
-        y += 5
+                put(b, 1, 2, value, C[style] | curses.A_BOLD)
+                ly = 2
+            arrow_style = "green" if good else "red"
+            if delta.startswith(("↓", "↑")):
+                put(b, ly, 2, clip(delta, tw - 5), C[arrow_style])
+            else:
+                put(b, ly, 2, clip(delta, tw - 5), C["faint"])
+            if series_ and tall:
+                put(b, ly + 1, 2, self.spark(series_, min(24, tw - 5)), C[style])
+            elif label == "FROM THE CACHE" and tall:
+                self.meter(b, ly + 1, 2, min(24, tw - 5), c["cache"], 100, "yellow")
+        y += th + 1
+        # the budget: what is spent, where the month is heading, and the warning line
+        put(win, y, 2, "BUDGET", C["faint"])
+        bw = max(20, w - 46)
+        k_spent = round(c["month"] / budget * bw)
+        k_proj = min(bw, round(projected / budget * bw))
+        put(win, y, 10, (G["on"] if not ASCII else "#") * k_spent, C["accent"])
+        put(win, y, 10 + k_spent, ("▒" if not ASCII else "+") * (k_proj - k_spent), C["accent"])
+        put(win, y, 10 + k_proj, (G["off"] if not ASCII else ".") * (bw - k_proj), C["faint"])
+        put(win, y, 10 + round(warn * bw), "┃" if not ASCII else "|", C["orange"] | curses.A_BOLD)
+        over = projected > budget * warn
+        put(win, y, 12 + bw, clip(f"${c['month']:.0f} spent, ${projected:.0f} by the 31st, of ${budget:.0f}", w - bw - 14),
+            C["orange"] if over else C["dim"])
+        put(win, y + 1, 10, clip(f"{G['on']} spent  ▒ projected at this pace  ┃ warns at {warn * 100:.0f}%" if not ASCII
+                                 else "# spent  + projected  | warning", bw), C["faint"])
+        y += 3
         rows = max(len(c["models"]), len(c["operations"]), len(c["deliveries"]))
-        ch = max(0, min(8, h - y - rows - 4))
-        if ch >= 4:
-            put(win, y, 2, "Spend a day, 30 days", C["fg"] | curses.A_BOLD)
-            self.chart(win, y + 1, 2, w - 4, ch, [(c["daily"], "accent")], 14, "$")
+        ch = max(0, min(7, h - y - rows - 9))
+        if ch >= 3:
+            avg = sum(c["daily"]) / len(c["daily"])
+            self.head(win, y, 2, w - 4, "Spend a day", f"30 days, ${avg:.2f} on average, ${max(c['daily']):.2f} at most")
+            self.chart(win, y + 1, 2, w - 4, ch, [(c["daily"], "accent"), ([avg] * len(c["daily"]), "faint")], 14, "$")
             y += ch + 2
+        self.head(win, y, 2, w - 4, "Where it goes", "share of the month by operation")
+        y += 1
+        ops = c["operations"]
+        palette = ["accent", "violet", "orange", "yellow", "green", "red", "dim", "fg"]
+        self.stacked(win, y, 2, w - 4, [(v, palette[i % len(palette)]) for i, (_, v) in enumerate(ops)])
+        x = 2
+        for i, (o, v) in enumerate(ops):
+            label = f"{o} {v / c['month'] * 100:.0f}%"
+            if x + len(label) + 3 > w:
+                break
+            put(win, y + 1, x, "█" if not ASCII else "#", C[palette[i % len(palette)]])
+            put(win, y + 1, x + 2, label, C["dim"])
+            x += len(label) + 4
+        y += 3
         cw = (w - 4) // 3
-        cols = [("By model", [(f"{m:<7}", v, f"${v:.0f}", f"{n} sessions", "violet") for m, v, n in c["models"]]),
-                ("By operation", [(f"{o:<12}", v, f"${v:.0f}", "", "accent") for o, v in c["operations"]]),
-                ("Deliveries against appetite",
+        cols = [("BY MODEL", [(f"{m:<7}", v, f"${v:.0f}", f"{n} sessions", "violet") for m, v, n in c["models"]]),
+                ("BY OPERATION", [(f"{o:<12}", v, f"${v:.0f}", "", "accent") for o, v in c["operations"]]),
+                ("AGAINST APPETITE",
                  [(f"{d} {clip(t, 8):<8}", s_, f"${s_:.1f}/{a:.0f}", "over" if s_ > a else "", "red" if s_ > a else "green")
                   for d, t, s_, a in c["deliveries"]])]
         for k, (title, items) in enumerate(cols):
             x = 2 + k * cw
-            put(win, y, x, title, C["fg"] | curses.A_BOLD)
+            put(win, y, x, title, C["faint"] | curses.A_BOLD)
             top = max(v for _, v, _, _, _ in items) if k < 2 else max(a for *_, a in c["deliveries"])
             for i, (name, v, money, note, st) in enumerate(items):
                 yy = y + 1 + i
@@ -3042,19 +3149,24 @@ class App:
                 put(win, yy, bx + bar + 1, clip(text, cw - (bx - x) - bar - 2), C["faint"])
         y += rows + 2
         if y + 2 < h:
-            put(win, y, 2, "Most expensive missions this month", C["fg"] | curses.A_BOLD)
+            self.head(win, y, 2, w - 4, "Most expensive", "missions this month")
+            top = max(s for *_, s in c["missions"])
             for i, (mid, title, model, spent) in enumerate(c["missions"][: h - y - 2]):
-                put(win, y + 1 + i, 2, f"{mid}  {clip(title, 26):<26}", C["dim"])
-                put(win, y + 1 + i, 40, f"{G['model']} {model:<7}", C["violet"])
-                put(win, y + 1 + i, 51, f"${spent:>5.2f}", C["fg"])
+                yy = y + 1 + i
+                put(win, yy, 2, f"{mid}  {clip(title, 26):<26}", C["dim"])
+                put(win, yy, 40, f"{G['model']} {model:<7}", C["violet"])
+                put(win, yy, 51, f"${spent:>5.2f}", C["fg"])
+                self.meter(win, yy, 59, max(8, min(30, w - 62)), spent, top, "orange" if spent == top else "accent")
 
     def signals_overview(self, win):
         h, w = win.getmaxyx()
         y = 6
+        self.head(win, y, 2, w - 4, "Rates", "the share of your messages to agents that correct, steer, or show frustration")
+        y += 2
         tw = (w - 4) // 3
         # a round dial is four columns wide for each row it is tall; it shrinks with the screen
         dw = max(9, min(25, tw - 6))
-        rows = max(2, min((dw + 3) // 4, (h - 15) // 2))
+        rows = max(2, min((dw + 3) // 4, (h - 24) // 2))
         # odd, so the hub sits in the middle of a cell
         dw = min(dw, rows * 4) | 1
         block = 0
@@ -3068,28 +3180,68 @@ class App:
             used = self.gauge(win, y + 1, mid - dw // 2, dw, now, r["max"], rows)
             value = f"{now:.1f}%"
             put(win, y + 1 + used, mid - len(value) // 2, value, C["fg"] | curses.A_BOLD)
-            arrow = "↓" if change < 0 else "↑"
-            trend = f"{arrow} {abs(change):.0f}%"
+            trend = f"{'↓' if change < 0 else '↑'} {abs(change):.0f}% on the 30 days before"
             if SAMPLE["messages"] < MIN_SAMPLE:
-                trend = "too few messages"
-            put(win, y + 2 + used, mid - len(trend) // 2, trend, C["green"] if change < 0 else C["red"])
-            pct = f"p{r['pct']}"
-            put(win, y + 2 + used, mid + len(trend) // 2 + 2, pct, C["faint"])
+                trend = "too few messages to compare"
+            put(win, y + 2 + used, mid - len(trend) // 2, clip(trend, tw - 2), C["green"] if change < 0 else C["red"])
             put(win, y + used, mid - dw // 2 - 2, "0", C["faint"])
             put(win, y + used, mid - dw // 2 + dw + 1, f"{r['max']}", C["faint"])
-            block = 3 + used
-        basis = (f"n = {SAMPLE['messages']} messages in 30 days {G['dot']} p = percentile among "
-                 f"{SAMPLE['projects']} projects over 12 months")
-        put(win, y + block, 2, clip(basis, w - 4), C["faint"])
-        y += block + 2
-        ch = max(0, min(9, h - y - 9))
-        if ch >= 4:
-            self.chart(win, y, 2, w - 4, ch, [(r["now"], r["style"]) for r in RATES], 12)
-            put(win, y + ch, 9, "30 days ago", C["faint"])
-            put(win, y + ch, w - 8, "today", C["faint"])
-            y += ch + 2
+            # where this project stands among the others: lower is better, so the left is green
+            sw = max(9, min(dw, tw - 10))
+            sx = mid - sw // 2
+            put(win, y + 3 + used, sx - 5, "best", C["faint"])
+            self.meter(win, y + 3 + used, sx, sw, 0, 100, "faint", [(r["pct"], "●" if not ASCII else "o",
+                                                                     "green" if r["pct"] < 50 else "orange")])
+            put(win, y + 3 + used, sx + sw + 1, f"p{r['pct']}", C["dim"])
+            block = 5 + used
+        y += block
+        # what the rates rest on: enough messages, compared with whom, over what window
+        ok = SAMPLE["messages"] >= MIN_SAMPLE
+        put(win, y, 2, "SAMPLE", C["faint"])
+        self.meter(win, y, 10, 14, min(SAMPLE["messages"], 4 * MIN_SAMPLE), 4 * MIN_SAMPLE, "green" if ok else "orange",
+                   [(MIN_SAMPLE, "┃" if not ASCII else "|", "fg")])
+        put(win, y, 26, clip(f"{SAMPLE['messages']} messages in {SAMPLE['sessions']} sessions, 30 days "
+                             f"({'enough' if ok else 'too few'}: {MIN_SAMPLE} at least)", w - 28),
+            C["dim"])
+        put(win, y + 1, 2, "VERSUS", C["faint"])
+        put(win, y + 1, 10, clip(f"the 30 days before {G['dot']} p = percentile among {SAMPLE['projects']} projects "
+                                 f"over 12 months, lower is better {G['dot']} read {SAMPLE['read']} ago", w - 12), C["dim"])
+        y += 3
+        ch = max(0, min(8, h - y - 8))
+        if ch >= 3:
+            self.head(win, y, 2, w - 4, "Trend", "30 days, one line a rate")
+            x = w - 4
+            for r in reversed(RATES):
+                label = f"{G['h'] * 2} {r['name']}"
+                x -= len(label) + 2
+                put(win, y, x, f" {label} ", C[r["style"]])
+            self.chart(win, y + 1, 2, w - 4, ch, [(r["now"], r["style"]) for r in RATES], 12)
+            put(win, y + 1 + ch, 9, "30 days ago", C["faint"])
+            put(win, y + 1 + ch, w - 8, "today", C["faint"])
+            y += ch + 3
         if y + 4 > h:
             return
+        self.head(win, y, 2, w - 4, "Measures", "taken by the CLI from its own log, per mission, 12 weeks")
+        y += 1
+        self.measures(win, y)
+        y += 4
+        if y + len(RATES_BY_ROLE) + 2 > h:
+            return
+        self.head(win, y, 2, w - 4, "By role", "the rates by the role of the session the message went to")
+        y += 1
+        cw = max(14, (w - 22) // 3)
+        for i, r in enumerate(RATES):
+            put(win, y, 18 + i * cw, f"{r['glyph']} {r['name']}", C[r["style"]])
+        for j, (role, sessions, *vals) in enumerate(RATES_BY_ROLE):
+            yy = y + 1 + j
+            put(win, yy, 2, clip(f"{role} ({sessions})", 15), C["dim"])
+            for i, (r, v) in enumerate(zip(RATES, vals)):
+                bar = max(4, cw - 10)
+                self.meter(win, yy, 18 + i * cw, bar, v, r["max"], r["style"])
+                put(win, yy, 19 + i * cw + bar, f"{v:.1f}%", C["fg"] if v >= r["now"][-1] else C["faint"])
+
+    def measures(self, win, y):
+        h, w = win.getmaxyx()
         mw_ = (w - 4) // len(MEASURES)
         for i, m in enumerate(MEASURES):
             x = 2 + i * mw_
@@ -3101,6 +3253,71 @@ class App:
                 put(win, y + 1, x + 10, f"{'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}%",
                     C["green"] if better else C["red"])
             put(win, y + 2, x, self.spark(m["now"], min(24, mw_ - 3)), C["green"] if better else C["orange"])
+
+    def health_flow(self, win):
+        """How work flows through the factory: what gets through each step at the first try,
+        how much is merged a week, when the factory works, and who answers the questions."""
+        h, w = win.getmaxyx()
+        y = 6
+        total = PIPELINE[0][1]
+        self.head(win, y, 2, w - 4, "Pipeline", f"the last 30 days, {total} missions, what got through at the first try")
+        y += 2
+        lw = 26
+        bw = max(10, w - lw - 34)
+        for name, n, st, note in PIPELINE:
+            if y >= h - 2:
+                return
+            put(win, y, 2, name, C["dim"])
+            k = round(n / total * bw)
+            pad = (bw - k) // 2
+            put(win, y, lw + pad, ("█" if not ASCII else "#") * k, C[st])
+            put(win, y, lw + bw + 2, f"{n:>3}  {n / total * 100:>3.0f}%", C["fg"])
+            put(win, y, lw + bw + 13, clip(note, w - lw - bw - 15), C["faint"])
+            y += 1
+        y += 1
+        if y + 9 > h:
+            return
+        # throughput and activity side by side when there is room, one under the other otherwise
+        side = w >= 110
+        cw = (w - 6) // 2 if side else w - 4
+        self.head(win, y, 2, cw, "Throughput", "missions merged a week")
+        ch = 5
+        top = max(THROUGHPUT)
+        bar_w = max(1, min(4, (cw - 6) // len(THROUGHPUT) - 1))
+        ramp = " ▁▂▃▄▅▆▇█" if not ASCII else " .:-=+*##"
+        for i, v in enumerate(THROUGHPUT):
+            eighths = round(v / top * ch * 8)
+            x = 4 + i * (bar_w + 1)
+            for row in range(ch):
+                fill = max(0, min(8, eighths - (ch - 1 - row) * 8))
+                put(win, y + 1 + row, x, ramp[fill] * bar_w, C["green" if i == len(THROUGHPUT) - 1 else "accent"])
+            if i % 3 == 0 or i == len(THROUGHPUT) - 1:
+                put(win, y + 1 + ch, x, "now" if i == len(THROUGHPUT) - 1 else f"w{i - 11}", C["faint"])
+        put(win, y + 1, 2, str(top), C["faint"])
+        ax, ay = (2 + cw + 2, y) if side else (2, y + ch + 3)
+        if ay + 10 > h:
+            return
+        self.head(win, ay, ax, cw, "Activity", "sessions a day, 12 weeks")
+        shades = " ░▒▓█" if not ASCII else " .:#@"
+        top = max(max(row) for row in ACTIVITY)
+        for d, row in enumerate(ACTIVITY):
+            put(win, ay + 1 + d, ax, "MTWTFSS"[d], C["faint"])
+            for wk, v in enumerate(row):
+                cell = shades[min(4, round(v / top * 4))] * 2
+                put(win, ay + 1 + d, ax + 2 + wk * 3, cell if v else ("··" if not ASCII else ".."),
+                    C["green"] if v else C["faint"])
+        put(win, ay + 8, ax, f"less {shades[1:]} more", C["faint"])
+        put(win, ay + 8, ax + 18, clip("the weekend is the factory alone", cw - 20), C["faint"])
+        y = max(y + ch + 3, ay + 10) if side else ay + 10
+        if y + 3 > h:
+            return
+        n = sum(ANSWERS.values())
+        self.head(win, y, 2, w - 4, "Questions", f"who answered the {n} questions of the last 30 days")
+        self.stacked(win, y + 1, 2, w - 4, [(ANSWERS["agent"], "accent"), (ANSWERS["human"], "violet"),
+                                             (ANSWERS["assumed"], "yellow")])
+        put(win, y + 2, 2, clip(f"{G['dot']} an agent, from the record: {ANSWERS['agent']}, knowledge not injected   "
+                                f"{G['dot']} you: {ANSWERS['human']}, knowledge missing   "
+                                f"{G['dot']} assumed: {ANSWERS['assumed']}", w - 4), C["dim"])
 
     def view_sketches(self, win):
         lay = self.layout["sketches"]
@@ -4374,8 +4591,27 @@ class App:
         tabs(win, 5, 2, names, tab)
         body = win.derwin(h - 9, mw, 7, 2)
         t["sel"] = t.get("sel", 0) % len(r["jobs"])
+        name = names[tab]
+        if name != "Graph":
+            # a frame around a file-like tab, as around a drive's files: what it is in the top
+            # border, how long it is in the bottom one
+            bh, bw = body.getmaxyx()
+            frame(body, C["faint"])
+            if name == "Logs":
+                j = (t.get("jobs") or r["jobs"])[t["sel"] % len(t.get("jobs") or r["jobs"])]
+                top, bottom = " Jobs ", f" {len(j['log'])} lines {G['dot']} {j['state']} "
+                put(body, 0, 22, "┬" if not ASCII else "+", C["faint"])
+                put(body, bh - 1, 22, "┴" if not ASCII else "+", C["faint"])
+                put(body, 0, 25, clip(f" {j['label']} ", bw - 30), C["dim"])
+            elif name == "Sent back":
+                top, bottom = f" {r['sent']['fix']} ", f" to the {r['sent']['to']} "
+            else:
+                top, bottom = " .github/workflows/ci.yml ", f" {len(CI_YML)} lines {G['dot']} at {r['head']} "
+            put(body, 0, 2, top, C["dim"])
+            put(body, bh - 1, max(2, bw - len(bottom) - 2), bottom, C["faint"])
+            body = body.derwin(bh - 2, bw - 3, 1, 2)
         {"Graph": self.check_graph, "Logs": self.check_logs, "Sent back": self.check_sent,
-         "ci.yml": self.check_yml}[names[tab]](body, r, t)
+         "ci.yml": self.check_yml}[name](body, r, t)
         if side:
             rows = [(g, gs, r["state"].capitalize(), "fg"), (mmark(m)[0], mmark(m)[1], m["id"], "fg"),
                     (G["merge"], "dim", f"PR #{r['pr']}, refs/pull/{r['pr']}/merge", "fg"),

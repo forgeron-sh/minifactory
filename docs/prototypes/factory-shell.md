@@ -83,6 +83,8 @@ Health is about the factory, not the code: its signals, where its time goes, and
 
 - **Rates**: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days, against the 30 days before (Blume's "Signal rates"). Each rate shows its sample and its percentile across the projects of the factory. Under 50 messages, a rate is shown but not compared: a delta on a small sample is noise.
 - **Measured by the CLI**: minutes per mission, review rounds, check time, refusals. These need no agent: the CLI's log has them.
+- **Flow**: the pipeline of the last 30 days, what got through each step at the first try (checks, review, the human gate); missions merged a week; when the factory works, as a heatmap of sessions a day; who answered the questions (an agent from the record, you, or nobody).
+- **By role**: the rates split by the role of the session the message went to, so the role to fix first stands out.
 - **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 - **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
 - **The optimizer** is an agent role run every N missions. It reads the telemetry, the clusters and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
@@ -100,7 +102,7 @@ The Checks page lists the workflow runs, newest first, each with a strip of its 
 
 ## Cost
 
-Cost is a page of its own. On top, the figures: the month against the last, a merged mission over the last 12, tokens a mission, the share of input read from the cache. Then the spend a day over 30 days. Under it, where the money goes: by model (with the sessions each ran), by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product), and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
+Cost is a page of its own, in sections with titles in capitals as Health's. On top, the figures in large digits, each with its trend: the month against the last, a merged mission over the last 12, tokens a mission, the share of input read from the cache. Then the budget as one bar: spent, projected at this pace, and the warning line. Then the spend a day over 30 days, against its average, and the month's share by operation as one bar. Under it, where the money goes: by model (with the sessions each ran), by operation (coder, reviewer, fixer, author, steward, bench spikes, optimizer, product), and each delivery against the appetite its pitch set. A delivery past its appetite asks the human whether to go on, as Shape Up's circuit breaker does. Last, the missions that cost the most this month.
 
 ## Questions
 
@@ -132,9 +134,9 @@ Each project sets a policy per gate: `human` (a human acts), `veto 2h` (it passe
 
 ## The sidebar
 
-Home, Inbox, Initiatives and Tickets on top, then four sections, then Preferences. Initiatives come first because everything under them serves one: triage, shaping and deliveries are judged by the result an initiative aims at. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
+Home and Inbox on top; then, after a blank row, Initiatives, Decisions and Tickets, what steers everything else; then four sections, then Preferences. Initiatives come first because everything under them serves one: triage, shaping and deliveries are judged by the result an initiative aims at. Decisions follow because they authorize the moves that matter (a plan, a bet) and write the Product and the Architecture. Tickets sit above the sections because they feed both sides: a request goes to shaping, debt or a risk to a delivery the steward gathers.
 
-- **Knowledge**: Product, Architecture, Decisions.
+- **Knowledge**: Product, Architecture.
 - **Discovery**: Shaping, Research, Sketches, Bench.
 - **Build**: Deliveries, Missions, Checks, Releases.
 - **Factory**: Health, Cost, Sessions, Drives, Settings.
