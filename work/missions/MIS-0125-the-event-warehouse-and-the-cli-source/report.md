@@ -43,7 +43,7 @@ The cached build was not measured in CI. It did not need to be: CI builds the wo
 | --- | --- |
 | A missing `id`, `source`, `type` or `time`, or an unregistered type from a Minifactory source, is refused with the attribute named | `event::tests::each_missing_required_attribute_is_named`, `an_unregistered_type_from_a_minifactory_source_is_refused`, `a_bad_id_or_time_is_named`: ok |
 | Every registered type has a JSON Schema and a `.vN` suffix | `event::tests::every_registered_type_has_a_schema_and_a_version`, `every_entity_kind_has_its_recorded_type`: ok |
-| Two processes appending 1,000 events each lose none and corrupt no line | `write::two_processes_append_the_same_day_and_lose_nothing`: ok (re-runs its own binary twice, parses all 2,000 lines, then counts them with DuckDB) |
+| Two processes appending 1,000 events each lose none and corrupt no line | `write::two_processes_append_the_same_day_and_lose_nothing`: ok (runs its own test binary twice as the two writers, parses all 2,000 lines, then counts them with DuckDB) |
 | AWS secret, GitHub token, 9-character environment value masked and counted | `scrub::an_aws_secret_in_an_assignment_is_masked`, `a_credential_key_is_masked_and_counted`, `a_github_token_is_masked_wherever_it_is`, `an_environment_value_of_nine_characters_is_masked`; through the binary, `events::an_environment_value_never_reaches_the_warehouse`: ok |
 | The same recorded store log ingested twice adds its events once | `ingest::the_same_log_ingested_twice_adds_its_events_once`, `ingest::a_recorded_log_is_written_as_expected` (15 events against `tests/fixtures/store-log.events.jsonl`); through the binary, `events::ingest_then_query_counts_every_commit_of_the_store_once`: ok |
 | `events query` with SQL and with a named view; an unknown view names itself and the views directory | `events::ingest_then_query_counts_every_commit_of_the_store_once`, `events::a_named_view_answers_and_an_unknown_one_names_its_directory`: ok |
@@ -52,9 +52,7 @@ The cached build was not measured in CI. It did not need to be: CI builds the wo
 | An alert fires after `for`, not under `min_count`, resolves after `keep_firing_for`, each transition an event | `alert::a_rule_fires_after_for_and_not_before`, `a_rule_does_not_fire_under_min_count`, `a_rule_resolves_after_keep_firing_for`, `the_short_window_resets_fast`, `each_transition_is_an_event_of_the_warehouse`: ok |
 | Repository checks, `cargo deny`, code rules | `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --workspace --target x86_64-pc-windows-gnu` with `-D warnings`: clean. The repository has no `deny.toml` and CI runs no `cargo deny`; the licences of the fourteen new crates were read from `cargo metadata`: all MIT or Apache-2.0 (aho-corasick also Unlicense) |
 
-`write::child_writer` is ignored on purpose: it is the body of each of the two processes `two_processes_append_the_same_day_and_lose_nothing` starts, by running its own test binary with `--ignored`, and does nothing when run alone.
-
-Test runs: `cargo test -p minifactory-model --lib event::` 11 passed; `cargo test -p minifactory-events` 39 passed and 1 ignored (the child of the two-process test); `cargo test -p minifactory-cli --test events` 4 passed; `cargo test -p minifactory-cli --bins` 878 passed; `cargo test -p minifactory-cli --test cli help` 20 passed. The whole `--test cli` binary was left to CI.
+Test runs: `cargo test -p minifactory-model --lib event::` 11 passed; `cargo test -p minifactory-events` 31 passed; `cargo test -p minifactory-cli --test events` 4 passed; `cargo test -p minifactory-cli --bins` 878 passed; `cargo test -p minifactory-cli --test cli help` 20 passed. The whole `--test cli` binary was left to CI.
 
 ## New dependencies
 

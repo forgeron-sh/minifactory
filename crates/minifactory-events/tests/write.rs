@@ -14,33 +14,32 @@ const CHILD_DIR: &str = "MINIFACTORY_EVENTS_TEST_CHILD_DIR";
 const CHILD_NAME: &str = "MINIFACTORY_EVENTS_TEST_CHILD_NAME";
 const NOW: &str = "2026-12-04T10:00:00Z";
 
-/// Run by the test below in a process of its own; does nothing when run alone.
-#[test]
-#[ignore = "a child of two_processes_append_the_same_day_and_lose_nothing"]
-fn child_writer() {
-    let (Some(dir), Some(name)) = (std::env::var_os(CHILD_DIR), std::env::var(CHILD_NAME).ok())
-    else {
-        return;
-    };
-    let warehouse = Warehouse::new(dir);
-    let mut writer = Writer::for_process(&warehouse, &name).expect("a writer");
-    let offset = if name == "a" { 0 } else { PER_WRITER };
-    for n in 0..PER_WRITER {
-        writer
-            .append(&common::simple(offset + n, NOW), common::ms(NOW))
-            .expect("appended");
-    }
-}
-
 #[test]
 fn two_processes_append_the_same_day_and_lose_nothing() {
+    // Each of the two processes is this test's binary running this test again, with the
+    // variables that make it a writer.
+    if let (Some(dir), Ok(name)) = (std::env::var_os(CHILD_DIR), std::env::var(CHILD_NAME)) {
+        let warehouse = Warehouse::new(dir);
+        let mut writer = Writer::for_process(&warehouse, &name).expect("a writer");
+        let offset = if name == "a" { 0 } else { PER_WRITER };
+        for n in 0..PER_WRITER {
+            writer
+                .append(&common::simple(offset + n, NOW), common::ms(NOW))
+                .expect("appended");
+        }
+        return;
+    }
     let (_dir, warehouse) = common::warehouse();
     let me = std::env::current_exe().expect("the test binary");
     let children: Vec<_> = ["a", "b"]
         .into_iter()
         .map(|name| {
             Command::new(&me)
-                .args(["--exact", "child_writer", "--ignored", "--nocapture"])
+                .args([
+                    "--exact",
+                    "two_processes_append_the_same_day_and_lose_nothing",
+                    "--nocapture",
+                ])
                 .env(CHILD_DIR, warehouse.root())
                 .env(CHILD_NAME, name)
                 .spawn()
