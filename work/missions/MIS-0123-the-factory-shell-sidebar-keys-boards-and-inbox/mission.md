@@ -1,7 +1,7 @@
 +++
 id = "MIS-0123"
 title = "View: the factory shell (sidebar in Knowledge, Discovery, Build, Factory; the keys of DEC-0082; boards on every state page; the Inbox order; Preferences)"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0076", "DEC-0081", "DEC-0082", "DEC-0083", "DEC-0084", "DEC-0074", "DEC-0085"]
