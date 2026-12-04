@@ -26,9 +26,9 @@ Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a N
 Keys
   1-9, 0     Home, Inbox, Map, Shaping, Workspaces, Releases, Initiatives, Missions, Sessions; 0 Settings
              (Decisions, Notes, Signals, Questions and Drives from the sidebar)
-  tab        move between the sidebar and the content
-  ↑↓ / j k   move          ←→  columns       tab / shift-tab  ticket tabs
-  [ ]        saved views, or the sections of Map and Signals
+  <          move between the sidebar and the content
+  ↑↓ / j k   move          ←→  columns
+  tab ⇧tab   saved views, the sections of Map and Signals, the tabs of a ticket
   ⏎          open          esc  close / back
   t          list / board  a    answer a question (in a ticket)
   v h u x    acts of view; b f c on pitches, releases and outcomes: only shown, never run
@@ -1410,7 +1410,7 @@ class App:
                 break
             put(win, 3, x, label, (C["sel"] | curses.A_BOLD) if on else (C["dim"] if not v["custom"] else C["accent"]))
             x += len(label) + 1
-        hint = "[ ] view   n new   e edit   d delete"
+        hint = "tab view   n new   e edit   d delete"
         put(win, 3, w - 2 - len(hint), hint, C["faint"])
 
     def mission_list(self):
@@ -1604,7 +1604,8 @@ class App:
             label = f" {name} "
             put(win, 3, x, label, (C["sel"] | curses.A_BOLD) if i == cur else C["dim"])
             x += len(label) + 1
-        put(win, 3, w - 2 - len(hint), hint, C["faint"])
+        if x + 2 <= w - 2 - len(hint):
+            put(win, 3, w - 2 - len(hint), hint, C["faint"])
 
     def map_rows(self):
         """The rows of the Map's current section, as (kind, obj) for opening."""
@@ -1627,7 +1628,7 @@ class App:
         self.topbar(win, "Product map")
         status = f"{G['warn']} map check: {len(warns)}" if warns else f"{G['check']} map check"
         put(win, 0, w - 2 - len(status), status, C["orange"] if warns else C["green"])
-        self.section_tabs(win, MAP_SECTIONS, self.map_sec, "[ ] section   ⏎ open")
+        self.section_tabs(win, MAP_SECTIONS, self.map_sec, "tab section   ⏎ open")
         sec = MAP_SECTIONS[self.map_sec]
         if sec == "Identity":
             y = 5
@@ -1746,14 +1747,57 @@ class App:
         ramp = self.SPARK if not ASCII else "_.-=#"
         return "".join(ramp[min(len(ramp) - 1, int((v - lo) / max(1e-9, hi - lo) * (len(ramp) - 1)))] for v in vs)
 
-    def gauge(self, win, y, x, w, value, top, style):
-        """A half-dial flattened to a row: green, then orange, then red, and a needle above."""
-        cells = max(6, w)
-        k = min(cells - 1, int(value / top * cells))
-        put(win, y, x + k, "▼" if not ASCII else "v", C["fg"] | curses.A_BOLD)
-        for i in range(cells):
-            zone = "green" if i < cells * 0.45 else ("orange" if i < cells * 0.8 else "red")
-            put(win, y + 1, x + i, "━" if not ASCII else "=", C[zone] | (curses.A_BOLD if i == k else 0))
+    QUADS = " ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█"
+
+    def gauge(self, win, y, x, w, value, top, rows):
+        """A half dial: a solid ring, green, orange then red from left to right, and a needle
+        from the hub to the value. The ring is in quadrant blocks, two by two in a cell, so it
+        reads solid; the needle is in braille, two by four, so it reads thin. The needle stays
+        inside the ring, so no cell needs both. Returns the rows it took."""
+        if ASCII:
+            cells = max(6, w)
+            k = min(cells - 1, int(value / top * cells))
+            put(win, y, x + k, "v", C["fg"] | curses.A_BOLD)
+            for i in range(cells):
+                zone = "green" if i < cells * 0.45 else ("orange" if i < cells * 0.8 else "red")
+                put(win, y + 1, x + i, "=", C[zone])
+            return 2
+        # lengths in cell widths: a cell is about twice as tall as it is wide
+        cx, cy = w / 2, rows * 2
+        r = min(w / 2, rows * 2)
+        ring = max(1.0, r / 4.5)
+
+        def zone(px, py):
+            frac = 1 - math.atan2(cy - py, px - cx) / math.pi
+            return "green" if frac < 0.45 else ("orange" if frac < 0.8 else "red")
+
+        drawn = set()
+        for j in range(rows):
+            for i in range(w):
+                q = 0
+                for sy in (0, 1):
+                    for sx in (0, 1):
+                        px, py = i + (sx + 0.5) / 2, j * 2 + sy + 0.5
+                        if r - ring <= math.hypot(px - cx, cy - py) <= r:
+                            q |= 1 << (sy * 2 + sx)
+                if q:
+                    drawn.add((j, i))
+                    put(win, y + j, x + i, self.QUADS[q], C[zone(i + 0.5, j * 2 + 1)])
+        bits = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]]
+        a = math.pi * (1 - min(1.0, max(0.0, value / top)))
+        length = r - ring - 0.4
+        needle = {}
+        for k in range(int(length * 16) + 1):
+            t = length * k / (length * 16)
+            px, py = cx + t * math.cos(a), cy - t * math.sin(a) - 0.25
+            i, j = int(px), int(py / 2)
+            if 0 <= j < rows and 0 <= i < w and (j, i) not in drawn:
+                bx, by = min(1, int((px - i) * 2)), min(3, int((py - j * 2) * 2))
+                needle[(j, i)] = needle.get((j, i), 0) | bits[by][bx]
+        for (j, i), bb in needle.items():
+            put(win, y + j, x + i, chr(0x2800 + bb), C["fg"] | curses.A_BOLD)
+        put(win, y + rows - 1, x + int(cx), "●", C["fg"] | curses.A_BOLD)
+        return rows
 
     def chart(self, win, y, x, w, h, lines, top):
         """Several series on one braille grid, each in its colour, with a 0 and a top label."""
@@ -1789,7 +1833,7 @@ class App:
         h, w = win.getmaxyx()
         self.topbar(win, "Signals")
         sec = SIGNAL_SECTIONS[self.sig_sec]
-        self.section_tabs(win, SIGNAL_SECTIONS, self.sig_sec, "[ ] section   ⏎ open")
+        self.section_tabs(win, SIGNAL_SECTIONS, self.sig_sec, "tab section   ⏎ open")
         if sec == "Overview":
             self.signals_overview(win)
             return
@@ -1814,22 +1858,31 @@ class App:
 
     def signals_overview(self, win):
         h, w = win.getmaxyx()
-        y = 5
-        put(win, y, 2, "SIGNAL RATES", C["faint"])
-        put(win, y, 16, "share of your messages to agents, last 30 days", C["faint"])
-        y += 2
+        y = 6
         tw = (w - 4) // 3
+        # a round dial is four columns wide for each row it is tall; it shrinks with the screen
+        dw = max(9, min(25, tw - 6))
+        rows = max(2, min((dw + 3) // 4, (h - 15) // 2))
+        # odd, so the hub sits in the middle of a cell
+        dw = min(dw, rows * 4) | 1
+        block = 0
         for i, r in enumerate(RATES):
             x = 2 + i * tw
+            mid = x + tw // 2
             now = r["now"][-1]
             change = (now - r["before"]) / r["before"] * 100
-            put(win, y, x, f"{r['glyph']} {r['name']}", C[r["style"]] | curses.A_BOLD)
-            self.gauge(win, y + 1, x, min(24, tw - 4), now, r["max"], r["style"])
-            put(win, y + 3, x, f"{now:.1f}%", C["fg"] | curses.A_BOLD)
+            title = f"{r['glyph']} {r['name']}"
+            put(win, y, mid - len(title) // 2, title, C[r["style"]] | curses.A_BOLD)
+            used = self.gauge(win, y + 1, mid - dw // 2, dw, now, r["max"], rows)
+            value = f"{now:.1f}%"
+            put(win, y + 1 + used, mid - len(value) // 2, value, C["fg"] | curses.A_BOLD)
             arrow = "↓" if change < 0 else "↑"
-            put(win, y + 3, x + 7, f"{arrow} {abs(change):.0f}% vs the 30 days before", C["green"] if change < 0 else C["red"])
-            put(win, y + 4, x, self.spark(r["now"], min(30, tw - 4), 0, r["max"]), C[r["style"]])
-        y += 6
+            trend = f"{arrow} {abs(change):.0f}%"
+            put(win, y + 2 + used, mid - len(trend) // 2, trend, C["green"] if change < 0 else C["red"])
+            put(win, y + used, mid - dw // 2 - 2, "0", C["faint"])
+            put(win, y + used, mid - dw // 2 + dw + 1, f"{r['max']}", C["faint"])
+            block = 3 + used
+        y += block + 1
         ch = max(0, min(9, h - y - 9))
         if ch >= 4:
             self.chart(win, y, 2, w - 4, ch, [(r["now"], r["style"]) for r in RATES], 12)
@@ -1838,9 +1891,6 @@ class App:
             y += ch + 2
         if y + 4 > h:
             return
-        put(win, y, 2, "MEASURED BY THE CLI", C["faint"])
-        put(win, y, 22, "per mission, last 12 missions", C["faint"])
-        y += 2
         mw_ = (w - 4) // len(MEASURES)
         for i, m in enumerate(MEASURES):
             x = 2 + i * mw_
@@ -1848,8 +1898,9 @@ class App:
             better = (last < first) == (m["better"] == "down")
             put(win, y, x, clip(m["name"], mw_ - 2), C["dim"])
             put(win, y + 1, x, f"{last:.1f} {m['unit']}".strip(), C["fg"] | curses.A_BOLD)
-            put(win, y + 1, x + 10, f"{'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}%",
-                C["green"] if better else C["red"])
+            if mw_ >= 19:
+                put(win, y + 1, x + 10, f"{'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}%",
+                    C["green"] if better else C["red"])
             put(win, y + 2, x, self.spark(m["now"], min(24, mw_ - 3)), C["green"] if better else C["orange"])
 
     def view_workspaces(self, win):
@@ -2776,9 +2827,9 @@ class App:
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
                  "1-9 0    Home Inbox Map Shaping Workspaces Releases Initiatives Missions Sessions, 0 Settings",
                  "         Decisions, Notes, Signals, Questions, Drives: from the sidebar",
-                 "tab      sidebar / content", "↑↓ j k   move        ←→  columns     tab ⇧tab  ticket tabs",
-                 "⏎        open a ticket     esc  close it", "t        list / board", "[ ]      previous / next saved view", "n e d    new view, edit (or copy) the view, delete it",
-                 "[ ]      the sections of Map and Signals",
+                 "<        sidebar / content", "↑↓ j k   move        ←→  columns",
+                 "tab ⇧tab next / previous saved view, section of Map and Signals, ticket tab",
+                 "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
                  "a        answer, in a mission ticket", "v h u x  acts: shown, never run",
                  "b f c    bet a pitch, freeze a release, ask changes to an outcome", "q        quit"]
         ow, oh = min(84, w - 4), len(lines) + 4
@@ -2938,7 +2989,7 @@ class App:
         if not self.stack:
             if self.toast and time.time() - self.toast[1] < 4:
                 put(shell, sh - 2, 3, self.toast[0], C["accent"])
-            keys_line(self.scr, h - 1, nw + 2, [("1-0", "views"), ("tab", "sidebar"), ("↑↓←→", "move"),
+            keys_line(self.scr, h - 1, nw + 2, [("1-0", "views"), ("<", "sidebar"), ("tab", "views"), ("↑↓←→", "move"),
                                                ("⏎", "open"), ("t", "list/board"), ("?", "help"), ("q", "quit")])
         BACKDROP = False
         self.scr.noutrefresh()
@@ -3009,7 +3060,8 @@ class App:
             self.act(chr(key))
 
     def key_main(self, key):
-        if key == 9:
+        # "<" and tab, not "[ ]": brackets need Option on a French Mac keyboard
+        if key == ord("<"):
             self.focus = "nav" if self.focus == "content" else "content"
             self.nav = VIEWS.index(self.view)
             return
@@ -3046,14 +3098,14 @@ class App:
         elif key == curses.KEY_RIGHT and board:
             ncols = len(self.COLUMNS[v])
             self.col[v] = min(ncols - 1, self.col[v] + 1)
-        elif key in (ord("]"), ord("[")) and v == "signals":
-            self.sig_sec = (self.sig_sec + (1 if key == ord("]") else -1)) % len(SIGNAL_SECTIONS)
+        elif key in (9, curses.KEY_BTAB) and v == "signals":
+            self.sig_sec = (self.sig_sec + (1 if key == 9 else -1)) % len(SIGNAL_SECTIONS)
             self.row["signals"] = 0
-        elif key in (ord("]"), ord("[")) and v == "map":
-            self.map_sec = (self.map_sec + (1 if key == ord("]") else -1)) % len(MAP_SECTIONS)
+        elif key in (9, curses.KEY_BTAB) and v == "map":
+            self.map_sec = (self.map_sec + (1 if key == 9 else -1)) % len(MAP_SECTIONS)
             self.row["map"] = 0
-        elif key in (ord("]"), ord("f"), ord("[")) and v in self.views:
-            step = -1 if key == ord("[") else 1
+        elif key in (9, curses.KEY_BTAB) and v in self.views:
+            step = -1 if key == curses.KEY_BTAB else 1
             self.cur[v] = (self.cur[v] + step) % len(self.views[v])
             self.row[v] = 0
             self.row.pop((v, self.col.get(v, 0)), None)
