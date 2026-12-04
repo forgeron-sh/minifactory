@@ -14,174 +14,98 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # Modules of crates/minifactory-cli/tests/cli/ (`common` has no tests). cli-a
-  # runs the first list by filter; cli-b skips the same filters, so it runs
-  # every other test. The guard step of cli-a checks that the two lists cover
-  # every module once and that the filters catch nothing outside their list.
-  # Libtest filters are substrings, so each ends in "::" ("run::" never
-  # matches "run_push::"); modules whose names contain one another
-  # (sessions and run_sessions, questions and run_questions, view, overview
-  # and review) stay in one group.
-  CLI_A_MODULES: abandon caps clean drive errors exit_codes flow forms_commands help initiatives instructions logs marker merge_round notebook orchestrate_steward run_missions run_resume run_screen run_sessions search sessions status steward worktree
-  CLI_B_MODULES: agents boundary checks coder common create diff forms held init merge note_import notes orchestrate orchestrate_queue overview pipe questions race read review roles rules run run_detached run_push run_questions sync view
+  CARGO_TERM_COLOR: always
+  # Incremental artifacts are never reused across CI runs and only grow the cache.
+  CARGO_INCREMENTAL: 0
+  # Debug info is most of target/; CI never opens a debugger.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  # GitHub-hosted runners set no TERM and give no terminal: the view tests size
+  # their screen through `tput`, which needs one.
+  TERM: xterm
 
 jobs:
-  lint:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 20
+  check:
+    # The repository is public, so GitHub-hosted runners (4 vCPU) cost nothing;
+    # the Blacksmith runners stopped taking jobs on 2026-12-04.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
+      # Depth 2: on a pull request the checked-out merge commit's first parent is the
+      # base, and on main the previous commit is the one before the merge.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # One job, scoped to what changed: the crates depend on one another as
+      # model <- store <- cli, so a change tests its crate and those above it. A
+      # change to the workspace or the CI tests everything; a change outside the
+      # code (work/, docs/) runs nothing.
+      - name: Scope
+        id: scope
+        run: |
+          if files=$(git diff --name-only HEAD^1 HEAD 2>/dev/null); then :; else files=ALL; fi
+          echo "$files" | sed 's/^/changed: /'
+          has() { echo "$files" | grep -qE "$1"; }
+          model=false; store=false; cli=false
+          if [ "$files" = ALL ] || has '^(Cargo\.(toml|lock)|rust-toolchain\.toml|\.github/workflows/|deny\.toml|clippy\.toml|rustfmt\.toml)'; then
+            model=true; store=true; cli=true
+          fi
+          has '^crates/minifactory-model/' && { model=true; store=true; cli=true; }
+          has '^crates/minifactory-store/' && { store=true; cli=true; }
+          has '^crates/minifactory-cli/' && cli=true
+          rust=false
+          if $model || $store || $cli; then rust=true; fi
+          { echo "rust=$rust"; echo "model=$model"; echo "store=$store"; echo "cli=$cli"; } | tee -a "$GITHUB_OUTPUT"
 
       # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
       # longer installs it on first use, so install it explicitly.
       - name: Install the pinned toolchain
+        if: steps.scope.outputs.rust == 'true'
         run: rustup toolchain install
 
+      # Caches the registry, the dependencies and the workspace crates' own
+      # artifacts, and keeps it even when a test fails, so the next push
+      # rebuilds only what changed. A pull request starts from main's cache.
       - uses: Swatinem/rust-cache@v2
+        if: steps.scope.outputs.rust == 'true'
         with:
-          key: lint
-
-      - name: Show tool versions
-        run: |
-          git --version
-          cargo --version
+          cache-all-crates: true
+          cache-workspace-crates: true
+          cache-on-failure: true
 
       - name: Format
+        if: steps.scope.outputs.rust == 'true'
         run: cargo fmt --all -- --check
 
       - name: Clippy
+        if: steps.scope.outputs.rust == 'true'
         run: cargo clippy --workspace --all-targets -- -D warnings
+
+      # One step per test binary, each stopped by `timeout` before the step's own limit,
+      # so a hung test is named in a log the runner still uploads.
+      - name: Test the model
+        if: steps.scope.outputs.model == 'true'
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-model
+      - name: Test the store
+        if: steps.scope.outputs.store == 'true'
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-store
+      - name: Test the binary's units
+        if: steps.scope.outputs.cli == 'true'
+        timeout-minutes: 12
+        run: timeout -k 15 600 cargo test -p minifactory-cli --bins
+      - name: Test the command line
+        if: steps.scope.outputs.cli == 'true'
+        timeout-minutes: 15
+        run: timeout -k 15 840 cargo test -p minifactory-cli --test cli
 
       # The Windows branch of the session code is compiled by nobody else.
       - name: Check the Windows target
+        if: steps.scope.outputs.cli == 'true'
         env:
           RUSTFLAGS: -D warnings
         run: |
           rustup target add x86_64-pc-windows-gnu
           cargo check --workspace --target x86_64-pc-windows-gnu
-
-  core:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
-      # longer installs it on first use, so install it explicitly.
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-
-      # One cache of the test build for core, cli-a and cli-b, saved by cli-a
-      # only: the three jobs would otherwise store the same dependencies three
-      # times.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: tests
-          save-if: ${{ github.job == 'cli-a' }}
-
-      - name: Show tool versions
-        run: |
-          git --version
-          cargo --version
-
-      # One step per test binary, each stopped by `timeout` before the step's own limit,
-      # so a hung test is named in a log the runner still uploads.
-      - name: Test the model
-        timeout-minutes: 12
-        run: timeout -k 15 600 cargo test -p minifactory-model
-      - name: Test the store
-        timeout-minutes: 12
-        run: timeout -k 15 600 cargo test -p minifactory-store
-      - name: Test the binary's units
-        timeout-minutes: 12
-        run: timeout -k 15 600 cargo test -p minifactory-cli --bins
-
-  cli-a:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
-      # longer installs it on first use, so install it explicitly.
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-
-      # One cache of the test build for core, cli-a and cli-b, saved by cli-a
-      # only: the three jobs would otherwise store the same dependencies three
-      # times.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: tests
-          save-if: ${{ github.job == 'cli-a' }}
-
-      - name: Show tool versions
-        run: |
-          git --version
-          cargo --version
-
-      - name: Check that the groups cover every test once
-        run: |
-          list() { cargo test -p minifactory-cli --test cli -- --list --format terse "$@" 2>/dev/null | grep ': test$' | sed 's/: test$//' | sort; }
-          filters=$(for m in $CLI_A_MODULES; do printf '%s:: ' "$m"; done)
-          skips=$(for m in $CLI_A_MODULES; do printf -- '--skip %s:: ' "$m"; done)
-          all=$(list)
-          a=$(list $filters)
-          b=$(list $skips)
-          [ -n "$all" ] && [ -n "$a" ] && [ -n "$b" ] || { echo "a test listing is empty"; exit 1; }
-          fail=0
-          mods() { echo "$1" | sed 's/::.*//' | sort -u; }
-          # A test run by both groups or by neither.
-          both=$(comm -12 <(echo "$a") <(echo "$b") | sed 's/::.*//' | sort -u)
-          none=$(comm -13 <(printf '%s\n%s\n' "$a" "$b" | sort -u) <(echo "$all") | sed 's/::.*//' | sort -u)
-          [ -z "$both" ] || { echo "run by both groups: $(echo $both)"; fail=1; }
-          [ -z "$none" ] || { echo "run by neither group: $(echo $none)"; fail=1; }
-          # Each module is in exactly one list.
-          for m in $(mods "$all"); do
-            n=0
-            for x in $CLI_A_MODULES $CLI_B_MODULES; do [ "$x" = "$m" ] && n=$((n + 1)); done
-            [ "$n" -eq 1 ] || { echo "module $m is in $n lists, expected 1"; fail=1; }
-          done
-          # A listed name that is no module would hide a mistake.
-          for x in $CLI_A_MODULES $CLI_B_MODULES; do
-            grep -q "^$x::" <<< "$all" || { echo "listed module $x has no tests"; fail=1; }
-          done
-          # A filter of cli-a must not catch a module of cli-b (substring match).
-          for m in $(mods "$a"); do
-            case " $CLI_A_MODULES " in *" $m "*) ;; *) echo "a filter of cli-a catches module $m"; fail=1 ;; esac
-          done
-          exit $fail
-
-      - name: Test the command line, group A
-        timeout-minutes: 12
-        run: |
-          timeout -k 15 600 cargo test -p minifactory-cli --test cli -- $(for m in $CLI_A_MODULES; do printf '%s:: ' "$m"; done)
-
-  cli-b:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      # The toolchain pin lives only in rust-toolchain.toml. Recent rustup no
-      # longer installs it on first use, so install it explicitly.
-      - name: Install the pinned toolchain
-        run: rustup toolchain install
-
-      # One cache of the test build for core, cli-a and cli-b, saved by cli-a
-      # only: the three jobs would otherwise store the same dependencies three
-      # times.
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: tests
-          save-if: ${{ github.job == 'cli-a' }}
-
-      - name: Show tool versions
-        run: |
-          git --version
-          cargo --version
-
-      - name: Test the command line, group B
-        timeout-minutes: 12
-        run: |
-          timeout -k 15 600 cargo test -p minifactory-cli --test cli -- $(for m in $CLI_A_MODULES; do printf -- '--skip %s:: ' "$m"; done)

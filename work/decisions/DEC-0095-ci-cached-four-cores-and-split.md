@@ -1,7 +1,8 @@
 +++
 id = "DEC-0095"
 title = "CI: a cached build on a 4-vCPU Blacksmith runner, the tests split into parallel jobs, and dependencies built with optimisation in the dev and test profiles"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0099"
 kind = "architecture"
 +++
 
