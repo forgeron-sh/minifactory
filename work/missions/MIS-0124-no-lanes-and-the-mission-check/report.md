@@ -6,7 +6,7 @@ Complete: 12 of 12 checklist lines covered, two with a caveat (lines 1 and 8, se
 
 **Milestone 1, the lane leaves.** `Lane` and `LaneError` are gone from `minifactory-model`; `Mission` has no `lane` field, and serde skips the key when an older snapshot holds it, so it reads and the next write leaves it out. The plan file, the `propose` action of `rules.toml`, `show` (plain, human and JSON), the live screen of `run`/`orchestrate`, the view (card pill, card foot, the `lane` filter of Missions, the ticket's lane row and its icon) and `run` (`--lane`, `resolve_lane`, the `{lane}` placeholder) lose it. `{lane}` now falls into the unknown-placeholder failure, a plan or a rule that names a lane is refused as an unknown key.
 
-**Milestone 2, `minifactory check mission <MIS-ID> [--base <REV>]`.** `minifactory_model::mission_check` is the pure check: `parse_mission` reads the `+++` front matter's `touches` and counts the numbered items of `## Milestones`; `check` returns `Breach`es for a path outside `touches` (both sides of a rename; the mission's own folder is always inside), a listed milestone no commit names, a milestone whose first commit changes code and no test, a milestone whose tests and all its code are one commit, a test removed or newly `#[ignore]`d across the changed Rust files taken together, and a `Cargo.lock` package with a `source` that the report's dependencies section does not name. `crates/minifactory-cli/src/check.rs` reads git (merge base, `diff --name-status -M`, `rev-list --no-merges`, `diff-tree` per commit, blobs at the base and the head) and the mission and `report.md` from `work/missions/<ID>-*/` at HEAD, prints one line per breach and exits 1, or prints nothing and exits 0.
+**Milestone 2, `minifactory check mission <MIS-ID> [--base <REV>]`.** `minifactory_model::mission_check` is the pure check: `parse_mission` reads the `+++` front matter's `touches` and counts the numbered items of `## Milestones`; `check` returns `Breach`es for a path outside `touches` (both sides of a rename; the mission's own folder is always inside), a listed milestone no commit names, a milestone whose first commit that changes code comes before any of its commits that changes a test (or has none), a milestone whose tests and all its code are one commit, a test removed or newly `#[ignore]`d across the changed Rust files taken together, and a `Cargo.lock` package with a `source` that the report's dependencies section does not name. `crates/minifactory-cli/src/check.rs` reads git (merge base, `diff --name-status -M`, `rev-list --no-merges`, `diff-tree` per commit, blobs at the base and the head) and the mission and `report.md` from `work/missions/<ID>-*/` at HEAD, prints one line per breach and exits 1, or prints nothing and exits 0.
 
 **Milestone 3, the checks.** `.minifactory/checks.toml` gains `concurrency` (the store's `racing`, `concurren`, `race` and `lock::` tests and the CLI's `race::` tests, five times) and `mission` (runs `check mission "$MISSION"` when `MISSION` is set). `ci.yml` keeps its one job: the Scope step also outputs `mission`, read from a `claude/*` head branch that holds `mis-NNNN`; a "Concurrency, five times" step runs when the store or the CLI is in scope; a "Mission check" step runs `check mission "$MISSION" --base HEAD^1` when a mission is named, with a full checkout for such a branch so the milestone order can be read. `let_underscore_must_use` joins the workspace lints; it flagged eight sites, all in tests, each now says what it does with the result.
 
@@ -42,7 +42,7 @@ Complete: 12 of 12 checklist lines covered, two with a caveat (lines 1 and 8, se
 The mission check on its own branch fails, and each line is expected:
 
 - 22 paths outside `touches`: the files of the next section.
-- `milestone 4: db40b7b is its first commit and changes code and no test`: `instructions.rs` holds its tests in an inline `#[cfg(test)]` module, which the check counts as code (accepted limit below).
+- `milestone 4: db40b7b changes code and no test of the milestone comes before it`: `instructions.rs` holds its tests in an inline `#[cfg(test)]` module, which the check counts as code (accepted limit below).
 - 16 tests "removed": 6 tested the lane itself (`resolve_lane`, `--lane`, the lane in the prompt) and are gone with it; 10 were renamed because their name counted the lane among the fields (`…_three_fields_…` became `…_two_fields_…`, `…_four_fields_…` became `…_three_fields_…`, and so on). The check cannot tell a rename from a removal.
 
 ## Files outside touches
@@ -65,12 +65,20 @@ None.
 
 ## Decisions where the mission left room
 
-- Milestones are read from commit subjects: `milestone N` anywhere in the subject, any case, as this repository's coders already write. Merges are left out. A milestone fails when its first commit changes code and no test, or when that commit holds its tests and all of its code (the squash of the accepted risk); a first commit with tests and a stub of code passes when a later commit of the milestone changes code. A listed milestone no commit names fails too: without it a coder with no markers passes the rule.
+- Milestones are read from commit subjects: `milestone N` anywhere in the subject, any case, as this repository's coders already write. Merges are left out. A milestone fails when its first commit that changes code comes before any of its commits that changes a test, or has no test at all, so a first commit of docs or configuration opens no way around the rule (review finding 1); and when that code commit also holds its tests and all of its code (the squash of the accepted risk). A commit with tests and a stub of code passes when a later commit of the milestone changes code. A listed milestone no commit names fails too: without it a coder with no markers passes the rule.
 - A test path is under a `tests/` directory, or `tests.rs`, `*_tests.rs`, `*_test.rs`. An inline `#[cfg(test)]` module counts as code; telling it apart needs the diff's hunks. Cost: a false failure like this branch's milestone 4.
 - Removed and ignored tests are counted by name over the changed Rust files together, so a test moved between changed files is neither; a test written by a macro (`refuses!`) is not seen.
 - A package counts as added when it has a `source` at the head and not at the base, so the workspace's own new crates (MIS-0125's) need no line. It is explained when its name stands as a word in the section whose heading says "dependenc".
 - The mission and its report are read from `work/missions/<ID>-*/` at HEAD, since this repository keeps them as files (DEC-0001). The store of a project on Minifactory is not read: that comes with the GitHub flow of MIS-0127.
 - CI names the mission from a `claude/*` head branch that holds `mis-NNNN`, as the mission says. No branch of this project does today; branches of future missions should carry it, or the step never runs.
+
+## Fix round 1
+
+A fresh one-pass review returned "to fix" with one finding and two questions; all three are taken.
+
+- Finding 1, the order rule read the milestone's first commit, so a first commit with no code skipped it: it now reads the first commit that changes code. Tests: `code_before_tests_is_named_after_a_first_commit_with_no_code` (docs, then code, then tests; and code that never gets a test).
+- Question 2, an attribute wrapped over several lines between `#[test]` and the `fn` hid the test: attributes are now read to their closing bracket. Test: `a_test_with_a_wrapped_attribute_is_still_seen`.
+- Question 3, on a cold cache with only the CLI in scope the store's test binary was first built inside the 120 s timeout of the concurrency loop: the step now builds both binaries once before the loop.
 
 ## Not done, and why
 

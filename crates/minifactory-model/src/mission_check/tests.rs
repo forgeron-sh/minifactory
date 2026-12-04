@@ -254,7 +254,11 @@ fn code_before_tests_is_named_after_a_first_commit_with_no_code() {
         [
             commit("c0", "MIS-0001 milestone 1: docs", &["docs/a.md"]),
             commit("c2", "MIS-0001 milestone 1: x", &["crates/a/src/x.rs"]),
-            commit("c1", "MIS-0001 milestone 1 tests: x", &["crates/a/tests/x.rs"]),
+            commit(
+                "c1",
+                "MIS-0001 milestone 1 tests: x",
+                &["crates/a/tests/x.rs"],
+            ),
         ],
     );
     assert_eq!(
@@ -280,9 +284,8 @@ fn code_before_tests_is_named_after_a_first_commit_with_no_code() {
 #[test]
 fn a_test_with_a_wrapped_attribute_is_still_seen() {
     let mut world = World::good();
-    world.sources[0].before = Some(
-        "#[test]\n#[should_panic(\n    expected = \"boom\"\n)]\nfn old() {}\n".to_owned(),
-    );
+    world.sources[0].before =
+        Some("#[test]\n#[should_panic(\n    expected = \"boom\"\n)]\nfn old() {}\n".to_owned());
     world.sources[0].after = Some(
         "#[test]\n#[ignore = \"slow\"]\n#[should_panic(\n    expected = \"boom\"\n)]\nfn old() {}\n#[test]\nfn new() {}\n".to_owned(),
     );

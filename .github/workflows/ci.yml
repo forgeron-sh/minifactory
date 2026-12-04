@@ -114,6 +114,8 @@ jobs:
         if: steps.scope.outputs.store == 'true' || steps.scope.outputs.cli == 'true'
         timeout-minutes: 12
         run: |
+          # Built once outside the loop, so a cold cache does not eat a run's timeout.
+          cargo test -q --no-run -p minifactory-store --test store -p minifactory-cli --test cli
           for run in 1 2 3 4 5; do
             echo "run $run"
             timeout -k 15 120 cargo test -q -p minifactory-store --test store -- racing concurren race lock::

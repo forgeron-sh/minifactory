@@ -74,7 +74,7 @@ impl fmt::Display for Breach {
             ),
             Breach::CodeBeforeTests { milestone, commit } => write!(
                 f,
-                "milestone {milestone}: {commit} is its first commit and changes code and no test"
+                "milestone {milestone}: {commit} changes code and no test of the milestone comes before it"
             ),
             Breach::TestsAndCodeInOneCommit { milestone, commit } => write!(
                 f,
@@ -263,22 +263,35 @@ fn milestone_order(input: &MissionCheck<'_>) -> Vec<Breach> {
         }
     }
     for (milestone, commits) in by_milestone {
-        let Some((first, later)) = commits.split_first() else {
+        // The first commit that changes code, not the first commit: a commit of docs or
+        // configuration first must not open a way around the rule.
+        let Some(code_at) = commits
+            .iter()
+            .position(|commit| has(commit, PathKind::Code))
+        else {
             continue;
         };
-        if !has(first, PathKind::Code) {
+        let test_at = commits
+            .iter()
+            .position(|commit| has(commit, PathKind::Test));
+        let Some(code) = commits.get(code_at) else {
             continue;
-        }
-        if !has(first, PathKind::Test) {
-            found.push(Breach::CodeBeforeTests {
+        };
+        let later_code = commits
+            .iter()
+            .skip(code_at.saturating_add(1))
+            .any(|commit| has(commit, PathKind::Code));
+        match test_at {
+            Some(at) if at < code_at => {}
+            Some(at) if at == code_at && later_code => {}
+            Some(at) if at == code_at => found.push(Breach::TestsAndCodeInOneCommit {
                 milestone,
-                commit: first.id.clone(),
-            });
-        } else if !later.iter().any(|commit| has(commit, PathKind::Code)) {
-            found.push(Breach::TestsAndCodeInOneCommit {
+                commit: code.id.clone(),
+            }),
+            Some(_) | None => found.push(Breach::CodeBeforeTests {
                 milestone,
-                commit: first.id.clone(),
-            });
+                commit: code.id.clone(),
+            }),
         }
     }
     found.sort_by_key(|breach| match breach {
@@ -307,8 +320,14 @@ fn tests_in(text: &str) -> Vec<TestFn> {
     let mut found = Vec::new();
     let mut is_test = false;
     let mut ignored = false;
+    // Brackets still open in an attribute wrapped over several lines.
+    let mut open = 0_usize;
     for line in text.lines() {
         let line = line.trim();
+        if open > 0 {
+            open = depth_after(open, line);
+            continue;
+        }
         if let Some(attribute) = line.strip_prefix("#[") {
             let head = attribute
                 .split(['(', ']', ' ', '='])
@@ -320,6 +339,7 @@ fn tests_in(text: &str) -> Vec<TestFn> {
             if head == "ignore" {
                 ignored = true;
             }
+            open = depth_after(1, attribute);
             continue;
         }
         if line.is_empty() || line.starts_with("//") {
@@ -335,6 +355,16 @@ fn tests_in(text: &str) -> Vec<TestFn> {
         ignored = false;
     }
     found
+}
+
+/// The brackets still open after `text`, from `open`. Brackets inside string literals are
+/// counted too; rustfmt'd attributes do not hold any that are unbalanced.
+fn depth_after(open: usize, text: &str) -> usize {
+    text.chars().fold(open, |depth, c| match c {
+        '[' | '(' => depth.saturating_add(1),
+        ']' | ')' => depth.saturating_sub(1),
+        _ => depth,
+    })
 }
 
 /// The name a `fn` line declares, after any qualifiers.
