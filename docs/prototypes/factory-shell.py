@@ -3124,28 +3124,30 @@ class App:
                   f"{abs(last - first) / first * 100:.0f}% over 12 missions", last < first, c["per_mission"]),
                  ("FROM THE CACHE", f"{c['cache']}%", "yellow", "of the input", None, None)]
         tall = h >= 30
-        th = 6 if tall else 4
+        # no frame: the label, the figure and its trend read as one column, and the page stays light
+        th = 5 if tall else 3
         tw = (w - 4) // len(tiles)
         cell = G["on"] if not ASCII else "#"
         for i, (label, value, style, delta, good, series_) in enumerate(tiles):
-            b = box(win, y, 2 + i * tw, th, tw - 2, C["faint"])
-            iw = tw - 7
-            put(b, 0, 2, f" {clip(label, iw)} ", C["dim"])
-            put(b, 1, 2, value, C[style] | curses.A_BOLD)
-            put(b, 2, 2, clip(delta, iw), C["faint"] if good is None else C["green"] if good else C["red"])
+            x = 2 + i * tw
+            iw = tw - 4
+            put(win, y, x, clip(label, iw), C["dim"])
+            put(win, y + 1, x, value, C[style] | curses.A_BOLD)
+            put(win, y + 2, x, clip(delta, iw), C["faint"] if good is None else C["green"] if good else C["red"])
             if not tall:
                 continue
             if label == "BUDGET USED":
                 # one glyph for both: what is spent in colour, what is left in grey
                 bw = min(24, iw)
                 k = round(c["month"] / budget * bw)
-                put(b, 3, 2, cell * k, C[style])
-                put(b, 3, 2 + k, cell * (bw - k), C["faint"])
-                put(b, 4, 2, clip(f"{'▲' if not ASCII else '^'} ${projected:.0f} by the 31st", iw), C["orange"] if over else C["faint"])
+                put(win, y + 3, x, cell * k, C[style])
+                put(win, y + 3, x + k, cell * (bw - k), C["faint"])
+                put(win, y + 4, x, clip(f"{'▲' if not ASCII else '^'} ${projected:.0f} by the 31st", iw),
+                    C["orange"] if over else C["faint"])
             elif series_:
-                put(b, 3, 2, self.spark(series_, min(24, iw)), C[style])
+                put(win, y + 3, x, self.spark(series_, min(24, iw)), C[style])
             elif label == "FROM THE CACHE":
-                self.meter(b, 3, 2, min(24, iw), c["cache"], 100, "yellow")
+                self.meter(win, y + 3, x, min(24, iw), c["cache"], 100, "yellow")
         y += th + 2
         rows = max(len(c["models"]), len(c["deliveries"]))
         ch = max(0, min(5, h - y - rows - len(c["operations"]) - 15 - (len(c["missions"]) + 3 if h >= 40 else 0)))
