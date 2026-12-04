@@ -19,8 +19,8 @@ On 2026-12-04 the human asked for two pages. Health holds the signals and where 
   - Rates: the share of the human's messages to agents that carry a correction, a steering remark or a sign of frustration, over 30 days against the 30 before, each with its sample and its percentile across the factory's projects. Under 50 messages, a rate is shown but not compared.
   - Measures the CLI takes by itself: minutes per mission, review rounds, check time, refusals, and questions per mission (DEC-0066).
 - **Time.** Where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, and one bar a mission on a common scale.
-- **Clusters.** Signals with one cause. Three signals from two sessions make a cluster ask for an improvement. A review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
-- **Proposals.** The optimizer's (below).
+- **Clusters.** Signals with one cause, with prefix `CLU` and the states `forming`, `needs improvement`, `proposed` (an improvement is proposed for it) and `resolved`. Three signals from two sessions make a cluster ask for an improvement. A review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
+- **Improvements.** The optimizer's proposals (below), named improvements in the view (DEC-0079).
 
 **Cost** shows:
 
@@ -37,7 +37,7 @@ A delivery past its appetite asks the human whether to go on, as Shape Up's circ
 - the payback in missions, and its confidence;
 - a trial with a criterion.
 
-An idea under the bar is counted, not proposed. A human starts the trial or dismisses the proposal with a reason that the next run reads; after the trial, the human keeps or reverts it on what was measured.
+An idea under the bar is counted, not proposed. A human starts the trial or dismisses the proposal with a reason that the next run reads; after the trial, the human keeps or reverts it on what was measured. An improvement has prefix `OPT` and the states `proposed`, `trial`, `adopted` (kept) and `dismissed` (dismissed, or reverted after its trial).
 
 ## Consequences
 

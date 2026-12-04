@@ -700,9 +700,9 @@ VIEW_FIELDS = {
     "deliveries": [("state", ["draft", "planned", "active", "review", "done", "abandoned"])],
     "missions": [("state", ["draft", "ready", "running", "checks", "review", "human", "done"]), ("lane", ["light", "full"]),
                  ("diff", ["low", "medium", "high"])],
-    "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
+    "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["author", "coder", "reviewer", "fixer", "product", "bench", "steward", "optimizer"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"]), ("kind", list(DECISION_KINDS))],
-    "drives": [("scope", ["mission", "shared"]), ("state", ["active", "cleaned"])],
+    "drives": [("scope", ["project", "delivery", "mission", "session"]), ("state", ["active", "cleaned"])],
     "tickets": [("type", list(TICKET_TYPES)), ("status", TICKET_STATES),
                 ("priority", ["urgent", "high", "medium", "low"])],
     "research": [("kind", list(RESEARCH_KINDS)), ("state", ["current", "stale"])],
@@ -722,7 +722,7 @@ DEFAULT_VIEWS = {
                  ("Ended", {"state": {"ended"}}), ("Failed", {"state": {"failed"}})],
     "decisions": [("All", {}), ("Accepted", {"state": {"accepted"}}), ("Pending", {"state": {"proposed"}}),
                   ("Expired", {"state": {"superseded"}}), ("Rejected", {"state": {"rejected"}})],
-    "drives": [("All", {}), ("Active", {"state": {"active"}}), ("Shared", {"scope": {"shared"}}),
+    "drives": [("All", {}), ("Active", {"state": {"active"}}), ("Project", {"scope": {"project"}}),
                ("Cleaned", {"state": {"cleaned"}})],
     "tickets": [("Open", {"status": {"triage", "backlog", "shaping", "planned", "in progress"}}),
                 ("Triage", {"status": {"triage"}}), ("Backlog", {"status": {"backlog"}}),
@@ -1450,7 +1450,7 @@ DRIVES = [
      "layout": "imposed", "writers": "coder, fixer", "head": "77aa0e4", "state": "active",
      "files": {"milestones/MIL-0005/notes.md": ["CRLF counted once; a lone CR counts as a line end too."]},
      "saves": [("77aa0e4", "SES-0005", "at its end")]},
-    {"id": "DRV-0001", "name": "reviews", "mission": None, "scope": "shared", "lifetime": "permanent",
+    {"id": "DRV-0001", "name": "reviews", "mission": None, "scope": "project", "lifetime": "permanent",
      "layout": "free", "writers": "reviewer", "head": "e3f9c20", "state": "active",
      "files": {"NB-0001.md": ["README has no usage section", "status: fixed"],
                "NB-0002.md": ["Cargo.lock is not committed", "status: open"],
@@ -1558,7 +1558,9 @@ FLOW = [("Fix rounds before the human", "3"), ("Merge method", "squash"), ("Gati
         ("Pull request label", "minifactory"), ("Sessions at once", "4"), ("Steward runs", "every 5 missions"),
         ("Optimizer runs", "every 10 missions"), ("Monthly budget", "$300, warn at 80%")]
 GATE_POLICIES = ["human", "veto 2h", "auto"]
-GATES = [["Activate a delivery (the bet)", "human"], ["Accept a decision", "human"],
+# accepting a decision, cutting a release and accepting a risk stay human whatever the settings (DEC-0074)
+FIXED_GATES = {"Accept a decision (a bet, a plan)", "Cut a release", "Accept a risk"}
+GATES = [["Start a delivery", "human"], ["Accept a decision (a bet, a plan)", "human"], ["Accept a risk", "human"],
          ["Validate a mission", "veto 2h"], ["Merge a pull request on a valid review", "auto"], ["Triage a ticket", "auto"], ["Human gate before the merge", "human"],
          ["Freeze a release", "auto"], ["Cut a release", "human"], ["Start an optimizer trial", "veto 2h"]]
 PAIRNO = {}
@@ -1770,6 +1772,10 @@ def inbox():
             items.append(("bench", b["id"], b["title"], "recommended: choose", b))
         if b["waiting"]:
             items.append(("bench", b["id"], b["title"], f"workshop, round {len(b['workshop']) + 1}: your turn", b))
+    # a failed run that went back to a coder needs nobody (DEC-0064); one that did not waits on the human
+    for r in CHECK_RUNS:
+        if r["state"] == "failed" and not r.get("sent"):
+            items.append(("checkrun", r["id"], f"ci on PR #{r['pr']}", "failed, not sent back: rerun or look", r))
     return items
 
 
@@ -2358,7 +2364,7 @@ class App:
         rows = []
         for d in self.items("drives"):
             size = sum(len("\n".join(c)) for c in d["files"].values())
-            pills = [(G["dot"], "violet" if d["scope"] == "shared" else "dim", d["scope"]),
+            pills = [(G["dot"], "violet" if d["scope"] == "project" else "dim", d["scope"]),
                      (G["dot"], "dim", d["lifetime"]), (G["dot"], "dim", d["layout"] + " layout"),
                      (G["session"], "dim", d["writers"]),
                      (G["file"], "dim", f"{len(d['files'])} files"), (G["dot"], "faint", f"{size} B")]
@@ -2421,6 +2427,8 @@ class App:
                 put(win, y, 6, name, (C["fg"] | curses.A_BOLD) if not on else (C["sel"] | curses.A_BOLD))
                 put(win, y, w - 14, f"{pol:>10}", C[{"human": "accent", "veto 2h": "yellow", "auto": "green"}[pol]]
                     if not on else C["sel"])
+                if name in FIXED_GATES:
+                    put(win, y, w - 24, "fixed", C["faint"] if not on else C["sel"])
             y += 1
         put(win, h - 1, 2, "⏎ cycle a model or a gate; the rest from minifactory config", C["faint"])
 
@@ -4086,7 +4094,9 @@ class App:
                              "fg"))
             properties(win, 3, w - side - 1, side, rows)
         keys = {"draft": [("p", "propose its plan: a decision")], "planned": [("s", "start it")],
-                "active": [("v", "open its review")], "review": [("v", "achieved"), ("x", "drop it")]}.get(o["state"], [])
+                "active": [("v", "open its review")], "review": [("v", "achieved")]}.get(o["state"], [])
+        if o["state"] not in ("achieved", "dropped"):
+            keys.append(("x", "drop it"))
         keys_line(win, h - 1, 2, keys + [("esc", "close")])
 
     def ticket_delivery(self, win, t):
@@ -4148,8 +4158,10 @@ class App:
                              f"planned by {plan['id']}" if plan["state"] == "accepted" else f"plan proposed in {plan['id']}",
                              "fg"))
             properties(win, 3, w - side - 1, side, rows)
-        gate = {"draft": [("p", "propose its plan: a decision"), ("x", "abandon")], "planned": [("s", "start it")],
-                "active": [("v", "open its review")], "review": [("v", "done"), ("x", "abandon")]}.get(ini["state"], [])
+        gate = {"draft": [("p", "propose its plan: a decision")], "planned": [("s", "start it")],
+                "active": [("v", "open its review")], "review": [("v", "done")]}.get(ini["state"], [])
+        if ini["state"] not in ("done", "abandoned"):
+            gate.append(("x", "abandon"))
         keys_line(win, h - 1, 2, gate + [("tab", "next tab"), ("↑↓", "select"), ("⏎", "open mission"), ("esc", "close")])
 
     def ticket_drive(self, win, t):
@@ -4174,7 +4186,7 @@ class App:
                 put(body, i * 2, 12, f"saved by {sid} {G['dot']} {how}", C["fg"])
         if side:
             rows = [(G["drive"], st, d["state"].capitalize(), "fg"),
-                    (G["dot"], "violet" if d["scope"] == "shared" else "dim", f"{d['scope']} scope", "fg"),
+                    (G["dot"], "violet" if d["scope"] == "project" else "dim", f"{d['scope']} scope", "fg"),
                     (G["dot"], "dim", f"{d['lifetime']} lifetime", "fg"),
                     (G["dot"], "dim", f"{d['layout']} layout", "fg"),
                     (G["session"], "dim", f"writers: {d['writers']}", "fg"),
@@ -5053,15 +5065,16 @@ class App:
             cmd = {("draft", "p"): f"minifactory initiative plan {obj['id']}   (writes a proposed decision; accepting it plans it)",
                    ("planned", "s"): f"minifactory initiative start {obj['id']}",
                    ("active", "v"): f"minifactory initiative review {obj['id']}   (a session writes the review: measure, deliveries, cost)",
-                   ("review", "v"): f"minifactory initiative achieved {obj['id']}",
-                   ("review", "x"): f"minifactory initiative drop {obj['id']} \"<why>\""}.get((obj["state"], key))
+                   ("review", "v"): f"minifactory initiative achieved {obj['id']}"}.get((obj["state"], key))
+            if key == "x" and obj["state"] not in ("achieved", "dropped"):
+                cmd = f"minifactory initiative drop {obj['id']} \"<why>\""
         elif kind == "delivery":
             cmd = {("draft", "p"): f"minifactory delivery plan {obj['id']}   (writes a proposed decision; accepting it plans it)",
-                   ("draft", "x"): f"minifactory delivery abandon {obj['id']} \"<why>\"",
                    ("planned", "s"): f"minifactory delivery start {obj['id']}   (the author writes its missions)",
                    ("active", "v"): f"minifactory delivery review {obj['id']}   (a session checks the goal against what merged)",
-                   ("review", "v"): f"minifactory delivery done {obj['id']}",
-                   ("review", "x"): f"minifactory delivery abandon {obj['id']} \"<why>\""}.get((obj["state"], key))
+                   ("review", "v"): f"minifactory delivery done {obj['id']}"}.get((obj["state"], key))
+            if key == "x" and obj["state"] not in ("done", "abandoned"):
+                cmd = f"minifactory delivery abandon {obj['id']} \"<why>\""
         elif kind == "checkrun" and obj["state"] == "failed":
             cmd = {"r": f"minifactory checks rerun {obj['mission']} --failed   (gh run rerun {obj['id'][1:]} --failed)"}.get(key)
         elif kind == "question" and obj["state"] == "assumed":
@@ -5267,7 +5280,10 @@ class App:
             kind, arg = self.settings_rows()[min(self.row.get("settings", 0), len(self.settings_rows()) - 1)]
             if kind == "gate":
                 g = GATES[arg]
-                g[1] = GATE_POLICIES[(GATE_POLICIES.index(g[1]) + 1) % len(GATE_POLICIES)]
+                if g[0] in FIXED_GATES:
+                    self.toast = (f"{g[0]} stays human: no setting changes it", time.time())
+                else:
+                    g[1] = GATE_POLICIES[(GATE_POLICIES.index(g[1]) + 1) % len(GATE_POLICIES)]
             elif kind == "agent":
                 role, model, effort = AGENTS[arg]
                 AGENTS[arg] = (role, MODELS[(MODELS.index(model) + 1) % len(MODELS)], effort)

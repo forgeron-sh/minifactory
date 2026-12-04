@@ -32,7 +32,8 @@ On 2026-12-04 the human asked for a factory Settings page, and for the personal 
 **What a policy may not change.**
 
 - A policy never changes who the actor of a gate is (DEC-0010), only whether that actor must act.
-- Three gates stay `human` whatever the settings: accepting a decision (and so a bet), cutting a release, and a risk's acceptance.
+- Three gates stay `human` whatever the settings: accepting a decision (and so a bet or a plan), cutting a release, and a risk's acceptance. Settings shows them marked fixed, and Enter on them says so.
+- The gates Settings lists: start a delivery, accept a decision, accept a risk, validate a mission, merge a pull request on a valid review, triage a ticket, the human gate before the merge, freeze a release, cut a release, start an optimizer trial. In Settings, Enter on a gate gives it the next policy, and Enter on a role gives it the next model.
 
 **Preferences** are one person's display: theme, motion, backdrop, icons. They are DEC-0062's Settings, renamed, still in `view.toml`, never in the store.
 

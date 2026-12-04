@@ -1,6 +1,6 @@
 # The factory's next shape: notes on `factory-shell.py`
 
-`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0081: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) and boards everywhere (0081).
+`factory-shell.py` is `view-shell.py` with the product side added, on fake data. `view-shell.py` stays the accepted reference for the view (DEC-0060 to DEC-0062). Nothing here is decided. The parts below are proposed in DEC-0063 to DEC-0084: the hierarchy (0063), the pull request flow (0064), tickets (0065), questions (0066), the end of notes (0067), decisions (0068), the Product (0069), the Architecture (0070), research (0071), shaping and sketches (0072), health and cost (0073), settings and gates (0074), the bench (0075), the sidebar (0076), releases (0077), the checks page (0078), Production and Health (0079), the presentation of Cost (0080) boards everywhere (0081), this prototype as the reference with its keys (0082), the Inbox (0083), and the tabs and saved views of every page (0084).
 
 Run it with `python3 docs/prototypes/factory-shell.py` (`--plain` for Unicode only, `--ascii` for ASCII).
 
@@ -12,7 +12,7 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
  INI           PIT       DLV          MIS        DEF DBT RSK ALR TSK REQ QST
 ```
 
-- An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status: `draft` → `planned` → `active` → `review` → `achieved`, or `dropped`. Anyone writes a draft; only an accepted decision plans it; a human starts it; at the end of its period a session writes its review (measure against target, the deliveries that served it, their cost) and the human closes it. It sits at the top of the sidebar; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
+- An **initiative** is the result aimed at over a period: a measure, a target, the current value and its history, a status: `draft` → `planned` → `active` → `review` → `achieved`, or `dropped`. Anyone writes a draft; only an accepted decision plans it; a human starts it; at the end of its period a session writes its review (measure against target, the deliveries that served it, their cost) and the human closes it. It sits in the top group of the sidebar, under the Inbox; an agent may update the current value from a measure the CLI runs. Linear's initiative, the outcome at the top of an Opportunity Solution Tree.
 - A **pitch** is a proposal from the shaping track. It never holds missions.
 - A **delivery** is what DEC-0048 called an initiative: missions under one goal, with a drive of its scope. Its `origin` is a pitch (the bet created it), the steward (tickets it gathered, DEC-0051) or a human. `draft` → `planned` → `active` → `review` → `done`, or `abandoned`, with the initiative's glyphs; only an accepted decision plans it (the bet on its pitches, or `plan DLV-x`), the human starts it, and a review sets its goal against what merged before it is done. It sits under Build. DEC-0063 proposes the rename.
 - A **mission** declares the tickets it `closes`.
@@ -61,7 +61,7 @@ Sources ──► Triage ──► Shaping ──► Bet ──────► D
 
 ## Knowledge
 
-Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components; conventions, how the code is written here; pitfalls, what breaks if you do not know it; libraries and tools, each with its radar ring; third parties: what it is made with, how, and what it depends on), and the Decisions that trace why both are as they are. It sits at the top of the sidebar because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
+Knowledge is what the factory knows and keeps true: the Product (identity, glossary, features: what it does and for whom), the Architecture (components; conventions, how the code is written here; pitfalls, what breaks if you do not know it; libraries and tools, each with its radar ring; third parties: what it is made with, how, and what it depends on), and the Decisions that trace why both are as they are. It is the first section of the sidebar, after the top group, because every role reads it before it works. `product check` and `architecture check` keep the two current pages honest.
 
 ## The Bench
 

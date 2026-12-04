@@ -29,7 +29,7 @@ The factory prototype holds this current state on a page first called Map, then 
 
 ## Consequences
 
-- The view shows the Product first under Knowledge, with three sections: Identity, Glossary, Features.
+- The view shows the Product first under Knowledge, with three sections: Identity, Glossary, Features. It opens on Features, the part read most.
 - A release's bump and the skeleton of its notes come from the product deltas of its missions (DEC-0077).
 - The reviewer's skill gains the check of the mission's product delta against the code.
 - Why a delta rather than editing the description: a description of "what is true now" rots silently. Most repositories carry stale references to code (Tan, Wagner and Treude), and 23% of AI configuration files do (Treude and Baltes, arXiv 2606.09090).

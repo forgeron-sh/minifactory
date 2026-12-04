@@ -9,7 +9,7 @@ kind = "architecture"
 
 DEC-0046 made defects, debt, risks and alerts typed notes, each with its own life cycle: `open` → `fixed`, `open` → `mitigated`, `raised` → `acknowledged` → `closed`. Each life cycle says the same thing in its own words: some work is to be done, then it is done or refused. A board cannot show four vocabularies for one meaning, and nothing links the note to the mission that does the work except a link a reviewer remembers to set.
 
-The factory prototype (`docs/prototypes/factory-shell.py`, notes in `factory-shell.md`) gives work its own family, as Linear's issues: requests from users and GitHub issues come in beside what agents find, are triaged, and are closed by the mission that does them. On 2026-12-04 the human asked for tickets to sit at the top of the view, under the Inbox, because they feed both the product side (a request goes to shaping) and the technical side (debt goes to a delivery the steward gathers).
+The factory prototype (`docs/prototypes/factory-shell.py`, notes in `factory-shell.md`) gives work its own family, as Linear's issues: requests from users and GitHub issues come in beside what agents find, are triaged, and are closed by the mission that does them. On 2026-12-04 the human asked for tickets to sit at the top of the view, near the Inbox, because they feed both the product side (a request goes to shaping) and the technical side (debt goes to a delivery the steward gathers).
 
 ## Choice
 
@@ -42,4 +42,4 @@ The property values are DEC-0046's closed lists. Every ticket also has a `priori
 - DEC-0050's rules select tickets instead of notes, with the same actions.
 - `minifactory ticket` lists, shows, triages (`accept`, `wontdo`) and writes tickets. `minifactory mission new --closes <ID>` writes a mission that closes one.
 - A request linked to a GitHub issue keeps the issue's number; the factory closes the issue when the ticket is `done`. The issue is a view, never the source.
-- The view shows Tickets under the Inbox, with a page per type under it (DEC-0076).
+- The view shows Tickets in the top group, after Initiatives and Decisions, with a page per type under it (DEC-0076).
