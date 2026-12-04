@@ -1104,9 +1104,8 @@ PITCH_STYLE = {"idea": "dim", "exploring": "yellow", "shaped": "accent", "bet": 
 # A sketch is a permanent drive with a kind, a status and a viewer: where the product is
 # built before the code. Agents of the shaping track write it; coders get it read-only in
 # their context; the outcome review compares the result with its chosen variant.
-STAGES = ["Ideation", "Conception", "Planning", "Integration"]
 SKETCHES = [
-    {"id": "SKT-0001", "title": "Aligned table output", "kind": "prototype", "status": "settled", "stage": "Integration",
+    {"id": "SKT-0001", "title": "Aligned table output", "kind": "prototype", "status": "settled",
      "age": "1h", "purpose": "Try table layouts in a real terminal before MIS-0013 writes the code.",
      "chosen": "B", "links": ["FEAT-0009", "MIS-0013", "DLV-0003"], "writers": "product", "readers": "every role",
      "variants": [("A", "counts first", ["  42  318  1904  a.txt", "   7   51   260  notes.txt"]),
@@ -1117,7 +1116,7 @@ SKETCHES = [
                "variants/B.txt": ["  lines  words  chars  file", "     42    318   1904  a.txt", "   1252  10245  63186  total"],
                "frames/40-columns.txt": ["  lines  words  chars file", "     42    318   1904 a.txt"],
                "decision.md": ["Human chose B on 2026-12-03: the header names the columns for a newcomer."]}},
-    {"id": "SKT-0002", "title": "Reading standard input", "kind": "mockup", "status": "in review", "stage": "Conception",
+    {"id": "SKT-0002", "title": "Reading standard input", "kind": "mockup", "status": "in review",
      "age": "20m", "purpose": "Compare an explicit dash with detecting a pipe, for PIT-0003.",
      "chosen": None, "links": ["PIT-0003", "FEAT-0003"], "writers": "product", "readers": "every role",
      "variants": [("A", "explicit dash", ["$ cat notes.txt | wc-lite -", "  42 lines  318 words  1904 chars"]),
@@ -1125,14 +1124,14 @@ SKETCHES = [
      "files": {"README.md": ["# Reading standard input", "", "A: GNU and BSD both accept -.",
                              "B: friendlier, but a script that forgets a file then hangs on a terminal."],
                "variants/A.txt": ["$ cat notes.txt | wc-lite -"], "variants/B.txt": ["$ cat notes.txt | wc-lite"]}},
-    {"id": "SKT-0003", "title": "Shape of the JSON output", "kind": "mockup", "status": "active", "stage": "Conception",
+    {"id": "SKT-0003", "title": "Shape of the JSON output", "kind": "mockup", "status": "active",
      "age": "1h", "purpose": "Settle the field names before they become a public contract.",
      "chosen": None, "links": ["PIT-0004", "RES-0005"], "writers": "product", "readers": "every role",
      "variants": [("A", "one object per file", ['{"file":"a.txt","lines":42,"words":318}']),
                   ("B", "one document", ['{"files":[{"name":"a.txt","lines":42}],', ' "total":{"lines":42}}'])],
      "files": {"README.md": ["# Shape of the JSON output"], "variants/A.json": ['{"file":"a.txt","lines":42}'],
                "variants/B.json": ['{"files":[{"name":"a.txt","lines":42}]}']}},
-    {"id": "SKT-0005", "title": "Flag order", "kind": "mockup", "status": "settled", "stage": "Planning", "age": "1h",
+    {"id": "SKT-0005", "title": "Flag order", "kind": "mockup", "status": "settled", "age": "1h",
      "purpose": "Pick the order of counts when several flags are given.", "chosen": "A",
      "links": ["PIT-0001", "FEAT-0006", "MIS-0011", "RES-0002"], "writers": "product", "readers": "every role",
      "variants": [("A", "fixed order l w c", ["$ wc-lite -c -l notes.txt", "  42 lines  1904 chars"]),
@@ -1438,6 +1437,16 @@ ARCH_SECTIONS = ["Components", "Conventions", "Pitfalls", "Libraries", "Tools", 
 MAP_SECTIONS = ["Identity", "Glossary", "Features"]
 HEALTH_SECTIONS = ["Signals", "Time", "Proposals", "Clusters"]
 
+# Boards for the records that move through states, as Linear's: a column per state; a state
+# not on the board (dropped, abandoned) shows only in a list view.
+SKETCH_COLUMNS = [("active", "Active"), ("in review", "In review"), ("settled", "Settled")]
+BENCH_COLUMNS = [("asked", "Asked"), ("researching", "Research"), ("trying", "Try"), ("workshop", "Workshop"),
+                 ("recommended", "Recommended"), ("decided", "Decided")]
+INITIATIVE_COLUMNS = [("active", "Active"), ("achieved", "Achieved")]
+DELIVERY_COLUMNS = [("draft", "Draft"), ("active", "Active"), ("done", "Done")]
+RELEASE_COLUMNS = [("planned", "Planned"), ("frozen", "Frozen"), ("candidate", "Candidate"), ("released", "Released")]
+# the field a board reads its column from; every other record calls it state
+STATE_FIELD = {"sketches": "status"}
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
                    ("checks", "Checks"), ("review", "In review"), ("human", "Human"), ("done", "Done")]
 SESSION_COLUMNS = [("running", "Running"), ("waiting", "Waiting"), ("ended", "Ended"), ("failed", "Failed")]
@@ -1710,8 +1719,10 @@ class App:
         self.view = "home"
         self.focus = "content"
         self.nav = 0
-        self.layout = {"missions": "board", "sessions": "board", "shaping": "board"}
-        self.col = {"missions": 2, "sessions": 0, "shaping": 2}
+        self.layout = {k: "board" for k in ("missions", "sessions", "shaping", "sketches", "bench", "initiatives",
+                                            "deliveries", "releases")}
+        self.col = {"missions": 2, "sessions": 0, "shaping": 2, "sketches": 1, "bench": 3, "initiatives": 0,
+                    "deliveries": 1, "releases": 0}
         self.map_sec = MAP_SECTIONS.index("Features")  # the Product opens on its features
         self.sig_sec = 0
         self.arch_sec = 0
@@ -2007,12 +2018,14 @@ class App:
         col = self.col[kind]
         for ci, (key, name) in enumerate(columns):
             x = 1 + ci * cw
-            its = [i for i in items if i["state"] == key]
+            its = [i for i in items if i[STATE_FIELD.get(kind, "state")] == key]
             focus = ci == col and self.focus == "content"
             if kind == "sessions":
                 g = {"running": G["running"], "waiting": G["wait"], "ended": G["check"], "failed": G["fail"]}[key]
+            elif kind == "deliveries":
+                g = DELIVERY_STYLE[key][0]
             else:
-                g = G[key]
+                g = G.get(key, G["dot"])
             put(win, 5, x + 1, f"{g} {name}", (C["fg"] | curses.A_BOLD) if focus else C["dim"])
             put(win, 5, x + len(name) + 4, str(len(its)), C["faint"])
             y = 7
@@ -2361,8 +2374,12 @@ class App:
         return App.SWATCH[key]
 
     def view_deliveries(self, win):
-        self.topbar(win, "Deliveries")
+        lay = self.layout["deliveries"]
+        self.topbar(win, "Deliveries", [("Board", lay == "board"), ("List", lay == "list")])
         self.view_tabs(win, "deliveries")
+        if self.is_board("deliveries"):
+            self.board(win, "deliveries", self.COLUMNS["deliveries"], self.items("deliveries"), self.record_card, 6)
+            return
         rows = []
         for ini in self.items("deliveries"):
             g, gs = DELIVERY_STYLE[ini["state"]]
@@ -2417,8 +2434,12 @@ class App:
 
     def view_initiatives(self, win):
         """The strategic level: each initiative's measure against its target, and what serves it."""
-        self.topbar(win, "Initiatives")
+        lay = self.layout["initiatives"]
+        self.topbar(win, "Initiatives", [("Board", lay == "board"), ("List", lay == "list")])
         self.view_tabs(win, "initiatives")
+        if self.is_board("initiatives"):
+            self.board(win, "initiatives", self.COLUMNS["initiatives"], self.items("initiatives"), self.record_card, 6)
+            return
         h, w = win.getmaxyx()
         sel = self.row.get("initiatives", 0)
         y = 5
@@ -2591,8 +2612,12 @@ class App:
         self.map_list(win, "architecture", self.map_rows(ARCH_SECTIONS[self.arch_sec]), top=5)
 
     def view_bench(self, win):
-        self.topbar(win, "Bench")
+        lay = self.layout["bench"]
+        self.topbar(win, "Bench", [("Board", lay == "board"), ("List", lay == "list")])
         self.view_tabs(win, "bench")
+        if self.is_board("bench"):
+            self.board(win, "bench", self.COLUMNS["bench"], self.items("bench"), self.record_card, 6)
+            return
         rows = []
         for b in self.items("bench"):
             st = BENCH_STYLE[b["state"]]
@@ -2607,6 +2632,53 @@ class App:
             rows.append((G.get(b["state"], G["dot"]), st, b["id"], b["title"], pills, f"{b['age']:>4}"))
         self.list_rows(win, "bench", rows, top=5)
 
+    def record_card(self, card, o, iw, on):
+        """A card for a sketch, a bench, an initiative, a delivery or a release: the column is
+        its state, so the card says what that state does not."""
+        oid = o["id"]
+        title = o.get("title") or ", ".join(d["title"] for d in DELIVERIES if d["id"] in o["deliveries"]) \
+            or f"{len(o['missions'])} missions"
+        put(card, 1, 2, oid, C["dim"])
+        self.corner(card, o.get("age", ""), C["faint"])
+        if oid.startswith("SKT"):
+            g, gs = G["sketch"], SKETCH_STYLE[o["status"]]
+            line, st = ("choose a variant", "accent") if o["status"] == "in review" else \
+                ((f"variant {o['chosen']} chosen", "green") if o["chosen"] else (f"{len(o['variants'])} variants", "dim"))
+            foot = f"{o['kind']} {G['dot']} " + " ".join(o["links"][:2])
+        elif oid.startswith("BEN"):
+            g, gs = G.get(o["state"], G["dot"]), BENCH_STYLE[o["state"]]
+            alive = [c for c in o["candidates"] if c["verdict"] != "dropped"]
+            if o["waiting"]:
+                line, st = f"workshop round {len(o['workshop']) + 1}: your turn", "accent"
+            elif o["recommend"]:
+                line, st = f"{G['check']} {o['recommend']['choice']}", "green"
+            else:
+                line, st = f"{len(alive)} of {len(o['candidates'])} options left", "dim"
+            foot = f"{o['kind']} {G['dot']} for " + " ".join(o["for"][:2])
+        elif oid.startswith("INI"):
+            g, gs = G["initiative"], INITIATIVE_STYLE[o["state"]]
+            k = round(o["now"] / max(1, o["target"]) * 10)
+            line, st = f"{G['on'] * k}{G['off'] * (10 - k)} {o['now']}/{o['target']}", "accent"
+            foot = f"{o['period']} {G['dot']} {o['measure']}"
+        elif oid.startswith("DLV"):
+            g, gs = DELIVERY_STYLE[o["state"]]
+            bar, done, total = progress(o)
+            line, st = f"{bar} {done}/{total}", gs if o["state"] != "draft" else "accent"
+            if o["state"] == "draft":
+                line = "draft: activating it waits on you"
+            foot = f"from the {o['origin'][0]}" + (f" {G['dot']} {o['initiative']}" if o.get("initiative") else "")
+        else:
+            g, gs = G["release"], {"planned": "dim", "frozen": "accent", "candidate": "yellow", "released": "green"}[o["state"]]
+            bar, done, total = progress(o)
+            line, st = f"{bar} {done}/{total}" + (f" {G['dot']} {o['commit']}" if o["commit"] else ""), "dim"
+            if o["state"] == "candidate":
+                line, st = "candidate: cutting it waits on you", "accent"
+            foot = " ".join(o["deliveries"]) or " ".join(o["missions"][:3])
+        put(card, 2, 2, g, C[gs])
+        put(card, 2, 4, clip(title, iw - 2), C["fg"] | (curses.A_BOLD if on else 0))
+        put(card, 3, 2, clip(line, iw), C[st])
+        put(card, 4, 2, clip(foot, iw), C["faint"])
+
     def pitch_card(self, card, pt, iw, on):
         put(card, 1, 2, pt["id"], C["dim"])
         self.corner(card, pt["age"], C["faint"])
@@ -2620,7 +2692,7 @@ class App:
             line, st = pt["appetite"] if pt["appetite"] != "-" else "no appetite yet", "dim"
         put(card, 3, 2, clip(line, iw), C[st])
         delta = " ".join(f"{k}{fid if fid.startswith('FEAT') else 'new'}" for k, fid, _ in pt["delta"]) or "no product delta"
-        put(card, 4, 2, clip(f"{G['map']} {delta} {G['dot']} {len(pt['research'])} notes", iw), C["faint"])
+        put(card, 4, 2, clip(f"{G['map']} {delta} {G['dot']} {len(pt['research'])} research", iw), C["faint"])
 
     def view_shaping(self, win):
         lay = self.layout["shaping"]
@@ -2647,8 +2719,12 @@ class App:
         return G["on"] * k + G["off"] * (width - k), done, len(ms)
 
     def view_releases(self, win):
-        self.topbar(win, "Releases")
+        lay = self.layout["releases"]
+        self.topbar(win, "Releases", [("Board", lay == "board"), ("List", lay == "list")])
         self.view_tabs(win, "releases")
+        if self.is_board("releases"):
+            self.board(win, "releases", self.COLUMNS["releases"], self.items("releases"), self.record_card, 6)
+            return
         rows = []
         for r in self.items("releases"):
             st = RELEASE_STYLE[r["state"]]
@@ -2949,12 +3025,16 @@ class App:
             put(win, y + 2, x, self.spark(m["now"], min(24, mw_ - 3)), C["green"] if better else C["orange"])
 
     def view_sketches(self, win):
-        self.topbar(win, "Sketches")
+        lay = self.layout["sketches"]
+        self.topbar(win, "Sketches", [("Board", lay == "board"), ("List", lay == "list")])
         self.view_tabs(win, "sketches")
+        if self.is_board("sketches"):
+            self.board(win, "sketches", self.COLUMNS["sketches"], self.items("sketches"), self.record_card, 6)
+            return
         rows = []
         for x in self.items("sketches"):
             st = SKETCH_STYLE[x["status"]]
-            pills = [(G["dot"], "dim", x["kind"]), (G["dot"], st, x["status"]), (G["arrow"], "faint", x["stage"])]
+            pills = [(G["dot"], "dim", x["kind"]), (G["dot"], st, x["status"])]
             if x["chosen"]:
                 pills.append((G["check"], "green", f"chose {x['chosen']}"))
             pills += [(G["arrow"], "accent", link) for link in x["links"][:2]]
@@ -2962,16 +3042,22 @@ class App:
         self.list_rows(win, "sketches", rows, top=5)
 
     # ------------------------------------------------------------ selection
-    COLUMNS = {"missions": MISSION_COLUMNS, "sessions": SESSION_COLUMNS, "shaping": PITCH_COLUMNS}
+    COLUMNS = {"missions": MISSION_COLUMNS, "sessions": SESSION_COLUMNS, "shaping": PITCH_COLUMNS,
+               "sketches": SKETCH_COLUMNS, "bench": BENCH_COLUMNS, "initiatives": INITIATIVE_COLUMNS,
+               "deliveries": DELIVERY_COLUMNS, "releases": RELEASE_COLUMNS}
+    BOARD_KIND = {"missions": "mission", "sessions": "session", "shaping": "pitch", "sketches": "sketch",
+                  "bench": "bench", "initiatives": "initiative", "deliveries": "delivery", "releases": "release"}
 
     def is_board(self, v):
-        if v == "shaping" and self.views["shaping"][self.cur["shaping"]]["name"] == "Dropped":
+        if v not in self.COLUMNS or self.layout[v] != "board":
             return False
-        return v in self.COLUMNS and self.layout[v] == "board"
+        # a saved view of states off the board (Dropped, Archived) shows as a list
+        keys = {k for k, _ in self.COLUMNS[v]}
+        return all(i[STATE_FIELD.get(v, "state")] in keys for i in self.items(v))
 
     def board_items(self, kind):
         key = self.COLUMNS[kind][self.col[kind]][0]
-        return [i for i in self.items(kind) if i["state"] == key]
+        return [i for i in self.items(kind) if i[STATE_FIELD.get(kind, "state")] == key]
 
     def selected(self):
         v = self.view
@@ -2992,7 +3078,7 @@ class App:
                 if not its:
                     return None
                 it = its[min(self.row.get(v, 0), len(its) - 1)]
-            return {"kind": {"missions": "mission", "sessions": "session", "shaping": "pitch"}[v], "obj": it}
+            return {"kind": self.BOARD_KIND[v], "obj": it}
         if v in ("decisions", "drives", "deliveries", "research", "releases", "tickets", "initiatives") \
                 or v in NOTE_PAGE_TYPE:
             its = self.items(v)
@@ -3933,23 +4019,6 @@ class App:
         body = win.derwin(h - 9, mw, 7, 2)
         if tab == 0:
             y = self.paragraph(body, 0, 0, mw, None, [ws["purpose"]])
-            # where it sits in the flow: ideation, conception, planning, integration
-            x = 0
-            for i, stage in enumerate(STAGES):
-                on = stage == ws["stage"]
-                label = f" {stage} "
-                put(body, y, x, label, (C["sel"] | curses.A_BOLD) if on else C["faint"])
-                x += len(label)
-                if i < len(STAGES) - 1:
-                    put(body, y, x, f" {G['arrow']} ", C["faint"])
-                    x += 3
-            y += 1
-            role = {"Ideation": "an idea is noted; nothing is built yet",
-                    "Conception": "variants are built and compared; a human chooses",
-                    "Planning": "the chosen variant is linked to the pitch and the missions",
-                    "Integration": "coders read it in their context; the outcome review compares with it"}[ws["stage"]]
-            put(body, y, 0, clip(role, mw - 1), C["dim"])
-            y += 2
             self.variants(body, y, 0, mw - 1, ws)
         else:
             d = {"id": ws["id"], "state": "active", "files": ws["files"], "head": "drive", "saves": [("-", "product", "")]}

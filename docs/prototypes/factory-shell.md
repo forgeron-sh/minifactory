@@ -147,6 +147,8 @@ Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar 
 
 ## Smaller additions
 
+- Every record that moves through states has a board as well as a list (`t`): Missions, Sessions, Shaping, Sketches, Bench, Initiatives, Deliveries, Releases. A column is a state; a state off the board (dropped, abandoned, archived) shows in a list view.
+
 - A decision carries "review it if": the condition that would make it wrong. Rules outlive the failures that caused them (*Lessons Outlive Their Failures*).
 - `architecture check` reports a component whose path is gone, a library or tool no decision backs, and a convention only reviews enforce that they keep finding broken, since a lint would save those findings.
 - A convention names where it comes from (a decision, CLAUDE.md) and what enforces it: a lint, a check, or only the review. It is injected into the sessions whose paths it covers, as a glossary term is. A tool says where it runs: on the human's machine, in the checks, in the sessions.
