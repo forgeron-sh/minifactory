@@ -8,7 +8,9 @@
 pub mod engine;
 mod error;
 pub mod query;
+pub mod scrub;
 pub mod warehouse;
+pub mod write;
 
 pub use error::EventsError;
 pub use minifactory_model::event::{Actor, Envelope, Ulid};
