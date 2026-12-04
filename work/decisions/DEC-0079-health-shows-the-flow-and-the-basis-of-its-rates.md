@@ -27,15 +27,15 @@ DEC-0073 gives Health four sections: signals, time, clusters and proposals. On 2
 
 **Production › Overview** reads the factory as a production line, to see how fast it produces and where it stops. From the CLI's log and GitHub's runs:
 
-- **THE LINE:** the stations a mission goes through (queue, coding, checks, review, the human's gate), then merged. Each station shows:
-  - the missions at it now;
-  - over 30 days, its yield: the share it lets through at the first try;
-  - the median time a mission spends there.
+- **THE LINE:** the stations a mission goes through (queue, coding, checks, review, the human's gate), then merged. It is a macro view over 30 days, so it shows no live count; the boards of Missions and Sessions do. Each station shows:
+  - the median time a mission spends there;
+  - its yield: the share it lets through at the first try;
+  - what the others met, such as sent back or fix rounds.
 
-  The station with the longest median is marked as the bottleneck. Under the line, the first pass yield: the share of missions merged without going back, with the yield of each station it is the product of.
+  The station with the longest median is marked as the bottleneck. The last box gives the missions merged in 30 days, of those started. Under the line, the first pass yield: the share of missions merged without going back, with the yield of each station it is the product of.
 - **OUTPUT:** missions merged a week over 12 weeks, with the average of the last 4.
 - **LEAD TIME:** the median hours from ready to merged, a week, over 12 weeks.
-- **ACTIVITY:** sessions a day as GitHub draws contributions: one square a day, the weeks in columns over the whole width, five levels of green, an empty day in dark grey. With room, a square is three cells wide and a row and a half tall.
+- **ACTIVITY:** sessions a day as GitHub draws contributions: one square a day, the weeks in columns over the whole width, an empty day in dark grey, then four steps of the theme's own gradient from its darkest up to its accent, so the grid follows the theme as GitHub's greens follow GitHub's. With room, a square is three cells wide and one row tall, with a blank row between the days and before the legend.
 - **STOPPAGES:** what stopped a mission over 30 days (waiting on the human's gate, questions to the human, fix rounds, sent back by the checks, assumed answers then contradicted), how often, and the hours lost, the largest first. Under it, who answered the questions (DEC-0066): an agent from the record, meaning the knowledge was there but not injected; the human, meaning it was missing; or nobody, so the answer was assumed.
 
 **Production › Time** gives the last 30 days from ready to merged as a Gantt of shares, one row a phase in the order a mission meets them (DEC-0080 draws the same chart for Cost), then each mission's minutes by phase.

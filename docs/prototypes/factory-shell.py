@@ -1566,7 +1566,7 @@ RICH = [True]
 
 
 def apply_theme(i):
-    """Recolour the accent, its pill and the ten-step gradient, live."""
+    """Recolour the accent, its pill, the ten-step gradient and the activity ramp, live."""
     SETTINGS["theme"] = i
     _, _, rich_cols, basic = THEMES[i]
     cols = rich_cols if RICH[0] else basic
@@ -1574,6 +1574,9 @@ def apply_theme(i):
         curses.init_pair(PAIRNO[f"g{k}"], cols[k], -1)
     curses.init_pair(PAIRNO["accent"], cols[6], -1)
     curses.init_pair(PAIRNO["p_accent"], cols[6], 236 if RICH[0] else -1)
+    # four steps of the theme's own gradient, from its darkest up to the accent, as GitHub's greens
+    for k, step in enumerate((0, 2, 4, 6), start=1):
+        curses.init_pair(PAIRNO[f"h{k}"], cols[step], -1)
 
 
 def heat(level):
@@ -1599,9 +1602,9 @@ def init_colours():
         "nav": (252 if rich else curses.COLOR_WHITE, 235 if rich else -1),
     }
     # the activity grid's levels, from an empty day to the busiest, as GitHub's contribution graph
-    for k, (rc, bc) in enumerate([(236, curses.COLOR_BLACK), (22, curses.COLOR_GREEN), (28, curses.COLOR_GREEN),
-                                  (34, curses.COLOR_GREEN), (40, curses.COLOR_GREEN)]):
-        pairs[f"h{k}"] = (rc if rich else bc, -1)
+    # the activity grid: an empty day in dark grey, then four steps set by the theme
+    for k in range(5):
+        pairs[f"h{k}"] = (236 if rich else curses.COLOR_BLACK, -1)
     pill_bg = 236 if rich else -1
     pairs["cap"] = (pill_bg if rich else -1, -1)
     for name in ("fg", "dim", "faint", "accent", "yellow", "green", "red", "violet", "orange"):
@@ -3294,7 +3297,7 @@ class App:
         through at the first try, how fast it produces, when it works, and what stops it."""
         h, w = win.getmaxyx()
         y = 6
-        self.head(win, y, 2, w - 4, "The line", "the missions at each station now, and over 30 days its yield at the first try and its median time")
+        self.head(win, y, 2, w - 4, "The line", "30 days: the median time at each station and the share it lets through at the first try")
         y += 2
         neck = max(range(1, len(STATIONS)), key=lambda i: STATIONS[i][3])
         n = len(STATIONS) + 1
@@ -3305,23 +3308,29 @@ class App:
             for i, (name, wip, yld, med, st, note) in enumerate(STATIONS + [("Merged", MERGED_30D, None, 0, "green", "")]):
                 x = 2 + i * (bw + 3)
                 merged = name == "Merged"
-                b = box(win, y, x, 7, bw, C["orange"] if i == neck else C["faint"])
+                # a macro view: what each station does over 30 days, not what is at it now
+                b = box(win, y, x, 5, bw, C["orange"] if i == neck else C["faint"])
                 put(b, 0, 2, f" {name} ", (C["orange"] if i == neck else C["fg"]) | curses.A_BOLD)
-                put(b, 2, 2, str(wip), C["green" if merged else st] | curses.A_BOLD)
-                put(b, 2, 3 + len(str(wip)), "in 30 days" if merged else "now", C["faint"])
-                if yld is not None:
-                    put(b, 3, 2, f"{yld}%", C[yield_style(yld)] | curses.A_BOLD)
-                    put(b, 3, 3 + len(f"{yld}%"), "1st try", C["faint"])
-                if not merged:
-                    put(b, 4, 2, f"{med} min", C["dim"])
-                put(b, 5, 2, clip("bottleneck" if i == neck else note, bw - 4), C["orange"] if i == neck else C["faint"])
+                if merged:
+                    put(b, 1, 2, str(MERGED_30D), C["green"] | curses.A_BOLD)
+                    put(b, 1, 3 + len(str(MERGED_30D)), "in 30 days", C["faint"])
+                    put(b, 2, 2, clip(f"of {STARTED_30D} started", bw - 4), C["faint"])
+                else:
+                    put(b, 1, 2, f"{med} min", C[st] | curses.A_BOLD)
+                    put(b, 1, 3 + len(f"{med} min"), "median", C["faint"])
+                    row = 2
+                    if yld is not None:
+                        put(b, 2, 2, f"{yld}%", C[yield_style(yld)] | curses.A_BOLD)
+                        put(b, 2, 3 + len(f"{yld}%"), "1st try", C["faint"])
+                        row = 3
+                    put(b, row, 2, clip("bottleneck" if i == neck else note, bw - 4),
+                        C["orange"] if i == neck else C["faint"])
                 if i < n - 1:
-                    put(win, y + 3, x + bw, " " + (G["arrow"] if not ASCII else ">") + " ", C["faint"])
-            y += 8
+                    put(win, y + 2, x + bw, " " + (G["arrow"] if not ASCII else ">") + " ", C["faint"])
+            y += 6
         else:
             for i, (name, wip, yld, med, st, note) in enumerate(STATIONS):
                 put(win, y, 2, f"{name:<10}", C["orange"] if i == neck else C["dim"])
-                put(win, y, 13, f"{wip} now", C[st])
                 if yld is not None:
                     put(win, y, 21, f"{yld}%", C[yield_style(yld)])
                 put(win, y, 27, clip(f"{med} min" + ("  bottleneck" if i == neck else ""), w - 29),
@@ -3351,17 +3360,20 @@ class App:
         self.columns(win, ay + 2, ax, 5, LEAD_TIME, "violet", weeks, "{:.0f}h", width=cw)
         y = ay + 10
         # a year of sessions as GitHub draws contributions: one square a day, weeks in columns.
-        # With room, a square is three cells wide and a row and a half tall (a full block over an
-        # upper half block), which leaves half a row between the days.
-        tall = not ASCII and h - y >= 7 * 2 + 5 + len(STOPPAGES) + 6
+        # With room, a square is three cells wide, one row tall, with a blank row between days.
+        tall = not ASCII and h - y >= 7 * 2 + 6 + len(STOPPAGES) + 6
         rows_a_day = 2 if tall else 1
         cell = 3 if tall else 2
-        if y + 7 * rows_a_day + 4 > h:
+        if y + 7 * rows_a_day + 5 > h:
             return
         weeks_n = min(len(ACTIVITY[0]), (w - 8) // (cell + 1))
         self.head(win, y, 2, w - 4, "Activity", f"sessions a day, the last {weeks_n} weeks")
         y += 2
         top = max(max(row) for row in ACTIVITY) or 1
+        def level(k):
+            """An empty day in dark grey, then four steps of the theme's accent."""
+            return C[f"h{k}"] | (curses.A_BOLD if k == 4 and not RICH[0] else 0)
+
         first = len(ACTIVITY[0]) - weeks_n
         for d, row in enumerate(ACTIVITY):
             if d % 2 == 0:
@@ -3370,16 +3382,14 @@ class App:
                 lvl = 0 if v <= 0 else min(4, 1 + int(v / top * 3.999))
                 x = 4 + k * (cell + 1)
                 if ASCII:
-                    put(win, y + d, x, " -+*#"[lvl] * cell if lvl else "_" * cell, C[f"h{lvl}"])
+                    put(win, y + d, x, " -+*#"[lvl] * cell if lvl else "_" * cell, level(lvl))
                     continue
-                put(win, y + d * rows_a_day, x, "█" * cell, C[f"h{lvl}"])
-                if tall:
-                    put(win, y + d * rows_a_day + 1, x, "▀" * cell, C[f"h{lvl}"])
+                put(win, y + d * rows_a_day, x, "█" * cell, level(lvl))
         sq = ("█" * cell) if not ASCII else None
-        y += 7 * rows_a_day
+        y += 7 * rows_a_day + (0 if tall else 1)
         put(win, y, 4, "less", C["faint"])
         for k in range(5):
-            put(win, y, 9 + k * (cell + 1), sq or ("_" if k == 0 else " -+*#"[k]) * cell, C[f"h{k}"])
+            put(win, y, 9 + k * (cell + 1), sq or ("_" if k == 0 else " -+*#"[k]) * cell, level(k))
         put(win, y, 10 + 5 * (cell + 1), "more", C["faint"])
         put(win, y, 18 + 5 * (cell + 1), clip("the weekends are the factory alone", w - 30 - 5 * cell), C["faint"])
         y += 3

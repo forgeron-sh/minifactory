@@ -81,7 +81,7 @@ Its states: `asked`, `researching`, `trying`, `workshop` (in the Inbox when it w
 
 Production says how fast the factory produces; Health, how well it works with you and what to improve. Production has two sections:
 
-- **Overview**: the line of stations (queue, coding, checks, review, your gate, merged) with the missions at each now, each station's yield at the first try and median time, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph; stoppages, what stopped a mission and the hours lost, with who answered the questions.
+- **Overview**: the line of stations (queue, coding, checks, review, your gate, merged) over 30 days, each with its median time and its yield at the first try, and the bottleneck; the first pass yield; output (missions merged a week) and lead time (hours from ready to merged); activity as GitHub's contribution graph, in the theme's colours; stoppages, what stopped a mission and the hours lost, with who answered the questions.
 - **Time**: where a mission's time goes from ready to merged, phase by phase: queue, coder, checks, fix rounds, review, waiting on the human. One bar for the last 30 days, one bar a mission on a common scale, so a mission that waits on a person stands out from one that works.
 
 Health has three: Signals (the rates, the measures, by role), Improvements (what the optimizer proposes) and Clusters.
