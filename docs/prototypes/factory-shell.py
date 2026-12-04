@@ -4,37 +4,44 @@
 view-shell.py is the accepted reference for the view (DEC-0060 to DEC-0062) and is left as
 it is. This copy adds what no decision settles yet, to discuss before any is written:
 
+  Hierarchy     Initiative (strategy) > Pitch (proposal) > Delivery (deliverable) >
+                Mission (execution) > Ticket (unit of work)
   Product map   identity, features, concepts: what the product is now, in the store,
                 edited through deltas that missions carry
-  Stack         the technical side, apart from the product: architecture, the tech radar,
+  Initiatives   the result aimed at over a period: a measure, a target, where it stands
+  Shaping       idea, exploring, shaped, then a human bet that hands the pitch to a delivery;
+                a pitch holds the problem, the appetite, the sketch, research, workspaces
+  Workspaces    where the product is tried before the code: prototypes and concepts
+  Stack         the technical side: architecture, tech radar (both under a stack check),
                 and the Bench, where a problem gets a technology through research and spikes
-  Shaping       ideation and conception: idea, exploring, shaped, then a human bet; a pitch
-                holds the problem, the appetite, the sketch, its research and its workspaces
-  Workspaces    tools to build the product before the code: prototypes, concepts,
-                benchmarks; agents read and write them; they link to pitches and missions
-  Outcome       what a mission shows it did: screenshots, terminal frames, a benchmark,
-                pinned to a commit; the Outcome review is an optional human step
-  Releases      a version gathers initiatives and missions; its bump and its notes are
-                computed from the map deltas; cutting it is a human gate
-  Signals       how the factory works, not the code: rates of correction, steering and
-                frustration, measured telemetry, and an optimizer's proposals, each with
-                its cost, its expected gain and a trial that measures it
-  Notes         typed as DEC-0046, plus Idea, Research and Watch for the shaping track;
-                decisions and questions are two of the types, each with its own page
+  Tickets       work to do: bugs, incidents, risks, debt, tasks, requests; triage and
+                backlog by hand, then planned, in progress and done follow the mission
+                that closes the ticket
+  Deliveries    a goal and its missions (DEC-0048's initiative, renamed), born from a bet,
+                from the steward gathering tickets, or from the human; activating it is the bet
+  Outcome       what a mission shows it did, pinned to a commit; the review is optional
+  Releases      a version gathers deliveries and missions; bump and notes from the deltas
+  Signals       rates with their sample and percentile basis, measures, cost, clusters,
+                and the optimizer's proposals
+  Machines      where the sessions run: slots, load, git lag, the queue
+  Questions     routed to an agent first, then to the human; closing one says what the
+                answer becomes: local, a decision, a note or a ticket
+  Notes         knowledge only: traps, notes, research, watch
+  Gates         Settings names who acts at each gate: human, veto after a delay, or auto
   Context       what a session was given at its start: injected, on disk, on demand
 
 Run:   python3 factory-shell.py          Nerd Font icons (the terminal needs a Nerd Font)
        python3 factory-shell.py --plain    Unicode only      --ascii   ASCII only
 
 Keys
-  1-9, 0     Home, Inbox, Map, Shaping, Releases, Bench, Missions, Sessions, Notes; 0 Settings
+  1-9, 0     Home, Inbox, Map, Shaping, Tickets, Missions, Releases, Sessions, Signals; 0 Settings
              (the other pages from the sidebar)
   <          move between the sidebar and the content
   ↑↓ / j k   move          ←→  columns
   tab ⇧tab   saved views, the sections of Map and Signals, the tabs of a ticket
   ⏎          open          esc  close / back
   t          list / board  a    answer a question (in a ticket)
-  v h u x    acts of view; b f c on pitches, releases and outcomes: only shown, never run
+  v h u x l  acts of view; b f c on pitches, releases and outcomes: only shown, never run
   ?          help          q    quit
 
 Nothing here touches a repository.
@@ -143,7 +150,7 @@ def ses(sid, mission, role, state, dur="", how="", start=None, log="coder"):
     n = mission[-2:]
     return {"id": sid, "mission": mission, "role": role, "state": state, "dur": dur, "how": how,
             "start": start, "log": [line.format(n=n) for line in LOGS[log]], "model": "sonnet",
-            "host": "laptop"}
+            "host": "mini-01"}
 
 
 SESSIONS = [
@@ -159,6 +166,23 @@ SESSIONS = [
     ses("SES-0006", "MIS-0003", "reviewer", "ended", "40s", "exited 0", log="reviewer"),
     ses("SES-0005", "MIS-0003", "coder", "ended", "2m10s", "exited 0"),
 ]
+
+# The machines of a distributed factory: what each can run, how full it is, how far its copy
+# of the store lags. Missions that need a capability wait for a machine that has it.
+MACHINES = [
+    {"name": "mini-01", "state": "online", "os": "macOS 15, M4", "caps": ["Xcode", "Rust"], "slots": 4,
+     "sessions": ["SES-0024", "SES-0026", "SES-0023"], "cpu": 82, "disk": 61, "cache": 94, "lag": 0,
+     "cost": "41 machine-min today", "note": ""},
+    {"name": "mini-02", "state": "online", "os": "macOS 15, M4", "caps": ["Rust"], "slots": 4,
+     "sessions": ["SES-0034"], "cpu": 54, "disk": 40, "cache": 71, "lag": 12,
+     "cost": "28 machine-min today", "note": ""},
+    {"name": "cloud-a", "state": "idle", "os": "Linux, ephemeral runner", "caps": ["Rust"], "slots": 2,
+     "sessions": [], "cpu": 0, "disk": 0, "cache": 0, "lag": 0, "cost": "", "note": "asleep, starts on demand"},
+    {"name": "mini-03", "state": "drained", "os": "macOS 14, M2", "caps": ["Rust"], "slots": 2,
+     "sessions": [], "cpu": 0, "disk": 0, "cache": 0, "lag": 0, "cost": "", "note": "drained by you 2h ago: OS update"},
+]
+QUEUE = [("MIS-0009", "first in line: waits for a slot after SES-0026"),
+         ("MIS-0012", "needs opus: waits for the model budget of the hour")]
 
 MISSIONS = [
     {"id": "MIS-0011", "title": "Parse command-line flags", "state": "draft", "lane": "full",
@@ -221,20 +245,49 @@ for i, t, hsh, age in [("MIS-0007", "Greet with Yo", "a1b2c3d", "8m"),
     MISSIONS.append({"id": i, "title": t, "state": "done", "lane": "light", "diff": "low", "age": age,
                      "hash": hsh, "body": f"Merged into {BRANCH} at {hsh}.", "milestones": [("MIL-x", True, t)],
                      "touches": ["src/lib.rs"]})
+MISSIONS.append({"id": "MIS-0014", "title": "Read input in 64 kB chunks", "state": "draft", "lane": "full",
+                 "diff": "medium", "age": "5m", "needs": "to validate",
+                 "body": "Read files and stdin in 64 kB chunks, so a 2 GB file takes under 16 MB; a CRLF split "
+                         "across two chunks is one line end.",
+                 "milestones": [("MIL-0020", False, "Chunked reader"), ("MIL-0021", False, "Split CRLF")],
+                 "touches": ["src/lib.rs"], "closes": ["RSK-0001", "DBT-0003"]})
+# a mission declares the tickets its merge closes, as `Fixes #12`
+for _mid, _tids in {"MIS-0003": ["DEF-0002", "ALR-0001"], "MIS-0010": ["DEF-0001"], "MIS-0004": ["DBT-0001"]}.items():
+    next(m for m in MISSIONS if m["id"] == _mid)["closes"] = _tids
 
 QUESTIONS = {"QST-0002": ("MIS-0008", "greet returns Yo or Greetings?",
                           "MIS-0007 (on master) made greet return 'Yo'; MIS-0008 makes it return 'Greetings'. "
                           "One function cannot return both. I recommend 'Yo': it is already merged.")}
+# A question goes first to the agent that can answer from the record (the author for a
+# mission, product for a pitch); only what it cannot answer reaches the human. Closing a
+# question says what the answer becomes, so an answer is never lost in a closed question.
+QUESTION_STYLE = {"open": "accent", "answered": "green", "assumed": "yellow"}
 QUESTION_LIST = [
     {"id": "QST-0003", "mission": "MIS-0012", "title": "Wrap at the terminal width when it is known?", "state": "open",
-     "asked_by": "author", "session": "SES-0017", "age": "9m", "answer": None, "blocking": False,
+     "asked_by": "coder", "session": "SES-0017", "age": "9m", "answer": None, "blocking": False,
+     "route": [("author", "could not answer: PIT-0002 says 80 and nothing about the terminal"), ("human", "waiting")],
      "assume": "wrap at 80 whatever the terminal, as the pitch says; the terminal width is a later mission",
      "body": "The pitch says 80 by default. A terminal that reports 120 columns would then wrap too early."},
     {"id": "QST-0002", "mission": "MIS-0008", "title": "greet returns Yo or Greetings?", "state": "open",
      "asked_by": "coder", "session": "SES-0023", "age": "3m", "answer": None,
+     "route": [("author", "could not answer: two merged missions disagree"), ("human", "waiting")],
      "body": QUESTIONS["QST-0002"][2]},
+    {"id": "QST-0004", "mission": "MIS-0010", "title": "Is a tab a word separator?", "state": "answered",
+     "asked_by": "coder", "session": "SES-0025", "age": "20m", "answer": "Yes: CPT-0002 counts runs between word boundaries",
+     "route": [("author", "answered from CPT-0002")], "became": ("local", "applied in MIS-0010"),
+     "body": "A tab between two words: separator, or part of a word?"},
+    {"id": "QST-0005", "mission": "MIS-0003", "title": "Is a lone CR a line end?", "state": "answered",
+     "asked_by": "coder", "session": "SES-0005", "age": "1h", "answer": "Yes, as old Mac files end lines with CR",
+     "route": [("author", "could not answer: no concept says"), ("human", "answered")],
+     "became": ("note", "TRP-0001"), "body": "CRLF is one line end. What about a CR alone?"},
+    {"id": "QST-0006", "mission": "MIS-0011", "title": "Should --help be translated?", "state": "assumed",
+     "asked_by": "author", "session": "SES-0029", "age": "3h", "answer": None, "blocking": False,
+     "route": [("product", "could not answer"), ("human", "no answer in 2h")],
+     "assume": "English only, as every other output", "became": ("assumed", "applied in MIS-0011"),
+     "body": "The help text is the first thing a user reads."},
     {"id": "QST-0001", "mission": "MIS-0006", "title": "greet returns Hey or Howdy?", "state": "answered",
      "asked_by": "coder", "session": "SES-0015", "age": "2h", "answer": "Keep Howdy",
+     "route": [("author", "could not answer"), ("human", "answered")], "became": ("local", "applied in MIS-0006"),
      "body": "MIS-0005 (on master) made greet return 'Hey'; MIS-0006 makes it return 'Howdy'. "
              "One function cannot return both. I recommend 'Hey': it is already merged."},
 ]
@@ -250,22 +303,58 @@ DECISIONS = [
     {"id": "DEC-0004", "title": "Use a third-party Unicode segmentation crate", "state": "rejected",
      "body": "Rejected: DEC-0001 keeps the library std-only."},
 ]
+# Initiatives: the strategic level, as Linear's. The result aimed at over a period, how it
+# is measured, its target and where it stands. A pitch and a delivery name the initiative
+# they serve; the measure says whether the work reached it.
+INITIATIVE_STYLE = {"active": "accent", "achieved": "green", "dropped": "faint"}
 INITIATIVES = [
-    {"id": "INI-0001", "title": "Greetings", "state": "active", "age": "2h",
+    {"id": "INI-0001", "title": "wc-lite is safe in scripts", "state": "active", "period": "2027 Q1", "age": "2d",
+     "why": "Most users call wc-lite from shell scripts. A change of spacing or an unread stdin breaks them.",
+     "measure": "script scenarios that pass", "now": 12, "target": 20, "unit": "",
+     "history": [4, 5, 5, 7, 8, 8, 10, 12]},
+    {"id": "INI-0002", "title": "Counts match GNU wc on any input", "state": "active", "period": "2027 Q1", "age": "2d",
+     "why": "A count that differs from GNU wc is reported as a bug, whatever the reason.",
+     "measure": "differential tests that agree with GNU wc", "now": 1811, "target": 1823, "unit": "",
+     "history": [1702, 1744, 1760, 1790, 1798, 1811]},
+    {"id": "INI-0003", "title": "Greet anyone", "state": "achieved", "period": "2026 Q4", "age": "1w",
+     "why": "The first library, to try the factory on.", "measure": "greet functions released", "now": 2,
+     "target": 2, "unit": "", "history": [0, 1, 2]},
+]
+
+
+def initiative(oid):
+    return next((o for o in INITIATIVES if o["id"] == oid), None)
+
+
+# A delivery is the unit of delivery (DEC-0048's initiative, renamed): one goal, its missions,
+# its drive. It is born from a bet on one or more pitches, or from the steward gathering
+# tickets, or from the human. A pitch never holds missions: the bet hands them to a delivery.
+# Unlike Blume's delivery, which is closer to our mission, it groups missions.
+DELIVERIES = [
+    {"id": "DLV-0001", "title": "Greetings", "state": "active", "age": "2h", "initiative": "INI-0003",
+     "origin": ("human", []),
      "body": "Everything greet says, and how it changes when two missions disagree.",
      "missions": ["MIS-0001", "MIS-0002", "MIS-0004", "MIS-0005", "MIS-0006", "MIS-0007", "MIS-0008", "MIS-0009"]},
-    {"id": "INI-0002", "title": "Counting", "state": "active", "age": "1h",
+    {"id": "DLV-0002", "title": "Counting", "state": "active", "age": "1h", "initiative": "INI-0002",
+     "origin": ("steward", ["DEF-0001", "DEF-0002", "ALR-0001"]),
      "body": "Lines, words and characters counted right, whatever the input.",
      "missions": ["MIS-0003", "MIS-0010"]},
-    {"id": "INI-0003", "title": "Command line", "state": "planned", "age": "4m",
+    {"id": "DLV-0003", "title": "Command line", "state": "active", "age": "4m", "initiative": "INI-0001",
+     "origin": ("pitch", ["PIT-0001", "PIT-0002", "PIT-0007"]),
      "body": "Flags and output layout for people who live in a terminal.",
      "missions": ["MIS-0011", "MIS-0012", "MIS-0013"]},
+    {"id": "DLV-0004", "title": "Harden counting against hostile input", "state": "draft", "age": "6m",
+     "initiative": "INI-0002", "origin": ("steward", ["RSK-0001", "DBT-0003"]),
+     "body": "wc-lite must neither crash nor fill the memory, whatever the input. Gathered by the steward "
+             "(SES-0040) after five missions done.",
+     "missions": ["MIS-0014"]},
 ]
-INITIATIVE_STYLE = {"planned": ("○", "dim"), "active": ("◍", "yellow"), "done": ("●", "green")}
+DELIVERY_STYLE = {"draft": ("○", "dim"), "active": ("◍", "yellow"), "done": ("●", "green"),
+                    "abandoned": ("⊘", "faint")}
 
 
-def initiative_of(mid):
-    return next((i for i in INITIATIVES if mid in i["missions"]), None)
+def delivery_of(mid):
+    return next((i for i in DELIVERIES if mid in i["missions"]), None)
 
 
 def progress(ini, width=10):
@@ -277,40 +366,80 @@ def progress(ini, width=10):
 
 DECISION_STYLE = {"proposed": "accent", "accepted": "green", "superseded": "faint", "rejected": "red"}
 
-# Typed notes (DEC-0046). IDA, RES and WAT are this prototype's proposal for the shaping track.
-# Decisions and questions are notes too: one place holds everything written down, and each
-# type keeps its own page and its own ticket.
-NOTE_TYPES = {
-    "DEC": ("Decision", "green"), "QST": ("Question", "accent"),
-    "DEF": ("Defect", "red"), "DBT": ("Debt", "yellow"), "RSK": ("Risk", "orange"), "TRP": ("Trap", "violet"),
-    "NTE": ("Note", "dim"), "IDA": ("Idea", "accent"), "RES": ("Research", "green"), "WAT": ("Watch", "accent"),
+# Four families on one base (id, title, body, scope, links, author), each with one job:
+#   Ticket    work to do: triage, backlog, then planned, in progress and done follow the
+#             mission that closes it, so nothing is kept twice
+#   Question  a choice to make: routed to an agent first, to the human if it cannot answer;
+#             closing it says what the answer becomes
+#   Note      knowledge to keep: active or obsolete, injected by path
+#   Decision  a rule (unchanged)
+TICKET_TYPES = {
+    "DEF": ("Bug", "red"), "DBT": ("Debt", "yellow"), "RSK": ("Risk", "orange"), "ALR": ("Incident", "red"),
+    "TSK": ("Task", "accent"), "REQ": ("Request", "violet"),
 }
-# The pages under Notes in the sidebar, one per type, in this order.
-NOTE_PAGES = [("decisions", "DEC", "Decisions"), ("questions", "QST", "Questions"), ("note_DEF", "DEF", "Defects"),
-              ("note_DBT", "DBT", "Debt"), ("note_RSK", "RSK", "Risks"), ("note_TRP", "TRP", "Traps"),
-              ("note_IDA", "IDA", "Ideas"), ("note_RES", "RES", "Research"), ("note_WAT", "WAT", "Watch"),
-              ("note_NTE", "NTE", "Other")]
-NOTE_PAGE_TYPE = {key: t for key, t, _ in NOTE_PAGES}
+TICKET_STATES = ["triage", "backlog", "shaping", "planned", "in progress", "done", "won't do"]
+TICKET_STYLE = {"triage": "accent", "backlog": "dim", "shaping": "violet", "planned": "dim", "in progress": "yellow",
+                "done": "green", "won't do": "faint"}
+TICKET_GLYPH = {"triage": "◆", "backlog": "○", "shaping": "✧", "planned": "◌", "in progress": "◑", "done": "●",
+                "won't do": "⊘"}
+TICKETS = [
+    {"id": "DEF-0002", "type": "DEF", "title": "A CRLF file counts each line twice", "state": "backlog",
+     "priority": "high", "props": ["high", "reproduced"], "source": "user: GitHub issue #14", "age": "1h",
+     "links": ["FEAT-0003", "src/lib.rs"]},
+    {"id": "ALR-0001", "type": "ALR", "title": "Checks fail on master after the CRLF merge", "state": "backlog",
+     "priority": "urgent", "props": ["critical"], "source": "CLI: checks on master", "age": "12m",
+     "links": ["MIS-0003"]},
+    {"id": "DEF-0001", "type": "DEF", "title": "count_words splits a word on a lone apostrophe", "state": "backlog",
+     "priority": "medium", "props": ["medium", "reproduced"], "source": "review of MIS-0007", "age": "2h",
+     "links": ["FEAT-0004", "src/lib.rs"]},
+    {"id": "RSK-0001", "type": "RSK", "title": "A 2 GB file is read into memory at once", "state": "backlog",
+     "priority": "high", "props": ["high", "normal use"], "source": "review of MIS-0003", "age": "3h",
+     "links": ["FEAT-0003", "PIT-0003"]},
+    {"id": "DBT-0003", "type": "DBT", "title": "greet's tests repeat the same three names", "state": "backlog",
+     "priority": "low", "props": ["low", "XS"], "source": "review of MIS-0006", "age": "1h",
+     "links": ["FEAT-0001", "tests/greet.rs"]},
+    {"id": "DBT-0002", "type": "DBT", "title": "Cargo.lock is not committed", "state": "triage",
+     "priority": "medium", "props": ["medium", "XS"], "source": "review of MIS-0010", "age": "3m", "links": []},
+    {"id": "TSK-0001", "type": "TSK", "title": "Pin the Rust toolchain in rust-toolchain.toml", "state": "triage",
+     "priority": "medium", "props": ["S"], "source": "human", "age": "8m", "links": []},
+    {"id": "REQ-0001", "type": "REQ", "title": "Count what comes on standard input", "state": "backlog",
+     "priority": "high", "props": [], "source": "user: GitHub issue #9", "age": "1d", "links": ["PIT-0003"]},
+    {"id": "REQ-0002", "type": "REQ", "title": "Colour the counts when stdout is a terminal", "state": "backlog",
+     "priority": "low", "props": [], "source": "human", "age": "2h", "links": ["PIT-0005"]},
+    {"id": "DEF-0003", "type": "DEF", "title": "A byte-order mark is counted as a character", "state": "won't do",
+     "priority": "low", "props": ["low"], "source": "review of MIS-0010", "age": "1d", "links": [],
+     "why": "GNU wc counts it too (INI-0002)."},
+    {"id": "DBT-0001", "type": "DBT", "title": "README has no usage section", "state": "backlog",
+     "priority": "low", "props": ["low", "S"], "source": "review of MIS-0002", "age": "2d", "links": []},
+]
+# The pages under Tickets in the sidebar, one per type.
+TICKET_PAGES = [("tk_DEF", "DEF", "Bugs"), ("tk_ALR", "ALR", "Incidents"), ("tk_RSK", "RSK", "Risks"),
+                ("tk_DBT", "DBT", "Debt"), ("tk_TSK", "TSK", "Tasks"), ("tk_REQ", "REQ", "Requests")]
+NOTE_PAGE_TYPE = {key: t for key, t, _ in TICKET_PAGES}
+NOTE_TYPES = {"TRP": ("Trap", "violet"), "NTE": ("Note", "dim"), "RES": ("Research", "green"),
+              "WAT": ("Watch", "accent")}
 WORKSPACE_STYLE = {"active": "yellow", "in review": "accent", "settled": "green", "archived": "faint"}
 # Saved views, as Linear's: each page has a few defaults and any number of the human's own.
 VIEW_FIELDS = {
-    "initiatives": [("state", ["planned", "active", "done"])],
+    "deliveries": [("state", ["draft", "active", "done", "abandoned"])],
     "missions": [("state", ["draft", "ready", "running", "review", "outcome", "done"]), ("lane", ["light", "full"]),
                  ("diff", ["low", "medium", "high"])],
     "sessions": [("state", ["running", "waiting", "ended", "failed"]), ("role", ["coder", "reviewer", "fixer"])],
     "decisions": [("state", ["proposed", "accepted", "superseded", "rejected"])],
     "drives": [("scope", ["mission", "shared"]), ("state", ["active", "cleaned"])],
-    "notebook": [("type", list(NOTE_TYPES)),
-                 ("state", ["open", "active", "fixed", "obsolete", "answered", "proposed", "accepted"])],
+    "tickets": [("type", list(TICKET_TYPES)), ("status", TICKET_STATES),
+                ("priority", ["urgent", "high", "medium", "low"])],
+    "notebook": [("type", list(NOTE_TYPES)), ("state", ["active", "obsolete"])],
     "shaping": [("state", ["idea", "exploring", "shaped", "bet", "dropped"])],
     "releases": [("state", ["planned", "frozen", "candidate", "released"])],
-    "workspaces": [("kind", ["prototype", "concept", "benchmark"]), ("status", list(WORKSPACE_STYLE))],
-    "questions": [("state", ["open", "answered"]), ("asked_by", ["coder", "reviewer", "fixer"])],
+    "workspaces": [("kind", ["prototype", "concept"]), ("status", list(WORKSPACE_STYLE))],
+    "questions": [("state", ["open", "answered", "assumed"]), ("asked_by", ["coder", "reviewer", "author", "steward"])],
     "bench": [("state", ["asked", "researching", "spiking", "recommended", "decided", "dropped"]), ("asked_by", ["human", "product", "steward"])],
-    **{key: [("state", ["open", "active", "fixed", "obsolete"])] for key, _, _ in NOTE_PAGES if key.startswith("note_")},
+    "initiatives": [("state", list(INITIATIVE_STYLE))],
+    **{key: [("status", TICKET_STATES)] for key, _, _ in TICKET_PAGES},
 }
 DEFAULT_VIEWS = {
-    "initiatives": [("All", {}), ("Active", {"state": {"active"}}), ("Planned", {"state": {"planned"}}),
+    "deliveries": [("All", {}), ("Active", {"state": {"active"}}), ("Draft", {"state": {"draft"}}),
                     ("Done", {"state": {"done"}})],
     "missions": [("All", {}), ("Active", {"state": {"running", "review", "outcome"}}), ("Backlog", {"state": {"draft", "ready"}}),
                  ("Needs you", {"_needs": {True}}), ("Done", {"state": {"done"}})],
@@ -320,45 +449,69 @@ DEFAULT_VIEWS = {
                   ("Expired", {"state": {"superseded"}}), ("Rejected", {"state": {"rejected"}})],
     "drives": [("All", {}), ("Active", {"state": {"active"}}), ("Shared", {"scope": {"shared"}}),
                ("Cleaned", {"state": {"cleaned"}})],
-    "notebook": [("All", {}), ("Open", {"state": {"open", "active", "proposed"}}),
-                 ("Ledger", {"type": {"DEC", "QST"}}), ("Code", {"type": {"DEF", "DBT", "RSK", "TRP"}}),
-                 ("Shaping", {"type": {"IDA", "RES", "WAT"}}), ("Closed", {"state": {"fixed", "obsolete"}})],
+    "tickets": [("Open", {"status": {"triage", "backlog", "shaping", "planned", "in progress"}}),
+                ("Triage", {"status": {"triage"}}), ("Backlog", {"status": {"backlog"}}),
+                ("Active", {"status": {"planned", "in progress"}}), ("Bugs", {"type": {"DEF", "ALR"}}),
+                ("Requests", {"type": {"REQ"}}), ("Closed", {"status": {"done", "won't do"}})],
+    "notebook": [("All", {"state": {"active"}}), ("Traps", {"type": {"TRP"}}),
+                 ("Research", {"type": {"RES", "WAT"}}), ("Obsolete", {"state": {"obsolete"}})],
     "shaping": [("All", {"state": {"idea", "exploring", "shaped", "bet"}}), ("To bet", {"state": {"shaped"}}),
                 ("Dropped", {"state": {"dropped"}})],
     "releases": [("All", {}), ("Upcoming", {"state": {"planned", "frozen", "candidate"}}),
                  ("Released", {"state": {"released"}})],
     "workspaces": [("All", {"status": {"active", "in review", "settled"}}), ("Prototypes", {"kind": {"prototype"}}),
-                   ("Concepts", {"kind": {"concept"}}), ("Benchmarks", {"kind": {"benchmark"}}),
-                   ("Archived", {"status": {"archived"}})],
-    "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}})],
+                   ("Concepts", {"kind": {"concept"}}), ("Archived", {"status": {"archived"}})],
+    "questions": [("All", {}), ("Open", {"state": {"open"}}), ("Answered", {"state": {"answered"}}),
+                  ("Assumed", {"state": {"assumed"}})],
     "bench": [("All", {"state": {"asked", "researching", "spiking", "recommended", "decided"}}),
               ("Open", {"state": {"asked", "researching", "spiking", "recommended"}}),
               ("To choose", {"state": {"recommended"}}), ("Decided", {"state": {"decided"}})],
-    **{key: [("All", {}), ("Open", {"state": {"open", "active"}}), ("Closed", {"state": {"fixed", "obsolete"}})]
-       for key, _, _ in NOTE_PAGES if key.startswith("note_")},
+    "initiatives": [("All", {}), ("Active", {"state": {"active"}}), ("Achieved", {"state": {"achieved"}})],
+    **{key: [("Open", {"status": {"triage", "backlog", "shaping", "planned", "in progress"}}),
+             ("Closed", {"status": {"done", "won't do"}})] for key, _, _ in TICKET_PAGES},
 }
 NOTES = [
-    {"id": "DEF-0001", "type": "DEF", "title": "count_words splits a word on a lone apostrophe", "state": "open",
-     "props": ["medium", "reproduced"], "links": ["FEAT-0004", "src/lib.rs"]},
-    {"id": "DBT-0003", "type": "DBT", "title": "greet's tests repeat the same three names", "state": "open",
-     "props": ["low", "XS"], "links": ["FEAT-0001", "tests/greet.rs"]},
-    {"id": "DBT-0002", "type": "DBT", "title": "Cargo.lock is not committed", "state": "open",
-     "props": ["medium", "XS"], "links": []},
-    {"id": "RSK-0001", "type": "RSK", "title": "A 2 GB file is read into memory at once", "state": "open",
-     "props": ["high", "normal use"], "links": ["FEAT-0003", "PIT-0003"]},
     {"id": "TRP-0001", "type": "TRP", "title": "A lone CR is a line end too, not only CRLF", "state": "active",
-     "props": [], "links": ["CPT-0003", "MIS-0003"]},
-    {"id": "IDA-0001", "type": "IDA", "title": "Colour the counts when stdout is a terminal", "state": "open",
-     "props": [], "links": ["PIT-0005"]},
-    {"id": "RES-0001", "type": "RES", "title": "Benchmark: GNU wc, busybox wc and uutils on flags", "state": "open",
-     "props": [], "links": ["PIT-0001", "PIT-0003"]},
-    {"id": "RES-0002", "type": "RES", "title": "How GNU wc orders counts when several flags are given", "state": "open",
-     "props": [], "links": ["PIT-0001", "FEAT-0006"]},
-    {"id": "WAT-0001", "type": "WAT", "title": "JSON output conventions: jc, nushell, jq-friendly tools", "state": "open",
-     "props": [], "links": ["PIT-0004"]},
-    {"id": "DBT-0001", "type": "DBT", "title": "README has no usage section", "state": "fixed",
-     "props": ["low", "S"], "links": []},
+     "props": [], "links": ["CPT-0003", "src/lib.rs"], "from": "QST-0005"},
+    {"id": "TRP-0002", "type": "TRP", "title": "cargo test runs doc tests: an example in a comment must compile",
+     "state": "active", "props": [], "links": ["src/lib.rs"], "from": "review of MIS-0005"},
+    {"id": "NTE-0001", "type": "NTE", "title": "The demo corpus is regenerated by scripts/corpus.sh",
+     "state": "active", "props": [], "links": ["scripts/corpus.sh"], "from": "coder of MIS-0010"},
+    {"id": "RES-0001", "type": "RES", "title": "Benchmark: GNU wc, busybox wc and uutils on flags", "state": "active",
+     "props": ["drive: research/RES-0001.md"], "links": ["PIT-0001", "PIT-0003"], "from": "product"},
+    {"id": "RES-0002", "type": "RES", "title": "How GNU wc orders counts when several flags are given",
+     "state": "active", "props": ["drive: research/RES-0002.md"], "links": ["PIT-0001", "FEAT-0006"], "from": "product"},
+    {"id": "WAT-0001", "type": "WAT", "title": "JSON output conventions: jc, nushell, jq-friendly tools",
+     "state": "active", "props": [], "links": ["PIT-0004"], "from": "coder of MIS-0012"},
+    {"id": "TRP-0000", "type": "TRP", "title": "greet's tests used to share a global name list", "state": "obsolete",
+     "props": [], "links": ["tests/greet.rs"], "from": "review of MIS-0001"},
 ]
+
+
+def ticket(tid):
+    return next((t for t in TICKETS if t["id"] == tid), None)
+
+
+def closer_of(tid):
+    """The mission that closes a ticket, if any: a mission declares `closes`, as `Fixes #12`."""
+    return next((m for m in MISSIONS if tid in m.get("closes", [])), None)
+
+
+def ticket_status(t):
+    """planned, in progress and done follow the mission that closes the ticket; a request in
+    shaping follows its pitch. Only triage, backlog and won't do are written by hand."""
+    if t["state"] in ("triage", "won't do"):
+        return t["state"]
+    m = closer_of(t["id"])
+    if m:
+        return "done" if m["state"] == "done" else ("planned" if m["state"] in ("draft", "ready") else "in progress")
+    if t["type"] == "REQ" and any(link.startswith("PIT-") for link in t["links"]):
+        return "shaping"
+    return t["state"]
+
+
+for _t in TICKETS:
+    _t["status"] = ticket_status(_t)
 
 # ---------------------------------------------------------------- the product map (proposal)
 # What the product is now. It lives in the store, beside the decisions; only deltas that
@@ -532,6 +685,22 @@ MISSION_DELTA = {"MIS-0011": [("+", "FEAT-0006")], "MIS-0012": [("+", "FEAT-0007
                  "MIS-0010": [("~", "FEAT-0004")], "MIS-0013": [("+", "FEAT-0009")], "MIS-0003": [("~", "FEAT-0003")], "MIS-0008": [("~", "FEAT-0001")]}
 
 
+def stack_check():
+    """What `minifactory stack check` would report: a component whose path is gone, a radar
+    entry no decision backs, a dependency of Cargo.lock the radar does not list."""
+    out = []
+    tree = {"src/lib.rs", "src/main.rs", "tests/"}
+    for c in COMPONENTS:
+        for path in c["path"].split(", "):
+            if path not in tree:
+                out.append((c["id"], f"{path} does not exist"))
+    for t in TECH:
+        if not t["why"].startswith("DEC-"):
+            out.append((t["name"], f"backed by {t['why']}, not by a decision"))
+    out.append(("hyperfine", "in the dev tools, not in the radar"))
+    return out
+
+
 def feature(fid):
     return next((f for f in FEATURES if f["id"] == fid), None)
 
@@ -549,38 +718,45 @@ def map_check():
 
 
 # ---------------------------------------------------------------- shaping (proposal)
-# One pitch per piece of upstream work. A human bet moves it to missions the author writes.
+# One pitch per piece of upstream work, serving an initiative. A human bet hands it to a
+# delivery, whose missions the author writes; the pitch itself never holds missions.
 PITCHES = [
-    {"id": "PIT-0003", "title": "Count from standard input", "state": "shaped", "age": "20m", "initiative": "INI-0002",
+    {"id": "PIT-0003", "title": "Count from standard input", "state": "shaped", "age": "20m", "delivery": None,
      "appetite": "1 mission, light lane",
      "problem": "Scripts pipe text into wc-lite; today it only reads files, so `cat x | wc-lite` prints nothing.",
      "sketch": "With no file argument, or with -, read stdin in chunks and count as for a file.",
      "holes": ["a 2 GB stream must not be read at once (RSK-0001)", "a CR at the end of one chunk and LF at the start of the next"],
      "nogos": ["no reading of several streams at once"],
      "delta": [("+", "Count a stream", "new"), ("~", "FEAT-0003", "Count lines")],
-     "research": ["RES-0001"], "workspaces": ["WSP-0002", "WSP-0004"], "missions": []},
-    {"id": "PIT-0004", "title": "Machine-readable output", "state": "exploring", "age": "1h", "initiative": "INI-0003",
+     "research": ["RES-0001"], "workspaces": ["WSP-0002"], "initiative": "INI-0001", "requests": ["REQ-0001"]},
+    {"id": "PIT-0004", "title": "Machine-readable output", "state": "exploring", "age": "1h", "delivery": None,
      "appetite": "2 missions", "problem": "Scripts parse the counts with awk and break when the spacing changes.",
      "sketch": "--json prints one object per file. Open: field names, and whether totals are a last object.",
      "holes": ["field names become a public contract"], "nogos": ["no YAML, no CSV"],
-     "delta": [("+", "JSON output", "new")], "research": ["WAT-0001"], "workspaces": ["WSP-0003"], "missions": []},
-    {"id": "PIT-0005", "title": "Colour the counts", "state": "idea", "age": "2h", "initiative": None,
+     "delta": [("+", "JSON output", "new")], "research": ["WAT-0001"], "workspaces": ["WSP-0003"],
+     "initiative": "INI-0001", "requests": [], "benches": ["BEN-0004"]},
+    {"id": "PIT-0005", "title": "Colour the counts", "state": "idea", "age": "2h", "delivery": None,
      "appetite": "-", "problem": "Counts are hard to tell apart at a glance.", "sketch": "", "holes": [], "nogos": [],
-     "delta": [], "research": ["IDA-0001"], "workspaces": [], "missions": []},
-    {"id": "PIT-0001", "title": "Choose what to print", "state": "bet", "age": "1h", "initiative": "INI-0003",
+     "delta": [], "research": [], "workspaces": [], "initiative": None, "requests": ["REQ-0002"]},
+    {"id": "PIT-0001", "title": "Choose what to print", "state": "bet", "age": "1h", "delivery": "DLV-0003",
      "appetite": "1 mission, full lane", "problem": "Scripts want one count; they cut the others out with awk.",
      "sketch": "-l, -w and -c, combined in a fixed order whatever the order on the command line.",
      "holes": ["GNU and BSD order counts differently (RES-0002)"], "nogos": ["no --format string"],
      "delta": [("+", "FEAT-0006", "Choose what to print")], "research": ["RES-0001", "RES-0002"],
-     "workspaces": ["WSP-0005"], "missions": ["MIS-0011"]},
-    {"id": "PIT-0002", "title": "Wrap long lines", "state": "bet", "age": "1h", "initiative": "INI-0003",
+     "workspaces": ["WSP-0005"], "initiative": "INI-0001", "requests": [], "benches": ["BEN-0003"]},
+    {"id": "PIT-0002", "title": "Wrap long lines", "state": "bet", "age": "1h", "delivery": "DLV-0003",
      "appetite": "1 mission, full lane", "problem": "Long file names push the counts off a narrow terminal.",
      "sketch": "--wrap N wraps output lines at N columns, 80 by default.", "holes": ["wide characters take two columns"],
      "nogos": ["no hyphenation"], "delta": [("+", "FEAT-0007", "Wrap long lines")], "research": [],
-     "workspaces": [], "missions": ["MIS-0012"]},
-    {"id": "PIT-0006", "title": "An interactive mode", "state": "dropped", "age": "3h", "initiative": None,
+     "workspaces": [], "initiative": "INI-0001", "requests": []},
+    {"id": "PIT-0007", "title": "Print several files as a table", "state": "bet", "age": "2h", "delivery": "DLV-0003",
+     "appetite": "1 mission, light lane", "problem": "With several files, the counts are hard to compare.",
+     "sketch": "One row per file, a total row, columns aligned on the widest count.", "holes": ["a long file name"],
+     "nogos": ["no colours"], "delta": [("+", "FEAT-0009", "Aligned table")], "research": [],
+     "workspaces": ["WSP-0001"], "initiative": "INI-0001", "requests": []},
+    {"id": "PIT-0006", "title": "An interactive mode", "state": "dropped", "age": "3h", "delivery": None,
      "appetite": "-", "problem": "Browse counts of a folder interactively.", "sketch": "",
-     "holes": [], "nogos": [], "delta": [], "research": [], "workspaces": [], "missions": [],
+     "holes": [], "nogos": [], "delta": [], "research": [], "workspaces": [], "initiative": None, "requests": [],
      "why": "Dropped: identity says not interactive."},
 ]
 PITCH_COLUMNS = [("idea", "Idea"), ("exploring", "Exploring"), ("shaped", "Shaped"), ("bet", "Bet")]
@@ -594,7 +770,7 @@ STAGES = ["Ideation", "Conception", "Planning", "Integration"]
 WORKSPACES = [
     {"id": "WSP-0001", "title": "Aligned table output", "kind": "prototype", "status": "settled", "stage": "Integration",
      "age": "1h", "purpose": "Try table layouts in a real terminal before MIS-0013 writes the code.",
-     "chosen": "B", "links": ["FEAT-0009", "MIS-0013", "INI-0003"], "writers": "product", "readers": "every role",
+     "chosen": "B", "links": ["FEAT-0009", "MIS-0013", "DLV-0003"], "writers": "product", "readers": "every role",
      "variants": [("A", "counts first", ["  42  318  1904  a.txt", "   7   51   260  notes.txt"]),
                   ("B", "header and total", ["  lines  words  chars  file", "     42    318   1904  a.txt",
                                              "   1252  10245  63186  total"])],
@@ -618,14 +794,6 @@ WORKSPACES = [
                   ("B", "one document", ['{"files":[{"name":"a.txt","lines":42}],', ' "total":{"lines":42}}'])],
      "files": {"README.md": ["# Shape of the JSON output"], "variants/A.json": ['{"file":"a.txt","lines":42}'],
                "variants/B.json": ['{"files":[{"name":"a.txt","lines":42}]}']}},
-    {"id": "WSP-0004", "title": "Counting benchmark", "kind": "benchmark", "status": "active", "stage": "Conception",
-     "age": "2h", "purpose": "One harness and one corpus, so every change to counting is measured the same way.",
-     "chosen": None, "links": ["FEAT-0003", "FEAT-0004", "RES-0001", "PIT-0003"], "writers": "product, coder",
-     "readers": "every role", "variants": [],
-     "files": {"README.md": ["# Counting benchmark", "", "corpus/: 1 GB of mixed text, 1 000 small files.",
-                             "run.sh: median of 5 runs, written to results.md."],
-               "results.md": ["| version | 1 GB file | 1 000 files |", "| 6856def | 2.41 s | 41 ms |",
-                              "| GNU wc 9.4 | 1.12 s | 38 ms |"], "run.sh": ["hyperfine --runs 5 ..."]}},
     {"id": "WSP-0005", "title": "Flag order", "kind": "concept", "status": "settled", "stage": "Planning", "age": "1h",
      "purpose": "Pick the order of counts when several flags are given.", "chosen": "A",
      "links": ["PIT-0001", "FEAT-0006", "MIS-0011", "RES-0002"], "writers": "product", "readers": "every role",
@@ -642,16 +810,16 @@ def workspace(wid):
 # ---------------------------------------------------------------- releases (proposal)
 RELEASE_STYLE = {"planned": "dim", "frozen": "accent", "candidate": "violet", "released": "green"}
 RELEASES = [
-    {"id": "v0.4.0", "state": "planned", "age": "-", "initiatives": ["INI-0003"], "missions": ["MIS-0011", "MIS-0012", "MIS-0009", "MIS-0013"],
+    {"id": "v0.4.0", "state": "planned", "age": "-", "deliveries": ["DLV-0003"], "missions": ["MIS-0011", "MIS-0012", "MIS-0009", "MIS-0013"],
      "commit": None, "slipped": [], "proofs": []},
-    {"id": "v0.3.0", "state": "frozen", "age": "frozen 10m", "initiatives": ["INI-0002"],
+    {"id": "v0.3.0", "state": "frozen", "age": "frozen 10m", "deliveries": ["DLV-0002"],
      "missions": ["MIS-0003", "MIS-0010", "MIS-0008"], "commit": None, "slipped": [("MIS-0009", "v0.4.0", "not started at the freeze")],
      "proofs": []},
-    {"id": "v0.2.0", "state": "candidate", "age": "5m", "initiatives": [], "missions": ["MIS-0005", "MIS-0006", "MIS-0007"],
+    {"id": "v0.2.0", "state": "candidate", "age": "5m", "deliveries": [], "missions": ["MIS-0005", "MIS-0006", "MIS-0007"],
      "commit": "a1b2c3d", "slipped": [],
      "proofs": [("unit:greet", "passed"), ("unit:farewell", "passed"), ("unit:lines", "passed"),
                 ("tui:crlf-file", "passed"), ("tui:greet-banner", "running")]},
-    {"id": "v0.1.0", "state": "released", "age": "2h", "initiatives": [], "missions": ["MIS-0001", "MIS-0002", "MIS-0004"],
+    {"id": "v0.1.0", "state": "released", "age": "2h", "deliveries": [], "missions": ["MIS-0001", "MIS-0002", "MIS-0004"],
      "commit": "6856def", "slipped": [], "proofs": [("unit:greet", "passed"), ("unit:farewell", "passed")]},
 ]
 
@@ -721,11 +889,25 @@ def series(start, end, wobble, seed, n=30):
 
 
 # Share of the human's messages to agents that carry each signal, over the last 30 days,
-# with the 30 days before for the trend. The same rates as Blume's "Signal rates".
+# with the 30 days before for the trend. The same rates as Blume's "Signal rates". A rate is
+# only as good as its sample: n is shown, the trend is hidden under MIN_SAMPLE, and the
+# percentile compares with the projects of this factory over 12 months, not with strangers.
+SAMPLE = {"messages": 212, "projects": 3}
+MIN_SAMPLE = 50
+# What the factory costs, from the CLI's log and the model provider's usage: per mission, per
+# role, and per delivery against the appetite its pitch set.
+COST = {"per_mission": series(3.9, 2.6, 0.4, 8, 12), "tokens": "1.9 M tokens a mission", "month": "$212 this month",
+        "machine": "69 machine-min today",
+        "roles": [("coder", 61), ("reviewer", 18), ("fixer", 9), ("author", 5), ("steward", 4), ("optimizer", 3)],
+        "deliveries": [("DLV-0003", "Command line", 9.4, 12.0), ("DLV-0002", "Counting", 7.8, 6.0),
+                       ("DLV-0001", "Greetings", 11.2, 15.0)]}
 RATES = [
-    {"name": "Corrections", "glyph": "↺", "style": "violet", "now": series(11.5, 7.0, 0.3, 1), "before": 11.9, "max": 15},
-    {"name": "Steering", "glyph": "⇥", "style": "accent", "now": series(8.2, 5.4, 0.35, 2), "before": 11.2, "max": 15},
-    {"name": "Frustration", "glyph": "♨", "style": "red", "now": series(2.0, 1.2, 0.3, 3), "before": 5.7, "max": 6},
+    {"name": "Corrections", "glyph": "↺", "style": "violet", "now": series(11.5, 7.0, 0.3, 1), "before": 11.9, "max": 15,
+     "pct": 63},
+    {"name": "Steering", "glyph": "⇥", "style": "accent", "now": series(8.2, 5.4, 0.35, 2), "before": 11.2, "max": 15,
+     "pct": 48},
+    {"name": "Frustration", "glyph": "♨", "style": "red", "now": series(2.0, 1.2, 0.3, 3), "before": 5.7, "max": 6,
+     "pct": 61},
 ]
 # What the CLI measures by itself, per mission.
 MEASURES = [
@@ -772,8 +954,8 @@ def context_of(s):
     feats = [f for f in FEATURES if s["mission"] in f["missions"]]
     concepts = sorted({c for f in feats for c in f["concepts"]})
     decisions = sorted({d for f in feats for d in f["decisions"]})
-    notes = [n for n in NOTES if n["state"] in ("open", "active") and any(
-        link in m["touches"] or link in [f["id"] for f in feats] for link in n["links"])]
+    notes = [n for n in NOTES + TICKETS if n.get("status", n["state"]) in ("active", "backlog", "triage", "planned")
+             and any(link in m["touches"] or link in [f["id"] for f in feats] for link in n["links"])]
     brief = [f"# Brief of {s['id']}, {s['role']} of {m['id']}", "",
              "## Injected (in the prompt)",
              f"- role card: {s['role']}", f"- mission {m['id']}: {m['title']}",
@@ -795,7 +977,8 @@ def context_of(s):
         dd = next(x for x in DECISIONS if x["id"] == d)
         files[f"decisions/{d}.md"] = [f"# {d} {dd['title']}", f"status: {dd['state']}", "", dd["body"]]
     for n in notes:
-        files[f"notes/{n['id']}.md"] = [f"# {n['title']}", f"{NOTE_TYPES[n['type']][0]}, {n['state']}"]
+        files[f"notes/{n['id']}.md"] = [f"# {n['title']}",
+                                        f"{(NOTE_TYPES.get(n['type']) or TICKET_TYPES[n['type']])[0]}, {n.get('status') or n['state']}"]
     for wid in m.get("workspaces", []):
         ws = workspace(wid)
         for path, lines in ws["files"].items():
@@ -843,7 +1026,10 @@ DRIVES = [
      "saves": [("5aa61b0", "SES-0019", "at its end")]},
 ]
 
-G["initiative"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
+G["delivery"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
+G["initiative"] = "\uf140" if NERD else ("◎" if not ASCII else "O")
+G["ticket"] = "\uf02b" if NERD else ("◇" if not ASCII else "t")
+G["machine"] = "\uf108" if NERD else ("▤" if not ASCII else "M")
 G["bench"] = "\uf24e" if NERD else ("⚖" if not ASCII else "B")
 G["arch"] = "\uf1b3" if NERD else ("⊞" if not ASCII else "A")
 G["tech"] = "\uf121" if NERD else ("✦" if not ASCII else "T")
@@ -851,33 +1037,35 @@ for _k, _g, _a in [("asked", "○", "o"), ("researching", "◔", "r"), ("spiking
                    ("recommended", "◉", "@"), ("decided", "●", "*")]:
     G.setdefault(_k, _g if not ASCII else _a)
 # Five sections: the Product is what is being made and why, the Stack is what it is made
-# with, Build is the work given to the agents, the Factory is the machine that runs them,
-# the Ledger is what the work leaves written down.
+# with, Build is the work and its delivery, the Factory is the machine that runs the agents,
+# the Ledger is what the work leaves written down: rules, answers, knowledge.
 NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        (None, "", "Product"),
-       ("map", G["map"], "Map"), ("shaping", G["pitch"], "Shaping"), ("workspaces", G["workspace"], "Workspaces"),
-       ("releases", G["release"], "Releases"),
+       ("map", G["map"], "Map"), ("initiatives", G["initiative"], "Initiatives"), ("shaping", G["pitch"], "Shaping"),
+       ("workspaces", G["workspace"], "Workspaces"),
        # the technical side, apart from the product
        (None, "", "Stack"),
        ("architecture", G["arch"], "Architecture"), ("tech", G["tech"], "Tech"), ("bench", G["bench"], "Bench"),
        (None, "", "Build"),
-       ("initiatives", G["initiative"], "Initiatives"), ("missions", G["running"], "Missions"),
-       # the factory itself: what runs, what it costs, what it keeps
+       ("tickets", G["ticket"], "Tickets"),
+       *[(key, G["dot"], name) for key, _, name in TICKET_PAGES],
+       ("deliveries", G["delivery"], "Deliveries"), ("missions", G["running"], "Missions"),
+       ("releases", G["release"], "Releases"),
+       # the factory itself: what runs, where, what it costs, what it keeps
        (None, "", "Factory"),
-       ("sessions", G["session"], "Sessions"), ("signals", G["signal"], "Signals"), ("drives", G["drive"], "Drives"),
-       # last, as its pages open under it
+       ("sessions", G["session"], "Sessions"), ("signals", G["signal"], "Signals"), ("machines", G["machine"], "Machines"),
+       ("drives", G["drive"], "Drives"),
        (None, "", "Ledger"),
-       ("notebook", G["note"], "Notes"),
-       *[(key, G["dot"], name) for key, _, name in NOTE_PAGES],
+       ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
        (None, "", ""), ("settings", "\uf013" if NERD else ("◈" if not ASCII else "*"), "Settings")]
 VIEWS = [n[0] for n in NAV if n[0]]
-# The pages of the note types show under Notes only while Notes or one of them is open.
-NOTE_KEYS = {"notebook"} | {key for key, _, _ in NOTE_PAGES}
+# The pages of the ticket types show under Tickets only while Tickets or one of them is open.
+NOTE_KEYS = {"tickets"} | {key for key, _, _ in TICKET_PAGES}
 # the pages used most get a digit, in sidebar order; the rest from the sidebar
-DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "releases", "bench", "missions", "sessions",
-                                 "notebook", "settings"]))
+DIGITS = dict(zip("1234567890", ["home", "inbox", "map", "shaping", "tickets", "missions", "releases", "sessions",
+                                 "signals", "settings"]))
 MAP_SECTIONS = ["Identity", "Features", "Concepts"]
-SIGNAL_SECTIONS = ["Overview", "Proposals", "Clusters"]
+SIGNAL_SECTIONS = ["Overview", "Cost", "Proposals", "Clusters"]
 
 MISSION_COLUMNS = [("draft", "Draft"), ("ready", "Ready"), ("running", "In progress"),
                    ("review", "In review"), ("outcome", "Outcome"), ("done", "Done")]
@@ -898,6 +1086,12 @@ THEMES = [
     ("Iron", "cold metal, no colour", [235, 237, 239, 241, 243, 245, 247, 250, 253, 255], [0, 0, 7, 7, 7, 7, 7, 7, 7, 7]),
 ]
 SETTINGS = {"theme": 0, "motion": True, "backdrop": True}
+# Who acts at each gate of this project (DEC-0010 keeps one actor a gate; the policy names it):
+# human waits for you, veto passes after a delay unless you stop it, auto passes at once.
+GATE_POLICIES = ["human", "veto 2h", "auto"]
+GATES = [["Activate a delivery (the bet)", "human"], ["Accept a decision", "human"],
+         ["Validate a mission", "veto 2h"], ["Triage a ticket", "auto"], ["Outcome review", "human"],
+         ["Freeze a release", "auto"], ["Cut a release", "human"], ["Start an optimizer trial", "veto 2h"]]
 PAIRNO = {}
 RICH = [True]
 
@@ -1047,6 +1241,15 @@ def inbox():
     items = []
     for qid, (mid, text, _) in QUESTIONS.items():
         items.append(("question", qid, text, mid, mission(mid)))
+    for q in QUESTION_LIST:
+        if q["state"] == "open" and q["id"] not in QUESTIONS:
+            items.append(("question", q["id"], q["title"], f"routed to you: {q['route'][0][1]}", q))
+    for dl in DELIVERIES:
+        if dl["state"] == "draft":
+            items.append(("delivery", dl["id"], dl["title"], f"draft from the {dl['origin'][0]}: activate is the bet", dl))
+    triage = [t for t in TICKETS if t["status"] == "triage"]
+    for t in triage:
+        items.append(("ticket", t["id"], t["title"], "to triage", t))
     for d in DECISIONS:
         if d["state"] == "proposed":
             items.append(("decision", d["id"], d["title"], "proposed", d))
@@ -1135,6 +1338,9 @@ class App:
         # wider on a wide terminal, as Linear's sidebar
         nw = 22 if w < 140 else 28 if w < 190 else 32
         win = self.scr.derwin(h, nw, 0, 0)
+        # the list changes length as Tickets opens and closes: a row left from the last frame
+        # would show through
+        win.erase()
         put(win, 1, 2, "▟" if not ASCII else "#", C["accent"] | curses.A_BOLD)
         put(win, 1, 4, "Minifactory", C["fg"] | curses.A_BOLD)
         # the project selector; its chevron shows when it has the focus, as on hover
@@ -1148,10 +1354,15 @@ class App:
             put(win, py, nw - 3, "\uf078" if NERD else ("⌄" if not ASCII else "v"), C["sel"])
         y = 5
         running, needs, queued, _ = counts()
-        badge = {"questions": sum(1 for q in QUESTION_LIST if q["state"] == "open"), "inbox": needs, "initiatives": len(INITIATIVES), "missions": len(MISSIONS), "sessions": len(SESSIONS), "drives": len(DRIVES),
-                 "decisions": len(DECISIONS), "notebook": sum(1 for n in self.all_notes() if n["state"] in ("open", "active", "proposed")),
-                 **{key: sum(1 for n in NOTES if n["type"] == t and n["state"] in ("open", "active"))
-                    for key, t, _ in NOTE_PAGES if key.startswith("note_")},
+        open_t = [t for t in TICKETS if t["status"] not in ("done", "won't do")]
+        badge = {"questions": sum(1 for q in QUESTION_LIST if q["state"] == "open"), "inbox": needs,
+                 "deliveries": sum(1 for d in DELIVERIES if d["state"] in ("draft", "active")),
+                 "missions": len(MISSIONS), "sessions": len(SESSIONS), "drives": len(DRIVES),
+                 "decisions": len(DECISIONS), "notebook": sum(1 for n in NOTES if n["state"] == "active"),
+                 "tickets": len(open_t),
+                 **{key: sum(1 for t in open_t if t["type"] == tt) for key, tt, _ in TICKET_PAGES},
+                 "initiatives": sum(1 for o in INITIATIVES if o["state"] == "active"),
+                 "machines": sum(1 for m in MACHINES if m["state"] == "online"),
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "signals": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
@@ -1196,7 +1407,7 @@ class App:
                 put(win, y, 1, " " * (nw - 2), C["sel"])
             gs = C["accent"] if key == "inbox" and needs else attr
             if child:
-                gs = C["sel"] if hl else C[NOTE_TYPES[NOTE_PAGE_TYPE[key]][1]]
+                gs = C["sel"] if hl else C[TICKET_TYPES[NOTE_PAGE_TYPE[key]][1]]
             put(win, y, 4 if child else 2, glyph, gs if not hl else C["sel"])
             put(win, y, 6 if child else 4, clip(name, nw - 12) if child else name, attr)
             n = badge.get(key)
@@ -1210,8 +1421,8 @@ class App:
 
     # ------------------------------------------------------------ content views
     def content(self, win):
-        if self.view.startswith("note_"):
-            self.view_notebook(win, self.view, next(name for key, _, name in NOTE_PAGES if key == self.view))
+        if self.view in NOTE_PAGE_TYPE:
+            self.view_tickets(win, self.view, next(name for key, _, name in TICKET_PAGES if key == self.view))
             return
         getattr(self, "view_" + self.view)(win)
 
@@ -1532,20 +1743,11 @@ class App:
         return item.get(name)
 
     def base(self, page):
-        return {"initiatives": INITIATIVES, "missions": self.ordered_missions(), "sessions": SESSIONS, "decisions": DECISIONS,
-                "drives": DRIVES, "notebook": self.all_notes(), "questions": QUESTION_LIST, "shaping": PITCHES,
-                "releases": RELEASES, "workspaces": WORKSPACES, "bench": BENCHES,
-                **{key: [n for n in NOTES if n["type"] == t] for key, t, _ in NOTE_PAGES if key.startswith("note_")}}[page]
-
-    @staticmethod
-    def all_notes():
-        """Every note, decisions and questions included, as the rows of the Notes page; a
-        decision or a question keeps its own object, so it opens its own ticket."""
-        decs = [{"id": d["id"], "type": "DEC", "title": d["title"], "state": d["state"], "props": [],
-                 "links": [], "kind": "decision", "obj": d} for d in DECISIONS]
-        qsts = [{"id": q["id"], "type": "QST", "title": q["title"], "state": q["state"], "props": [q["asked_by"]],
-                 "links": [q["mission"]], "kind": "question", "obj": q} for q in QUESTION_LIST]
-        return decs + qsts + NOTES
+        return {"deliveries": DELIVERIES, "missions": self.ordered_missions(), "sessions": SESSIONS, "decisions": DECISIONS,
+                "drives": DRIVES, "notebook": NOTES, "questions": QUESTION_LIST, "shaping": PITCHES,
+                "releases": RELEASES, "workspaces": WORKSPACES, "bench": BENCHES, "tickets": TICKETS,
+                "initiatives": INITIATIVES,
+                **{key: [t for t in TICKETS if t["type"] == tt] for key, tt, _ in TICKET_PAGES}}[page]
 
     def notes_open(self):
         cur = VIEWS[self.nav] if self.focus == "nav" and self.nav >= 0 else self.view
@@ -1655,6 +1857,7 @@ class App:
     def settings_rows(self):
         rows = [("theme", i) for i in range(len(THEMES))]
         rows += [("motion", None), ("backdrop", None)]
+        rows += [("gate", i) for i in range(len(GATES))]
         return rows
 
     def view_settings(self, win):
@@ -1669,6 +1872,12 @@ class App:
                 y += 1
                 put(win, y, 2, "HOME PAGE", C["faint"])
                 y += 2
+            if kind == "gate" and arg == 0:
+                y += 1
+                put(win, y, 2, "GATES   who acts at each gate of this project", C["faint"])
+                y += 2
+            if y >= h - 2:
+                break
             on = i == sel and self.focus == "content"
             if on:
                 put(win, y, 1, " " * (w - 2), C["sel"])
@@ -1682,6 +1891,12 @@ class App:
                 for k in range(10):
                     curses_pair = self.swatch_pair(arg, k)
                     put(win, y, w - 26 + k * 2, "██", curses_pair)
+            elif kind == "gate":
+                name, pol = GATES[arg]
+                put(win, y, 3, G["needs"] if pol == "human" else G["dot"], C["accent"] if not on else C["sel"])
+                put(win, y, 6, name, (C["fg"] | curses.A_BOLD) if not on else (C["sel"] | curses.A_BOLD))
+                put(win, y, w - 14, f"{pol:>10}", C[{"human": "accent", "veto 2h": "yellow", "auto": "green"}[pol]]
+                    if not on else C["sel"])
             else:
                 label = {"motion": "Motion", "backdrop": "Forge background"}[kind]
                 hint = {"motion": "the forge and the shimmer on the name move",
@@ -1692,7 +1907,8 @@ class App:
                 put(win, y, 26, clip(hint, w - 50), C["dim"] if not on else C["sel"])
                 put(win, y, w - 8, "on" if val else "off", C["accent"] if val else C["faint"])
             y += 1
-        put(win, h - 1, 2, "⏎ apply   themes recolour the accent, the pills, the dither and the name", C["faint"])
+        put(win, h - 1, 2, "⏎ apply or cycle   themes recolour the accent and the name; a gate cycles human, veto, auto",
+            C["faint"])
 
     SWATCH = {}
 
@@ -1706,15 +1922,19 @@ class App:
             App.SWATCH[key] = curses.color_pair(n)
         return App.SWATCH[key]
 
-    def view_initiatives(self, win):
-        self.topbar(win, "Initiatives")
-        self.view_tabs(win, "initiatives")
+    def view_deliveries(self, win):
+        self.topbar(win, "Deliveries")
+        self.view_tabs(win, "deliveries")
         rows = []
-        for ini in self.items("initiatives"):
-            g, gs = INITIATIVE_STYLE[ini["state"]]
+        for ini in self.items("deliveries"):
+            g, gs = DELIVERY_STYLE[ini["state"]]
             bar, done, total = progress(ini)
             ms = [mission(m) for m in ini["missions"]]
-            pills = [(bar, "green" if done == total else "accent", f"{done}/{total}")]
+            kind, srcs = ini["origin"]
+            pills = [(G["arrow"], "dim", f"{kind}" + (f" {srcs[0]}" if kind == "pitch" else "")),
+                     (bar, "green" if done == total else "accent", f"{done}/{total}")]
+            if ini["state"] == "draft":
+                pills.append((G["needs"], "accent", "activate: your bet"))
             running = sum(1 for m in ms if live_of(m["id"]))
             if running:
                 pills.append((G["running"], "yellow", f"{running} running"))
@@ -1722,39 +1942,121 @@ class App:
             if needs:
                 pills.append((G["needs"], "accent", f"{needs} need you"))
             rows.append((g, gs, ini["id"], ini["title"], pills, f"{ini['age']:>4}"))
-        self.list_rows(win, "initiatives", rows, top=5)
+        self.list_rows(win, "deliveries", rows, top=5)
 
     def view_questions(self, win):
         self.topbar(win, "Questions")
         self.view_tabs(win, "questions")
         rows = []
         for q in self.items("questions"):
-            m = mission(q["mission"])
-            open_ = q["state"] == "open"
-            pills = [(mmark(m)[0], mmark(m)[1], m["id"]), (G["user"], "dim", q["asked_by"])]
-            if open_ and not q.get("blocking", True):
-                pills.append((G["dot"], "dim", "not blocking"))
+            st = QUESTION_STYLE[q["state"]]
+            who, _ = q["route"][-1]
+            pills = [(G["user"], "dim", f"{q['asked_by']} {G['arrow']} {who}")]
+            if q["state"] == "open":
+                pills.append((G["dot"], "dim", "not blocking") if not q.get("blocking", True)
+                             else (G["needs"], "accent", "blocks " + q["mission"]))
             else:
-                pills.append((G["needs"], "accent", "waits on you") if open_ else (G["check"], "green", q["answer"]))
-            rows.append((G["wait"] if open_ else G["check"], "accent" if open_ else "green", q["id"], q["title"],
-                         pills, f"{q['age']:>4}"))
+                kind, what = q["became"]
+                pills.append((G["arrow"], "green" if q["state"] == "answered" else "yellow",
+                              f"became {what}" if kind in ("note", "decision", "ticket") else kind))
+            g = {"open": G["wait"], "answered": G["check"], "assumed": G["dot"]}[q["state"]]
+            rows.append((g, st, q["id"], q["title"], pills, f"{q['age']:>4}"))
         self.list_rows(win, "questions", rows, top=5)
 
-    def view_notebook(self, win, page="notebook", title="Notes"):
+    def view_notebook(self, win):
+        self.topbar(win, "Notes")
+        self.view_tabs(win, "notebook")
+        rows = []
+        for n in self.items("notebook"):
+            name, st = NOTE_TYPES[n["type"]]
+            gone = n["state"] == "obsolete"
+            pills = [(G["dot"], st, name)] + [(G["arrow"], "faint", link) for link in n["links"][:1]]
+            pills.append((G["dot"], "dim", f"from {n['from']}"))
+            rows.append((G["note"], "faint" if gone else st, n["id"], n["title"], pills, ""))
+        self.list_rows(win, "notebook", rows, top=5)
+
+    def view_tickets(self, win, page="tickets", title="Tickets"):
         self.topbar(win, title)
         self.view_tabs(win, page)
         rows = []
-        for n in self.items(page):
-            name, st = NOTE_TYPES[n["type"]]
-            closed = n["state"] in ("fixed", "obsolete")
-            # a type's own page does not repeat the type
-            pills = [(G["dot"], st, name)] if page == "notebook" else []
-            pills += [(G["dot"], "dim", p) for p in n["props"][:1]]
-            pills += [(G["arrow"], "faint", link) for link in n["links"][:1]]
-            pills.append((G["dot"], "green" if closed else "dim", n["state"]))
-            glyph = {"DEC": G["decision"], "QST": G["wait"]}.get(n["type"], G["note"])
-            rows.append((glyph, "faint" if closed else st, n["id"], n["title"], pills, ""))
+        for t in self.items(page):
+            name, ts = TICKET_TYPES[t["type"]]
+            st = t["status"]
+            pills = [(G["dot"], ts, name)] if page == "tickets" else []
+            pills.append((G["dot"], {"urgent": "red", "high": "orange"}.get(t["priority"], "dim"), t["priority"]))
+            m = closer_of(t["id"])
+            if m:
+                pills.append((mmark(m)[0], mmark(m)[1], m["id"]))
+            elif st == "shaping":
+                pills.append((G["pitch"], "violet", next(x for x in t["links"] if x.startswith("PIT-"))))
+            else:
+                pills.append((G["user"], "faint", t["source"].split(":")[0]))
+            pills.append((TICKET_GLYPH[st], TICKET_STYLE[st], st))
+            rows.append((TICKET_GLYPH[st], TICKET_STYLE[st], t["id"], t["title"], pills, f"{t['age']:>4}"))
         self.list_rows(win, page, rows, top=5)
+
+    def view_initiatives(self, win):
+        """The strategic level: each initiative's measure against its target, and what serves it."""
+        self.topbar(win, "Initiatives")
+        self.view_tabs(win, "initiatives")
+        h, w = win.getmaxyx()
+        sel = self.row.get("initiatives", 0)
+        y = 5
+        for i, o in enumerate(self.items("initiatives")):
+            if y + 5 > h:
+                break
+            on = i == sel and self.focus == "content"
+            st = INITIATIVE_STYLE[o["state"]]
+            card = box(win, y, 2, 5, w - 4, C["accent"] if on else C["faint"])
+            put(card, 1, 2, G["initiative"], C[st])
+            put(card, 1, 4, o["id"], C["dim"])
+            put(card, 1, 14, clip(o["title"], w - 50), C["fg"] | curses.A_BOLD)
+            put(card, 1, w - 30, f"{o['period']} {G['dot']} {o['state']}", C[st])
+            frac = o["now"] / max(1, o["target"])
+            bw = max(10, min(40, w - 60))
+            k = round(min(1.0, frac) * bw)
+            put(card, 2, 4, G["on"] * k + G["off"] * (bw - k), C["green"] if frac >= 1 else C["accent"])
+            put(card, 2, 6 + bw, f"{o['now']} / {o['target']} {o['measure']}", C["fg"])
+            put(card, 2, w - 18, self.spark(o["history"], 10), C[st])
+            dl = [d["id"] for d in DELIVERIES if d.get("initiative") == o["id"]]
+            pt = [p["id"] for p in PITCHES if p.get("initiative") == o["id"] and p["state"] != "dropped"]
+            put(card, 3, 4, clip(f"{len(pt)} pitches {G['dot']} deliveries {', '.join(dl) or 'none'}", w - 12), C["faint"])
+            y += 5
+
+    def view_machines(self, win):
+        """Where the sessions run: each machine's slots, load, git lag and what waits for a slot."""
+        self.topbar(win, "Machines")
+        h, w = win.getmaxyx()
+        used = sum(len(m["sessions"]) for m in MACHINES)
+        slots = sum(m["slots"] for m in MACHINES if m["state"] == "online")
+        head = f"{sum(1 for m in MACHINES if m['state'] == 'online')} online {G['dot']} {used}/{slots} slots used"
+        put(win, 0, w - 2 - len(head), head, C["dim"])
+        sel = self.row.get("machines", 0)
+        y = 3
+        for i, m in enumerate(MACHINES):
+            if y + 3 > h - 3:
+                break
+            on = i == sel and self.focus == "content"
+            if on:
+                put(win, y, 1, " " * (w - 2), C["sel"])
+            st = {"online": "green", "idle": "dim", "drained": "faint", "offline": "red"}[m["state"]]
+            put(win, y, 2, G["running"] if m["state"] == "online" else G["ready"], C[st] if not on else C["sel"])
+            put(win, y, 4, m["name"], (C["fg"] | curses.A_BOLD) if not on else C["sel"])
+            put(win, y, 14, clip(f"{m['os']} {G['dot']} {', '.join(m['caps'])}", 38), C["dim"] if not on else C["sel"])
+            bar = G["on"] * len(m["sessions"]) + G["off"] * (m["slots"] - len(m["sessions"]))
+            put(win, y, 54, f"{bar} {len(m['sessions'])}/{m['slots']}", C["accent"] if not on else C["sel"])
+            put(win, y, 66, clip(" ".join(m["sessions"]) or m["note"], w - 70), C["faint"] if not on else C["sel"])
+            if m["state"] == "online":
+                lag = "git up to date" if m["lag"] == 0 else f"git {m['lag']} s behind"
+                put(win, y + 1, 14, clip(f"CPU {m['cpu']}%  disk {m['disk']}%  build cache {m['cache']}% hit  "
+                                         f"{G['dot']} {lag}  {G['dot']} {m['cost']}", w - 18),
+                    C["orange"] if m["lag"] > 10 else C["faint"])
+            y += 3
+        if y < h - 2:
+            put(win, y, 2, "QUEUE", C["faint"])
+            for k, (mid, why) in enumerate(QUEUE[: h - y - 3]):
+                put(win, y + 1 + k, 4, clip(f"{mid}  {why}", w - 8), C["dim"])
+        keys_line(win, h - 1, 2, [("x", "drain"), ("h", "pause"), ("l", "pin a mission")])
 
     # ------------------------------------------------------------ the product side (proposal)
     def section_tabs(self, win, names, cur, hint):
@@ -1842,12 +2144,23 @@ class App:
         self.list_rows(win, page, rows, top=top)
 
     # ------------------------------------------------------------ the stack (proposal)
+    def stack_status(self, win):
+        """`minifactory stack check`: the Stack has a guard against rot, as the Map has."""
+        h, w = win.getmaxyx()
+        warns = stack_check()
+        status = f"{G['warn']} stack check: {len(warns)}" if warns else f"{G['check']} stack check"
+        put(win, 0, w - 2 - len(status), status, C["orange"] if warns else C["green"])
+        for i, (eid, why) in enumerate(warns[:3]):
+            put(win, h - 2 - i, 2, clip(f"{G['warn']} {eid}  {why}", w - 4), C["orange"])
+
     def view_architecture(self, win):
         self.topbar(win, "Architecture")
+        self.stack_status(win)
         self.map_list(win, "architecture", self.map_rows("Architecture"))
 
     def view_tech(self, win):
         self.topbar(win, "Tech radar")
+        self.stack_status(win)
         self.map_list(win, "tech", self.map_rows("Tech"))
 
     def view_bench(self, win):
@@ -1873,7 +2186,7 @@ class App:
         if pt["state"] == "shaped":
             line, st = "waits on your bet", "accent"
         elif pt["state"] == "bet":
-            line, st = "missions " + ", ".join(pt["missions"]), "green"
+            line, st = f"{G['arrow']} {pt['delivery']}, the bet's delivery", "green"
         else:
             line, st = pt["appetite"] if pt["appetite"] != "-" else "no appetite yet", "dim"
         put(card, 3, 2, clip(line, iw), C[st])
@@ -1918,7 +2231,7 @@ class App:
                 pills.append((G["arrow"], "orange", f"{len(r['slipped'])} slipped"))
             if r["commit"]:
                 pills.append((G["commit"], "dim", r["commit"]))
-            names = ", ".join(next(i["title"] for i in INITIATIVES if i["id"] == x) for x in r["initiatives"])
+            names = ", ".join(next(i["title"] for i in DELIVERIES if i["id"] == x) for x in r["deliveries"])
             rows.append((G[r["state"]], st, r["id"], names or f"{total} missions", pills, f"{r['age']:>10}"))
         self.list_rows(win, "releases", rows, top=5)
 
@@ -2025,6 +2338,9 @@ class App:
         if sec == "Overview":
             self.signals_overview(win)
             return
+        if sec == "Cost":
+            self.signals_cost(win)
+            return
         if sec == "Proposals":
             rows = []
             for o in OPTIMIZATIONS:
@@ -2043,6 +2359,36 @@ class App:
             pills = [(G["dot"], st, c["state"]), (G["signal"], "dim", f"{len(c['signals'])} in {sessions} sessions")]
             rows.append((G["signal"], st, c["id"], c["title"], pills, f"{c['age']:>4}"))
         self.list_rows(win, "signals", rows, top=5)
+
+    def signals_cost(self, win):
+        h, w = win.getmaxyx()
+        c = COST
+        y = 6
+        last, first = c["per_mission"][-1], c["per_mission"][0]
+        put(win, y, 2, f"${last:.2f}", C["fg"] | curses.A_BOLD)
+        put(win, y, 10, f"a mission {G['dot']} {'↓' if last < first else '↑'} {abs(last - first) / first * 100:.0f}% "
+                        f"over 12 missions", C["green"] if last < first else C["red"])
+        put(win, y + 1, 2, self.spark(c["per_mission"], min(36, w - 6)), C["accent"])
+        put(win, y + 2, 2, clip(f"{c['tokens']} {G['dot']} {c['month']} {G['dot']} {c['machine']}", w - 4), C["dim"])
+        y += 4
+        if y + len(c["roles"]) + 2 < h:
+            put(win, y, 2, "BY ROLE", C["faint"])
+            for i, (role, share) in enumerate(c["roles"]):
+                put(win, y + 1 + i, 4, f"{role:<10}", C["dim"])
+                put(win, y + 1 + i, 15, G["on"] * max(1, share * 30 // 100), C["accent"])
+                put(win, y + 1 + i, 47, f"{share}%", C["faint"])
+            y += len(c["roles"]) + 2
+        if y + 3 < h:
+            put(win, y, 2, "DELIVERIES AGAINST THEIR APPETITE", C["faint"])
+            for i, (did, title, spent, appetite) in enumerate(c["deliveries"]):
+                if y + 1 + i >= h - 1:
+                    break
+                over = spent > appetite
+                k = min(30, round(spent / appetite * 20))
+                put(win, y + 1 + i, 4, f"{did}  {clip(title, 14):<14}", C["dim"])
+                put(win, y + 1 + i, 30, G["on"] * k, C["red"] if over else C["green"])
+                put(win, y + 1 + i, 62, f"${spent:.1f} of ${appetite:.0f}" + ("  over" if over else ""),
+                    C["red"] if over else C["faint"])
 
     def signals_overview(self, win):
         h, w = win.getmaxyx()
@@ -2066,11 +2412,18 @@ class App:
             put(win, y + 1 + used, mid - len(value) // 2, value, C["fg"] | curses.A_BOLD)
             arrow = "↓" if change < 0 else "↑"
             trend = f"{arrow} {abs(change):.0f}%"
+            if SAMPLE["messages"] < MIN_SAMPLE:
+                trend = "too few messages"
             put(win, y + 2 + used, mid - len(trend) // 2, trend, C["green"] if change < 0 else C["red"])
+            pct = f"p{r['pct']}"
+            put(win, y + 2 + used, mid + len(trend) // 2 + 2, pct, C["faint"])
             put(win, y + used, mid - dw // 2 - 2, "0", C["faint"])
             put(win, y + used, mid - dw // 2 + dw + 1, f"{r['max']}", C["faint"])
             block = 3 + used
-        y += block + 1
+        basis = (f"n = {SAMPLE['messages']} messages in 30 days {G['dot']} p = percentile among "
+                 f"{SAMPLE['projects']} projects over 12 months")
+        put(win, y + block, 2, clip(basis, w - 4), C["faint"])
+        y += block + 2
         ch = max(0, min(9, h - y - 9))
         if ch >= 4:
             self.chart(win, y, 2, w - 4, ch, [(r["now"], r["style"]) for r in RATES], 12)
@@ -2136,16 +2489,14 @@ class App:
                     return None
                 it = its[min(self.row.get(v, 0), len(its) - 1)]
             return {"kind": {"missions": "mission", "sessions": "session", "shaping": "pitch"}[v], "obj": it}
-        if v == "notebook":
-            its = self.items(v)
-            n = its[min(self.row.get(v, 0), len(its) - 1)] if its else None
-            # only decisions and questions have a ticket in this prototype
-            return {"kind": n["kind"], "obj": n["obj"]} if n and "kind" in n else None
-        if v in ("decisions", "drives", "initiatives", "questions", "releases"):
+        if v in ("decisions", "drives", "deliveries", "questions", "releases", "tickets", "initiatives") \
+                or v in NOTE_PAGE_TYPE:
             its = self.items(v)
             if not its:
                 return None
-            return {"kind": v[:-1], "obj": its[min(self.row.get(v, 0), len(its) - 1)]}
+            kind = {"deliveries": "delivery", "tickets": "ticket", "initiatives": "initiative"}.get(
+                v, "ticket" if v in NOTE_PAGE_TYPE else v[:-1])
+            return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]}
         if v == "signals":
             sec = SIGNAL_SECTIONS[self.sig_sec]
             its = OPTIMIZATIONS if sec == "Proposals" else CLUSTERS if sec == "Clusters" else []
@@ -2169,8 +2520,10 @@ class App:
 
     def ticket_for(self, item):
         kind, iid, _, _, obj = item
-        if kind == "question":
+        if kind == "question" and "route" not in obj:
             return {"kind": "mission", "obj": obj, "tab": 1}
+        if kind == "question":
+            return {"kind": "question", "obj": obj}
         return {"kind": kind, "obj": obj}
 
     def rows_in_view(self):
@@ -2187,7 +2540,7 @@ class App:
             return len(self.map_rows(v.capitalize()))
         if v == "signals":
             return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(SIGNAL_SECTIONS[self.sig_sec], 0)
-        return {"settings": len(self.settings_rows())}.get(v, 0)
+        return {"settings": len(self.settings_rows()), "machines": len(MACHINES)}.get(v, 0)
 
     def row_key(self):
         v = self.view
@@ -2425,12 +2778,15 @@ class App:
             rows.append((G["dot"], "violet", m["round"], "violet"))
         if m.get("hash"):
             rows.append((G["check"], "green", f"merged {m['hash']}", "fg"))
-        ini = initiative_of(m["id"])
+        ini = delivery_of(m["id"])
         if ini:
-            rows.append((G["initiative"], INITIATIVE_STYLE[ini["state"]][1], ini["title"], "fg"))
-        pit = next((pt for pt in PITCHES if m["id"] in pt["missions"]), None)
-        if pit:
-            rows.append((G["pitch"], "green", f"{pit['id']} {pit['title']}", "fg"))
+            rows.append((G["delivery"], DELIVERY_STYLE[ini["state"]][1], ini["title"], "fg"))
+        if ini:
+            kind, srcs = ini["origin"]
+            if srcs:
+                rows.append((G["pitch"] if kind == "pitch" else G["arrow"], "dim", f"from {', '.join(srcs[:2])}", "fg"))
+        if m.get("closes"):
+            rows.append((G["check"], "dim", f"closes {', '.join(m['closes'])}", "fg"))
         rel = release_of(m["id"])
         if rel:
             rows.append((G["release"], RELEASE_STYLE[rel["state"]], f"release {rel['id']}", "fg"))
@@ -2547,45 +2903,131 @@ class App:
         q = t["obj"]
         h, w, side, mw = self.two_columns(win)
         open_ = q["state"] == "open"
-        g, gs = (G["wait"], "accent") if open_ else (G["check"], "green")
-        self.crumb(win, ["Questions", f"{q['id']}  {q['title']}"], g, gs)
-        put(win, 3, 2, g, C[gs])
+        st = QUESTION_STYLE[q["state"]]
+        g = {"open": G["wait"], "answered": G["check"], "assumed": G["dot"]}[q["state"]]
+        self.crumb(win, ["Questions", f"{q['id']}  {q['title']}"], g, st)
+        put(win, 3, 2, g, C[st])
         put(win, 3, 4, clip(q["title"], mw - 2), C["fg"] | curses.A_BOLD)
-        y = 5
-        for line in textwrap.wrap(q["body"], mw - 4):
-            put(win, y, 2, line, C["fg"])
+        y = self.paragraph(win, 5, 2, mw, None, [q["body"]])
+        put(win, y, 2, "Route", C["fg"] | curses.A_BOLD)
+        y += 1
+        put(win, y, 4, f"{q['asked_by']} asked", C["dim"])
+        y += 1
+        for who, what in q["route"]:
+            put(win, y, 4, clip(f"{G['arrow']} {who}: {what}", mw - 6), C["accent"] if who == "human" and open_ else C["dim"])
             y += 1
         y += 1
         if open_:
             active = self.input is not None
-            st = C["accent"] if active else C["faint"]
-            b = box(win, y, 2, 3, mw - 2, st)
+            b = box(win, y, 2, 3, mw - 2, C["accent"] if active else C["faint"])
             text = (self.input + ("▏" if not ASCII else "_")) if active else f"Answer {q['id']}…   (a)"
             put(b, 1, 2, clip(text, mw - 8), C["fg"] if active else C["faint"])
+            y += 4
+            if q.get("assume"):
+                y = self.paragraph(win, y, 2, mw, "If unanswered", [q["assume"]], "dim")
+            self.paragraph(win, y, 2, mw, "Closing it asks what the answer becomes",
+                           ["local to the mission", "a decision, accepted since you answered",
+                            "a note (a trap to know)", "a ticket (work to do)"], "dim", bullet=G["dot"])
         else:
-            put(win, y, 2, "Answer", C["fg"] | curses.A_BOLD)
-            put(win, y + 1, 2, q["answer"], C["green"])
+            if q["answer"]:
+                y = self.paragraph(win, y, 2, mw, "Answer", [q["answer"]], "green")
+            elif q.get("assume"):
+                y = self.paragraph(win, y, 2, mw, "Assumed, as nobody answered", [q["assume"]], "yellow")
+            kind, what = q["became"]
+            self.paragraph(win, y, 2, mw, "Became", [f"{kind}: {what}"], "accent", bullet=G["arrow"])
         if side:
             m = mission(q["mission"])
-            rows = [(g, gs, "Open" if open_ else "Answered", "fg"),
+            rows = [(g, st, q["state"].capitalize(), "fg"),
                     (mmark(m)[0], mmark(m)[1], f"{m['id']}  {m['title']}", "fg"),
-                    (G["user"], "dim", f"asked by the {q['asked_by']}", "fg"),
                     (G["session"], "dim", q["session"], "fg"), (G["clock"], "dim", f"{q['age']} ago", "fg")]
             rows.append((G["needs"], "accent", "blocking", "accent") if q.get("blocking", True)
                         else (G["dot"], "dim", "not blocking", "dim"))
             properties(win, 3, w - side - 1, side, rows)
-        if open_ and q.get("assume"):
-            put(win, y + 4, 2, "If unanswered", C["fg"] | curses.A_BOLD)
-            self.paragraph(win, y + 5, 2, mw, None, [q["assume"]], "dim")
         keys = [("⏎", "send"), ("esc", "cancel")] if self.input is not None else \
-            ([("a", "answer"), ("esc", "close")] if open_ else [("esc", "close")])
+            ([("a", "answer"), ("esc", "close")] if open_ else
+             ([("c", "contradict the assumption")] if q["state"] == "assumed" else []) + [("esc", "close")])
         keys_line(win, h - 1, 2, keys)
 
+    def ticket_ticket(self, win, t):
+        k = t["obj"]
+        h, w, side, mw = self.two_columns(win)
+        name, ts = TICKET_TYPES[k["type"]]
+        st = k["status"]
+        self.crumb(win, ["Tickets", name, f"{k['id']}  {k['title']}"], TICKET_GLYPH[st], TICKET_STYLE[st])
+        put(win, 3, 2, TICKET_GLYPH[st], C[TICKET_STYLE[st]])
+        put(win, 3, 4, clip(k["title"], mw - 2), C["fg"] | curses.A_BOLD)
+        strip = ["triage", "backlog", "planned", "in progress", "done"]
+        x = 2
+        for s_ in strip:
+            on = s_ == st
+            put(win, 5, x, f" {s_} ", (C["sel"] | curses.A_BOLD) if on else C["faint"])
+            x += len(s_) + 3
+        y = 7
+        m = closer_of(k["id"])
+        if m:
+            y = self.paragraph(win, y, 2, mw, "Closed by", [f"{m['id']}  {m['title']}  ({m['state']})",
+                                                              "planned, in progress and done follow this mission"],
+                               "fg", bullet=G["arrow"])
+        elif st == "triage":
+            y = self.paragraph(win, y, 2, mw, None, ["Written by an agent: it waits to be triaged, by you or the "
+                                                      "steward, as the gate policy says."], "dim")
+        elif st == "shaping":
+            y = self.paragraph(win, y, 2, mw, None, ["A request answered by a pitch: it follows the pitch, then "
+                                                      "the delivery the bet creates."], "dim")
+        elif st == "backlog":
+            y = self.paragraph(win, y, 2, mw, None, ["Three ways on: a mission that closes it (small), a delivery "
+                                                      "the steward gathers (deep), or a pitch (a product request)."],
+                               "dim")
+        if k.get("why"):
+            y = self.paragraph(win, y, 2, mw, "Won't do", [k["why"]], "dim")
+        if k["links"]:
+            self.paragraph(win, y, 2, mw, "Links", k["links"], "dim", bullet=G["arrow"])
+        if side:
+            rows = [(G["dot"], ts, name, "fg"), (TICKET_GLYPH[st], TICKET_STYLE[st], st, "fg"),
+                    (G["dot"], {"urgent": "red", "high": "orange"}.get(k["priority"], "dim"), f"{k['priority']} priority", "fg")]
+            rows += [(G["dot"], "dim", p, "fg") for p in k["props"]]
+            rows += [(G["user"], "dim", k["source"], "fg"), (G["clock"], "dim", f"{k['age']} ago", "fg")]
+            dl = next((d for d in DELIVERIES if k["id"] in d["origin"][1]), None)
+            if dl:
+                rows.append((G["delivery"], "yellow", f"in {dl['id']}", "fg"))
+            properties(win, 3, w - side - 1, side, rows)
+        keys = {"triage": [("v", "accept to backlog"), ("x", "won't do")],
+                "backlog": [("l", "write a mission that closes it"), ("x", "won't do")]}.get(st, [])
+        keys_line(win, h - 1, 2, keys + [("esc", "close")])
+
     def ticket_initiative(self, win, t):
+        o = t["obj"]
+        h, w, side, mw = self.two_columns(win)
+        st = INITIATIVE_STYLE[o["state"]]
+        self.crumb(win, ["Initiatives", f"{o['id']}  {o['title']}"], G["initiative"], st)
+        put(win, 3, 2, G["initiative"], C[st])
+        put(win, 3, 4, clip(o["title"], mw - 2), C["fg"] | curses.A_BOLD)
+        y = self.paragraph(win, 5, 2, mw, None, [o["why"]])
+        frac = o["now"] / max(1, o["target"])
+        bw = max(10, min(40, mw - 30))
+        kk = round(min(1.0, frac) * bw)
+        put(win, y, 2, "Measure", C["fg"] | curses.A_BOLD)
+        put(win, y + 1, 2, G["on"] * kk + G["off"] * (bw - kk), C["green"] if frac >= 1 else C["accent"])
+        put(win, y + 1, 4 + bw, f"{o['now']} / {o['target']}  {o['measure']}", C["fg"])
+        put(win, y + 2, 2, self.spark(o["history"], bw), C[st])
+        y += 4
+        pts = [p for p in PITCHES if p.get("initiative") == o["id"]]
+        dls = [d for d in DELIVERIES if d.get("initiative") == o["id"]]
+        y = self.paragraph(win, y, 2, mw, "Pitches", [f"{p['id']}  {p['title']}  ({p['state']})" for p in pts] or ["none"],
+                           "dim", bullet=G["pitch"])
+        self.paragraph(win, y, 2, mw, "Deliveries",
+                       [f"{d['id']}  {d['title']}  ({d['state']}, {progress(d)[1]}/{progress(d)[2]})" for d in dls] or ["none"],
+                       "dim", bullet=G["delivery"])
+        if side:
+            properties(win, 3, w - side - 1, side, [(G["initiative"], st, o["state"].capitalize(), "fg"),
+                                                     (G["clock"], "dim", o["period"], "fg")])
+        keys_line(win, h - 1, 2, [("esc", "close")])
+
+    def ticket_delivery(self, win, t):
         ini = t["obj"]
         h, w, side, mw = self.two_columns(win)
-        g, gs = INITIATIVE_STYLE[ini["state"]]
-        self.crumb(win, ["Initiatives", f"{ini['id']}  {ini['title']}"], g, gs)
+        g, gs = DELIVERY_STYLE[ini["state"]]
+        self.crumb(win, ["Deliveries", f"{ini['id']}  {ini['title']}"], g, gs)
         put(win, 3, 2, g, C[gs])
         put(win, 3, 4, clip(ini["title"], mw - 2), C["fg"] | curses.A_BOLD)
         tabs(win, 5, 2, ["Overview", "Missions"], t.get("tab", 0))
@@ -2601,6 +3043,11 @@ class App:
             put(body, y, 0, "Progress", C["fg"] | curses.A_BOLD)
             put(body, y + 1, 0, bar, C["green"] if done == total else C["accent"])
             put(body, y + 1, 32, f"{done} of {total} missions merged", C["dim"])
+            kind, srcs = ini["origin"]
+            why = {"pitch": "born from the bet on", "steward": "gathered by the steward from",
+                   "human": "opened by the human"}[kind]
+            lines = [f"{x}  {(ticket(x) or next((p for p in PITCHES if p['id'] == x), {})).get('title', '')}" for x in srcs]
+            self.paragraph(body, y + 3, 0, mw, f"Origin: {why}", lines or ["nothing"], "dim", bullet=G["arrow"])
         else:
             sel = t.get("sel", 0) % max(1, len(ms))
             t["flat"] = ms
@@ -2618,12 +3065,14 @@ class App:
             running = sum(1 for m in ms if live_of(m["id"]))
             needs = sum(1 for m in ms if m.get("needs") or m.get("held"))
             rows = [(g, gs, ini["state"].capitalize(), "fg"),
+                    (G["initiative"], "accent", (initiative(ini.get("initiative")) or {}).get("title", "no initiative"), "fg"),
                     (G["check"], "green", f"{done}/{total} merged", "fg"),
                     (G["running"], "yellow", f"{running} running", "fg")]
             if needs:
                 rows.append((G["needs"], "accent", f"{needs} need you", "accent"))
             properties(win, 3, w - side - 1, side, rows)
-        keys_line(win, h - 1, 2, [("tab", "next tab"), ("↑↓", "select"), ("⏎", "open mission"), ("esc", "close")])
+        gate = [("v", "activate: the bet"), ("x", "abandon")] if ini["state"] == "draft" else []
+        keys_line(win, h - 1, 2, gate + [("tab", "next tab"), ("↑↓", "select"), ("⏎", "open mission"), ("esc", "close")])
 
     def ticket_drive(self, win, t):
         d = t["obj"]
@@ -2704,9 +3153,10 @@ class App:
             y = self.paragraph(body, y, 0, mw, "Behaviour", f["behaviour"], bullet=G["dot"])
             if f["out"]:
                 y = self.paragraph(body, y, 0, mw, "Out of scope", f["out"], "dim", bullet=G["fail"])
-            notes = [n for n in NOTES if f["id"] in n["links"] and n["state"] in ("open", "active")]
+            notes = [n for n in TICKETS + NOTES if f["id"] in n["links"]
+                     and n.get("status", n["state"]) not in ("done", "won't do", "obsolete")]
             if notes:
-                self.paragraph(body, y, 0, mw, "Open notes",
+                self.paragraph(body, y, 0, mw, "Open tickets and notes",
                                [f"{n['id']}  {n['title']}" for n in notes], "dim", bullet=G["note"])
         else:
             events = []
@@ -2808,10 +3258,13 @@ class App:
             put(body, h - 11, 0, "The chosen variant becomes the outcome check the mission must meet.", C["faint"])
         if side:
             rows = [(G[pt["state"]], st, pt["state"].capitalize(), "fg"), (G["clock"], "dim", pt["appetite"], "fg")]
-            if pt["initiative"]:
-                ini = next(i for i in INITIATIVES if i["id"] == pt["initiative"])
-                rows.append((G["initiative"], INITIATIVE_STYLE[ini["state"]][1], ini["title"], "fg"))
-            rows += [(mmark(mission(m))[0], mmark(mission(m))[1], m, "fg") for m in pt["missions"]]
+            if pt["delivery"]:
+                ini = next(i for i in DELIVERIES if i["id"] == pt["delivery"])
+                rows.append((G["delivery"], DELIVERY_STYLE[ini["state"]][1], ini["title"], "fg"))
+            if pt.get("initiative"):
+                rows.append((G["initiative"], "accent", initiative(pt["initiative"])["title"], "fg"))
+            rows += [(G["ticket"], "violet", f"answers {r}", "fg") for r in pt.get("requests", [])]
+            rows += [(G["bench"], "dim", f"bench {b}", "fg") for b in pt.get("benches", [])]
             properties(win, 3, w - side - 1, side, rows)
         keys = [("tab", "next tab")]
         if pt["state"] == "shaped":
@@ -3009,7 +3462,8 @@ class App:
                     put(body, y, 0, f"- {ftitle}: {f['outcome'] if f else ''}"[: mw - 1], C["fg"])
                     y += 1
                 y += 1
-            fixed = [n for n in NOTES if n["type"] == "DEF" and n["state"] == "fixed"]
+            fixed = [ticket(x) for mid in r["missions"] for x in mission(mid).get("closes", [])
+                     if ticket(x) and ticket(x)["type"] in ("DEF", "ALR")]
             put(body, y, 0, "## Fixed", C["fg"] | curses.A_BOLD)
             put(body, y + 1, 0, "- " + (", ".join(n["title"] for n in fixed) or "nothing"), C["dim"])
         else:
@@ -3029,9 +3483,9 @@ class App:
             if r["commit"]:
                 rows.append((G["commit"], "dim", f"commit {r['commit']}", "fg"))
             rows.append((G["branch"] or G["dot"], "dim", f"tag {r['id']}" + (" (made)" if r["state"] == "released" else ""), "fg"))
-            for x in r["initiatives"]:
-                ini = next(i for i in INITIATIVES if i["id"] == x)
-                rows.append((G["initiative"], INITIATIVE_STYLE[ini["state"]][1], ini["title"], "fg"))
+            for x in r["deliveries"]:
+                ini = next(i for i in DELIVERIES if i["id"] == x)
+                rows.append((G["delivery"], DELIVERY_STYLE[ini["state"]][1], ini["title"], "fg"))
             y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
             if delta:
                 properties(win, y, w - side - 1, side, [(G["map"], "accent", f"{k}{fid} {title}", "dim")
@@ -3080,7 +3534,7 @@ class App:
     # ------------------------------------------------------------ help and acts
     def help_box(self, h, w):
         lines = ["Minifactory factory prototype (fake data; the product side is a proposal)", "",
-                 "1-9 0    Home Inbox Map Shaping Releases Bench Missions Sessions Notes, 0 Settings",
+                 "1-9 0    Home Inbox Map Shaping Tickets Missions Releases Sessions Signals, 0 Settings",
                  "         the other pages: from the sidebar",
                  "<        sidebar / content", "↑↓ j k   move        ←→  columns",
                  "tab ⇧tab next / previous saved view, section of Map and Signals, ticket tab",
@@ -3191,6 +3645,13 @@ class App:
             vals.symmetric_difference_update({value})
 
     def act(self, key):
+        if not self.stack and self.view == "machines":
+            m = MACHINES[min(self.row.get("machines", 0), len(MACHINES) - 1)]
+            cmd = {"x": f"minifactory machine drain {m['name']}", "h": f"minifactory machine pause {m['name']}",
+                   "l": f"minifactory mission pin <MIS-ID> {m['name']}"}.get(key)
+            self.toast = ((f"would run: {cmd}   (prototype: nothing is run)" if cmd else "nothing to do here for that key"),
+                          time.time())
+            return
         t = self.stack[-1] if self.stack else self.selected()
         if not t:
             return
@@ -3216,6 +3677,14 @@ class App:
             cmd = {"v": f"minifactory optimize trial {obj['id']}" if obj["state"] == "proposed" else f"minifactory optimize keep {obj['id']}",
                    "x": f"minifactory optimize dismiss {obj['id']} \"<why>\"" if obj["state"] == "proposed"
                    else f"minifactory optimize revert {obj['id']}"}.get(key)
+        elif kind == "ticket":
+            cmd = {"v": f"minifactory ticket accept {obj['id']}" if obj["status"] == "triage" else None,
+                   "x": f"minifactory ticket wontdo {obj['id']} \"<why>\"",
+                   "l": f"minifactory mission new --closes {obj['id']}" if obj["status"] == "backlog" else None}.get(key)
+        elif kind == "delivery" and obj["state"] == "draft":
+            cmd = {"v": f"minifactory delivery activate {obj['id']}", "x": f"minifactory delivery abandon {obj['id']}"}.get(key)
+        elif kind == "question" and obj["state"] == "assumed":
+            cmd = {"c": f"minifactory question contradict {obj['id']} \"<answer>\""}.get(key)
         elif kind == "bench" and obj["state"] == "recommended":
             cmd = {"v": f"minifactory bench choose {obj['id']} \"{obj['recommend']['choice']}\"",
                    "x": f"minifactory bench drop {obj['id']} \"<why>\""}.get(key)
@@ -3264,8 +3733,8 @@ class App:
     def key_ticket(self, key):
         t = self.stack[-1]
         ntabs = {"mission": len(self.mission_tabs(t["obj"])) if t["kind"] == "mission" else 0, "session": 3,
-                 "workspace": 2, "optimization": 1, "decision": 1, "drive": 2, "initiative": 2, "question": 1,
-                 "feature": 2, "concept": 1, "component": 1, "bench": 2, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
+                 "workspace": 2, "optimization": 1, "decision": 1, "drive": 2, "delivery": 2, "question": 1,
+                 "feature": 2, "concept": 1, "component": 1, "bench": 2, "ticket": 1, "initiative": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
         browsing = (t["kind"] == "drive" and t.get("tab", 0) == 0) or (t["kind"] == "mission" and t.get("tab") == 4) \
             or (t["kind"] == "session" and t.get("tab") == 1) or (t["kind"] == "workspace" and t.get("tab") == 1)
         if self.input is not None:
@@ -3305,7 +3774,7 @@ class App:
             elif key == curses.KEY_LEFT and "/" in path:
                 parent = path.rsplit("/", 1)[0]
                 t["sel"] = next(i for i, n in enumerate(t["nodes"]) if n[0] == parent)
-        elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "initiative" and t.get("tab") == 1 and t.get("flat"):
+        elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "delivery" and t.get("tab") == 1 and t.get("flat"):
             self.stack.append({"kind": "mission", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])], "tab": 0})
         elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "mission" and t.get("tab") == 2 and t.get("flat"):
             self.stack.append({"kind": "session", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])]})
@@ -3392,6 +3861,9 @@ class App:
             if kind == "theme":
                 apply_theme(arg)
                 self.toast = (f"theme {THEMES[arg][0]}", time.time())
+            elif kind == "gate":
+                g = GATES[arg]
+                g[1] = GATE_POLICIES[(GATE_POLICIES.index(g[1]) + 1) % len(GATE_POLICIES)]
             else:
                 SETTINGS[kind] = not SETTINGS[kind]
         elif key in (10, 13, curses.KEY_ENTER):
@@ -3399,7 +3871,7 @@ class App:
             if t:
                 t.setdefault("tab", 0)
                 self.stack.append(t)
-        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b")):
+        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("l")):
             self.act(chr(key))
 
     def run(self):
