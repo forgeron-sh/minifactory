@@ -2,6 +2,7 @@
 id = "DEC-0030"
 title = "The hypervision: minifactory overview, one read-only screen over the projects listed in a user file, one line each, opening each project's view"
 status = "accepted"
+amended_by = ["DEC-0100"]
 kind = "architecture"
 +++
 

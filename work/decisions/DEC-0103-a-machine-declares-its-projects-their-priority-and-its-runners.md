@@ -1,13 +1,13 @@
 +++
 id = "DEC-0103"
 title = "A machine is set up once: the projects it serves with a priority each, and pools of runners of several kinds (local, cloud, container), each with its agent tool, models and number of slots; one process runs them all"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
 ## Context
 
-DEC-0102 (proposed) has runners claim jobs from each project's queue. On 2026-12-04 the human asked for one way to set up a machine:
+DEC-0102 has runners claim jobs from each project's queue. On 2026-12-04 the human asked for one way to set up a machine:
 
 - which projects it serves, with a priority for each;
 - what it runs, mixing kinds, for example Claude cloud sessions and a number of local Codex sessions at once.

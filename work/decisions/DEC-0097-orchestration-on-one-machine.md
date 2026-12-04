@@ -2,6 +2,7 @@
 id = "DEC-0097"
 title = "Orchestration on one machine: up to three building agents, no process left behind, no launcher that ignores SIGHUP"
 status = "accepted"
+amended_by = ["DEC-0103"]
 kind = "process"
 +++
 

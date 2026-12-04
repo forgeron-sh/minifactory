@@ -1,7 +1,7 @@
 +++
 id = "DEC-0102"
 title = "Work waits in one queue per project on the server; runners claim jobs on a lease that a heartbeat renews; the server matches a job to a runner by its needs, the project's priority and the budget"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
@@ -9,7 +9,7 @@ kind = "architecture"
 
 Today the orchestrator runs in the foreground on the human's machine, one per repository (DEC-0021), with up to three building agents on a 4-core machine (DEC-0097). `run` launches one session in a worktree and records its heartbeats in refs (DEC-0016).
 
-DEC-0100 (proposed) puts the factory's state on one server per project. On 2026-12-04 the human set how work is executed:
+DEC-0100 puts the factory's state on one server per project. On 2026-12-04 the human set how work is executed:
 
 - Execution is always done by runners, wherever they are: the human's computer, Cloudflare, Claude's cloud, or anywhere else.
 - There is one queue of what waits for a runner.

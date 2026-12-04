@@ -1,7 +1,7 @@
 +++
 id = "DEC-0100"
 title = "The factory's state lives on a server, one Cloudflare deployment per project; the code stays on GitHub; humans and runners hold different tokens, and the server enforces the gates"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
@@ -59,7 +59,7 @@ On 2026-12-04 the human set the direction: the code stays on GitHub; the state a
 - `minifactory overview` (DEC-0030) lists projects by server instead of by repository.
 - The store becomes a trait in the CLI. The git-refs implementation is kept only to import an existing project and to export one (`minifactory project export` writes a git bundle and a JSONL file of every event), so no project is ever locked in.
 
-**What this replaces.** If accepted, this decision amends:
+**What this replaces.** This decision amends:
 
 - DEC-0006: state no longer lives in git refs; what runs against the code stays in the tree.
 - DEC-0009: one entity is still one identity with its own events, now a row set on the server; counters are server transactions.
@@ -75,5 +75,5 @@ On 2026-12-04 the human set the direction: the code stays on GitHub; the state a
 - Lock-in: Durable Objects is proprietary. The export command, the store trait and the model in its own crate bound the cost of leaving.
 - Working without a network becomes a cache with queued writes (DEC-0101). It already stopped short of delivering, since DEC-0064 needs GitHub to merge.
 - This repository keeps its plain files (DEC-0001).
-- The near-term fixes of the research to the git store (archiving merged missions, fewer pushes) are not worth doing if this decision is accepted, except as a bridge while the server is built.
+- The near-term fixes of the research to the git store (archiving merged missions, fewer pushes) are not worth doing, except as a bridge while the server is built.
 - Open for the human: whether one deployment may later hold several projects (one Durable Object each), which the architecture allows at no cost.

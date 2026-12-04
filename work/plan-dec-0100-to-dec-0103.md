@@ -1,6 +1,6 @@
 # Plan: missions for DEC-0100 to DEC-0103
 
-Eight missions would implement the factory server, its sync engine, the queue and the runners. The four decisions are `proposed`, so this plan only cuts the work. No `mission.md` is written until the human accepts the decisions, since a mission may not build on a proposed one (CLAUDE.md). Each mission is a vertical slice sized for one to two agent-days and one pull request, as in `plan-dec-0063-to-dec-0092.md`. Numbers are given when the missions are written.
+Eight missions implement the factory server, its sync engine, the queue and the runners. The human accepted DEC-0100 to DEC-0103 on 2026-12-04; the `mission.md` files are written next, from this cut. Each mission is a vertical slice sized for one to two agent-days and one pull request, as in `plan-dec-0063-to-dec-0092.md`. Numbers are given when the missions are written.
 
 ## Missions
 

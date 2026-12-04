@@ -1,13 +1,13 @@
 +++
 id = "DEC-0101"
 title = "A sync engine in the manner of Linear makes every action instant: the server orders every mutation, clients apply it first with the same model, keep a local cache, queue writes, and receive numbered deltas"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 +++
 
 ## Context
 
-DEC-0100 (proposed) moves the factory's state to one Durable Object per project. On 2026-12-04 the human asked for a sync engine in the manner of Linear, so that every action feels instant.
+DEC-0100 moves the factory's state to one Durable Object per project. On 2026-12-04 the human asked for a sync engine in the manner of Linear, so that every action feels instant.
 
 `docs/research/21-git-refs-limits-and-a-factory-server.md`, section 6, describes Linear's engine from its public reverse engineering:
 
