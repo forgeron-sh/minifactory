@@ -23,7 +23,9 @@ it is. This copy adds what no decision settles yet, to discuss before any is wri
   Releases      a version gathers deliveries and missions; bump and notes from the deltas
   Signals       rates with their sample and percentile basis, measures, cost, clusters,
                 and the optimizer's proposals
-  Machines      where the sessions run: slots, load, git lag, the queue
+  Checks        the jobs of checks.toml on a mission's merged result, run by the reviewer's
+                session in the cloud: side by side, after what they need, or skipped by
+                their condition; a failure goes back to the coder with a brief
   Questions     routed to an agent first, then to the human; closing one says what the
                 answer becomes: local, a decision, a note or a ticket
   Notes         knowledge only: traps, notes, research, watch
@@ -41,7 +43,8 @@ Keys
   tab ⇧tab   saved views, the sections of Map and Signals, the tabs of a ticket
   ⏎          open          esc  close / back
   t          list / board  a    answer a question (in a ticket)
-  v h u x l  acts of view; b f c on pitches, releases and outcomes: only shown, never run
+  v h u x l  acts of view; b f c on pitches, releases and outcomes, r on a failed check run:
+             only shown, never run
   ?          help          q    quit
 
 Nothing here touches a repository.
@@ -136,8 +139,14 @@ LOGS = {
               "Writing tests first: tests/greet.rs", "cargo test: 3 failed (expected)",
               "Implementing greet in src/lib.rs", "cargo test: 6 passed", "git commit -m 'greet'",
               "minifactory milestone done MIL-{n}"],
-    "reviewer": ["Reading mission and report.md", "Replaying checklist line 1", "cargo test -q: 6 passed",
+    "reviewer": ["Reading mission and report.md", "Merging master into the branch: clean",
+                 "minifactory checks --record: 9 jobs on the merged result", "Replaying checklist line 1",
                  "Checking the touches against the diff", "Writing review.md", "minifactory review valid"],
+    "fix": ["Reading fix-brief-1.md: checks failed on the merged result (CHK-0043)",
+            "minifactory fix start FIX-0004", "lone_cr_is_a_line_end: 'a\\rb' gives 1 line, wants 2",
+            "Ending a line on a lone CR in src/lib.rs", "cargo +stable test: 17 passed",
+            "cargo +1.80 test: 17 passed", "git commit -m 'Count a lone CR as a line end'",
+            "minifactory fix done FIX-0004"],
     "merge": ["Merging master d83065c into minifactory/MIS-0008",
               "CONFLICT (content): Merge conflict in src/lib.rs",
               "Both sides cannot stand: asking the human", "minifactory question ask: greet returns Yo or Greetings?",
@@ -150,10 +159,11 @@ def ses(sid, mission, role, state, dur="", how="", start=None, log="coder"):
     n = mission[-2:]
     return {"id": sid, "mission": mission, "role": role, "state": state, "dur": dur, "how": how,
             "start": start, "log": [line.format(n=n) for line in LOGS[log]], "model": "sonnet",
-            "host": "mini-01"}
+            "host": "cloud"}
 
 
 SESSIONS = [
+    ses("SES-0027", "MIS-0003", "coder", "running", start=NOW - 18, log="fix"),
     ses("SES-0024", "MIS-0008", "coder", "running", start=NOW - 42, log="merge"),
     ses("SES-0026", "MIS-0010", "reviewer", "running", start=NOW - 31, log="reviewer"),
     ses("SES-0023", "MIS-0008", "coder", "waiting", "21s", "waiting on QST-0002", log="merge"),
@@ -167,22 +177,138 @@ SESSIONS = [
     ses("SES-0005", "MIS-0003", "coder", "ended", "2m10s", "exited 0"),
 ]
 
-# The machines of a distributed factory: what each can run, how full it is, how far its copy
-# of the store lags. Missions that need a capability wait for a machine that has it.
-MACHINES = [
-    {"name": "mini-01", "state": "online", "os": "macOS 15, M4", "caps": ["Xcode", "Rust"], "slots": 4,
-     "sessions": ["SES-0024", "SES-0026", "SES-0023"], "cpu": 82, "disk": 61, "cache": 94, "lag": 0,
-     "cost": "41 machine-min today", "note": ""},
-    {"name": "mini-02", "state": "online", "os": "macOS 15, M4", "caps": ["Rust"], "slots": 4,
-     "sessions": ["SES-0034"], "cpu": 54, "disk": 40, "cache": 71, "lag": 12,
-     "cost": "28 machine-min today", "note": ""},
-    {"name": "cloud-a", "state": "idle", "os": "Linux, ephemeral runner", "caps": ["Rust"], "slots": 2,
-     "sessions": [], "cpu": 0, "disk": 0, "cache": 0, "lag": 0, "cost": "", "note": "asleep, starts on demand"},
-    {"name": "mini-03", "state": "drained", "os": "macOS 14, M2", "caps": ["Rust"], "slots": 2,
-     "sessions": [], "cpu": 0, "disk": 0, "cache": 0, "lag": 0, "cost": "", "note": "drained by you 2h ago: OS update"},
+# What .minifactory/checks.toml says (DEC-0023, grown into jobs): jobs run side by side
+# unless one needs another, `if` skips a job whose condition is false, a matrix runs a job
+# once per value. The reviewer's session runs them on the merged result; the CLI records it.
+CHECKS_TOML = [
+    "# .minifactory/checks.toml",
+    "[job.fmt]",
+    'run = ["cargo", "fmt", "--check"]',
+    "",
+    "[job.clippy]",
+    'run = ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"]',
+    "",
+    "[job.build]",
+    'run = ["cargo", "build", "--locked"]',
+    "",
+    "[job.deny]",
+    "if = \"changed('Cargo.lock')\"",
+    'run = ["cargo", "deny", "check"]',
+    "",
+    "[job.test]",
+    'needs = ["build"]',
+    'matrix.toolchain = ["stable", "1.80"]',
+    'run = ["cargo", "+${toolchain}", "test", "--locked"]',
+    "timeout_seconds = 600",
+    "",
+    "[job.doc]",
+    'needs = ["build"]',
+    'run = ["cargo", "doc", "--no-deps"]',
+    "",
+    "[job.bench]",
+    'needs = ["test"]',
+    "if = \"changed('src/lib.rs')\"",
+    'run = ["hyperfine", "--export-json", "drive/bench.json", "target/release/greet World"]',
+    "",
+    "[job.outcome]",
+    'needs = ["test"]',
+    'if = "mission.outcome_review"',
+    'run = ["minifactory", "outcome", "record"]',
 ]
-QUEUE = [("MIS-0009", "first in line: waits for a slot after SES-0026"),
-         ("MIS-0012", "needs opus: waits for the model budget of the hour")]
+CHECK_CMD = {"fmt": "cargo fmt --check", "clippy": "cargo clippy --all-targets -- -D warnings",
+             "build": "cargo build --locked", "deny": "cargo deny check", "test": "cargo +{m} test --locked",
+             "doc": "cargo doc --no-deps", "bench": "hyperfine --export-json drive/bench.json ...",
+             "outcome": "minifactory outcome record"}
+CHECK_NEEDS = {"test": ["build"], "doc": ["build"], "bench": ["test"], "outcome": ["test"]}
+CHECK_IF = {"deny": "changed('Cargo.lock')", "bench": "changed('src/lib.rs')", "outcome": "mission.outcome_review"}
+CHECK_STYLE = {"passed": "green", "failed": "red", "running": "yellow", "queued": "dim", "skipped": "faint",
+               "cancelled": "faint", "stale": "orange"}
+CHECK_LOG = {
+    "fmt": ["Checking formatting of 4 files", "ok"],
+    "clippy": ["Checking greet v0.3.0", "Finished `dev` profile in 38.2s", "0 warnings"],
+    "build": ["Compiling greet v0.3.0", "Finished `dev` profile [unoptimized + debuginfo] in 1m09s"],
+    "test": ["Finished `test` profile in 4.1s", "Running unittests src/lib.rs", "running 14 tests",
+             "test greet::tests::greets_world ... ok", "test count::tests::words_ascii ... ok",
+             "test count::tests::words_unicode ... ok", "test count::tests::crlf_one_line_end ... ok",
+             "test result: ok. 14 passed; 0 failed"],
+    "doc": ["Documenting greet v0.3.0", "Finished in 16.8s", "Generated target/doc/greet/index.html"],
+    "bench": ["Benchmark 1: target/release/greet World", "Time (mean ± σ): 1.2 ms ± 0.1 ms",
+              "against master: 1.03 ± 0.05 times faster", "wrote drive/bench.json"],
+}
+CHECK_FAIL_LOG = ["Finished `test` profile in 4.0s", "Running tests/crlf.rs", "running 3 tests",
+                  "test crlf_one_line_end ... ok", "test crlf_mixed_with_lf ... ok",
+                  "test lone_cr_is_a_line_end ... FAILED", "",
+                  "---- lone_cr_is_a_line_end stdout ----",
+                  "thread 'lone_cr_is_a_line_end' panicked at tests/crlf.rs:31:5:",
+                  "assertion `left == right` failed", "  left: 1", " right: 2",
+                  "test result: FAILED. 2 passed; 1 failed"]
+
+
+def check_jobs(states, durs, why=None):
+    """The jobs of one run, in the order of checks.toml; test runs once per toolchain."""
+    jobs = []
+    for name, label, matrix in [("fmt", "fmt", None), ("clippy", "clippy", None), ("build", "build", None),
+                                ("deny", "deny", None), ("test", "test (stable)", "stable"),
+                                ("test", "test (1.80)", "1.80"), ("doc", "doc", None), ("bench", "bench", None),
+                                ("outcome", "outcome", None)]:
+        st = states.get(label, "passed")
+        log = CHECK_LOG.get(name, [])
+        if st == "failed" and name == "test":
+            log = CHECK_FAIL_LOG
+        elif st in ("skipped", "cancelled", "queued"):
+            log = []
+        jobs.append({"name": name, "label": label, "state": st, "dur": durs.get(label, ""),
+                     "needs": CHECK_NEEDS.get(name, []), "if": CHECK_IF.get(name),
+                     "cmd": CHECK_CMD[name].format(m=matrix), "log": log, "why": (why or {}).get(label, "")})
+    return jobs
+
+
+SKIP_DENY = {"deny": "if changed('Cargo.lock') was false"}
+SKIP_OUT = {"outcome": "if mission.outcome_review was false"}
+CHECK_RUNS = [
+    {"id": "CHK-0044", "mission": "MIS-0010", "state": "running", "start": NOW - 31, "dur": "",
+     "commit": "4f0c9e1", "base": "master d83065c", "head": "9ab31f0", "session": "SES-0026",
+     "setup": "clone 9s, merge 1s, cargo cache restored",
+     "jobs": check_jobs({"deny": "skipped", "test (stable)": "running", "test (1.80)": "running", "bench": "queued",
+                         "outcome": "skipped"},
+                        {"fmt": "3s", "clippy": "41s", "build": "1m12s", "doc": "18s"}, {**SKIP_DENY, **SKIP_OUT})},
+    {"id": "CHK-0043", "mission": "MIS-0003", "state": "failed", "dur": "2m31s",
+     "commit": "c41d07b", "base": "master d83065c", "head": "e5a8f12", "session": "SES-0006",
+     "setup": "clone 8s, merge 1s, cargo cache restored",
+     "jobs": check_jobs({"deny": "skipped", "test (stable)": "failed", "test (1.80)": "failed", "bench": "cancelled",
+                         "outcome": "skipped"},
+                        {"fmt": "2s", "clippy": "39s", "build": "1m08s", "test (stable)": "6s", "test (1.80)": "7s",
+                         "doc": "17s"},
+                        {**SKIP_DENY, **SKIP_OUT, "bench": "test failed, so a job that needs it does not run"}),
+     "diagnosis": {"by": "reviewer SES-0006", "brief": "FIX-0004", "to": "coder SES-0027, resumed",
+                   "cause": "lines() ends a line on CRLF and LF, not on a lone CR. QST-0005 answered that a lone "
+                            "CR is a line end, and master's tests/crlf.rs asks for it since MIS-0005.",
+                   "items": ["Make lines() end a line on a lone CR, as on LF and CRLF",
+                             "Keep CRLF one line end: crlf_one_line_end must still pass",
+                             "Run cargo test on both toolchains before fix done"]}},
+    {"id": "CHK-0042", "mission": "MIS-0010", "state": "stale", "dur": "2m02s",
+     "commit": "52d7e10", "base": "master d83065c", "head": "71bc0aa", "session": "SES-0025",
+     "setup": "clone 9s, merge 1s, cargo cache restored", "note": "the branch moved to 9ab31f0: this run does not count",
+     "jobs": check_jobs({"deny": "skipped", "outcome": "skipped"},
+                        {"fmt": "3s", "clippy": "40s", "build": "1m10s", "test (stable)": "5s", "test (1.80)": "6s",
+                         "doc": "17s", "bench": "21s"}, {**SKIP_DENY, **SKIP_OUT})},
+    {"id": "CHK-0041", "mission": "MIS-0007", "state": "passed", "dur": "2m05s",
+     "commit": "a1b2c3d", "base": "master 69b9751", "head": "3e4f5a6", "session": "SES-0021",
+     "setup": "clone 8s, merge 1s, cargo cache restored",
+     "jobs": check_jobs({"deny": "skipped", "outcome": "skipped"},
+                        {"fmt": "2s", "clippy": "37s", "build": "1m06s", "test (stable)": "5s", "test (1.80)": "6s",
+                         "doc": "16s", "bench": "20s"}, {**SKIP_DENY, **SKIP_OUT})},
+    {"id": "CHK-0040", "mission": "MIS-0008", "state": "cancelled", "dur": "11s",
+     "commit": "-", "base": "master d83065c", "head": "b7c8d9e", "session": "SES-0022",
+     "setup": "clone 9s, merge: CONFLICT in src/lib.rs", "note": "the merge conflicted: the mission went back to its coder (DEC-0042)",
+     "jobs": check_jobs({label: "cancelled" for label in ["fmt", "clippy", "build", "deny", "test (stable)", "test (1.80)",
+                                                          "doc", "bench", "outcome"]}, {})},
+]
+
+
+def checks_of(mid):
+    return [r for r in CHECK_RUNS if r["mission"] == mid]
+
 
 MISSIONS = [
     {"id": "MIS-0011", "title": "Parse command-line flags", "state": "draft", "lane": "full",
@@ -205,7 +331,8 @@ MISSIONS = [
      "milestones": [("MIL-0008", True, "greet")],
      "fixes": [("FIX-0003", False, "Merge master into minifactory/MIS-0008")],
      "touches": ["src/lib.rs"]},
-    {"id": "MIS-0003", "title": "Fix CRLF input", "state": "running", "held": "checks fail on merge",
+    {"id": "MIS-0003", "title": "Fix CRLF input", "state": "running", "round": "fix round 1",
+     "fixes": [("FIX-0004", False, "Count a lone CR as a line end")],
      "lane": "light", "diff": "low", "age": "1h",
      "body": "Count CRLF as one line end in src/lib.rs, so that a file written on Windows gives the same counts.",
      "milestones": [("MIL-0005", True, "CRLF counted as one line end")], "touches": ["src/lib.rs"]},
@@ -897,7 +1024,7 @@ MIN_SAMPLE = 50
 # What the factory costs, from the CLI's log and the model provider's usage: per mission, per
 # role, and per delivery against the appetite its pitch set.
 COST = {"per_mission": series(3.9, 2.6, 0.4, 8, 12), "tokens": "1.9 M tokens a mission", "month": "$212 this month",
-        "machine": "69 machine-min today",
+        "machine": "41 min of checks today",
         "roles": [("coder", 61), ("reviewer", 18), ("fixer", 9), ("author", 5), ("steward", 4), ("optimizer", 3)],
         "deliveries": [("DLV-0003", "Command line", 9.4, 12.0), ("DLV-0002", "Counting", 7.8, 6.0),
                        ("DLV-0001", "Greetings", 11.2, 15.0)]}
@@ -1029,7 +1156,10 @@ DRIVES = [
 G["delivery"] = "\uf135" if NERD else ("▲" if not ASCII else "%")
 G["initiative"] = "\uf140" if NERD else ("◎" if not ASCII else "O")
 G["ticket"] = "\uf02b" if NERD else ("◇" if not ASCII else "t")
-G["machine"] = "\uf108" if NERD else ("▤" if not ASCII else "M")
+G["checks"] = "\uf144" if NERD else ("▷" if not ASCII else "C")
+for _k, _g, _a, _n in [("passed", "✓", "v", "\uf00c"), ("failed", "✗", "x", "\uf00d"), ("queued", "○", "o", "\uf10c"),
+                       ("skipped", "⊘", "-", "\uf05e"), ("cancelled", "✕", "x", "\uf05c"), ("stale", "◌", ".", "\uf017")]:
+    G["c_" + _k] = _n if NERD else (_g if not ASCII else _a)
 G["bench"] = "\uf24e" if NERD else ("⚖" if not ASCII else "B")
 G["arch"] = "\uf1b3" if NERD else ("⊞" if not ASCII else "A")
 G["tech"] = "\uf121" if NERD else ("✦" if not ASCII else "T")
@@ -1053,7 +1183,7 @@ NAV = [("home", G["home"], "Home"), ("inbox", G["needs"], "Inbox"),
        ("releases", G["release"], "Releases"),
        # the factory itself: what runs, where, what it costs, what it keeps
        (None, "", "Factory"),
-       ("sessions", G["session"], "Sessions"), ("signals", G["signal"], "Signals"), ("machines", G["machine"], "Machines"),
+       ("sessions", G["session"], "Sessions"), ("checks", G["checks"], "Checks"), ("signals", G["signal"], "Signals"),
        ("drives", G["drive"], "Drives"),
        (None, "", "Ledger"),
        ("decisions", G["decision"], "Decisions"), ("questions", G["wait"], "Questions"), ("notebook", G["note"], "Notes"),
@@ -1225,6 +1355,17 @@ def sdur(s):
     return elapsed(s["start"]) if s["state"] == "running" else s["dur"]
 
 
+def cmark(state):
+    """The glyph of a check run or job; a running one spins."""
+    if state == "running":
+        return (SPINNER[int(time.time() * 10) % len(SPINNER)] if not ASCII else G["running"]), "yellow"
+    return G["c_" + state], CHECK_STYLE[state]
+
+
+def rdur(r):
+    return elapsed(r["start"]) if r["state"] == "running" else r["dur"]
+
+
 def mission(mid):
     return next(m for m in MISSIONS if m["id"] == mid)
 
@@ -1362,7 +1503,7 @@ class App:
                  "tickets": len(open_t),
                  **{key: sum(1 for t in open_t if t["type"] == tt) for key, tt, _ in TICKET_PAGES},
                  "initiatives": sum(1 for o in INITIATIVES if o["state"] == "active"),
-                 "machines": sum(1 for m in MACHINES if m["state"] == "online"),
+                 "checks": sum(1 for r in CHECK_RUNS if r["state"] in ("running", "failed")),
                  "map": len(FEATURES), "shaping": sum(1 for pt in PITCHES if pt["state"] != "dropped"),
                  "releases": sum(1 for r in RELEASES if r["state"] != "released"),
                  "signals": sum(1 for o in OPTIMIZATIONS if o["state"] in ("proposed", "trial")),
@@ -2023,42 +2164,22 @@ class App:
             put(card, 3, 4, clip(f"{len(pt)} pitches {G['dot']} deliveries {', '.join(dl) or 'none'}", w - 12), C["faint"])
             y += 5
 
-    def view_machines(self, win):
-        """Where the sessions run: each machine's slots, load, git lag and what waits for a slot."""
-        self.topbar(win, "Machines")
-        h, w = win.getmaxyx()
-        used = sum(len(m["sessions"]) for m in MACHINES)
-        slots = sum(m["slots"] for m in MACHINES if m["state"] == "online")
-        head = f"{sum(1 for m in MACHINES if m['state'] == 'online')} online {G['dot']} {used}/{slots} slots used"
-        put(win, 0, w - 2 - len(head), head, C["dim"])
-        sel = self.row.get("machines", 0)
-        y = 3
-        for i, m in enumerate(MACHINES):
-            if y + 3 > h - 3:
-                break
-            on = i == sel and self.focus == "content"
-            if on:
-                put(win, y, 1, " " * (w - 2), C["sel"])
-            st = {"online": "green", "idle": "dim", "drained": "faint", "offline": "red"}[m["state"]]
-            put(win, y, 2, G["running"] if m["state"] == "online" else G["ready"], C[st] if not on else C["sel"])
-            put(win, y, 4, m["name"], (C["fg"] | curses.A_BOLD) if not on else C["sel"])
-            put(win, y, 14, clip(f"{m['os']} {G['dot']} {', '.join(m['caps'])}", 38), C["dim"] if not on else C["sel"])
-            bar = G["on"] * len(m["sessions"]) + G["off"] * (m["slots"] - len(m["sessions"]))
-            put(win, y, 54, f"{bar} {len(m['sessions'])}/{m['slots']}", C["accent"] if not on else C["sel"])
-            put(win, y, 66, clip(" ".join(m["sessions"]) or m["note"], w - 70), C["faint"] if not on else C["sel"])
-            if m["state"] == "online":
-                lag = "git up to date" if m["lag"] == 0 else f"git {m['lag']} s behind"
-                put(win, y + 1, 14, clip(f"CPU {m['cpu']}%  disk {m['disk']}%  build cache {m['cache']}% hit  "
-                                         f"{G['dot']} {lag}  {G['dot']} {m['cost']}", w - 18),
-                    C["orange"] if m["lag"] > 10 else C["faint"])
-            y += 3
-        if y < h - 2:
-            put(win, y, 2, "QUEUE", C["faint"])
-            for k, (mid, why) in enumerate(QUEUE[: h - y - 3]):
-                put(win, y + 1 + k, 4, clip(f"{mid}  {why}", w - 8), C["dim"])
-        keys_line(win, h - 1, 2, [("x", "drain"), ("h", "pause"), ("l", "pin a mission")])
+    def view_checks(self, win):
+        """Check runs, newest first, as GitHub Actions lists its runs: one strip of jobs a row."""
+        self.topbar(win, "Checks")
+        rows = []
+        for r in CHECK_RUNS:
+            g, gs = cmark(r["state"])
+            m = mission(r["mission"])
+            strip = "".join(cmark(j["state"])[0] for j in r["jobs"])
+            done = sum(1 for j in r["jobs"] if j["state"] == "passed")
+            ran = sum(1 for j in r["jobs"] if j["state"] not in ("skipped", "cancelled"))
+            pills = [(mmark(m)[0], mmark(m)[1], m["id"]), (G["commit"], "dim", r["commit"]),
+                     (G["session"], "dim", r["session"]), ("", "dim", strip), (G["dot"], gs, f"{done}/{ran}")]
+            title = m["title"] + (f" {G['dot']} {r['note']}" if r.get("note") else "")
+            rows.append((g, gs, r["id"], title, pills, f"{rdur(r):>6}"))
+        self.list_rows(win, "checks", rows, top=3)
 
-    # ------------------------------------------------------------ the product side (proposal)
     def section_tabs(self, win, names, cur, hint):
         h, w = win.getmaxyx()
         x = 2
@@ -2502,6 +2623,8 @@ class App:
             its = OPTIMIZATIONS if sec == "Proposals" else CLUSTERS if sec == "Clusters" else []
             kind = "optimization" if sec == "Proposals" else "cluster"
             return {"kind": kind, "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
+        if v == "checks":
+            return {"kind": "checkrun", "obj": CHECK_RUNS[min(self.row.get(v, 0), len(CHECK_RUNS) - 1)]}
         if v == "bench":
             its = self.items(v)
             return {"kind": "bench", "obj": its[min(self.row.get(v, 0), len(its) - 1)]} if its else None
@@ -2540,7 +2663,7 @@ class App:
             return len(self.map_rows(v.capitalize()))
         if v == "signals":
             return {"Proposals": len(OPTIMIZATIONS), "Clusters": len(CLUSTERS)}.get(SIGNAL_SECTIONS[self.sig_sec], 0)
-        return {"settings": len(self.settings_rows()), "machines": len(MACHINES)}.get(v, 0)
+        return {"settings": len(self.settings_rows()), "checks": len(CHECK_RUNS)}.get(v, 0)
 
     def row_key(self):
         v = self.view
@@ -2602,7 +2725,25 @@ class App:
 
     @staticmethod
     def mission_tabs(m):
-        return ["Overview", "Activity", "Sessions", "Live", "Drive"] + (["Outcome"] if m.get("outcome") else [])
+        return ["Overview", "Activity", "Sessions", "Live", "Drive"] + (["Checks"] if checks_of(m["id"]) else []) + \
+            (["Outcome"] if m.get("outcome") else [])
+
+    def mtab_checks(self, win, m, t):
+        """The mission's check runs; only the newest, at the branch's head, can let it merge."""
+        h, w = win.getmaxyx()
+        runs = checks_of(m["id"])
+        sel = t.get("sel", 0) % len(runs)
+        for i, r in enumerate(runs[: h - 1]):
+            g, gs = cmark(r["state"])
+            on = i == sel
+            if on:
+                put(win, i, 0, " " * (w - 1), C["sel"])
+            put(win, i, 1, g, C["sel"] if on else C[gs])
+            put(win, i, 3, f"{r['id']}  {r['state']:<9} {r['commit']}  {rdur(r):>6}", C["sel"] if on else C["fg"])
+            strip = "".join(cmark(j["state"])[0] for j in r["jobs"])
+            put(win, i, 39, strip, C["sel"] if on else C["dim"])
+            put(win, i, 41 + len(strip), clip(r.get("note", ""), w - 43 - len(strip)), C["sel"] if on else C["faint"])
+        t["flat"] = runs
 
     def mtab_outcome(self, win, m, t):
         """The evidence of the outcome, newest commit first; evidence at an older commit does not count."""
@@ -2787,6 +2928,10 @@ class App:
                 rows.append((G["pitch"] if kind == "pitch" else G["arrow"], "dim", f"from {', '.join(srcs[:2])}", "fg"))
         if m.get("closes"):
             rows.append((G["check"], "dim", f"closes {', '.join(m['closes'])}", "fg"))
+        runs = checks_of(m["id"])
+        if runs:
+            g_, gs_ = cmark(runs[0]["state"])
+            rows.append((g_, gs_, f"checks {runs[0]['state']} {G['dot']} {runs[0]['id']}", "fg"))
         rel = release_of(m["id"])
         if rel:
             rows.append((G["release"], RELEASE_STYLE[rel["state"]], f"release {rel['id']}", "fg"))
@@ -3497,6 +3642,167 @@ class App:
             keys += [("f", "freeze")]
         keys_line(win, h - 1, 2, keys + [("esc", "close")])
 
+    # ------------------------------------------------------------ check runs
+    @staticmethod
+    def check_tabs(r):
+        return ["Graph", "Logs"] + (["Brief"] if r.get("diagnosis") else []) + ["checks.toml"]
+
+    def ticket_checkrun(self, win, t):
+        r = t["obj"]
+        h, w, side, mw = self.two_columns(win)
+        g, gs = cmark(r["state"])
+        m = mission(r["mission"])
+        self.crumb(win, ["Checks", f"{r['id']}  {m['id']} {m['title']}"], g, gs)
+        put(win, 3, 2, g, C[gs])
+        put(win, 3, 4, clip(f"Checks of {m['id']} on the merged result", mw - 2), C["fg"] | curses.A_BOLD)
+        names = self.check_tabs(r)
+        tab = t.get("tab", 0) % len(names)
+        tabs(win, 5, 2, names, tab)
+        body = win.derwin(h - 9, mw, 7, 2)
+        t["sel"] = t.get("sel", 0) % len(r["jobs"])
+        {"Graph": self.check_graph, "Logs": self.check_logs, "Brief": self.check_brief,
+         "checks.toml": self.check_toml}[names[tab]](body, r, t)
+        if side:
+            rows = [(g, gs, r["state"].capitalize(), "fg"), (mmark(m)[0], mmark(m)[1], m["id"], "fg"),
+                    (G["commit"], "dim", f"{r['commit']} merged result", "fg"),
+                    (G["branch"] or G["dot"], "dim", f"{r['base']} + {r['head']}", "fg"),
+                    (G["session"], "dim", f"in {r['session']} (cloud)", "fg"), (G["clock"], "dim", rdur(r) or "-", "fg")]
+            if r["state"] == "stale":
+                rows.append((G["warn"], "orange", "does not count", "orange"))
+            elif r["state"] == "passed":
+                rows.append((G["check"], "green", "lets the merge go", "fg"))
+            y = 3 + properties(win, 3, w - side - 1, side, rows) + 1
+            properties(win, y, w - side - 1, side,
+                       [(G["drive"], "faint", f"refs/minifactory/checks/{r['commit']}", "dim")], "Recorded by the CLI")
+        keys = [("tab", "next tab"), ("↑↓", "job"), ("⏎", "logs")] + \
+            ([("r", "rerun failed")] if r["state"] == "failed" else []) + [("esc", "back")]
+        keys_line(win, h - 1, 2, keys)
+
+    def check_graph(self, win, r, t):
+        """The jobs as GitHub Actions draws a workflow: a column per stage, a line from what a
+        job needs to the job; a skipped job keeps its place, greyed, with its condition below."""
+        h, w = win.getmaxyx()
+        put(win, 0, 0, clip(f"set up {G['dot']} {r['setup']}", w - 1), C["faint"])
+        jobs = r["jobs"]
+        level = {}
+        for j in jobs:  # checks.toml lists a job after what it needs
+            level[j["label"]] = 1 + max((level[k["label"]] for k in jobs if k["name"] in j["needs"]), default=-1)
+        cols = [[j for j in jobs if level[j["label"]] == c] for c in range(max(level.values()) + 1)]
+        flat = [j for col in cols for j in col]
+        t["jobs"] = flat
+        sel = flat[t["sel"] % len(flat)]
+        room = h - 5
+        bh = 3 if max(len(c) for c in cols) * 3 <= room else 1
+        gap = 6
+        bw = max(12, min(26, (w - 1 - gap * (len(cols) - 1)) // len(cols)))
+        at = {}
+        for c, col in enumerate(cols):
+            for i, j in enumerate(col):
+                at[j["label"]] = (2 + i * bh, c * (bw + gap))
+        cells = {}  # (y, x) -> (directions, style): crossing lines merge into one junction
+
+        def mark(y, x, d, st):
+            ds, old = cells.get((y, x), ("", st))
+            cells[(y, x)] = (ds + d, st if old == C["faint"] else old)
+
+        for j in flat:  # lines first, the boxes go over their ends
+            qy, qx = at[j["label"]]
+            for p in (k for k in jobs if k["name"] in j["needs"]):
+                py, px = at[p["label"]]
+                py, qm = py + bh // 2, qy + bh // 2
+                st = C[{"passed": "green", "failed": "red"}.get(p["state"], "faint")]
+                jx = px + bw + gap // 2
+                for x in range(px + bw, jx):
+                    mark(py, x, "LR", st)
+                mark(py, jx, "L", st)
+                for x in range(jx + 1, qx):
+                    mark(qm, x, "LR", st)
+                mark(qm, jx, "R", st)
+                lo, hi = min(py, qm), max(py, qm)
+                for y in range(lo, hi + 1):
+                    mark(y, jx, ("D" if y < hi else "") + ("U" if y > lo else ""), st)
+        shapes = {"LR": "─", "DU": "│", "DR": "╭", "DL": "╮", "RU": "╰", "LU": "╯", "LRU": "┴", "DLR": "┬",
+                  "DRU": "├", "DLU": "┤", "DLRU": "┼", "L": "─", "R": "─", "U": "│", "D": "│"}
+        for (y, x), (ds, st) in cells.items():
+            key = "".join(sorted(set(ds)))
+            ch = shapes.get(key, "┼")
+            if ASCII:
+                ch = "-" if key in ("LR", "L", "R") else "|" if key in ("DU", "U", "D") else "+"
+            put(win, y, x, ch, st)
+        for j in flat:
+            y, x = at[j["label"]]
+            on = j is sel
+            g, gs = cmark(j["state"])
+            dim = j["state"] in ("skipped", "cancelled", "queued")
+            text = clip(j["label"], bw - 7 - len(j["dur"]))
+            if bh == 3:
+                b = box(win, y, x, 3, bw, C["accent"] if on else C["faint"])
+                put(b, 1, 2, g, C[gs])
+                put(b, 1, 4, text, (C["faint"] if dim else C["fg"]) | (curses.A_BOLD if on else 0))
+                put(b, 1, bw - 2 - len(j["dur"]), j["dur"], C["faint"])
+            else:
+                put(win, y, x, " " * bw, C["sel"] if on else C["faint"])
+                put(win, y, x + 1, g, C["sel"] if on else C[gs])
+                put(win, y, x + 3, text, C["sel"] if on else (C["faint"] if dim else C["fg"]))
+                put(win, y, x + bw - 1 - len(j["dur"]), j["dur"], C["sel"] if on else C["faint"])
+        y = min(h - 2, 3 + max(len(c) for c in cols) * bh)
+        g, gs = cmark(sel["state"])
+        put(win, y, 0, g, C[gs])
+        line = f"{sel['label']} {G['dot']} {sel['state']}" + (f" {G['dot']} needs {', '.join(sel['needs'])}" if sel["needs"] else "")
+        put(win, y, 2, clip(line, w - 3), C["fg"])
+        why = sel["why"] or (f"if {sel['if']}" if sel["if"] else f"$ {sel['cmd']}")
+        if sel["state"] == "failed":
+            why = next((ln.strip() for ln in sel["log"] if "FAILED" in ln or "panicked" in ln), why)
+        put(win, y + 1, 2, clip(why, w - 3), C["red"] if sel["state"] == "failed" else C["dim"])
+
+    def check_logs(self, win, r, t):
+        """A job's output, the way a run page shows it: the list of jobs left, the log right."""
+        h, w = win.getmaxyx()
+        jobs = t.get("jobs") or r["jobs"]
+        t["jobs"] = jobs
+        lw = 20
+        for i, j in enumerate(jobs[: h]):
+            g, gs = cmark(j["state"])
+            on = i == t["sel"] % len(jobs)
+            if on:
+                put(win, i, 0, " " * lw, C["sel"])
+            put(win, i, 1, g, C["sel"] if on else C[gs])
+            put(win, i, 3, clip(j["label"], lw - 4), C["sel"] if on else C["fg"])
+        j = jobs[t["sel"] % len(jobs)]
+        x, lw2 = lw + 2, w - lw - 3
+        for y in range(h):
+            put(win, y, lw, G["v"], C["faint"])
+        put(win, 0, x, clip(f"$ {j['cmd']}", lw2), C["fg"] | curses.A_BOLD)
+        log = j["log"]
+        if j["state"] == "running":
+            log = log[: 1 + int(time.time() - NOW) // 2 % len(log)]
+        if not log:
+            put(win, 2, x, clip(j["why"] or f"{j['state']}: nothing ran", lw2), C["dim"])
+            return
+        room = h - 2
+        for i, line in enumerate(log[-room:]):
+            bad = "FAILED" in line or "panicked" in line or line.strip().startswith(("left", "right", "assertion"))
+            put(win, 2 + i, x, f"{i + 1 + max(0, len(log) - room):>3}", C["faint"])
+            put(win, 2 + i, x + 5, clip(line, lw2 - 6), C["red"] if bad else C["fg"])
+
+    def check_brief(self, win, r, t):
+        """What the reviewer made of the failure: the cause and the fix brief the coder got."""
+        h, w = win.getmaxyx()
+        d = r["diagnosis"]
+        put(win, 0, 0, clip(f"Read by {d['by']} {G['dot']} sent back to the {d['to']}", w - 1), C["dim"])
+        y = self.paragraph(win, 2, 0, w - 1, "Cause", [d["cause"]])
+        put(win, y, 0, f"{d['brief']} {G['dot']} fix-brief-1.md", C["accent"] | curses.A_BOLD)
+        for i, item in enumerate(d["items"]):
+            put(win, y + 1 + i, 0, f"{i + 1}.", C["faint"])
+            put(win, y + 1 + i, 3, clip(item, w - 4), C["fg"])
+
+    def check_toml(self, win, r, t):
+        h, w = win.getmaxyx()
+        for i, line in enumerate(CHECKS_TOML[: h]):
+            st = C["faint"] if line.startswith("#") else C["accent"] if line.startswith("[") else \
+                C["violet"] if line.startswith(("needs", "if", "matrix")) else C["fg"]
+            put(win, i, 0, clip(line, w - 1), st)
+
     def ticket_cluster(self, win, t):
         c = t["obj"]
         h, w, side, mw = self.two_columns(win)
@@ -3540,7 +3846,8 @@ class App:
                  "tab ⇧tab next / previous saved view, section of Map and Signals, ticket tab",
                  "⏎        open a ticket     esc  close it", "t        list / board", "n e d    new view, edit (or copy) the view, delete it",
                  "a        answer, in a mission ticket", "v h u x  acts: shown, never run",
-                 "b f c    bet a pitch, freeze a release, ask changes to an outcome", "q        quit"]
+                 "b f c    bet a pitch, freeze a release, ask changes to an outcome",
+                 "r        rerun the failed jobs of a check run", "q        quit"]
         ow, oh = min(84, w - 4), len(lines) + 4
         win = curses.newwin(oh, ow, max(0, (h - oh) // 2), max(0, (w - ow) // 2))
         win.erase()
@@ -3645,13 +3952,6 @@ class App:
             vals.symmetric_difference_update({value})
 
     def act(self, key):
-        if not self.stack and self.view == "machines":
-            m = MACHINES[min(self.row.get("machines", 0), len(MACHINES) - 1)]
-            cmd = {"x": f"minifactory machine drain {m['name']}", "h": f"minifactory machine pause {m['name']}",
-                   "l": f"minifactory mission pin <MIS-ID> {m['name']}"}.get(key)
-            self.toast = ((f"would run: {cmd}   (prototype: nothing is run)" if cmd else "nothing to do here for that key"),
-                          time.time())
-            return
         t = self.stack[-1] if self.stack else self.selected()
         if not t:
             return
@@ -3683,6 +3983,8 @@ class App:
                    "l": f"minifactory mission new --closes {obj['id']}" if obj["status"] == "backlog" else None}.get(key)
         elif kind == "delivery" and obj["state"] == "draft":
             cmd = {"v": f"minifactory delivery activate {obj['id']}", "x": f"minifactory delivery abandon {obj['id']}"}.get(key)
+        elif kind == "checkrun" and obj["state"] == "failed":
+            cmd = {"r": f"minifactory checks rerun {obj['id']} --failed"}.get(key)
         elif kind == "question" and obj["state"] == "assumed":
             cmd = {"c": f"minifactory question contradict {obj['id']} \"<answer>\""}.get(key)
         elif kind == "bench" and obj["state"] == "recommended":
@@ -3734,7 +4036,8 @@ class App:
         t = self.stack[-1]
         ntabs = {"mission": len(self.mission_tabs(t["obj"])) if t["kind"] == "mission" else 0, "session": 3,
                  "workspace": 2, "optimization": 1, "decision": 1, "drive": 2, "delivery": 2, "question": 1,
-                 "feature": 2, "concept": 1, "component": 1, "bench": 2, "ticket": 1, "initiative": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
+                 "feature": 2, "concept": 1, "component": 1, "bench": 2,
+                 "checkrun": len(self.check_tabs(t["obj"])) if t["kind"] == "checkrun" else 0, "ticket": 1, "initiative": 1, "pitch": 3, "release": 3, "cluster": 1}[t["kind"]]
         browsing = (t["kind"] == "drive" and t.get("tab", 0) == 0) or (t["kind"] == "mission" and t.get("tab") == 4) \
             or (t["kind"] == "session" and t.get("tab") == 1) or (t["kind"] == "workspace" and t.get("tab") == 1)
         if self.input is not None:
@@ -3776,6 +4079,11 @@ class App:
                 t["sel"] = next(i for i, n in enumerate(t["nodes"]) if n[0] == parent)
         elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "delivery" and t.get("tab") == 1 and t.get("flat"):
             self.stack.append({"kind": "mission", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])], "tab": 0})
+        elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "checkrun" and t.get("tab", 0) == 0:
+            t["tab"] = 1
+        elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "mission" and \
+                self.mission_tabs(t["obj"])[t.get("tab", 0)] == "Checks" and t.get("flat"):
+            self.stack.append({"kind": "checkrun", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])], "tab": 0})
         elif key in (10, 13, curses.KEY_ENTER) and t["kind"] == "mission" and t.get("tab") == 2 and t.get("flat"):
             self.stack.append({"kind": "session", "obj": t["flat"][t.get("sel", 0) % len(t["flat"])]})
         elif key == ord("a") and t["kind"] == "question" and t["obj"]["state"] == "open":
@@ -3783,7 +4091,7 @@ class App:
         elif key == ord("a") and t["kind"] == "mission" and str(t["obj"].get("needs", "")).startswith("QST"):
             t["tab"] = 1
             self.input = ""
-        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("f"), ord("c"), ord("l")):
+        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("f"), ord("c"), ord("l"), ord("r")):
             self.act(chr(key))
 
     def key_main(self, key):
@@ -3871,7 +4179,7 @@ class App:
             if t:
                 t.setdefault("tab", 0)
                 self.stack.append(t)
-        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("l")):
+        elif key in (ord("v"), ord("h"), ord("u"), ord("x"), ord("b"), ord("l"), ord("r")):
             self.act(chr(key))
 
     def run(self):

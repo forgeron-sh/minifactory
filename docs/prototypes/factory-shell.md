@@ -27,7 +27,7 @@ Initiative ─► Pitch ─► Delivery ─► Mission ─► Ticket
 | Questions | Question | routed, then answered or assumed | store |
 | Signals | Signal, cost | measured, never written by hand | store |
 | Current state | Product map: identity, features, concepts. Stack: architecture, tech | one entry per thing, always "true now" | store |
-| Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Workspace, Bench | a life cycle | store |
+| Work | Initiative, Pitch, Delivery, Mission, Ticket, Release, Workspace, Bench, Check run | a life cycle | store |
 
 A ticket is not a note. A note says what is known and stays true or goes obsolete; a ticket says what is to be done and ends closed by a mission or refused. Mixing them, as DEC-0046 does with defects and debt, gives notes a life cycle they do not have and leaves work without a status a board can show.
 
@@ -73,9 +73,15 @@ Signals are about the factory, not the code.
 - **Clusters**: signals with one cause. Three signals from two sessions make a cluster ask for an improvement (Blume's threshold). Two kinds come for free from the context record: a review finding that breaks a decision the session was given is "rule ignored"; one that breaks a decision it was not given is "context missing".
 - **The optimizer** is an agent role run every N missions. It reads the telemetry, the clusters and the transcripts of the sessions the CLI launched, and proposes changes. Each proposal states what is measured now, the expected gain, the cost, the payback in missions, its confidence and a trial with a criterion. An idea under the bar is not proposed, only counted: the aim is time that pays for itself, not a microsecond. A human starts the trial or dismisses it with a reason the next run reads; after the trial, the human keeps or reverts it on what was measured.
 
-## Machines
+## Checks
 
-The factory runs on machines: Mac minis first, cloud runners later. The Machines page shows each one's slots, load, the lag of its git mirror behind the store, and the queue of sessions waiting for a slot. A human can drain a machine (`x`: it takes no new session and finishes its own), pause it (`h`) or pin a mission to it (`l`). A session's header names the machine it runs on.
+The agents run in Claude's cloud sessions; a small server runs the orchestrator and builds nothing. GitHub Actions no longer gates anything, so the checks run where an agent already is: in the reviewer's session, on the merged result (DEC-0064 proposes it).
+
+- `.minifactory/checks.toml` (DEC-0023) grows from an ordered list into jobs. A job runs side by side with the others unless it `needs` one; `if` skips it when its condition is false (`changed('Cargo.lock')`, `mission.outcome_review`); a `matrix` runs it once per value. One container runs them all, so `build` is paid once and `test` and `doc` reuse it.
+- The reviewer merges the base into the branch and runs `minifactory checks --record`. The CLI, not the agent, writes the result on `refs/minifactory/checks/<commit>`. The orchestrator moves the base only when a passing result exists for that exact commit; a run at an older commit is stale and does not count.
+- A failure goes back to the coder as a fix round, with a brief the reviewer writes from the output (`write-fix-brief`), as a merge conflict does (DEC-0042). Nothing waits in the Inbox.
+
+The Checks page lists the runs, newest first, each with a strip of its jobs. A run opens on its graph, drawn as GitHub Actions draws a workflow: a column per stage, a line from what a job needs to the job, a skipped job greyed with its condition. Logs shows each job's output, Brief what the reviewer made of a failure, `checks.toml` the file. A mission has a Checks tab with its own runs.
 
 ## Questions
 
@@ -92,7 +98,7 @@ Five sections and Settings:
 - **Product**: Map, Initiatives, Shaping, Workspaces.
 - **Stack**: Architecture, Tech, Bench.
 - **Build**: Tickets (one page per type under it), Deliveries, Missions, Releases.
-- **Factory**: Sessions, Signals, Machines, Drives.
+- **Factory**: Sessions, Checks, Signals, Drives.
 - **Ledger**: Decisions, Questions, Notebook.
 
 Tab and Shift-Tab move between the sections of a page; `<` moves to the sidebar and back. The digits jump: 1 Home, 2 Inbox, 3 Map, 4 Shaping, 5 Tickets, 6 Missions, 7 Releases, 8 Sessions, 9 Signals, 0 Settings.
