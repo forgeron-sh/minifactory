@@ -17,7 +17,7 @@ use super::look::Look;
 use super::model::{Section, read};
 use super::pages::{missions, sessions};
 use super::screen_tests::{key, refs, screen_of};
-use super::tests::{Fixture, seeded};
+use super::tests::{Fixture, seeded, shell_keys};
 use crate::actor::Actor;
 
 pub(super) fn render(app: &App, width: u16, height: u16, colour: bool) -> Terminal<TestBackend> {
@@ -48,7 +48,7 @@ fn repo_of(f: &Fixture) -> String {
 
 /// The keys that show the page of `digit`, and the list layout when `list`.
 fn page_keys(digit: char, list: bool) -> Vec<crossterm::event::KeyEvent> {
-    let mut keys = typed(&digit.to_string());
+    let mut keys = shell_keys(&digit.to_string());
     if list {
         keys.push(k('t'));
     }
@@ -86,22 +86,24 @@ fn the_sidebar_is_22_28_and_32_columns_wide_and_starts_with_the_name_a_blank_row
         let terminal = render(&app, width, 40, false);
         let screen = screen_of(&terminal);
         let lines: Vec<&str> = screen.lines().collect();
+        // Row 0 is the margin of DEC-0081, empty: nothing touches the top edge.
+        assert!(lines[0].trim().is_empty(), "{width}: {}", lines[0]);
         // The frame of the content starts where the sidebar ends.
-        let corner: Vec<char> = lines[0].chars().collect();
-        assert_eq!(corner.get(expected), Some(&'╭'), "{width}: {}", lines[0]);
+        let corner: Vec<char> = lines[1].chars().collect();
+        assert_eq!(corner.get(expected), Some(&'╭'), "{width}: {}", lines[1]);
         assert!(corner[..expected].iter().all(|c| *c == ' '), "{width}");
         let side = |line: &str| line.chars().take(expected).collect::<String>();
-        // Row 0 is the margin of the frame's top edge; then the three rows of the checklist.
+        // Row 1 is beside the frame's top edge; then the three rows of the checklist.
         assert!(
-            side(lines[1]).contains("Minifactory"),
+            side(lines[2]).contains("Minifactory"),
             "{width}: {}",
-            lines[1]
+            lines[2]
         );
-        assert!(side(lines[2]).trim().is_empty(), "{width}: {}", lines[2]);
+        assert!(side(lines[3]).trim().is_empty(), "{width}: {}", lines[3]);
         assert!(
-            side(lines[3]).contains(&repo_of(&f)),
+            side(lines[4]).contains(&repo_of(&f)),
             "{width}: {}",
-            lines[3]
+            lines[4]
         );
     }
 }
@@ -115,25 +117,39 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         .map(|line| line.chars().take(22).collect::<String>())
         .collect();
     let side = side.join("\n");
+    // The pages built so far, under the titles of their sections (DEC-0076).
     for word in [
-        "Home", "Inbox", "Workshop", "Missions", "Sessions", "running", "queued",
+        "Home",
+        "Inbox",
+        "Initiatives",
+        "Decisions",
+        "Build",
+        "Missions",
+        "Factory",
+        "Sessions",
+        "Drives",
+        "Preferences",
+        "running",
+        "queued",
     ] {
         assert!(side.contains(word), "{word}:\n{side}");
     }
+    // The pages of DEC-0060 that DEC-0076 retired, and the pages not built yet.
     for word in [
-        "Initiatives",
+        "Workshop",
         "Ledger",
-        "Drives",
         "Notes",
-        "Decisions",
         "Questions",
         "Project",
+        "Settings",
+        "Product",
+        "Health",
     ] {
-        assert!(side.contains(word), "{word}:\n{side}");
+        assert!(!side.contains(word), "{word}:\n{side}");
     }
-    assert!(side.contains("Settings"), "{side}");
-    // The counts: Inbox holds missions, Missions every mission, Sessions every session.
-    assert_eq!(super::act_tests::waiting_count(&screen), "Inbox 2");
+    // The counts: Inbox holds each record it lists once, Missions every mission, Sessions
+    // every session.
+    assert_eq!(super::act_tests::waiting_count(&screen), "Inbox 3");
     let row = |name: &str| {
         side.lines()
             .find(|line| line.contains(name))
@@ -185,9 +201,9 @@ fn every_page_and_layout_draws_at_the_four_sizes_with_its_frame_and_key_line() {
             let title = name.split(' ').next().expect("a word");
             assert!(screen.contains(title), "{name} {width}x{height}:\n{screen}");
             assert!(
-                lines[0].chars().nth(nw) == Some('╭'),
+                lines[1].chars().nth(nw) == Some('╭'),
                 "{name} {width}x{height}: {}",
-                lines[0]
+                lines[1]
             );
             // The rounded frame ends on the row above the key line.
             let bottom = lines.len() - 2;
@@ -202,7 +218,7 @@ fn every_page_and_layout_draws_at_the_four_sizes_with_its_frame_and_key_line() {
                 "{name}"
             );
             // The rule touches the frame on every page but Home.
-            let rule = lines.get(2).copied().unwrap_or_default();
+            let rule = lines.get(3).copied().unwrap_or_default();
             let joined = rule.chars().nth(nw) == Some('├') && rule.trim_end().ends_with('┤');
             assert_eq!(joined, title != "Home", "{name} {width}x{height}: {rule}");
         }
@@ -228,7 +244,7 @@ fn the_title_bar_shows_board_and_list_with_the_current_one_highlighted_where_the
     };
     for digit in ['4', '5'] {
         let mut app = app_of(&f);
-        press_all(&mut app, typed(&digit.to_string()));
+        press_all(&mut app, shell_keys(&digit.to_string()));
         let terminal = render(&app, 140, 40, true);
         assert!(highlighted(&terminal, "Board"), "{digit}");
         assert!(!highlighted(&terminal, "List"), "{digit}");
@@ -245,7 +261,7 @@ fn the_title_bar_shows_board_and_list_with_the_current_one_highlighted_where_the
     // Home and Inbox have neither, and `t` does nothing there.
     for digit in ['1', '2'] {
         let mut app = app_of(&f);
-        press_all(&mut app, typed(&digit.to_string()));
+        press_all(&mut app, shell_keys(&digit.to_string()));
         app.press(k('t'));
         let screen = screen_of(&render(&app, 140, 40, true));
         assert!(
@@ -278,7 +294,7 @@ fn a_session_card_in_the_running_column_does_not_say_running_and_holds_its_durat
         &[],
     );
     let mut app = app_of(&f);
-    press_all(&mut app, typed("5"));
+    press_all(&mut app, shell_keys("5"));
     let screen = screen_of(&render(&app, 200, 40, false));
     let lines: Vec<Vec<char>> = screen.lines().map(|line| line.chars().collect()).collect();
     // The Running column is the first of four equal ones, from the frame's inner edge.
@@ -287,9 +303,9 @@ fn a_session_card_in_the_running_column_does_not_say_running_and_holds_its_durat
     let left = nw + 2 + 1;
     let card: Vec<String> = lines
         .iter()
-        // Under the title bar, the rule, a blank row, the tabs, a blank row and the head
-        // of the columns (DEC-0061 put the tabs and a blank row before them).
-        .skip(7)
+        // Under the margin, the title bar, the rule, a blank row, the tabs, a blank row and
+        // the head of the columns (DEC-0061 put the tabs and a blank row before them).
+        .skip(8)
         .map(|line| line.iter().skip(left).take(cw - 1).collect::<String>())
         .collect();
     let text = card.join("\n");
@@ -338,6 +354,8 @@ fn rows_and_cards_show_the_prototypes_state_glyphs_in_both_layouts() {
     for list in [false, true] {
         let mut app = App::new(snapshot_again(&f)).with_look(Look::still());
         press_all(&mut app, page_keys('4', list));
+        // An abandoned mission is off the board (DEC-0081): the page is a list either way.
+        let list = app.missions_layout_shown() == super::pages::Layout::List;
         let screen = screen_of(&render(&app, 200, 50, false));
         for card in missions(&snapshot, f.now).iter().flatten() {
             let glyph = expected
@@ -389,44 +407,6 @@ fn without_colour_the_layout_is_the_same_and_only_the_styles_go() {
 }
 
 #[test]
-fn digits_show_the_pages_and_the_comma_shows_settings_and_zero_changes_nothing() {
-    use super::pages::Page;
-    let f = seeded();
-    for (key, page) in [
-        ('1', Page::Home),
-        ('2', Page::Inbox),
-        ('3', Page::Initiatives),
-        ('4', Page::Missions),
-        ('5', Page::Sessions),
-        ('6', Page::Drives),
-        ('7', Page::Notes),
-        ('8', Page::Decisions),
-        ('9', Page::Questions),
-        (',', Page::Settings),
-    ] {
-        let mut app = app_of(&f);
-        assert_eq!(app.press(k(key)), Flow::Continue);
-        assert_eq!(app.page, page, "{key}");
-    }
-    for start in ['1', '2', '4', '5'] {
-        let mut app = app_of(&f);
-        app.press(k(start));
-        let at = app.page;
-        assert_eq!(app.press(k(',')), Flow::Continue, ", from {start}");
-        assert_eq!(app.page, Page::Settings, ", from {start}");
-        assert!(matches!(app.mode, Mode::Browse), ", from {start}");
-        // Another page again, then `0`: the Project page.
-        let mut app = app_of(&f);
-        app.press(k(start));
-        assert_ne!(app.page, Page::Project, "{at:?}");
-        assert_eq!(app.press(k('0')), Flow::Continue, "0 from {start}");
-        assert_eq!(app.page, Page::Project, "0 from {start}");
-        assert!(matches!(app.mode, Mode::Browse), "0 from {start}");
-        assert!(app.tickets.is_empty(), "0 from {start}");
-    }
-}
-
-#[test]
 fn with_the_answer_line_open_the_digits_fill_the_proposed_answer_and_do_not_change_page() {
     use super::pages::Page;
     let f = acting();
@@ -465,7 +445,7 @@ fn with_the_answer_line_open_the_digits_fill_the_proposed_answer_and_do_not_chan
 fn with_tickets(f: &Fixture, stacked: bool) -> App {
     use super::ticket::Ticket;
     let mut app = app_of(f);
-    press_all(&mut app, vec![k('4'), key(KeyCode::Enter)]);
+    press_all(&mut app, vec![k('7'), key(KeyCode::Enter)]);
     assert_eq!(app.tickets.len(), 1, "a mission ticket is open");
     if stacked {
         let ticket = Ticket::open(&app.snapshot, "SES-0001").expect("a session ticket");
@@ -484,14 +464,7 @@ fn a_page_key_over_one_ticket_or_two_closes_them_all_and_shows_the_page() {
             ('1', Page::Home),
             ('2', Page::Inbox),
             ('3', Page::Initiatives),
-            ('4', Page::Missions),
-            ('5', Page::Sessions),
-            ('6', Page::Drives),
-            ('7', Page::Notes),
-            ('8', Page::Decisions),
-            ('9', Page::Questions),
-            ('0', Page::Project),
-            (',', Page::Settings),
+            ('7', Page::Missions),
         ] {
             let mut app = with_tickets(&f, stacked);
             assert_eq!(app.press(k(key)), Flow::Continue);
@@ -520,7 +493,7 @@ fn a_digit_still_cancels_a_confirmation_and_types_in_the_view_editor_over_a_tick
     app.press(k('v'));
     assert!(matches!(app.mode, Mode::Confirm(_)));
     let page = app.page;
-    app.press(k('4'));
+    app.press(k('7'));
     assert!(matches!(app.mode, Mode::Browse));
     assert_eq!(app.page, page);
     // The same from the ticket of the mission: the ticket stays, the act is cancelled.
@@ -534,33 +507,35 @@ fn a_digit_still_cancels_a_confirmation_and_types_in_the_view_editor_over_a_tick
     assert_eq!(app.tickets.len(), 1, "the ticket is where it was");
     // The editor of a view takes the digit as a character of the name.
     let mut app = app_of(&f).with_saved(super::saved::SavedViews::in_memory());
-    press_all(&mut app, vec![k('4'), k('n'), k('7'), k(',')]);
+    press_all(&mut app, vec![k('7'), k('n'), k('7'), k(',')]);
     let editor = app.editor.as_ref().expect("the editor is open");
     assert_eq!(editor.name, "7,");
     assert_eq!(app.page, super::pages::Page::Missions);
 }
 
 #[test]
-fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
+fn lt_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     use super::app::Focus;
     use super::pages::Page;
     let f = seeded();
     let mut app = app_of(&f);
     assert_eq!(app.focus, Focus::Content);
-    app.press(key(KeyCode::Tab));
+    app.press(k('<'));
     assert_eq!(app.focus, Focus::Sidebar);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Inbox);
-    // Initiatives sits between Inbox and Missions.
+    // The order of DEC-0076: Initiatives and Decisions, then Missions, then Sessions.
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Initiatives);
+    app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Decisions);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Sessions);
     app.press(key(KeyCode::Up));
     assert_eq!(app.page, Page::Missions);
     // In the sidebar no act key is bound, on whatever the content selects.
-    app.press(key(KeyCode::Tab));
+    app.press(k('<'));
     assert_eq!(app.focus, Focus::Content);
     // j and k move as the arrows do, and Left and Right change the column of a board.
     let before = app.cursor().col;
@@ -568,6 +543,13 @@ fn tab_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.cursor().col, before + 1);
     app.press(key(KeyCode::Left));
     assert_eq!(app.cursor().col, before);
+    // Left on the first column goes back to the sidebar, and Right comes back.
+    assert_eq!(before, 0);
+    app.press(key(KeyCode::Left));
+    assert_eq!(app.focus, Focus::Sidebar);
+    assert_eq!(app.page, Page::Missions);
+    app.press(key(KeyCode::Right));
+    assert_eq!(app.focus, Focus::Content);
 }
 
 #[test]
@@ -578,10 +560,10 @@ fn enter_opens_the_detail_inside_the_frame_esc_closes_it_and_the_help_closes_on_
     f.here(|| app.press(key(KeyCode::Enter)));
     let screen = screen_of(&render(&app, 140, 40, false));
     let lines: Vec<&str> = screen.lines().collect();
-    // The page stays behind the card: its frame on the first row, the mark of the sidebar
-    // on the second, which the card (4 columns in) leaves visible.
+    // The page stays behind the card: under the margin, its frame on the first row, the
+    // mark of the sidebar on the second, which the card (4 columns in) leaves visible.
     assert!(
-        lines[0].contains('╭') && lines[1].trim_start().starts_with('▟'),
+        lines[1].contains('╭') && lines[2].trim_start().starts_with('▟'),
         "{screen}"
     );
     assert!(screen.contains("QST-0001  Which parser?"), "{screen}");
@@ -636,7 +618,7 @@ fn the_mission_acts_work_from_missions_in_both_layouts_with_the_line_of_the_comm
         ),
         (
             "MIS-0007",
-            "d",
+            "v",
             Act::Resolve {
                 id: "MIS-0007".to_owned(),
                 resolution: minifactory_model::Resolution::Done,
@@ -713,7 +695,7 @@ fn read_only_binds_no_act_key_on_any_of_the_four_pages_and_the_key_line_says_so(
     let mut plays = Vec::new();
     // Home selects the first row of what waits; Inbox and Missions, every row.
     plays.push(("Home", typed("1")));
-    plays.push(("Sessions", typed("5")));
+    plays.push(("Sessions", shell_keys("5")));
     for row in super::pages::inbox(&snapshot, f.now) {
         plays.push(("Inbox", goto(&f, Section::Waiting, &row.id)));
     }
@@ -805,7 +787,7 @@ fn every_mission_card_shows_its_corner_fact_whole_at_120_and_140_columns() {
     );
     for width in [120, 140] {
         let mut app = app_of(&f);
-        press_all(&mut app, typed("4"));
+        press_all(&mut app, shell_keys("4"));
         let lines = lines_at(&app, width, 40);
         for card in cards.iter().filter(|card| !card.corner.is_empty()) {
             let title: String = card.title.chars().take(8).collect();
@@ -844,10 +826,10 @@ fn home_is_centred_as_the_prototypes_home_and_its_needs_card_gives_short_facts()
     );
     // view_home: block = name + gap + line + gap + counts + gap + (n+4) + gap + (m+4);
     // y = max(1, (h - block) / 2). At 140 columns the name has the three-row face, so the
-    // counts come six rows under the top of the block.
-    let window = 40 - 1 - 2;
+    // counts come six rows under the top of the block, which the margin moves down one.
+    let window = 40 - 1 - 2 - 1;
     let block = n + m + 11 + 6;
-    let top = std::cmp::max(1, (window - block) / 2) + 1 + 6;
+    let top = std::cmp::max(1, (window - block) / 2) + 1 + 6 + 1;
     assert!(
         lines[top].contains("need you"),
         "row {top}:\n{}",
@@ -891,10 +873,11 @@ fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
         press_all(&mut app, keys);
         let lines = lines_at(&app, 140, 40);
         let at = |line: &str, word: &str| line.find(word).map(|byte| line[..byte].chars().count());
-        let title = at(&lines[1], name).expect("the title bar");
-        // The rule is on row 2, a blank row under it, and under that the first row or head;
-        // a page with views has its tabs there, then a blank row, then the first row or head.
-        assert!(lines[2].contains('├'), "{name}");
+        let title = at(&lines[2], name).expect("the title bar");
+        // Under the margin and the title, the rule is on row 3, a blank row under it, and
+        // under that the first row or head; a page with views has its tabs there, then a
+        // blank row, then the first row or head.
+        assert!(lines[3].contains('├'), "{name}");
         let blank = |line: &str| {
             line.chars()
                 .skip(23)
@@ -902,13 +885,13 @@ fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
                 .trim_matches(|c| c == '│' || c == ' ')
                 .is_empty()
         };
-        assert!(blank(&lines[3]), "{name}: {}", lines[3]);
+        assert!(blank(&lines[4]), "{name}: {}", lines[4]);
         let row = if tabs {
-            assert!(lines[4].contains(" All "), "{name}: {}", lines[4]);
-            assert!(blank(&lines[5]), "{name}: {}", lines[5]);
-            &lines[6]
+            assert!(lines[5].contains(" All "), "{name}: {}", lines[5]);
+            assert!(blank(&lines[6]), "{name}: {}", lines[6]);
+            &lines[7]
         } else {
-            &lines[4]
+            &lines[5]
         };
         assert!(
             row.chars().skip(23).any(|c| c != ' ' && c != '│'),
@@ -922,7 +905,7 @@ fn the_title_aligns_with_the_rows_and_a_blank_row_follows_the_rule() {
             .expect("a glyph")
             + usize::from(sidebar_width(140))
             + 1;
-        assert_eq!(title, content, "{name}: {}\n{row}", lines[1]);
+        assert_eq!(title, content, "{name}: {}\n{row}", lines[2]);
     }
 }
 
@@ -994,12 +977,12 @@ fn a_waiting_session_card_says_which_question_it_waits_on_and_a_card_counts_its_
         ],
     );
     let mut app = app_of(&f);
-    press_all(&mut app, typed("5"));
+    press_all(&mut app, shell_keys("5"));
     let screen = lines_at(&app, 170, 40).join("\n");
     assert!(screen.contains(&format!("on {question}")), "{screen}");
     // The cards of Missions: done over total, none on a done mission.
     let mut app = app_of(&f);
-    press_all(&mut app, typed("4"));
+    press_all(&mut app, shell_keys("4"));
     let screen = lines_at(&app, 170, 40).join("\n");
     assert!(screen.contains("0/3"), "{screen}");
     assert!(screen.contains("0/2"), "{screen}");
@@ -1009,11 +992,11 @@ fn a_waiting_session_card_says_which_question_it_waits_on_and_a_card_counts_its_
 fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let f = acting();
     let mut app = app_of(&f);
-    press_all(&mut app, typed("5"));
+    press_all(&mut app, shell_keys("5"));
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "1-9 pages   , settings   0 project   Tab sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
+        "1-0 pages   < sidebar   ↑↓←→ move   ⏎ open   t list/board   ? help   q quit"
     );
     // The keys of the selected item come first, then the same order.
     let mut app = app_of(&f);
@@ -1021,7 +1004,7 @@ fn the_key_line_has_the_prototypes_order_and_three_spaces_between_hints() {
     let last = lines_at(&app, 140, 40).pop().expect("a line");
     assert_eq!(
         last.trim(),
-        "a answer   next minifactory answer QST-0001 <text>   1-9 pages   , settings   0 project   Tab sidebar   q quit"
+        "a answer   next minifactory answer QST-0001 <text>   1-0 pages   < sidebar   ↑↓←→ move   ⏎ open   q quit"
     );
 }
 

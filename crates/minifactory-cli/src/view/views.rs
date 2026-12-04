@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow};
+use super::ledger::{DecisionRow, DriveRow, InitiativeRow};
 use super::model::{Section, Snapshot};
 use super::pages::{MissionCard, Page, SessionCard};
 
@@ -15,20 +15,16 @@ pub enum ViewPage {
     Missions,
     Sessions,
     Drives,
-    Notes,
     Decisions,
-    Questions,
 }
 
 impl ViewPage {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 5] = [
         Self::Initiatives,
         Self::Missions,
         Self::Sessions,
         Self::Drives,
-        Self::Notes,
         Self::Decisions,
-        Self::Questions,
     ];
 
     /// The page's name in `views.toml`.
@@ -38,9 +34,7 @@ impl ViewPage {
             Self::Missions => "missions",
             Self::Sessions => "sessions",
             Self::Drives => "drives",
-            Self::Notes => "notes",
             Self::Decisions => "decisions",
-            Self::Questions => "questions",
         }
     }
 
@@ -56,10 +50,8 @@ impl ViewPage {
             Page::Missions => Some(Self::Missions),
             Page::Sessions => Some(Self::Sessions),
             Page::Drives => Some(Self::Drives),
-            Page::Notes => Some(Self::Notes),
             Page::Decisions => Some(Self::Decisions),
-            Page::Questions => Some(Self::Questions),
-            Page::Home | Page::Inbox | Page::Project | Page::Settings => None,
+            Page::Home | Page::Inbox | Page::Preferences => None,
         }
     }
 
@@ -102,43 +94,10 @@ impl ViewPage {
                 ),
                 (Field::State, &["active", "cleaned"]),
             ],
-            Self::Notes => &[
-                (
-                    Field::Type,
-                    &["note", "defect", "debt", "risk", "trap", "alert"],
-                ),
-                (
-                    Field::Status,
-                    &[
-                        "open",
-                        "active",
-                        "raised",
-                        "acknowledged",
-                        "fixed",
-                        "mitigated",
-                        "accepted",
-                        "archived",
-                        "obsolete",
-                        "closed",
-                    ],
-                ),
-                (Field::Scope, &["project", "initiative", "mission"]),
-                (Field::Level, &["warning", "critical"]),
-                (Field::Severity, &["critical", "high", "medium", "low"]),
-                (Field::Priority, &["urgent", "high", "medium", "low"]),
-            ],
             Self::Decisions => &[(
                 Field::State,
                 &["proposed", "accepted", "superseded", "rejected"],
             )],
-            Self::Questions => &[
-                (Field::State, &["open", "answered"]),
-                (Field::Blocking, &["yes", "no"]),
-                (
-                    Field::AskedBy,
-                    &["author", "coder", "reviewer", "fixer", "steward", "human"],
-                ),
-            ],
         }
     }
 }
@@ -150,13 +109,6 @@ pub enum Field {
     Difficulty,
     Role,
     Scope,
-    Type,
-    Status,
-    Blocking,
-    AskedBy,
-    Level,
-    Severity,
-    Priority,
 }
 
 impl Field {
@@ -167,13 +119,6 @@ impl Field {
             Self::Difficulty => "difficulty",
             Self::Role => "role",
             Self::Scope => "scope",
-            Self::Type => "type",
-            Self::Status => "status",
-            Self::Blocking => "blocking",
-            Self::AskedBy => "asked_by",
-            Self::Level => "level",
-            Self::Severity => "severity",
-            Self::Priority => "priority",
         }
     }
 }
@@ -244,7 +189,7 @@ pub fn defaults(page: ViewPage) -> Vec<View> {
                 needs_you: true,
                 ..named("Needs you", &[])
             },
-            state("Done", &["done"]),
+            state("Done", &["done", "abandoned"]),
         ],
         ViewPage::Sessions => vec![
             all,
@@ -259,25 +204,12 @@ pub fn defaults(page: ViewPage) -> Vec<View> {
             named("Shared", &[(Field::Scope, &["project"])]),
             state("Cleaned", &["cleaned"]),
         ],
-        ViewPage::Notes => vec![
-            all,
-            named(
-                "Open",
-                &[(Field::Status, &["open", "active", "raised", "acknowledged"])],
-            ),
-            named("Fixed", &[(Field::Status, &["fixed"])]),
-        ],
         ViewPage::Decisions => vec![
             all,
             state("Accepted", &["accepted"]),
             state("Pending", &["proposed"]),
             state("Expired", &["superseded"]),
             state("Rejected", &["rejected"]),
-        ],
-        ViewPage::Questions => vec![
-            all,
-            state("Open", &["open"]),
-            state("Answered", &["answered"]),
         ],
     }
 }
@@ -301,15 +233,7 @@ fn mission_value(card: &MissionCard, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(card.state.as_str()),
         Field::Difficulty => some(&card.difficulty),
-        Field::Role
-        | Field::Scope
-        | Field::Type
-        | Field::Status
-        | Field::Blocking
-        | Field::AskedBy
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
+        Field::Role | Field::Scope => None,
     }
 }
 
@@ -317,31 +241,14 @@ fn session_value(card: &SessionCard, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(card.column.word()),
         Field::Role => some(&card.role),
-        Field::Difficulty
-        | Field::Scope
-        | Field::Type
-        | Field::Status
-        | Field::Blocking
-        | Field::AskedBy
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
+        Field::Difficulty | Field::Scope => None,
     }
 }
 
 fn initiative_value(row: &InitiativeRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.status.as_str()),
-        Field::Difficulty
-        | Field::Role
-        | Field::Scope
-        | Field::Type
-        | Field::Status
-        | Field::Blocking
-        | Field::AskedBy
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
+        Field::Difficulty | Field::Role | Field::Scope => None,
     }
 }
 
@@ -349,59 +256,14 @@ fn drive_value(row: &DriveRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.state),
         Field::Scope => Some(row.scope),
-        Field::Difficulty
-        | Field::Role
-        | Field::Type
-        | Field::Status
-        | Field::Blocking
-        | Field::AskedBy
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
-    }
-}
-
-fn note_value(row: &NoteRow, field: Field) -> Option<&str> {
-    match field {
-        Field::Type => Some(row.word),
-        Field::Status => Some(row.status),
-        Field::Scope => Some(row.scope_kind),
-        Field::Level => row.level,
-        Field::Severity => row.severity,
-        Field::Priority => row.priority,
-        Field::State | Field::Difficulty | Field::Role | Field::Blocking | Field::AskedBy => None,
+        Field::Difficulty | Field::Role => None,
     }
 }
 
 fn decision_value(row: &DecisionRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.status.as_str()),
-        Field::Difficulty
-        | Field::Role
-        | Field::Scope
-        | Field::Type
-        | Field::Status
-        | Field::Blocking
-        | Field::AskedBy
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
-    }
-}
-
-fn question_value(row: &QuestionRow, field: Field) -> Option<&str> {
-    match field {
-        Field::State => Some(if row.open { "open" } else { "answered" }),
-        Field::Blocking => Some(if row.blocking { "yes" } else { "no" }),
-        Field::AskedBy => Some(row.asked_by),
-        Field::Difficulty
-        | Field::Role
-        | Field::Scope
-        | Field::Type
-        | Field::Status
-        | Field::Level
-        | Field::Severity
-        | Field::Priority => None,
+        Field::Difficulty | Field::Role | Field::Scope => None,
     }
 }
 
@@ -450,20 +312,8 @@ pub fn filter_drives(rows: Vec<DriveRow>, view: &View) -> Vec<DriveRow> {
         .collect()
 }
 
-pub fn filter_notes(rows: Vec<NoteRow>, view: &View) -> Vec<NoteRow> {
-    rows.into_iter()
-        .filter(|row| view.filter.keeps(|field| note_value(row, field)))
-        .collect()
-}
-
 pub fn filter_decisions(rows: Vec<DecisionRow>, view: &View) -> Vec<DecisionRow> {
     rows.into_iter()
         .filter(|row| view.filter.keeps(|field| decision_value(row, field)))
-        .collect()
-}
-
-pub fn filter_questions(rows: Vec<QuestionRow>, view: &View) -> Vec<QuestionRow> {
-    rows.into_iter()
-        .filter(|row| view.filter.keeps(|field| question_value(row, field)))
         .collect()
 }

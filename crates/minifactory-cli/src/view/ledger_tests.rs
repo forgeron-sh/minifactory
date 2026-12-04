@@ -16,9 +16,9 @@ use minifactory_store::Record;
 
 use super::act::Act;
 use super::icons::IconSet;
-use super::ledger::{decisions, drives, initiatives, notes, questions};
+use super::ledger::{decisions, drives, initiatives};
 use super::model::{Snapshot, read};
-use super::pages::{Page, sidebar};
+use super::pages::{Line, Page, sidebar};
 use super::tests::{Fixture, seeded};
 use crate::actor::Actor;
 use crate::cli::{NoteType, NoteWrite};
@@ -255,28 +255,6 @@ fn unset_grade(f: &Fixture, kind: NoteType, title: &str) -> String {
     }
 }
 
-/// Notes with every grade a row can show, and notes that have none: the titles say what
-/// each is.
-pub(super) fn graded_notes() -> Fixture {
-    let f = seeded();
-    for (kind, title, grade) in [
-        (NoteType::Alert, "critical alert", Some("critical")),
-        (NoteType::Alert, "warning alert", Some("warning")),
-        (NoteType::Defect, "high defect", Some("high")),
-        (NoteType::Defect, "ungraded defect", None),
-        (NoteType::Risk, "high risk", Some("high")),
-        (NoteType::Risk, "low risk", Some("low")),
-        (NoteType::Debt, "urgent debt", Some("urgent")),
-        (NoteType::Debt, "medium debt", Some("medium")),
-        (NoteType::Debt, "unprioritised debt", None),
-        (NoteType::Note, "plain note", None),
-        (NoteType::Trap, "a trap", None),
-    ] {
-        graded(&f, kind, title, grade);
-    }
-    f
-}
-
 /// The ledger of every kind: four initiatives (one of each status), seven drives, thirteen
 /// notes, five decisions and four questions. See the tests for the order.
 pub(super) fn ledger() -> Fixture {
@@ -501,108 +479,6 @@ fn a_drive_row_has_its_scope_its_state_and_its_last_save() {
 }
 
 #[test]
-fn a_note_row_has_its_type_its_status_its_scope_and_its_title_as_notes_lists_them() {
-    let f = ledger();
-    let rows = notes(&snapshot(&f), now_of(&f));
-    assert_eq!(rows.len(), 13);
-    let by = |title: &str| rows.iter().find(|row| row.title == title).expect(title);
-    for (title, word, status, live) in [
-        ("a live debt", "debt", "open", true),
-        ("a closed debt", "debt", "obsolete", false),
-        ("a live defect", "defect", "open", true),
-        ("a closed defect", "defect", "obsolete", false),
-        ("a live risk", "risk", "open", true),
-        ("a closed risk", "risk", "accepted", false),
-        ("a live note", "note", "open", true),
-        ("a closed note", "note", "archived", false),
-        ("a live trap", "trap", "active", true),
-        ("a closed trap", "trap", "obsolete", false),
-        ("a live alert", "alert", "raised", true),
-        ("an acknowledged alert", "alert", "acknowledged", true),
-        ("a closed alert", "alert", "closed", false),
-    ] {
-        let row = by(title);
-        assert_eq!(
-            (row.word, row.status, row.live),
-            (word, status, live),
-            "{title}"
-        );
-        assert_eq!(row.scope, "project", "{title}");
-        assert!(
-            row.id.len() == 8 && row.id.contains('-'),
-            "{title}: {}",
-            row.id
-        );
-    }
-    // A question is not a note: the Questions page lists it.
-    assert!(rows.iter().all(|row| row.word != "question"));
-}
-
-#[test]
-fn notes_are_newest_first() {
-    let f = ledger();
-    let snapshot = snapshot(&f);
-    let rows = notes(&snapshot, now_of(&f));
-    // Never older than the one after it, and of one type the higher number first.
-    let at = |id: &str| {
-        snapshot
-            .ledger
-            .notes
-            .iter()
-            .find(|info| info.id == id)
-            .map(|info| info.written_at)
-            .expect(id)
-    };
-    for pair in rows.windows(2) {
-        assert!(
-            at(&pair[0].id) >= at(&pair[1].id),
-            "{} {}",
-            pair[0].id,
-            pair[1].id
-        );
-    }
-    let position = |title: &str| rows.iter().position(|row| row.title == title).expect(title);
-    assert!(position("a closed alert") > position("an acknowledged alert"));
-    assert!(position("a live alert") > position("a closed alert"));
-}
-
-#[test]
-fn a_note_row_has_the_grade_of_its_type_and_none_where_the_type_or_the_note_has_none() {
-    let f = graded_notes();
-    let rows = notes(&snapshot(&f), f.now);
-    let grade = |title: &str| {
-        rows.iter()
-            .find(|row| row.title == title)
-            .unwrap_or_else(|| panic!("{title}"))
-            .grade()
-    };
-    for (title, expected) in [
-        ("critical alert", Some("critical")),
-        ("warning alert", Some("warning")),
-        ("high defect", Some("high")),
-        ("high risk", Some("high")),
-        ("low risk", Some("low")),
-        ("urgent debt", Some("urgent")),
-        ("medium debt", Some("medium")),
-        // A stored value of none, and the types that have no such property.
-        ("ungraded defect", None),
-        ("unprioritised debt", None),
-        ("plain note", None),
-        ("a trap", None),
-    ] {
-        assert_eq!(grade(title), expected, "{title}");
-    }
-    // The property each grade comes from, so a filter on one field sees only its types.
-    let by = |title: &str| rows.iter().find(|row| row.title == title).expect(title);
-    assert_eq!(by("critical alert").level, Some("critical"));
-    assert_eq!(by("critical alert").severity, None);
-    assert_eq!(by("high risk").severity, Some("high"));
-    assert_eq!(by("high risk").priority, None);
-    assert_eq!(by("urgent debt").priority, Some("urgent"));
-    assert_eq!(by("urgent debt").level, None);
-}
-
-#[test]
 fn a_decision_row_has_its_state_and_decisions_are_ordered_by_identifier_highest_first() {
     let f = ledger();
     let rows = decisions(&snapshot(&f));
@@ -628,81 +504,19 @@ fn a_decision_row_has_its_state_and_decisions_are_ordered_by_identifier_highest_
 }
 
 #[test]
-fn a_question_row_says_open_or_answered_and_blocking_and_its_mission_and_its_first_line() {
+fn the_sidebar_counts_all_initiatives_all_drives_and_all_decisions() {
     let f = ledger();
-    let rows = questions(&snapshot(&f), now_of(&f));
-    // The four of this store, and the open one `seeded()` asks on MIS-0003.
-    assert_eq!(rows.len(), 5);
-    let by = |title: &str| rows.iter().find(|row| row.title == title).expect(title);
-    for (title, open, blocking) in [
-        ("Which grammar?", true, true),
-        ("Which format?", false, true),
-        ("Rename it?", true, false),
-        ("Rename the other?", false, false),
-    ] {
-        let row = by(title);
-        assert_eq!((row.open, row.blocking), (open, blocking), "{title}");
-        assert_eq!(row.scope, "MIS-0001", "{title}");
-    }
-    // Asked at the same moment: the higher identifier first.
-    let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
-    let mut sorted = ids.clone();
-    sorted.sort_unstable_by(|a, b| b.cmp(a));
-    assert_eq!(ids, sorted);
-}
-
-#[test]
-fn the_sidebar_counts_all_initiatives_all_drives_the_live_notes_all_decisions_and_the_open_questions()
- {
-    let f = ledger();
-    let side = sidebar(&snapshot(&f));
+    let side = sidebar(&snapshot(&f), Page::Home);
     let count = |page: Page| {
-        side.workshop
+        side.lines
             .iter()
-            .chain(&side.ledger)
-            .find(|entry| entry.page == page)
+            .find_map(|line| match line {
+                Line::Entry(entry) if entry.page == page => Some(entry.count),
+                Line::Entry(_) | Line::Blank | Line::Title(_) => None,
+            })
             .unwrap_or_else(|| panic!("{page:?} is in the sidebar"))
-            .count
     };
     assert_eq!(count(Page::Initiatives), Some(4));
     assert_eq!(count(Page::Drives), Some(7));
-    // Seven notes are not closed: open, active, raised and acknowledged.
-    assert_eq!(count(Page::Notes), Some(7));
     assert_eq!(count(Page::Decisions), Some(5));
-    // Three are open: the two of this store, and the one `seeded()` asks.
-    assert_eq!(count(Page::Questions), Some(3));
-    let pages: Vec<Page> = side.ledger.iter().map(|entry| entry.page).collect();
-    assert_eq!(
-        pages,
-        [
-            Page::Drives,
-            Page::Notes,
-            Page::Decisions,
-            Page::Questions,
-            Page::Project
-        ]
-    );
-    let pages: Vec<Page> = side.workshop.iter().map(|entry| entry.page).collect();
-    assert_eq!(pages, [Page::Initiatives, Page::Missions, Page::Sessions]);
-}
-
-#[test]
-fn the_pages_have_the_keys_of_dec_0098() {
-    for (page, key) in [
-        (Page::Home, '1'),
-        (Page::Inbox, '2'),
-        (Page::Initiatives, '3'),
-        (Page::Missions, '4'),
-        (Page::Sessions, '5'),
-        (Page::Drives, '6'),
-        (Page::Notes, '7'),
-        (Page::Decisions, '8'),
-        (Page::Questions, '9'),
-        (Page::Project, '0'),
-        (Page::Settings, ','),
-    ] {
-        assert_eq!(page.key(), key);
-        assert_eq!(Page::from_key(key), Some(page));
-    }
-    assert_eq!(Page::from_key('x'), None);
 }

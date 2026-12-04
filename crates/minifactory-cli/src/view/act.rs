@@ -126,3 +126,96 @@ pub fn result_lines(result: &Result<Output>) -> Vec<String> {
         Err(err) => vec![Failure::from_error(err).to_string()],
     }
 }
+
+/// A kind of record an act key acts on (DEC-0082).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Record {
+    Mission,
+    Decision,
+    Question,
+    /// DEC-0048's initiative, until MIS-0126 makes it a delivery.
+    Initiative,
+    Alert,
+    Risk,
+}
+
+impl Record {
+    #[cfg(test)]
+    pub const ALL: [Self; 6] = [
+        Self::Mission,
+        Self::Decision,
+        Self::Question,
+        Self::Initiative,
+        Self::Alert,
+        Self::Risk,
+    ];
+}
+
+/// One row of the act table: a key that acts on a record of `record` in one of `states`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActKey {
+    pub record: Record,
+    pub states: &'static [&'static str],
+    pub key: char,
+    pub label: &'static str,
+}
+
+const fn row(
+    record: Record,
+    states: &'static [&'static str],
+    key: char,
+    label: &'static str,
+) -> ActKey {
+    ActKey {
+        record,
+        states,
+        key,
+        label,
+    }
+}
+
+/// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
+/// another state, or outside the table, does nothing. A mission's state is its own, but
+/// `queued` for a done mission whose merge is still to do, which can be held.
+pub const ACTS: [ActKey; 15] = [
+    row(Record::Mission, &["draft"], 'v', "validate"),
+    row(
+        Record::Mission,
+        &["ready", "running", "review", "queued"],
+        'h',
+        "hold",
+    ),
+    row(Record::Mission, &["held"], 'u', "release"),
+    row(
+        Record::Mission,
+        &["draft", "ready", "running", "review", "held"],
+        'x',
+        "abandon",
+    ),
+    // A mission refused after its last round of fix (DEC-0028); the human settles it. `v`
+    // as DEC-0082 gives the human gate, so `d` stays the deletion of a view.
+    row(Record::Mission, &["problem"], 'v', "done"),
+    row(Record::Mission, &["problem"], 'x', "abandoned"),
+    row(Record::Decision, &["proposed"], 'v', "accept"),
+    row(Record::Decision, &["proposed"], 'x', "reject"),
+    row(Record::Question, &["open"], 'a', "answer"),
+    row(Record::Initiative, &["draft"], 'v', "activate"),
+    // `v` on an active initiative, as DEC-0082 has it; today it finishes the initiative.
+    row(Record::Initiative, &["active"], 'v', "done"),
+    row(Record::Initiative, &["draft", "active"], 'x', "abandon"),
+    row(Record::Alert, &["raised"], 'v', "acknowledge"),
+    // A raised alert cannot be closed: the model refuses it.
+    row(Record::Alert, &["acknowledged"], 'x', "close"),
+    row(Record::Risk, &["open"], 'v', "accept"),
+];
+
+/// The rows of the table for a record of `record` in `state`.
+pub fn acts_on(record: Record, state: &str) -> impl Iterator<Item = &'static ActKey> {
+    ACTS.iter()
+        .filter(move |act| act.record == record && act.states.contains(&state))
+}
+
+/// Whether `key` is an act key of the table on any record.
+pub fn is_act_key(key: char) -> bool {
+    ACTS.iter().any(|act| act.key == key)
+}

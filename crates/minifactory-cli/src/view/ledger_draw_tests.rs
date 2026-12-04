@@ -5,13 +5,13 @@ use minifactory_model::{Decision, DecisionId, DecisionStatus, Question, Question
 
 use super::act_tests::{acting, k, play, play_as, typed, with_y};
 use super::icons::IconSet;
-use super::ledger::{DecisionRow, decisions, drives, initiatives, notes, questions};
-use super::ledger_tests::{graded_notes, ledger};
+use super::ledger::{DecisionRow, decisions, drives, initiatives};
+use super::ledger_tests::ledger;
 use super::model::read;
 use super::pages::Page;
 use super::screen_tests::{key, refs, screen_of};
 use super::shell_tests::{app_of, press_all, render};
-use super::tests::Fixture;
+use super::tests::{Fixture, keys_to};
 use crate::actor::Actor;
 use crossterm::event::KeyCode;
 
@@ -53,139 +53,12 @@ fn page(f: &Fixture, digit: &str, width: u16) -> String {
     screen_of(&render(&app, width, 40, false))
 }
 
-fn sidebar_of(screen: &str, width: usize) -> String {
-    screen
-        .lines()
-        .map(|line| line.chars().take(width).collect::<String>())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[test]
-fn the_sidebar_has_initiatives_under_workshop_and_the_ledger_with_its_four_pages_in_order() {
-    let f = ledger();
-    for (width, nw) in [(120, 22), (170, 28), (200, 32)] {
-        let screen = page(&f, "1", width);
-        let side = sidebar_of(&screen, nw);
-        let at = |word: &str| {
-            side.lines()
-                .position(|line| line.contains(word))
-                .unwrap_or_else(|| panic!("{word} at {width}:\n{side}"))
-        };
-        let order = [
-            "Workshop",
-            "Initiatives",
-            "Missions",
-            "Sessions",
-            "Ledger",
-            "Drives",
-            "Notes",
-            "Decisions",
-            "Questions",
-            "Project",
-            "Settings",
-        ];
-        for pair in order.windows(2) {
-            assert!(at(pair[0]) < at(pair[1]), "{pair:?} at {width}:\n{side}");
-        }
-        // One blank row before each section's name, none between the entries.
-        assert_eq!(at("Initiatives"), at("Workshop") + 1, "{width}");
-        assert_eq!(at("Drives"), at("Ledger") + 1, "{width}");
-        assert_eq!(at("Questions"), at("Drives") + 3, "{width}");
-        // Project is the last entry of the Ledger, with no blank row before it.
-        assert_eq!(at("Project"), at("Questions") + 1, "{width}");
-        for (word, count) in [
-            ("Initiatives", "4"),
-            ("Drives", "7"),
-            ("Notes", "7"),
-            ("Decisions", "5"),
-            ("Questions", "3"),
-        ] {
-            let row = side.lines().nth(at(word)).expect(word).trim_end();
-            assert!(row.ends_with(count), "{word} at {width}: {row}");
-        }
-        // Settings closes the list, with no count.
-        let settings = side
-            .lines()
-            .nth(at("Settings"))
-            .expect("Settings")
-            .trim_end();
-        assert!(settings.ends_with("Settings"), "{width}: {settings}");
-    }
-}
-
-const SIDEBAR_WORDS: [&str; 12] = [
-    "Home",
-    "Inbox",
-    "Workshop",
-    "Initiatives",
-    "Missions",
-    "Sessions",
-    "Ledger",
-    "Drives",
-    "Notes",
-    "Decisions",
-    "Questions",
-    "Project",
-];
-
-#[test]
-fn at_20_rows_every_entry_the_selector_and_both_counts_show_at_every_width() {
-    let f = ledger();
-    let app = app_of(&f);
-    for (width, nw) in [(80, 22), (120, 22), (140, 28), (170, 28), (200, 32)] {
-        let screen = screen_of(&render(&app, width, 20, false));
-        let side = sidebar_of(&screen, nw);
-        let at = |word: &str| {
-            side.lines()
-                .position(|line| line.contains(word))
-                .unwrap_or_else(|| panic!("{word} at {width}x20:\n{side}"))
-        };
-        for word in SIDEBAR_WORDS {
-            at(word);
-        }
-        at(app.project_name());
-        assert!(at("Questions") < at("running"), "{width}x20:\n{side}");
-        assert!(at("running") < at("queued"), "{width}x20:\n{side}");
-    }
-}
-
-#[test]
-fn at_24_and_40_rows_the_sidebar_keeps_its_blank_rows_and_the_counts_at_the_bottom() {
-    let f = ledger();
-    let app = app_of(&f);
-    for height in [24_u16, 40] {
-        let screen = screen_of(&render(&app, 80, height, false));
-        let side = sidebar_of(&screen, 22);
-        let lines: Vec<&str> = side.lines().collect();
-        let at = |word: &str| {
-            lines
-                .iter()
-                .position(|line| line.contains(word))
-                .unwrap_or_else(|| panic!("{word} at 80x{height}:\n{side}"))
-        };
-        let blank = |row: usize| lines[row].trim_matches(|c| c == ' ' || c == '│').is_empty();
-        // A blank row after the name, after the project, and before each section's name.
-        assert!(blank(at("Minifactory") + 1), "80x{height}:\n{side}");
-        assert!(blank(at(app.project_name()) + 1), "80x{height}:\n{side}");
-        assert!(blank(at("Workshop") - 1), "80x{height}:\n{side}");
-        assert!(blank(at("Ledger") - 1), "80x{height}:\n{side}");
-        assert_eq!(at("Home"), at(app.project_name()) + 2, "80x{height}");
-        assert_eq!(at("Workshop"), at("Inbox") + 2, "80x{height}");
-        assert_eq!(at("Ledger"), at("Sessions") + 2, "80x{height}");
-        // The counts at the bottom, three and two rows above the last.
-        let last = usize::from(height) - 1;
-        assert_eq!(at("running"), last - 2, "80x{height}:\n{side}");
-        assert_eq!(at("queued"), last - 1, "80x{height}:\n{side}");
-    }
-}
-
 #[test]
 fn initiatives_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
     let f = ledger();
     for width in [120, 170] {
         let screen = page(&f, "3", width);
-        assert!(lines_of(&screen)[1].contains("Initiatives"), "{screen}");
+        assert!(lines_of(&screen)[2].contains("Initiatives"), "{screen}");
         let snapshot = read(&f.store, f.now).expect("reads");
         let rows = initiatives(&snapshot);
         let mut previous = 0;
@@ -218,8 +91,8 @@ fn initiatives_are_listed_with_glyph_id_title_bar_and_counts_newest_first() {
 fn drives_are_listed_with_scope_state_and_last_save() {
     let f = ledger();
     for width in [120, 170] {
-        let screen = page(&f, "6", width);
-        assert!(lines_of(&screen)[1].contains("Drives"), "{screen}");
+        let screen = page(&f, &keys_to(Page::Drives), width);
+        assert!(lines_of(&screen)[2].contains("Drives"), "{screen}");
         let snapshot = read(&f.store, f.now).expect("reads");
         let rows = drives(&snapshot, snapshot.read_at);
         assert_eq!(rows.len(), 7);
@@ -241,131 +114,11 @@ fn drives_are_listed_with_scope_state_and_last_save() {
 }
 
 #[test]
-fn notes_are_listed_with_type_grade_status_scope_and_title() {
-    let f = ledger();
-    for width in [120, 140, 170] {
-        let screen = page(&f, "7", width);
-        assert!(
-            lines_of(&screen)[1].contains("Notes · questions are on page 9"),
-            "{screen}"
-        );
-        let snapshot = read(&f.store, f.now).expect("reads");
-        let rows = notes(&snapshot, snapshot.read_at);
-        assert_eq!(rows.len(), 13);
-        let mut previous = 0;
-        for row in &rows {
-            // The grade, when the row has one, sits between the type and the status. At 120
-            // columns the longest rows have no room for the first pill, which the list
-            // leaves out before the others.
-            let mut words = vec!["✎", &row.id, &row.title];
-            if width > 120 {
-                words.push(row.word);
-            }
-            words.extend(row.grade());
-            words.extend([row.status, &row.scope]);
-            in_order(&screen, &row.id, &words);
-            let (index, _) = row_of(&screen, &row.id);
-            assert!(index > previous, "{}", row.id);
-            previous = index;
-        }
-    }
-}
-
-const GRADES: [&str; 7] = [
-    "critical", "urgent", "high", "medium", "low", "warning", "none",
-];
-
-#[test]
-fn a_row_of_notes_shows_its_level_severity_or_priority_as_a_pill_between_type_and_status() {
-    let f = graded_notes();
-    let screen = page(&f, "7", 170);
-    let snapshot = read(&f.store, f.now).expect("reads");
-    let rows = notes(&snapshot, snapshot.read_at);
-    let id_of = |title: &str| {
-        rows.iter()
-            .find(|row| row.title == title)
-            .map(|row| row.id.clone())
-            .expect(title)
-    };
-    for (title, word, grade, status) in [
-        ("critical alert", "alert", "critical", "raised"),
-        ("high defect", "defect", "high", "open"),
-        ("high risk", "risk", "high", "open"),
-        ("urgent debt", "debt", "urgent", "open"),
-    ] {
-        in_order(&screen, &id_of(title), &[title, word, grade, status]);
-    }
-    // A note, a trap, and a debt or a defect with no stored value have no grade pill.
-    for title in [
-        "plain note",
-        "a trap",
-        "unprioritised debt",
-        "ungraded defect",
-    ] {
-        let id = id_of(title);
-        let (_, line) = row_of(&screen, &id);
-        let after = &line[line.find(title).expect(title) + title.len()..];
-        for grade in GRADES {
-            assert!(!after.contains(grade), "{title}: {line}");
-        }
-    }
-}
-
-#[test]
-fn a_grade_is_red_when_critical_or_urgent_orange_when_high_yellow_when_warning_or_medium_and_dim_when_low()
- {
-    use super::draw::{Tone, grade_tone};
-    for (grade, tone) in [
-        ("critical", Tone::Red),
-        ("urgent", Tone::Red),
-        ("high", Tone::Orange),
-        ("warning", Tone::Yellow),
-        ("medium", Tone::Yellow),
-        ("low", Tone::Dim),
-    ] {
-        assert_eq!(grade_tone(grade), tone, "{grade}");
-    }
-}
-
-/// The page's first name, spelled in two parts so the sources hold it nowhere.
-const OLD_WORD: &str = concat!("Note", "books");
-
-#[test]
-fn the_ticket_of_a_note_has_notes_in_its_breadcrumb_and_no_screen_says_notebooks() {
-    let f = ledger();
-    let mut app = app_of(&f);
-    press_all(&mut app, vec![k('7'), key(KeyCode::Enter)]);
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(screen.contains("Notes ›"), "{screen}");
-    assert!(!screen.contains(OLD_WORD), "{screen}");
-    // Every page, and the help, never use the word.
-    for digit in ['1', '2', '3', '4', '5', '6', '7', '8', '9', ','] {
-        let mut app = app_of(&f);
-        press_all(&mut app, vec![k(digit)]);
-        let screen = screen_of(&render(&app, 170, 40, false));
-        assert!(!screen.contains(OLD_WORD), "{digit}:\n{screen}");
-        press_all(&mut app, vec![k('?')]);
-        let help = screen_of(&render(&app, 170, 40, false));
-        assert!(!help.contains(OLD_WORD), "help on {digit}:\n{help}");
-        assert!(help.contains("Notes"), "help on {digit}:\n{help}");
-        // Settings is on the comma, and no line of the help gives it the digit it had.
-        assert!(
-            help.lines().any(|line| line.contains(",         Settings")),
-            "help on {digit}:\n{help}"
-        );
-        assert!(
-            !help.contains("0         Settings"),
-            "help on {digit}:\n{help}"
-        );
-    }
-}
-
-#[test]
 fn decisions_in_all_four_states_are_listed_with_their_glyph_and_state() {
     let f = ledger();
     for width in [120, 170] {
-        let screen = page(&f, "8", width);
-        assert!(lines_of(&screen)[1].contains("Decisions"), "{screen}");
+        let screen = page(&f, &keys_to(Page::Decisions), width);
+        assert!(lines_of(&screen)[2].contains("Decisions"), "{screen}");
         let snapshot = read(&f.store, f.now).expect("reads");
         let rows: Vec<DecisionRow> = decisions(&snapshot);
         let mut states: Vec<&str> = rows.iter().map(|row| row.status.as_str()).collect();
@@ -389,96 +142,36 @@ fn decisions_in_all_four_states_are_listed_with_their_glyph_and_state() {
 }
 
 #[test]
-fn questions_open_and_answered_blocking_or_not_are_listed_and_the_blocking_ones_have_their_pill() {
-    let f = ledger();
-    for width in [120, 170] {
-        let screen = page(&f, "9", width);
-        assert!(lines_of(&screen)[1].contains("Questions"), "{screen}");
-        let snapshot = read(&f.store, f.now).expect("reads");
-        let rows = questions(&snapshot, snapshot.read_at);
-        assert_eq!(rows.len(), 5);
-        let mut previous = 0;
-        for row in &rows {
-            let glyph = if row.open { "◆" } else { "✓" };
-            let state = if row.open { "open" } else { "answered" };
-            in_order(
-                &screen,
-                &row.id,
-                &[glyph, &row.id, &row.title, &row.scope, state],
-            );
-            let (index, line) = row_of(&screen, &row.id);
-            assert!(index > previous, "{}", row.id);
-            previous = index;
-            assert_eq!(
-                line.contains("blocking"),
-                row.blocking,
-                "{}: {line}",
-                row.id
-            );
-        }
-        assert!(rows.iter().any(|row| row.blocking) && rows.iter().any(|row| !row.blocking));
-    }
-}
-
-#[test]
-fn keys_3_6_7_8_and_9_show_the_ledger_pages_from_every_page() {
-    let f = ledger();
-    for (digit, page, title) in [
-        ('3', Page::Initiatives, "Initiatives"),
-        ('6', Page::Drives, "Drives"),
-        ('7', Page::Notes, "Notes"),
-        ('8', Page::Decisions, "Decisions"),
-        ('9', Page::Questions, "Questions"),
-    ] {
-        for start in ['1', '2', '3', '4', '5', '6', '7', '8', '9'] {
-            let mut app = app_of(&f);
-            press_all(&mut app, vec![k(start), k(digit)]);
-            assert_eq!(app.page, page, "{digit} from {start}");
-            let screen = screen_of(&render(&app, 120, 40, false));
-            assert!(lines_of(&screen)[1].contains(title), "{digit}:\n{screen}");
-        }
-    }
-}
-
-#[test]
 fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_rows() {
     let f = ledger();
     let snapshot = read(&f.store, f.now).expect("reads");
     let at = snapshot.read_at;
-    let ids: Vec<(char, Vec<String>)> = vec![
+    let ids: Vec<(Page, Vec<String>)> = vec![
         (
-            '3',
+            Page::Initiatives,
             initiatives(&snapshot).into_iter().map(|r| r.id).collect(),
         ),
         (
-            '6',
+            Page::Drives,
             drives(&snapshot, at).into_iter().map(|r| r.id).collect(),
         ),
         (
-            '7',
-            notes(&snapshot, at).into_iter().map(|r| r.id).collect(),
-        ),
-        (
-            '8',
+            Page::Decisions,
             decisions(&snapshot).into_iter().map(|r| r.id).collect(),
-        ),
-        (
-            '9',
-            questions(&snapshot, at).into_iter().map(|r| r.id).collect(),
         ),
     ];
     for (digit, ids) in ids {
         for (row, id) in ids.iter().enumerate() {
             let mut app = app_of(&f);
-            let mut keys = vec![k(digit)];
+            let mut keys = typed(&keys_to(digit));
             keys.extend(std::iter::repeat_n(key(KeyCode::Down), row));
             keys.push(key(KeyCode::Enter));
             press_all(&mut app, keys);
             let open = app
                 .tickets
                 .last()
-                .unwrap_or_else(|| panic!("{digit} row {row}"));
-            assert_eq!(&open.id, id, "{digit} row {row}");
+                .unwrap_or_else(|| panic!("{digit:?} row {row}"));
+            assert_eq!(&open.id, id, "{digit:?} row {row}");
             // The ticket names its record: the old detail's text did.
             let screen = screen_of(&render(&app, 170, 40, false));
             assert!(screen.contains(id.as_str()), "{id}: {screen}");
@@ -487,7 +180,7 @@ fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_row
         }
         // Down past the last row stays on it.
         let mut app = app_of(&f);
-        let mut keys = vec![k(digit)];
+        let mut keys = typed(&keys_to(digit));
         keys.extend(std::iter::repeat_n(key(KeyCode::Down), ids.len() + 5));
         keys.push(key(KeyCode::Enter));
         press_all(&mut app, keys);
@@ -502,15 +195,13 @@ fn enter_opens_the_detail_of_the_selected_row_and_the_selection_stays_on_the_row
 fn the_pages_say_so_when_there_is_nothing_to_list() {
     let f = Fixture::empty();
     for (digit, title) in [
-        ("3", "Initiatives"),
-        ("6", "Drives"),
-        ("7", "Notes"),
-        ("8", "Decisions"),
-        ("9", "Questions"),
+        (Page::Initiatives, "Initiatives"),
+        (Page::Drives, "Drives"),
+        (Page::Decisions, "Decisions"),
     ] {
-        let screen = page(&f, digit, 120);
-        assert!(lines_of(&screen)[1].contains(title), "{screen}");
-        assert!(screen.contains("Nothing here yet."), "{digit}:\n{screen}");
+        let screen = page(&f, &keys_to(digit), 120);
+        assert!(lines_of(&screen)[2].contains(title), "{screen}");
+        assert!(screen.contains("Nothing here yet."), "{digit:?}:\n{screen}");
     }
 }
 
@@ -558,8 +249,12 @@ fn v_and_x_on_a_proposed_decision_confirm_as_on_inbox_and_write_the_same_records
         let asked_there = line_with(&play(&inbox, from_inbox.clone()), "[y] run");
         // From the Decisions page, from its row and from its ticket.
         for keys in [
-            vec![typed("8"), vec![k(key_of)]],
-            vec![typed("8"), vec![key(KeyCode::Enter)], vec![k(key_of)]],
+            vec![typed(&keys_to(Page::Decisions)), vec![k(key_of)]],
+            vec![
+                typed(&keys_to(Page::Decisions)),
+                vec![key(KeyCode::Enter)],
+                vec![k(key_of)],
+            ],
         ] {
             let f = acting();
             let keys: Vec<_> = keys.into_iter().flatten().collect();
@@ -584,7 +279,7 @@ fn v_and_x_on_a_proposed_decision_confirm_as_on_inbox_and_write_the_same_records
             &f,
             Actor::Human,
             true,
-            keys_of(&[typed("8"), vec![k(key_of)]]),
+            keys_of(&[typed(&keys_to(Page::Decisions)), vec![k(key_of)]]),
         );
         assert!(!screen.contains("[y] run"), "{screen}");
     }
@@ -597,7 +292,8 @@ fn a_on_an_open_question_confirms_as_on_inbox_and_writes_the_same_record() {
     let asked_there = line_with(&play(&inbox, from_inbox), "[y] run");
     for ticket in [false, true] {
         let f = acting();
-        let mut keys = typed("9");
+        // Questions are answered from the Inbox: its row, and the ticket it opens.
+        let mut keys = typed("2");
         if ticket {
             keys.push(key(KeyCode::Enter));
         }
@@ -621,12 +317,15 @@ fn a_on_an_open_question_confirms_as_on_inbox_and_writes_the_same_record() {
 }
 
 #[test]
-fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
+fn an_act_key_binds_only_the_record_it_names_on_initiatives_drives_and_decisions() {
     let f = ledger();
     let before = refs(&f);
     // Decisions: the first row is accepted, the last proposed.
     for act in ['v', 'x', 'a', 'u', 'd', 'h'] {
-        let screen = play(&f, keys_of(&[typed("8"), vec![k(act)]]));
+        let screen = play(
+            &f,
+            keys_of(&[typed(&keys_to(Page::Decisions)), vec![k(act)]]),
+        );
         assert!(
             !screen.contains("[y] run"),
             "{act} on an accepted decision:\n{screen}"
@@ -636,7 +335,11 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     for act in ['a', 'u', 'd', 'h'] {
         let screen = play(
             &f,
-            keys_of(&[typed("8"), to_proposed.clone(), vec![k(act)]]),
+            keys_of(&[
+                typed(&keys_to(Page::Decisions)),
+                to_proposed.clone(),
+                vec![k(act)],
+            ]),
         );
         assert!(
             !screen.contains("[y] run"),
@@ -647,48 +350,24 @@ fn an_act_key_binds_only_the_record_it_names_on_each_ledger_page() {
     for act in ['v', 'x'] {
         let screen = play(
             &f,
-            keys_of(&[typed("8"), to_proposed.clone(), vec![k(act)]]),
+            keys_of(&[
+                typed(&keys_to(Page::Decisions)),
+                to_proposed.clone(),
+                vec![k(act)],
+            ]),
         );
         assert!(screen.contains("[y] run"), "{act} on DEC-0001:\n{screen}");
     }
-    // Questions: the first row is answered, the second open; no other key acts.
-    let screen = play(&f, keys_of(&[typed("9"), typed("a")]));
-    assert!(
-        !screen.contains("answer QST"),
-        "a on an answered question:\n{screen}"
-    );
-    let down = vec![key(KeyCode::Down)];
-    let screen = play(&f, keys_of(&[typed("9"), down.clone(), typed("a")]));
-    assert!(
-        screen.contains("answer QST-0004"),
-        "a on an open question:\n{screen}"
-    );
-    for act in ['v', 'x', 'u', 'd', 'h'] {
-        let screen = play(&f, keys_of(&[typed("9"), down.clone(), vec![k(act)]]));
-        assert!(
-            !screen.contains("[y] run"),
-            "{act} on a question:\n{screen}"
-        );
-        // The row shows the command that answers it, but no input line is open.
-        assert!(!screen.contains("Enter submits"), "{act}:\n{screen}");
-    }
-    // The first row of Initiatives (abandoned) and of Drives has no act key at all; that
-    // of Notes is an acknowledged alert, which only `x` acts on (MIS-0119), and `x` is
-    // tried last, since carrying it out writes.
-    for (digit, acts) in [("3", "avxudh"), ("6", "avxudh"), ("7", "avudh")] {
-        for act in acts.chars() {
-            let screen = play(&f, keys_of(&[typed(digit), vec![k(act), k('y')]]));
+    // The first row of Initiatives (abandoned) and of Drives has no act key at all.
+    for page in [Page::Initiatives, Page::Drives] {
+        for act in "avxudh".chars() {
+            let screen = play(&f, keys_of(&[typed(&keys_to(page)), vec![k(act), k('y')]]));
             assert!(
                 !screen.contains("[y] run"),
-                "{act} on page {digit}:\n{screen}"
+                "{act} on page {page:?}:\n{screen}"
             );
         }
     }
-    let screen = play(&f, keys_of(&[typed("7"), vec![k('x')]]));
-    assert!(
-        screen.contains("minifactory note close ALR-0003  [y] run"),
-        "{screen}"
-    );
     assert_eq!(refs(&f), before, "nothing was written");
 }
 

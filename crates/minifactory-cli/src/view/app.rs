@@ -3,20 +3,17 @@
 use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
-use minifactory_model::{
-    DecisionStatus, InitiativeStatus, MissionState, NumberedId, Resolution, SessionState, Timestamp,
-};
+use minifactory_model::{MissionState, NumberedId, Resolution, SessionState, Timestamp};
 
 use super::Context;
-use super::act::Act;
+use super::act::{Act, Record, acts_on, is_act_key};
 use super::editor::{Done, Editor};
-use super::ledger::{
-    DecisionRow, DriveRow, InitiativeRow, NoteRow, QuestionRow, decisions, drives, initiatives,
-    notes, questions,
-};
+use super::ledger::{DecisionRow, DriveRow, InitiativeRow, decisions, drives, initiatives};
 use super::look::Look;
 use super::model::Snapshot;
-use super::pages::{Layout, MissionCard, Page, SessionCard, inbox, missions, sessions};
+use super::pages::{
+    Layout, MissionCard, MissionColumn, Page, SessionCard, inbox, missions, sessions,
+};
 use super::saved::SavedViews;
 use super::selector::{Choice, ProjectList};
 use super::settings::{Refusal, Settings, Values};
@@ -24,12 +21,14 @@ use super::theme::{Depth, Theme};
 use super::ticket::{Kind as TicketKind, Ticket};
 use super::views::{
     View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives, filter_missions,
-    filter_notes, filter_questions, filter_sessions,
+    filter_sessions,
 };
 
-/// What a key asks for (DEC-0060).
+/// What a key asks for while browsing (DEC-0082).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
+    /// `<`: the focus moves between the sidebar and the content.
+    Focus,
     Up,
     Down,
     Left,
@@ -64,6 +63,8 @@ pub fn action(key: KeyEvent) -> Option<Action> {
         KeyCode::Char('r') if !ctrl => Some(Action::Refresh),
         KeyCode::Char('t') if !ctrl => Some(Action::Layout),
         KeyCode::Char('?') => Some(Action::Help),
+        // A terminal may send `<` with Shift: the character is what counts.
+        KeyCode::Char('<') if !ctrl => Some(Action::Focus),
         KeyCode::Char('q') if !ctrl => Some(Action::Quit),
         KeyCode::Char('c') if ctrl => Some(Action::Quit),
         // Every other key does nothing: the act keys are read before this.
@@ -86,45 +87,12 @@ pub enum Flow {
     Quit,
 }
 
-/// What an item is, for the acts DEC-0028 offers it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Question,
-    Draft,
-    Proposed,
-    Held,
-    Problem,
-    /// A done mission whose merge is still to do: the queue of `orchestrate` takes it, and
-    /// it can be held but not abandoned.
-    Queued,
-    /// A ready, running or review mission: held or abandoned.
-    Underway,
-    DraftInitiative,
-    ActiveInitiative,
-    RaisedAlert,
-    AcknowledgedAlert,
-    OpenRisk,
-}
-
-impl Kind {
-    /// The keys of the acts of this kind, with what each one does.
-    pub const fn keys(self) -> &'static [(char, &'static str)] {
-        match self {
-            Self::Question => &[('a', "answer")],
-            Self::Draft => &[('v', "validate"), ('x', "abandon")],
-            Self::Proposed => &[('v', "accept"), ('x', "reject")],
-            Self::Held => &[('u', "release"), ('x', "abandon")],
-            Self::Problem => &[('d', "done"), ('x', "abandoned")],
-            Self::Queued => &[('h', "hold")],
-            Self::Underway => &[('h', "hold"), ('x', "abandon")],
-            Self::DraftInitiative => &[('v', "activate"), ('x', "abandon")],
-            Self::ActiveInitiative => &[('d', "done"), ('x', "abandon")],
-            Self::RaisedAlert => &[('v', "acknowledge")],
-            // A raised alert cannot be closed: the model refuses it.
-            Self::AcknowledgedAlert => &[('x', "close")],
-            Self::OpenRisk => &[('v', "accept")],
-        }
-    }
+/// The record the act keys are for: what it is, and its state as the act table names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub id: String,
+    pub record: Record,
+    pub state: &'static str,
 }
 
 /// The result of an act: its command, and every line of what the command said.
@@ -203,10 +171,10 @@ pub enum Origin {
     Session,
     /// A row of Decisions: a proposed one is accepted or rejected.
     Decision,
-    /// A row of Questions: an open one is answered.
+    /// An open question, opened over the page: it is answered.
     Question,
-    /// A row of Initiatives, Drives or Notes: an initiative, an alert and a risk have acts
-    /// (DEC-0098), a drive and the other notes none.
+    /// A row of Initiatives or Drives, or a note opened over the page: an initiative, an
+    /// alert and a risk have acts (DEC-0098), a drive and the other notes none.
     Record,
 }
 
@@ -241,15 +209,8 @@ pub struct App {
     pub missions: Cursor,
     pub sessions: Cursor,
     pub drives: Cursor,
-    pub notes: Cursor,
     pub decisions: Cursor,
-    pub questions: Cursor,
-    pub settings_page: Cursor,
-    /// The Project page scrolls: its cursor is the first line shown.
-    pub project_page: Cursor,
-    /// The lines the Project page had room for when it was last drawn, to stop the scroll
-    /// at the last line.
-    pub project_room: std::cell::Cell<usize>,
+    pub preferences: Cursor,
     pub missions_layout: Layout,
     pub sessions_layout: Layout,
     /// The open tickets, the one on top last (DEC-0060).
@@ -272,14 +233,14 @@ pub struct App {
     /// The human's own views, kept in `views.toml`.
     pub saved: SavedViews,
     /// The view each page shows now, by its place among the page's views.
-    current: [usize; 7],
+    current: [usize; ViewPage::ALL.len()],
     /// The view editor, when its card is open.
     pub editor: Option<Editor>,
     /// Whether the view was started with `--read-only`, which a return home restores.
     own_read_only: bool,
     /// How many colours the terminal shows.
     pub depth: Depth,
-    /// The theme, the icon set and the switches of the Settings page.
+    /// The theme, the icon set and the switches of the Preferences page.
     pub look: Look,
     /// Where they are kept, in `view.toml`, with the layout of each page.
     pub settings: Settings,
@@ -329,12 +290,8 @@ impl App {
             missions: Cursor::default(),
             sessions: Cursor::default(),
             drives: Cursor::default(),
-            notes: Cursor::default(),
             decisions: Cursor::default(),
-            questions: Cursor::default(),
-            settings_page: Cursor::default(),
-            project_page: Cursor::default(),
-            project_room: std::cell::Cell::new(usize::MAX),
+            preferences: Cursor::default(),
             missions_layout: Layout::Board,
             sessions_layout: Layout::Board,
             tickets: Vec::new(),
@@ -347,7 +304,7 @@ impl App {
             chooser: None,
             viewing: None,
             saved: SavedViews::none(),
-            current: [0; 7],
+            current: [0; ViewPage::ALL.len()],
             editor: None,
             own_read_only: false,
             depth: Depth::Rich,
@@ -453,9 +410,7 @@ impl App {
                 .map(Vec::len)
                 .sum(),
             ViewPage::Drives => filter_drives(drives(&self.snapshot, now), view).len(),
-            ViewPage::Notes => filter_notes(notes(&self.snapshot, now), view).len(),
             ViewPage::Decisions => filter_decisions(decisions(&self.snapshot), view).len(),
-            ViewPage::Questions => filter_questions(questions(&self.snapshot, now), view).len(),
         }
     }
 
@@ -466,6 +421,20 @@ impl App {
             &self.current_view(ViewPage::Missions),
             &self.snapshot,
         )
+    }
+
+    /// How Missions shows its current view: as the human chose, but as a list when a
+    /// mission it keeps is off the board (DEC-0081).
+    pub fn missions_layout_shown(&self) -> Layout {
+        let off_board = self
+            .missions_shown()
+            .get(MissionColumn::ALL.len())
+            .is_some_and(|cards| !cards.is_empty());
+        if off_board {
+            Layout::List
+        } else {
+            self.missions_layout
+        }
     }
 
     /// The sessions of each column that the current view keeps.
@@ -490,34 +459,11 @@ impl App {
         )
     }
 
-    pub fn notes_shown(&self) -> Vec<NoteRow> {
-        filter_notes(
-            notes(&self.snapshot, self.now()),
-            &self.current_view(ViewPage::Notes),
-        )
-    }
-
     pub fn decisions_shown(&self) -> Vec<DecisionRow> {
         filter_decisions(
             decisions(&self.snapshot),
             &self.current_view(ViewPage::Decisions),
         )
-    }
-
-    pub fn questions_shown(&self) -> Vec<QuestionRow> {
-        filter_questions(
-            questions(&self.snapshot, self.now()),
-            &self.current_view(ViewPage::Questions),
-        )
-    }
-
-    /// Whether `d` is DEC-0028's act now, and so not the deletion of a view.
-    pub fn d_acts(&self) -> bool {
-        !self.read_only
-            && self.tickets.is_empty()
-            && self
-                .target()
-                .is_some_and(|(id, kind)| self.bound(&id, kind).iter().any(|(key, _)| *key == 'd'))
     }
 
     /// The same app, run where `context` says.
@@ -586,11 +532,8 @@ impl App {
             Page::Missions => &self.missions,
             Page::Sessions => &self.sessions,
             Page::Drives => &self.drives,
-            Page::Notes => &self.notes,
             Page::Decisions => &self.decisions,
-            Page::Questions => &self.questions,
-            Page::Project => &self.project_page,
-            Page::Settings => &self.settings_page,
+            Page::Preferences => &self.preferences,
         }
     }
 
@@ -602,11 +545,8 @@ impl App {
             Page::Missions => &mut self.missions,
             Page::Sessions => &mut self.sessions,
             Page::Drives => &mut self.drives,
-            Page::Notes => &mut self.notes,
             Page::Decisions => &mut self.decisions,
-            Page::Questions => &mut self.questions,
-            Page::Project => &mut self.project_page,
-            Page::Settings => &mut self.settings_page,
+            Page::Preferences => &mut self.preferences,
         }
     }
 
@@ -626,33 +566,25 @@ impl App {
                 Shape::List(inbox(&self.snapshot, now).len() + self.snapshot.running.len())
             }
             Page::Inbox => Shape::List(inbox(&self.snapshot, now).len()),
-            Page::Missions => columns(
-                self.missions_shown().iter().map(Vec::len).collect(),
-                self.missions_layout,
-            ),
+            Page::Missions => {
+                let layout = self.missions_layout_shown();
+                let shown = self.missions_shown();
+                let lens = shown.iter().map(Vec::len);
+                // The board has a column per state; a list holds the cards off the board too.
+                let lens = match layout {
+                    Layout::Board => lens.take(MissionColumn::ALL.len()).collect(),
+                    Layout::List => lens.collect(),
+                };
+                columns(lens, layout)
+            }
             Page::Sessions => columns(
                 self.sessions_shown().iter().map(Vec::len).collect(),
                 self.sessions_layout,
             ),
             Page::Initiatives => Shape::List(self.initiatives_shown().len()),
             Page::Drives => Shape::List(self.drives_shown().len()),
-            Page::Notes => Shape::List(self.notes_shown().len()),
             Page::Decisions => Shape::List(self.decisions_shown().len()),
-            Page::Questions => Shape::List(self.questions_shown().len()),
-            Page::Project => {
-                let lines = self
-                    .snapshot
-                    .project
-                    .as_ref()
-                    .map_or(0, |project| project.lines().len());
-                // The first line shown runs from 0 to the one that leaves the window full.
-                Shape::List(
-                    lines
-                        .saturating_sub(self.project_room.get())
-                        .saturating_add(1),
-                )
-            }
-            Page::Settings => Shape::List(super::settings_draw::ROWS),
+            Page::Preferences => Shape::List(super::preferences_draw::ROWS),
         }
     }
 
@@ -690,7 +622,7 @@ impl App {
             Page::Missions => {
                 let columns = self.missions_shown();
                 let flat: Vec<_> = columns.iter().flatten().collect();
-                let index = match self.missions_layout {
+                let index = match self.missions_layout_shown() {
                     Layout::Board => at(&columns.iter().map(Vec::len).collect::<Vec<_>>())?,
                     Layout::List => cursor.list,
                 };
@@ -719,19 +651,11 @@ impl App {
                 .drives_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Record)),
-            Page::Notes => self
-                .notes_shown()
-                .get(cursor.list)
-                .map(|row| picked(&row.id, Origin::Record)),
             Page::Decisions => self
                 .decisions_shown()
                 .get(cursor.list)
                 .map(|row| picked(&row.id, Origin::Decision)),
-            Page::Questions => self
-                .questions_shown()
-                .get(cursor.list)
-                .map(|row| picked(&row.id, Origin::Question)),
-            Page::Project | Page::Settings => None,
+            Page::Preferences => None,
         }
     }
 
@@ -790,7 +714,21 @@ impl App {
                 if self.page_key(key) {
                     return Flow::Continue;
                 }
-                action(key).map_or(Flow::Continue, |action| self.handle(action))
+                match action(key) {
+                    Some(action) => self.handle(action),
+                    None => {
+                        // A letter nothing took: the key line says why it did nothing.
+                        if let KeyCode::Char(c) = key.code
+                            && c.is_ascii_alphabetic()
+                            && !key
+                                .modifiers
+                                .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+                        {
+                            self.result = Some(self.unbound(c));
+                        }
+                        Flow::Continue
+                    }
+                }
             }
         }
     }
@@ -834,8 +772,8 @@ impl App {
         Flow::Continue
     }
 
-    /// A key of the saved views, on a page that has them: `]` and `f` show the next view,
-    /// `[` the previous one, `n` makes a view, `e` edits one and `d` deletes it (DEC-0061).
+    /// A key of the saved views, on a page that has them: `n` makes a view, `e` edits one
+    /// and `d` deletes it (DEC-0061). Tab and Shift-Tab move between them (DEC-0082).
     /// Nothing under an open ticket, and nothing from the sidebar.
     fn view_key(&mut self, key: KeyEvent) -> bool {
         if !self.tickets.is_empty() || self.focus != Focus::Content {
@@ -854,8 +792,6 @@ impl App {
             return false;
         };
         match c {
-            ']' | 'f' => self.step_view(page, true),
-            '[' => self.step_view(page, false),
             'n' => self.start_editor(page, None),
             'e' => self.start_editor(page, Some(())),
             'd' => self.delete_view(page),
@@ -996,19 +932,23 @@ impl App {
         }
     }
 
-    /// A page key in browsing, a digit or `,`: it closes every open ticket and shows the
-    /// page it names, Project on `0`.
+    /// A digit in browsing: it closes every open ticket and shows the page it names
+    /// (DEC-0076). A page not built yet opens nothing, and the key line says so.
     fn page_key(&mut self, key: KeyEvent) -> bool {
         let KeyCode::Char(c) = key.code else {
             return false;
         };
-        if !(c.is_ascii_digit() || c == ',') || !key.modifiers.is_empty() {
+        if !c.is_ascii_digit() || !key.modifiers.is_empty() {
             return false;
         }
-        if let Some(page) = Page::from_key(c) {
-            self.tickets.clear();
-            self.page = page;
-            self.focus = Focus::Content;
+        match super::pages::slot_of_key(c).map(|slot| (slot.name, slot.page)) {
+            Some((_, Some(page))) => {
+                self.tickets.clear();
+                self.page = page;
+                self.focus = Focus::Content;
+            }
+            Some((name, None)) => self.result = Some(format!("{c} {name}: not built yet")),
+            None => self.result = Some(format!("{c} opens no page")),
         }
         true
     }
@@ -1048,7 +988,8 @@ impl App {
         self.mode = Mode::Typing(typing);
     }
 
-    /// The mode an act key starts, when it is bound for the item it is pressed on.
+    /// The mode an act key starts, when the act table binds it for the record it is
+    /// pressed on.
     fn begin(&self, key: KeyEvent) -> Option<Mode> {
         if self.read_only || !key.modifiers.is_empty() {
             return None;
@@ -1058,10 +999,18 @@ impl App {
         };
         // On a mission's ticket `a` answers the mission's oldest open question, whatever
         // else the mission is for the acts.
-        let (id, kind) = match (c, self.oldest_open_question()) {
-            ('a', Some(question)) => (question, Kind::Question),
+        let target = match (c, self.oldest_open_question()) {
+            ('a', Some(question)) => Target {
+                id: question,
+                record: Record::Question,
+                state: "open",
+            },
             _ => self.target()?,
         };
+        if !self.bound(&target).iter().any(|(key, _)| *key == c) {
+            return None;
+        }
+        let Target { id, record, state } = target;
         let ask = |ask| {
             Some(Mode::Typing(Typing {
                 ask,
@@ -1076,46 +1025,76 @@ impl App {
             }))
         };
         let confirm = |act| Some(Mode::Confirm(act));
-        if !self.bound(&id, kind).iter().any(|(key, _)| *key == c) {
-            return None;
-        }
-        match (kind, c) {
-            (Kind::Question, 'a') => ask(Ask::Answer),
-            (Kind::Queued | Kind::Underway, 'h') => ask(Ask::Hold),
-            (Kind::Draft, 'v') => confirm(Act::Ready { id }),
-            (Kind::Proposed, 'v') => confirm(Act::Accept { id }),
-            (Kind::Proposed, 'x') => confirm(Act::Reject { id }),
-            (Kind::Held, 'u') => confirm(Act::Release { id }),
-            (Kind::Draft | Kind::Held | Kind::Underway, 'x') => confirm(Act::AbandonMission { id }),
-            (Kind::Problem, 'd') => confirm(Act::Resolve {
+        match (record, c) {
+            (Record::Question, 'a') => ask(Ask::Answer),
+            (Record::Mission, 'h') => ask(Ask::Hold),
+            (Record::Mission, 'v') if state == "problem" => confirm(Act::Resolve {
                 id,
                 resolution: Resolution::Done,
             }),
-            (Kind::Problem, 'x') => confirm(Act::Resolve {
+            (Record::Mission, 'v') => confirm(Act::Ready { id }),
+            (Record::Mission, 'u') => confirm(Act::Release { id }),
+            (Record::Mission, 'x') if state == "problem" => confirm(Act::Resolve {
                 id,
                 resolution: Resolution::Abandoned,
             }),
-            (Kind::DraftInitiative, 'v') => confirm(Act::Activate { id }),
-            (Kind::ActiveInitiative, 'd') => confirm(Act::Finish { id }),
-            (Kind::DraftInitiative | Kind::ActiveInitiative, 'x') => {
-                confirm(Act::AbandonInitiative { id })
-            }
-            (Kind::RaisedAlert, 'v') => confirm(Act::Acknowledge { id }),
-            (Kind::AcknowledgedAlert, 'x') => confirm(Act::Close { id }),
-            (Kind::OpenRisk, 'v') => confirm(Act::AcceptRisk { id }),
-            // A key this kind does not bind does nothing.
+            (Record::Mission, 'x') => confirm(Act::AbandonMission { id }),
+            (Record::Decision, 'v') => confirm(Act::Accept { id }),
+            (Record::Decision, 'x') => confirm(Act::Reject { id }),
+            (Record::Initiative, 'v') if state == "active" => confirm(Act::Finish { id }),
+            (Record::Initiative, 'v') => confirm(Act::Activate { id }),
+            (Record::Initiative, 'x') => confirm(Act::AbandonInitiative { id }),
+            (Record::Alert, 'v') => confirm(Act::Acknowledge { id }),
+            (Record::Alert, 'x') => confirm(Act::Close { id }),
+            (Record::Risk, 'v') => confirm(Act::AcceptRisk { id }),
+            // A row of the table with no act here would be a fault of the table: nothing.
             _ => None,
         }
     }
 
-    /// The keys bound for `id` of `kind`: the kind's own, less `x abandon` of a mission
-    /// that a live session works on, as the command refuses it (`mission::live_session`),
-    /// judged at the time of the last reading.
-    fn bound(&self, id: &str, kind: Kind) -> Vec<(char, &'static str)> {
-        let mut keys = kind.keys().to_vec();
-        // Only these kinds abandon a mission through the command that checks the session;
-        // any other kind, present or future, keeps its keys.
-        if matches!(kind, Kind::Draft | Kind::Held | Kind::Underway) && self.live_session(id) {
+    /// What the key line says of a letter that nothing took: the act table does not bind
+    /// it on this record in this state, or binds no act at all here.
+    fn unbound(&self, c: char) -> String {
+        if self.read_only && is_act_key(c) {
+            return format!("{c} does nothing: the view is read-only");
+        }
+        let Some(target) = self.target() else {
+            return format!("{c} does nothing here");
+        };
+        let states: Vec<&str> = super::act::ACTS
+            .iter()
+            .filter(|act| act.record == target.record && act.key == c)
+            .flat_map(|act| act.states.iter().copied())
+            .collect();
+        if states.is_empty() {
+            format!("{c} does nothing on {}", target.id)
+        } else if target.record == Record::Mission
+            && c == 'x'
+            && states.contains(&target.state)
+            && self.live_session(&target.id)
+        {
+            format!("x does nothing on {}: a session works on it", target.id)
+        } else {
+            format!(
+                "{c} does nothing on {}, which is {}: it acts when {}",
+                target.id,
+                target.state,
+                states.join(", ")
+            )
+        }
+    }
+
+    /// The keys bound for `target`: its rows of the act table, less `x abandon` of a
+    /// mission that a live session works on, as the command refuses it
+    /// (`mission::live_session`), judged at the time of the last reading.
+    fn bound(&self, target: &Target) -> Vec<(char, &'static str)> {
+        let mut keys: Vec<(char, &'static str)> = acts_on(target.record, target.state)
+            .map(|act| (act.key, act.label))
+            .collect();
+        if target.record == Record::Mission
+            && target.state != "problem"
+            && self.live_session(&target.id)
+        {
             keys.retain(|(key, _)| *key != 'x');
         }
         keys
@@ -1136,70 +1115,74 @@ impl App {
         })
     }
 
-    /// The kind a mission is for the acts, from its state: the same wherever it is picked.
-    fn mission_kind(&self, id: &str) -> Option<Kind> {
+    /// A mission's state as the act table names it: its own, or `queued` when it is done
+    /// and its merge is still to do, which is when the queue takes it.
+    fn mission_state(&self, id: &str) -> Option<&'static str> {
         let mission = self.snapshot.missions.get(id)?;
-        match mission.state {
-            MissionState::Draft => Some(Kind::Draft),
-            MissionState::Held => Some(Kind::Held),
-            MissionState::Problem => Some(Kind::Problem),
-            MissionState::Ready | MissionState::Running | MissionState::Review => {
-                Some(Kind::Underway)
-            }
-            // Held while its merge is still to do, which is when the queue takes it.
-            MissionState::Done => self
-                .snapshot
+        let queued = || {
+            self.snapshot
                 .queued
                 .iter()
                 .any(|queued| queued.mission.id.to_string() == id)
-                .then_some(Kind::Queued),
-            MissionState::Abandoned => None,
-        }
+        };
+        Some(match mission.state {
+            MissionState::Done if queued() => "queued",
+            MissionState::Draft
+            | MissionState::Ready
+            | MissionState::Running
+            | MissionState::Review
+            | MissionState::Done
+            | MissionState::Problem
+            | MissionState::Held
+            | MissionState::Abandoned => mission.state.as_str(),
+        })
     }
 
-    fn initiative_kind(&self, id: &str) -> Option<Kind> {
-        let initiative = self
-            .snapshot
-            .ledger
-            .initiatives
-            .iter()
-            .find(|initiative| initiative.id.to_string() == id)?;
-        match initiative.status {
-            InitiativeStatus::Draft => Some(Kind::DraftInitiative),
-            InitiativeStatus::Active => Some(Kind::ActiveInitiative),
-            InitiativeStatus::Done | InitiativeStatus::Abandoned => None,
-        }
-    }
-
-    /// The kind of an alert or a risk that waits on the human; the other notes have no act.
-    fn note_kind(&self, id: &str) -> Option<Kind> {
-        let note = self
-            .snapshot
-            .ledger
-            .notes
-            .iter()
-            .find(|note| note.id == id)?;
-        match (note.word, note.status) {
-            ("alert", "raised") => Some(Kind::RaisedAlert),
-            ("alert", "acknowledged") => Some(Kind::AcknowledgedAlert),
-            ("risk", "open") => Some(Kind::OpenRisk),
-            _ => None,
-        }
-    }
-
-    /// The kind of a mission, an initiative, an alert or a risk, from what the record is.
-    fn record_kind(&self, id: &str) -> Option<Kind> {
+    /// What `id` is for the act table, and its state, from the record itself.
+    fn record_of(&self, id: &str) -> Option<(Record, &'static str)> {
+        let ledger = &self.snapshot.ledger;
         match crate::ui::kind_word(id) {
-            "mission" => self.mission_kind(id),
-            "initiative" => self.initiative_kind(id),
-            "alert" | "risk" => self.note_kind(id),
+            "mission" => Some((Record::Mission, self.mission_state(id)?)),
+            "initiative" => ledger
+                .initiatives
+                .iter()
+                .find(|initiative| initiative.id.to_string() == id)
+                .map(|initiative| (Record::Initiative, initiative.status.as_str())),
+            "decision" => ledger
+                .decisions
+                .iter()
+                .find(|decision| decision.id.to_string() == id)
+                .map(|decision| (Record::Decision, decision.status.as_str())),
+            "question" => ledger
+                .questions
+                .iter()
+                .find(|question| question.id.to_string() == id)
+                .map(|question| {
+                    let state = if question.answer.is_none() {
+                        "open"
+                    } else {
+                        "answered"
+                    };
+                    (Record::Question, state)
+                }),
+            "alert" => ledger
+                .notes
+                .iter()
+                .find(|note| note.id == id)
+                .map(|note| (Record::Alert, note.status)),
+            "risk" => ledger
+                .notes
+                .iter()
+                .find(|note| note.id == id)
+                .map(|note| (Record::Risk, note.status)),
+            // Any other record has no act.
             _ => None,
         }
     }
 
-    /// The item the acts are for, and what it is: the one the open ticket shows, else the
-    /// selected one of the content.
-    fn target(&self) -> Option<(String, Kind)> {
+    /// The record the acts are for: the one the open ticket shows, else the selected one
+    /// of the content. A session has no act.
+    pub(super) fn target(&self) -> Option<Target> {
         let (id, origin) = match self.tickets.last() {
             Some(open) => (open.id.clone(), origin_of(open.kind)),
             None if self.focus == Focus::Content => {
@@ -1208,42 +1191,17 @@ impl App {
             }
             None => return None,
         };
-        let kind = match origin {
-            Origin::Inbox => match self.record_kind(&id) {
-                Some(kind) => kind,
-                None => self
-                    .snapshot
-                    .waiting
-                    .iter()
-                    .find(|waiting| waiting.row.id == id)
-                    .and_then(|waiting| match waiting.row.state_text() {
-                        "open" => Some(Kind::Question),
-                        "proposed" => Some(Kind::Proposed),
-                        // Anything else waits on nobody: there is no act.
-                        _ => None,
-                    })?,
-            },
-            Origin::Mission => self.mission_kind(&id)?,
-            Origin::Decision => self
-                .snapshot
-                .ledger
-                .decisions
-                .iter()
-                .find(|decision| decision.id.to_string() == id)
-                .filter(|decision| decision.status == DecisionStatus::Proposed)
-                .map(|_| Kind::Proposed)?,
-            Origin::Question => self
-                .snapshot
-                .ledger
-                .questions
-                .iter()
-                .find(|question| question.id.to_string() == id)
-                .filter(|question| question.answer.is_none())
-                .map(|_| Kind::Question)?,
-            Origin::Record => self.record_kind(&id)?,
-            Origin::Session => return None,
-        };
-        Some((id, kind))
+        match origin {
+            Origin::Session => None,
+            Origin::Inbox
+            | Origin::Mission
+            | Origin::Decision
+            | Origin::Question
+            | Origin::Record => {
+                let (record, state) = self.record_of(&id)?;
+                Some(Target { id, record, state })
+            }
+        }
     }
 
     /// The keys bound for the item now selected, with what each does: none when read-only.
@@ -1253,7 +1211,7 @@ impl App {
         }
         let mut keys = self
             .target()
-            .map_or_else(Vec::new, |(id, kind)| self.bound(&id, kind));
+            .map_or_else(Vec::new, |target| self.bound(&target));
         if self.oldest_open_question().is_some() && !keys.iter().any(|(key, _)| *key == 'a') {
             keys.insert(0, ('a', "answer"));
         }
@@ -1313,7 +1271,8 @@ impl App {
                 self.help = true;
                 return Flow::Continue;
             }
-            Action::Up
+            Action::Focus
+            | Action::Up
             | Action::Down
             | Action::Left
             | Action::Right
@@ -1335,19 +1294,19 @@ impl App {
         Flow::Continue
     }
 
-    /// The project's row: Enter lists the projects, Down goes to the first page, Tab to
-    /// the content.
+    /// The project's row: Enter or Right lists the projects, Down goes to the first page,
+    /// `<` to the content.
     fn handle_project(&mut self, action: Action) -> Flow {
         match action {
-            Action::Enter => return Flow::Projects,
+            Action::Enter | Action::Right => return Flow::Projects,
             Action::Down => {
                 self.page = Page::ALL.first().copied().unwrap_or(self.page);
                 self.focus = Focus::Sidebar;
             }
-            Action::Tab => self.focus = Focus::Content,
+            Action::Focus => self.focus = Focus::Content,
             Action::Up
             | Action::Left
-            | Action::Right
+            | Action::Tab
             | Action::BackTab
             | Action::Esc
             | Action::Layout
@@ -1358,16 +1317,23 @@ impl App {
         Flow::Continue
     }
 
+    /// The sidebar: Up and Down move, the page shown as the selection moves; Right, Enter
+    /// and `<` give the focus to the content.
     fn handle_sidebar(&mut self, action: Action) {
-        let at = self.page.index();
-        let shown = |index: usize| Page::ALL.get(index).copied().unwrap_or(self.page);
+        let pages = super::pages::sidebar(&self.snapshot, self.page).pages();
+        let at = pages
+            .iter()
+            .position(|page| *page == self.page)
+            .unwrap_or(0);
+        let shown = |index: usize| pages.get(index).copied().unwrap_or(self.page);
         match action {
             // Up from the first entry reaches the project's row, where the view has one.
             Action::Up if at == 0 && self.context.selector => self.focus = Focus::Project,
             Action::Up => self.page = shown(at.saturating_sub(1)),
             Action::Down => self.page = shown(at + 1),
-            Action::Tab | Action::Enter | Action::Right => self.focus = Focus::Content,
+            Action::Focus | Action::Enter | Action::Right => self.focus = Focus::Content,
             Action::Left
+            | Action::Tab
             | Action::BackTab
             | Action::Esc
             | Action::Layout
@@ -1377,28 +1343,40 @@ impl App {
         }
     }
 
+    /// Whether Left at the selection leaves the content: in a list, or in the first column
+    /// of a board.
+    fn at_left_edge(&self) -> bool {
+        match self.shape(self.page) {
+            Shape::List(_) => true,
+            Shape::Board(_) => self.cursor().col == 0,
+        }
+    }
+
     fn handle_content(&mut self, action: Action) {
         match action {
             Action::Up => self.move_row(false),
             Action::Down => self.move_row(true),
+            Action::Left if self.at_left_edge() => self.focus = Focus::Sidebar,
             Action::Left => self.move_col(false),
             Action::Right => self.move_col(true),
-            Action::Tab => self.focus = Focus::Sidebar,
-            Action::Enter if self.page == Page::Settings => self.apply_row(),
+            Action::Focus => self.focus = Focus::Sidebar,
+            Action::Tab | Action::BackTab => {
+                if let Some(page) = ViewPage::of(self.page) {
+                    self.step_view(page, action == Action::Tab);
+                }
+            }
+            Action::Enter if self.page == Page::Preferences => self.apply_row(),
             Action::Enter => self.open(),
             Action::Layout => match self.page {
                 Page::Missions | Page::Sessions => self.switch_layout(),
                 Page::Home
                 | Page::Inbox
                 | Page::Initiatives
-                | Page::Drives
-                | Page::Notes
                 | Page::Decisions
-                | Page::Questions
-                | Page::Project
-                | Page::Settings => {}
+                | Page::Drives
+                | Page::Preferences => {}
             },
-            Action::BackTab | Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
+            Action::Esc | Action::Quit | Action::Refresh | Action::Help => {}
         }
         self.clamp();
     }
@@ -1445,12 +1423,9 @@ impl App {
             Page::Home
             | Page::Inbox
             | Page::Initiatives
-            | Page::Drives
-            | Page::Notes
             | Page::Decisions
-            | Page::Questions
-            | Page::Project
-            | Page::Settings => return,
+            | Page::Drives
+            | Page::Preferences => return,
         }
         if self.read_only || self.settings.refusal().is_some() {
             return;
@@ -1462,7 +1437,7 @@ impl App {
         }
     }
 
-    /// Enter on a row of the Settings page: a theme applies at once, a switch toggles and
+    /// Enter on a row of the Preferences page: a theme applies at once, a switch toggles and
     /// Icons cycles. The change is kept in `view.toml`, or refused with one line.
     fn apply_row(&mut self) {
         if let Some(line) = self.settings_refusal() {
@@ -1470,7 +1445,7 @@ impl App {
             return;
         }
         let mut look = self.look;
-        let said = match self.cursor_of(Page::Settings).list {
+        let said = match self.cursor_of(Page::Preferences).list {
             at @ 0..=5 => {
                 let Some(theme) = Theme::ALL.get(at).copied() else {
                     return;
@@ -1585,7 +1560,7 @@ impl App {
             }
             Action::Left => ticket.left(),
             Action::Right => ticket.right(),
-            Action::Layout | Action::Quit | Action::Refresh | Action::Help => {}
+            Action::Focus | Action::Layout | Action::Quit | Action::Refresh | Action::Help => {}
         }
     }
 

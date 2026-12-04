@@ -9,8 +9,8 @@ use super::act_tests::acting;
 use super::icons::IconSet;
 use super::model::{Section, count, read};
 use super::pages::{
-    MissionColumn, Page, SessionColumn, counts, inbox, mission_column, mission_glyph, missions,
-    running_now, session_column, sessions, sidebar,
+    Line, MissionColumn, Page, SessionColumn, counts, inbox, mission_column, mission_glyph,
+    missions, running_now, session_column, sessions, sidebar,
 };
 use super::tests::{Fixture, seeded};
 
@@ -18,16 +18,17 @@ fn at(seconds: u64) -> Timestamp {
     Timestamp::from_unix_seconds(seconds)
 }
 
-/// DEC-0060's board of missions and the prototype's glyphs, one row per state.
-const MISSION_TABLE: [(MissionState, MissionColumn, &str); 8] = [
-    (MissionState::Draft, MissionColumn::Draft, "◌"),
-    (MissionState::Ready, MissionColumn::Ready, "○"),
-    (MissionState::Running, MissionColumn::InProgress, "◍"),
-    (MissionState::Review, MissionColumn::InReview, "◉"),
-    (MissionState::Done, MissionColumn::Done, "●"),
-    (MissionState::Problem, MissionColumn::InProgress, "✕"),
-    (MissionState::Held, MissionColumn::InProgress, "‖"),
-    (MissionState::Abandoned, MissionColumn::Done, "⊘"),
+/// DEC-0060's board of missions and the prototype's glyphs, one row per state. Abandoned
+/// is off the board (DEC-0081).
+const MISSION_TABLE: [(MissionState, Option<MissionColumn>, &str); 8] = [
+    (MissionState::Draft, Some(MissionColumn::Draft), "◌"),
+    (MissionState::Ready, Some(MissionColumn::Ready), "○"),
+    (MissionState::Running, Some(MissionColumn::InProgress), "◍"),
+    (MissionState::Review, Some(MissionColumn::InReview), "◉"),
+    (MissionState::Done, Some(MissionColumn::Done), "●"),
+    (MissionState::Problem, Some(MissionColumn::InProgress), "✕"),
+    (MissionState::Held, Some(MissionColumn::InProgress), "‖"),
+    (MissionState::Abandoned, None, "⊘"),
 ];
 
 #[test]
@@ -70,7 +71,8 @@ fn the_missions_board_puts_each_mission_in_its_column_with_its_state_glyph() {
     let f = every_state();
     let snapshot = read(&f.store, f.now).expect("reads");
     let columns = missions(&snapshot, f.now);
-    assert_eq!(columns.len(), MissionColumn::ALL.len());
+    // The five columns, then the missions off the board.
+    assert_eq!(columns.len(), MissionColumn::ALL.len() + 1);
     let mut states = std::collections::BTreeSet::new();
     for (index, cards) in columns.iter().enumerate() {
         for card in cards {
@@ -78,13 +80,18 @@ fn the_missions_board_puts_each_mission_in_its_column_with_its_state_glyph() {
                 .iter()
                 .find(|(state, _, _)| *state == card.state)
                 .expect("a row");
-            assert_eq!(MissionColumn::ALL.get(index), Some(column), "{}", card.id);
+            assert_eq!(
+                MissionColumn::ALL.get(index).copied(),
+                *column,
+                "{}",
+                card.id
+            );
             assert_eq!(card.column, *column, "{}", card.id);
             assert_eq!(mission_glyph(card.state).glyph(IconSet::Unicode), *glyph);
             states.insert(card.state.as_str());
         }
     }
-    // Every state is on the board, and every mission is on it once.
+    // Every state is listed, and every mission once.
     assert_eq!(states.len(), MissionState::ALL.len(), "{states:?}");
     assert_eq!(
         columns.iter().map(Vec::len).sum::<usize>(),
@@ -257,7 +264,7 @@ fn every_session_end_lands_in_its_column() {
 fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
     let f = seeded();
     let snapshot = read(&f.store, f.now).expect("reads");
-    let side = sidebar(&snapshot);
+    let side = sidebar(&snapshot, Page::Home);
     let n = counts(&snapshot);
     // What "Running now" lists, the stale session of the fixture included.
     assert_eq!(side.running, running_now(&snapshot, snapshot.read_at).len());
@@ -268,38 +275,29 @@ fn the_sidebar_and_home_count_what_status_and_the_overview_count() {
     // Done and abandoned are the one count of `status` told apart.
     assert_eq!(n.done + n.abandoned, count(&snapshot, Section::Done));
     let entries: Vec<(Page, Option<usize>)> = side
-        .top
+        .lines
         .iter()
-        .chain(&side.workshop)
-        .chain(&side.ledger)
-        .map(|entry| (entry.page, entry.count))
+        .filter_map(|line| match line {
+            Line::Entry(entry) => Some((entry.page, entry.count)),
+            Line::Blank | Line::Title(_) => None,
+        })
+        .collect();
+    // The Inbox counts its records, each once (DEC-0083).
+    let records: std::collections::BTreeSet<String> = inbox(&snapshot, snapshot.read_at)
+        .into_iter()
+        .map(|row| row.id)
         .collect();
     assert_eq!(
         entries,
         [
             (Page::Home, None),
-            (Page::Inbox, Some(n.need)),
+            (Page::Inbox, Some(records.len())),
             (Page::Initiatives, Some(snapshot.ledger.initiatives.len())),
+            (Page::Decisions, Some(snapshot.ledger.decisions.len())),
             (Page::Missions, Some(snapshot.missions.len())),
             (Page::Sessions, Some(snapshot.sessions.len())),
             (Page::Drives, Some(snapshot.ledger.drives.len())),
-            (
-                Page::Notes,
-                Some(snapshot.ledger.notes.iter().filter(|n| n.live).count())
-            ),
-            (Page::Decisions, Some(snapshot.ledger.decisions.len())),
-            (
-                Page::Questions,
-                Some(
-                    snapshot
-                        .ledger
-                        .questions
-                        .iter()
-                        .filter(|q| q.answer.is_none())
-                        .count()
-                )
-            ),
-            (Page::Project, None),
+            (Page::Preferences, None),
         ]
     );
 }
@@ -309,7 +307,6 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
     let f = seeded();
     f.initiative("Typed notes", vec![]);
     let session = minifactory_model::SessionId::new(1);
-    // A question that blocks nothing waits after everything else (DEC-0049).
     let free = f.ask_free(minifactory_model::MissionId::new(2), session, "Later?");
     let snapshot = read(&f.store, f.now).expect("reads");
     let rows = inbox(&snapshot, f.now);
@@ -325,10 +322,19 @@ fn the_inbox_lists_what_status_lists_in_its_order() {
     for kind in ["INI-0001", &free.to_string()] {
         assert!(ids.contains(&kind), "{kind} in {ids:?}");
     }
-    // The question that blocks nothing is the last, and counts once on its own.
-    assert_eq!(
-        ids.last().copied(),
-        Some(free.to_string().as_str()),
+    // A question that blocks nothing is still a question to the human: it comes with the
+    // questions, after those a mission is blocked on, and before every other kind
+    // (DEC-0083).
+    let free_at = ids
+        .iter()
+        .position(|id| *id == free.to_string())
+        .expect("listed");
+    assert!(
+        ids[..free_at].iter().all(|id| id.starts_with("QST-")),
+        "{ids:?}"
+    );
+    assert!(
+        ids[free_at + 1..].iter().all(|id| !id.starts_with("QST-")),
         "{ids:?}"
     );
     assert_eq!(
@@ -348,7 +354,7 @@ fn running_counts(f: &Fixture) -> (usize, usize, usize, usize, String) {
         .expect("a running line")
         .to_owned();
     (
-        sidebar(&snapshot).running,
+        sidebar(&snapshot, Page::Home).running,
         counts(&snapshot).running,
         running_now(&snapshot, snapshot.read_at).len(),
         snapshot.running_count(),

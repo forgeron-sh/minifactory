@@ -52,7 +52,7 @@ fn waiting() -> Repo {
 }
 
 #[test]
-fn status_lists_exactly_what_waits_on_a_human_oldest_first() {
+fn status_lists_exactly_what_waits_on_a_human_by_kind_then_oldest_first() {
     let repo = waiting();
     let run = repo.run(&["status", "--json"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -62,17 +62,19 @@ fn status_lists_exactly_what_waits_on_a_human_oldest_first() {
         .iter()
         .map(|item| item["id"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["MIS-0001", "DEC-0001", "MIS-0002", "DEC-0004"]);
+    // DEC-0083: the decisions, then the missions, the draft before the one at the human gate.
+    assert_eq!(ids, ["DEC-0001", "DEC-0004", "MIS-0002", "MIS-0001"]);
     let states: Vec<&str> = items
         .iter()
         .map(|item| item["state"].as_str().unwrap())
         .collect();
-    assert_eq!(states, ["problem", "proposed", "draft", "proposed"]);
+    assert_eq!(states, ["proposed", "proposed", "draft", "problem"]);
     let since: Vec<u64> = items
         .iter()
         .map(|item| item["since"].as_u64().unwrap())
         .collect();
-    assert!(since.windows(2).all(|pair| pair[0] < pair[1]), "{since:?}");
+    // Oldest first within a kind.
+    assert!(since[0] < since[1], "{since:?}");
     assert!(items.iter().all(|item| item["waits_for"].is_string()));
 
     // The text holds the same items, in the same order.
@@ -158,11 +160,12 @@ fn item_ids(items: &[Value]) -> Vec<&str> {
 }
 
 #[test]
-fn an_open_question_waits_between_older_and_newer_items() {
+fn an_open_question_waits_before_older_items() {
     let (repo, _) = with_a_question();
     let items = items(&repo);
-    assert_eq!(item_ids(&items), ["DEC-0001", "QST-0001", "MIS-0002"]);
-    let question = &items[1];
+    // DEC-0083: the questions come first, whatever their age.
+    assert_eq!(item_ids(&items), ["QST-0001", "DEC-0001", "MIS-0002"]);
+    let question = &items[0];
     assert_eq!(question["state"], "open");
     assert_eq!(question["waits_for"], "an answer");
     assert_eq!(question["mission"], "MIS-0001");
@@ -173,16 +176,19 @@ fn an_open_question_waits_between_older_and_newer_items() {
         .iter()
         .map(|item| item["since"].as_u64().unwrap())
         .collect();
-    assert!(since.windows(2).all(|pair| pair[0] < pair[1]), "{since:?}");
+    assert!(
+        since[0] > since[1],
+        "asked after the decision, listed before it"
+    );
 
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     // The items, then the line of counts.
     let lines = waits_lines(&run.stdout);
     assert_eq!(lines.len(), 3, "{}", run.stdout);
-    assert!(lines[0].contains("DEC-0001"), "{}", lines[0]);
+    assert!(lines[1].contains("DEC-0001"), "{}", lines[1]);
     for expected in ["QST-0001", "open", "an-answer", "Keep the old flag?"] {
-        assert!(lines[1].contains(expected), "{} lacks {expected}", lines[1]);
+        assert!(lines[0].contains(expected), "{} lacks {expected}", lines[0]);
     }
     assert!(!run.stdout.contains("two tools"), "{}", run.stdout);
     assert!(lines[2].contains("MIS-0002"), "{}", lines[2]);
@@ -368,11 +374,12 @@ fn with_an_alert() -> Repo {
 }
 
 #[test]
-fn a_raised_alert_waits_between_older_and_newer_items_with_its_command() {
+fn a_raised_alert_waits_before_the_decisions_and_missions_with_its_command() {
     let repo = with_an_alert();
     let items = items(&repo);
-    assert_eq!(item_ids(&items), ["DEC-0001", "ALR-0001", "MIS-0002"]);
-    let alert = &items[1];
+    // DEC-0083: an alert is a ticket, which comes before decisions and missions.
+    assert_eq!(item_ids(&items), ["ALR-0001", "DEC-0001", "MIS-0002"]);
+    let alert = &items[0];
     assert_eq!(alert["state"], "raised");
     assert_eq!(alert["waits_for"], "acknowledge");
     assert_eq!(alert["mission"], "MIS-0001");
@@ -386,7 +393,10 @@ fn a_raised_alert_waits_between_older_and_newer_items_with_its_command() {
         .iter()
         .map(|item| item["since"].as_u64().unwrap())
         .collect();
-    assert!(since.windows(2).all(|pair| pair[0] < pair[1]), "{since:?}");
+    assert!(
+        since[0] > since[1],
+        "raised after the decision, listed before it"
+    );
 
     let run = repo.run(&["status"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -396,9 +406,9 @@ fn a_raised_alert_waits_between_older_and_newer_items_with_its_command() {
         .position(|line| *line == "waits ALR-0001 raised acknowledge Disk almost full")
         .unwrap_or_else(|| panic!("no waits line for the alert in {}", run.stdout));
     assert_eq!(lines[at + 1], "next minifactory note acknowledge ALR-0001");
-    // Between the decision and the draft mission, in time order.
-    assert!(lines[at - 1].starts_with("next ") && lines[at - 2].contains("DEC-0001"));
-    assert!(lines[at + 2].contains("MIS-0002"), "{}", run.stdout);
+    // First, then the decision and the draft mission.
+    assert_eq!(at, 0, "{}", run.stdout);
+    assert!(lines[at + 2].contains("DEC-0001"), "{}", run.stdout);
     // The alert counts with the mission of its scope: MIS-0001, MIS-0002 and the decision.
     assert!(lines.contains(&"waiting 3"), "{}", run.stdout);
 }
@@ -450,9 +460,9 @@ fn no_other_note_waits_and_every_raised_alert_does() {
     let found = items(&repo);
     assert_eq!(
         item_ids(&found),
-        ["DEC-0001", "ALR-0001", "MIS-0002", "ALR-0002"]
+        ["ALR-0001", "ALR-0002", "DEC-0001", "MIS-0002"]
     );
-    assert!(found[3].get("mission").is_none(), "{}", found[3]);
+    assert!(found[1].get("mission").is_none(), "{}", found[1]);
     let run = repo.run(&["status"]);
     assert!(run.stdout.contains("waiting 4"), "{}", run.stdout);
     // A third at MIS-0001 counts with the first, which has that mission already.
@@ -499,16 +509,17 @@ fn with_non_blocking_questions() -> Repo {
 }
 
 #[test]
-fn a_non_blocking_question_waits_after_every_other_item_oldest_first() {
+fn a_non_blocking_question_waits_after_the_blocking_ones_oldest_first() {
     let repo = with_non_blocking_questions();
     let items = items(&repo);
+    // DEC-0083: the questions first, the blocking one before the free ones, then the rest.
     assert_eq!(
         item_ids(&items),
-        ["DEC-0001", "QST-0003", "MIS-0002", "QST-0001", "QST-0002"]
+        ["QST-0003", "QST-0001", "QST-0002", "DEC-0001", "MIS-0002"]
     );
     for (index, id, title) in [
-        (3, "QST-0001", "Could we later?"),
-        (4, "QST-0002", "Or this one?"),
+        (1, "QST-0001", "Could we later?"),
+        (2, "QST-0002", "Or this one?"),
     ] {
         let item = &items[index];
         assert_eq!(item["id"], id);
@@ -516,12 +527,12 @@ fn a_non_blocking_question_waits_after_every_other_item_oldest_first() {
         assert_eq!(item["waits_for"], "a non-blocking answer");
         assert_eq!(item["title"], title);
     }
-    assert_eq!(items[1]["waits_for"], "an answer");
+    assert_eq!(items[0]["waits_for"], "an answer");
     let since = |index: usize| items[index]["since"].as_u64().unwrap();
-    assert!(since(3) < since(4), "oldest first among themselves");
+    assert!(since(1) < since(2), "oldest first among themselves");
     assert!(
-        since(3) < since(0),
-        "asked before the decision, listed after it"
+        since(1) < since(0),
+        "asked before the blocking one, listed after it"
     );
 
     let run = repo.run(&["status"]);
@@ -552,7 +563,7 @@ fn a_non_blocking_question_waits_after_every_other_item_oldest_first() {
         .position(|line| line.starts_with("waits MIS-0002"))
         .unwrap();
     assert!(
-        decision < blocking && blocking < draft && draft < first,
+        blocking < first && second < decision && decision < draft,
         "{}",
         run.stdout
     );
@@ -567,7 +578,7 @@ fn an_answered_non_blocking_question_is_not_listed() {
     step(&repo.path, &["answer", "QST-0001", "yes"]);
     assert_eq!(
         item_ids(&items(&repo)),
-        ["DEC-0001", "QST-0003", "MIS-0002", "QST-0002"]
+        ["QST-0003", "QST-0002", "DEC-0001", "MIS-0002"]
     );
     let run = repo.run(&["status"]);
     assert!(!run.stdout.contains("QST-0001"), "{}", run.stdout);
@@ -579,7 +590,7 @@ fn an_answered_non_blocking_question_is_not_listed() {
 }
 
 #[test]
-fn a_human_question_at_the_project_waits_with_the_non_blocking_ones() {
+fn a_human_question_at_the_project_waits_as_a_non_blocking_one() {
     let repo = Repo::new();
     let store = repo.store();
     decision(&store, "Proposed");
@@ -592,8 +603,8 @@ fn a_human_question_at_the_project_waits_with_the_non_blocking_ones() {
     next_second();
     mission(&store, "Draft", 1);
     let items = items(&repo);
-    assert_eq!(item_ids(&items), ["DEC-0001", "MIS-0001", "QST-0001"]);
-    assert!(items[2].get("mission").is_none(), "{}", items[2]);
+    assert_eq!(item_ids(&items), ["QST-0001", "DEC-0001", "MIS-0001"]);
+    assert!(items[0].get("mission").is_none(), "{}", items[0]);
     let run = repo.run(&["status"]);
     assert!(
         run.stdout
@@ -716,7 +727,7 @@ fn an_active_a_done_and_an_abandoned_initiative_wait_on_nobody() {
 }
 
 #[test]
-fn a_draft_initiative_waits_before_a_non_blocking_question_asked_earlier() {
+fn a_draft_initiative_waits_after_the_questions_and_before_the_decisions() {
     let repo = with_non_blocking_questions();
     next_second();
     new_initiative(&repo.path, "Typed notes");
@@ -727,7 +738,7 @@ fn a_draft_initiative_waits_before_a_non_blocking_question_asked_earlier() {
     assert_eq!(
         ids,
         [
-            "DEC-0001", "QST-0003", "MIS-0002", "INI-0001", "QST-0001", "QST-0002"
+            "QST-0003", "QST-0001", "QST-0002", "INI-0001", "DEC-0001", "MIS-0002"
         ]
     );
     let run = repo.run(&["status"]);
@@ -738,7 +749,8 @@ fn a_draft_initiative_waits_before_a_non_blocking_question_asked_earlier() {
             .position(|line| line.starts_with(prefix))
             .unwrap_or_else(|| panic!("no {prefix} in\n{}", run.stdout))
     };
-    assert!(position("waits INI-0001") < position("waits QST-0001"));
+    assert!(position("waits QST-0001") < position("waits INI-0001"));
+    assert!(position("waits INI-0001") < position("waits DEC-0001"));
     // The decision, the blocking question, the draft mission, the initiative and the two
     // non-blocking questions each count once; the mission that asked counts for itself.
     assert!(run.stdout.contains("\nwaiting "), "{}", run.stdout);

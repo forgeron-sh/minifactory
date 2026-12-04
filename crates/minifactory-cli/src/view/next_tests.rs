@@ -20,7 +20,7 @@ use super::model::{Section, read};
 use super::pages::{Page, inbox};
 use super::screen_tests::{key, screen_of};
 use super::shell_tests::{app_of, press_all, render};
-use super::tests::{Fixture, seeded};
+use super::tests::{Fixture, seeded, shell_keys};
 use crate::actor::Actor;
 
 /// A raised alert on the project.
@@ -182,9 +182,15 @@ fn last_line(screen: &str) -> String {
     line.unwrap_or_default().trim().to_owned()
 }
 
-/// The page of `digit`, selecting `id` by moving down (every page but the boards).
+/// The page of `digit`, selecting `id` by moving down (every page but the boards). The
+/// questions (`9`) and the notes (`7`) have no page since DEC-0076: those waiting are on the
+/// Inbox.
 fn select(app: &mut App, digit: char, id: &str) {
-    app.press(k(digit));
+    let digit = match digit {
+        '7' | '9' => '2',
+        other => other,
+    };
+    press_all(app, shell_keys(&digit.to_string()));
     for _ in 0..60 {
         if app.selected().as_deref() == Some(id) {
             return;
@@ -289,21 +295,18 @@ fn the_selected_card_of_the_board_shows_its_next_command_and_only_while_selected
 fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() {
     let f = next_set();
     let said = status_next(&f);
-    // Missions as a list, Decisions, Questions, Initiatives and Notes.
+    // Missions as a list, Decisions and Initiatives. The questions and notes have no list
+    // since DEC-0076: on the Inbox every row shows its command.
     let cases = [
         ('4', "MIS-0005"),
         ('4', "MIS-0003"),
         ('8', "DEC-0001"),
-        ('9', "QST-0001"),
-        ('9', "QST-0002"),
         ('3', "INI-0001"),
-        ('7', "ALR-0001"),
     ];
     for (digit, id) in cases {
         let mut app = app_of(&f);
         if digit == '4' {
-            app.press(k('4'));
-            app.press(k('t'));
+            press_all(&mut app, shell_keys("4t"));
         }
         select(&mut app, digit, id);
         let screen = shown(&app, 200);
@@ -317,17 +320,10 @@ fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() 
         assert!(shown[0].contains(id), "{id}: {}", shown[0]);
     }
     // Outside the set: an arrow nowhere.
-    for (digit, id) in [
-        ('4', "MIS-0006"),
-        ('8', "DEC-0002"),
-        ('9', "QST-0003"),
-        ('3', "INI-0002"),
-        ('7', "ALR-0002"),
-    ] {
+    for (digit, id) in [('4', "MIS-0006"), ('8', "DEC-0002"), ('3', "INI-0002")] {
         let mut app = app_of(&f);
         if digit == '4' {
-            app.press(k('4'));
-            app.press(k('t'));
+            press_all(&mut app, shell_keys("4t"));
         }
         select(&mut app, digit, id);
         let screen = shown(&app, 200);
@@ -407,7 +403,7 @@ fn a_ticket_of_a_ready_mission_and_of_a_session_has_no_next_property() {
     assert_eq!(next_property(&screen, 28), None, "{screen}");
     assert!(!last_line(&screen).contains("next minifactory"), "{screen}");
     let mut app = app_of(&f);
-    app.press(k('5'));
+    press_all(&mut app, shell_keys("5"));
     f.here(|| app.press(key(KeyCode::Enter)));
     let screen = shown(&app, 100);
     assert!(screen.contains("Properties"), "{screen}");
@@ -426,7 +422,7 @@ fn the_key_line_shows_the_next_command_of_the_selected_record_after_the_act_keys
         assert!(line.contains(&format!("next {command}")), "{id}: {line}");
         // After the act keys of the record, before the keys of the screen.
         let at = line.find("next ").expect("next");
-        let pages = line.find("1-9 pages").expect("the keys of the screen");
+        let pages = line.find("1-0 pages").expect("the keys of the screen");
         assert!(at < pages, "{id}: {line}");
         assert!(line.ends_with("q quit"), "{id}: {line}");
     }
@@ -452,9 +448,12 @@ fn the_key_line_shows_none_for_a_record_outside_the_next_set() {
 fn the_key_line_names_the_ticket_record_when_the_selection_is_another_record() {
     let f = next_set();
     let rows = inbox(&read(&f.store, f.now).expect("reads"), f.now);
-    // The oldest is the alert: acknowledging it moves what the selection points at.
-    assert_eq!(rows[0].id, "ALR-0001");
-    let (open, other) = (rows[1].id.clone(), rows[2].id.clone());
+    // The alert is above two rows: acknowledging it moves what the selection points at.
+    let alert = rows
+        .iter()
+        .position(|row| row.id == "ALR-0001")
+        .expect("the alert waits");
+    let (open, other) = (rows[alert + 1].id.clone(), rows[alert + 2].id.clone());
     let mut app = app_of(&f);
     select(&mut app, '2', &open);
     f.here(|| app.press(key(KeyCode::Enter)));

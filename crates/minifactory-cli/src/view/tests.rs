@@ -628,7 +628,8 @@ fn waiting_is_the_inbox_in_its_order_and_its_words() {
         .iter()
         .map(|item| item["id"].as_str().expect("id"))
         .collect();
-    assert_eq!(expected, ["QST-0001", "MIS-0003", "MIS-0005"]);
+    // DEC-0083: a draft mission comes before a held one.
+    assert_eq!(expected, ["QST-0001", "MIS-0005", "MIS-0003"]);
     assert_eq!(ids(&rows), expected);
     // The inbox of `status` says each item on a `waits` line, in the same order; the
     // view keeps its own words until it takes the human form (next mission).
@@ -802,7 +803,7 @@ fn the_screen_opens_and_refreshes_a_detail_from_its_own_repository() {
     // The ticket of a mission reads its milestones from the same repository.
     // MIS-0006 is the second of the Ready column of the Missions board.
     app.handle(Action::Esc);
-    app.press(super::act_tests::k('4'));
+    app.press(super::act_tests::k('7'));
     app.handle(Action::Right);
     app.handle(Action::Down);
     other.here(|| {
@@ -1273,15 +1274,16 @@ fn a_mission_whose_agent_ended_stays_an_orphan_beside_its_non_blocking_question(
 }
 
 #[test]
-fn the_view_lists_a_non_blocking_question_after_what_is_newer() {
+fn the_view_lists_a_non_blocking_question_with_the_questions_before_what_is_newer() {
     let f = running_mission(Some("live"));
     f.ask_free(MissionId::new(1), SessionId::new(1), "Older, but free");
     let (draft, _) = f.mission("Newer draft", 1);
     let snapshot = read_seeded(&f);
     let waiting = items(&snapshot, Section::Waiting, f.now);
+    // DEC-0083: the questions come first, the blocking ones before the free ones.
     assert_eq!(
         ids(&waiting),
-        [draft.to_string().as_str(), "QST-0001"],
+        ["QST-0001", draft.to_string().as_str()],
         "{waiting:?}"
     );
 }
@@ -1346,4 +1348,41 @@ fn a_draft_initiative_is_a_needs_you_row_counted_once() {
         .collect();
     assert_eq!(initiatives, ["INI-0001"]);
     assert_eq!(count(&snapshot, Section::Waiting), before + 1);
+}
+
+/// The keys that open `page` from any page, the focus on its content: its digit, or Home
+/// and then the sidebar, whose order `Page::ALL` keeps (DEC-0076, DEC-0082).
+pub(crate) fn keys_to(page: super::pages::Page) -> String {
+    if let Some(key) = page.slot().and_then(|slot| slot.key) {
+        return key.to_string();
+    }
+    let at = super::pages::Page::ALL
+        .iter()
+        .position(|other| *other == page)
+        .unwrap_or(0);
+    format!("1<{}<", "j".repeat(at))
+}
+
+/// `text` as the keys DEC-0082 binds to what it meant before: `]` and `[` step the views
+/// (now Tab and Shift-Tab), and `4`, `5`, `6` and `8` open Missions, Sessions, Drives and
+/// Decisions. Every other character is its own key.
+pub(crate) fn shell_keys(text: &str) -> Vec<crossterm::event::KeyEvent> {
+    use super::pages::Page;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let typed = |text: &str| -> Vec<KeyEvent> {
+        text.chars()
+            .map(|c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE))
+            .collect()
+    };
+    text.chars()
+        .flat_map(|c| match c {
+            ']' => vec![KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)],
+            '[' => vec![KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)],
+            '4' => typed(&keys_to(Page::Missions)),
+            '5' => typed(&keys_to(Page::Sessions)),
+            '6' => typed(&keys_to(Page::Drives)),
+            '8' => typed(&keys_to(Page::Decisions)),
+            other => typed(&other.to_string()),
+        })
+        .collect()
 }

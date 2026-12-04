@@ -271,6 +271,7 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
 
     // `view`: Home's counts line, and the sidebar's Inbox count and its two counts.
     let snapshot = read(&f.store, f.now).expect("reads");
+    let records = super::pages::inbox_count(&snapshot);
     let screen = rendered(&App::new(snapshot).with_look(Look::still()));
     // Home counts the live sessions, which are the three rows of "Running now": the review
     // that asks, the coder at work, and the leftover of a done mission. Done and abandoned
@@ -281,9 +282,10 @@ fn status_view_and_view_all_give_the_same_four_counts_and_each_mission_one_place
         done - abandoned
     );
     assert!(screen.contains(&header), "{header}\n{screen}");
+    // The sidebar counts the records the Inbox lists (DEC-0076), not the missions.
     assert_eq!(
         super::act_tests::waiting_count(&screen),
-        format!("Inbox {waiting}"),
+        format!("Inbox {records}"),
         "{screen}"
     );
     for side in [format!("◍ {live} running"), format!("○ {queued} queued")] {

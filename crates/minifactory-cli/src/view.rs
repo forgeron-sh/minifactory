@@ -4,6 +4,7 @@
 
 pub(crate) mod act;
 mod app;
+mod blocks;
 mod draw;
 mod editor;
 mod forge;
@@ -12,12 +13,11 @@ pub(crate) mod ledger;
 pub(crate) mod look;
 pub(crate) mod model;
 pub(crate) mod pages;
+mod preferences_draw;
 pub(crate) mod project;
-mod project_draw;
 pub(crate) mod saved;
 pub(crate) mod selector;
 pub(crate) mod settings;
-mod settings_draw;
 pub(crate) mod theme;
 pub(crate) mod ticket;
 mod ticket_draw;
@@ -26,6 +26,8 @@ mod views_draw;
 
 #[cfg(test)]
 mod act_tests;
+#[cfg(test)]
+mod blocks_tests;
 #[cfg(test)]
 mod forge_tests;
 #[cfg(test)]
@@ -45,7 +47,7 @@ mod pages_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]
-mod project_draw_tests;
+mod preferences_tests;
 #[cfg(test)]
 pub(crate) mod project_tests;
 #[cfg(test)]
@@ -55,7 +57,7 @@ mod screen_tests;
 #[cfg(test)]
 mod selector_tests;
 #[cfg(test)]
-mod settings_tests;
+mod shell_keys_tests;
 #[cfg(test)]
 mod shell_tests;
 #[cfg(test)]

@@ -213,6 +213,9 @@ pub fn render(own: &BTreeMap<ViewPage, Vec<View>>) -> String {
     entries.join("\n")
 }
 
+/// The pages a file may still name that the view no longer has.
+const RETIRED_PAGES: [&str; 3] = ["notes", "notebooks", "questions"];
+
 /// The views `text` holds, or why the whole file is refused: the first entry at fault.
 pub fn parse(text: &str) -> Result<BTreeMap<ViewPage, Vec<View>>, String> {
     let table: toml::Table = text
@@ -247,17 +250,18 @@ pub fn parse(text: &str) -> Result<BTreeMap<ViewPage, Vec<View>>, String> {
             None => Err(fault(format!("{key} is required"))),
         };
         let word = text_of("page")?;
-        // The first version of the file named the page `notebooks`: it is read as Notes and
-        // written as `notes` at the next save, so a human's views survive the rename.
-        let page = ViewPage::parse(word)
-            .or_else(|| (word == "notebooks").then_some(ViewPage::Notes))
-            .ok_or_else(|| {
-                let known: Vec<&str> = ViewPage::ALL.iter().map(|page| page.key()).collect();
-                fault(format!(
-                    "unknown page {word:?}, the pages are {}",
-                    known.join(", ")
-                ))
-            })?;
+        // The pages DEC-0076 removed: their views are dropped, not refused, so the human's
+        // views of the other pages still load, and the next save leaves them out.
+        if RETIRED_PAGES.contains(&word) {
+            continue;
+        }
+        let page = ViewPage::parse(word).ok_or_else(|| {
+            let known: Vec<&str> = ViewPage::ALL.iter().map(|page| page.key()).collect();
+            fault(format!(
+                "unknown page {word:?}, the pages are {}",
+                known.join(", ")
+            ))
+        })?;
         let name = text_of("name")?.trim();
         if name.is_empty() {
             return Err(fault("name is empty".to_owned()));
@@ -278,6 +282,10 @@ pub fn parse(text: &str) -> Result<BTreeMap<ViewPage, Vec<View>>, String> {
 fn filter_of(page: ViewPage, sets: &toml::Table) -> Result<Filter, String> {
     let mut filter = Filter::default();
     for (key, value) in sets {
+        // A mission has no lane (DEC-0085): a view that filtered on it keeps its other fields.
+        if page == ViewPage::Missions && key == "lane" {
+            continue;
+        }
         let Some((field, values)) = page
             .fields()
             .iter()

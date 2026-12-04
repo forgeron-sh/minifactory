@@ -1,11 +1,10 @@
-//! The pages that list the records of the store (DEC-0060): Initiatives, Drives,
-//! Notes, Decisions and Questions, as data. Pure functions of a [`Snapshot`], so
+//! The records of the store the view lists and opens (DEC-0060): the rows of
+//! Initiatives, Drives and Decisions, and the notes and questions a ticket shows, as data. Pure functions of a [`Snapshot`], so
 //! they are tested without a terminal.
 
-use minifactory_model::note::NoteScope;
 use minifactory_model::{
-    Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, NumberedId,
-    Question, Timestamp,
+    Decision, DecisionStatus, Drive, Initiative, InitiativeStatus, MissionState, Question,
+    Timestamp,
 };
 use minifactory_store::Store;
 
@@ -41,17 +40,11 @@ pub struct NoteInfo {
     pub status: &'static str,
     pub title: String,
     pub scope: String,
-    /// What the scope is: `project`, `initiative` or `mission`.
-    pub scope_kind: &'static str,
     pub written_at: Timestamp,
     /// Not closed: its status is open, active, raised or acknowledged.
     pub live: bool,
-    /// An alert's level.
+    /// An alert's level, which its row of the Inbox says.
     pub level: Option<&'static str>,
-    /// A defect's or a risk's severity.
-    pub severity: Option<&'static str>,
-    /// A debt's priority.
-    pub priority: Option<&'static str>,
 }
 
 /// A row of Initiatives.
@@ -79,49 +72,12 @@ pub struct DriveRow {
     pub saved: String,
 }
 
-/// A row of Notes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NoteRow {
-    pub id: String,
-    pub word: &'static str,
-    pub status: &'static str,
-    pub scope: String,
-    /// What the scope is: `project`, `initiative` or `mission`.
-    pub scope_kind: &'static str,
-    pub title: String,
-    pub live: bool,
-    pub age: String,
-    pub level: Option<&'static str>,
-    pub severity: Option<&'static str>,
-    pub priority: Option<&'static str>,
-}
-
-impl NoteRow {
-    /// The grade the row's pill shows: the level, severity or priority its type has.
-    pub fn grade(&self) -> Option<&'static str> {
-        self.level.or(self.severity).or(self.priority)
-    }
-}
-
 /// A row of Decisions.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecisionRow {
     pub id: String,
     pub status: DecisionStatus,
     pub title: String,
-}
-
-/// A row of Questions.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct QuestionRow {
-    pub id: String,
-    pub open: bool,
-    pub blocking: bool,
-    pub scope: String,
-    /// The role that asked, or `human`.
-    pub asked_by: &'static str,
-    pub title: String,
-    pub age: String,
 }
 
 /// Reads the records of the five kinds, each as the command of its kind reads it. A ref
@@ -158,12 +114,9 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
             status: entry.status,
             title: entry.title.clone(),
             scope: crate::note::scope_text(entry.scope),
-            scope_kind: scope_kind(entry.scope),
             written_at: entry.written_at,
             live: crate::notes::live(entry.status),
             level: entry.property("level"),
-            severity: entry.property("severity"),
-            priority: entry.property("priority"),
         })
         .collect();
     let Listed {
@@ -181,15 +134,6 @@ pub fn read(store: &Store) -> Result<Ledger, Failure> {
         decisions,
         questions,
     })
-}
-
-/// What kind of place a note is about: the project, an initiative or a mission.
-const fn scope_kind(scope: NoteScope) -> &'static str {
-    match scope {
-        NoteScope::Project => "project",
-        NoteScope::Initiative(_) => "initiative",
-        NoteScope::Mission(_) => "mission",
-    }
 }
 
 /// The ten-cell progress bar: `done` of `total`, filled cells rounded as the prototype's
@@ -273,30 +217,6 @@ pub fn drives(snapshot: &Snapshot, now: Timestamp) -> Vec<DriveRow> {
     rows
 }
 
-/// Every note of the six types, newest first: `minifactory notes` in the other order.
-pub fn notes(snapshot: &Snapshot, now: Timestamp) -> Vec<NoteRow> {
-    let at = now.as_unix_seconds();
-    snapshot
-        .ledger
-        .notes
-        .iter()
-        .rev()
-        .map(|info| NoteRow {
-            id: info.id.clone(),
-            word: info.word,
-            status: info.status,
-            scope: info.scope.clone(),
-            scope_kind: info.scope_kind,
-            title: info.title.clone(),
-            live: info.live,
-            age: span(at.saturating_sub(info.written_at.as_unix_seconds())),
-            level: info.level,
-            severity: info.severity,
-            priority: info.priority,
-        })
-        .collect()
-}
-
 /// Every decision, by identifier, the highest first.
 pub fn decisions(snapshot: &Snapshot) -> Vec<DecisionRow> {
     let mut rows: Vec<DecisionRow> = snapshot
@@ -311,24 +231,4 @@ pub fn decisions(snapshot: &Snapshot) -> Vec<DecisionRow> {
         .collect();
     rows.reverse();
     rows
-}
-
-/// Every question, open and answered, newest asked first; asked together, the higher
-/// identifier first.
-pub fn questions(snapshot: &Snapshot, now: Timestamp) -> Vec<QuestionRow> {
-    let at = now.as_unix_seconds();
-    let mut ordered: Vec<&Question> = snapshot.ledger.questions.iter().collect();
-    ordered.sort_by_key(|question| std::cmp::Reverse((question.asked_at, question.id.to_number())));
-    ordered
-        .into_iter()
-        .map(|question| QuestionRow {
-            id: question.id.to_string(),
-            open: question.answer.is_none(),
-            blocking: question.blocking,
-            scope: crate::note::scope_text(question.scope()),
-            asked_by: question.role.as_str(),
-            title: question.first_line().to_owned(),
-            age: span(at.saturating_sub(question.asked_at.as_unix_seconds())),
-        })
-        .collect()
 }

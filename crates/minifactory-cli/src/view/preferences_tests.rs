@@ -13,11 +13,11 @@ use ratatui::style::Color;
 use super::act_tests::{k, typed};
 use super::app::App;
 use super::icons::IconSet;
-use super::pages::Layout;
+use super::pages::{Layout, Page};
 use super::screen_tests::{Script, key, screen_of};
 use super::settings::{FILE, Settings, Values, parse, render};
 use super::shell_tests::{app_of, render as drawn};
-use super::tests::{Fixture, seeded};
+use super::tests::{Fixture, keys_to, seeded, shell_keys};
 use super::theme::Theme;
 use super::{Next, event_loop};
 use crate::actor::Actor;
@@ -74,7 +74,7 @@ fn down(times: usize) -> Vec<KeyEvent> {
 /// The keys that put the selection on row `row` of the Settings page: a theme for 0 to 5,
 /// then Motion, Forge background and Icons.
 fn on_row(row: usize) -> Vec<KeyEvent> {
-    let mut keys = typed(",");
+    let mut keys = typed(&keys_to(Page::Preferences));
     keys.extend(down(row));
     keys
 }
@@ -212,7 +212,7 @@ fn t_on_missions_is_kept_and_a_restart_on_the_same_directory_shows_a_list() {
     let f = seeded();
     let config = Config::new();
     let mut app = app_with(&f, config.settings());
-    press(&mut app, typed("4"));
+    press(&mut app, shell_keys("4"));
     assert_eq!(app.missions_layout, Layout::Board);
     assert!(screen(&app).contains("In progress"));
     press(&mut app, typed("t"));
@@ -226,7 +226,7 @@ fn t_on_missions_is_kept_and_a_restart_on_the_same_directory_shows_a_list() {
     let mut again = app_with(&f, config.settings());
     assert_eq!(again.missions_layout, Layout::List);
     assert_eq!(again.sessions_layout, Layout::Board);
-    press(&mut again, typed("4"));
+    press(&mut again, shell_keys("4"));
     let shown = screen(&again);
     assert!(
         !shown.contains("In progress"),
@@ -234,9 +234,9 @@ fn t_on_missions_is_kept_and_a_restart_on_the_same_directory_shows_a_list() {
     );
     assert!(shown.contains("MIS-0001"), "{shown}");
     // And back, for Sessions too.
-    press(&mut again, typed("5t"));
+    press(&mut again, shell_keys("5t"));
     assert!(config.text().contains("sessions = \"list\""));
-    press(&mut again, typed("4t"));
+    press(&mut again, shell_keys("4t"));
     assert!(config.text().contains("missions = \"board\""));
 }
 
@@ -263,7 +263,7 @@ fn with_read_only_enter_says_so_and_the_file_is_unchanged_and_t_switches_for_the
     }
     assert_eq!(config.text(), mine);
     // `t` moves the page for the session, and writes nothing.
-    press(&mut app, typed("4t"));
+    press(&mut app, shell_keys("4t"));
     assert_eq!(app.missions_layout, Layout::List);
     assert_eq!(config.text(), mine);
 }
@@ -290,7 +290,7 @@ fn a_project_of_the_selector_or_of_view_all_is_only_read_and_nothing_is_written(
             "{said}: {line}"
         );
         assert!(!config.file().exists(), "{said}");
-        press(&mut app, typed("4t"));
+        press(&mut app, shell_keys("4t"));
         assert!(!config.file().exists(), "{said}");
     }
 }
@@ -337,7 +337,7 @@ fn a_file_that_does_not_parse_or_names_something_unknown_is_refused_whole_naming
         press(&mut app, vec![enter()]);
         assert_eq!(app.look.theme, Theme::Ember, "{text:?}");
         assert_eq!(config.text(), text, "{text:?}: byte for byte");
-        press(&mut app, typed("4t"));
+        press(&mut app, shell_keys("4t"));
         assert_eq!(
             app.missions_layout,
             Layout::Board,
@@ -392,7 +392,7 @@ fn with_the_configuration_inside_the_working_tree_nothing_is_read_or_written() {
     assert!(last_line(&app).contains("inside"));
     assert_eq!(app.look.theme, Theme::Ember);
     // `t` still switches the page for the session.
-    press(&mut app, typed("4t"));
+    press(&mut app, shell_keys("4t"));
     assert_eq!(app.missions_layout, Layout::List);
     assert_eq!(std::fs::read_to_string(&inside).expect("read"), planted);
 }
@@ -415,7 +415,7 @@ fn a_write_that_fails_changes_nothing_says_why_and_leaves_no_temporary_file() {
         last_line(&app)
     );
     assert!(!config.dir.path().join("minifactory/view.toml.tmp").exists());
-    press(&mut app, typed("4t"));
+    press(&mut app, shell_keys("4t"));
     assert_eq!(
         app.missions_layout,
         Layout::Board,
@@ -427,7 +427,7 @@ fn a_write_that_fails_changes_nothing_says_why_and_leaves_no_temporary_file() {
 fn the_page_lists_the_themes_with_their_swatches_in_their_own_colours_and_the_three_sections() {
     let f = seeded();
     let mut app = app_of(&f);
-    press(&mut app, typed(","));
+    press(&mut app, typed(&keys_to(Page::Preferences)));
     let terminal = terminal_of(&app);
     let shown = screen_of(&terminal);
     for word in [
@@ -479,7 +479,7 @@ fn the_page_lists_the_themes_with_their_swatches_in_their_own_colours_and_the_th
 }
 
 #[test]
-fn settings_closes_the_sidebar_and_the_key_line_names_it() {
+fn preferences_closes_the_sidebar_above_its_counts() {
     let f = seeded();
     let app = app_of(&f);
     let shown = screen(&app);
@@ -488,12 +488,10 @@ fn settings_closes_the_sidebar_and_the_key_line_names_it() {
         rows.iter()
             .position(|row| row.chars().take(32).collect::<String>().contains(word))
     };
-    assert!(at("Questions") < at("Settings"), "{shown}");
-    assert!(at("Settings") < at("queued"), "{shown}");
-    assert!(
-        shown.lines().last().expect("a line").contains(", settings"),
-        "{shown}"
-    );
+    assert!(at("Drives").is_some(), "{shown}");
+    assert!(at("Drives") < at("Preferences"), "{shown}");
+    assert!(at("Preferences") < at("queued"), "{shown}");
+    assert_eq!(at("Settings"), None, "{shown}");
 }
 
 #[test]
@@ -521,7 +519,7 @@ fn the_loop_reads_the_file_once_and_draws_with_it() {
 fn the_page_fits_the_smallest_terminal_and_a_tall_one_with_every_row_in_order() {
     let f = seeded();
     let mut app = app_of(&f);
-    press(&mut app, typed(","));
+    press(&mut app, typed(&keys_to(Page::Preferences)));
     for (width, height) in [(80, 20), (120, 24), (200, 50)] {
         let shown = screen_of(&drawn(&app, width, height, true));
         let mut last = 0;

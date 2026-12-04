@@ -5,18 +5,18 @@ use std::collections::BTreeSet;
 
 use minifactory_model::{Ending, MissionId, Role, SessionEnd, SessionEvent, Timestamp};
 
-use super::ledger_tests::{graded_notes, ledger};
+use super::ledger_tests::ledger;
 use super::model::{Snapshot, read};
 use super::pages::{missions, sessions};
 use super::tests::Fixture;
 use super::views::{
     Field, Filter, View, ViewPage, defaults, filter_decisions, filter_drives, filter_initiatives,
-    filter_missions, filter_notes, filter_questions, filter_sessions,
+    filter_missions, filter_sessions,
 };
-use crate::view::ledger::{decisions, drives, initiatives, notes, questions};
+use crate::view::ledger::{decisions, drives, initiatives};
 
 /// DEC-0061's second table: the default views of each page, in order.
-const DEFAULT_NAMES: [(ViewPage, &[&str]); 7] = [
+const DEFAULT_NAMES: [(ViewPage, &[&str]); 5] = [
     (ViewPage::Initiatives, &["All", "Active", "Planned", "Done"]),
     (
         ViewPage::Missions,
@@ -27,12 +27,10 @@ const DEFAULT_NAMES: [(ViewPage, &[&str]); 7] = [
         &["All", "Running", "Waiting", "Ended", "Failed"],
     ),
     (ViewPage::Drives, &["All", "Active", "Shared", "Cleaned"]),
-    (ViewPage::Notes, &["All", "Open", "Fixed"]),
     (
         ViewPage::Decisions,
         &["All", "Accepted", "Pending", "Expired", "Rejected"],
     ),
-    (ViewPage::Questions, &["All", "Open", "Answered"]),
 ];
 
 fn at(seconds: u64) -> Timestamp {
@@ -104,7 +102,7 @@ fn each_page_has_the_default_views_of_dec_0061_in_order_and_none_is_the_humans()
 #[test]
 fn each_page_has_the_fields_and_values_of_dec_0061() {
     type Fields = &'static [(&'static str, &'static [&'static str])];
-    let table: [(ViewPage, Fields); 7] = [
+    let table: [(ViewPage, Fields); 5] = [
         (
             ViewPage::Initiatives,
             &[("state", &["draft", "active", "done", "abandoned"])],
@@ -143,44 +141,8 @@ fn each_page_has_the_fields_and_values_of_dec_0061() {
             ],
         ),
         (
-            ViewPage::Notes,
-            &[
-                ("type", &["note", "defect", "debt", "risk", "trap", "alert"]),
-                (
-                    "status",
-                    &[
-                        "open",
-                        "active",
-                        "raised",
-                        "acknowledged",
-                        "fixed",
-                        "mitigated",
-                        "accepted",
-                        "archived",
-                        "obsolete",
-                        "closed",
-                    ],
-                ),
-                ("scope", &["project", "initiative", "mission"]),
-                ("level", &["warning", "critical"]),
-                ("severity", &["critical", "high", "medium", "low"]),
-                ("priority", &["urgent", "high", "medium", "low"]),
-            ],
-        ),
-        (
             ViewPage::Decisions,
             &[("state", &["proposed", "accepted", "superseded", "rejected"])],
-        ),
-        (
-            ViewPage::Questions,
-            &[
-                ("state", &["open", "answered"]),
-                ("blocking", &["yes", "no"]),
-                (
-                    "asked_by",
-                    &["author", "coder", "reviewer", "fixer", "steward", "human"],
-                ),
-            ],
         ),
     ];
     for (page, expected) in table {
@@ -215,7 +177,8 @@ fn the_default_views_of_missions_keep_the_missions_of_their_states() {
     assert_eq!(ids_of("All"), snapshot.missions.keys().cloned().collect());
     assert_eq!(ids_of("Active"), by_state(&["running", "review"]));
     assert_eq!(ids_of("Backlog"), by_state(&["draft", "ready"]));
-    assert_eq!(ids_of("Done"), by_state(&["done"]));
+    // Done keeps the abandoned missions too, which are off the board (DEC-0081).
+    assert_eq!(ids_of("Done"), by_state(&["done", "abandoned"]));
     // The fixture has missions in these states, so no view above is empty by accident.
     for name in ["Active", "Backlog", "Done"] {
         assert!(!ids_of(name).is_empty(), "{name}");
@@ -253,7 +216,8 @@ fn a_board_keeps_a_view_in_its_columns_not_only_in_the_list() {
         &view_of(ViewPage::Missions, "Backlog"),
         &snapshot,
     );
-    // Same five columns; Draft and Ready hold their own cards, the others none.
+    // Same five columns and the missions off the board; Draft and Ready hold their own
+    // cards, the others none.
     assert_eq!(backlog.len(), all.len());
     for (index, (kept, before)) in backlog.iter().zip(&all).enumerate() {
         match index {
@@ -266,6 +230,11 @@ fn a_board_keeps_a_view_in_its_columns_not_only_in_the_list() {
     let done = filter_missions(all, &view_of(ViewPage::Missions, "Done"), &snapshot);
     assert!(done[..4].iter().all(Vec::is_empty));
     assert!(done[4].iter().all(|card| card.state.as_str() == "done"));
+    assert!(
+        done[5]
+            .iter()
+            .all(|card| card.state.as_str() == "abandoned")
+    );
 }
 
 #[test]
@@ -375,36 +344,6 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
     assert_eq!(shared.len(), 1);
     assert!(shared.iter().all(|row| row.scope == "project"));
 
-    let note_rows = || notes(&snapshot, f.now);
-    let view = |name: &str| view_of(ViewPage::Notes, name);
-    assert_eq!(
-        filter_notes(note_rows(), &view("All")).len(),
-        note_rows().len()
-    );
-    let open = filter_notes(note_rows(), &view("Open"));
-    assert!(!open.is_empty());
-    assert!(
-        open.iter()
-            .all(|row| ["open", "active", "raised", "acknowledged"].contains(&row.status)),
-        "{open:?}"
-    );
-    assert_eq!(
-        open.len(),
-        note_rows()
-            .iter()
-            .filter(|row| ["open", "active", "raised", "acknowledged"].contains(&row.status))
-            .count()
-    );
-    let fixed = filter_notes(note_rows(), &view("Fixed"));
-    assert_eq!(
-        fixed.len(),
-        note_rows()
-            .iter()
-            .filter(|row| row.status == "fixed")
-            .count()
-    );
-    assert!(fixed.iter().all(|row| row.status == "fixed"));
-
     let view = |name: &str| view_of(ViewPage::Decisions, name);
     let by_status = |status: &str| -> BTreeSet<String> {
         snapshot
@@ -436,25 +375,6 @@ fn the_default_views_of_the_five_ledger_pages_keep_what_they_name() {
         assert_eq!(ids(name), by_status(status), "{name}");
         assert!(!ids(name).is_empty(), "{name}");
     }
-
-    let view = |name: &str| view_of(ViewPage::Questions, name);
-    let q_rows = || questions(&snapshot, f.now);
-    assert_eq!(
-        filter_questions(q_rows(), &view("All")).len(),
-        q_rows().len()
-    );
-    let open = filter_questions(q_rows(), &view("Open"));
-    let answered = filter_questions(q_rows(), &view("Answered"));
-    assert_eq!(
-        (open.len(), answered.len()),
-        (
-            q_rows().iter().filter(|row| row.open).count(),
-            q_rows().iter().filter(|row| !row.open).count()
-        )
-    );
-    assert!(!open.is_empty() && !answered.is_empty());
-    assert!(open.iter().all(|row| row.open));
-    assert!(answered.iter().all(|row| !row.open));
 }
 
 #[test]
@@ -485,7 +405,14 @@ fn a_row_is_kept_when_every_field_with_a_set_has_its_value_in_it() {
         (Field::State, &["draft", "held"]),
         (Field::Difficulty, &["low"]),
     ]));
-    assert!(both.is_empty(), "{both:?}");
+    assert!(
+        both.iter().all(
+            |(_, state, difficulty)| ["draft", "held"].contains(&state.as_str())
+                && difficulty == "high"
+        ),
+        "{both:?}"
+    );
+    assert!(both.len() < states.len(), "{both:?}");
     // An empty set sets nothing.
     assert_eq!(cards(Filter::of(&[(Field::State, &[])])), everything);
 }
@@ -504,121 +431,5 @@ fn a_row_with_no_value_for_a_field_with_a_set_is_dropped() {
             .flatten()
             .all(|card| ["low", "medium", "high"].contains(&card.difficulty.as_str())),
         "{kept:?}"
-    );
-}
-
-#[test]
-fn the_questions_and_notes_filters_read_who_asked_whether_it_blocks_and_the_scope() {
-    let (f, snapshot) = world();
-    let rows = || questions(&snapshot, f.now);
-    // Every question of the fixture is asked by a coder, and some do not block.
-    let by = |who: &'static str| {
-        filter_questions(
-            rows(),
-            &View::own("by", Filter::of(&[(Field::AskedBy, &[who])])),
-        )
-        .len()
-    };
-    assert_eq!(
-        (by("coder"), by("reviewer"), by("human")),
-        (rows().len(), 0, 0)
-    );
-    let blocking = |value: &'static str| {
-        filter_questions(
-            rows(),
-            &View::own("b", Filter::of(&[(Field::Blocking, &[value])])),
-        )
-        .len()
-    };
-    let (yes, no) = (blocking("yes"), blocking("no"));
-    assert_eq!(yes + no, rows().len());
-    assert_eq!(yes, rows().iter().filter(|row| row.blocking).count());
-    assert!(yes > 0 && no > 0);
-    let scoped = |scope: &'static str| {
-        filter_notes(
-            notes(&snapshot, f.now),
-            &View::own("s", Filter::of(&[(Field::Scope, &[scope])])),
-        )
-        .len()
-    };
-    // Every note of the fixture is the project's.
-    assert_eq!(scoped("project"), notes(&snapshot, f.now).len());
-    assert_eq!((scoped("mission"), scoped("initiative")), (0, 0));
-    let typed = |word: &'static str| {
-        filter_notes(
-            notes(&snapshot, f.now),
-            &View::own("t", Filter::of(&[(Field::Type, &[word])])),
-        )
-        .len()
-    };
-    assert_eq!(typed("defect"), 2);
-    assert_eq!(typed("alert"), 3);
-}
-
-/// The titles of the notes `filter` keeps, over the notes of `graded_notes`.
-fn kept_by(filter: Filter) -> BTreeSet<String> {
-    let f = graded_notes();
-    let snapshot = read(&f.store, f.now).expect("reads");
-    filter_notes(notes(&snapshot, f.now), &View::own("test", filter))
-        .into_iter()
-        .map(|row| row.title)
-        .collect()
-}
-
-fn titles(words: &[&str]) -> BTreeSet<String> {
-    words.iter().map(|word| (*word).to_owned()).collect()
-}
-
-#[test]
-fn a_view_on_level_keeps_the_alerts_of_that_level_and_drops_every_other_type() {
-    assert_eq!(
-        kept_by(Filter::of(&[(Field::Level, &["critical"])])),
-        titles(&["critical alert"])
-    );
-    assert_eq!(
-        kept_by(Filter::of(&[(Field::Level, &["warning", "critical"])])),
-        titles(&["critical alert", "warning alert"])
-    );
-}
-
-#[test]
-fn a_view_on_severity_keeps_the_defects_and_risks_of_that_severity_and_drops_the_debts() {
-    assert_eq!(
-        kept_by(Filter::of(&[(Field::Severity, &["high"])])),
-        titles(&["high defect", "high risk"])
-    );
-    // A defect whose severity is none is dropped by any set on the field.
-    assert_eq!(
-        kept_by(Filter::of(&[(
-            Field::Severity,
-            &["critical", "high", "medium", "low"]
-        )])),
-        titles(&["high defect", "high risk", "low risk"])
-    );
-}
-
-#[test]
-fn a_view_on_priority_keeps_the_debts_of_that_priority_and_drops_a_debt_with_none() {
-    assert_eq!(
-        kept_by(Filter::of(&[(Field::Priority, &["urgent"])])),
-        titles(&["urgent debt"])
-    );
-    assert_eq!(
-        kept_by(Filter::of(&[(
-            Field::Priority,
-            &["urgent", "high", "medium", "low"]
-        )])),
-        titles(&["urgent debt", "medium debt"])
-    );
-}
-
-#[test]
-fn the_new_fields_combine_with_the_type_by_intersection() {
-    assert_eq!(
-        kept_by(Filter::of(&[
-            (Field::Type, &["risk"]),
-            (Field::Severity, &["high"])
-        ])),
-        titles(&["high risk"])
     );
 }

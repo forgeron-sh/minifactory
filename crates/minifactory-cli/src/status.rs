@@ -1,4 +1,4 @@
-//! `minifactory status`: what waits on a human, oldest first.
+//! `minifactory status`: what waits on a human, in the Inbox's order (DEC-0083).
 
 use anyhow::Result;
 use minifactory_model::alert::{Alert, AlertStatus};
@@ -261,9 +261,74 @@ pub(crate) fn gather(store: &Store) -> Result<Gathered, Failure> {
         &mut found,
         &mut strays,
     )?;
-    // After everything else that waits (DEC-0049), each group oldest first.
-    found.sort_by_key(|waiting| (waiting.non_blocking, waiting.since));
+    found.sort_by_key(|waiting| {
+        let (kind, rank) = place(waiting);
+        (kind.rank(), rank, waiting.since)
+    });
     Ok(Gathered { found, strays })
+}
+
+/// The kinds the Inbox lists, in its order (DEC-0083). A kind this repository has no
+/// record of yet stays empty: the mission that adds the record gives it its rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum InboxKind {
+    Question,
+    Initiative,
+    Delivery,
+    Ticket,
+    Decision,
+    Mission,
+    Pitch,
+    Release,
+    Improvement,
+    Sketch,
+    Bench,
+    CheckRun,
+}
+
+impl InboxKind {
+    pub(crate) const ALL: [Self; 12] = [
+        Self::Question,
+        Self::Initiative,
+        Self::Delivery,
+        Self::Ticket,
+        Self::Decision,
+        Self::Mission,
+        Self::Pitch,
+        Self::Release,
+        Self::Improvement,
+        Self::Sketch,
+        Self::Bench,
+        Self::CheckRun,
+    ];
+
+    /// The kind's place in the order.
+    pub(crate) fn rank(self) -> usize {
+        Self::ALL
+            .iter()
+            .position(|kind| *kind == self)
+            .unwrap_or(Self::ALL.len())
+    }
+}
+
+/// Where `waiting` goes in the Inbox and in `status`: its kind, then its rank within the
+/// kind. Within a rank, the oldest first.
+pub(crate) fn place(waiting: &Waiting) -> (InboxKind, u8) {
+    match crate::ui::kind_word(&waiting.row.id) {
+        // Those a mission is blocked on first, then the rest (DEC-0083, DEC-0049).
+        "question" => (InboxKind::Question, u8::from(waiting.non_blocking)),
+        // DEC-0048's initiative is DEC-0063's delivery: a draft waits for its start.
+        "initiative" => (InboxKind::Delivery, 0),
+        // A raised alert is an incident to triage (DEC-0065).
+        "alert" => (InboxKind::Ticket, 0),
+        "decision" => (InboxKind::Decision, 0),
+        // A draft to validate, then held, then at a human gate.
+        _ => match waiting.row.state_text() {
+            "draft" => (InboxKind::Mission, 0),
+            "held" => (InboxKind::Mission, 1),
+            _ => (InboxKind::Mission, 2),
+        },
+    }
 }
 
 /// `minifactory status`: what waits on a human, then what runs and what is queued.
