@@ -21,6 +21,8 @@ mod http;
 #[cfg(test)]
 mod import;
 #[cfg(test)]
+mod jobs;
+#[cfg(test)]
 mod judge;
 #[cfg(test)]
 mod mcp;

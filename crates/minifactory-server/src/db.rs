@@ -18,12 +18,14 @@ pub(crate) const PROJECT: &[&str] = &[
     include_str!("../migrations/project/0005-import.sql"),
     include_str!("../migrations/project/0006-tickets-by-type.sql"),
     include_str!("../migrations/project/0007-initiative-names.sql"),
+    include_str!("../migrations/project/0008-jobs.sql"),
 ];
 
 /// The server's own migrations.
-pub(crate) const SERVER: &[&str] = &[include_str!(
-    "../migrations/server/0001-projects-and-tokens.sql"
-)];
+pub(crate) const SERVER: &[&str] = &[
+    include_str!("../migrations/server/0001-projects-and-tokens.sql"),
+    include_str!("../migrations/server/0002-job-tokens.sql"),
+];
 
 /// How long a connection waits for another process's lock: the binary's commands write
 /// `server.sqlite` while `serve` runs.

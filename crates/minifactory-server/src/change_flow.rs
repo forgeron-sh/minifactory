@@ -105,9 +105,13 @@ pub async fn open_change_for(
         .await?
     {
         Done::Written(_) | Done::Replayed(_) => Ok(true),
-        Done::Allocated(_) | Done::Saved(_) | Done::Logged { .. } | Done::Imported { .. } => {
-            Ok(false)
-        }
+        Done::Allocated(_)
+        | Done::Saved(_)
+        | Done::Logged { .. }
+        | Done::Imported { .. }
+        | Done::Claimed { .. }
+        | Done::Leased { .. }
+        | Done::Expired(_) => Ok(false),
     }
 }
 
