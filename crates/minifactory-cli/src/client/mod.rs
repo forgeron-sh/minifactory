@@ -5,6 +5,7 @@
 //! model's `Stored` types and go through the protocol's JSON, which names each kind, so
 //! this module needs no table of kinds beside the protocol's.
 
+mod cache;
 mod error;
 mod http;
 mod types;
@@ -25,6 +26,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+pub use cache::{Applied, Cache, CacheError, Cached, Pending};
 pub use error::ClientError;
 pub use types::{BoardRead, Entry, Head, Logged};
 
