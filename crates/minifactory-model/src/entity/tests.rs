@@ -977,6 +977,7 @@ fn a_returned_decision_is_rewritten_or_rejected_never_accepted() {
         .apply(&DecisionEvent::Redrafted {
             decision: id,
             delta: Vec::new(),
+            architecture_delta: Vec::new(),
         })
         .unwrap();
     assert_eq!(again.status, DecisionStatus::Proposed);
