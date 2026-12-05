@@ -682,9 +682,9 @@ impl State<'_> {
     fn activate(&self, activate: Activate) -> Result<Done, Refusal> {
         gate(self.caller, activate.actor)?;
         if let Some(drive) = &activate.drive {
-            judge::initiative_drive(activate.id, drive).map_err(refused)?;
+            judge::delivery_drive(activate.id, drive).map_err(refused)?;
         }
-        let id = EntityId::Initiative(activate.id);
+        let id = EntityId::Delivery(activate.id);
         let (sequence, current) = self
             .load(id)?
             .ok_or_else(|| Refusal::not_found(format!("{id} does not exist")))?;
@@ -695,8 +695,8 @@ impl State<'_> {
                 current: sequence,
             });
         }
-        let event = Event::Initiative(minifactory_model::InitiativeEvent::Activated {
-            initiative: activate.id,
+        let event = Event::Delivery(minifactory_model::DeliveryEvent::Activated {
+            delivery: activate.id,
         });
         let activated = judge::append(&current, &event, activate.actor).map_err(refused)?;
         let drive = activate
@@ -769,10 +769,10 @@ impl State<'_> {
             return Err(Refusal::model(format!("{id}: only a drive is cleaned")));
         };
         let missions = self.missions()?;
-        let bound = match (drive.scope, drive.initiative, drive.session) {
-            (minifactory_model::Scope::Initiative, Some(initiative), _) => {
-                match self.load(EntityId::Initiative(initiative))? {
-                    Some((_, Entity::Initiative(entry))) => BoundState::Initiative(entry.status),
+        let bound = match (drive.scope, drive.delivery, drive.session) {
+            (minifactory_model::Scope::Delivery, Some(initiative), _) => {
+                match self.load(EntityId::Delivery(initiative))? {
+                    Some((_, Entity::Delivery(entry))) => BoundState::Delivery(entry.status),
                     Some(_) | None => BoundState::None,
                 }
             }

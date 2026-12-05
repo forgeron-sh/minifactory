@@ -182,9 +182,6 @@ pub enum Command {
     /// Propose a decision, or pass one of its human gates.
     #[command(subcommand)]
     Decision(DecisionCommand),
-    /// Create an initiative, or activate, finish or abandon one (DEC-0048).
-    #[command(subcommand)]
-    Initiative(InitiativeCommand),
     /// Write research, or list and show it with how stale it is (DEC-0071).
     #[command(subcommand)]
     Research(ResearchCommand),
@@ -378,13 +375,6 @@ impl Command {
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => true,
             },
-            Command::Initiative(command) => match command {
-                InitiativeCommand::New { .. }
-                | InitiativeCommand::Activate { .. }
-                | InitiativeCommand::Done { .. }
-                | InitiativeCommand::Abandon { .. } => true,
-                InitiativeCommand::Show { .. } | InitiativeCommand::List => false,
-            },
             Command::Research(command) => match command {
                 ResearchCommand::New { .. } => true,
                 ResearchCommand::Show { .. } | ResearchCommand::List { .. } => false,
@@ -454,7 +444,7 @@ impl Command {
 
 impl Command {
     /// Whether the steward may run this command (DEC-0051): every command that does not
-    /// write, `initiative new` and `question ask`. One exhaustive match beside
+    /// write, `delivery new` and `question ask`. One exhaustive match beside
     /// [`Command::writes`]: a new writing command is refused to the steward until it is
     /// classed here.
     pub fn steward_may(&self) -> bool {
@@ -483,14 +473,6 @@ impl Command {
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => false,
-            },
-            Command::Initiative(command) => match command {
-                InitiativeCommand::New { .. }
-                | InitiativeCommand::Show { .. }
-                | InitiativeCommand::List => true,
-                InitiativeCommand::Activate { .. }
-                | InitiativeCommand::Done { .. }
-                | InitiativeCommand::Abandon { .. } => false,
             },
             Command::Research(command) => match command {
                 ResearchCommand::Show { .. } | ResearchCommand::List { .. } => true,
@@ -621,7 +603,7 @@ pub struct NotesArgs {
     #[arg(long = "type", value_name = "TYPE")]
     pub kind: Option<ListedType>,
     /// Only the notes at this scope: project, or the identifier of a mission or of an
-    /// initiative.
+    /// delivery.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: Option<String>,
     /// Only the notes with a code link that one of this mission's touches matches.
@@ -662,7 +644,7 @@ pub struct NoteWrite {
     /// Several lines, at most 2048 bytes.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     pub body: Option<String>,
-    /// project, or the identifier of a mission or of an active initiative.
+    /// project, or the identifier of a mission or of an active delivery.
     #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
     pub scope: String,
     /// An identifier, `<DRV-ID>:<PATH>` or `<PATH>@<COMMIT>`; repeat it for more.
@@ -777,7 +759,7 @@ pub enum QuestionCommand {
         /// An answer the agent proposes: one line each, at most nine.
         #[arg(long = "option", value_name = "TEXT", allow_hyphen_values = true)]
         options: Vec<String>,
-        /// project, or the identifier of a mission or of an active initiative; an agent's own
+        /// project, or the identifier of a mission or of an active delivery; an agent's own
         /// mission by default, required for the human.
         #[arg(long, value_name = "SCOPE", allow_hyphen_values = true)]
         scope: Option<String>,
@@ -828,22 +810,22 @@ pub enum DriveCommand {
     Create {
         #[arg(long, allow_hyphen_values = true)]
         name: String,
-        /// project, initiative, mission or session (shared reads as project).
+        /// project, delivery, mission or session (shared reads as project).
         #[arg(long)]
         scope: Scope,
         /// imposed or free.
         #[arg(long)]
         layout: Layout,
         /// A role that may save the drive; the scope's default writers when none is
-        /// given (reviewer for project, author and reviewer for initiative).
+        /// given (reviewer for project, author and reviewer for delivery).
         #[arg(long = "writer", value_name = "ROLE")]
         writers: Vec<Role>,
         /// A role that may restore the drive; everyone when none is given.
         #[arg(long = "reader", value_name = "ROLE")]
         readers: Vec<Role>,
-        /// The active initiative a drive of scope initiative belongs to.
-        #[arg(long, value_name = "INI-ID")]
-        initiative: Option<String>,
+        /// The active delivery a drive of scope delivery belongs to.
+        #[arg(long, value_name = "DLV-ID")]
+        delivery: Option<String>,
         /// The running session a drive of scope session belongs to.
         #[arg(long, value_name = "SES-ID")]
         session: Option<String>,
@@ -1098,48 +1080,8 @@ pub enum ResearchCommand {
         stale: bool,
     },
 }
-
 #[derive(Debug, Subcommand)]
-pub enum InitiativeCommand {
-    /// Create an initiative, as a draft that waits for the human to activate it.
-    New {
-        #[arg(long, allow_hyphen_values = true)]
-        title: String,
-        /// What the initiative is for, in a few lines.
-        #[arg(long, allow_hyphen_values = true)]
-        goal: String,
-        /// A live note, debt, defect, risk, trap, question or alert it gathers, given
-        /// once for each; none is gathered by another draft or active initiative. The
-        /// steward gives at least one (DEC-0051).
-        #[arg(long = "link", value_name = "ID", allow_hyphen_values = true)]
-        links: Vec<String>,
-    },
-    /// Activate a draft initiative. A human gate.
-    Activate {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// Finish an active initiative, once none of its missions is under way. A human gate.
-    Done {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// Give up a draft or an active initiative; its missions stay as they are. A human
-    /// gate.
-    Abandon {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// One initiative, as `show` prints it, with its missions.
-    Show {
-        #[arg(value_name = "INI-ID")]
-        id: String,
-    },
-    /// The initiatives, as `list initiatives` prints them.
-    List,
-}
 
-#[derive(Debug, Subcommand)]
 pub enum MissionCommand {
     /// Create a mission and its milestones from a plan file, as a draft. The plan is
     /// fixed once created: changing it is a new mission.
@@ -1195,7 +1137,7 @@ pub enum Kind {
     Drives,
     Sessions,
     Questions,
-    Initiatives,
+    Deliveries,
 }
 
 impl Kind {
@@ -1208,7 +1150,7 @@ impl Kind {
             Kind::Drives => EntityKind::Drive,
             Kind::Sessions => EntityKind::Session,
             Kind::Questions => EntityKind::Question,
-            Kind::Initiatives => EntityKind::Initiative,
+            Kind::Deliveries => EntityKind::Delivery,
         }
     }
 }

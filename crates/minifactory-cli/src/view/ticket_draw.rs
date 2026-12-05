@@ -13,16 +13,16 @@ use ratatui::style::{Color, Modifier, Style};
 
 use super::app::{App, Mode};
 use super::draw::{
-    Mark, Pal, Tone, boxed, capitalised, clip, column_mark, decision_tone, initiative_tone,
-    keys_of, mission_tone, put, put_hints, rule_of, session_tone, width_of,
+    Mark, Pal, Tone, boxed, capitalised, clip, column_mark, decision_tone, delivery_tone, keys_of,
+    mission_tone, put, put_hints, rule_of, session_tone, width_of,
 };
 use super::icons::Icon;
-use super::ledger::{bar, initiative_glyph};
+use super::ledger::{bar, delivery_glyph};
 use super::model::{Snapshot, how_text, span};
 use super::pages::{SessionColumn, mission_glyph, session_column};
 use super::ticket::{
-    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted, gathered,
-    initiative_missions, last_findings, mission_sessions, sentence, session_drive,
+    Body, Checked, DriveBody, Kind, MissionBody, Mood, SessionBody, Ticket, counted,
+    delivery_missions, last_findings, mission_sessions, sentence, session_drive,
 };
 use crate::live;
 use crate::read::{NoteLinkView, NoteView, missions_of};
@@ -94,13 +94,13 @@ fn mission_props(
 ) -> Vec<Prop> {
     let definition = &mission.mission;
     let word = |value: Option<String>| value.unwrap_or_else(|| "none".to_owned());
-    let initiative = definition.initiative.map(|id| {
+    let delivery = definition.delivery.map(|id| {
         let title = snapshot
             .ledger
-            .initiatives
+            .deliveries
             .iter()
-            .find(|initiative| initiative.id == id)
-            .map_or(String::new(), |initiative| initiative.title.clone());
+            .find(|delivery| delivery.id == id)
+            .map_or(String::new(), |delivery| delivery.title.clone());
         format!("{id}  {title}")
     });
     let round = if mission.merge_rounds > 0 {
@@ -140,7 +140,7 @@ fn mission_props(
             word(definition.model.as_ref().map(ToString::to_string)),
         ),
         prop(Icon::Dot, Tone::Violet, round),
-        prop(Icon::Initiative, Tone::Dim, word(initiative)),
+        prop(Icon::Delivery, Tone::Dim, word(delivery)),
         prop(
             Icon::Branch,
             Tone::Dim,
@@ -245,9 +245,9 @@ fn bound_to(snapshot: &Snapshot, drive: &Drive) -> String {
                 || "bound to no mission".to_owned(),
                 |mission| format!("bound to {}", mission.mission.id),
             ),
-        Scope::Initiative => drive.initiative.map_or_else(
-            || "bound to no initiative".to_owned(),
-            |initiative| format!("bound to {initiative}"),
+        Scope::Delivery => drive.delivery.map_or_else(
+            || "bound to no delivery".to_owned(),
+            |delivery| format!("bound to {delivery}"),
         ),
         Scope::Session => drive.session.map_or_else(
             || "bound to no session".to_owned(),
@@ -478,15 +478,15 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
             .iter()
             .find(|question| question.id.to_string() == id)
             .map_or_else(|| gone(ticket), |question| question_head(question, now)),
-        Kind::Initiative => ledger
-            .initiatives
+        Kind::Delivery => ledger
+            .deliveries
             .iter()
-            .find(|initiative| initiative.id.to_string() == id)
+            .find(|delivery| delivery.id.to_string() == id)
             .map_or_else(
                 || gone(ticket),
-                |initiative| {
-                    let tone = initiative_tone(initiative.status);
-                    let missions = missions_of(snapshot.missions.values(), initiative.id);
+                |delivery| {
+                    let tone = delivery_tone(delivery.status);
+                    let missions = missions_of(snapshot.missions.values(), delivery.id);
                     let done = missions
                         .iter()
                         .filter(|mission| mission.state == MissionState::Done)
@@ -502,9 +502,9 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         .count();
                     let mut props = vec![
                         prop(
-                            initiative_glyph(initiative.status),
+                            delivery_glyph(delivery.status),
                             tone,
-                            initiative.status.as_str(),
+                            delivery.status.as_str(),
                         ),
                         prop(
                             Icon::Merge,
@@ -529,9 +529,9 @@ fn head_of(app: &App, ticket: &Ticket) -> Head {
                         });
                     }
                     Head {
-                        glyph: initiative_glyph(initiative.status).into(),
+                        glyph: delivery_glyph(delivery.status).into(),
                         tone,
-                        title: initiative.title.clone(),
+                        title: delivery.title.clone(),
                         props,
                         gone: false,
                     }
@@ -882,7 +882,7 @@ pub(super) fn draw_ticket(frame: &mut Frame<'_>, area: Rect, app: &App, pal: Pal
         | Kind::Drive
         | Kind::Decision
         | Kind::Question
-        | Kind::Initiative
+        | Kind::Delivery
         | Kind::Note
         | Kind::Other => Vec::new(),
     };
@@ -1418,9 +1418,9 @@ fn draw_session_log(
     }
 }
 
-/// How many of an initiative's missions are done and how many it has.
-fn progress(snapshot: &Snapshot, initiative: &str) -> (usize, usize) {
-    let ids = initiative_missions(snapshot, initiative);
+/// How many of an delivery's missions are done and how many it has.
+fn progress(snapshot: &Snapshot, delivery: &str) -> (usize, usize) {
+    let ids = delivery_missions(snapshot, delivery);
     let done = ids
         .iter()
         .filter(|id| {
@@ -1433,10 +1433,10 @@ fn progress(snapshot: &Snapshot, initiative: &str) -> (usize, usize) {
     (done, ids.len())
 }
 
-fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line> {
+fn delivery_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pal) -> Vec<Line> {
     let goal = snapshot
         .ledger
-        .initiatives
+        .deliveries
         .iter()
         .find(|found| found.id.to_string() == ticket.id)
         .map_or(String::new(), |found| found.goal.clone());
@@ -1460,21 +1460,15 @@ fn initiative_overview(snapshot: &Snapshot, ticket: &Ticket, width: u16, pal: Pa
     lines
 }
 
-fn draw_initiative_missions(
-    frame: &mut Frame<'_>,
-    main: Rect,
-    app: &App,
-    ticket: &Ticket,
-    pal: Pal,
-) {
-    let ids = initiative_missions(&app.snapshot, &ticket.id);
+fn draw_delivery_missions(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
+    let ids = delivery_missions(&app.snapshot, &ticket.id);
     if ids.is_empty() {
         put(
             frame,
             main,
             0,
             0,
-            "No mission belongs to this initiative.",
+            "No mission belongs to this delivery.",
             pal.dim(),
         );
         return;
@@ -1562,7 +1556,7 @@ fn draw_browser(
             | Kind::Drive
             | Kind::Decision
             | Kind::Question
-            | Kind::Initiative
+            | Kind::Delivery
             | Kind::Note
             | Kind::Other => "This mission has no drive.",
         };
@@ -1801,92 +1795,6 @@ fn note_lines(ticket: &Ticket, view: &NoteView, width: u16, pal: Pal) -> Vec<Lin
     lines
 }
 
-/// The records an initiative gathers, one row each: the id, the type word, the status and
-/// the title, the selected row highlighted. A link the ledger lacks is faint.
-fn draw_gathers(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, pal: Pal) {
-    let ids = gathered(&app.snapshot, &ticket.id);
-    if ids.is_empty() {
-        put(
-            frame,
-            main,
-            0,
-            0,
-            "This initiative gathers no note.",
-            pal.dim(),
-        );
-        return;
-    }
-    let ledger = &app.snapshot.ledger;
-    for (i, id) in ids.iter().enumerate() {
-        let Ok(y) = u16::try_from(i) else { break };
-        let on = i == ticket.sel;
-        if on {
-            put(
-                frame,
-                main,
-                0,
-                y,
-                &" ".repeat(usize::from(main.width)),
-                pal.sel(),
-            );
-        }
-        let sel = |style: Style| if on { pal.sel() } else { style };
-        // (type word, status, title) of the record, from the ledger.
-        let found: Option<(String, String, String)> = ledger
-            .notes
-            .iter()
-            .find(|note| note.id == *id)
-            .map(|note| {
-                (
-                    note.word.to_owned(),
-                    note.status.to_owned(),
-                    note.title.clone(),
-                )
-            })
-            .or_else(|| {
-                ledger
-                    .questions
-                    .iter()
-                    .find(|question| question.id.to_string() == *id)
-                    .map(|question| {
-                        let state = if question.answer.is_none() {
-                            "open"
-                        } else {
-                            "answered"
-                        };
-                        (
-                            "question".to_owned(),
-                            state.to_owned(),
-                            question.first_line().to_owned(),
-                        )
-                    })
-            });
-        match found {
-            Some((word, status, title)) => {
-                put(frame, main, 1, y, id, sel(pal.fg()));
-                put(frame, main, 11, y, &word, sel(pal.dim()));
-                put(frame, main, 21, y, &status, sel(pal.faint()));
-                put(
-                    frame,
-                    main,
-                    32,
-                    y,
-                    &clip(&title, usize::from(main.width.saturating_sub(33))),
-                    sel(pal.fg()),
-                );
-            }
-            None => put(
-                frame,
-                main,
-                1,
-                y,
-                &format!("{id}  not in the store"),
-                sel(pal.faint()),
-            ),
-        }
-    }
-}
-
 /// The Decision tab: what is decided, what it gains and risks, its size and when it would
 /// be wrong, before the prose (DEC-0068).
 fn decision_lines(decision: &Decision, width: u16) -> Vec<Line> {
@@ -2113,12 +2021,11 @@ fn draw_body(frame: &mut Frame<'_>, main: Rect, app: &App, ticket: &Ticket, head
         (Body::Session(body), Kind::Session, _) => {
             draw_session_log(frame, main, ticket, body, pal);
         }
-        (_, Kind::Initiative, "Overview") => {
-            let lines = initiative_overview(snapshot, ticket, main.width, pal);
+        (_, Kind::Delivery, "Overview") => {
+            let lines = delivery_overview(snapshot, ticket, main.width, pal);
             draw_lines(frame, main, &lines, ticket, pal);
         }
-        (_, Kind::Initiative, "Gathers") => draw_gathers(frame, main, app, ticket, pal),
-        (_, Kind::Initiative, _) => draw_initiative_missions(frame, main, app, ticket, pal),
+        (_, Kind::Delivery, _) => draw_delivery_missions(frame, main, app, ticket, pal),
         // The other kinds have their tabs drawn by the drive and record tickets.
         (_, _, _) => {}
     }

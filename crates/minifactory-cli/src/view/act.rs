@@ -20,9 +20,6 @@ pub enum Act {
     Release { id: String },
     Resolve { id: String, resolution: Resolution },
     Hold { id: String, reason: String },
-    Activate { id: String },
-    Finish { id: String },
-    AbandonInitiative { id: String },
     AbandonMission { id: String },
     ChangeSetting { setting: minifactory_model::Setting },
 }
@@ -64,9 +61,6 @@ impl Act {
                 quoted(reason),
                 quoted(&release_command(id))
             ),
-            Self::Activate { id } => format!("minifactory initiative activate {id}"),
-            Self::Finish { id } => format!("minifactory initiative done {id}"),
-            Self::AbandonInitiative { id } => format!("minifactory initiative abandon {id}"),
             Self::AbandonMission { id } => format!("minifactory mission abandon {id}"),
             Self::ChangeSetting { setting } => {
                 format!("settings: {}", super::factory::said(setting))
@@ -94,9 +88,6 @@ impl Act {
             Self::Hold { id, reason } => {
                 crate::mission::hold_in(store, actor, id, reason, &release_command(id))
             }
-            Self::Activate { id } => crate::initiative::activate_in(store, actor, id),
-            Self::Finish { id } => crate::initiative::done_in(store, actor, id),
-            Self::AbandonInitiative { id } => crate::initiative::abandon_in(store, actor, id),
             Self::AbandonMission { id } => crate::mission::abandon_in(store, actor, id),
             Self::ChangeSetting { setting } => {
                 store
@@ -136,18 +127,11 @@ pub enum Record {
     Mission,
     Decision,
     Question,
-    /// DEC-0048's initiative, until MIS-0126 makes it a delivery.
-    Initiative,
 }
 
 impl Record {
     #[cfg(test)]
-    pub const ALL: [Self; 4] = [
-        Self::Mission,
-        Self::Decision,
-        Self::Question,
-        Self::Initiative,
-    ];
+    pub const ALL: [Self; 3] = [Self::Mission, Self::Decision, Self::Question];
 }
 
 /// One row of the act table: a key that acts on a record of `record` in one of `states`.
@@ -176,7 +160,7 @@ const fn row(
 /// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
 /// another state, or outside the table, does nothing. A mission's state is its own, but
 /// `queued` for a done mission whose merge is still to do, which can be held.
-pub const ACTS: [ActKey; 12] = [
+pub const ACTS: [ActKey; 9] = [
     row(Record::Mission, &["draft"], 'v', "validate"),
     row(
         Record::Mission,
@@ -198,10 +182,6 @@ pub const ACTS: [ActKey; 12] = [
     row(Record::Decision, &["proposed"], 'v', "accept"),
     row(Record::Decision, &["proposed"], 'x', "reject"),
     row(Record::Question, &["open"], 'a', "answer"),
-    row(Record::Initiative, &["draft"], 'v', "activate"),
-    // `v` on an active initiative, as DEC-0082 has it; today it finishes the initiative.
-    row(Record::Initiative, &["active"], 'v', "done"),
-    row(Record::Initiative, &["draft", "active"], 'x', "abandon"),
 ];
 
 /// The rows of the table for a record of `record` in `state`.

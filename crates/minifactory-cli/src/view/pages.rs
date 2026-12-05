@@ -16,7 +16,7 @@ use super::model::{Section, Snapshot, count, how_text, orphan_note, span};
 pub enum Page {
     Home,
     Inbox,
-    Initiatives,
+    Deliveries,
     Decisions,
     Product,
     Missions,
@@ -30,7 +30,7 @@ impl Page {
     pub const ALL: [Self; 10] = [
         Self::Home,
         Self::Inbox,
-        Self::Initiatives,
+        Self::Deliveries,
         Self::Decisions,
         Self::Product,
         Self::Missions,
@@ -54,7 +54,7 @@ impl Page {
         match self {
             Self::Home => Icon::Home,
             Self::Inbox => Icon::Needs,
-            Self::Initiatives => Icon::Initiative,
+            Self::Deliveries => Icon::Delivery,
             Self::Decisions => Icon::Decision,
             Self::Product => Icon::File,
             Self::Missions => Icon::Running,
@@ -70,7 +70,7 @@ impl Page {
             Self::Missions | Self::Sessions => true,
             Self::Home
             | Self::Inbox
-            | Self::Initiatives
+            | Self::Deliveries
             | Self::Decisions
             | Self::Product
             | Self::Drives
@@ -84,7 +84,7 @@ impl Page {
         match self {
             Self::Home | Self::Settings | Self::Preferences => None,
             Self::Inbox => Some(inbox_count(snapshot)),
-            Self::Initiatives => Some(snapshot.ledger.initiatives.len()),
+            Self::Deliveries => Some(snapshot.ledger.deliveries.len()),
             Self::Decisions => Some(snapshot.ledger.decisions.len()),
             Self::Product => snapshot
                 .ledger
@@ -103,7 +103,7 @@ impl Page {
 pub enum Group {
     /// Home and Inbox.
     Top,
-    /// Initiatives, Decisions and Tickets, after a blank row.
+    /// Deliveries, Decisions and Tickets, after a blank row.
     Steer,
     Knowledge,
     Discovery,
@@ -162,13 +162,13 @@ const fn ticket_type(name: &'static str) -> Slot {
 pub const SLOTS: [Slot; 29] = [
     slot("Home", Group::Top, Some('1'), Some(Page::Home)),
     slot("Inbox", Group::Top, Some('2'), Some(Page::Inbox)),
-    // The page of DEC-0048's initiatives, until MIS-0126 splits them into deliveries and
-    // the strategic initiatives of DEC-0063.
+    // The page of DEC-0048's deliveries, until MIS-0126 splits them into deliveries and
+    // the strategic deliveries of DEC-0063.
     slot(
-        "Initiatives",
+        "Deliveries",
         Group::Steer,
         Some('3'),
-        Some(Page::Initiatives),
+        Some(Page::Deliveries),
     ),
     slot("Decisions", Group::Steer, None, Some(Page::Decisions)),
     slot("Tickets", Group::Steer, Some('4'), None),
@@ -385,7 +385,7 @@ pub fn kind_icon(id: &str) -> Icon {
         "mission" => Icon::Mission,
         "question" => Icon::Question,
         "alert" => Icon::Alert,
-        "initiative" => Icon::Initiative,
+        "delivery" => Icon::Delivery,
         "decision" => Icon::Decision,
         // What waits on the human and has no glyph of its own.
         _ => Icon::Needs,
@@ -426,7 +426,7 @@ pub fn inbox(snapshot: &Snapshot, now: Timestamp) -> Vec<InboxRow> {
                 ("problem", _) => "needs a decision".to_owned(),
                 _ => state.to_owned(),
             },
-            "initiative" => "draft initiative".to_owned(),
+            "delivery" => "draft delivery".to_owned(),
             // A raised alert: its level says how soon.
             "alert" => snapshot
                 .ledger

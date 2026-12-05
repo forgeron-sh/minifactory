@@ -4,14 +4,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow};
+use super::ledger::{DecisionRow, DeliveryRow, DriveRow};
 use super::model::{Section, Snapshot};
 use super::pages::{MissionCard, Page, SessionCard};
 
 /// The pages that have views: every page with rows of its own (DEC-0061).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ViewPage {
-    Initiatives,
+    Deliveries,
     Missions,
     Sessions,
     Drives,
@@ -20,7 +20,7 @@ pub enum ViewPage {
 
 impl ViewPage {
     pub const ALL: [Self; 5] = [
-        Self::Initiatives,
+        Self::Deliveries,
         Self::Missions,
         Self::Sessions,
         Self::Drives,
@@ -30,7 +30,7 @@ impl ViewPage {
     /// The page's name in `views.toml`.
     pub const fn key(self) -> &'static str {
         match self {
-            Self::Initiatives => "initiatives",
+            Self::Deliveries => "deliveries",
             Self::Missions => "missions",
             Self::Sessions => "sessions",
             Self::Drives => "drives",
@@ -46,7 +46,7 @@ impl ViewPage {
     /// rows of its own.
     pub const fn of(page: Page) -> Option<Self> {
         match page {
-            Page::Initiatives => Some(Self::Initiatives),
+            Page::Deliveries => Some(Self::Deliveries),
             Page::Missions => Some(Self::Missions),
             Page::Sessions => Some(Self::Sessions),
             Page::Drives => Some(Self::Drives),
@@ -63,7 +63,7 @@ impl ViewPage {
     /// editor lists them (DEC-0061's first table).
     pub const fn fields(self) -> &'static [(Field, &'static [&'static str])] {
         match self {
-            Self::Initiatives => &[(Field::State, &["draft", "active", "done", "abandoned"])],
+            Self::Deliveries => &[(Field::State, &["draft", "active", "done", "abandoned"])],
             Self::Missions => &[
                 (
                     Field::State,
@@ -88,10 +88,7 @@ impl ViewPage {
                 ),
             ],
             Self::Drives => &[
-                (
-                    Field::Scope,
-                    &["project", "initiative", "mission", "session"],
-                ),
+                (Field::Scope, &["project", "delivery", "mission", "session"]),
                 (Field::State, &["active", "cleaned"]),
             ],
             Self::Decisions => &[(
@@ -174,7 +171,7 @@ pub fn defaults(page: ViewPage) -> Vec<View> {
     let state = |name: &str, values: &[&'static str]| named(name, &[(Field::State, values)]);
     let all = named("All", &[]);
     match page {
-        ViewPage::Initiatives => vec![
+        ViewPage::Deliveries => vec![
             all,
             state("Active", &["active"]),
             state("Planned", &["draft"]),
@@ -245,7 +242,7 @@ fn session_value(card: &SessionCard, field: Field) -> Option<&str> {
     }
 }
 
-fn initiative_value(row: &InitiativeRow, field: Field) -> Option<&str> {
+fn delivery_value(row: &DeliveryRow, field: Field) -> Option<&str> {
     match field {
         Field::State => Some(row.status.as_str()),
         Field::Difficulty | Field::Role | Field::Scope => None,
@@ -300,9 +297,9 @@ pub fn filter_sessions(columns: Vec<Vec<SessionCard>>, view: &View) -> Vec<Vec<S
         .collect()
 }
 
-pub fn filter_initiatives(rows: Vec<InitiativeRow>, view: &View) -> Vec<InitiativeRow> {
+pub fn filter_deliveries(rows: Vec<DeliveryRow>, view: &View) -> Vec<DeliveryRow> {
     rows.into_iter()
-        .filter(|row| view.filter.keeps(|field| initiative_value(row, field)))
+        .filter(|row| view.filter.keeps(|field| delivery_value(row, field)))
         .collect()
 }
 

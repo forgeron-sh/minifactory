@@ -11,7 +11,7 @@ use ratatui::widgets::{Block, Borders, Clear};
 use super::app::{App, Ask, Chooser, Focus, Mode, Panel, Typing};
 use super::forge;
 use super::icons::{Icon, IconSet, ascii_of, spinner};
-use super::ledger::{DecisionRow, DriveRow, InitiativeRow, ProductRow};
+use super::ledger::{DecisionRow, DeliveryRow, DriveRow, ProductRow};
 use super::look::Look;
 use super::pages::{
     InboxRow, Layout, Line, MissionCard, MissionColumn, Page, SLOTS, SessionCard, SessionColumn,
@@ -20,7 +20,7 @@ use super::pages::{
 use super::theme::{Depth, Meaning, Theme, meaning, pill_background, selection};
 use super::views::ViewPage;
 use super::views_draw::{draw_editor, draw_product_tabs, draw_tabs, has_tabs};
-use minifactory_model::{DecisionStatus, InitiativeStatus, MissionState};
+use minifactory_model::{DecisionStatus, DeliveryStatus, MissionState};
 
 /// The smallest terminal the shell draws in.
 pub const MIN_WIDTH: u16 = 80;
@@ -634,9 +634,9 @@ fn draw_content(frame: &mut Frame<'_>, win: Rect, app: &App, pal: Pal) {
                 }
             }
         }
-        Page::Initiatives => {
-            topbar(frame, win, "Initiatives", None, pal);
-            let rows: Vec<ListRow> = app.initiatives_shown().iter().map(initiative_row).collect();
+        Page::Deliveries => {
+            topbar(frame, win, "Deliveries", None, pal);
+            let rows: Vec<ListRow> = app.deliveries_shown().iter().map(delivery_row).collect();
             draw_list(frame, win, app, &rows, pal);
         }
         Page::Drives => {
@@ -1455,16 +1455,16 @@ fn session_row(card: &SessionCard) -> ListRow {
     }
 }
 
-pub(super) const fn initiative_tone(status: InitiativeStatus) -> Tone {
+pub(super) const fn delivery_tone(status: DeliveryStatus) -> Tone {
     match status {
-        InitiativeStatus::Draft => Tone::Dim,
-        InitiativeStatus::Active => Tone::Yellow,
-        InitiativeStatus::Done => Tone::Green,
-        InitiativeStatus::Abandoned => Tone::Faint,
+        DeliveryStatus::Draft | DeliveryStatus::Planned => Tone::Dim,
+        DeliveryStatus::Active | DeliveryStatus::Review => Tone::Yellow,
+        DeliveryStatus::Done => Tone::Green,
+        DeliveryStatus::Abandoned => Tone::Faint,
     }
 }
 
-fn initiative_row(row: &InitiativeRow) -> ListRow {
+fn delivery_row(row: &DeliveryRow) -> ListRow {
     // The bar is green once every mission is done, and the accent while some are not.
     let tone = if row.done == row.total {
         Tone::Green
@@ -1473,7 +1473,7 @@ fn initiative_row(row: &InitiativeRow) -> ListRow {
     };
     ListRow {
         glyph: row.glyph.into(),
-        glyph_tone: initiative_tone(row.status),
+        glyph_tone: delivery_tone(row.status),
         id: row.id.clone(),
         title: row.title.clone(),
         pills: vec![(

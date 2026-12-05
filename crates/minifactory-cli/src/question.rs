@@ -146,7 +146,7 @@ fn rule(error: QuestionError) -> Failure {
         QuestionError::NotAnAgent { .. }
             | QuestionError::Note(
                 NoteError::NotItsMission { .. }
-                    | NoteError::NotItsInitiative { .. }
+                    | NoteError::NotItsDelivery { .. }
                     | NoteError::ProjectScope { .. }
             )
     );
@@ -154,7 +154,7 @@ fn rule(error: QuestionError) -> Failure {
     if refused { failure.refused() } else { failure }
 }
 
-/// [`rule`] for a refusal met with the store open: a refusal at an initiative also says
+/// [`rule`] for a refusal met with the store open: a refusal at an delivery also says
 /// whether it exists and is active.
 fn rule_in(store: &Store, error: QuestionError) -> Failure {
     // Every other refusal says all it has to without the store.
@@ -210,7 +210,7 @@ pub fn ask(asking: &Asking) -> Result<Output> {
     if actor == Actor::Human && scope.is_none() {
         return Err(usage_with(
             ASK,
-            "the human asks at a scope: pass --scope project, --scope <MIS-ID> or --scope <INI-ID>",
+            "the human asks at a scope: pass --scope project, --scope <MIS-ID> or --scope <DLV-ID>",
             ASK_FIX,
         )
         .into());

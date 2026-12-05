@@ -13,8 +13,8 @@ use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
     Authorizes, Board, Change, Decision, DecisionEvent, Delivery, DeliveryEvent, Drive, EntityId,
-    FixSnapshot, Group, Initiative, MilestoneSnapshot, MissionSnapshot, NumberedId, Question,
-    Refusal, Role, Session, Snapshot, SnapshotIssue, StrategicEvent, StrategicInitiative, Ticket,
+    FixSnapshot, Group, Initiative, InitiativeEvent, MilestoneSnapshot, MissionSnapshot,
+    NumberedId, Question, Refusal, Role, Session, Snapshot, SnapshotIssue, Ticket,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -94,9 +94,8 @@ macro_rules! by_kind {
             Question: Question,
             Note: Note,
             Trap: Trap,
-            Initiative: Initiative,
             Delivery: Delivery,
-            StrategicInitiative: StrategicInitiative,
+            Initiative: Initiative,
             Ticket: Ticket,
             Product: Product,
             Research: Research,
@@ -224,12 +223,10 @@ pub fn plan_move(decision: &Decision, event: &Event) -> Option<(EntityId, Event)
             delivery,
             decision: decision.id,
         }),
-        Authorizes::StrategicInitiative(initiative) => {
-            Event::StrategicInitiative(StrategicEvent::Planned {
-                initiative,
-                decision: decision.id,
-            })
-        }
+        Authorizes::Initiative(initiative) => Event::Initiative(InitiativeEvent::Planned {
+            initiative,
+            decision: decision.id,
+        }),
     };
     Some((authorizes.entity(), moved))
 }
@@ -402,9 +399,8 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Question(_)
         | Definition::Note(_)
         | Definition::Trap(_)
-        | Definition::Initiative(_)
         | Definition::Delivery(_)
-        | Definition::StrategicInitiative(_)
+        | Definition::Initiative(_)
         | Definition::Ticket(_)
         | Definition::Product(_)
         | Definition::Research(_)
@@ -420,16 +416,16 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
 }
 
 /// Whether `drive` is the one the model makes for initiative `initiative`.
-pub fn initiative_drive(
-    initiative: minifactory_model::InitiativeId,
+pub fn delivery_drive(
+    initiative: minifactory_model::DeliveryId,
     drive: &Drive,
 ) -> Result<(), JudgeError> {
-    if *drive == Drive::for_initiative(drive.id, initiative) {
+    if *drive == Drive::for_delivery(drive.id, initiative) {
         Ok(())
     } else {
         Err(JudgeError::Wrong {
             id: EntityId::Drive(drive.id),
-            reason: "the drive created with an initiative is the one Drive::for_initiative makes for it",
+            reason: "the drive created with an initiative is the one Drive::for_delivery makes for it",
         })
     }
 }
