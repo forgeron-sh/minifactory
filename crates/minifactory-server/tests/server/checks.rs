@@ -45,6 +45,9 @@ impl Fake {
 }
 
 impl CodeBackend for Fake {
+    fn close_issue(&self, _: &str, _: u64) -> Result<(), CodeError> {
+        Ok(())
+    }
     fn open_change(&self, _: &OpenChange<'_>) -> Result<ChangeId, CodeError> {
         Ok(ChangeId::new("7").unwrap())
     }

@@ -4,15 +4,18 @@
 //! hand (DEC-0065), and closes the GitHub issue of a ticket that is done.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 
 use minifactory_model::note::{Actor, Effort, Evidence, NoteAuthor, NoteScope, Priority, Severity};
 use minifactory_model::{
-    EntityId, Gate, HumanForm, MissionEvent, MissionId, Policy, Properties, Role, SessionId,
-    Setting, Source, Ticket, TicketEvent, TicketId, TicketStatus, TicketType, Timestamp, Verdict,
+    Board, Declaration, EntityId, Gate, HumanForm, Milestone, MilestoneEvent, MilestoneId,
+    MissionId, Policy, Properties, Role, SessionId, Setting, Source, Ticket, TicketEvent, TicketId,
+    TicketStatus, TicketType, Timestamp,
 };
 use minifactory_protocol::{
-    ChangeSettings, Command, Definition, Entity, Event, Recorded, Refusal, TokenKind,
+    ChangeSettings, Command, Definition, Entity, Event, GroupWrite, Recorded, Refusal, TokenKind,
+    Version,
 };
 use minifactory_server::code::{CodeBackend, CodeError};
 use minifactory_server::{Caller, Done, Project, Work};
@@ -75,46 +78,94 @@ async fn status(project: &Project, ticket: TicketId) -> TicketStatus {
     }
 }
 
-async fn closing(project: &Project, tickets: &[TicketId]) -> Result<MissionId, Refusal> {
-    let mut definition = mission(1, &[]);
-    definition.closes = tickets.to_vec();
-    let written = create(project, Definition::Mission(definition)).await?;
-    match written.entities.first().unwrap().entity.id() {
-        EntityId::Mission(id) => Ok(id),
-        other => panic!("{other:?}"),
-    }
+/// A mission of the test, driven through the board as the flow writes it.
+struct Driven {
+    id: MissionId,
+    milestone: MilestoneId,
+    board: Board,
 }
 
-async fn move_mission(project: &Project, id: MissionId, event: MissionEvent) {
-    let sequence = project
-        .entity(EntityId::Mission(id))
-        .await
-        .unwrap()
-        .unwrap()
-        .sequence;
-    append(
-        project,
-        EntityId::Mission(id),
-        sequence,
-        Event::Mission(event),
+fn one_milestone(n: u32) -> Milestone {
+    Milestone::new(
+        MilestoneId::new(n),
+        MissionId::new(n),
+        NonZeroU32::MIN,
+        "one",
     )
-    .await
-    .unwrap();
 }
 
-async fn run_to_done(project: &Project, id: MissionId) {
-    for event in [
-        MissionEvent::Validated { mission: id },
-        MissionEvent::Started { mission: id },
-        MissionEvent::ReviewRequested { mission: id },
-        MissionEvent::Verdict {
-            mission: id,
-            verdict: Verdict::Valid,
-            fixes: vec![],
-            findings: vec![],
-        },
-    ] {
-        move_mission(project, id, event).await;
+/// Creates mission `n` with its one milestone, closing `tickets`.
+async fn closing(project: &Project, n: u32, tickets: &[TicketId]) -> Result<Driven, Refusal> {
+    let mut definition = mission(n, &[n]);
+    definition.closes = tickets.to_vec();
+    create(project, Definition::Mission(definition.clone())).await?;
+    create(project, Definition::Milestone(one_milestone(n)))
+        .await
+        .unwrap();
+    let board = Board::new(definition, vec![one_milestone(n)]).unwrap();
+    Ok(Driven {
+        id: MissionId::new(n),
+        milestone: MilestoneId::new(n),
+        board,
+    })
+}
+
+impl Driven {
+    async fn step(&mut self, project: &Project, declaration: Declaration) {
+        let (group, next) = self.board.declare(&declaration).unwrap();
+        let mut read = Vec::new();
+        for entity in group.entities() {
+            let sequence = project
+                .entity(entity)
+                .await
+                .unwrap()
+                .map_or(0, |versioned| versioned.sequence);
+            read.push(Version {
+                id: entity,
+                sequence,
+            });
+        }
+        let work = Work::Command(Command::Group(GroupWrite {
+            actor: HUMAN,
+            mission: self.id,
+            changes: group,
+            read,
+        }));
+        project.write(human(), work).await.unwrap();
+        self.board = next;
+    }
+
+    async fn start(&mut self, project: &Project) {
+        self.step(project, Declaration::Validate).await;
+        let milestone = self.milestone;
+        self.step(
+            project,
+            Declaration::Milestone(MilestoneEvent::Started { milestone }),
+        )
+        .await;
+    }
+
+    async fn to_done(&mut self, project: &Project) {
+        self.start(project).await;
+        let milestone = self.milestone;
+        let hash = |text: &str| text.parse().unwrap();
+        for declaration in [
+            Declaration::Milestone(MilestoneEvent::TestsWritten {
+                milestone,
+                tests: hash("aa"),
+            }),
+            Declaration::Milestone(MilestoneEvent::ImplementationDone {
+                milestone,
+                tree: hash("bb"),
+            }),
+            Declaration::Milestone(MilestoneEvent::Done {
+                milestone,
+                at: t(10),
+            }),
+            Declaration::Valid,
+        ] {
+            self.step(project, declaration).await;
+        }
     }
 }
 
@@ -124,16 +175,22 @@ async fn a_ticket_follows_the_mission_that_closes_it_and_goes_back_when_it_is_ab
     create(&opened.project, backlog()).await.unwrap();
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Backlog);
 
-    let id = closing(&opened.project, &[def(1)]).await.unwrap();
+    let mut driven = closing(&opened.project, 1, &[def(1)]).await.unwrap();
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Planned);
-    move_mission(&opened.project, id, MissionEvent::Validated { mission: id }).await;
+    driven.step(&opened.project, Declaration::Validate).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Planned);
-    move_mission(&opened.project, id, MissionEvent::Started { mission: id }).await;
+    let milestone = driven.milestone;
+    driven
+        .step(
+            &opened.project,
+            Declaration::Milestone(MilestoneEvent::Started { milestone }),
+        )
+        .await;
     assert_eq!(
         status(&opened.project, def(1)).await,
         TicketStatus::InProgress
     );
-    move_mission(&opened.project, id, MissionEvent::Abandoned { mission: id }).await;
+    driven.step(&opened.project, Declaration::Abandon).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Backlog);
 }
 
@@ -141,8 +198,8 @@ async fn a_ticket_follows_the_mission_that_closes_it_and_goes_back_when_it_is_ab
 async fn a_ticket_is_done_when_the_mission_that_closes_it_is() {
     let opened = opened();
     create(&opened.project, backlog()).await.unwrap();
-    let id = closing(&opened.project, &[def(1)]).await.unwrap();
-    run_to_done(&opened.project, id).await;
+    let mut driven = closing(&opened.project, 1, &[def(1)]).await.unwrap();
+    driven.to_done(&opened.project).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Done);
 }
 
@@ -150,29 +207,24 @@ async fn a_ticket_is_done_when_the_mission_that_closes_it_is() {
 async fn two_missions_close_one_ticket_and_the_abandoned_one_does_not_undo_the_merged_one() {
     let opened = opened();
     create(&opened.project, backlog()).await.unwrap();
-    let first = closing(&opened.project, &[def(1)]).await.unwrap();
-    let second = closing(&opened.project, &[def(1)]).await.unwrap();
+    let mut first = closing(&opened.project, 1, &[def(1)]).await.unwrap();
+    let mut second = closing(&opened.project, 2, &[def(1)]).await.unwrap();
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Planned);
-    move_mission(
-        &opened.project,
-        first,
-        MissionEvent::Abandoned { mission: first },
-    )
-    .await;
+    first.step(&opened.project, Declaration::Abandon).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Planned);
-    run_to_done(&opened.project, second).await;
+    second.to_done(&opened.project).await;
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Done);
 }
 
 #[tokio::test]
 async fn a_mission_cannot_close_a_ticket_that_is_missing_done_or_wont_do() {
     let opened = opened();
-    let refusal = closing(&opened.project, &[def(1)]).await.unwrap_err();
+    let refusal = closing(&opened.project, 1, &[def(1)]).await.err().unwrap();
     assert!(refusal.to_string().contains("DEF-0001"), "{refusal}");
     create(&opened.project, backlog()).await.unwrap();
-    let id = closing(&opened.project, &[def(1)]).await.unwrap();
-    run_to_done(&opened.project, id).await;
-    let refusal = closing(&opened.project, &[def(1)]).await.unwrap_err();
+    let mut driven = closing(&opened.project, 1, &[def(1)]).await.unwrap();
+    driven.to_done(&opened.project).await;
+    let refusal = closing(&opened.project, 2, &[def(1)]).await.err().unwrap();
     assert!(refusal.to_string().contains("done"), "{refusal}");
 
     create(
@@ -223,7 +275,7 @@ async fn a_mission_cannot_close_a_ticket_that_is_missing_done_or_wont_do() {
     )
     .await
     .unwrap();
-    let refusal = closing(&opened.project, &[def(2)]).await.unwrap_err();
+    let refusal = closing(&opened.project, 2, &[def(2)]).await.err().unwrap();
     assert!(refusal.to_string().contains("won't do"), "{refusal}");
 }
 
@@ -243,7 +295,7 @@ async fn a_ticket_in_triage_follows_its_mission_once_accepted() {
     .await
     .unwrap();
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Triage);
-    closing(&opened.project, &[def(1)]).await.unwrap();
+    closing(&opened.project, 1, &[def(1)]).await.unwrap();
     assert_eq!(status(&opened.project, def(1)).await, TicketStatus::Triage);
     let sequence = opened
         .project
@@ -275,7 +327,7 @@ async fn a_ticket_in_triage_follows_its_mission_once_accepted() {
 async fn the_follow_is_written_as_the_policy_and_no_role_writes_it_by_hand() {
     let opened = opened();
     create(&opened.project, backlog()).await.unwrap();
-    closing(&opened.project, &[def(1)]).await.unwrap();
+    closing(&opened.project, 1, &[def(1)]).await.unwrap();
     let history = opened
         .project
         .history(EntityId::Ticket(def(1)))
@@ -486,13 +538,24 @@ impl CodeBackend for Issues {
 #[tokio::test]
 async fn a_ticket_with_a_github_issue_closes_the_issue_when_it_is_done_and_once() {
     let opened = opened();
-    // A request the human wrote from issue 42, so it starts in the backlog.
+    // A bug a user filed as issue 42: it waits in triage until the human accepts it.
     let mut definition = bug(true, Source::Human);
     if let Definition::Ticket(ticket) = &mut definition {
         ticket.source = Source::GithubIssue { number: 42 };
     }
     create(&opened.project, definition).await.unwrap();
-    let id = closing(&opened.project, &[def(1)]).await.unwrap();
+    append(
+        &opened.project,
+        EntityId::Ticket(def(1)),
+        1,
+        Event::Ticket(TicketEvent::Accepted {
+            by: HUMAN,
+            at: Timestamp::from_unix_seconds(20),
+        }),
+    )
+    .await
+    .unwrap();
+    let mut driven = closing(&opened.project, 1, &[def(1)]).await.unwrap();
     let issues = Arc::new(Issues {
         closed: Mutex::new(Vec::new()),
     });
@@ -508,7 +571,7 @@ async fn a_ticket_with_a_github_issue_closes_the_issue_when_it_is_done_and_once(
     .await
     .unwrap();
     assert_eq!(closed, 0, "the ticket is only planned");
-    run_to_done(&opened.project, id).await;
+    driven.to_done(&opened.project).await;
     for expected in [1, 0] {
         let closed = minifactory_server::issues_flow::close_done(
             &opened.project,

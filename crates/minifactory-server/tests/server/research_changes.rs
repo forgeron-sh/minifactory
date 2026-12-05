@@ -27,6 +27,9 @@ fn nothing<T>() -> Result<T, CodeError> {
 }
 
 impl CodeBackend for History {
+    fn close_issue(&self, _: &str, _: u64) -> Result<(), CodeError> {
+        Ok(())
+    }
     fn open_change(&self, _: &OpenChange<'_>) -> Result<ChangeId, CodeError> {
         nothing()
     }
