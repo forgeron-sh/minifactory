@@ -7,12 +7,15 @@
 //! <project>/warehouse/raw/day=<date>/server-<pid>-<bits>.jsonl
 //! ```
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Mutex;
 
 use minifactory_events::query::Table;
 use minifactory_events::write::Writer;
 use minifactory_events::{Event, EventsError, Warehouse as Files};
+use minifactory_protocol::EventsAck;
+use serde::Deserialize;
 
 use crate::error::ServerError;
 
@@ -27,7 +30,28 @@ pub struct Warehouse {
     // `Writer` appends to a file it owns, so one lock makes the server the only writer
     // of the project's warehouse, apart from the state's writer: telemetry never delays a
     // mission's write.
-    writer: Mutex<Writer>,
+    inner: Mutex<Inner>,
+}
+
+struct Inner {
+    writer: Writer,
+    /// The `source` and `id` of every event written, read from the raw files at the first
+    /// batch so that opening a project stays cheap.
+    known: Option<HashSet<String>>,
+}
+
+/// The key of an event in the deduplication set. The ULID has no NUL, so two events never
+/// share a key by concatenation.
+fn key(source: &str, id: &str) -> String {
+    format!("{source}\0{id}")
+}
+
+/// Only the two attributes deduplication reads, so a line of any other shape is skipped
+/// by the reader that validated it when it was written.
+#[derive(Deserialize)]
+struct Identity {
+    source: String,
+    id: String,
 }
 
 impl Warehouse {
@@ -39,7 +63,10 @@ impl Warehouse {
         let writer = Writer::for_process(&files, WRITER)?;
         Ok(Self {
             files,
-            writer: Mutex::new(writer),
+            inner: Mutex::new(Inner {
+                writer,
+                known: None,
+            }),
         })
     }
 
@@ -47,14 +74,53 @@ impl Warehouse {
         &self.files
     }
 
-    /// Validates `event` and appends it. An event of a `source` and `id` already held is
-    /// one event at read time (the view keeps the latest), so a resent batch is safe.
-    pub fn append(&self, event: &Event, now_ms: i64) -> Result<(), ServerError> {
-        let mut writer = self
-            .writer
+    /// Appends the events whose `source` and `id` the warehouse does not hold yet, in
+    /// order, and says how many were written, held already, or refused by validation. A
+    /// batch sent twice after a cut acknowledgement therefore stores once (DEC-0106).
+    pub fn append_batch(&self, events: &[Event], now_ms: i64) -> Result<EventsAck, ServerError> {
+        let mut inner = self
+            .inner
             .lock()
             .map_err(|_| EventsError::Query("the warehouse writer is poisoned".to_owned()))?;
-        writer.append(event, now_ms).map_err(ServerError::from)
+        let Inner { writer, known } = &mut *inner;
+        let known = match known {
+            Some(known) => known,
+            None => known.insert(self.read_known()?),
+        };
+        let mut ack = EventsAck::default();
+        for event in events {
+            if known.contains(&key(&event.source, &event.id)) {
+                ack.duplicates += 1;
+                continue;
+            }
+            match writer.append(event, now_ms) {
+                Ok(()) => {
+                    known.insert(key(&event.source, &event.id));
+                    ack.accepted += 1;
+                }
+                Err(EventsError::Invalid(issue)) => {
+                    ack.refused.push(format!("{}: {issue}", event.id));
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+        Ok(ack)
+    }
+
+    /// The identities in the raw files. A closed day that became Parquet is not read: an
+    /// event older than its compaction, sent again, would be stored once more, and the
+    /// view keeps the latest (MIS-0176 closes this with the server's own compaction).
+    fn read_known(&self) -> Result<HashSet<String>, ServerError> {
+        let mut known = HashSet::new();
+        for file in self.files.raw_files()? {
+            let text = std::fs::read_to_string(&file).map_err(ServerError::io(&file))?;
+            for line in text.lines() {
+                if let Ok(identity) = serde_json::from_str::<Identity>(line) {
+                    known.insert(key(&identity.source, &identity.id));
+                }
+            }
+        }
+        Ok(known)
     }
 
     /// The answer to `sql`, which reads the view `events`.
