@@ -529,7 +529,6 @@ impl App {
         self.clamp();
     }
 
-    /// The clock the rows are drawn at: the time of the last reading.
     /// The rows of the section of the Product page that is open.
     pub fn product_shown(&self) -> Vec<ProductRow> {
         product_rows(&self.snapshot, self.product_tab)
@@ -546,6 +545,7 @@ impl App {
         self.product = Cursor::default();
     }
 
+    /// The clock the rows are drawn at: the time of the last reading.
     pub const fn now(&self) -> Timestamp {
         self.snapshot.read_at
     }
