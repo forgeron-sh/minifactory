@@ -75,6 +75,8 @@ mod read;
 #[cfg(test)]
 mod replay;
 #[cfg(test)]
+mod research;
+#[cfg(test)]
 mod review;
 #[cfg(test)]
 mod roles;
