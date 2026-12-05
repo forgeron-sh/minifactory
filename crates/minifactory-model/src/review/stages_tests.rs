@@ -1,4 +1,5 @@
 use super::*;
+use crate::review::{Category, Lens, Lines, RawFinding, merge, verdict};
 use crate::entity::Difficulty;
 use crate::note::{Actor, Effort, Severity};
 
@@ -62,7 +63,7 @@ fn finding(number: u32) -> Tracked {
             title: "t".to_owned(),
             body: "b".to_owned(),
             severity: Severity::High,
-            actor: Actor::User,
+            actor: Actor::NormalUse,
             effort: Effort::S,
         },
     }
