@@ -890,6 +890,7 @@ impl State<'_> {
             for change in group.changes.changes() {
                 if let Change::Mission(
                     MissionEvent::ChangeOpened { .. }
+                    | MissionEvent::ChecksRecorded { .. }
                     | MissionEvent::ChecksPassed { .. }
                     | MissionEvent::HumanRequested { .. },
                 ) = change

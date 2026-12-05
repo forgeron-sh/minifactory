@@ -1,0 +1,401 @@
+//! MIS-0183 milestone 1: the ticket, its six types, its status line and the derivation of
+//! `planned`, `in progress` and `done` from the closing missions.
+
+use super::*;
+use crate::flow::{parse_state, state_names};
+use crate::id::{EntityKind, MissionId, SessionId};
+use crate::note::{Actor, Effort, Evidence, Level, Severity};
+use crate::role::HumanForm;
+use crate::stored::{Record, Stored};
+
+const HUMAN: Role = Role::Human(HumanForm::Terminal);
+const AGENTS: [Role; 5] = [
+    Role::Author,
+    Role::Coder,
+    Role::Reviewer,
+    Role::Fixer,
+    Role::Steward,
+];
+const WRITTEN: u64 = 1_000;
+
+fn at(seconds: u64) -> Timestamp {
+    Timestamp::from_unix_seconds(seconds)
+}
+
+fn tkt() -> TicketId {
+    TicketId::new(1)
+}
+
+fn mis(n: u32) -> MissionId {
+    MissionId::new(n)
+}
+
+fn human() -> NoteAuthor {
+    NoteAuthor {
+        role: HUMAN,
+        session: None,
+    }
+}
+
+fn reviewer() -> NoteAuthor {
+    NoteAuthor {
+        role: Role::Reviewer,
+        session: Some(SessionId::new(3)),
+    }
+}
+
+fn properties(ticket_type: TicketType) -> Properties {
+    match ticket_type {
+        TicketType::Bug => Properties::Bug {
+            severity: Severity::High,
+            effort: Effort::S,
+            evidence: Evidence::Reproduced,
+            actor: Actor::NormalUse,
+        },
+        TicketType::Incident => Properties::Incident {
+            level: Level::Critical,
+        },
+        TicketType::Risk => Properties::Risk {
+            severity: Severity::Low,
+            actor: Actor::Crafted,
+        },
+        TicketType::Debt => Properties::Debt { effort: Effort::M },
+        TicketType::Task => Properties::Task { effort: Effort::Xs },
+        TicketType::Request => Properties::Request,
+    }
+}
+
+fn links() -> Vec<NoteLink> {
+    vec![NoteLink::Entity(EntityId::Mission(mis(9)))]
+}
+
+fn written_by(ticket_type: TicketType, author: NoteAuthor, source: Source) -> Ticket {
+    Ticket::write(
+        tkt(),
+        "Title",
+        "Body",
+        NoteScope::Project,
+        author,
+        None,
+        links(),
+        Priority::High,
+        source,
+        properties(ticket_type),
+        at(WRITTEN),
+    )
+    .unwrap()
+}
+
+fn by_human(ticket_type: TicketType) -> Ticket {
+    written_by(ticket_type, human(), Source::Human)
+}
+
+fn in_triage(ticket_type: TicketType) -> Ticket {
+    written_by(
+        ticket_type,
+        reviewer(),
+        Source::Agent {
+            role: Role::Reviewer,
+            session: SessionId::new(3),
+        },
+    )
+}
+
+fn with_status(ticket_type: TicketType, status: TicketStatus) -> Ticket {
+    Ticket {
+        status,
+        ..by_human(ticket_type)
+    }
+}
+
+fn accept(by: Role) -> TicketEvent {
+    TicketEvent::Accepted { by, at: at(2_000) }
+}
+
+fn wont_do(by: Role, reason: &str) -> TicketEvent {
+    TicketEvent::WontDo {
+        by,
+        at: at(2_000),
+        reason: reason.to_owned(),
+    }
+}
+
+fn followed(to: TicketStatus) -> TicketEvent {
+    TicketEvent::Followed {
+        mission: mis(5),
+        to,
+        at: at(3_000),
+    }
+}
+
+#[test]
+fn the_six_types_have_their_properties_and_the_ids_prefix() {
+    assert_eq!(TicketType::ALL.len(), 6);
+    for ticket_type in TicketType::ALL {
+        let ticket = by_human(ticket_type);
+        assert_eq!(ticket.ticket_type(), ticket_type);
+        assert_eq!(ticket.properties.ticket_type(), ticket_type);
+    }
+    assert_eq!(EntityKind::Ticket.prefix(), "TKT");
+    assert_eq!(
+        "TKT-0001".parse::<EntityId>().unwrap(),
+        EntityId::Ticket(tkt())
+    );
+}
+
+#[test]
+fn a_ticket_the_human_writes_starts_in_the_backlog_and_any_other_in_triage() {
+    for ticket_type in TicketType::ALL {
+        assert_eq!(by_human(ticket_type).status, TicketStatus::Backlog);
+        assert_eq!(in_triage(ticket_type).status, TicketStatus::Triage);
+        let from_user = written_by(ticket_type, human(), Source::User);
+        assert_eq!(from_user.status, TicketStatus::Triage);
+        let from_issue = written_by(ticket_type, human(), Source::GithubIssue { number: 12 });
+        assert_eq!(from_issue.status, TicketStatus::Triage);
+    }
+}
+
+#[test]
+fn a_source_must_agree_with_its_author() {
+    let mismatch = Ticket::write(
+        tkt(),
+        "Title",
+        "Body",
+        NoteScope::Project,
+        reviewer(),
+        None,
+        links(),
+        Priority::Low,
+        Source::Human,
+        properties(TicketType::Task),
+        at(WRITTEN),
+    );
+    assert!(matches!(mismatch, Err(TicketError::SourceNotAuthor)));
+    let zero = Ticket::write(
+        tkt(),
+        "Title",
+        "Body",
+        NoteScope::Project,
+        human(),
+        None,
+        links(),
+        Priority::Low,
+        Source::GithubIssue { number: 0 },
+        properties(TicketType::Task),
+        at(WRITTEN),
+    );
+    assert!(matches!(zero, Err(TicketError::IssueNumber)));
+}
+
+#[test]
+fn an_incident_points_at_an_entity() {
+    let blank = Ticket::write(
+        tkt(),
+        "Title",
+        "Body",
+        NoteScope::Project,
+        human(),
+        None,
+        Vec::new(),
+        Priority::Urgent,
+        Source::Human,
+        properties(TicketType::Incident),
+        at(WRITTEN),
+    );
+    assert!(matches!(
+        blank,
+        Err(TicketError::Note(NoteError::NoEntityLink { .. }))
+    ));
+}
+
+#[test]
+fn accepting_leaves_triage_and_is_the_humans() {
+    for ticket_type in TicketType::ALL {
+        let ticket = in_triage(ticket_type);
+        for role in AGENTS {
+            assert!(
+                matches!(ticket.apply(&accept(role)), Err(Refusal::NoteRole { .. })),
+                "{ticket_type} {role}"
+            );
+        }
+        let backlog = ticket.apply(&accept(HUMAN)).unwrap();
+        assert_eq!(backlog.status, TicketStatus::Backlog);
+        assert!(matches!(
+            backlog.apply(&accept(HUMAN)),
+            Err(Refusal::MoveOutOfOrder { .. })
+        ));
+    }
+}
+
+#[test]
+fn wont_do_keeps_its_reason_and_leaves_triage_or_backlog_only() {
+    for ticket_type in TicketType::ALL {
+        for from in [TicketStatus::Triage, TicketStatus::Backlog] {
+            let ticket = with_status(ticket_type, from);
+            let refused = ticket.apply(&wont_do(HUMAN, "  "));
+            assert!(matches!(refused, Err(Refusal::NoteReason { .. })));
+            for role in AGENTS {
+                let refused = ticket.apply(&wont_do(role, "why"));
+                assert!(matches!(refused, Err(Refusal::NoteRole { .. })));
+            }
+            let dismissed = ticket
+                .apply(&wont_do(HUMAN, "duplicate of TKT-0002"))
+                .unwrap();
+            assert_eq!(dismissed.status, TicketStatus::WontDo);
+            assert_eq!(
+                dismissed.dismissal.as_ref().map(|d| d.reason.as_str()),
+                Some("duplicate of TKT-0002")
+            );
+            assert_eq!(dismissed.validate(), Ok(()));
+        }
+        for from in [
+            TicketStatus::Planned,
+            TicketStatus::InProgress,
+            TicketStatus::Done,
+            TicketStatus::WontDo,
+        ] {
+            let ticket = with_status(ticket_type, from);
+            assert!(matches!(
+                ticket.apply(&wont_do(HUMAN, "why")),
+                Err(Refusal::MoveOutOfOrder { .. })
+            ));
+        }
+    }
+}
+
+#[test]
+fn no_role_sets_planned_in_progress_or_done_by_hand_for_any_type() {
+    for ticket_type in TicketType::ALL {
+        for to in [
+            TicketStatus::Planned,
+            TicketStatus::InProgress,
+            TicketStatus::Done,
+        ] {
+            let record = Record::Event(followed(to));
+            for role in Role::ALL {
+                let reason = Ticket::refused_for(&record, role);
+                assert!(reason.is_some(), "{ticket_type} {to} by {role}");
+            }
+        }
+        // A ticket created already moved is refused too: `create` resets it.
+        let created = Ticket::create(with_status(ticket_type, TicketStatus::Done));
+        assert_eq!(created.status, TicketStatus::Backlog);
+        let created = Ticket::create(in_triage(ticket_type));
+        assert_eq!(created.status, TicketStatus::Triage);
+    }
+}
+
+#[test]
+fn the_closing_mission_moves_a_ticket_along_the_line() {
+    for ticket_type in TicketType::ALL {
+        let ticket = by_human(ticket_type);
+        let planned = ticket.apply(&followed(TicketStatus::Planned)).unwrap();
+        assert_eq!(planned.status, TicketStatus::Planned);
+        assert_eq!(planned.followed, Some(mis(5)));
+        let running = planned.apply(&followed(TicketStatus::InProgress)).unwrap();
+        let done = running.apply(&followed(TicketStatus::Done)).unwrap();
+        assert_eq!(done.status, TicketStatus::Done);
+        assert_eq!(done.validate(), Ok(()));
+        // Nothing leaves done, and nothing skips the triage gate.
+        assert!(done.apply(&followed(TicketStatus::Backlog)).is_err());
+        assert!(
+            in_triage(ticket_type)
+                .apply(&followed(TicketStatus::Planned))
+                .is_err()
+        );
+        // Back to the backlog when the mission is given up.
+        let back = running.apply(&followed(TicketStatus::Backlog)).unwrap();
+        assert_eq!(back.status, TicketStatus::Backlog);
+        // Only the three states follow a mission.
+        assert!(ticket.apply(&followed(TicketStatus::WontDo)).is_err());
+    }
+}
+
+#[test]
+fn the_status_follows_the_states_of_the_closing_missions() {
+    use MissionState::*;
+    let cases: [(&[MissionState], TicketStatus); 9] = [
+        (&[], TicketStatus::Backlog),
+        (&[Draft], TicketStatus::Planned),
+        (&[Ready], TicketStatus::Planned),
+        (&[Running], TicketStatus::InProgress),
+        (&[Review], TicketStatus::InProgress),
+        (&[Held], TicketStatus::InProgress),
+        (&[Done], TicketStatus::Done),
+        (&[Abandoned], TicketStatus::Backlog),
+        (&[Abandoned, Draft, Done], TicketStatus::Done),
+    ];
+    for (states, expected) in cases {
+        assert_eq!(TicketStatus::following(states), expected, "{states:?}");
+    }
+    assert_eq!(
+        TicketStatus::following(&[Draft, Running]),
+        TicketStatus::InProgress
+    );
+}
+
+#[test]
+fn follow_proposes_the_event_only_where_the_status_changes() {
+    let ticket = by_human(TicketType::Bug);
+    assert_eq!(
+        ticket.follow(mis(5), &[MissionState::Done], at(4_000)),
+        Some(TicketEvent::Followed {
+            mission: mis(5),
+            to: TicketStatus::Done,
+            at: at(4_000),
+        })
+    );
+    assert_eq!(ticket.follow(mis(5), &[], at(4_000)), None);
+    for status in [
+        TicketStatus::Triage,
+        TicketStatus::Shaping,
+        TicketStatus::WontDo,
+        TicketStatus::Done,
+    ] {
+        let ticket = with_status(TicketType::Task, status);
+        assert_eq!(
+            ticket.follow(mis(5), &[MissionState::Running], at(4_000)),
+            None
+        );
+    }
+}
+
+#[test]
+fn the_snapshot_round_trips_and_the_states_are_declared() {
+    for ticket_type in TicketType::ALL {
+        let ticket = in_triage(ticket_type);
+        let json = serde_json::to_string(&ticket).unwrap();
+        assert_eq!(serde_json::from_str::<Ticket>(&json).unwrap(), ticket);
+        assert_eq!(ticket.validate(), Ok(()));
+    }
+    let names = state_names(EntityKind::Ticket);
+    assert_eq!(names.len(), TicketStatus::ALL.len());
+    for status in TicketStatus::ALL {
+        assert_eq!(
+            parse_state(EntityKind::Ticket, status.as_str()),
+            Ok(status.as_str())
+        );
+    }
+}
+
+#[test]
+fn a_stored_ticket_that_contradicts_itself_is_refused() {
+    let mut ticket = with_status(TicketType::Debt, TicketStatus::WontDo);
+    assert!(ticket.validate().is_err());
+    ticket.dismissal = Some(Dismissal {
+        by: Role::Coder,
+        at: at(2_000),
+        reason: "why".to_owned(),
+    });
+    assert!(ticket.validate().is_err());
+    let mut open = by_human(TicketType::Debt);
+    open.dismissal = Some(Dismissal {
+        by: HUMAN,
+        at: at(2_000),
+        reason: "why".to_owned(),
+    });
+    assert!(open.validate().is_err());
+    let mut linked = by_human(TicketType::Task);
+    linked.base.links = vec![NoteLink::Entity(EntityId::Ticket(tkt()))];
+    assert!(linked.validate().is_err());
+}

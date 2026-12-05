@@ -70,10 +70,11 @@ pub enum EntityKind {
     Initiative,
     Delivery,
     StrategicInitiative,
+    Ticket,
 }
 
 impl EntityKind {
-    pub const ALL: [EntityKind; 16] = [
+    pub const ALL: [EntityKind; 17] = [
         EntityKind::Mission,
         EntityKind::Milestone,
         EntityKind::Fix,
@@ -90,6 +91,7 @@ impl EntityKind {
         EntityKind::Initiative,
         EntityKind::Delivery,
         EntityKind::StrategicInitiative,
+        EntityKind::Ticket,
     ];
 
     pub const fn prefix(self) -> &'static str {
@@ -111,6 +113,9 @@ impl EntityKind {
             EntityKind::Delivery => "DLV",
             // Provisional: INI is still the old delivery until the CLI stops using it.
             EntityKind::StrategicInitiative => "SIN",
+            // Provisional: DEC-0065 gives each type its own prefix, which DEF, DBT, RSK and
+            // ALR still carry as notes. One counter until those notes are gone.
+            EntityKind::Ticket => "TKT",
         }
     }
 
@@ -132,6 +137,7 @@ impl EntityKind {
             EntityKind::Initiative => "initiative",
             EntityKind::Delivery => "delivery",
             EntityKind::StrategicInitiative => "strategic initiative",
+            EntityKind::Ticket => "ticket",
         }
     }
 }
@@ -331,6 +337,11 @@ numbered_id!(
     EntityKind::Delivery
 );
 numbered_id!(
+    /// `TKT-0001`. A ticket is work to do (DEC-0065); its type is a field.
+    TicketId,
+    EntityKind::Ticket
+);
+numbered_id!(
     /// `SIN-0001`. The strategic initiative of DEC-0063: why, a measure and a target.
     /// Becomes `INI` once the old initiative is gone.
     StrategicInitiativeId,
@@ -358,6 +369,7 @@ pub enum EntityId {
     Initiative(InitiativeId),
     Delivery(DeliveryId),
     StrategicInitiative(StrategicInitiativeId),
+    Ticket(TicketId),
 }
 
 impl TryFrom<String> for EntityId {
@@ -393,6 +405,7 @@ impl EntityId {
             EntityId::Initiative(_) => EntityKind::Initiative,
             EntityId::Delivery(_) => EntityKind::Delivery,
             EntityId::StrategicInitiative(_) => EntityKind::StrategicInitiative,
+            EntityId::Ticket(_) => EntityKind::Ticket,
         }
     }
 }
@@ -416,6 +429,7 @@ impl fmt::Display for EntityId {
             EntityId::Initiative(id) => id.fmt(f),
             EntityId::Delivery(id) => id.fmt(f),
             EntityId::StrategicInitiative(id) => id.fmt(f),
+            EntityId::Ticket(id) => id.fmt(f),
         }
     }
 }
@@ -448,6 +462,7 @@ impl FromStr for EntityId {
             EntityKind::StrategicInitiative => {
                 EntityId::StrategicInitiative(StrategicInitiativeId(number))
             }
+            EntityKind::Ticket => EntityId::Ticket(TicketId(number)),
         })
     }
 }
@@ -501,7 +516,8 @@ impl FromStr for WorkItemId {
                 | EntityId::Alert(_)
                 | EntityId::Initiative(_)
                 | EntityId::Delivery(_)
-                | EntityId::StrategicInitiative(_),
+                | EntityId::StrategicInitiative(_)
+                | EntityId::Ticket(_),
             )
             | Err(_) => Err(IdError::new(
                 "work item",

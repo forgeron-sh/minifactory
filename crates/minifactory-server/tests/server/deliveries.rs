@@ -79,7 +79,8 @@ fn all_moves(definition: &Definition) -> Vec<Event> {
         | Definition::Note(_)
         | Definition::Trap(_)
         | Definition::Alert(_)
-        | Definition::Initiative(_) => Vec::new(),
+        | Definition::Initiative(_)
+        | Definition::Ticket(_) => Vec::new(),
     }
 }
 

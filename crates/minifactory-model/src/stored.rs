@@ -10,7 +10,8 @@ use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
     AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId, RiskId,
-    StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, TrapId,
+    StrategicEvent, StrategicInitiative, StrategicInitiativeId, StrategicStatus, Ticket,
+    TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -36,7 +37,7 @@ pub type RecordOf<S> = Record<<S as Stored>::Definition, <S as Snapshot>::Event>
 
 /// A snapshot of the model that is stored as an entity of its own.
 ///
-/// Only the model's sixteen types implement it. A writer trusts `written_alone`, `create`
+/// Only the model's seventeen types implement it. A writer trusts `written_alone`, `create`
 /// and the snapshot's `apply` to keep a board's records off the per-entity path, so a
 /// caller's own type would let it write what `Board::apply` refuses:
 ///
@@ -140,6 +141,7 @@ mod sealed {
     impl Sealed for crate::Initiative {}
     impl Sealed for crate::Delivery {}
     impl Sealed for crate::StrategicInitiative {}
+    impl Sealed for crate::Ticket {}
 }
 
 impl Stored for MissionSnapshot {
@@ -185,6 +187,7 @@ impl Stored for MissionSnapshot {
                 MissionEvent::Started { .. }
                 | MissionEvent::ReviewRequested { .. }
                 | MissionEvent::ChangeOpened { .. }
+                | MissionEvent::ChecksRecorded { .. }
                 | MissionEvent::ChecksPassed { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
@@ -466,6 +469,57 @@ impl Stored for StrategicInitiative {
         (gate && !actor.is_human()).then_some(
             "a strategic initiative is moved on by the human alone, once the draft exists (DEC-0010)",
         )
+    }
+}
+
+impl Stored for Ticket {
+    type Id = TicketId;
+    type Definition = Ticket;
+
+    fn id(&self) -> TicketId {
+        self.id
+    }
+
+    fn definition_id(definition: &Ticket) -> TicketId {
+        definition.id
+    }
+
+    fn numbered(definition: Ticket, id: TicketId) -> Ticket {
+        Ticket { id, ..definition }
+    }
+
+    /// A ticket is created in backlog or triage by its source whatever its definition
+    /// says, with no mission and no dismissal: only an event moves it.
+    fn create(definition: Ticket) -> Self {
+        let status = definition.first_status();
+        Ticket {
+            status,
+            dismissal: None,
+            followed: None,
+            ..definition
+        }
+    }
+
+    /// A ticket belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// Leaving triage and `won't do` are the human's gates (DEC-0065). `planned`, `in
+    /// progress` and `done` are refused to every role: the missions that close the ticket
+    /// move it, and no one sets them by hand.
+    fn refused_for(record: &RecordOf<Self>, actor: Role) -> Option<&'static str> {
+        match record {
+            Record::Created(_) => None,
+            Record::Event(TicketEvent::Followed { .. }) => Some(
+                "planned, in progress and done follow the mission that closes the ticket, never set by hand (DEC-0065)",
+            ),
+            Record::Event(TicketEvent::Accepted { .. } | TicketEvent::WontDo { .. }) => (!actor
+                .is_human())
+            .then_some("a ticket leaves triage or becomes won't do by the human's gate (DEC-0065)"),
+        }
     }
 }
 

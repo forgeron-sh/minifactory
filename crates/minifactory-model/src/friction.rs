@@ -114,5 +114,11 @@ pub struct Report {
     pub suspected_cause: Option<String>,
 }
 
+mod checkpoint;
+mod mailbox;
+
+pub use checkpoint::{Checkpoint, CheckpointError, Thresholds};
+pub use mailbox::{Entry, EntryKind, Group, Immediate, group, immediate};
+
 #[cfg(test)]
 mod tests;

@@ -140,7 +140,7 @@ fn pull(number: u64, sha: &str, mergeable: Value) -> Value {
 
 /// Where a coder's done leaves mission 1: validated, its one milestone through its four
 /// steps, and the review requested by the last of them, each as the board writes it.
-async fn drive_to_review(project: &Project) {
+pub(crate) async fn drive_to_review(project: &Project) {
     create(project, Definition::Mission(mission(1, &[1])))
         .await
         .unwrap();
@@ -196,7 +196,7 @@ async fn in_review() -> Opened {
     opened
 }
 
-async fn state(project: &Project) -> MissionState {
+pub(crate) async fn state(project: &Project) -> MissionState {
     match project
         .entity(EntityId::Mission(mis(1)))
         .await
@@ -424,6 +424,36 @@ fn checks_are_read_at_the_head_and_a_failed_job_brings_the_end_of_its_log() {
     assert_eq!(jobs[0].name, "check");
     assert!(jobs[0].log_tail.ends_with("error: the test failed"));
     assert!(jobs[0].log_tail.len() <= 4000);
+}
+
+#[test]
+fn the_runs_of_a_head_are_grouped_by_the_number_their_page_names() {
+    let stub = stub(vec![
+        token(),
+        (
+            "GET",
+            "/repos/acme/app/pulls/7",
+            200,
+            pull(7, "abc", json!(true)),
+        ),
+        runs(json!([
+            {"id": 1, "name": "check", "status": "completed", "conclusion": "success",
+             "details_url": "https://github.com/acme/app/actions/runs/55/job/1"},
+            {"id": 2, "name": "lint", "status": "in_progress", "conclusion": null,
+             "details_url": "https://github.com/acme/app/actions/runs/55/job/2"},
+            {"id": 3, "name": "other", "status": "completed", "conclusion": "failure"},
+        ])),
+    ]);
+    let found = stub
+        .github()
+        .runs("acme/app", &ChangeId::new("7").unwrap())
+        .unwrap();
+    assert_eq!(found.head, Head("abc".to_owned()));
+    assert_eq!(found.runs.len(), 2);
+    assert_eq!((found.runs[0].run, found.runs[0].jobs.len()), (55, 2));
+    assert_eq!(found.runs[0].state(), minifactory_model::RunState::Pending);
+    assert_eq!(found.runs[1].run, 3);
+    assert_eq!(found.runs[1].state(), minifactory_model::RunState::Failed);
 }
 
 #[test]

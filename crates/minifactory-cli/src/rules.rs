@@ -241,6 +241,13 @@ pub fn check() -> Result<Output> {
             Some("run minifactory rules check in a worktree".to_owned()),
         )
     })?;
+    let checkpoints = crate::checkpoints::check(root, &crate::events::known_views())?;
+    let mut output = check_rules(&store, root)?;
+    output.add_checkpoints(checkpoints);
+    Ok(output)
+}
+
+fn check_rules(store: &Store, root: &Path) -> Result<Output> {
     let Some(set) = read_set(root)? else {
         return Ok(Output::new(
             vec![
@@ -250,7 +257,7 @@ pub fn check() -> Result<Output> {
             json!({ "rules": [] }),
         ));
     };
-    let proposals = rule::evaluate(&set, &facts(&store)?);
+    let proposals = rule::evaluate(&set, &facts(store)?);
     let mut text = Vec::new();
     let mut rules = Vec::new();
     for Outcome {
@@ -288,7 +295,7 @@ pub fn check() -> Result<Output> {
     }
     let mut value = json!({ "rules": rules });
     if let Some(steward) = set.steward() {
-        let due = steward_due_now(&store, steward)?;
+        let due = steward_due_now(store, steward)?;
         text.push(steward_line(steward, &due));
         if let Value::Object(map) = &mut value {
             map.insert(
