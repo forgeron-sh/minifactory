@@ -70,7 +70,10 @@ pub use progress::{
     ContentHash, FixEvent, FixSnapshot, FixState, MAX_FIX_ROUNDS, MAX_MERGE_ROUNDS, MilestoneEvent,
     MilestoneSnapshot, MilestoneState, Refusal, Snapshot, SnapshotIssue, Step, Timestamp,
 };
-pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
+pub use question::{
+    Answer, Answerer, Declined, Destination, MAX_OPTIONS, Question, QuestionError, QuestionEvent,
+    QuestionState, Route,
+};
 pub use role::{HumanForm, Role, RoleError};
 pub use session::{
     Ending, Session, SessionCost, SessionEnd, SessionError, SessionEvent, SessionState,

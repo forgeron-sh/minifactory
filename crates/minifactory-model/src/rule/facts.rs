@@ -173,7 +173,7 @@ impl NoteFacts {
             links: entity_links(&question.links),
             open: match state {
                 QuestionState::Open => true,
-                QuestionState::Answered => false,
+                QuestionState::Answered | QuestionState::Assumed => false,
             },
         }
     }
