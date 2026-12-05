@@ -142,7 +142,7 @@ Le critère : est-ce que ça doit suivre le code, ou être identique partout mai
 | Préférences d'une personne | thème, icônes | `view.toml`, jamais dans le store |
 | Généré | `AGENTS.md` (`minifactory agents file`), et éventuellement `PRODUCT.md` ou `CLAUDE.md` | arbre git, jamais édité à la main |
 
-Le store, c'est le serveur du projet : chaque entité garde son identifiant global et ses événements, dans une base SQLite par projet dont un seul thread écrit, en mode durable, et les numéros sont tirés dans la transaction qui crée (DEC-0104). Les refs git (DEC-0006, DEC-0009) restent derrière le même trait pour les projets existants, l'import et l'export.
+Le store, c'est le serveur du projet : chaque entité garde son identifiant global et ses événements, dans une base SQLite par projet dont un seul thread écrit, en mode durable, et les numéros sont tirés dans la transaction qui crée (DEC-0104). Il n'y a pas d'autre store : le CLI n'est qu'un client du serveur, le store en refs git est retiré, aucun projet en refs n'est importé, et l'export (JSONL et fichiers) garantit qu'aucun projet n'est enfermé. Jusqu'à la release 1, un changement du modèle peut repartir d'un projet neuf au lieu de migrer ses données (DEC-0109).
 
 Ce dépôt-ci ne fonctionne pas sur ce système (pas de dogfooding) : ses décisions et missions sont des fichiers dans `work/` (DEC-0001).
 
@@ -197,7 +197,7 @@ Un serveur Minifactory est un binaire Rust, `minifactory-server`, qu'on héberge
 
 Le contrat entre le serveur et ses clients est une crate Rust, `minifactory-protocol`. Le moteur de sync, à la manière de Linear, ordonne chaque mutation par un `syncId` ; le client l'applique tout de suite sur son cache, la met en file, puis reçoit le delta qui la confirme ou l'annule (DEC-0105). Le CLI, l'endpoint MCP, un futur site et les runners sont des clients du même protocole, sans règle à eux. La pile est mesurée et fixée : axum, rusqlite avec du SQL écrit à la main, un WebSocket réglé, rmcp pour le MCP ; ni GraphQL, ni ORM, ni moteur de sync tiers (DEC-0108). Le travail attend dans une file par projet, et les runners le prennent sur un bail (DEC-0102, DEC-0103).
 
-`minifactory overview` liste les projets par URL (DEC-0030). Exporter un projet en bundle git et en JSONL garantit qu'aucun n'est enfermé. La façon dont un projet garde son code, GitHub aujourd'hui, passe par une interface, pour qu'un mode sans git reste possible plus tard (DEC-0107).
+`minifactory overview` liste les projets par URL (DEC-0030). Exporter un projet en JSONL et en fichiers garantit qu'aucun n'est enfermé (DEC-0109). La façon dont un projet garde son code, GitHub aujourd'hui, passe par une interface, pour qu'un mode sans git reste possible plus tard (DEC-0107).
 
 Le coût : quelqu'un fait tourner le serveur. Mises à jour, certificat, supervision et surtout sauvegardes (`minifactory-server backup`) sont à sa charge.
 
@@ -229,7 +229,7 @@ Le coût : quelqu'un fait tourner le serveur. Mises à jour, certificat, supervi
 - **Signaux classés trompeurs.** Leur précision est mesurée, et un comportement qui ne prédit aucun résultat dur sur 100 missions est proposé au retrait.
 - **Optimizer qui triche avec sa mesure.** Rejeux appariés, part tenue à l'écart, métrique de garde, et revue humaine pour toute surface manipulable.
 - **Un serveur à opérer.** Un disque perdu sans sauvegarde, c'est l'état de l'usine perdu. La sauvegarde à chaud et l'export font partie des premières missions (DEC-0104).
-- **Portes humaines.** Sur un serveur, une session lancée par un runner n'a qu'un jeton job et ne peut pas passer une porte. Sur un projet resté en refs git, un agent qui retire son marqueur peut encore en passer une, et on ne le détecte qu'après coup (DEC-0010).
+- **Portes humaines.** Sur un serveur, une session lancée par un runner n'a qu'un jeton job et ne peut pas passer une porte.
 
 ## Tranché et encore ouvert
 

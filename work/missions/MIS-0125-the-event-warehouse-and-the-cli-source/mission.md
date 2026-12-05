@@ -1,7 +1,7 @@
 +++
 id = "MIS-0125"
 title = "Events: the CloudEvents envelope, an append-only local warehouse with a scrubber, `minifactory events query`, and the `cli` source"
-status = "ready"
+status = "done"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0090", "DEC-0087", "DEC-0013", "DEC-0034", "DEC-0003"]

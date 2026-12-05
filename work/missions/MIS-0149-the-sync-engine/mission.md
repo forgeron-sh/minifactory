@@ -16,13 +16,6 @@ touches = [
   "crates/minifactory-server/src/**",
   "crates/minifactory-server/tests/**",
   "crates/minifactory-server/Cargo.toml",
-  "crates/minifactory-store/src/remote.rs",
-  "crates/minifactory-store/src/remote/**",
-  "crates/minifactory-store/src/cache.rs",
-  "crates/minifactory-store/src/cache/**",
-  "crates/minifactory-store/src/lib.rs",
-  "crates/minifactory-store/Cargo.toml",
-  "crates/minifactory-store/tests/**",
   "crates/minifactory-cli/tests/**",
   "Cargo.lock",
 ]
@@ -77,3 +70,13 @@ After MIS-0147 the remote store calls the server for every read and write. After
 - Author's choices: rusqlite with its bundled SQLite (already in the tree after MIS-0146) for the cache, for transactions over it; a blocking WebSocket client (tungstenite, MIT or Apache-2.0) on a thread of its own, since the CLI is synchronous; on the server, axum's WebSocket support. Sync groups are the project and one group per mission (DEC-0105).
 - The retained window of events for incremental bootstraps: 10,000 events per project, after which a client bootstraps from snapshots. The broadcast channel holds 1,024 deltas per project. Stated here so the coder does not choose.
 - Tests made false: none expected. If one of MIS-0147's tests fails, stop and say why.
+
+## Since DEC-0109
+
+This mission was cut when the factory's state lived in git refs. DEC-0109 makes the project server the only store, and this section wins over the text above where they differ:
+
+- Where the text says store, git store, refs or a ref, read the project's server: entities and their writes are protocol commands judged by the server with the model (MIS-0146, MIS-0147), drives and logs are the server's files, and the CLI reaches them through its client. A new kind of entity is a variant of the model and the protocol, not new storage code.
+- Touches on `crates/minifactory-store` are touches on `crates/minifactory-protocol` and `crates/minifactory-server`; tests run against a server started in the test process.
+- No migration of stored rows is written before release 1: a kind that changes or goes is changed or removed in the model and the server's tables (DEC-0109). A milestone that migrates existing notes, initiatives or traps keeps only its model and code changes.
+- A line about git-refs projects keeping their behaviour is void.
+- Before this mission is set `ready`, its author refreshes `context`, `touches` and the checklist against `main` and `work/plan.md`.
