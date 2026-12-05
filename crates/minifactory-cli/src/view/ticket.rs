@@ -226,6 +226,10 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
                 mood: Mood::Bad,
             }
         }
+        MissionEvent::Contradicted { question, fix, .. } => Sentence {
+            text: format!("{question} was contradicted: a round of fix opened with {fix}"),
+            mood: Mood::Bad,
+        },
     }
 }
 

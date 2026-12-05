@@ -297,6 +297,9 @@ pub fn round_causes(events: &[MissionEvent], fixes: &[FixItem]) -> Vec<String> {
         let (origin, listed): (&str, &[FixId]) = match event {
             MissionEvent::Verdict { fixes, .. } if !fixes.is_empty() => ("the review", fixes),
             MissionEvent::ChecksFailed { fixes, .. } if !fixes.is_empty() => ("the checks", fixes),
+            MissionEvent::Contradicted { fix, .. } => {
+                ("a contradicted assumption", std::slice::from_ref(fix))
+            }
             MissionEvent::Validated { .. }
             | MissionEvent::Started { .. }
             | MissionEvent::ReviewRequested { .. }

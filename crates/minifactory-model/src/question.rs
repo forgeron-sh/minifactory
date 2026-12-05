@@ -7,12 +7,15 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::id::{DecisionId, InitiativeId, MissionId, QuestionId, SessionId, TicketId};
+use crate::flow::MissionSnapshot;
+use crate::id::{DecisionId, EntityId, InitiativeId, MissionId, QuestionId, SessionId, TicketId};
 use crate::note::{self, NoteAuthor, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};
 use crate::role::Role;
 use crate::rule::{Action, Proposal, ProposalError, RuleName};
 use crate::ticket::TicketStatus;
+
+const SECONDS_PER_DAY: u64 = 86_400;
 
 /// Options are numbered from 1 so the human can name one: one digit each.
 pub const MAX_OPTIONS: usize = 9;
@@ -134,10 +137,14 @@ pub struct Question {
     pub assumption: Option<String>,
     /// Set when the routed agent passed the question on: it is then the human's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub declined: Option<Declined>,
+    pub declined: Option<Box<Declined>>,
     /// Where the answer goes, once the question is closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub destination: Option<Destination>,
+    /// The assumption that stood until the human contradicted it: `answer` is then theirs.
+    /// Its time is when the work went on without an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub superseded: Option<Box<Answer>>,
 }
 
 /// The serde default of `blocking`: a question stored before DEC-0049 blocks.
@@ -292,6 +299,28 @@ impl Question {
         }
     }
 
+    /// Whether the delay has passed on a question that does not block and states what it
+    /// assumes. Counted from when it was asked, which is stored, so a restart changes nothing.
+    pub fn assumption_due(&self, delay_days: u32, now: Timestamp) -> bool {
+        let delay = u64::from(delay_days).saturating_mul(SECONDS_PER_DAY);
+        self.state() == QuestionState::Open
+            && !self.blocking
+            && self.assumption.is_some()
+            && now.as_unix_seconds() >= self.asked_at.as_unix_seconds().saturating_add(delay)
+    }
+
+    /// Whether `mission` relied on this question's assumption: it asked it or names it, and
+    /// ran from the time it was asked (`last_activity` is the end of its latest session).
+    pub fn relied_on_by(
+        &self,
+        mission: &MissionSnapshot,
+        last_activity: Option<Timestamp>,
+    ) -> bool {
+        let names = self.mission == Some(mission.mission.id)
+            || mission.mission.links.contains(&EntityId::Question(self.id));
+        names && last_activity.is_some_and(|at| at >= self.asked_at)
+    }
+
     /// The question as a ticket reads it (DEC-0066): in triage while open, done once
     /// answered or assumed.
     pub const fn ticket_status(&self) -> TicketStatus {
@@ -329,6 +358,7 @@ impl Question {
             assumption: None,
             declined: None,
             destination: None,
+            superseded: None,
         })
     }
 
@@ -397,6 +427,7 @@ impl Question {
             assumption: None,
             declined: None,
             destination: None,
+            superseded: None,
         })
     }
 
@@ -435,6 +466,7 @@ impl Question {
             assumption: None,
             declined: None,
             destination: None,
+            superseded: None,
         })
     }
 
@@ -495,8 +527,42 @@ pub enum QuestionEvent {
     },
     /// The routed agent cannot answer from the record, and says why.
     Declined { at: Timestamp, reason: String },
-    /// Past the delay, nobody answered: the assumption stands (MIS-0192 writes it).
+    /// Past the delay, nobody answered: the assumption stands. The orchestrator writes it
+    /// for the human.
     Assumed { at: Timestamp },
+    /// The human's answer to a question that went `assumed`, which replaces the assumption.
+    Contradicted { at: Timestamp, text: String },
+}
+
+impl Question {
+    /// The human's answer replaces an assumption; the assumption stays in `superseded`.
+    fn contradict(&self, at: Timestamp, text: &str) -> Result<Self, Refusal> {
+        let question = self.id;
+        let assumed = match &self.answer {
+            Some(answer) if self.state() == QuestionState::Assumed => answer.clone(),
+            Some(_) | None => return Err(Refusal::QuestionNotAssumed { question }),
+        };
+        if text.trim().is_empty() {
+            return Err(Refusal::BlankAnswer { question });
+        }
+        if at < self.asked_at || at < assumed.at {
+            return Err(Refusal::AnswerBeforeQuestion {
+                question,
+                at,
+                asked: self.asked_at,
+            });
+        }
+        Ok(Self {
+            answer: Some(Answer {
+                text: text.to_owned(),
+                at,
+                by: Answerer::Human,
+                reference: None,
+            }),
+            superseded: Some(Box::new(assumed)),
+            ..self.clone()
+        })
+    }
 }
 
 impl Snapshot for Question {
@@ -504,6 +570,10 @@ impl Snapshot for Question {
 
     fn apply(&self, event: &QuestionEvent) -> Result<Self, Refusal> {
         let question = self.id;
+        // The only event a question that has an answer takes.
+        if let QuestionEvent::Contradicted { at, text } = event {
+            return self.contradict(*at, text);
+        }
         if let Some(answer) = &self.answer {
             return Err(Refusal::QuestionAnswered {
                 question,
@@ -568,11 +638,15 @@ impl Snapshot for Question {
                     return Err(Refusal::BlankReason { question });
                 }
                 check_time(*at)?;
-                next.declined = Some(Declined {
+                next.declined = Some(Box::new(Declined {
                     role,
                     reason: reason.clone(),
                     at: *at,
-                });
+                }));
+            }
+            // Taken before the match: the arm keeps the match exhaustive.
+            QuestionEvent::Contradicted { .. } => {
+                return Err(Refusal::QuestionNotAssumed { question });
             }
             QuestionEvent::Assumed { at } => {
                 let Some(assumption) = &self.assumption else {
@@ -594,6 +668,15 @@ impl Snapshot for Question {
         let question = self.id;
         self.check_stored()
             .map_err(|error| SnapshotIssue::Question { question, error })?;
+        if let Some(superseded) = &self.superseded {
+            let contradicted = self
+                .answer
+                .as_ref()
+                .is_some_and(|answer| answer.by == Answerer::Human && answer.at >= superseded.at);
+            if superseded.by != Answerer::Nobody || !contradicted {
+                return Err(SnapshotIssue::QuestionSuperseded { question });
+            }
+        }
         match &self.answer {
             Some(answer) if answer.text.trim().is_empty() => {
                 Err(SnapshotIssue::QuestionBlankAnswer { question })
