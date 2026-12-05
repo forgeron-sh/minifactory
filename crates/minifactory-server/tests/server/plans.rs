@@ -128,8 +128,8 @@ async fn rejecting_the_plan_leaves_the_record_a_draft() {
 
 #[tokio::test]
 async fn an_acceptance_whose_record_cannot_move_is_refused_whole() {
-    let opened = opened();
-    let project = &opened.project;
+    let first = opened();
+    let project = &first.project;
     create(project, delivery()).await.unwrap();
     // Planned by hand, so the plan decision no longer has a draft to move.
     append(
@@ -156,12 +156,12 @@ async fn an_acceptance_whose_record_cannot_move_is_refused_whole() {
         "proposed"
     );
     // A plan for a record that does not exist is refused the same way.
-    let opened = opened();
-    create(&opened.project, plan(Authorizes::Delivery(dlv())))
+    let other = opened();
+    create(&other.project, plan(Authorizes::Delivery(dlv())))
         .await
         .unwrap();
     assert!(
-        append(&opened.project, EntityId::Decision(dec()), 1, accept())
+        append(&other.project, EntityId::Decision(dec()), 1, accept())
             .await
             .is_err()
     );
