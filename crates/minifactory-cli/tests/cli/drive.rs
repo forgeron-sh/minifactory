@@ -392,30 +392,19 @@ fn a_save_of_a_folder_holding_an_id_ed25519_key_is_refused_naming_it() {
 fn a_reviewer_naming_another_roles_session_is_bound_to_nothing() {
     let repo = Repo::new();
     let store = repo.store();
-    let initiative = bare_initiative(&repo);
-    let initiative_drive = create_scope(
-        &repo.path,
-        "goal",
-        "initiative",
-        &["--initiative", &initiative],
-    )
-    .json()["id"]
+    let delivery = bare_delivery(&repo);
+    let delivery_drive = create_scope(&repo.path, "goal", "delivery", &["--delivery", &delivery])
+        .json()["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    let (mission, _) = mission_of(&store, "One", 1, Some(initiative.parse().unwrap()));
+    let (mission, _) = mission_of(&store, "One", 1, Some(delivery.parse().unwrap()));
     let coder_ses = session(&store, mission, Role::Coder, &[]).to_string();
     let reviewer_ses = session(&store, mission, Role::Reviewer, &[]).to_string();
+    saves(&repo, &delivery_drive, "reviewer", Some(&coder_ses), false);
     saves(
         &repo,
-        &initiative_drive,
-        "reviewer",
-        Some(&coder_ses),
-        false,
-    );
-    saves(
-        &repo,
-        &initiative_drive,
+        &delivery_drive,
         "reviewer",
         Some(&reviewer_ses),
         true,
@@ -772,7 +761,7 @@ use crate::questions::{now, session};
 
 /// An active delivery that has no drive: written through the store, as one started
 /// before MIS-0085 was.
-pub fn bare_initiative(repo: &Repo) -> String {
+pub fn bare_delivery(repo: &Repo) -> String {
     delivery_at(&repo.store(), "active").to_string()
 }
 
@@ -832,7 +821,7 @@ fn drive_create_gives_each_scope_its_lifetime_and_its_default_writers() {
     // --writer replaces the default.
     let json = create_scope(&repo.path, "mine", "project", &["--writer", "coder"]).json();
     assert_eq!(json["writers"], serde_json::json!(["coder"]));
-    assert_eq!(json["initiative"], serde_json::Value::Null);
+    assert_eq!(json["delivery"], serde_json::Value::Null);
     assert_eq!(json["session"], serde_json::Value::Null);
 
     let json = create_scope(&repo.path, "work", "mission", &[]).json();
@@ -840,22 +829,16 @@ fn drive_create_gives_each_scope_its_lifetime_and_its_default_writers() {
     assert_eq!(json["lifetime"], "mission");
     assert_eq!(json["writers"], serde_json::json!([]));
 
-    let initiative = bare_initiative(&repo);
-    let json = create_scope(
-        &repo.path,
-        "goal",
-        "initiative",
-        &["--initiative", &initiative],
-    )
-    .json();
-    assert_eq!(json["scope"], "initiative");
-    assert_eq!(json["lifetime"], "initiative");
+    let delivery = bare_delivery(&repo);
+    let json = create_scope(&repo.path, "goal", "delivery", &["--delivery", &delivery]).json();
+    assert_eq!(json["scope"], "delivery");
+    assert_eq!(json["lifetime"], "delivery");
     assert_eq!(json["writers"], serde_json::json!(["author", "reviewer"]));
-    assert_eq!(json["initiative"], initiative.as_str());
+    assert_eq!(json["delivery"], delivery.as_str());
     assert_eq!(json["session"], serde_json::Value::Null);
     let id = json["id"].as_str().unwrap().to_owned();
     let shown = repo.run(&["--json", "show", &id]).json();
-    assert_eq!(shown["snapshot"]["initiative"], initiative.as_str());
+    assert_eq!(shown["snapshot"]["delivery"], delivery.as_str());
 
     let store = repo.store();
     let (mission, _) = mission_of(&store, "Work", 1, None);
@@ -871,7 +854,26 @@ fn drive_create_gives_each_scope_its_lifetime_and_its_default_writers() {
     assert_eq!(json["lifetime"], "mission");
     assert_eq!(json["writers"], serde_json::json!(["coder"]));
     assert_eq!(json["session"], coder.to_string().as_str());
-    assert_eq!(json["initiative"], serde_json::Value::Null);
+    assert_eq!(json["delivery"], serde_json::Value::Null);
+}
+
+#[test]
+fn drive_create_refuses_the_scope_initiative_and_names_delivery() {
+    let repo = Repo::new();
+    let before = state_of(&repo.path);
+    let run = repo.run(&[
+        "drive",
+        "create",
+        "--name",
+        "x",
+        "--scope",
+        "initiative",
+        "--layout",
+        "free",
+    ]);
+    assert_ne!(run.code, 0, "{}", run.stdout);
+    assert!(run.stderr.contains("delivery"), "{}", run.stderr);
+    assert_eq!(state_of(&repo.path), before, "it wrote something");
 }
 
 #[test]
@@ -915,30 +917,26 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
     let draft = delivery_in(&repo, "draft");
     let done = delivery_in(&repo, "done");
     let abandoned = delivery_in(&repo, "abandoned");
-    let active = bare_initiative(&repo);
+    let active = bare_delivery(&repo);
 
-    refused_create(&repo, &["--scope", "initiative"], "--initiative");
+    refused_create(&repo, &["--scope", "delivery"], "--delivery");
     refused_create(
         &repo,
-        &["--scope", "initiative", "--initiative", "DLV-0099"],
+        &["--scope", "delivery", "--delivery", "DLV-0099"],
         "DLV-0099",
     );
     refused_create(
         &repo,
-        &["--scope", "initiative", "--initiative", &draft],
+        &["--scope", "delivery", "--delivery", &draft],
         "draft",
     );
+    refused_create(&repo, &["--scope", "delivery", "--delivery", &done], "done");
     refused_create(
         &repo,
-        &["--scope", "initiative", "--initiative", &done],
-        "done",
-    );
-    refused_create(
-        &repo,
-        &["--scope", "initiative", "--initiative", &abandoned],
+        &["--scope", "delivery", "--delivery", &abandoned],
         "abandoned",
     );
-    // An initiative that has a drive: the line names it.
+    // An delivery that has a drive: the line names it.
     step(
         &repo.path,
         &[
@@ -947,8 +945,8 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
             "--name",
             "goal",
             "--scope",
-            "initiative",
-            "--initiative",
+            "delivery",
+            "--delivery",
             &active,
             "--layout",
             "free",
@@ -956,7 +954,7 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
     );
     refused_create(
         &repo,
-        &["--scope", "initiative", "--initiative", &active],
+        &["--scope", "delivery", "--delivery", &active],
         "DRV-0001",
     );
 
@@ -998,8 +996,8 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
     // A binding the scope does not take.
     refused_create(
         &repo,
-        &["--scope", "project", "--initiative", &active],
-        "--initiative",
+        &["--scope", "project", "--delivery", &active],
+        "--delivery",
     );
     refused_create(
         &repo,
@@ -1008,15 +1006,15 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
     );
     refused_create(
         &repo,
-        &["--scope", "mission", "--initiative", &active],
-        "--initiative",
+        &["--scope", "mission", "--delivery", &active],
+        "--delivery",
     );
     refused_create(
         &repo,
         &[
             "--scope",
-            "initiative",
-            "--initiative",
+            "delivery",
+            "--delivery",
             &active,
             "--session",
             &live.to_string(),
@@ -1030,10 +1028,10 @@ fn drive_create_refuses_a_scope_its_binding_does_not_fit() {
             "session",
             "--session",
             &live.to_string(),
-            "--initiative",
+            "--delivery",
             &active,
         ],
-        "--initiative",
+        "--delivery",
     );
 }
 
@@ -1086,12 +1084,12 @@ fn saves(repo: &Repo, id: &str, role: &str, session: Option<&str>, saved: bool) 
 }
 
 #[test]
-fn an_initiative_drive_is_saved_by_the_human_the_author_and_a_reviewer_of_its_initiative() {
+fn an_delivery_drive_is_saved_by_the_human_the_author_and_a_reviewer_of_its_delivery() {
     let repo = Repo::new();
     let store = repo.store();
-    let one = bare_initiative(&repo);
-    let two = bare_initiative(&repo);
-    let id = create_scope(&repo.path, "goal", "initiative", &["--initiative", &one]).json()["id"]
+    let one = bare_delivery(&repo);
+    let two = bare_delivery(&repo);
+    let id = create_scope(&repo.path, "goal", "delivery", &["--delivery", &one]).json()["id"]
         .as_str()
         .unwrap()
         .to_owned();

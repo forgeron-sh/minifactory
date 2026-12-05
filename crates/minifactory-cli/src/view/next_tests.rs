@@ -69,8 +69,8 @@ pub(super) fn next_set() -> Fixture {
         ],
     );
     assert_eq!(orphan, MissionId::new(9));
-    f.initiative("Draft goal", vec![]);
-    f.initiative(
+    f.delivery("Draft goal", vec![]);
+    f.delivery(
         "Active goal",
         vec![minifactory_model::DeliveryEvent::Activated {
             delivery: minifactory_model::DeliveryId::new(2),
@@ -286,7 +286,7 @@ fn the_selected_card_of_the_board_shows_its_next_command_and_only_while_selected
 fn the_selected_row_of_each_list_shows_its_next_command_in_place_of_its_pills() {
     let f = next_set();
     let said = status_next(&f);
-    // Missions as a list, Decisions and Initiatives. The questions and notes have no list
+    // Missions as a list, Decisions and Deliveries. The questions and notes have no list
     // since DEC-0076: on the Inbox every row shows its command.
     let cases = [('4', "MIS-0005"), ('4', "MIS-0003"), ('8', "DEC-0001")];
     for (digit, id) in cases {

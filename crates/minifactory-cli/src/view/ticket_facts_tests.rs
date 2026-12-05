@@ -735,7 +735,7 @@ fn enter_on_the_log_of_a_session_opens_its_mission_and_esc_goes_back() {
 #[test]
 fn a_delivery_has_its_overview_and_missions_in_that_order() {
     let f = ledger();
-    let app = opened(&f, '3', "Active initiative");
+    let app = opened(&f, '3', "Active delivery");
     assert_eq!(
         app.tickets.last().expect("a ticket").tabs(),
         ["Overview", "Missions"]
@@ -863,7 +863,7 @@ fn drive_rows(f: &Fixture, name: &str) -> (Vec<String>, String) {
 #[test]
 fn a_drive_says_what_it_is_bound_to_by_its_scope_and_never_its_lifetime() {
     let f = ledger();
-    // The project drive, the initiative drive of DLV-0002 and the session drive of SES-0001.
+    // The project drive, the delivery drive of DLV-0002 and the session drive of SES-0001.
     for (name, bound) in [
         ("project drive", "bound to the project"),
         ("DLV-0002", "bound to DLV-0002"),

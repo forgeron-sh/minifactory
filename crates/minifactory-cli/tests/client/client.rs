@@ -294,7 +294,7 @@ fn a_draft_delivery_is_not_activated_and_its_drive_is_not_created() {
         .unwrap();
     // Only a planned delivery starts (DEC-0063): the write is refused whole.
     client
-        .activate_delivery(id, head, Some(&Drive::for_initiative(drive, id)), HUMAN)
+        .activate_delivery(id, head, Some(&Drive::for_delivery(drive, id)), HUMAN)
         .unwrap_err();
     assert!(client.read::<Drive>(drive).unwrap().is_none());
 }
