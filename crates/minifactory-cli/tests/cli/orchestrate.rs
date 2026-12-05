@@ -19,8 +19,7 @@ const CHECKS: &str = ".minifactory/checks.toml";
 /// then acts by role. `AGENT_CODER` is `all` (every milestone, then a commit), `none`,
 /// `ask`, `half` (the first milestone's tests written, then it ends), `rest` (resumes
 /// that first milestone and finishes the mission), `hang` (waits for an interrupt, touching `AGENT_TRAP`), `sleep`, `signal`
-/// (ends by an interrupt of its own) or `corrupt` (points the mission's ref at a commit
-/// of an empty tree, then exits 0). The reviewer
+/// (ends by an interrupt of its own). The reviewer
 /// takes the first line of the file `AGENT_VERDICTS`, `valid` when it is empty. The
 /// fixer handles the next fix item, one per round. It prints nothing of its own.
 const AGENT: &str = r#"#!/bin/sh
@@ -120,11 +119,6 @@ main() {
             ;;
         sleep) sleep 300 ;;
         signal) kill -INT $$ ;;
-        corrupt)
-            tree=$(git mktree < /dev/null) || exit 85
-            commit=$(git commit-tree "$tree" -m "not an entity") || exit 86
-            git update-ref "refs/minifactory/missions/$mission" "$commit" || exit 87
-            ;;
         hang)
             sleep 300 &
             # A graceful stop takes a moment, as a real agent's does: `run` reads the
@@ -263,6 +257,10 @@ impl Fx {
             ("AGENT_STATE", self.state.clone()),
             ("AGENT_VERDICTS", self.state.join("verdicts")),
             ("AGENT_TRAP", self.state.join("trap")),
+            (
+                "MINIFACTORY_TOKEN",
+                PathBuf::from(token_of(&self.repo.path).unwrap_or_default()),
+            ),
         ]
     }
 
@@ -893,40 +891,6 @@ fn a_draft_is_a_stop_before_any_session() {
     assert!(fx.sessions().is_empty());
     assert!(fx.log().is_empty());
     assert!(!fx.worktree().exists(), "a worktree was made for a draft");
-}
-
-#[test]
-fn a_mission_ref_damaged_by_the_coder_is_a_stop_that_keeps_the_coder_step() {
-    let fx = Fx::new();
-    let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &[]);
-    assert_stop(&run, "MIS-0001", "minifactory show MIS-0001");
-    // The coder step was said before the failure, and is not lost.
-    let _ = line_with(&run, &["coder"]);
-    assert_eq!(fx.launched(), ["coder"]);
-}
-
-#[test]
-fn a_mission_ref_damaged_by_the_coder_gives_a_stop_and_the_coder_step_in_json() {
-    let fx = Fx::new();
-    let run = fx.run_mission(&[("AGENT_CODER", "corrupt")], &["--json"]);
-    assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
-    let json = run.json();
-    assert_eq!(json["merged"], false, "{json}");
-    assert_eq!(json["stop"]["next"], "minifactory show MIS-0001", "{json}");
-    assert!(
-        json["stop"]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("MIS-0001"),
-        "{json}"
-    );
-    let steps = json["steps"].as_array().unwrap();
-    assert!(
-        steps
-            .iter()
-            .any(|step| step.as_str().unwrap().contains("coder")),
-        "{json}"
-    );
 }
 
 #[test]

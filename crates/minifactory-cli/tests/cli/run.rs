@@ -40,24 +40,18 @@ if [ -n "$AGENT_ENVDUMP" ]; then
 fi
 if [ -n "$AGENT_MARK" ]; then : > "$AGENT_MARK"; fi
 if [ -n "$AGENT_SAVED" ]; then
-    # Waits for the save instead of guessing when it comes: DRV-0001's content ref, and
-    # the authority's when there is one, for thirty seconds at most.
+    # Waits for the save instead of guessing when it comes: DRV-0001 gets a head on the
+    # server, for thirty seconds at most.
     tries=0
     while [ "$tries" -lt 150 ]; do
-        if git rev-parse -q --verify refs/minifactory/drive-content/DRV-0001 >/dev/null 2>&1 &&
-            { [ -z "$AGENT_AUTHORITY" ] ||
-                git --git-dir="$AGENT_AUTHORITY" rev-parse -q --verify \
-                    refs/minifactory/drive-content/DRV-0001 >/dev/null 2>&1; }; then
+        head=$("$AGENT_BIN" list drives 2>/dev/null | awk '$2 == "DRV-0001" { print $4 }')
+        if [ -n "$head" ] && [ "$head" != "-" ]; then
             break
         fi
         tries=$((tries + 1))
         sleep 0.2
     done
-    git ls-tree -r --name-only refs/minifactory/drive-content/DRV-0001 > "$AGENT_SAVED" 2>/dev/null
-    if [ -n "$AGENT_AUTHORITY" ]; then
-        git --git-dir="$AGENT_AUTHORITY" ls-tree -r --name-only \
-            refs/minifactory/drive-content/DRV-0001 2>/dev/null | sed 's/^/authority /' >> "$AGENT_SAVED"
-    fi
+    "$AGENT_BIN" diff DRV-0001 --from 0 2>/dev/null | sed -n 's/^file added //p' | sort > "$AGENT_SAVED"
 fi
 if [ -n "$AGENT_STDIO" ]; then cat; printf 'on stderr\n' >&2; fi
 if [ -n "$AGENT_GATE" ]; then
@@ -86,10 +80,8 @@ if [ -n "$AGENT_WAIT" ]; then
 fi
 if [ -n "$AGENT_SESSION" ]; then
     printf '%s\n' "${MINIFACTORY_SESSION-unset}" > "$AGENT_SESSION"
-    git for-each-ref --format='%(refname)' refs/minifactory/sessions/ >> "$AGENT_SESSION"
-    if [ -n "$AGENT_AUTHORITY" ]; then
-        git --git-dir="$AGENT_AUTHORITY" for-each-ref --format='authority %(refname)' \
-            refs/minifactory/sessions/ >> "$AGENT_SESSION"
+    if "$AGENT_BIN" show "$MINIFACTORY_SESSION" >/dev/null 2>&1; then
+        printf 'recorded %s\n' "$MINIFACTORY_SESSION" >> "$AGENT_SESSION"
     fi
 fi
 if [ -n "$AGENT_SIGNAL" ]; then kill -"$AGENT_SIGNAL" "$$"; fi
@@ -156,8 +148,12 @@ impl Setup {
     /// The variables that place the configuration, for a child spawned by hand.
     /// The variables of every child: the configuration's folders, and the launcher of a
     /// hand `run --launch`, which is this test process (`common::LAUNCHED_BY`).
-    pub(crate) fn config_env(&self) -> [(&'static str, std::ffi::OsString); 3] {
+    pub(crate) fn config_env(&self) -> [(&'static str, std::ffi::OsString); 4] {
         [
+            (
+                "AGENT_BIN",
+                assert_cmd::cargo::cargo_bin("minifactory").into_os_string(),
+            ),
             ("HOME", self.home.clone().into_os_string()),
             ("XDG_CONFIG_HOME", self.xdg.clone().into_os_string()),
             (LAUNCHED_BY, launched_by_tests().into()),

@@ -537,6 +537,8 @@ impl Store {
         expected: Option<Head>,
         message: &str,
     ) -> Result<Saved, StoreError> {
+        // A drive never saved restores at save 0: the same as nothing restored.
+        let expected = expected.filter(|head| head.sequence() != 0);
         let drive = self.drive(id)?;
         if let Some(at) = drive.cleaned {
             return Err(StoreError::DriveCleaned { drive: id, at });

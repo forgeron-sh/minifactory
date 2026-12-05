@@ -104,7 +104,7 @@ fn a_run_records_one_session_that_ends_with_the_agents_code() {
         let seen = std::fs::read_to_string(&seen).unwrap();
         assert_eq!(
             seen.lines().collect::<Vec<_>>(),
-            ["SES-0001", "refs/minifactory/sessions/SES-0001"],
+            ["SES-0001", "recorded SES-0001"],
             "{code}"
         );
         let all = sessions(&setup);
@@ -242,9 +242,7 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
     let started = setup.repo.outside().join("first-started");
     let first = run_in_background(&setup, &started);
     wait_for(&started);
-    let counter = setup
-        .repo
-        .git(&["rev-parse", "refs/minifactory/counters/sessions"]);
+    let counter = refs(&setup.repo.path);
     for args in [
         &CODER[..],
         &["run", "MIS-0001", "--launch", "coder", "--json"][..],
@@ -256,12 +254,7 @@ fn a_second_run_while_one_runs_is_refused_and_writes_nothing() {
         assert!(!setup.ran(), "the second agent ran: {line}");
         let ids: Vec<SessionId> = sessions(&setup).iter().map(|s| s.id).collect();
         assert_eq!(ids, [ses(1)]);
-        assert_eq!(
-            setup
-                .repo
-                .git(&["rev-parse", "refs/minifactory/counters/sessions"]),
-            counter
-        );
+        assert_eq!(refs(&setup.repo.path), counter);
     }
     // A forwarded termination ends the first one, recorded as interrupted.
     let killed = Command::new("kill")
@@ -736,10 +729,7 @@ fn a_mission_without_a_drive_runs_as_before() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(run.stderr, "");
     assert!(setup.ran());
-    assert!(!has_ref(
-        &setup.repo.path,
-        "refs/minifactory/drive-content/"
-    ));
+    assert!(!has_ref(&setup.repo.path, "DRV-0001"));
     assert_eq!(
         end_of(&sessions(&setup)[0]),
         Some(Ending::Exited { code: 0 })
@@ -799,22 +789,8 @@ fn a_runs_session_records_and_counter_name_the_human_and_its_save_the_session_ro
     let found = actors(&setup.repo.path, "SES-0001");
     assert!(found.len() >= 3, "created, heartbeats, ended: {found:?}");
     assert!(found.iter().all(|actor| actor == "human"), "{found:?}");
-    let counter = "refs/minifactory/counters/sessions";
-    assert!(
-        last_paragraph(&setup.repo.path, counter).starts_with("Written-by: human\nNonce: "),
-        "{}",
-        last_paragraph(&setup.repo.path, counter)
-    );
-    // The save the run made for the coder: its role, and no line of the entity commits.
-    let message = git(&setup.repo.path, &["log", "-1", "--format=%B", CONTENT]);
-    assert!(
-        last_paragraph(&setup.repo.path, CONTENT).starts_with("Saved-by: coder\nNonce: "),
-        "{message}"
-    );
-    assert!(
-        !message.lines().any(|line| line.starts_with("Written-by:")),
-        "{message}"
-    );
+    // The save the run made for the coder: its role.
+    assert_eq!(saved_by(&setup.repo.path, CONTENT), "coder");
 }
 
 #[test]
@@ -973,12 +949,7 @@ fn a_reviewer_or_an_author_session_saves_the_initiatives_drive_under_its_role() 
             ["DRV-0002: SES-0001 at its end"],
             "{role}"
         );
-        assert!(
-            last_paragraph(&setup.repo.path, INITIATIVE_CONTENT)
-                .starts_with(&format!("Saved-by: {role}\nNonce: ")),
-            "{role}: {}",
-            last_paragraph(&setup.repo.path, INITIATIVE_CONTENT)
-        );
+        assert_eq!(saved_by(&setup.repo.path, INITIATIVE_CONTENT), role, "{role}");
         assert!(all_writable(&folder), "{role}");
     }
 }
@@ -991,7 +962,7 @@ fn a_coder_or_a_fixer_session_finds_the_initiatives_drive_read_only_and_saves_no
         // A file saved first, so the head exists and must stay as it is.
         write_file(&folder, "kept.md", "kept\n");
         step(&setup.repo.path, &["drive", "save", "DRV-0002"]);
-        let head = git(&setup.repo.path, &["rev-parse", INITIATIVE_CONTENT]);
+        let head = subjects(&setup.repo.path, INITIATIVE_CONTENT).len();
         let look = setup.repo.outside().join("look");
         let run = setup.run_with(
             &setup.repo.path,
@@ -1017,7 +988,7 @@ fn a_coder_or_a_fixer_session_finds_the_initiatives_drive_read_only_and_saves_no
         );
         assert!(all_writable(&folder), "{role}");
         assert_eq!(
-            git(&setup.repo.path, &["rev-parse", INITIATIVE_CONTENT]),
+            subjects(&setup.repo.path, INITIATIVE_CONTENT).len(),
             head,
             "{role}"
         );
@@ -1138,11 +1109,7 @@ fn a_file_the_agent_writes_in_its_drive_is_the_drives_last_save_under_its_role()
         subjects(&setup.repo.path, content),
         ["DRV-0002: SES-0001 at its end"]
     );
-    assert!(
-        last_paragraph(&setup.repo.path, content).starts_with("Saved-by: coder\nNonce: "),
-        "{}",
-        last_paragraph(&setup.repo.path, content)
-    );
+    assert_eq!(saved_by(&setup.repo.path, content), "coder");
     // The mission's own drive was not touched.
     assert!(!has_ref(&setup.repo.path, CONTENT));
 }
@@ -1173,7 +1140,7 @@ fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchange
     let setup = sessioned();
     after_the_coders_session(&setup, &["coder.txt"]);
     let earlier = "refs/minifactory/drive-content/DRV-0002";
-    let head = git(&setup.repo.path, &["rev-parse", earlier]);
+    let head = subjects(&setup.repo.path, earlier).len();
     let coders = drive_folder(&setup, "DRV-0002");
     let reviewers = drive_folder(&setup, "DRV-0003");
     assert!(all_writable(&coders), "the coder's own session left it so");
@@ -1209,7 +1176,7 @@ fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchange
     // Given back once the session ended, for the human to find it writable (NB-0227).
     assert!(all_writable(&coders));
     // Its head is where the coder's session left it, with no file of the reviewer's.
-    assert_eq!(git(&setup.repo.path, &["rev-parse", earlier]), head);
+    assert_eq!(subjects(&setup.repo.path, earlier).len(), head);
     assert_eq!(files_at(&setup.repo.path, earlier), ["coder.txt"]);
     assert_eq!(
         subjects(&setup.repo.path, earlier),
@@ -1223,11 +1190,7 @@ fn a_later_session_finds_the_earlier_ones_drive_read_only_unwatched_and_unchange
         subjects(&setup.repo.path, own),
         ["DRV-0003: SES-0002 at its end"]
     );
-    assert!(
-        last_paragraph(&setup.repo.path, own).starts_with("Saved-by: reviewer\nNonce: "),
-        "{}",
-        last_paragraph(&setup.repo.path, own)
-    );
+    assert_eq!(saved_by(&setup.repo.path, own), "reviewer");
     // Each session has exactly one drive.
     assert_eq!(drives_naming(&setup, ses(1)), [drv(2)]);
     assert_eq!(drives_naming(&setup, ses(2)), [drv(3)]);
@@ -1341,9 +1304,5 @@ fn a_fixer_launched_after_a_reviewer_gets_the_drive_writable_and_saves_it() {
     assert!(all_writable(&folder));
     let files = files_at(&setup.repo.path, CONTENT);
     assert!(files.contains(&B.to_owned()), "{files:?}");
-    assert!(
-        last_paragraph(&setup.repo.path, CONTENT).starts_with("Saved-by: fixer\nNonce: "),
-        "{}",
-        last_paragraph(&setup.repo.path, CONTENT)
-    );
+    assert_eq!(saved_by(&setup.repo.path, CONTENT), "fixer");
 }
