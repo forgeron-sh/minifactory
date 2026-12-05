@@ -967,6 +967,10 @@ pub struct DeltaArgs {
     pub end: Vec<String>,
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a command is parsed once and moved once"
+)]
 #[derive(Debug, Subcommand)]
 pub enum DecisionCommand {
     /// Allocate a decision identifier and create the decision, proposed.

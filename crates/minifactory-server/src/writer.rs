@@ -103,13 +103,13 @@ pub enum Import {
 enum Acceptance {
     /// The delta applied: the Product as it was read, with its sequence, and as it is now.
     Applied {
-        before: Option<(u64, Product)>,
-        product: Product,
+        before: Option<(u64, Box<Product>)>,
+        product: Box<Product>,
         delta: Vec<ProductDraft>,
         decision: DecisionId,
     },
     /// An entry moved since the delta was written: the decision, back in draft.
-    Stale { returned: Decision },
+    Stale { returned: Box<Decision> },
 }
 
 /// The one Product of a project.
@@ -901,7 +901,7 @@ impl State<'_> {
         };
         let (entity, event) = match &applied {
             Some(Acceptance::Stale { returned, .. }) => (
-                Entity::Decision(returned.clone()),
+                Entity::Decision((**returned).clone()),
                 Event::Decision(DecisionEvent::Returned {
                     decision: id_of_decision(&current)?,
                     reason: returned.returned.clone().unwrap_or_default(),
@@ -953,7 +953,7 @@ impl State<'_> {
                 )?;
             }
             next = next.saturating_add(1);
-            let entity = Entity::Product(product);
+            let entity = Entity::Product(*product);
             self.put(
                 sync_id,
                 next,
@@ -989,7 +989,7 @@ impl State<'_> {
     /// Product holds now, or the decision sent back to draft because an entry moved.
     fn acceptance(&self, decision: &Decision) -> Result<Acceptance, Refusal> {
         let before = match self.load(EntityId::Product(product_id()))? {
-            Some((sequence, Entity::Product(product))) => Some((sequence, product)),
+            Some((sequence, Entity::Product(product))) => Some((sequence, Box::new(product))),
             Some((_, other)) => {
                 return Err(Refusal::internal(format!(
                     "{} holds a {:?}",
@@ -1001,12 +1001,12 @@ impl State<'_> {
         };
         let current = before.as_ref().map_or_else(
             || Product::empty(product_id()),
-            |(_, product)| product.clone(),
+            |(_, product)| (**product).clone(),
         );
         match current.applying(decision.id, &decision.delta) {
             Ok(product) => Ok(Acceptance::Applied {
                 before,
-                product,
+                product: Box::new(product),
                 delta: decision.delta.clone(),
                 decision: decision.id,
             }),
@@ -1017,7 +1017,9 @@ impl State<'_> {
                         reason: err.to_string(),
                     })
                     .map_err(|refusal| Refusal::model(refusal.to_string()))?;
-                Ok(Acceptance::Stale { returned })
+                Ok(Acceptance::Stale {
+                    returned: Box::new(returned),
+                })
             }
             Err(err) => Err(Refusal::model(format!("{}: {err}", decision.id))),
         }
