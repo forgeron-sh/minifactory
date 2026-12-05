@@ -77,7 +77,10 @@ fn a_finding_keeps_its_id_across_rounds_and_a_new_one_gets_the_next() {
     let earlier = vec![tracked(4, raw("src/a.rs", 10, 20, "old"))];
     let merged = merge(
         &earlier,
-        vec![raw("src/a.rs", 18, 22, "same failure"), raw("src/c.rs", 1, 2, "new")],
+        vec![
+            raw("src/a.rs", 18, 22, "same failure"),
+            raw("src/c.rs", 1, 2, "new"),
+        ],
     )
     .expect("merge");
     let ids: Vec<u32> = merged.iter().map(|t| t.id.0).collect();
@@ -92,7 +95,11 @@ fn lines_must_start_at_one_and_not_run_backwards() {
 
 #[test]
 fn a_confirmed_finding_passing_the_four_tests_blocks() {
-    let outcome = Outcome::of(mis(), &raw("a.rs", 1, 2, "x"), &verified(Answer::Confirmed, pass()));
+    let outcome = Outcome::of(
+        mis(),
+        &raw("a.rs", 1, 2, "x"),
+        &verified(Answer::Confirmed, pass()),
+    );
     assert!(matches!(outcome, Outcome::Block));
 }
 
@@ -135,7 +142,10 @@ fn a_reproduced_defect_ticket_carries_that_evidence_and_a_read_one_the_other() {
     };
     assert!(matches!(
         draft.properties,
-        Properties::Bug { evidence: Evidence::Reproduced, .. }
+        Properties::Bug {
+            evidence: Evidence::Reproduced,
+            ..
+        }
     ));
     check.reproduced = false;
     let Outcome::Ticket(draft) = Outcome::of(mis(), &raw("a.rs", 1, 2, "x"), &check) else {
@@ -143,19 +153,30 @@ fn a_reproduced_defect_ticket_carries_that_evidence_and_a_read_one_the_other() {
     };
     assert!(matches!(
         draft.properties,
-        Properties::Bug { evidence: Evidence::ReadOnly, .. }
+        Properties::Bug {
+            evidence: Evidence::ReadOnly,
+            ..
+        }
     ));
 }
 
 #[test]
 fn an_unsure_finding_is_a_ticket_even_when_it_would_pass() {
-    let outcome = Outcome::of(mis(), &raw("a.rs", 1, 2, "x"), &verified(Answer::Unsure, pass()));
+    let outcome = Outcome::of(
+        mis(),
+        &raw("a.rs", 1, 2, "x"),
+        &verified(Answer::Unsure, pass()),
+    );
     assert!(matches!(outcome, Outcome::Ticket(_)));
 }
 
 #[test]
 fn a_refuted_finding_stays_in_the_log_only() {
-    let outcome = Outcome::of(mis(), &raw("a.rs", 1, 2, "x"), &verified(Answer::Refuted, pass()));
+    let outcome = Outcome::of(
+        mis(),
+        &raw("a.rs", 1, 2, "x"),
+        &verified(Answer::Refuted, pass()),
+    );
     assert!(matches!(outcome, Outcome::Logged));
 }
 
@@ -174,7 +195,10 @@ fn outcomes(list: &[Outcome]) -> Vec<Outcome> {
 #[test]
 fn the_verdict_follows_what_was_confirmed() {
     let none = Coverage::complete();
-    assert_eq!(verdict(&outcomes(&[Outcome::Logged, Outcome::Chore]), &none, false), ReviewVerdict::Valid);
+    assert_eq!(
+        verdict(&outcomes(&[Outcome::Logged, Outcome::Chore]), &none, false),
+        ReviewVerdict::Valid
+    );
     assert_eq!(verdict(&[], &none, false), ReviewVerdict::Valid);
     assert_eq!(
         verdict(&outcomes(&[Outcome::Block, Outcome::Logged]), &none, false),
@@ -188,7 +212,11 @@ fn the_verdict_follows_what_was_confirmed() {
 
 #[test]
 fn a_stage_that_failed_makes_the_review_incomplete_never_valid() {
-    let coverage = Coverage { stages_run: 4, stages_failed: 1, refuted: 0 };
+    let coverage = Coverage {
+        stages_run: 4,
+        stages_failed: 1,
+        refuted: 0,
+    };
     assert_eq!(verdict(&[], &coverage, false), ReviewVerdict::Incomplete);
     assert_eq!(
         verdict(&outcomes(&[Outcome::Block]), &coverage, false),

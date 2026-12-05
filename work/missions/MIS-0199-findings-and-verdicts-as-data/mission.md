@@ -1,7 +1,7 @@
 +++
 id = "MIS-0199"
 title = "Review: findings merged, the four tests, tickets for the rest, verdicts as data"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0086", "DEC-0085", "DEC-0064", "DEC-0065", "DEC-0002", "DEC-0021", "DEC-0029", "DEC-0011"]
@@ -53,10 +53,10 @@ Each milestone is a commit, tests first.
 
 ## Checklist
 
-- [ ] Two defect runs reporting the same failure at the same lines in other words merge into one finding, shown by a model test.
-- [ ] A confirmed finding passing the four tests blocks; a confirmed one failing a test becomes a `triage` ticket of the right type with source `review`; an `unsure` one a ticket; a `refuted` one stays only in the log, shown by model tests.
-- [ ] The repository checks pass and the code rules of `CLAUDE.md` hold.
-- [ ] The report maps each checklist line to the test or command that proves it, with its output.
+- [x] Two defect runs reporting the same failure at the same lines in other words merge into one finding, shown by a model test.
+- [x] A confirmed finding passing the four tests blocks; a confirmed one failing a test becomes a `triage` ticket of the right type with source `review`; an `unsure` one a ticket; a `refuted` one stays only in the log, shown by model tests.
+- [x] The repository checks pass and the code rules of `CLAUDE.md` hold.
+- [x] The report maps each checklist line to the test or command that proves it, with its output.
 
 ## Notes for the coder
 
