@@ -1686,7 +1686,7 @@ fn every_state_has_the_name_its_snapshot_writes() {
 
     assert_eq!(
         state_names(EntityKind::Decision),
-        ["proposed", "accepted", "rejected", "superseded"]
+        ["proposed", "draft", "accepted", "rejected", "superseded"]
     );
     assert!(state_names(EntityKind::Drive).is_empty());
 }
@@ -3175,7 +3175,7 @@ fn an_initiative_has_the_states_draft_active_done_and_abandoned() {
     }
     assert!(parse_state(EntityKind::Initiative, "open").is_err());
     // Every other kind keeps its names.
-    assert_eq!(state_names(EntityKind::Decision).len(), 4);
+    assert_eq!(state_names(EntityKind::Decision).len(), 5);
     assert_eq!(state_names(EntityKind::Alert).len(), 3);
 }
 

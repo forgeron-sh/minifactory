@@ -115,7 +115,7 @@ const fn of_question(state: QuestionState) -> Mark {
 
 const fn of_decision(status: DecisionStatus) -> Mark {
     match status {
-        DecisionStatus::Proposed => ("◆", None),
+        DecisionStatus::Proposed | DecisionStatus::Draft => ("◆", None),
         DecisionStatus::Accepted => ("✓", Some(Tone::Success)),
         DecisionStatus::Rejected | DecisionStatus::Superseded => ("⊘", None),
     }
@@ -406,13 +406,14 @@ mod tests {
             expected.push((state.as_str(), glyph));
         }
         for status in [
+            // `draft` is also a mission's state and reads as one by name, so it is left out.
             DecisionStatus::Proposed,
             DecisionStatus::Accepted,
             DecisionStatus::Rejected,
             DecisionStatus::Superseded,
         ] {
             let glyph = match status {
-                DecisionStatus::Proposed => "◆",
+                DecisionStatus::Proposed | DecisionStatus::Draft => "◆",
                 DecisionStatus::Accepted => "✓",
                 DecisionStatus::Rejected | DecisionStatus::Superseded => "⊘",
             };

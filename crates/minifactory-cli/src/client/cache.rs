@@ -11,6 +11,7 @@ use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
 use minifactory_model::plain_note::Note;
+use minifactory_model::product::Product;
 use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::trap::Trap;
@@ -414,6 +415,7 @@ macro_rules! by_kind {
             Delivery: Delivery,
             StrategicInitiative: StrategicInitiative,
             Ticket: Ticket,
+            Product: Product,
         }
     };
 }

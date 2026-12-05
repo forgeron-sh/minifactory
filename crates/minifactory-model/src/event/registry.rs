@@ -73,6 +73,7 @@ pub const REGISTRY: &[RegisteredType] = &[
     recorded!("delivery"),
     recorded!("strategic_initiative"),
     recorded!("ticket"),
+    recorded!("product"),
     RegisteredType {
         name: TRANSCRIPT_MESSAGE,
         schema: include_str!("../../schemas/dev.minifactory.transcript.message.v1.json"),
@@ -184,6 +185,7 @@ pub const fn recorded_type(kind: EntityKind) -> &'static str {
         EntityKind::Delivery => "dev.minifactory.delivery.recorded.v1",
         EntityKind::StrategicInitiative => "dev.minifactory.strategic_initiative.recorded.v1",
         EntityKind::Ticket => "dev.minifactory.ticket.recorded.v1",
+        EntityKind::Product => "dev.minifactory.product.recorded.v1",
     }
 }
 

@@ -83,7 +83,8 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Initiative
         | EntityKind::Delivery
         | EntityKind::StrategicInitiative
-        | EntityKind::Ticket => "title",
+        | EntityKind::Ticket
+        | EntityKind::Product => "title",
     }
 }
 
@@ -148,6 +149,14 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             }
             EntityKind::Ticket => {
                 searched::<minifactory_model::Ticket>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::Product => {
+                searched::<minifactory_model::product::Product>(
+                    &store,
+                    query,
+                    &mut found,
+                    &mut strays,
+                )?;
             }
             EntityKind::StrategicInitiative => {
                 searched::<minifactory_model::StrategicInitiative>(

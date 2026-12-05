@@ -1505,7 +1505,7 @@ fn drive_row(row: &DriveRow) -> ListRow {
 
 pub(super) const fn decision_tone(status: DecisionStatus) -> Tone {
     match status {
-        DecisionStatus::Proposed => Tone::Accent,
+        DecisionStatus::Proposed | DecisionStatus::Draft => Tone::Accent,
         DecisionStatus::Accepted => Tone::Green,
         DecisionStatus::Superseded => Tone::Faint,
         DecisionStatus::Rejected => Tone::Red,

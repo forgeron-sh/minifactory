@@ -120,6 +120,7 @@ Usage: minifactory decision [OPTIONS] <COMMAND>
 
 Commands:
   propose    Allocate a decision identifier and create the decision, proposed
+  redraft    Rewrite the delta of a decision that went back to draft, and propose it again
   accept     Accept a proposed decision. A human gate
   reject     Reject a proposed decision. A human gate
   supersede  Supersede an accepted decision by another accepted one. A human gate

@@ -394,6 +394,7 @@ impl Command {
             | Command::View { .. } => false,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
+                | DecisionCommand::Redraft { .. }
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => true,
@@ -496,6 +497,7 @@ impl Command {
             | Command::View { .. } => true,
             Command::Decision(command) => match command {
                 DecisionCommand::Propose { .. }
+                | DecisionCommand::Redraft { .. }
                 | DecisionCommand::Accept { .. }
                 | DecisionCommand::Reject { .. }
                 | DecisionCommand::Supersede { .. } => false,
@@ -940,15 +942,84 @@ pub enum MilestoneCommand {
     },
 }
 
+/// The template of a decision (DEC-0068). Given whole or not at all.
+#[derive(Debug, Args)]
+pub struct TemplateArgs {
+    /// product, architecture or process.
+    #[arg(long, value_name = "KIND")]
+    pub kind: Option<String>,
+    /// What is decided, in one or two sentences.
+    #[arg(long, allow_hyphen_values = true)]
+    pub decided: Option<String>,
+    /// What we gain.
+    #[arg(long, allow_hyphen_values = true)]
+    pub gain: Option<String>,
+    /// What we risk.
+    #[arg(long, allow_hyphen_values = true)]
+    pub risk: Option<String>,
+    /// XS, S, M, L or XL.
+    #[arg(long, value_name = "SIZE")]
+    pub size: Option<String>,
+    /// What the size means here, such as "1 mission".
+    #[arg(long, allow_hyphen_values = true)]
+    pub size_means: Option<String>,
+    /// The condition that would make the decision wrong.
+    #[arg(long, allow_hyphen_values = true)]
+    pub review_if: Option<String>,
+    /// What it came from: a pitch, a bench, a question, a ticket or the human.
+    #[arg(long = "from", allow_hyphen_values = true)]
+    pub origin: Option<String>,
+}
+
+/// The drafts of a delta on the Product (DEC-0068), applied in this order: adds, changes,
+/// ends.
+#[derive(Debug, Args)]
+pub struct DeltaArgs {
+    /// Add an entry: its content as JSON, such as
+    /// `{"entry":"term","id":"TRM-0001","name":"Word","meaning":"..."}`.
+    #[arg(long, value_name = "JSON", allow_hyphen_values = true)]
+    pub add: Vec<String>,
+    /// Change an entry: the entry, the version it was written on and its new content as JSON.
+    #[arg(
+        long,
+        num_args = 3,
+        value_names = ["ENTRY", "VERSION", "JSON"],
+        allow_hyphen_values = true
+    )]
+    pub change: Vec<String>,
+    /// End an entry: the entry and the version it was written on.
+    #[arg(long, num_args = 2, value_names = ["ENTRY", "VERSION"])]
+    pub end: Vec<String>,
+}
+
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a command is parsed once and moved once"
+)]
 #[derive(Debug, Subcommand)]
 pub enum DecisionCommand {
     /// Allocate a decision identifier and create the decision, proposed.
+    ///
+    /// With a template (`--kind` and the options after it, all required together) it says
+    /// what it gains, what it risks and how big it is (DEC-0068); `--add`, `--change` and
+    /// `--end` draft the delta it applies to the Product when accepted.
     Propose {
         #[arg(long, allow_hyphen_values = true)]
         title: String,
         /// The reasoning, in markdown.
         #[arg(long, allow_hyphen_values = true)]
         body: String,
+        #[command(flatten)]
+        template: TemplateArgs,
+        #[command(flatten)]
+        delta: DeltaArgs,
+    },
+    /// Rewrite the delta of a decision that went back to draft, and propose it again.
+    Redraft {
+        #[arg(value_name = "DEC-ID")]
+        id: String,
+        #[command(flatten)]
+        delta: DeltaArgs,
     },
     /// Accept a proposed decision. A human gate.
     Accept {
