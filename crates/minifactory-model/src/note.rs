@@ -604,7 +604,7 @@ pub fn check_scope(
         }
         NoteScope::Project => match role {
             Role::Reviewer | Role::Human(_) => Ok(()),
-            Role::Author | Role::Coder | Role::Fixer | Role::Steward => {
+            Role::Author | Role::Coder | Role::Fixer | Role::Steward | Role::Policy => {
                 Err(NoteError::ProjectScope { role })
             }
         },

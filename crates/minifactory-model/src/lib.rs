@@ -35,6 +35,7 @@ pub mod session;
 pub mod settings;
 pub mod stored;
 pub mod strategic_initiative;
+pub mod sweep;
 pub mod ticket;
 pub mod trap;
 pub mod usage;

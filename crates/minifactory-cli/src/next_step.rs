@@ -66,7 +66,7 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
                     None => Step::Launch(role),
                 }
             }
-            Role::Author | Role::Human(_) => stop(
+            Role::Author | Role::Human(_) | Role::Policy => stop(
                 "a draft is written and validated by the human first",
                 format!("minifactory mission ready {id}"),
             ),
