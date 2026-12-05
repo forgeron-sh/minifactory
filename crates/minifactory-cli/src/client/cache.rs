@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS pending (
 
 const SYNC_ID: &str = "sync_id";
 const GROUPS: &str = "groups";
+/// The groups of the last bootstrap sent, held only once a snapshot of them is applied.
+const WANTED: &str = "wanted";
 
 impl Cache {
     /// Opens the cache at `path`, creating it. The parent directory exists.
@@ -135,24 +137,30 @@ impl Cache {
         Ok(())
     }
 
-    /// The groups the cache keeps, as the last bootstrap asked for them.
+    /// The groups the cache holds: the ones a snapshot was applied for.
     pub fn groups(&self) -> Result<Vec<SyncGroup>, CacheError> {
-        match self.meta(GROUPS)? {
+        self.groups_of(GROUPS)
+    }
+
+    fn groups_of(&self, key: &str) -> Result<Vec<SyncGroup>, CacheError> {
+        match self.meta(key)? {
             Some(text) => Ok(serde_json::from_str(&text)?),
             None => Ok(Vec::new()),
         }
     }
 
-    /// The bootstrap to send for `groups`: from the last `syncId` when the groups are the
-    /// ones already held, from nothing when a group is new (the server answers a widened
-    /// bootstrap with a full snapshot anyway).
+    /// The bootstrap to send for `groups`: from the last `syncId` when they are exactly
+    /// the groups held, from nothing when one is added or dropped, since the server
+    /// cannot know what the cache holds and a partial answer would leave a group missing
+    /// or a dropped one stale. The groups are held only once the answer is applied, so a
+    /// connection cut before it asks for everything again.
     pub fn bootstrap(&self, groups: &[SyncGroup]) -> Result<ClientMessage, CacheError> {
         let held = self.groups()?;
-        let widened = groups.iter().any(|group| !held.contains(group));
-        let text = serde_json::to_string(groups)?;
-        Self::set_meta(&self.db, GROUPS, &text)?;
+        let same = groups.iter().all(|group| held.contains(group))
+            && held.iter().all(|group| groups.contains(group));
+        Self::set_meta(&self.db, WANTED, &serde_json::to_string(groups)?)?;
         Ok(ClientMessage::Bootstrap {
-            sync_id: if widened { None } else { self.sync_id()? },
+            sync_id: if same { self.sync_id()? } else { None },
             groups: groups.to_vec(),
         })
     }
@@ -161,12 +169,16 @@ impl Cache {
     pub fn apply(&mut self, message: ServerMessage) -> Result<Applied, CacheError> {
         let groups = self.groups()?;
         let last = self.sync_id()?;
+        let wanted = self.meta(WANTED)?;
         let tx = self.db.transaction()?;
         let applied = match message {
             ServerMessage::Snapshot { sync_id, entities } => {
                 tx.execute("DELETE FROM entities", [])?;
                 store_all(&tx, &entities)?;
                 Self::set_meta(&tx, SYNC_ID, &sync_id.to_string())?;
+                if let Some(wanted) = &wanted {
+                    Self::set_meta(&tx, GROUPS, wanted)?;
+                }
                 Applied::Updated {
                     sync_id,
                     settled: None,
@@ -224,16 +236,22 @@ impl Cache {
     }
 
     /// Queues a write under the client's id `mutation` and returns the message to send. A
-    /// write already queued under that id is not queued twice: the same message is
-    /// returned, as the server answers a repeat with the original delta.
+    /// write already queued under that id is not queued twice: the message carries the
+    /// command first stored, which is what a resend must repeat, as the server answers a
+    /// repeat with the original delta.
     pub fn mutate(&self, mutation: &str, command: Command) -> Result<ClientMessage, CacheError> {
         self.db.execute(
             "INSERT OR IGNORE INTO pending (mutation, command) VALUES (?1, ?2)",
             params![mutation, serde_json::to_string(&command)?],
         )?;
+        let stored: String = self.db.query_row(
+            "SELECT command FROM pending WHERE mutation = ?1",
+            [mutation],
+            |row| row.get(0),
+        )?;
         Ok(ClientMessage::Mutate {
             mutation: mutation.to_owned(),
-            command,
+            command: serde_json::from_str(&stored)?,
         })
     }
 

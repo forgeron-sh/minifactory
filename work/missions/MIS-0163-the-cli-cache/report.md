@@ -23,8 +23,9 @@ The cache does no network I/O. It turns each message of the server into a change
 - Gap, bootstrap, cache equal to the server's: `cache::a_gap_against_the_real_server_is_cured_by_a_bootstrap_and_the_cache_equals_the_servers` (real server in the test process, a cache that misses `syncId`s 2 to 7 ends equal to a cache bootstrapped from nothing). Unit side: `a_delta_with_a_gap_applies_nothing_and_asks_for_a_bootstrap_from_the_last_sync_id`.
 - Order, repeats: `deltas_apply_in_sync_id_order_and_one_applied_twice_changes_nothing`.
 - Pending confirmed, undone, replayed on top of deltas, queued in order: `a_pending_write_shows_through_the_model_and_its_delta_confirms_it`, `a_refusal_undoes_the_pending_write`, `pending_writes_replay_on_top_of_what_a_delta_brings_and_queue_in_order`, and against the server `a_mutation_sent_over_the_socket_is_confirmed_and_one_the_server_refuses_is_undone`.
+- Groups held only once their snapshot applied, a widened or narrowed set asking for everything, a repeated mutation id keeping its first command (review fixes): `groups_are_held_when_their_snapshot_applies_and_a_changed_set_asks_for_everything`, `a_write_queued_again_under_one_id_sends_the_command_first_stored`.
 - Survives a restart: `a_cache_survives_being_closed_and_reopened`.
-- Local gates, as the human asked on 2026-12-05: `cargo fmt` and `cargo test -p minifactory-cli`: the 8 cache tests pass and 832 other tests pass. One fails here, `events::tests::every_builtin_view_answers_on_an_empty_warehouse`, because the `duckdb` binary is not on this machine's PATH; CI installs it. Clippy and the workspace run are left to CI.
+- Local gates, as the human asked on 2026-12-05: `cargo fmt` and `cargo test -p minifactory-cli`: the 10 cache tests pass and 832 other tests pass. One fails here, `events::tests::every_builtin_view_answers_on_an_empty_warehouse`, because the `duckdb` binary is not on this machine's PATH; CI installs it. Clippy and the workspace run are left to CI.
 - Timings of a write's call, return and confirmation need the socket thread: MIS-0164. The server's memory per idle connection is MIS-0162's report (about 11.6 KB).
 
 ## Dependencies

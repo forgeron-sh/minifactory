@@ -366,3 +366,59 @@ fn a_mutation_sent_over_the_socket_is_confirmed_and_one_the_server_refuses_is_un
     ));
     assert!(cache.pending().unwrap().is_empty());
 }
+
+#[test]
+fn groups_are_held_when_their_snapshot_applies_and_a_changed_set_asks_for_everything() {
+    let mut cache = bootstrapped(vec![proposed(1)], 3);
+    let mission = SyncGroup::Mission {
+        mission: "MIS-0001".parse().unwrap(),
+    };
+    let both = [SyncGroup::Project, mission];
+
+    // Widened: everything is asked, and a cut before the answer asks for everything again.
+    let message = cache.bootstrap(&both).unwrap();
+    assert!(matches!(
+        message,
+        ClientMessage::Bootstrap { sync_id: None, .. }
+    ));
+    let message = cache.bootstrap(&both).unwrap();
+    assert!(matches!(
+        message,
+        ClientMessage::Bootstrap { sync_id: None, .. }
+    ));
+    cache
+        .apply(ServerMessage::Snapshot {
+            sync_id: 5,
+            entities: vec![proposed(1)],
+        })
+        .unwrap();
+    let message = cache.bootstrap(&both).unwrap();
+    assert!(matches!(
+        message,
+        ClientMessage::Bootstrap {
+            sync_id: Some(5),
+            ..
+        }
+    ));
+
+    // Narrowed: the dropped group's entities must go, so everything is asked.
+    let message = cache.bootstrap(&[SyncGroup::Project]).unwrap();
+    assert!(matches!(
+        message,
+        ClientMessage::Bootstrap { sync_id: None, .. }
+    ));
+}
+
+#[test]
+fn a_write_queued_again_under_one_id_sends_the_command_first_stored() {
+    let cache = bootstrapped(vec![proposed(1), proposed(2)], 1);
+    cache.mutate("m1", accept(1, 1)).unwrap();
+    let again = cache.mutate("m1", accept(2, 1)).unwrap();
+    assert_eq!(
+        again,
+        ClientMessage::Mutate {
+            mutation: "m1".to_owned(),
+            command: accept(1, 1)
+        }
+    );
+}
