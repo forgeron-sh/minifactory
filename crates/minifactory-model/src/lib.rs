@@ -27,6 +27,7 @@ pub mod product;
 pub mod progress;
 pub mod question;
 pub mod research;
+pub mod replay;
 pub mod review;
 pub mod risk;
 pub mod role;

@@ -3,7 +3,7 @@
 
 use minifactory_model::replay::{CaseKind, Outcome, ReplayCase, ReplayError, Score};
 
-const CASE: &str = r#"
+const CASE: &str = r###"
 name = "fix-round-loop"
 kind = "capability"
 base = "c6041899"
@@ -12,7 +12,7 @@ mission = "## Objective\nMake the round loop stop."
 [reference]
 tests_pass = true
 blocks = 1
-"#;
+"###;
 
 #[test]
 fn a_case_holds_its_base_mission_and_reference() {
