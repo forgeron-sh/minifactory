@@ -194,7 +194,9 @@ fn a_target_change_keeps_the_history_and_ends_with_the_initiative() {
         let result = in_status(status).apply(&retarget(9));
         assert_eq!(result.is_ok(), open, "{status}");
     }
-    let measured = in_status(StrategicStatus::Active).apply(&reading(4)).unwrap();
+    let measured = in_status(StrategicStatus::Active)
+        .apply(&reading(4))
+        .unwrap();
     let after = measured.apply(&retarget(9)).unwrap();
     assert_eq!(after.target, 9);
     assert_eq!(after.history, measured.history);

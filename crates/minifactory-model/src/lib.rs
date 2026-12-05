@@ -38,8 +38,8 @@ pub use drive::{
     Readers, Scope,
 };
 pub use entity::{
-    Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem, Milestone,
-    Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
+    Authorizes, Decision, DecisionEvent, DecisionStatus, Difficulty, DifficultyError, FixItem,
+    Milestone, Mission, ModelName, ModelNameError, PlanIssue, Unsettled,
 };
 pub use flow::{
     Board, BoardError, Change, Declaration, Finding, FlowIssue, Group, Hold, MissionEvent,
