@@ -5,7 +5,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::debt::{StatusRecord, is_reviewer_or_human};
+use crate::note::{StatusRecord, is_reviewer_or_human};
 use crate::id::{EntityId, NoteId};
 use crate::note::{NoteAuthor, NoteBase, NoteError, NoteLink, NoteScope, SessionPlace};
 use crate::progress::{Refusal, Snapshot, SnapshotIssue, Timestamp};

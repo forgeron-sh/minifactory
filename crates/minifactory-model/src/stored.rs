@@ -2,18 +2,14 @@
 //! checks every writer runs before writing one. They do no I/O, so the git store and
 //! the server call the same ones (DEC-0104).
 
-use crate::alert::{Alert, AlertEvent, AlertStatus};
 use crate::architecture::Architecture;
-use crate::debt::{Debt, DebtEvent, DebtStatus};
-use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
 use crate::product::Product;
 use crate::research::Research;
-use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    AlertId, ArchitectureId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
-    NoteId, ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative,
+    ArchitectureId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
+    NoteId, ProductId, ResearchId, StrategicEvent, StrategicInitiative,
     StrategicInitiativeId, StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
@@ -135,12 +131,8 @@ mod sealed {
     impl Sealed for crate::Drive {}
     impl Sealed for crate::Session {}
     impl Sealed for crate::Question {}
-    impl Sealed for crate::debt::Debt {}
-    impl Sealed for crate::defect::Defect {}
-    impl Sealed for crate::risk::Risk {}
     impl Sealed for crate::plain_note::Note {}
     impl Sealed for crate::trap::Trap {}
-    impl Sealed for crate::alert::Alert {}
     impl Sealed for crate::Initiative {}
     impl Sealed for crate::Delivery {}
     impl Sealed for crate::StrategicInitiative {}
@@ -662,7 +654,9 @@ impl Stored for Ticket {
         definition.id
     }
 
+    /// The number goes under the definition's own type: each type has its own counter.
     fn numbered(definition: Ticket, id: TicketId) -> Ticket {
+        let id = TicketId::new(definition.properties.ticket_type(), id.number());
         Ticket { id, ..definition }
     }
 
@@ -901,20 +895,6 @@ macro_rules! stored_note {
     };
 }
 
-stored_note!(Debt, DebtId, {
-    status: DebtStatus::Open,
-    claims: Vec::new(),
-    record: None,
-});
-stored_note!(Defect, DefectId, {
-    status: DefectStatus::Open,
-    claims: Vec::new(),
-    record: None,
-});
-stored_note!(Risk, RiskId, {
-    status: RiskStatus::Open,
-    record: None,
-});
 stored_note!(Note, NoteId, {
     status: NoteStatus::Open,
     record: None,
@@ -922,11 +902,6 @@ stored_note!(Note, NoteId, {
 stored_note!(Trap, TrapId, {
     status: TrapStatus::Active,
     record: None,
-});
-stored_note!(Alert, AlertId, {
-    status: AlertStatus::Raised,
-    acknowledged: None,
-    closed: None,
 });
 
 /// The role a note's event names as the one that took its step.
@@ -936,39 +911,6 @@ trait NamedBy {
 
 fn event_by(event: &impl NamedBy) -> Role {
     event.by()
-}
-
-impl NamedBy for DebtEvent {
-    fn by(&self) -> Role {
-        match self {
-            DebtEvent::FixClaimed { by, .. }
-            | DebtEvent::Fixed { by, .. }
-            | DebtEvent::Obsoleted { by, .. }
-            | DebtEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for DefectEvent {
-    fn by(&self) -> Role {
-        match self {
-            DefectEvent::FixClaimed { by, .. }
-            | DefectEvent::Fixed { by, .. }
-            | DefectEvent::Obsoleted { by, .. }
-            | DefectEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for RiskEvent {
-    fn by(&self) -> Role {
-        match self {
-            RiskEvent::Mitigated { by, .. }
-            | RiskEvent::Accepted { by, .. }
-            | RiskEvent::Obsoleted { by, .. }
-            | RiskEvent::MovedToProject { by, .. } => *by,
-        }
-    }
 }
 
 impl NamedBy for NoteEvent {
@@ -983,16 +925,6 @@ impl NamedBy for TrapEvent {
     fn by(&self) -> Role {
         match self {
             TrapEvent::Obsoleted { by, .. } | TrapEvent::MovedToProject { by, .. } => *by,
-        }
-    }
-}
-
-impl NamedBy for AlertEvent {
-    fn by(&self) -> Role {
-        match self {
-            AlertEvent::Acknowledged { by, .. }
-            | AlertEvent::Closed { by, .. }
-            | AlertEvent::MovedToProject { by, .. } => *by,
         }
     }
 }

@@ -4,13 +4,10 @@
 //! in any future server.
 
 pub mod agent;
-pub mod alert;
 pub mod architecture;
 pub mod bench;
 pub mod change;
-pub mod debt;
 pub mod decision;
-pub mod defect;
 pub mod delivery;
 pub mod drive;
 pub mod entity;
@@ -31,7 +28,6 @@ pub mod question;
 pub mod replay;
 pub mod research;
 pub mod review;
-pub mod risk;
 pub mod role;
 pub mod rule;
 pub mod schedule;
@@ -71,9 +67,9 @@ pub use flow::{
 };
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
-    AlertId, ArchitectureId, BenchId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId,
+    ArchitectureId, BenchId, DecisionId, DeliveryId, DriveId, EntityId,
     EntityKind, FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId,
-    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, StrategicInitiativeId,
+    NumberedId, ProductId, QuestionId, ResearchId, SessionId, StrategicInitiativeId,
     TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
