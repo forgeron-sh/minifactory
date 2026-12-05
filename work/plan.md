@@ -140,7 +140,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 |  | MIS-0236 View: Health's Mailbox and Inspections sections | 0227, 0214 |
 |  | MIS-0242 Events: the runner wires the OTLP receiver for each session and records its cost | 0202, 0170, 0245 |
 | 12 | MIS-0247 Usage: the runner stamps each usage record with its account and billing | 0242, 0245, 0246 |
-|  | MIS-0248 Runners: the `cloud` kind on Claude Managed Agents, with its session-hour charge as usage | 0170, 0244, 0247 |
+|  | MIS-0248 Runners: the `cloud` kind starts Claude Code with `claude --cloud`, the session reports itself over MCP, a silent lease expires | 0170, 0244, 0247, 0171 |
 |  | MIS-0216 Context: the brief injected into each session under a token budget, checked before injection | 0215 |
 |  | MIS-0217 Context: knowledge deltas in reports applied on merge, citations following renames | 0215, 0201 |
 |  | MIS-0223 Releases: freeze moving unfinished missions on, and the candidate running every outcome check | 0222 |
@@ -154,7 +154,7 @@ A slice starts as soon as every mission it needs is merged: the wave is its earl
 | 16 | MIS-0234 Improvements: `OPT` diffs with declared trials, kept, reverted or inconclusive | 0233 |
 | 17 | MIS-0235 Improvements: regression cases on a model change, the 200-line rule, and the view | 0234, 0180, 0214 |
 
-After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10. Cloud runners wait for MIS-0248: the spike MIS-0172 concluded no-go for Claude Code cloud sessions, DEC-0111 picks Claude Managed Agents instead, and MIS-0168 refuses `kind = "cloud"` by name until then. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
+After wave 2 nothing of the factory's state is in git refs. The server's core path (client, sync, live views, pull request flow, warehouse) is done by wave 6, the queue and local runners by wave 10. Cloud runners wait for MIS-0248: the spike MIS-0172 concluded no-go for Claude Code cloud sessions, DEC-0113 makes the kind Claude Code started with `claude --cloud`, which reports itself over MCP, and MIS-0168 refuses `kind = "cloud"` by name until then. The model of DEC-0063 to DEC-0092 is built on that server from wave 3 to wave 17. Waves are short: most slices take a few hours, and a slice starts the moment its needs merge, not when its wave does.
 
 ## Retired as the waves land
 
@@ -209,7 +209,8 @@ Missions are named here by their former number; the table of slices above gives 
 | DEC-0107 code backend | MIS-0127 |
 | DEC-0108 server stack | MIS-0146, MIS-0147, MIS-0149, MIS-0153 |
 | DEC-0109 one store | MIS-0147, MIS-0148, then every mission |
-| DEC-0111 accounts and capabilities | MIS-0243, MIS-0244, MIS-0248 |
+| DEC-0111 accounts and capabilities | MIS-0243, MIS-0244 |
+| DEC-0113 `cloud` is Claude Code `--cloud` | MIS-0248 |
 | DEC-0112 usage, prices and billing | MIS-0245, MIS-0246, MIS-0247, MIS-0213 |
 
 ## Open points for the human
