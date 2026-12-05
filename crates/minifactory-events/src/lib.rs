@@ -15,6 +15,7 @@ pub mod git_source;
 pub mod otlp;
 pub mod query;
 pub mod scrub;
+pub mod session_cost;
 pub mod source;
 pub mod spool;
 pub mod transcript_source;

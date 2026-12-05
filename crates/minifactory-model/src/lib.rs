@@ -69,7 +69,9 @@ pub use progress::{
 };
 pub use question::{Answer, MAX_OPTIONS, Question, QuestionError, QuestionEvent, QuestionState};
 pub use role::{HumanForm, Role, RoleError};
-pub use session::{Ending, Session, SessionEnd, SessionError, SessionEvent, SessionState};
+pub use session::{
+    Ending, Session, SessionCost, SessionEnd, SessionError, SessionEvent, SessionState,
+};
 pub use settings::{
     AgentRole, AgentSetting, Effort, Flow, MergeMethod, Setting, Settings, SettingsEvent,
     SettingsRefusal,

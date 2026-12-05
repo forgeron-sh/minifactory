@@ -2404,10 +2404,11 @@ impl<'a> Recorder<'a> {
     }
 
     fn write(&mut self, event: SessionEvent, what: &str) {
-        let at = match event {
+        let at = match &event {
             SessionEvent::Heartbeat { at }
             | SessionEvent::Ended { at, .. }
-            | SessionEvent::Lost { at } => at,
+            | SessionEvent::Lost { at }
+            | SessionEvent::Costed { at, .. } => *at,
         };
         // One record on the session's own ref, moved by compare-and-swap: it needs no
         // store lock, so another writer of this repository never holds it up.

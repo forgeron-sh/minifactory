@@ -49,7 +49,8 @@ pub const CLAUDE_CODE_API_REQUEST: &str = "dev.minifactory.claude_code.api_reque
 pub const CLAUDE_CODE_API_ERROR: &str = "dev.minifactory.claude_code.api_error.v1";
 pub const CLAUDE_CODE_API_REFUSAL: &str = "dev.minifactory.claude_code.api_refusal.v1";
 pub const CLAUDE_CODE_COMPACTION: &str = "dev.minifactory.claude_code.compaction.v1";
-pub const CLAUDE_CODE_PERMISSION_MODE_CHANGED: &str = "dev.minifactory.claude_code.permission_mode_changed.v1";
+pub const CLAUDE_CODE_PERMISSION_MODE_CHANGED: &str =
+    "dev.minifactory.claude_code.permission_mode_changed.v1";
 
 pub const REGISTRY: &[RegisteredType] = &[
     recorded!("mission"),
@@ -121,7 +122,9 @@ pub const REGISTRY: &[RegisteredType] = &[
     },
     RegisteredType {
         name: CLAUDE_CODE_PERMISSION_MODE_CHANGED,
-        schema: include_str!("../../schemas/dev.minifactory.claude_code.permission_mode_changed.v1.json"),
+        schema: include_str!(
+            "../../schemas/dev.minifactory.claude_code.permission_mode_changed.v1.json"
+        ),
         content: &[],
     },
     RegisteredType {

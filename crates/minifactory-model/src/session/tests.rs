@@ -785,7 +785,7 @@ fn a_cost_is_recorded_while_the_session_runs_and_once_it_ends_no_more() {
         at: at(START + 20),
         cost: cost.clone(),
     };
-    let session = started().replay(&[costed.clone()]).unwrap();
+    let session = started().replay(std::slice::from_ref(&costed)).unwrap();
     assert_eq!(session.cost, Some(cost));
     assert_eq!(session.last_heartbeat, at(START + 20));
     assert_eq!(started().cost, None);
