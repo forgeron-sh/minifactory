@@ -271,7 +271,7 @@ pub enum Command {
     /// The rules of .minifactory/rules.toml (DEC-0050).
     #[command(subcommand)]
     Rules(RulesCommand),
-    /// The local warehouse of events (DEC-0090), under the user's data directory.
+    /// The project's events (DEC-0090, DEC-0106): sources are sent to its server, which answers queries.
     #[command(subcommand)]
     Events(EventsCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
@@ -305,13 +305,12 @@ pub struct ReportArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum EventsCommand {
-    /// Answer a view by name, or SQL over the view `events`.
+    /// Answer a view by name, or SQL over the view `events`, on the project's server.
     Query {
         #[arg(value_name = "VIEW | SQL")]
         target: String,
     },
-    /// Run the sources of sources.toml, compact the closed days, drop content past 90
-    /// days and evaluate the alert rules.
+    /// Run the sources of sources.toml and send what they read to the project's server.
     Ingest,
 }
 

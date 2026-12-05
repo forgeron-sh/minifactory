@@ -17,9 +17,9 @@ pub use export::{ExportManifest, ExportPage, ExportState, ExportedEvent, Exporte
 pub use kinds::{Definition, Entity, Event, Kind, Recorded};
 pub use message::{
     Activate, Allocate, Allocated, Append, ChangeSettings, CleanDrive, Command, Create,
-    CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, GroupWrite, Logged,
-    MintToken, Minted, Numbering, ProjectCreated, Query, RevokeToken, Revoked, SaveInfo, Saved,
-    ServerCommand, SettingsRead, SyncId, TokenKind, Version, Versioned, Written,
+    CreateProject, CreateWithDrive, EndSession, EventsAck, EventsBatch, EventsQuery, EventsTable,
+    GroupWrite, Logged, MintToken, Minted, Numbering, ProjectCreated, Query, RevokeToken, Revoked,
+    SaveInfo, Saved, ServerCommand, SettingsRead, SyncId, TokenKind, Version, Versioned, Written,
 };
 pub use refusal::Refusal;
 pub use sync::{ClientMessage, Delta, ServerMessage, SyncGroup};

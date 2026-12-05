@@ -562,7 +562,9 @@ fn a_query_runs_on_the_server_and_a_query_that_writes_is_refused() {
     let write = EventsQuery {
         sql: "insert into events select * from events".to_owned(),
     };
-    let refusal = running.post("/p/demo/events/query", &token, &write).refused(400);
+    let refusal = running
+        .post("/p/demo/events/query", &token, &write)
+        .refused(400);
     assert!(matches!(&refusal, Refusal::BadRequest { message } if !message.contains('\n')));
     running
         .post("/p/demo/events/query", &other, &write)

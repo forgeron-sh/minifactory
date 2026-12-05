@@ -1,8 +1,9 @@
-//! `minifactory events`: the local warehouse of events (DEC-0090).
+//! `minifactory events`: the events of a project (DEC-0090, DEC-0106).
 //!
-//! The warehouse is under the user's data directory and its sources, views and alert
-//! rules under the user's configuration directory (DEC-0013): none of it is in the
-//! repository or the store.
+//! The warehouse is the server's. This machine scrubs what its sources read, spools it
+//! under the user's data directory and sends it; its sources and views are under the
+//! user's configuration directory (DEC-0013): none of it is in the repository or the
+//! store.
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -10,17 +11,15 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use minifactory_events::alert::{self, Rule};
 use minifactory_events::cli_source::CliAdapter;
-use minifactory_events::compact::CONTENT_DAYS;
 use minifactory_events::git_source::{GitAdapter, LOG_ARGS};
-use minifactory_events::query::{Table, is_view_name, view_sql};
+use minifactory_events::query::{is_view_name, view_sql};
 use minifactory_events::scrub::{Scrubber, load_key};
 use minifactory_events::source::{Adapter, SourceKind, Sources, Stamp, ingest as run_source};
 use minifactory_events::spool::{Sink, Spool};
 use minifactory_events::transcript_source::TranscriptAdapter;
-use minifactory_events::write::Writer;
 use minifactory_events::{EventsError, Warehouse};
+use minifactory_protocol::EventsTable;
 use serde_json::{Value, json};
 
 use crate::failure::Failure;
@@ -85,15 +84,30 @@ pub fn query(target: &str) -> Result<Output> {
     } else {
         target.to_owned()
     };
-    let table = places
-        .warehouse()
-        .query(&sql)
-        .map_err(|err| fail("cannot answer the query", &err))?;
+    let target = server_target()?;
+    let table = target
+        .client()
+        .and_then(|client| client.events_query(&sql))
+        .map_err(|err| Failure::new("cannot answer the query", err, None))?;
     Ok(table_output(&table))
 }
 
-/// `events ingest`: every declared source, then compaction, the content horizon and
-/// the alert rules.
+/// The project server the environment names, or the way to name one: there is no project
+/// without a server (DEC-0109), and so no warehouse on this machine.
+fn server_target() -> Result<Target, Failure> {
+    Target::from_env()
+        .map_err(|why| Failure::new("cannot reach the project server", why, None))?
+        .ok_or_else(|| {
+            Failure::new(
+                "cannot reach the project server",
+                "MINIFACTORY_SERVER, MINIFACTORY_PROJECT and MINIFACTORY_TOKEN are not set",
+                Some("name the project's server and token in them".to_owned()),
+            )
+        })
+}
+
+/// `events ingest`: every declared source, scrubbed, spooled and sent to the project's
+/// server, which deduplicates, compacts and answers queries.
 pub fn ingest() -> Result<Output> {
     let places = Places::from_env()?;
     let sources_path = places.config.join("sources.toml");
@@ -120,15 +134,10 @@ pub fn ingest() -> Result<Output> {
         })
         .collect();
     let scrubber = Scrubber::new(env, &key).map_err(|err| fail("cannot scrub", &err))?;
-    let mut writer =
-        Writer::for_process(&warehouse, &host).map_err(|err| fail("cannot write events", &err))?;
-    // With a server named, events leave the machine through the spool (DEC-0106) and the
-    // local warehouse stays as it is until `events query` moves to the server (MIS-0176).
-    let target = Target::from_env()
-        .map_err(|why| Failure::new("cannot reach the project server", why, None))?;
-    let mut spool = target
-        .as_ref()
-        .map(|target| Spool::new(places.spool(&target.slug)));
+    // Events leave the machine through the spool (DEC-0106), whether or not the server can
+    // be reached now.
+    let target = server_target()?;
+    let mut spool = Spool::new(places.spool(&target.slug));
     let mut text = Vec::new();
     let mut warnings = Vec::new();
     let mut reports = Vec::new();
@@ -179,28 +188,17 @@ pub fn ingest() -> Result<Output> {
             ),
             now_ms: now,
         };
-        // The server deduplicates what leaves the machine, so there is nothing to ask
-        // the local warehouse then.
-        let known = match spool {
-            Some(_) => HashSet::new(),
-            None => warehouse
-                .known_ids(&source)
-                .map_err(|err| fail("cannot read the warehouse", &err))?,
-        };
-        let sink: &mut dyn Sink = match &mut spool {
-            Some(spool) => spool,
-            None => &mut writer,
-        };
+        // The server deduplicates what leaves the machine, so there is nothing to ask it.
+        let known = HashSet::new();
+        let sink: &mut dyn Sink = &mut spool;
         let result = run_source(adapter, &input, &stamp, &scrubber, &known, sink, &now_ms);
         let report = match result {
             Ok(report) => report,
             Err(err) => {
                 // What earlier sources appended must survive this one's failure.
-                if let Some(spool) = &mut spool {
-                    spool
-                        .close(now)
-                        .map_err(|err| fail("cannot write the spool", &err))?;
-                }
+                spool
+                    .close(now)
+                    .map_err(|err| fail("cannot write the spool", &err))?;
                 return Err(fail(&format!("cannot ingest source {name}"), &err).into());
             }
         };
@@ -220,58 +218,7 @@ pub fn ingest() -> Result<Output> {
             "refused": report.refused,
         }));
     }
-    if let (Some(spool), Some(target)) = (&mut spool, &target) {
-        let places = &places;
-        return finish_sent(spool, target, places, text, warnings, reports);
-    }
-    let compacted = warehouse
-        .compact(now)
-        .map_err(|err| fail("cannot compact", &err))?;
-    for day in &compacted.days {
-        text.push(format!("compacted day={day}"));
-    }
-    for mismatch in &compacted.mismatches {
-        warnings.push(format!(
-            "day={} stays as JSONL: {} lines, {} rows read back; see {}",
-            mismatch.day,
-            mismatch.expected,
-            mismatch.read,
-            warehouse.compaction_log().display()
-        ));
-    }
-    let dropped = warehouse
-        .drop_content(now, CONTENT_DAYS)
-        .map_err(|err| fail("cannot drop old content", &err))?;
-    for day in &dropped {
-        text.push(format!("content dropped day={day}"));
-    }
-    let rules = Rule::read_dir(&places.alert_rules())
-        .map_err(|err| fail("cannot read the alert rules", &err))?;
-    let transitions = alert::evaluate(
-        &warehouse,
-        &rules,
-        &format!("minifactory://events/{host}"),
-        now_ms(),
-        &mut writer,
-    )
-    .map_err(|err| fail("cannot evaluate the alert rules", &err))?;
-    for event in &transitions {
-        text.push(format!("alert {}", alert::describe(event)));
-    }
-    let mut output = Output::new(
-        text,
-        json!({
-            "sources": reports,
-            "compacted": compacted.days,
-            "mismatches": compacted.mismatches.iter().map(|m| json!({"day": m.day, "expected": m.expected, "read": m.read})).collect::<Vec<_>>(),
-            "content_dropped": dropped,
-            "alerts": transitions.iter().map(|event| event.data.clone().unwrap_or(Value::Null)).collect::<Vec<_>>(),
-        }),
-    );
-    for warning in warnings {
-        output.warn(warning);
-    }
-    Ok(output)
+    finish_sent(&mut spool, &target, &places, text, warnings, reports)
 }
 
 /// Closes the spool, sends it with whatever an earlier run left, and reports. A server
@@ -382,7 +329,7 @@ fn project_name() -> Option<String> {
         .map(|name| name.to_string_lossy().into_owned())
 }
 
-fn table_output(table: &Table) -> Output {
+fn table_output(table: &EventsTable) -> Output {
     let cell = |value: &Value| match value {
         Value::Null => String::new(),
         Value::String(text) => text.clone(),
@@ -496,10 +443,6 @@ impl Places {
 
     fn views(&self) -> PathBuf {
         self.config.join("views")
-    }
-
-    fn alert_rules(&self) -> PathBuf {
-        self.config.join("rules").join("alerts")
     }
 }
 

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0176"
 title = "Warehouse: `events query` runs on the server read-only with a time limit, check runs enter as events, the local engine goes"
-status = "draft"
+status = "ready"
 difficulty = "high"
 model = "sonnet"
 decided = ["DEC-0106", "DEC-0090", "DEC-0104", "DEC-0105", "DEC-0109"]
@@ -12,6 +12,8 @@ context = [
   "crates/minifactory-events/src/lib.rs",
   "crates/minifactory-events/src/engine.rs",
   "crates/minifactory-events/src/write.rs",
+  "crates/minifactory-server/src/warehouse.rs",
+  "crates/minifactory-server/src/checks_flow.rs",
 ]
 touches = [
   "crates/minifactory-events/**",
@@ -19,6 +21,9 @@ touches = [
   "crates/minifactory-server/**",
   "crates/minifactory-cli/src/events.rs",
   "crates/minifactory-cli/src/events/**",
+  "crates/minifactory-cli/src/client/mod.rs",
+  "crates/minifactory-cli/src/cli.rs",
+  "crates/minifactory-cli/src/help.rs",
   "crates/minifactory-cli/tests/**",
   "Cargo.toml",
   "Cargo.lock",
@@ -30,11 +35,11 @@ drives = []
 
 ## Objective
 
-This mission delivers queries on the server, the `checks` events and the removal of the client-side engine. It is one slice of the feature below, first written as one mission, MIS-0154, and cut on 2026-12-05 into slices of a few hours each. It needs MIS-0175, MIS-0156 merged first.
+This mission delivers queries on the server, the `checks` events and the removal of the client-side engine. It is one slice of the feature below, first written as one mission, MIS-0154, and cut on 2026-12-05 into slices of a few hours each. It needed MIS-0174, MIS-0175 and MIS-0156, all merged.
 
 The feature as a whole, of which this slice does only its own milestones:
 
-> Today each machine keeps its own warehouse (MIS-0125): JSONL files per writer and day, read by the `duckdb` binary on `PATH`. After this mission the warehouse lives in the project's directory on the server (DEC-0106), with the server as its only writer, in DuckDB linked into `minifactory-server`. The CLI scrubs and wraps each event as today, writes it to a local spool, and sends the spool in batches with the protocol's `events` message; the server deduplicates on `source` and `id` and acknowledges, and the spool file is deleted. `minifactory events query` sends the query to the server, which runs it read-only. The check runs the server records by webhook (MIS-0127) enter the warehouse as events of the `checks` source. The client-side call to the `duckdb` binary goes (DEC-0109: there is no project without a server).
+> Today each machine keeps its own warehouse (MIS-0125): JSONL files per writer and day, read by the `duckdb` binary on `PATH`. After this mission the warehouse lives in the project's directory on the server (DEC-0106), with the server as its only writer, in DuckDB, run by the `duckdb` binary the server finds on `PATH` (MIS-0174: the bundled crate is a 16 minute clean build). The CLI scrubs and wraps each event as today, writes it to a local spool, and sends the spool in batches with the protocol's `events` message; the server deduplicates on `source` and `id` and acknowledges, and the spool file is deleted. `minifactory events query` sends the query to the server, which runs it read-only. The check runs the server records by webhook (MIS-0127) enter the warehouse as events of the `checks` source. The client-side call to the `duckdb` binary goes: only the server runs it (DEC-0109: there is no project without a server).
 
 ## Scope
 

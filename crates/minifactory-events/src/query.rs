@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -55,6 +56,17 @@ impl Warehouse {
     /// DuckDB with the view `events` over this warehouse's files. A source and an id
     /// seen twice are one event.
     pub fn connect(&self) -> Result<Engine, EventsError> {
+        self.engine(false)
+    }
+
+    /// Like `connect`, for a query a caller sends: it may read this warehouse's files and
+    /// nothing else, and cannot write, attach or change a setting, so the answer to a
+    /// `COPY` or an `ATTACH` is a refusal and the files stay as they were.
+    pub fn connect_readonly(&self, limit: Duration) -> Result<Engine, EventsError> {
+        Ok(self.engine(true)?.with_limit(limit))
+    }
+
+    fn engine(&self, locked: bool) -> Result<Engine, EventsError> {
         let raw = self.raw_files()?;
         let parquet = self.parquet_files()?;
         let mut parts = Vec::new();
@@ -69,6 +81,15 @@ impl Warehouse {
         } else {
             parts.join(" union all by name ")
         };
+        // The view is bound before the lock, which then allows only the warehouse's files.
+        let lock = if locked {
+            format!(
+                "\nset allowed_directories = [{}];\nset enable_external_access = false;\nset lock_configuration = true;",
+                literal(&self.root().to_string_lossy())
+            )
+        } else {
+            String::new()
+        };
         Ok(Engine::with_prelude(format!(
             "create view events as \
              select specversion, id, source, type, \
@@ -79,7 +100,7 @@ impl Warehouse {
                     coalesce(scrubbed, 0) as scrubbed, cast(data as json) as data \
              from ({all}) \
              where id is not null and source is not null \
-             qualify row_number() over (partition by source, id order by recordedtime desc nulls last) = 1;"
+             qualify row_number() over (partition by source, id order by recordedtime desc nulls last) = 1;{lock}"
         )))
     }
 

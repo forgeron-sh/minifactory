@@ -29,6 +29,10 @@ const DATABASE: &str = "server.sqlite";
 pub const CONFIG: &str = "server.toml";
 const PROJECTS: &str = "projects";
 
+/// How often a project's closed days are compacted: compaction does nothing while no day
+/// has closed, so an hourly tick costs a directory listing.
+const COMPACT_EVERY: std::time::Duration = std::time::Duration::from_secs(3600);
+
 /// What `init` writes as `server.toml`.
 const DEFAULT_CONFIG: &str = r#"# Where `minifactory-server serve` listens. Plain HTTP is served only on a loopback
 # address, behind a reverse proxy; anywhere else give a certificate and its key, since
@@ -427,6 +431,9 @@ impl Server {
             Project::open(slug, &self.project_dir(slug))
                 .map_err(|err| Refusal::internal(err.to_string()))?,
         );
+        if tokio::runtime::Handle::try_current().is_ok() {
+            crate::warehouse::compact_every(Arc::clone(&project), COMPACT_EVERY);
+        }
         // Without a runtime there is nothing to run the flow on: a command line that
         // only reads the project does not need it.
         if let (Some(backend), Some(repository), Ok(_)) = (

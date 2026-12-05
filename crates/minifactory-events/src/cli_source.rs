@@ -1,8 +1,8 @@
 //! The `cli` source: the store's log, as `minifactory log --json` prints it, one event
 //! per commit of an entity's ref.
 //!
-//! The id of each event is a ULID built from the commit's time and hash, so the same
-//! commit read twice is the same event.
+//! The id of each event is a ULID built from the entry's time and its head, so the same
+//! entry read twice is the same event.
 
 use std::str::FromStr;
 
@@ -12,6 +12,7 @@ use minifactory_model::event::{Actor, Envelope, Ulid};
 use minifactory_model::{EntityId, EntityKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::Event;
 use crate::source::Adapter;
@@ -54,7 +55,7 @@ fn event_of(entry: Logged) -> Result<Event, String> {
     let entity = EntityId::from_str(&entry.id)
         .map_err(|err| format!("{}: not an entity: {err}", entry.id))?;
     let ms = entry.at.saturating_mul(1000);
-    let id = Ulid::from_parts(ms, random_of(&entry.head)?);
+    let id = Ulid::from_parts(ms, random_of(&entry.id, &entry.head));
     let time =
         format_rfc3339(i64::try_from(ms).map_err(|_| format!("{}: time too far", entry.id))?);
     let mut event: Event = Envelope::new(id, "", recorded_type(entity.kind()), &time);
@@ -99,12 +100,20 @@ fn event_of(entry: Logged) -> Result<Event, String> {
     Ok(event)
 }
 
-/// The first 80 bits of a commit hash.
-fn random_of(head: &str) -> Result<u128, String> {
-    let digits = head
-        .get(..20)
-        .ok_or_else(|| format!("{head:?} is not a commit hash"))?;
-    u128::from_str_radix(digits, 16).map_err(|_| format!("{head:?} is not a commit hash"))
+/// The first 80 bits of a commit hash, which is what the head of an entry was before the
+/// server. A server's head is a sequence number, which says nothing alone, so it is
+/// digested with its entity: the same entry read twice is the same event either way.
+fn random_of(entity: &str, head: &str) -> u128 {
+    if let Some(digits) = head.get(..20)
+        && let Ok(bits) = u128::from_str_radix(digits, 16)
+    {
+        return bits;
+    }
+    let digest = Sha256::digest(format!("{entity}\n{head}").as_bytes());
+    digest
+        .iter()
+        .take(10)
+        .fold(0_u128, |bits, byte| (bits << 8) | u128::from(*byte))
 }
 
 /// The mission an entity belongs to: itself, or the first `mission` its record names.

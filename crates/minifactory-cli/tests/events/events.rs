@@ -201,14 +201,24 @@ fn events_sent_by_ingest_are_answered_by_the_server() {
     let count: u64 = stdout.lines().last().unwrap().trim().parse().unwrap();
     assert!(count > 0, "{stdout}");
     // Nothing of the warehouse is kept on this machine: there is no local engine.
-    assert!(!setup.data.join("minifactory").join("events").join("raw").exists());
+    assert!(
+        !setup
+            .data
+            .join("minifactory")
+            .join("events")
+            .join("raw")
+            .exists()
+    );
 }
 
 #[test]
 fn every_builtin_view_answers_on_an_empty_server_warehouse() {
     let setup = Setup::new();
     for view in ["per_type", "per_day", "verdicts"] {
-        let output = setup.on_server(&["events", "query", view]).output().unwrap();
+        let output = setup
+            .on_server(&["events", "query", view])
+            .output()
+            .unwrap();
         assert!(output.status.success(), "{view}: {output:?}");
     }
 }

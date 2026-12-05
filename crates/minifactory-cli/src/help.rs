@@ -68,7 +68,7 @@ const READ: Circle = Circle {
         ),
         (
             "events",
-            "Query the local warehouse of events, or ingest its sources",
+            "Query the project's events on its server, or send the sources",
         ),
     ],
 };

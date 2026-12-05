@@ -17,8 +17,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use minifactory_model::{DriveId, EntityId, Role, SessionId};
 use minifactory_protocol::{
-    Bundle, Command, CreateProject, EventsBatch, Kind, MintToken, PROTOCOL_VERSION, ProjectCreated,
-    Refusal, RevokeToken, Revoked, SyncId, VERSION_HEADER,
+    Bundle, Command, CreateProject, EventsBatch, EventsQuery, EventsTable, Kind, MintToken,
+    PROTOCOL_VERSION, ProjectCreated, Refusal, RevokeToken, Revoked, SyncId, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
 
@@ -80,6 +80,7 @@ pub fn router(server: Arc<Server>) -> Router {
         .route("/p/{slug}/entities/{kind}", get(entities))
         .route("/p/{slug}/history/{id}", get(history))
         .route("/p/{slug}/events", post(events))
+        .route("/p/{slug}/events/query", post(events_query))
         .route("/p/{slug}/github", post(github_webhook))
         .route("/p/{slug}/sync_id", get(sync_id))
         .route("/p/{slug}/settings", get(settings))
@@ -382,6 +383,35 @@ async fn events(
     })
     .await?;
     Ok(Json(ack).into_response())
+}
+
+/// A query over the project's warehouse, read-only and within the time limit. A query the
+/// warehouse cannot answer, a write or a slow one, is the client's to fix: 400.
+async fn events_query(
+    State(server): State<Arc<Server>>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Answer {
+    let (project, _) = reach(&server, &headers, slug).await?;
+    let query: EventsQuery = body(&bytes)?;
+    let table = blocking(move || {
+        project
+            .warehouse()
+            .query(&query.sql)
+            .map_err(|err| Refusal::bad_request(one_line(&err.to_string())))
+    })
+    .await?;
+    Ok(Json(EventsTable {
+        columns: table.columns,
+        rows: table.rows,
+    })
+    .into_response())
+}
+
+/// The first line of `text`: a refusal says why in one line, whatever DuckDB printed.
+fn one_line(text: &str) -> String {
+    text.lines().next().unwrap_or_default().to_owned()
 }
 
 fn now_ms() -> i64 {
