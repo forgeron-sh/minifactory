@@ -1,10 +1,10 @@
 //! `minifactory review`: the reviewer's verdict on a mission in review (DEC-0002).
 
+use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::debt::{Debt, DebtStatus};
 use minifactory_model::defect::{Defect, DefectStatus};
 use minifactory_model::{Declaration, EntityId, EntityKind, Finding, FixId, MissionId, Role};
-use minifactory_store::{Store, Writer};
 use serde_json::json;
 
 use crate::actor::{Actor, owned_by};
@@ -15,7 +15,7 @@ use crate::output::Output;
 use crate::question::FromSession;
 use crate::rules;
 use crate::shown;
-use crate::write::{Fault, retried, writer};
+use crate::write::{retried, writer};
 
 pub fn valid(input: &str) -> Result<Output> {
     let actor = owned_by(Role::Reviewer, "review valid")?;
@@ -177,16 +177,6 @@ pub fn not_valid(input: &str, findings: &[String]) -> Result<Output> {
             findings: found.clone(),
             fixes: provisional,
         })?;
-        // A verdict that advances the mission past an unread item is refused by the
-        // store; finding it here keeps the counter where it is too (NB-0023).
-        if let Some(reference) = writer.store().unreadable_items(id)?.into_iter().next() {
-            return Err(Fault::Store(
-                minifactory_store::StoreError::UnreadableItem {
-                    reference,
-                    mission: id,
-                },
-            ));
-        }
         let mut ids = Vec::new();
         if round.is_some() {
             for _ in &found {

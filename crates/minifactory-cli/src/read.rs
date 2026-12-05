@@ -1,5 +1,6 @@
 //! The read commands: `list`, `show` and `log`. None of them writes.
 
+use crate::state::{Logged, Store};
 use anyhow::Result;
 use minifactory_model::alert::Alert;
 use minifactory_model::debt::Debt;
@@ -15,7 +16,7 @@ use minifactory_model::{
     Session, SessionId, Timestamp, TrapId, parse_state,
 };
 use minifactory_model::{Delivery, StrategicInitiative};
-use minifactory_store::{Logged, Record, RecordOf, Store, StoreError};
+use minifactory_store::{Record, RecordOf, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
@@ -111,23 +112,14 @@ pub(crate) fn listed<S: Shown>(store: &Store) -> Result<Listed<S>, Failure> {
         .list::<S::Id>()
         .map_err(|err| Failure::store(format!("cannot list {}", plural(kind)), &err))?;
     let mut snapshots = Vec::new();
-    let mut strays: Vec<(String, String)> = listing
-        .strays
-        .iter()
-        .map(|stray| {
-            (
-                stray.reference.clone(),
-                shown::stray_reason(stray.reason).to_owned(),
-            )
-        })
-        .collect();
+    let mut strays: Vec<(String, String)> = Vec::new();
     for id in listing.ids {
         match store.read::<S>(id) {
             Ok(Some(entry)) => snapshots.push(entry.snapshot),
             // Removed since it was listed.
             Ok(None) => {}
             Err(err) if err.is_about_content() => {
-                strays.push((minifactory_store::layout::ref_of(id), err.to_string()));
+                strays.push((id.to_string(), err.to_string()));
             }
             Err(err) => return Err(shown::unreadable(&id, &err)),
         }
@@ -234,7 +226,6 @@ pub fn list(
         }
     };
     let mut rows: Vec<Row> = rows;
-    let mut strays = strays;
     match kind {
         EntityKind::Drive => {
             for row in &mut rows {
@@ -243,15 +234,6 @@ pub fn list(
                     row.fields = shown::drive_fields(&store, id);
                 }
             }
-            // Content refs that cannot be restored are reported, not a failure.
-            let contents = store
-                .verify_contents()
-                .map_err(|err| Failure::store("cannot list drives", &err))?;
-            strays.extend(
-                contents
-                    .into_iter()
-                    .map(|flag| (flag.reference, flag.reason)),
-            );
         }
         EntityKind::Session => {
             for row in &mut rows {
@@ -1149,6 +1131,7 @@ fn events_of<S: Shown>(store: &Store, id: S::Id) -> Result<Vec<Event>, Failure> 
                     at: logged.at,
                     record,
                     actor: logged.actor,
+                    token: logged.token,
                 },
             })
         })
@@ -1502,11 +1485,15 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
         StoreError::Missing { .. } => shown::missing(&id, EntityKind::Mission),
         StoreError::Git { .. }
         | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
         | StoreError::Board(_)
         | StoreError::Refused(_)
         | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
+        | StoreError::Server { .. }
+        | StoreError::DriveRefused { .. }
+        | StoreError::DriveContent { .. }
+        | StoreError::DriveMoved { .. }
+        | StoreError::NoSuchSave { .. }
+        | StoreError::DriveCleaned { .. }
         | StoreError::Transport { .. }
         | StoreError::Rejected { .. }
         | StoreError::WorktreeHeld { .. }
@@ -1517,23 +1504,10 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
         | StoreError::MergeConflict { .. }
         | StoreError::BaseDirty { .. }
         | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
-        | StoreError::WrongRecord { .. }
         | StoreError::Unhashable { .. }
-        | StoreError::UnreadableItem { .. }
         | StoreError::NoRepository { .. }
-        | StoreError::NotARemote { .. }
-        | StoreError::DriveRefused { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
         | StoreError::DriveFolder { .. }
-        | StoreError::NoSuchSave { .. }
-        | StoreError::DriveCleaned { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. } => Failure::new(
+        | StoreError::NotCleanable(_) => Failure::new(
             format!("cannot read the board of {id}"),
             &err,
             Some(format!("minifactory show {id}, then minifactory log {id}")),
@@ -1619,8 +1593,8 @@ pub fn board_in(store: &Store, input: &str) -> Result<Output> {
 
 #[cfg(test)]
 mod tests {
+    use crate::state::Logged;
     use minifactory_model::{HumanForm, Mission, MissionId, MissionSnapshot, Role, Timestamp};
-    use minifactory_store::Logged;
     use serde_json::{Value, json};
 
     use super::{Event, mission_fields, mission_rows};
@@ -1646,10 +1620,11 @@ mod tests {
         Event {
             id: "MIS-0001".to_owned(),
             logged: Logged {
-                head: "a".repeat(40).parse().unwrap(),
+                head: crate::state::Head::new(1),
                 at: Timestamp::from_unix_seconds(0),
                 record: json!({ "created": {} }),
                 actor,
+                token: String::new(),
             },
         }
     }
@@ -1685,9 +1660,6 @@ mod tests {
     #[test]
     fn the_actor_follows_the_head() {
         let line = event(Some(Role::Reviewer)).line();
-        assert!(
-            line.ends_with(&format!("{} agent:reviewer", "a".repeat(40))),
-            "{line}"
-        );
+        assert!(line.ends_with("1 agent:reviewer"), "{line}");
     }
 }

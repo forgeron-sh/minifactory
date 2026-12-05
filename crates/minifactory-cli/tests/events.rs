@@ -4,3 +4,6 @@
 #[cfg(test)]
 #[path = "events/events.rs"]
 mod events;
+#[cfg(test)]
+#[path = "support/mod.rs"]
+mod support;

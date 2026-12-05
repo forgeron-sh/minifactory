@@ -233,7 +233,7 @@ fn a_running_steward_session_blocks_the_launch_and_the_run_still_merges() {
 fn an_interrupt_during_the_steward_session_ends_the_run_between_missions() {
     let fx = fixture(2, Some(&every(1)), PROMPT);
     let trap = fx.state.join("trap");
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&fx.repo.path)
         .current_dir(&fx.repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")

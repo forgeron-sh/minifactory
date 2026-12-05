@@ -236,30 +236,6 @@ fn list_with_json_prints_one_object_per_line() {
 }
 
 #[test]
-fn list_reports_a_stray_ref_and_still_lists_the_others() {
-    let repo = seeded();
-    let target = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
-    repo.git(&["update-ref", "refs/minifactory/missions/junk", &target]);
-    // With --json the strays are not entities: they are said on stderr, one line each.
-    let run = repo.run(&["list", "missions", "--json"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(column(&run.json_lines(), "id"), ["MIS-0001", "MIS-0002"]);
-    let strays: Vec<&str> = run
-        .stderr
-        .lines()
-        .filter(|line| line.contains("stray "))
-        .collect();
-    assert_eq!(strays.len(), 1, "{}", run.stderr);
-    assert!(
-        strays[0].contains("stray refs/minifactory/missions/junk"),
-        "{}",
-        run.stderr
-    );
-    let text = repo.run(&["list", "missions"]).stdout;
-    assert!(text.contains("refs/minifactory/missions/junk"), "{text}");
-}
-
-#[test]
 fn show_prints_the_snapshot_the_body_and_the_links() {
     let repo = seeded();
     let store = repo.store();
@@ -592,31 +568,6 @@ fn logs_of_a_note_says_only_a_session_or_a_mission_has_a_log() {
             "{line}"
         );
     }
-}
-
-#[test]
-fn a_hand_made_debt_ref_is_a_stray_search_reports_and_log_skips() {
-    let repo = seeded();
-    let before_log = ok(&repo, &["log"]).stdout;
-    let before_list = ok(&repo, &["list", "missions"]).stdout;
-    let before_search = ok(&repo, &["search", "CLI"]).stdout;
-    // A ref the layout would not give a debt: it holds a mission.
-    let commit = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
-    repo.git(&["update-ref", "refs/minifactory/debts/DBT-0001", &commit]);
-    assert_eq!(ok(&repo, &["log"]).stdout, before_log);
-    assert_eq!(ok(&repo, &["list", "missions"]).stdout, before_list);
-    let search = ok(&repo, &["search", "CLI"]).stdout;
-    let added = search
-        .strip_prefix(&before_search)
-        .unwrap_or_else(|| panic!("search changed what it printed before:\n{search}"));
-    assert_eq!(added.lines().count(), 1, "{added}");
-    assert!(
-        added.starts_with("stray refs/minifactory/debts/DBT-0001 "),
-        "{added}"
-    );
-    // `log` of that identifier reads no event, as for any entity that is not there.
-    let run = repo.run(&["log", "DBT-0001"]);
-    run.assert_one_line_error();
 }
 
 // MIS-0090 milestone 4: `show <SES-ID>` names the drive made with the session

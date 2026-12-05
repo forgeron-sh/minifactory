@@ -1,11 +1,12 @@
 //! MIS-0011 milestone 2: `search`, as text and as JSON, for every kind, and nothing
 //! written by it.
 
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Decision, DecisionId, Drive, DriveId, FixId, FixItem, Layout, MilestoneId, MilestoneSnapshot,
     Mission, MissionId, MissionSnapshot, Role, Scope,
 };
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 use serde_json::Value;
 
 use crate::common::*;
@@ -352,32 +353,6 @@ fn a_refused_query_is_one_line_on_stderr() {
 }
 
 #[test]
-fn a_stray_ref_is_reported_and_the_others_still_searched() {
-    let repo = seeded();
-    let target = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
-    repo.git(&["update-ref", "refs/minifactory/missions/junk", &target]);
-    let value = ok(&repo, &["search", QUERY, "--type", "missions", "--json"]).json();
-    assert_eq!(ids(&value), ["MIS-0001"]);
-    let strays = value["strays"].as_array().unwrap();
-    assert_eq!(strays.len(), 1);
-    assert_eq!(strays[0]["reference"], "refs/minifactory/missions/junk");
-    assert!(strays[0]["reason"].as_str().is_some_and(|r| !r.is_empty()));
-    let text = ok(&repo, &["search", QUERY]).stdout;
-    assert!(
-        text.lines()
-            .any(|line| line.starts_with("stray refs/minifactory/missions/junk ")),
-        "{text}"
-    );
-    assert!(text.starts_with("mission MIS-0001 "), "{text}");
-    let value = ok(&repo, &["search", QUERY, "--json"]).json();
-    assert_eq!(ids(&value).len(), expected().len());
-    assert_eq!(
-        text.lines().map(str::to_owned).collect::<Vec<_>>(),
-        text_of(&value)
-    );
-}
-
-#[test]
 fn a_lone_carriage_return_in_a_body_splits_the_hits_and_prints_none() {
     let repo = Repo::new();
     decision_with(&repo.store(), "carriage", "one needle\rtwo needle\r\nthree");
@@ -395,49 +370,6 @@ fn a_lone_carriage_return_in_a_body_splits_the_hits_and_prints_none() {
     assert!(!run.stdout.contains("\\r") && !run.stdout.contains('\r'));
     let text = ok(&repo, &["search", QUERY, "--type", "decisions"]).stdout;
     assert!(!text.contains('\r'), "{text:?}");
-}
-
-#[test]
-fn an_unreadable_mission_is_reported_and_the_others_still_searched() {
-    let repo = seeded();
-    let tree = repo.git(&["mktree"]);
-    let commit = repo.git(&["commit-tree", &tree, "-m", "not an entity"]);
-    repo.git(&["update-ref", "refs/minifactory/missions/MIS-0003", &commit]);
-    let value = ok(&repo, &["search", QUERY, "--type", "missions", "--json"]).json();
-    assert_eq!(ids(&value), ["MIS-0001"]);
-    let strays = value["strays"].as_array().unwrap();
-    assert_eq!(strays.len(), 1, "{strays:?}");
-    assert_eq!(strays[0]["reference"], "refs/minifactory/missions/MIS-0003");
-    let text = ok(&repo, &["search", QUERY, "--type", "missions"]).stdout;
-    assert!(
-        text.contains("stray refs/minifactory/missions/MIS-0003 "),
-        "{text}"
-    );
-}
-
-#[test]
-fn search_writes_nothing() {
-    let repo = seeded();
-    let target = repo.git(&["rev-parse", "refs/minifactory/missions/MIS-0001"]);
-    repo.git(&["update-ref", "refs/minifactory/missions/junk", &target]);
-    let before = state_of(&repo.path);
-    for args in [
-        &["search", QUERY][..],
-        &["search", "haystack"],
-        &["search", ""],
-        &["search", QUERY, "--type", "missions"],
-        &["search", QUERY, "--type", "milestones"],
-        &["search", QUERY, "--type", "fixes"],
-        &["search", QUERY, "--type", "decisions"],
-        &["search", QUERY, "--type", "drives"],
-        &["search", QUERY, "--type", "widgets"],
-    ] {
-        repo.run(args);
-        let mut with_json = args.to_vec();
-        with_json.push("--json");
-        repo.run(&with_json);
-    }
-    assert_eq!(state_of(&repo.path), before);
 }
 
 /// MIS-0026: a decision, a question and a drive that each hold "zebra", and a live

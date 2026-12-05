@@ -1,21 +1,19 @@
-//! `minifactory init`: sets a repository up for Minifactory: it records the authority
-//! remote, excludes `/.minifactory/` from the code, writes `.minifactory/rules.toml` when
-//! it is missing and creates the project drive. It says where the CLI writes.
+//! `minifactory init`: sets a repository up for Minifactory: it excludes `/.minifactory/`
+//! from the code, writes `.minifactory/rules.toml` when it is missing and creates the
+//! project drive on the project's server. It says where the CLI writes.
 
 use std::io::Write;
 use std::path::Path;
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{Drive, DriveId, Layout, Role, Scope};
-use minifactory_store::{Fetched, Record, Store, StoreError};
+use minifactory_store::{Record, StoreError};
 use serde_json::{Value, json};
 
 use crate::actor::Actor;
 use crate::failure::Failure;
 use crate::output::Output;
-
-/// The remote taken as the authority when none is named, if it exists.
-const DEFAULT_AUTHORITY: &str = "origin";
 
 /// The example rules of DEC-0050, written commented out: the values are each repository's to
 /// set, and written active they would act in every repository `init` touches.
@@ -104,24 +102,19 @@ fn write_rules(root: &Path) -> Result<Rules, Failure> {
 
 /// What `init` did about the project drive (DEC-0052).
 struct ProjectDrive {
-    /// The drive created or kept, and whether it reached the authority.
+    /// The drive created or kept.
     placed: Option<Placed>,
     /// The lines that follow the `init` line, in the plain form.
     plain: Vec<String>,
     /// The same, in the human form.
     human: Vec<String>,
-    /// Why the drive was not created, or not sent.
+    /// Why the drive was not created.
     error: Option<String>,
-    /// What the fetch moved and flagged: `init` reports the flags as `sync` does, since its
-    /// fetch forwards the refs a later `sync` would have reported.
-    fetched: Fetched,
 }
 
 struct Placed {
     id: DriveId,
     created: bool,
-    /// `None` without an authority, or when the drive was already there.
-    sent: Option<bool>,
 }
 
 impl ProjectDrive {
@@ -130,20 +123,11 @@ impl ProjectDrive {
         self.human.push(crate::ui::note(text));
     }
 
-    /// The lines of what the fetch flagged, after the drive's own.
-    fn report_flags(&mut self) {
-        for line in crate::sync::flag_lines(&self.fetched) {
-            self.human.push(crate::sync::human_line(&line));
-            self.plain.push(line);
-        }
-    }
-
     fn json(&self) -> Value {
         match &self.placed {
             Some(placed) => json!({
                 "id": placed.id.to_string(),
                 "state": if placed.created { "created" } else { "kept" },
-                "sent": placed.sent,
             }),
             None => Value::Null,
         }
@@ -155,42 +139,34 @@ fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Creates the project drive unless the repository, or its authority, already has one.
-/// With an authority it first fetches, so a clone that comes after another finds that
-/// one's drive, and then sends what it created. Nothing here fails the command: the
-/// rest of `init` is done, and a later `init` creates the drive.
-fn project_drive(store: &Store, authority: Option<String>, role: Role) -> ProjectDrive {
+/// Creates the project drive unless the project's server already has one. Nothing here
+/// fails the command: the rest of `init` is done, and a later `init` creates the drive.
+fn project_drive(store: &Store, role: Role) -> ProjectDrive {
     let mut outcome = ProjectDrive {
         placed: None,
         plain: Vec::new(),
         human: Vec::new(),
         error: None,
-        fetched: Fetched::default(),
     };
-    if let Some(remote) = &authority {
-        match store.fetch(remote) {
-            Ok(fetched) => outcome.fetched = fetched,
-            Err(err) => {
-                let cause = format!("cannot fetch from {remote}: {}", flat(&err.to_string()));
-                outcome.note(&format!("project drive not created: {cause}"));
-                outcome.error = Some(cause);
-                return outcome;
-            }
-        }
+    if let Err(err) = store.client() {
+        let cause = flat(&err.to_string());
+        outcome.note(&format!("project drive not created: {cause}"));
+        outcome.error = Some(cause);
+        return outcome;
     }
+    // Two `init` at once in one repository would both find no drive and both create one.
+    let _guard = InitLock::take(store.common_dir());
     let drive = match keep_or_create(store, role) {
         Ok(found) => found,
         Err(cause) => {
             outcome.note(&format!("project drive not created: {cause}"));
             outcome.error = Some(cause);
-            outcome.report_flags();
             return outcome;
         }
     };
-    let mut placed = Placed {
+    let placed = Placed {
         id: drive.drive.id,
         created: drive.created,
-        sent: None,
     };
     let id = placed.id;
     if drive.created {
@@ -218,21 +194,7 @@ fn project_drive(store: &Store, authority: Option<String>, role: Role) -> Projec
             .human
             .push(crate::ui::note(&format!("project drive {id} kept")));
     }
-    if let (true, Some(remote)) = (drive.created, &authority) {
-        match store.push_drive(remote, id) {
-            Ok(()) => placed.sent = Some(true),
-            Err(err) => {
-                placed.sent = Some(false);
-                let cause = flat(&err.to_string());
-                outcome.note(&format!(
-                    "{id} not sent to {remote}: {cause}; minifactory sync sends it"
-                ));
-                outcome.error = Some(cause);
-            }
-        }
-    }
     outcome.placed = Some(placed);
-    outcome.report_flags();
     outcome
 }
 
@@ -335,34 +297,21 @@ pub fn no_project(why: NoProject, listed: bool) -> Failure {
     }
 }
 
-pub fn run(authority: Option<&str>) -> Result<Output> {
+pub fn run() -> Result<Output> {
     let store = open()?;
-    let remotes = store.remotes();
-    let chosen = match authority {
-        Some(name) => Some(name.to_owned()),
-        None => remotes
-            .iter()
-            .find(|name| *name == DEFAULT_AUTHORITY)
-            .cloned(),
-    };
-    if let Some(name) = &chosen {
-        store
-            .set_authority(name)
-            .map_err(|err| refused(name, &err))?;
-    }
     // The drives' folders are materialized in the working tree, never in its history.
     store
         .exclude_local_dir()
         .map_err(|err| Failure::store("cannot exclude .minifactory/ from the code", &err))?;
     let dir = store.common_dir().display().to_string();
-    let authority_word = chosen.clone().unwrap_or_else(|| "none".to_owned());
-    let line = format!("init {authority_word} {dir}");
+    let line = format!("init {dir}");
     let mut human = vec![
-        crate::ui::ok(&format!("initialised  refs/minifactory/ in {dir}")),
-        crate::ui::note(&match &chosen {
-            Some(name) => format!("synced with remote {name}"),
-            None => "no authority: sync does nothing until minifactory init --authority <remote>"
-                .to_owned(),
+        crate::ui::ok(&format!("initialised  {dir}")),
+        crate::ui::note(&match store.client() {
+            Ok(client) => format!("project on {}", client.url()),
+            Err(_) => {
+                "no server: minifactory project add <url> connects this repository".to_owned()
+            }
         }),
     ];
     // `merge` reads the checks file from the merged result, and the exclusion above hides
@@ -406,88 +355,54 @@ pub fn run(authority: Option<&str>) -> Result<Output> {
     }
     // After the rest of the work, whose lines it precedes: the drive lines come right after
     // the `init` line, and in the human form after the two lines that say what `init` did.
-    // The store was opened before the authority was recorded, so it reads the one named
-    // here, or else the one recorded before.
-    let authority = chosen.clone().or_else(|| store.authority());
-    let drive = project_drive(&store, authority, crate::drive::role_of(Actor::from_env()?));
+    let drive = project_drive(&store, crate::drive::role_of(Actor::from_env()?));
     lines.splice(1..1, drive.plain.iter().cloned());
     human.splice(2..2, drive.human.iter().cloned());
-    let flags = crate::sync::flags_json(&drive.fetched);
     Ok(Output::new(
         lines,
         json!({
             "dir": dir,
-            "refs": minifactory_store::layout::ROOT,
-            "authority": chosen,
+            "server": store.config_value(minifactory_cli::connection::SERVER_KEY).ok().flatten(),
             "excluded": format!("/{}/", minifactory_store::layout::LOCAL_DIR),
             "checks_tracked": checks_tracked,
             "rules": rules.map(Rules::as_str),
             "drive": drive.json(),
             "drive_error": drive.error,
-            "tampered": flags[0].1,
-            "boards": flags[1].1,
-            "contents": flags[2].1,
         }),
     )
     .with_human(human))
 }
 
-/// Why a name cannot be the authority, saying that a URL or a path is not a remote name.
-fn refused(name: &str, err: &StoreError) -> anyhow::Error {
-    let failure = match err {
-        StoreError::NotARemote { remotes, .. } => Failure::new(
-            format!("cannot record {name:?} as the authority"),
-            format!(
-                "it is not a configured remote name, and a URL or a path is not one either, since \
-                 the store names its tracking refs after the remote (remotes here: {})",
-                if remotes.is_empty() {
-                    "none".to_owned()
-                } else {
-                    remotes.join(", ")
+/// A lock file in the git directory that serializes the `init` of one repository. A lock
+/// that cannot be taken in time is skipped: `init` is a repair and stays usable.
+struct InitLock(Option<std::path::PathBuf>);
+
+impl InitLock {
+    fn take(common_dir: &std::path::Path) -> Self {
+        let path = common_dir.join("minifactory-init.lock");
+        for _ in 0..200 {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Self(Some(path)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
                 }
-            ),
-            Some(
-                "git remote add <name> <url>, then minifactory init --authority <name>".to_owned(),
-            ),
-        ),
-        StoreError::Git { .. }
-        | StoreError::Corrupt { .. }
-        | StoreError::Invalid { .. }
-        | StoreError::Missing { .. }
-        | StoreError::Board(_)
-        | StoreError::Refused(_)
-        | StoreError::Conflict { .. }
-        | StoreError::Exhausted(_)
-        | StoreError::Transport { .. }
-        | StoreError::Rejected { .. }
-        | StoreError::WorktreeHeld { .. }
-        | StoreError::WorktreeDirty { .. }
-        | StoreError::MergeDetached
-        | StoreError::MergeOntoMissionBranch { .. }
-        | StoreError::MissionBranchMissing { .. }
-        | StoreError::MergeConflict { .. }
-        | StoreError::BaseDirty { .. }
-        | StoreError::BaseMoved { .. }
-        | StoreError::NeedsGroup { .. }
-        | StoreError::CounterLowered { .. }
-        | StoreError::NotAllocated { .. }
-        | StoreError::Locked { .. }
-        | StoreError::NoRepository { .. }
-        | StoreError::WrongRecord { .. }
-        | StoreError::Unhashable { .. }
-        | StoreError::UnreadableItem { .. }
-        | StoreError::DriveRefused { .. }
-        | StoreError::DriveContent { .. }
-        | StoreError::DriveMoved { .. }
-        | StoreError::DriveFolder { .. }
-        | StoreError::NoSuchSave { .. }
-        | StoreError::DriveCleaned { .. }
-        | StoreError::NotCleanable(_)
-        | StoreError::CleanNotPushed { .. } => {
-            Failure::store(format!("cannot record {name:?} as the authority"), err)
+                Err(_) => return Self(None),
+            }
         }
-    };
-    failure.into()
+        Self(None)
+    }
+}
+
+impl Drop for InitLock {
+    fn drop(&mut self) {
+        if let Some(path) = &self.0 {
+            std::fs::remove_file(path).ok();
+        }
+    }
 }
 
 #[cfg(test)]

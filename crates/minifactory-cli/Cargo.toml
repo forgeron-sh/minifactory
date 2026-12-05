@@ -39,6 +39,9 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # The client's typed errors, as the code rules ask of libraries.
 thiserror.workspace = true
+# The human's token, kept in the system's credential store (DEC-0109): the keychain on
+# macOS, the credential manager on Windows, the kernel keyring on Linux. MIT or Apache-2.0.
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "linux-native"] }
 # Reads the plan `mission new --from` takes: TOML, as the missions of this repository are.
 toml.workspace = true
 # The line diff of `diff`: unified hunks with correct merging are easy to get wrong by

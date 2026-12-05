@@ -174,7 +174,7 @@ fn an_interrupt_during_a_check_ends_the_run_with_the_checks_code() {
         ]
         .concat(),
     );
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&repo.path)
         .current_dir(&repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .arg("checks")
@@ -216,7 +216,7 @@ fn an_interrupted_check_that_exits_0_keeps_its_own_code_in_json_and_the_command_
         started.display()
     );
     write_file(&repo.path, FILE, &check("trapping", &script, Some(60)));
-    let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+    let child = crate::common::bin(&repo.path)
         .current_dir(&repo.path)
         .env_remove("MINIFACTORY_ROLE")
         .args(["--json", "checks"])
@@ -425,7 +425,7 @@ fn an_interrupt_just_after_a_check_ends_prints_the_summary_and_exits_130() {
             ]
             .concat(),
         );
-        let child = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"))
+        let child = crate::common::bin(&repo.path)
             .current_dir(&repo.path)
             .env_remove("MINIFACTORY_ROLE")
             .arg("checks")

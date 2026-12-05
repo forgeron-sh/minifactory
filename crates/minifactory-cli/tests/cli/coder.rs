@@ -143,43 +143,6 @@ fn the_last_done_requests_the_review_in_the_same_group() {
 }
 
 #[test]
-fn the_last_done_and_the_review_request_move_together_or_not_at_all() {
-    let repo = Repo::new();
-    ready_mission(&repo.path);
-    write_file(&repo.path, "tests/a.rs", "");
-    run_milestone(&repo.path, "MIL-0001", "tests");
-    coder(&repo, &["milestone", "start", "MIL-0002"]);
-    coder(
-        &repo,
-        &["milestone", "tests-written", "MIL-0002", "--files", "tests"],
-    );
-    coder(
-        &repo,
-        &[
-            "milestone",
-            "implementation-done",
-            "MIL-0002",
-            "--files",
-            ".",
-        ],
-    );
-    // A lock left on the mission's ref: the transaction cannot move it, so it must not
-    // move the milestone either.
-    let lock = repo
-        .path
-        .join(".git/refs/minifactory/missions/MIS-0001.lock");
-    std::fs::write(&lock, b"").unwrap();
-    let before = refs(&repo.path);
-    let refused = run_as(&repo.path, "coder", &["milestone", "done", "MIL-0002"]);
-    let line = refused.assert_one_line_error();
-    assert!(line.contains("MIS-0001.lock"), "{line}");
-    assert_eq!(refs(&repo.path), before, "neither ref moved");
-    std::fs::remove_file(&lock).unwrap();
-    let value = coder(&repo, &["milestone", "done", "MIL-0002", "--json"]).json();
-    assert_eq!(value["mission_state"], "review");
-}
-
-#[test]
 fn a_step_out_of_order_is_refused_naming_the_expected_step_and_writes_nothing() {
     let repo = Repo::new();
     ready_mission(&repo.path);

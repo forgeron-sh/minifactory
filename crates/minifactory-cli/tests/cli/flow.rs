@@ -19,15 +19,15 @@ fn human(dir: &std::path::Path, args: &[&str]) -> serde_json::Value {
 
 /// A decision and a mission with two milestones, created, accepted and validated by
 /// the human in `dir`.
-fn planned(pair: &Pair) {
-    let dir = &pair.a;
+fn planned(repo: &Repo) {
+    let dir = &repo.path;
     human(dir, &["init"]);
     let decision = human(
         dir,
         &["decision", "propose", "--title", "One flow", "--body", BODY],
     );
     assert_eq!(decision["id"], "DEC-0001");
-    let outside = pair.authority.parent().unwrap();
+    let outside = &repo.outside();
     let plan = plan_file(outside, "flow", &plan_text("Whole flow", &["DEC-0001"]));
     let mission = human(dir, &["mission", "new", "--from", &plan]);
     assert_eq!(mission["milestones"], json!(["MIL-0001", "MIL-0002"]));
@@ -87,9 +87,9 @@ fn views(dir: &std::path::Path) -> Vec<String> {
 
 #[test]
 fn a_whole_mission_reaches_done_through_the_binary() {
-    let pair = Pair::new();
-    planned(&pair);
-    let dir = &pair.a;
+    let repo = Repo::new();
+    planned(&repo);
+    let dir = &repo.path;
 
     // The same test file, changed between the two milestones: the hash is read from it.
     let first = coded(dir, "MIL-0001", "#[test] fn first() {}\n");
@@ -144,9 +144,9 @@ fn a_whole_mission_reaches_done_through_the_binary() {
 
 #[test]
 fn three_refusals_end_in_problem_through_the_binary() {
-    let pair = Pair::new();
-    planned(&pair);
-    let dir = &pair.a;
+    let repo = Repo::new();
+    planned(&repo);
+    let dir = &repo.path;
     coded(dir, "MIL-0001", "// one\n");
     coded(dir, "MIL-0002", "// two\n");
     for round in 1..=3_u8 {
@@ -180,15 +180,15 @@ fn three_refusals_end_in_problem_through_the_binary() {
 }
 
 #[test]
-fn every_gate_is_refused_to_every_role_and_sync_carries_the_whole_history() {
-    let pair = Pair::new();
-    planned(&pair);
-    let dir = &pair.a;
+fn every_gate_is_refused_to_every_role_and_a_second_clone_reads_the_whole_history() {
+    let repo = Repo::new();
+    planned(&repo);
+    let dir = &repo.path;
     human(
         dir,
         &["decision", "propose", "--title", "Open", "--body", BODY],
     );
-    let before = refs(dir);
+    let before = views(dir);
     let gates: [&[&str]; 5] = [
         &["decision", "accept", "DEC-0002"],
         &["decision", "reject", "DEC-0002"],
@@ -204,7 +204,7 @@ fn every_gate_is_refused_to_every_role_and_sync_carries_the_whole_history() {
             assert!(line.contains("human gate"), "{line}");
         }
     }
-    assert_eq!(refs(dir), before);
+    assert_eq!(views(dir), before);
 
     coded(dir, "MIL-0001", "// one\n");
     coded(dir, "MIL-0002", "// two\n");
@@ -217,20 +217,19 @@ fn every_gate_is_refused_to_every_role_and_sync_carries_the_whole_history() {
     as_role(dir, "fixer", &["fix", "done", "FIX-0001"]);
     as_role(dir, "reviewer", &["review", "valid", "MIS-0001"]);
 
-    human(dir, &["sync"]);
-    assert_eq!(refs(&pair.authority), refs(dir));
-    human(&pair.b, &["init"]);
-    let synced = run(&pair.b, &["sync", "--json"]).json();
-    assert_eq!(synced["diverged"], json!([]));
-    assert_eq!(synced["tampered"], json!([]));
-    assert_eq!(synced["boards"], json!([]));
-    assert_eq!(
-        refs(&pair.b),
-        refs(dir),
-        "every ref, with its whole history"
+    let other = repo.outside().join("clone");
+    std::fs::create_dir_all(&other).unwrap();
+    git(&other, &["init", "-q"]);
+    git(
+        &other,
+        &[
+            "config",
+            "minifactory.server",
+            &format!("{}/p/{PROJECT}", repo.served.url),
+        ],
     );
-    assert_eq!(views(&pair.b), views(dir));
-    let log = run(&pair.b, &["log", "MIS-0001", "--json"]).json();
+    assert_eq!(views(&other), views(dir));
+    let log = run(&other, &["log", "MIS-0001", "--json"]).json();
     let events: Vec<&str> = log
         .as_array()
         .unwrap()

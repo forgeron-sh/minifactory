@@ -169,6 +169,9 @@ mod pty {
             let stdio = || Stdio::from(slave.try_clone().expect("dup"));
             let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_minifactory"));
             command.args(args);
+            if let Some(token) = token_of(&repo.path) {
+                command.env("MINIFACTORY_TOKEN", token);
+            }
             if let Some(config) = &config {
                 command
                     .env("XDG_CONFIG_HOME", config.path())
@@ -353,6 +356,9 @@ mod pty {
             .stdin(stdio())
             .stdout(stdio())
             .stderr(stdio());
+        if let Some(token) = token_of(&repo.path) {
+            command.env("MINIFACTORY_TOKEN", token);
+        }
         if let Some(form) = form {
             command.env("MINIFACTORY_FORM", form);
         }

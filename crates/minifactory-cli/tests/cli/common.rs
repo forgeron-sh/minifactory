@@ -1,21 +1,27 @@
 //! Helpers shared by the CLI's tests. Entities are written through the store, as the
 //! commands of MIS-0007 will; what the binary prints is checked from the outside.
 
+use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
+use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::Duration;
 
 use assert_cmd::Command;
+use minifactory_cli::state::Store;
 use minifactory_model::{
     Decision, DecisionEvent, DecisionId, Declaration, Finding, FixEvent, FixId, FixItem, HumanForm,
     InitiativeId, MilestoneEvent, MilestoneId, MilestoneSnapshot, Mission, MissionId,
     MissionSnapshot, Role, Timestamp,
 };
-use minifactory_store::{Record, Store};
+use minifactory_protocol::TokenKind;
+use minifactory_store::Record;
 use serde_json::Value;
 use tempfile::TempDir;
+
+use crate::support::Served;
 
 /// The actor of every write whose test is about something else than who acted.
 pub const HUMAN_ACTOR: Role = Role::Human(HumanForm::Terminal);
@@ -65,12 +71,61 @@ pub fn launched_by_tests() -> String {
 /// `run --launch` is accepted; a test of the refusal sets or removes [`LAUNCHED_BY`].
 pub fn minifactory(dir: &Path) -> Command {
     let mut command = Command::cargo_bin("minifactory").unwrap();
+    if let Some(token) = token_of(dir) {
+        command.env("MINIFACTORY_TOKEN", token);
+    }
     command
         .current_dir(dir)
         .env_remove("MINIFACTORY_ROLE")
         .env_remove("MINIFACTORY_SESSION")
         .env(LAUNCHED_BY, launched_by_tests());
     command
+}
+
+/// The human token of each test server, by its address: a repository records the address
+/// of its project in its git config, and a command run anywhere in it (a mission's
+/// worktree too) is given the token of that server, as an agent session is.
+static TOKENS: LazyLock<Mutex<HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Makes `token` the one `minifactory(dir)` gives to commands run in a repository of the
+/// server at `url`.
+pub fn remember_token(url: &str, token: &str) {
+    TOKENS
+        .lock()
+        .unwrap()
+        .insert(url.to_owned(), token.to_owned());
+}
+
+/// The project address recorded for the repository that holds `dir`.
+fn recorded_server(dir: &Path) -> Option<String> {
+    let output = Process::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["config", "--get", "minifactory.server"])
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+}
+
+/// The token of the server the repository holding `dir` is a project of.
+pub fn token_of(dir: &Path) -> Option<String> {
+    let address = recorded_server(dir)?;
+    let (server, _) = address.rsplit_once("/p/")?;
+    TOKENS.lock().unwrap().get(server).cloned()
+}
+
+/// The store of the repository holding `dir`, connected to its project's server.
+pub fn open(dir: &Path) -> Store {
+    let store = Store::open(dir).unwrap();
+    let address = recorded_server(dir).expect("a repository of a test server");
+    let (server, project) = address.rsplit_once("/p/").unwrap();
+    let token = TOKENS.lock().unwrap().get(server).cloned().unwrap();
+    let client = minifactory_cli::client::Client::new(server, project, &token).unwrap();
+    store.with_client(client)
 }
 
 /// What one run printed.
@@ -174,19 +229,75 @@ pub fn run(dir: &Path, args: &[&str]) -> Run {
     }
 }
 
-/// A git repository in a temporary directory, removed with the value.
+/// The project every test repository is a project of.
+pub const PROJECT: &str = "demo";
+
+/// A git repository in a temporary directory, removed with the value, and the project
+/// server it is a project of, started in this process.
 pub struct Repo {
     dir: TempDir,
     pub path: PathBuf,
+    pub served: Served,
+    /// A human's token for the project.
+    pub token: String,
 }
 
 impl Repo {
     pub fn new() -> Self {
+        Self::made(false, true)
+    }
+
+    /// A repository that is not a project of the server: nothing is recorded in it.
+    pub fn unconnected() -> Self {
+        Self::made(false, false)
+    }
+
+    /// A bare repository, a project of the server.
+    pub fn bare() -> Self {
+        Self::made(true, true)
+    }
+
+    fn made(bare: bool, connected: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("repo");
         std::fs::create_dir(&path).unwrap();
-        git(&path, &["init", "-q"]);
-        Self { dir, path }
+        if bare {
+            git(&path, &["init", "-q", "--bare"]);
+        } else {
+            git(&path, &["init", "-q"]);
+        }
+        let served = Served::start(PROJECT);
+        let token = served.token(TokenKind::Human, PROJECT);
+        TOKENS
+            .lock()
+            .unwrap()
+            .insert(served.url.clone(), token.clone());
+        if connected {
+            git(
+                &path,
+                &[
+                    "config",
+                    "minifactory.server",
+                    &format!("{}/p/{PROJECT}", served.url),
+                ],
+            );
+        }
+        Self {
+            dir,
+            path,
+            served,
+            token,
+        }
+    }
+
+    /// The address of this repository's server, without a project.
+    pub fn server_url(&self) -> String {
+        self.served.url.clone()
+    }
+
+    /// The secret of a runner token for this repository's project.
+    pub fn runner_token(&self) -> String {
+        self.served.token(TokenKind::Runner, PROJECT)
     }
 
     /// A directory outside any repository, next to this one.
@@ -197,7 +308,7 @@ impl Repo {
     }
 
     pub fn store(&self) -> Store {
-        Store::open(&self.path).unwrap()
+        open(&self.path)
     }
 
     pub fn run(&self, args: &[&str]) -> Run {
@@ -209,49 +320,68 @@ impl Repo {
     }
 }
 
-/// A bare authority and two clones of it.
-pub struct Pair {
-    _dir: TempDir,
-    pub authority: PathBuf,
-    pub a: PathBuf,
-    pub b: PathBuf,
+impl Drop for Repo {
+    /// The state is on the server (DEC-0109): a command that leaves a ref of the old
+    /// store behind is a regression.
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            assert_eq!(git_refs(&self.path), Vec::<String>::new());
+        }
+    }
 }
 
-impl Pair {
-    pub fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let authority = dir.path().join("authority.git");
-        std::fs::create_dir(&authority).unwrap();
-        git(&authority, &["init", "-q", "--bare"]);
-        git(&authority, &["config", "gc.auto", "0"]);
-        for name in ["a", "b"] {
-            git(
-                dir.path(),
-                &["clone", "-q", authority.to_str().unwrap(), name],
-            );
-        }
-        Self {
-            a: dir.path().join("a"),
-            b: dir.path().join("b"),
-            authority,
-            _dir: dir,
+/// Every entity of the project the repository at `path` records, as the line the refs of
+/// the old store gave (`entity/<kind>/<ID> <sequence>`): a probe of what a
+/// command wrote. The state is on the server now: git holds no ref of the old store,
+/// which `git_refs` reports.
+pub fn refs(path: &Path) -> Vec<String> {
+    use minifactory_model::NumberedId;
+    fn of<I: NumberedId>(store: &Store, out: &mut Vec<String>) {
+        let client = store.client().unwrap();
+        for id in client.list::<I>().unwrap() {
+            let head = client.head(id).unwrap().map_or(0, |head| head.sequence());
+            out.push(format!(
+                "entity/{}/{id} {head}",
+                id.to_string().split('-').next().unwrap().to_lowercase()
+            ));
         }
     }
+    let store = open(path);
+    let mut out = Vec::new();
+    of::<minifactory_model::MissionId>(&store, &mut out);
+    of::<minifactory_model::MilestoneId>(&store, &mut out);
+    of::<minifactory_model::FixId>(&store, &mut out);
+    of::<minifactory_model::DecisionId>(&store, &mut out);
+    of::<minifactory_model::DriveId>(&store, &mut out);
+    of::<minifactory_model::SessionId>(&store, &mut out);
+    of::<minifactory_model::QuestionId>(&store, &mut out);
+    of::<minifactory_model::InitiativeId>(&store, &mut out);
+    of::<minifactory_model::DebtId>(&store, &mut out);
+    of::<minifactory_model::DefectId>(&store, &mut out);
+    of::<minifactory_model::RiskId>(&store, &mut out);
+    of::<minifactory_model::TrapId>(&store, &mut out);
+    of::<minifactory_model::NoteId>(&store, &mut out);
+    of::<minifactory_model::AlertId>(&store, &mut out);
+    out.push(format!(
+        "sync {}",
+        store.client().unwrap().sync_id().unwrap()
+    ));
+    out
+}
 
-    /// Every ref under `refs/minifactory/` of the repository at `path`, with its target.
-    pub fn refs(path: &Path) -> Vec<String> {
-        git(
-            path,
-            &[
-                "for-each-ref",
-                "--format=%(refname) %(objectname)",
-                "refs/minifactory/",
-            ],
-        )
-        .lines()
-        .map(str::to_owned)
-        .collect()
-    }
+/// Every ref of the old store in the repository at `path`: none, since DEC-0109.
+pub fn git_refs(path: &Path) -> Vec<String> {
+    git(
+        path,
+        &[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            concat!("refs/", "minifactory/"),
+        ],
+    )
+    .lines()
+    .map(str::to_owned)
+    .collect()
 }
 
 pub const BODY: &str = "## Objective\n\nShow what waits on the human.\n\n- [ ] inbox\n";
@@ -422,6 +552,8 @@ pub fn state_of(path: &Path) -> Vec<String> {
     collect(&path.join(".git"), &mut files);
     files.sort();
     state.extend(files);
+    // The state is on the server: what a command wrote shows in its entities.
+    state.extend(refs(path));
     state.push(git(
         path,
         &["status", "--porcelain", "--untracked-files=all"],
@@ -528,11 +660,6 @@ pub fn step_as(dir: &Path, role: &str, args: &[&str]) -> Run {
     let run = run_as(dir, role, args);
     assert_one_line(&run, args);
     run
-}
-
-/// Every ref under `refs/minifactory/`, counters included, with its target.
-pub fn refs(dir: &Path) -> Vec<String> {
-    Pair::refs(dir)
 }
 
 /// A plan with two milestones, deciding `decided`.
@@ -667,12 +794,6 @@ pub fn actors(dir: &Path, id: &str) -> Vec<String> {
         .iter()
         .map(|event| event["actor"].as_str().unwrap_or("null").to_owned())
         .collect()
-}
-
-/// The last paragraph of the message of the commit `reference` points to.
-pub fn last_paragraph(dir: &Path, reference: &str) -> String {
-    let message = git(dir, &["log", "-1", "--format=%B", reference]);
-    message.rsplit("\n\n").next().unwrap().to_owned()
 }
 
 /// Asserts every record of `id` after the first `skip` is written by `actor`.
@@ -965,4 +1086,74 @@ mod deadline_tests {
         assert_eq!(output.status.code(), Some(2));
         assert_eq!(String::from_utf8(output.stdout).unwrap(), "done\n");
     }
+}
+
+// The content of a drive, read from the server as the refs of the old store were read.
+
+/// The drive a content reference names: `drive-content/DRV-0001` or
+/// `DRV-0001`.
+fn drive_named(reference: &str) -> minifactory_model::DriveId {
+    reference
+        .rsplit('/')
+        .next()
+        .and_then(|id| id.parse().ok())
+        .expect("a drive identifier")
+}
+
+/// The saves of the drive `reference` names, oldest first.
+fn saves_of(dir: &Path, reference: &str) -> Vec<minifactory_cli::state::DriveSave> {
+    open(dir)
+        .drive_history(drive_named(reference))
+        .unwrap_or_default()
+}
+
+/// Whether the drive `reference` names holds a save.
+pub fn has_ref(dir: &Path, reference: &str) -> bool {
+    !saves_of(dir, reference).is_empty()
+}
+
+/// The subjects of the saves of the drive `reference` names, oldest first: `DRV-0001:`
+/// and the message of the save.
+pub fn subjects(dir: &Path, reference: &str) -> Vec<String> {
+    let id = drive_named(reference);
+    saves_of(dir, reference)
+        .into_iter()
+        .map(|save| format!("{id}: {}", save.message))
+        .collect()
+}
+
+/// The role that made the last save of the drive `reference` names.
+pub fn saved_by(dir: &Path, reference: &str) -> String {
+    saves_of(dir, reference)
+        .last()
+        .and_then(|save| save.role)
+        .map_or_else(|| "none".to_owned(), |role| role.to_string())
+}
+
+/// The files of the last save of the drive `reference` names, sorted.
+pub fn files_at(dir: &Path, reference: &str) -> Vec<String> {
+    let id = drive_named(reference);
+    let store = open(dir);
+    let saves = store.drive_history(id).unwrap_or_default();
+    if saves.is_empty() {
+        return Vec::new();
+    }
+    store
+        .drive_save_files(id, saves.len(), HUMAN_ACTOR)
+        .unwrap()
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// A plain `std` command for the binary run in `dir`, given the token of the server of the
+/// repository that holds `dir`: for the tests that spawn it and wait on the child
+/// themselves.
+pub fn bin(dir: impl AsRef<Path>) -> std::process::Command {
+    let mut command = std::process::Command::new(assert_cmd::cargo::cargo_bin("minifactory"));
+    if let Some(token) = token_of(dir.as_ref()) {
+        command.env("MINIFACTORY_TOKEN", token);
+    }
+    command.current_dir(dir.as_ref());
+    command
 }

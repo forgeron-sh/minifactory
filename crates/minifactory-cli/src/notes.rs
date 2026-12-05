@@ -1,6 +1,7 @@
 //! `minifactory notes`: the notes of the six types of DEC-0046 and the questions of
 //! DEC-0049, read from the store, the live ones by default. It writes nothing and takes no lock.
 
+use crate::state::Store;
 use anyhow::Result;
 use clap::ValueEnum;
 use minifactory_model::alert::{Alert, AlertStatus};
@@ -15,7 +16,6 @@ use minifactory_model::{
     EntityId, EntityKind, MissionId, MissionSnapshot, NumberedId, Question, QuestionState,
     Timestamp, glob,
 };
-use minifactory_store::Store;
 use serde_json::{Value, json};
 use std::str::FromStr;
 

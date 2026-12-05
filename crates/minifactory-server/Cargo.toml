@@ -55,8 +55,6 @@ base64 = "0.22"
 minifactory-events = { path = "../minifactory-events" }
 
 [dev-dependencies]
-# The judge is compared with the git store on the same records.
-minifactory-store = { path = "../minifactory-store" }
 # Each test works in its own data directory, removed afterwards.
 tempfile.workspace = true
 # A blocking WebSocket client for the sync tests; the CLI will use the same one. MIT or

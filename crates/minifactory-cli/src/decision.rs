@@ -1,8 +1,9 @@
 //! `minifactory decision`: propose a decision, and the human gates that settle it.
 
+use crate::state::Store;
 use anyhow::Result;
 use minifactory_model::{Decision, DecisionEvent, DecisionId, EntityKind, Snapshot};
-use minifactory_store::{Record, Store};
+use minifactory_store::Record;
 use serde_json::json;
 
 use crate::actor::{Actor, require_human};
@@ -65,7 +66,7 @@ pub fn propose(title: &str, body: &str) -> Result<Output> {
 }
 
 /// A decision read for a command, or the failure that names why it cannot be.
-fn read(store: &Store, id: DecisionId) -> Result<(minifactory_store::Head, Decision), Fault> {
+fn read(store: &Store, id: DecisionId) -> Result<(crate::state::Head, Decision), Fault> {
     match store.read::<Decision>(id)? {
         Some(entry) => Ok((entry.head, entry.snapshot)),
         None => Err(shown::missing(&id, EntityKind::Decision).into()),
@@ -111,7 +112,7 @@ fn gate(
 }
 
 pub fn accept(input: &str) -> Result<Output> {
-    accepted(None, Actor::from_env()?, input).map(crate::sync::unsent)
+    accepted(None, Actor::from_env()?, input)
 }
 
 /// [`accept`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -164,7 +165,7 @@ fn accepted(store: Option<&Store>, actor: Actor, input: &str) -> Result<Output> 
 }
 
 pub fn reject(input: &str) -> Result<Output> {
-    rejected(None, Actor::from_env()?, input).map(crate::sync::unsent)
+    rejected(None, Actor::from_env()?, input)
 }
 
 /// [`reject`] on an opened store, for `actor`: what `minifactory view` calls.
@@ -207,5 +208,5 @@ pub fn supersede(input: &str, by: &str) -> Result<Output> {
     };
     let mut output = written(&decision);
     output.insert("by", json!(by));
-    Ok(crate::sync::unsent(output))
+    Ok(output)
 }

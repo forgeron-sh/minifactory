@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::state::{Store, Writer};
 use anyhow::Result;
 use minifactory_model::debt::{Debt, DebtStatus};
 use minifactory_model::defect::{Defect, DefectStatus};
@@ -15,7 +16,7 @@ use minifactory_model::plain_note::Note;
 use minifactory_model::risk::{Risk, RiskStatus};
 use minifactory_model::trap::Trap;
 use minifactory_model::{DriveId, EntityId, NumberedId, Question, QuestionEvent, Role, Timestamp};
-use minifactory_store::{Record, Store, Stored, Writer};
+use minifactory_store::{Record, Stored};
 use serde_json::{Value, json};
 
 use super::Kind;
@@ -901,12 +902,7 @@ pub(super) fn run(dry_run: bool) -> Result<Output> {
         }
         report(id, dry_run, &lines)
     };
-    // A dry run sent nothing and has nothing to send.
-    Ok(if dry_run {
-        output
-    } else {
-        crate::sync::unsent(output)
-    })
+    Ok(output)
 }
 
 #[cfg(test)]

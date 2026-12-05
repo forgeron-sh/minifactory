@@ -25,7 +25,7 @@ pub struct Tool {
 
 /// Every command and query. The two `match`es below have no `_` arm, so a variant added
 /// to `Command` or `Query` does not compile until it has its tool here.
-pub const TOOLS: [Tool; 10] = [
+pub const TOOLS: [Tool; 11] = [
     Tool {
         name: "create",
         description: "Create one entity: {actor, numbering?, definition}.",
@@ -54,6 +54,11 @@ pub const TOOLS: [Tool; 10] = [
     Tool {
         name: "activate",
         description: "Activate an initiative read at `sequence`, with its drive when it has none: {actor, id, sequence, drive?}.",
+        writes: true,
+    },
+    Tool {
+        name: "clean_drive",
+        description: "Clean a drive read at `sequence`, once the rules of DEC-0014 allow it: {actor, id, sequence, at}.",
         writes: true,
     },
     Tool {
@@ -88,6 +93,7 @@ impl Command {
             Command::Allocate(_) => "allocate",
             Command::CreateWithDrive(_) => "create_with_drive",
             Command::Activate(_) => "activate",
+            Command::CleanDrive(_) => "clean_drive",
         }
     }
 }
@@ -184,7 +190,7 @@ mod tests {
         let tool = TOOLS.iter().find(|tool| tool.name == allocate.tool());
         assert_eq!(tool.map(|tool| tool.writes), Some(true));
         // One tool per variant: 6 commands and 4 queries.
-        assert_eq!(TOOLS.iter().filter(|tool| tool.writes).count(), 6);
+        assert_eq!(TOOLS.iter().filter(|tool| tool.writes).count(), 7);
         assert_eq!(TOOLS.iter().filter(|tool| !tool.writes).count(), 4);
     }
 

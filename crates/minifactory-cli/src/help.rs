@@ -19,8 +19,13 @@ const WORK: Circle = Circle {
     commands: &[
         (
             "init",
-            "Set up this repository: authority, rules.toml and the project drive",
+            "Set up this repository: rules.toml and the project drive",
         ),
+        (
+            "project",
+            "Connect this repository to a project of a Minifactory server",
+        ),
+        ("login", "Keep the token for a server, read from stdin"),
         (
             "decision",
             "Propose a decision, or accept, reject or supersede one",
@@ -37,7 +42,6 @@ const WORK: Circle = Circle {
         ("orchestrate", "Carry the validated missions in turn"),
         ("answer", "Answer an open question, blocking or not"),
         ("note", "Write a note, or move its status"),
-        ("sync", "Fetch from the authority, then push to it"),
     ],
 };
 

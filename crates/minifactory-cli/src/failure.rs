@@ -90,27 +90,21 @@ impl Failure {
     /// A store error, with the command that fixes it when there is one.
     pub fn store(what: impl Into<String>, err: &StoreError) -> Self {
         let fix = match err {
-            StoreError::Locked { file } => Some(format!(
-                "remove {} if no minifactory command is running",
-                file.display()
-            )),
             StoreError::NoRepository { .. } => {
                 Some("run minifactory inside a git repository, or git init".to_owned())
             }
-            StoreError::NotARemote { .. } => Some(
-                "git remote add <name> <url>, then minifactory init --authority <name>".to_owned(),
-            ),
-            StoreError::CleanNotPushed { remote, .. } => Some(format!(
-                "minifactory sync once {remote} takes it finishes the clean"
-            )),
             StoreError::Git { .. }
             | StoreError::Corrupt { .. }
-            | StoreError::Invalid { .. }
             | StoreError::Missing { .. }
             | StoreError::Board(_)
             | StoreError::Refused(_)
             | StoreError::Conflict { .. }
-            | StoreError::Exhausted(_)
+            | StoreError::Server { .. }
+            | StoreError::DriveRefused { .. }
+            | StoreError::DriveContent { .. }
+            | StoreError::DriveMoved { .. }
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
             | StoreError::Transport { .. }
             | StoreError::Rejected { .. }
             | StoreError::WorktreeHeld { .. }
@@ -121,18 +115,8 @@ impl Failure {
             | StoreError::MergeConflict { .. }
             | StoreError::BaseDirty { .. }
             | StoreError::BaseMoved { .. }
-            | StoreError::NeedsGroup { .. }
-            | StoreError::CounterLowered { .. }
-            | StoreError::NotAllocated { .. }
-            | StoreError::WrongRecord { .. }
             | StoreError::Unhashable { .. }
-            | StoreError::UnreadableItem { .. }
-            | StoreError::DriveRefused { .. }
-            | StoreError::DriveContent { .. }
-            | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
-            | StoreError::NoSuchSave { .. }
-            | StoreError::DriveCleaned { .. }
             | StoreError::NotCleanable(_) => None,
         };
         Self::new(what, err, fix)

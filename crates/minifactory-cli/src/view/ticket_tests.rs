@@ -359,7 +359,7 @@ fn the_activity_tab_lists_the_events_of_log_newest_first() {
             assert_eq!(event_id, id);
             // The sentences are checked in `ticket_facts_tests`: here, the time and the
             // 7-character commit of each event, newest first.
-            let head = &head[..7];
+            let head = &head[..head.len().min(7)];
             let found = lines
                 .iter()
                 .enumerate()
@@ -875,9 +875,9 @@ fn save(
     drive: minifactory_model::DriveId,
     files: &[(&str, &str)],
     role: minifactory_model::Role,
-    after: Option<minifactory_store::Head>,
+    after: Option<crate::state::Head>,
     message: &str,
-) -> minifactory_store::Head {
+) -> crate::state::Head {
     let folder = folder_of(files);
     f.store
         .save_drive(drive, folder.path(), role, after, message)
@@ -1043,7 +1043,7 @@ fn the_history_tab_lists_each_save_with_its_commit_the_role_its_moment_and_its_m
     assert_eq!(app.tickets.last().expect("a ticket").tab_name(), "History");
     let screen = screen_of(&render(&app, 170, 40, false));
     let rows: Vec<&str> = screen.lines().collect();
-    let row_of = |head: &minifactory_store::Head, role: &str, message: &str| {
+    let row_of = |head: &crate::state::Head, role: &str, message: &str| {
         let short: String = head.to_string().chars().take(7).collect();
         rows.iter()
             .position(|line| {
@@ -1079,113 +1079,6 @@ fn an_empty_drive_and_a_drive_never_saved_say_so() {
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("Empty drive."), "{screen}");
 }
-
-/// Runs `git args` in the repository of `f` with `input` on its standard input, and gives
-/// what it printed.
-fn git_input(f: &Fixture, args: &[&str], input: &[u8]) -> String {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-    let mut child = Command::new("git")
-        .args(args)
-        .current_dir(f.path())
-        // `commit-tree` needs an identity, which a CI runner has not configured.
-        .env("GIT_AUTHOR_NAME", "test")
-        .env("GIT_AUTHOR_EMAIL", "test@example.com")
-        .env("GIT_COMMITTER_NAME", "test")
-        .env("GIT_COMMITTER_EMAIL", "test@example.com")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("git runs");
-    child
-        .stdin
-        .take()
-        .expect("a pipe")
-        .write_all(input)
-        .expect("written");
-    let output = child.wait_with_output().expect("git ends");
-    assert!(output.status.success(), "git {args:?}");
-    String::from_utf8(output.stdout)
-        .expect("utf8")
-        .trim()
-        .to_owned()
-}
-
-/// The drive `id` with the `Cleaned` event on its ref and its content ref still there.
-fn write_cleaned(f: &Fixture, id: minifactory_model::DriveId) {
-    use minifactory_model::{Drive, DriveEvent, Snapshot as _};
-    let entry = f.store.read::<Drive>(id).expect("reads").expect("exists");
-    let event = DriveEvent::Cleaned { at: f.now };
-    let after = entry.snapshot.apply(&event).expect("cleaned");
-    let record = minifactory_store::Record::<Drive, DriveEvent>::Event(event);
-    let event_blob = git_input(
-        f,
-        &["hash-object", "-w", "--stdin"],
-        serde_json::to_string(&record).expect("json").as_bytes(),
-    );
-    let state_blob = git_input(
-        f,
-        &["hash-object", "-w", "--stdin"],
-        serde_json::to_string(&after).expect("json").as_bytes(),
-    );
-    let listing =
-        format!("100644 blob {event_blob}\tevent.json\n100644 blob {state_blob}\tstate.json\n");
-    let tree = git_input(f, &["mktree"], listing.as_bytes());
-    let parent = entry.head.to_string();
-    let commit = git_input(
-        f,
-        &[
-            "commit-tree",
-            &tree,
-            "-m",
-            "written by a test",
-            "-p",
-            &parent,
-        ],
-        b"",
-    );
-    git_input(
-        f,
-        &[
-            "update-ref",
-            &format!("refs/minifactory/drives/{id}"),
-            &commit,
-        ],
-        b"",
-    );
-}
-
-#[test]
-fn a_cleaned_drive_says_it_was_cleaned_and_its_history_still_lists_its_saves() {
-    let f = ledger();
-    let id = project_drive(&f, "cleaned elsewhere");
-    save(
-        &f,
-        id,
-        &[("kept.txt", "kept\n")],
-        minifactory_model::Role::Coder,
-        None,
-        "the only save",
-    );
-    // Another clone cleaned it: the event is here, and the content ref is until a sync
-    // deletes it (DEC-0014). The store's own `append` refuses `Cleaned`, so the history is
-    // written with git, as a clone that fetched it holds it.
-    write_cleaned(&f, id);
-    let mut app = opened(&f, '6', "cleaned elsewhere");
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(screen.contains("cleaned"), "{screen}");
-    assert!(
-        !screen.contains("kept.txt"),
-        "no content is shown:\n{screen}"
-    );
-    press_all(&mut app, vec![key(KeyCode::Tab)]);
-    let screen = screen_of(&render(&app, 170, 40, false));
-    assert!(
-        screen.contains("the only save") && screen.contains("coder"),
-        "{screen}"
-    );
-}
-
 #[test]
 fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
     use minifactory_model::{Drive, DriveId, InitiativeId, Role};
@@ -1204,9 +1097,7 @@ fn a_drive_cleaned_with_drive_clean_says_so_and_has_no_save_left_to_list() {
         )
         .expect("drive");
     save(&f, id, &[("gone.txt", "gone\n")], Role::Coder, None, "lost");
-    f.store
-        .clean_drive(id, f.now, None, human())
-        .expect("cleaned");
+    f.store.clean_drive(id, f.now, human()).expect("cleaned");
     let mut app = opened(&f, '6', &id.to_string());
     let screen = screen_of(&render(&app, 170, 40, false));
     assert!(screen.contains("was cleaned"), "{screen}");

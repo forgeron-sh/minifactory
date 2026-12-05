@@ -1,10 +1,7 @@
 use std::path::PathBuf;
 
 use minifactory_model::drive::CleanRefusal;
-use minifactory_model::{
-    BoardError, ContentIssue, DriveId, IdsExhausted, MissionId, Refusal, Role, SnapshotIssue,
-    Timestamp,
-};
+use minifactory_model::{BoardError, ContentIssue, DriveId, Refusal, Role, Timestamp};
 use thiserror::Error;
 
 use crate::Head;
@@ -13,7 +10,12 @@ fn shown(head: Option<&Head>) -> String {
     head.map_or_else(|| "nothing".to_owned(), ToString::to_string)
 }
 
-/// Why the store could not read or write. Messages are one line.
+fn shown_sequence(sequence: Option<u64>) -> String {
+    sequence.map_or_else(|| "nothing".to_owned(), |sequence| sequence.to_string())
+}
+
+/// Why the store could not read or write, or why the project's server did not take a
+/// write. Messages are one line.
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error("{context}: {source}")]
@@ -22,15 +24,9 @@ pub enum StoreError {
         #[source]
         source: gix::Error,
     },
-    /// What a ref holds is not what the store writes.
+    /// What git holds is not what the store expects.
     #[error("{reference}: {reason}")]
     Corrupt { reference: String, reason: String },
-    /// A snapshot read from a ref is not one the fold of its events could produce.
-    #[error("{reference}: {issue}")]
-    Invalid {
-        reference: String,
-        issue: SnapshotIssue,
-    },
     #[error("{reference} does not exist")]
     Missing { reference: String },
     #[error(transparent)]
@@ -38,77 +34,19 @@ pub enum StoreError {
     /// The model refuses the event: nothing was written.
     #[error(transparent)]
     Refused(#[from] Refusal),
-    /// A ref no longer points at the head its writer read: another writer got there
-    /// first, and `actual` is what it wrote.
-    #[error("{reference} moved: expected {}, found {}", shown(.expected.as_ref()), shown(.actual.as_ref()))]
+    /// An entity no longer is at the sequence its writer read: another writer got there
+    /// first, and `actual` is where it is now (DEC-0105).
+    #[error("{reference} moved: read at {}, now at {}", shown_sequence(*.expected), shown_sequence(*.actual))]
     Conflict {
         reference: String,
-        expected: Option<Head>,
-        actual: Option<Head>,
+        expected: Option<u64>,
+        actual: Option<u64>,
     },
-    #[error(transparent)]
-    Exhausted(#[from] IdsExhausted),
-    /// The `git` binary could not be run.
-    #[error("cannot run git {command}: {source}")]
-    Transport {
-        command: &'static str,
-        #[source]
-        source: std::io::Error,
-    },
-    /// `git fetch` or `git push` failed: for a push, nothing moved on the remote.
-    #[error("git {command} refused: {reason}")]
-    Rejected {
-        command: &'static str,
-        reason: String,
-    },
-    /// A record that spans a mission's board: only a group written on that board
-    /// applies the rules between its entities, so `append` does not write it.
-    #[error("{reference}: a flow record is written with write_group, on its mission's board")]
-    NeedsGroup { reference: String },
-    /// A counter whose last identifier does not exceed its parent commit's: it was moved
-    /// back, so it would hand out numbers again.
-    #[error("{reference}: last {last} does not exceed {parent}, the last of its parent commit")]
-    CounterLowered {
-        reference: String,
-        last: String,
-        parent: String,
-    },
-    /// A creation of an identifier its counter never handed out.
-    #[error("{reference} was never allocated: its counter's last is {}", .last.as_deref().unwrap_or("nothing"))]
-    NotAllocated {
-        reference: String,
-        last: Option<String>,
-    },
-    /// A lock file is held: by another writer, which the store waited for, by this same
-    /// `Store` (a method that takes the lock was called while a writer held it), or by a
-    /// writer that crashed and left it, in which case it must be removed by hand.
-    #[error("{} is held by another writer, by this same process, or was left by one that crashed: remove it if no writer runs", .file.display())]
-    Locked { file: PathBuf },
-    /// No git repository holds the directory.
-    #[error("no git repository here: {reason}")]
-    NoRepository { reason: String },
-    /// A name given as the authority that no configured remote has.
-    #[error("{name:?} is not a configured remote (remotes: {})", if .remotes.is_empty() { "none".to_owned() } else { .remotes.join(", ") })]
-    NotARemote { name: String, remotes: Vec<String> },
-    /// A fix ref that may hold an item of `mission` cannot be read, so its board would
-    /// read as if the item did not exist (NB-0023).
-    #[error(
-        "{reference} cannot be read and may be an item of {mission}: a board without it could read as complete, so nothing that advances {mission} is written"
-    )]
-    UnreadableItem {
-        reference: String,
-        mission: MissionId,
-    },
-    /// A path the content hash cannot cover: missing, outside the working tree, or
-    /// holding no file.
-    #[error("cannot hash {}: {reason}", .path.display())]
-    Unhashable { path: PathBuf, reason: String },
-    /// A record that cannot follow the head it is given.
-    #[error("{reference}: {reason}")]
-    WrongRecord {
-        reference: String,
-        reason: &'static str,
-    },
+    /// The project's server did not take the request: it could not be reached, is not a
+    /// Minifactory server, or refused with `message` (a role that may not, a write that
+    /// breaks a rule of the model).
+    #[error("{message}")]
+    Server { message: String },
     /// A role the drive does not let save or restore it.
     #[error("{role} may not {action} {drive}: {rule}")]
     DriveRefused {
@@ -117,29 +55,24 @@ pub enum StoreError {
         action: &'static str,
         rule: String,
     },
-    /// A drive's folder, or the tree a content ref holds, breaks the rules of DEC-0004;
-    /// each issue names its file.
+    /// A drive's folder breaks the rules of DEC-0004; each issue names its file.
     #[error("{what}: {}", .issues.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
     DriveContent {
         what: String,
         issues: Vec<ContentIssue>,
     },
-    /// A save whose folder was restored at a head the content ref has since moved
-    /// from: nothing is merged, and nothing was written (DEC-0004, one writer at a time).
+    /// A save whose folder was restored at a save the drive has since moved from:
+    /// nothing is merged, and nothing was written (DEC-0004, one writer at a time).
     #[error(
-        "{reference} moved since the folder was restored at {}: its head is now {}, so nothing was saved",
-        shown(.expected.as_ref()),
-        shown(.actual.as_ref())
+        "{reference} moved since the folder was restored at save {}: it is now at save {}, so nothing was saved",
+        shown_sequence(*.expected),
+        shown_sequence(*.actual)
     )]
     DriveMoved {
         reference: String,
-        expected: Option<Head>,
-        actual: Option<Head>,
+        expected: Option<u64>,
+        actual: Option<u64>,
     },
-    /// A drive's folder, or the file that excludes the drives' folders from the code,
-    /// that cannot be read or written.
-    #[error("{}: {reason}", .path.display())]
-    DriveFolder { path: PathBuf, reason: String },
     /// A save number past a drive's last save: saves are numbered from 1, and 0 is the
     /// content before the first.
     #[error("{drive} has no save {save}: it has {saves} save{}", if *.saves == 1 { "" } else { "s" })]
@@ -152,24 +85,32 @@ pub enum StoreError {
     /// restored or read again. `at` is in seconds since the Unix epoch.
     #[error("{drive} was cleaned at {} (Unix seconds): its content is gone for good", .at.as_unix_seconds())]
     DriveCleaned { drive: DriveId, at: Timestamp },
-    /// A clean the authority did not take whole. When `sent` is false the authority
-    /// refused the `Cleaned` event and nothing was deleted anywhere; when true the event
-    /// is there but its content ref is not deleted. Either way the content ref here is
-    /// kept, and a sync finishes the clean.
-    #[error(
-        "{}: {reason}; the content ref here is kept, and a sync finishes the clean",
-        if *.sent {
-            format!("the cleaned event of {drive} is on {remote}, but its content ref could not be deleted there")
-        } else {
-            format!("{remote} refused the cleaned event of {drive}, so its content was deleted nowhere")
-        }
-    )]
-    CleanNotPushed {
-        drive: DriveId,
-        remote: String,
-        sent: bool,
+    /// A clean the rules of DEC-0014 refuse: nothing was written.
+    #[error(transparent)]
+    NotCleanable(#[from] CleanRefusal),
+    /// The `git` binary could not be run.
+    #[error("cannot run git {command}: {source}")]
+    Transport {
+        command: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
+    /// `git` refused: for a push, nothing moved on the remote.
+    #[error("git {command} refused: {reason}")]
+    Rejected {
+        command: &'static str,
         reason: String,
     },
+    /// No git repository holds the directory.
+    #[error("no git repository here: {reason}")]
+    NoRepository { reason: String },
+    /// A path the content hash cannot cover: missing, outside the working tree, or
+    /// holding no file.
+    #[error("cannot hash {}: {reason}", .path.display())]
+    Unhashable { path: PathBuf, reason: String },
+    /// A drive's folder that cannot be read or written.
+    #[error("{}: {reason}", .path.display())]
+    DriveFolder { path: PathBuf, reason: String },
     /// The mission's worktree cannot be added: its path or branch is held by something
     /// else, or HEAD names no branch to start from.
     #[error("cannot add the worktree {}: {reason}", .path.display())]
@@ -218,9 +159,6 @@ pub enum StoreError {
         actual: Option<Head>,
         commit: Head,
     },
-    /// A clean the rules of DEC-0014 refuse: nothing was written.
-    #[error(transparent)]
-    NotCleanable(#[from] CleanRefusal),
 }
 
 impl StoreError {
@@ -228,33 +166,26 @@ impl StoreError {
         move |source| StoreError::Git { context, source }
     }
 
-    /// Whether the error says what the refs hold is wrong, as opposed to the repository,
-    /// git or the lock failing: a fetch reports the first kind and stops on the second.
+    /// Whether the error says what the server holds is wrong, as opposed to the server,
+    /// the repository or git failing: a read that reports the first kind goes on.
     pub const fn is_about_content(&self) -> bool {
         match self {
-            StoreError::Corrupt { .. }
-            | StoreError::Invalid { .. }
-            | StoreError::Missing { .. }
-            | StoreError::Board(_)
-            | StoreError::Refused(_)
-            | StoreError::Exhausted(_)
-            | StoreError::NeedsGroup { .. }
-            | StoreError::CounterLowered { .. }
-            | StoreError::NotAllocated { .. }
-            | StoreError::WrongRecord { .. }
-            | StoreError::UnreadableItem { .. }
-            | StoreError::DriveContent { .. } => true,
+            StoreError::Corrupt { .. } | StoreError::Missing { .. } | StoreError::Board(_) => true,
             StoreError::Git { .. }
+            | StoreError::Refused(_)
             | StoreError::Conflict { .. }
+            | StoreError::Server { .. }
+            | StoreError::NotCleanable(_)
             | StoreError::Transport { .. }
             | StoreError::Rejected { .. }
-            | StoreError::Locked { .. }
             | StoreError::NoRepository { .. }
-            | StoreError::NotARemote { .. }
             | StoreError::Unhashable { .. }
-            | StoreError::DriveRefused { .. }
-            | StoreError::DriveMoved { .. }
             | StoreError::DriveFolder { .. }
+            | StoreError::DriveRefused { .. }
+            | StoreError::DriveContent { .. }
+            | StoreError::DriveMoved { .. }
+            | StoreError::NoSuchSave { .. }
+            | StoreError::DriveCleaned { .. }
             | StoreError::WorktreeHeld { .. }
             | StoreError::WorktreeDirty { .. }
             | StoreError::MergeDetached
@@ -262,11 +193,7 @@ impl StoreError {
             | StoreError::MissionBranchMissing { .. }
             | StoreError::MergeConflict { .. }
             | StoreError::BaseDirty { .. }
-            | StoreError::BaseMoved { .. }
-            | StoreError::NoSuchSave { .. }
-            | StoreError::DriveCleaned { .. }
-            | StoreError::NotCleanable(_)
-            | StoreError::CleanNotPushed { .. } => false,
+            | StoreError::BaseMoved { .. } => false,
         }
     }
 

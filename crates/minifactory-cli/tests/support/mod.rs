@@ -12,6 +12,7 @@ pub struct Served {
     _dir: TempDir,
     pub url: String,
     pub server: Arc<Server>,
+    minted: std::sync::Mutex<Vec<String>>,
     /// Serves until the test ends.
     _runtime: tokio::runtime::Runtime,
 }
@@ -38,19 +39,82 @@ impl Served {
             _dir: dir,
             url,
             server,
+            minted: std::sync::Mutex::new(Vec::new()),
             _runtime: runtime,
         }
     }
 
     /// The secret of a new token of `kind` that reaches `slug`.
+    #[expect(
+        clippy::allow_attributes,
+        reason = "an expect would fail in the crates that use it"
+    )]
+    #[allow(
+        dead_code,
+        reason = "shared by three test crates, each of which uses some of it"
+    )]
     pub fn token(&self, kind: TokenKind, slug: &str) -> String {
-        self.server
+        let minted = self
+            .server
             .mint(kind, "test", &[slug.to_owned()], None)
-            .unwrap()
-            .token
+            .unwrap();
+        self.minted.lock().unwrap().push(minted.id);
+        minted.token
     }
 
+    /// Revokes every token this server gave out: the clients already open start failing.
+    #[expect(
+        clippy::allow_attributes,
+        reason = "an expect would fail in the crates that use it"
+    )]
+    #[allow(
+        dead_code,
+        reason = "shared by three test crates, each of which uses some of it"
+    )]
+    pub fn cut_off(&self) {
+        for id in self.minted.lock().unwrap().drain(..) {
+            self.server.revoke(&id).unwrap();
+        }
+    }
+
+    #[expect(
+        clippy::allow_attributes,
+        reason = "an expect would fail in the crates that use it"
+    )]
+    #[allow(
+        dead_code,
+        reason = "shared by three test crates, each of which uses some of it"
+    )]
     pub fn client(&self, slug: &str, token: &str) -> Client {
         Client::new(&self.url, slug, token).unwrap()
+    }
+}
+
+impl Served {
+    /// The repository at `path` as a project of `slug` on this server: its address is
+    /// recorded in its git config, and a human's token for it is kept for this process.
+    #[expect(
+        clippy::allow_attributes,
+        reason = "an expect would fail in the crates that use it"
+    )]
+    #[allow(
+        dead_code,
+        reason = "shared by three test crates, each of which uses some of it"
+    )]
+    pub fn connect(&self, path: &std::path::Path, slug: &str) -> minifactory_cli::state::Store {
+        let token = self.token(TokenKind::Human, slug);
+        minifactory_cli::connection::remember(&self.url, &token);
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(path)
+            .args([
+                "config",
+                "minifactory.server",
+                &format!("{}/p/{slug}", self.url),
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        minifactory_cli::state::Store::open(path).unwrap()
     }
 }

@@ -14,7 +14,7 @@ use crate::write::{Fault, now, writer};
 
 /// The role whose step is a command on `id`: the coder's for the item of a merge round,
 /// which it works like a fix round (DEC-0042), the fixer's for any other.
-fn owner_of(store: &minifactory_store::Store, id: FixId) -> Role {
+fn owner_of(store: &crate::state::Store, id: FixId) -> Role {
     match store.read::<FixSnapshot>(id) {
         Ok(Some(fix)) if fix.snapshot.item.merge_round > 0 => Role::Coder,
         // An item that is missing or unreadable is refused below, by the role it would
