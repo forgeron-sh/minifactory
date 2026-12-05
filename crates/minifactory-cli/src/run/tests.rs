@@ -28,6 +28,7 @@ fn a_config_reads_the_command_and_the_prompt() {
         config(),
         AgentConfig {
             models: Models::default(),
+            review: ReviewConfig::default(),
             command: vec![
                 "agent".to_owned(),
                 "--print".to_owned(),
@@ -788,5 +789,46 @@ mod readiness {
                 "{role}"
             );
         }
+    }
+}
+
+// MIS-0200 milestone 1: `[review]`.
+
+fn with_review(review: &str) -> Result<AgentConfig, ConfigIssue> {
+    AgentConfig::parse(&format!("{MODEL_ARGS}\n[review]\n{review}\n"))
+}
+
+#[test]
+fn a_review_table_gives_the_defect_runs_and_a_model_per_stage() {
+    let config = with_review(
+        "defect_runs = { low = 1, medium = 2, high = 3 }\ncontract = \"c\"\ndefect = \"d\"\nverifier = \"v\"",
+    )
+    .unwrap();
+    assert_eq!(config.review.defect_runs.for_difficulty(Difficulty::High), 3);
+    assert_eq!(config.review.model(Stage::Contract).map(ModelName::as_str), Some("c"));
+    assert_eq!(config.review.model(Stage::Defect).map(ModelName::as_str), Some("d"));
+    assert_eq!(config.review.model(Stage::Verifier).map(ModelName::as_str), Some("v"));
+}
+
+#[test]
+fn without_a_review_table_the_defaults_hold_and_no_stage_names_a_model() {
+    let config = AgentConfig::parse(MODEL_ARGS).unwrap();
+    assert_eq!(config.review, ReviewConfig::default());
+    assert_eq!(config.review.defect_runs.for_difficulty(Difficulty::Medium), 2);
+    assert!(config.review.model(Stage::Verifier).is_none());
+}
+
+#[test]
+fn a_review_entry_that_cannot_be_used_is_refused_naming_its_key() {
+    for (review, key) in [
+        ("defect_runs = { low = 0, medium = 2, high = 3 }", "review.defect_runs"),
+        ("defect_runs = { low = 1, medium = 2, high = 4 }", "review.defect_runs"),
+        ("defect_runs = { low = 1, medium = 2 }", "review.defect_runs"),
+        ("defect_runs = 2", "review.defect_runs"),
+        ("verifier = 3", "review.verifier"),
+        ("judge = \"m\"", "review.judge"),
+    ] {
+        let found = with_review(review).unwrap_err();
+        assert_eq!(found.key.as_deref(), Some(key), "{review}: {found:?}");
     }
 }
