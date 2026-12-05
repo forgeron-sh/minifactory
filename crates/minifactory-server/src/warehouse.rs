@@ -29,6 +29,9 @@ pub(crate) const DIR: &str = "warehouse";
 
 /// How long a client's query may run: the answer to a view is a scan of the project's
 /// files, and nothing a person waits for takes longer.
+/// How long the identities of the compacted days may take to read.
+const KNOWN_LIMIT: Duration = Duration::from_secs(300);
+
 pub const QUERY_LIMIT: Duration = Duration::from_secs(30);
 
 /// The server's own writer is named after this host label so that, if a second process
@@ -124,7 +127,12 @@ impl Warehouse {
     fn read_known(&self) -> Result<HashSet<String>, ServerError> {
         let mut known = HashSet::new();
         for file in self.files.raw_files()? {
-            let text = std::fs::read_to_string(&file).map_err(ServerError::io(&file))?;
+            let text = match std::fs::read_to_string(&file) {
+                Ok(text) => text,
+                // Compacted since it was listed: the Parquet read below holds its rows.
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(ServerError::io(&file)(err)),
+            };
             for line in text.lines() {
                 if let Ok(identity) = serde_json::from_str::<Identity>(line) {
                     known.insert(key(&identity.source, &identity.id));
@@ -132,9 +140,11 @@ impl Warehouse {
             }
         }
         if !self.files.parquet_files()?.is_empty() {
+            // Bounded, because the writer's lock is held meanwhile.
             let table = self
                 .files
                 .connect()?
+                .with_limit(KNOWN_LIMIT)
                 .table("select source, id from events")?;
             for row in &table.rows {
                 if let [Value::String(source), Value::String(id)] = row.as_slice() {
@@ -153,7 +163,7 @@ impl Warehouse {
     /// The answer to `sql` on a connection that can only read this warehouse's files, and
     /// that is stopped after `limit`.
     pub fn query_within(&self, sql: &str, limit: Duration) -> Result<Table, ServerError> {
-        Ok(self.files.connect_readonly(limit)?.table(sql)?)
+        Ok(self.files.query_readonly(sql, limit)?)
     }
 
     /// The nightly work of DEC-0090 on the server's own warehouse: closed days become

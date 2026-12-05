@@ -66,6 +66,33 @@ impl Warehouse {
         Ok(self.engine(true)?.with_limit(limit))
     }
 
+    /// The answer to `sql` from a client: one `SELECT` and nothing else, on the locked
+    /// connection of [`Warehouse::connect_readonly`]. DuckDB itself says whether the text
+    /// is one select, so no statement, comment or dot command can ride along with it.
+    pub fn query_readonly(&self, sql: &str, limit: Duration) -> Result<Table, EventsError> {
+        let sql = sql.trim().trim_end_matches(';').trim();
+        if sql.lines().any(|line| line.trim_start().starts_with('.')) {
+            return Err(EventsError::Query(
+                "a line of the query starts with a dot".to_owned(),
+            ));
+        }
+        let check = Engine::default().with_limit(limit).table(&format!(
+            "select cast(j->'error' as varchar) as failed, json_array_length(j->'statements') as n \
+             from (select json_serialize_sql({}) as j)",
+            literal(sql)
+        ))?;
+        let one_select = check.rows.first().is_some_and(|row| {
+            matches!(row.as_slice(), [Value::String(failed), Value::Number(n)]
+                if failed == "false" && n.as_u64() == Some(1))
+        });
+        if !one_select {
+            return Err(EventsError::Query(
+                "the query is not one SELECT statement".to_owned(),
+            ));
+        }
+        self.connect_readonly(limit)?.table(sql)
+    }
+
     fn engine(&self, locked: bool) -> Result<Engine, EventsError> {
         let raw = self.raw_files()?;
         let parquet = self.parquet_files()?;

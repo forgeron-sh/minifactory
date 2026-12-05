@@ -297,12 +297,22 @@ fn a_query_that_writes_is_refused_and_changes_nothing() {
         ),
         format!("select * from read_csv('{}')", outside.display()),
         "set enable_external_access = true".to_owned(),
+        // Into the warehouse's own directory, which the connection may read.
+        format!(
+            "select 1) as t; copy (select 1) to '{}/raw/forged.jsonl'; select * from (select 1",
+            path.join("warehouse").display()
+        ),
+        format!("select 1; copy (select 1) to '{}'", outside.display()),
+        // A dot command on a line of its own.
+        format!("select 1) as t;\n.shell touch {}\n--", outside.display()),
+        format!("select 1\n.shell touch {}", outside.display()),
     ];
     for sql in queries {
         assert!(project.warehouse().query(&sql).is_err(), "{sql}");
     }
     assert!(!outside.exists());
     assert!(!attached.exists());
+    assert!(!path.join("warehouse/raw/forged.jsonl").exists());
     assert_eq!(count(&project), 1);
     assert_eq!(stored_lines(&path), 1);
 }

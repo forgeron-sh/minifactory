@@ -2,7 +2,7 @@
 
 ## What was built, milestone 1
 
-`events query <view | sql>` now runs on the server. The CLI resolves a view name to its SQL locally, since the views directory is the user's, and sends the SQL with the new `events/query` message of the protocol (`EventsQuery`, answered by `EventsTable`). The server runs it through the `duckdb` binary on a connection that is locked after the view `events` is created: external access is off except for the project's warehouse directory, and the configuration is locked, so an `INSERT`, a `COPY`, an `ATTACH` or a statement smuggled in after the wrapper's closing parenthesis fails and the files stay as they were. The call is wrapped in `select * from (...)` as before, which refuses a write at parse time too. A query is killed after 30 seconds, or after the limit a test sets, and the refusal is one line (400).
+`events query <view | sql>` now runs on the server. The CLI resolves a view name to its SQL locally, since the views directory is the user's, and sends the SQL with the new `events/query` message of the protocol (`EventsQuery`, answered by `EventsTable`). The server runs it through the `duckdb` binary on a connection that is locked after the view `events` is created: external access is off except for the project's warehouse directory, and the configuration is locked, so an `INSERT`, a `COPY`, an `ATTACH` or a statement smuggled in after the wrapper's closing parenthesis fails and the files stay as they were. The call is wrapped in `select * from (...)` as before, which refuses a write at parse time too. A client's text must be one `SELECT` according to DuckDB's own `json_serialize_sql`, and no line of it may start with a dot, so no second statement, comment trick or dot command rides along. A query is killed after 30 seconds, or after the limit a test sets, and the refusal is one line (400).
 
 The server compacts the warehouse of every project it opens, at start and then hourly: closed days become Parquet and content past the horizon is dropped (`Warehouse::compact`). This closes the gap MIS-0175 left: the identities already held now include the compacted days, so an old event sent again after its day became Parquet is a duplicate.
 
@@ -19,6 +19,10 @@ On the CLI, `events ingest` and `events query` need a server (`MINIFACTORY_SERVE
 - `crates/minifactory-cli/src/report.rs` is outside the touches and keeps its local write when no server is named, so `report` still never fails a session. It is the one place that still writes the machine's raw warehouse; moving it to the spool is a follow-up.
 - Alert rules (`alert::evaluate`) no longer run anywhere: they ran in the local `ingest`. The library code stays. Running the rules on the server, from a rules directory of the project, is a follow-up.
 - CI still installs `duckdb` for the CLI's job: the CLI's tests start an in-process server, which runs it. The CLI itself no longer calls it.
+
+## After the review
+
+Fixed: smuggled statements and dot commands (single-SELECT check, tests for a `COPY` into the warehouse's own directory and for `.shell`), the identities read under the writer's lock now have a time limit, and a raw file compacted between listing and reading no longer fails a batch. Left, as follow-ups: events of a replayed checks write are not recovered if the first attempt crashed between the state write and the warehouse append; `compact_every` has no stop; a client result is not size-capped; `events ingest` stays as the way sources reach the spool, though DEC-0110 lists it as removed, because without it no source can be sent (the coordinator's note says the local path goes, which it did).
 
 ## Checklist
 
