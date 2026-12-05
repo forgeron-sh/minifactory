@@ -23,9 +23,6 @@ pub enum Act {
     Activate { id: String },
     Finish { id: String },
     AbandonInitiative { id: String },
-    Acknowledge { id: String },
-    AcceptRisk { id: String },
-    Close { id: String },
     AbandonMission { id: String },
     ChangeSetting { setting: minifactory_model::Setting },
 }
@@ -70,9 +67,6 @@ impl Act {
             Self::Activate { id } => format!("minifactory initiative activate {id}"),
             Self::Finish { id } => format!("minifactory initiative done {id}"),
             Self::AbandonInitiative { id } => format!("minifactory initiative abandon {id}"),
-            Self::Acknowledge { id } => format!("minifactory note acknowledge {id}"),
-            Self::AcceptRisk { id } => format!("minifactory note accept {id}"),
-            Self::Close { id } => format!("minifactory note close {id}"),
             Self::AbandonMission { id } => format!("minifactory mission abandon {id}"),
             Self::ChangeSetting { setting } => {
                 format!("settings: {}", super::factory::said(setting))
@@ -103,9 +97,6 @@ impl Act {
             Self::Activate { id } => crate::initiative::activate_in(store, actor, id),
             Self::Finish { id } => crate::initiative::done_in(store, actor, id),
             Self::AbandonInitiative { id } => crate::initiative::abandon_in(store, actor, id),
-            Self::Acknowledge { id } => crate::note::acknowledge_in(store, actor, id),
-            Self::AcceptRisk { id } => crate::note::accept_in(store, actor, id),
-            Self::Close { id } => crate::note::close_in(store, actor, id),
             Self::AbandonMission { id } => crate::mission::abandon_in(store, actor, id),
             Self::ChangeSetting { setting } => {
                 store
@@ -147,19 +138,15 @@ pub enum Record {
     Question,
     /// DEC-0048's initiative, until MIS-0126 makes it a delivery.
     Initiative,
-    Alert,
-    Risk,
 }
 
 impl Record {
     #[cfg(test)]
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 4] = [
         Self::Mission,
         Self::Decision,
         Self::Question,
         Self::Initiative,
-        Self::Alert,
-        Self::Risk,
     ];
 }
 
@@ -189,7 +176,7 @@ const fn row(
 /// The act keys, by record and state: the one table the pages fill (DEC-0082). A key in
 /// another state, or outside the table, does nothing. A mission's state is its own, but
 /// `queued` for a done mission whose merge is still to do, which can be held.
-pub const ACTS: [ActKey; 15] = [
+pub const ACTS: [ActKey; 12] = [
     row(Record::Mission, &["draft"], 'v', "validate"),
     row(
         Record::Mission,
@@ -215,10 +202,6 @@ pub const ACTS: [ActKey; 15] = [
     // `v` on an active initiative, as DEC-0082 has it; today it finishes the initiative.
     row(Record::Initiative, &["active"], 'v', "done"),
     row(Record::Initiative, &["draft", "active"], 'x', "abandon"),
-    row(Record::Alert, &["raised"], 'v', "acknowledge"),
-    // A raised alert cannot be closed: the model refuses it.
-    row(Record::Alert, &["acknowledged"], 'x', "close"),
-    row(Record::Risk, &["open"], 'v', "accept"),
 ];
 
 /// The rows of the table for a record of `record` in `state`.

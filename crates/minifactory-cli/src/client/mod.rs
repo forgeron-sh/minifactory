@@ -17,7 +17,8 @@ use std::collections::BTreeMap;
 use minifactory_model::stored::{Record, RecordOf, Stored};
 use minifactory_model::{
     Board, Drive, DriveId, EntityId, Group, InitiativeId, MilestoneSnapshot, MissionId,
-    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, Timestamp,
+    MissionSnapshot, NumberedId, Role, SessionEvent, SessionId, Setting, TicketId, TicketType,
+    Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Bundle, BundleFile, ChangeSettings, CleanDrive, CreateWithDrive,
@@ -234,6 +235,23 @@ impl Client {
             "allocate",
             &Allocate {
                 kind: kind_of::<I>(),
+                ticket_type: None,
+            },
+        )?;
+        allocated
+            .id
+            .to_string()
+            .parse()
+            .map_err(|err: minifactory_model::IdError| ClientError::bad(err.to_string()))
+    }
+
+    /// Hands out the next number of a ticket type: each type has its own counter (DEC-0065).
+    pub fn allocate_ticket(&self, ticket_type: TicketType) -> Result<TicketId, ClientError> {
+        let allocated: Allocated = self.post(
+            "allocate",
+            &Allocate {
+                kind: Kind::Ticket,
+                ticket_type: Some(ticket_type),
             },
         )?;
         allocated

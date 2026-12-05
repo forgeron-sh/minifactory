@@ -1126,9 +1126,6 @@ impl App {
             (Record::Initiative, 'v') if state == "active" => confirm(Act::Finish { id }),
             (Record::Initiative, 'v') => confirm(Act::Activate { id }),
             (Record::Initiative, 'x') => confirm(Act::AbandonInitiative { id }),
-            (Record::Alert, 'v') => confirm(Act::Acknowledge { id }),
-            (Record::Alert, 'x') => confirm(Act::Close { id }),
-            (Record::Risk, 'v') => confirm(Act::AcceptRisk { id }),
             // A row of the table with no act here would be a fault of the table: nothing.
             _ => None,
         }
@@ -1249,16 +1246,6 @@ impl App {
                     };
                     (Record::Question, state)
                 }),
-            "alert" => ledger
-                .notes
-                .iter()
-                .find(|note| note.id == id)
-                .map(|note| (Record::Alert, note.status)),
-            "risk" => ledger
-                .notes
-                .iter()
-                .find(|note| note.id == id)
-                .map(|note| (Record::Risk, note.status)),
             // Any other record has no act.
             _ => None,
         }

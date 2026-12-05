@@ -260,7 +260,6 @@ mod tests {
                 "git worktree list",
                 "minifactory notes --for",
                 "minifactory notes --scope",
-                "minifactory note claim",
                 "--blocking false",
                 "Notes written",
             ],
@@ -274,7 +273,6 @@ mod tests {
                 "minifactory show <FIX-ID>",
                 "minifactory notes --for",
                 "minifactory notes --scope",
-                "minifactory note claim",
                 "--blocking false",
                 "Notes written",
             ],
@@ -294,8 +292,6 @@ mod tests {
                 "minifactory note move-to-project",
                 "minifactory note obsolete",
                 "minifactory note archive",
-                "minifactory note fix",
-                "minifactory note mitigate",
                 "minifactory note write",
                 "--scope project",
             ],
@@ -474,16 +470,11 @@ mod tests {
     /// The coder and the fixer write notes and claim fixes; the drive holds only detail.
     #[test]
     fn the_coder_and_the_fixer_name_no_notebook_and_claim_with_their_item() {
-        for (role, text, item) in [
-            ("coder", CODER, "--link <MIL-ID>"),
-            ("fixer", FIXER, "--link <FIX-ID>"),
-        ] {
+        for (role, text) in [("coder", CODER), ("fixer", FIXER)] {
             assert!(!text.to_lowercase().contains("notebook"), "{role}");
             assert!(!text.contains("findings/<MIS-ID>"), "{role}");
             assert!(!text.contains("Notebook candidates"), "{role}");
-            let claim = line_with(text, "minifactory note claim <ID>");
-            assert!(claim.contains(item), "{role}: {claim}");
-            assert!(text.contains("sets it fixed"), "{role}");
+            assert!(!text.contains("minifactory note claim"), "{role}");
         }
     }
 
@@ -498,8 +489,6 @@ mod tests {
             "a question is left for the human",
             "minifactory note obsolete <ID> \"<reason>\"",
             "minifactory note move-to-project <ID>",
-            "minifactory note fix <ID>",
-            "minifactory note mitigate <ID>",
             "Non-goals name note identifiers",
         ] {
             assert!(text.contains(word), "reviewer lacks {word:?}");
@@ -538,7 +527,7 @@ mod tests {
             "minifactory note write",
             "minifactory mission new",
             "minifactory decision propose",
-            "minifactory note fix",
+            "minifactory note obsolete",
             "minifactory initiative activate",
         ] {
             assert!(!procedure.contains(never), "the procedure runs {never:?}");

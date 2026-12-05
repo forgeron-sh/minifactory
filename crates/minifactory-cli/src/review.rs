@@ -4,7 +4,7 @@ use anyhow::Result;
 use minifactory_model::{Declaration, EntityKind, Finding, FixId, MissionId, Role};
 use serde_json::json;
 
-use crate::actor::{Actor, owned_by};
+use crate::actor::owned_by;
 use crate::drive::{at_boundary, role_of};
 use crate::failure::Failure;
 use crate::mission::{board, declare, moved};

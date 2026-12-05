@@ -2,7 +2,6 @@
 
 use std::borrow::Cow;
 
-
 use crate::state::Store;
 use minifactory_model::note::{NoteLink, NoteScope};
 use minifactory_model::plain_note::Note;

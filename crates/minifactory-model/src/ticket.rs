@@ -324,6 +324,7 @@ impl Ticket {
             written_at,
         )?;
         ticket.rule = Some(proposal.rule.clone());
+        ticket.status = ticket.first_status();
         Ok(ticket)
     }
 
@@ -331,9 +332,11 @@ impl Ticket {
         self.properties.ticket_type()
     }
 
-    /// Backlog for what the human wrote, triage for the rest.
+    /// Backlog for what the human wrote, triage for the rest, and for what a rule proposed
+    /// whoever ran it: a rule decides nothing (DEC-0050), the human accepts it.
     pub(crate) fn first_status(&self) -> TicketStatus {
         match (self.source, self.base.author.role.is_human()) {
+            _ if self.rule.is_some() => TicketStatus::Triage,
             (Source::Human, true) => TicketStatus::Backlog,
             (
                 Source::Human

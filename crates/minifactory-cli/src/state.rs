@@ -260,6 +260,15 @@ impl Store {
         Ok(self.client()?.allocate::<I>()?)
     }
 
+    /// Hands out the next number of a ticket type.
+    pub fn allocate_ticket(
+        &self,
+        _actor: Role,
+        ticket_type: minifactory_model::TicketType,
+    ) -> Result<minifactory_model::TicketId, StoreError> {
+        Ok(self.client()?.allocate_ticket(ticket_type)?)
+    }
+
     /// The sync thread when reads are the cache's.
     fn cache(&self) -> Option<&Sync> {
         self.sync.as_ref().filter(|_| self.live)
@@ -980,6 +989,14 @@ impl Writer<'_> {
 
     pub fn allocate<I: NumberedId>(&self, actor: Role) -> Result<I, StoreError> {
         self.store.allocate::<I>(actor)
+    }
+
+    pub fn allocate_ticket(
+        &self,
+        actor: Role,
+        ticket_type: minifactory_model::TicketType,
+    ) -> Result<minifactory_model::TicketId, StoreError> {
+        self.store.allocate_ticket(actor, ticket_type)
     }
 
     pub fn append<S: Stored>(

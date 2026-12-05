@@ -48,7 +48,7 @@ The contract is done when every requirement has a row and every row has a test. 
 
 1. `minifactory milestone start <MIL-ID>`. The first one also starts the mission. Steps are refused out of order.
 2. **Tests.** Write the contract's tests for this milestone. Declare new items empty so the tests compile alone. Run the tests and see each new one fail for the reason its requirement gives. A new test that already passes is a defect in the test, unless it guards behaviour that must be preserved: say so in the notes. Then `git commit` the tests, and `minifactory milestone tests-written <MIL-ID> --files <test files or folders>`: it refuses a file that is not committed or differs from `HEAD`.
-3. **Code.** Write it, and check that it builds after each edit. Run the milestone's tests, then the whole suite of the part you changed. When the change fixes a debt or a defect listed by `minifactory notes --for <MIS-ID>`, claim it: `minifactory note claim <ID> --link <MIL-ID>`, naming the milestone. A claim is not a fix: the reviewer sets it fixed. `git commit` the code, then `minifactory milestone implementation-done <MIL-ID> --files <the files of the code>`.
+3. **Code.** Write it, and check that it builds after each edit. Run the milestone's tests, then the whole suite of the part you changed. `git commit` the code, then `minifactory milestone implementation-done <MIL-ID> --files <the files of the code>`.
 4. **Old-code run**, for a test that guards a fix: run it on the code before your change, in a worktree made with git outside the repository, and note which tests fail there.
 5. **Notes.** Append to `milestones/<MIL-ID>/notes.md`, one fact per line:
 

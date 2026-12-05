@@ -444,15 +444,9 @@ impl Command {
             },
             Command::Note(command) => match command {
                 NoteCommand::Write(_)
-                | NoteCommand::Claim { .. }
-                | NoteCommand::Fix { .. }
-                | NoteCommand::Mitigate { .. }
                 | NoteCommand::Obsolete { .. }
                 | NoteCommand::Archive { .. }
-                | NoteCommand::MoveToProject { .. }
-                | NoteCommand::Accept { .. }
-                | NoteCommand::Acknowledge { .. }
-                | NoteCommand::Close { .. } => true,
+                | NoteCommand::MoveToProject { .. } => true,
             },
         }
     }
