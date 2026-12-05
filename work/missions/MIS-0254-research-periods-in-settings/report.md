@@ -11,3 +11,11 @@ The server gets `Project::research_staleness(id, now, changed)`. It reads the pr
 - A period of 0 and the key `research.period.poem` are refused naming the bound and the allowed keys: `a_research_period_of_zero_is_refused_naming_the_bound`, `an_unknown_research_period_key_is_refused_naming_the_allowed_keys`.
 - An agent role is refused: `an_agent_does_not_change_a_research_period` (model) and `an_agent_cannot_set_a_research_period` (server).
 - Local gates: fmt, model settings tests and server research tests pass; clippy and the full suite are left to CI.
+
+## Outside the touches
+
+Two files outside the touches had to change, and are reported here instead of stopping, since the change is mechanical: `crates/minifactory-cli/src/view/factory.rs` (the exhaustive `said` match gains the new setting) and `crates/minifactory-model/src/lib.rs` (the re-export of `research_period_kind`, for MIS-0239).
+
+## Readers of staleness
+
+Before this mission nothing in the server or the CLI called `Research::staleness` or `stale_among`; only the model tests used `Periods::default()`. `Project::research_staleness` is therefore the first server read and takes the project's periods. The pages that show the mark (MIS-0138) will call it.

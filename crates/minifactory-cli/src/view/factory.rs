@@ -142,6 +142,7 @@ pub fn said(setting: &Setting) -> String {
     match setting {
         Setting::Model(role, model) => format!("{role} runs {model}"),
         Setting::Gate(gate, policy) => format!("gate {gate} is now {policy}"),
+        Setting::ResearchPeriod(kind, days) => format!("research {kind} is trusted {days} days"),
         Setting::Effort(role, effort) => format!("{role} effort {effort:?}").to_lowercase(),
         Setting::FixRounds(_)
         | Setting::MergeMethod(_)
@@ -153,8 +154,7 @@ pub fn said(setting: &Setting) -> String {
         | Setting::MonthlyBudget(_)
         | Setting::BudgetWarning(_)
         | Setting::TranscriptDays(_)
-        | Setting::QuestionDelayDays(_)
-        | Setting::ResearchPeriod(..) => "a flow setting changed".to_owned(),
+        | Setting::QuestionDelayDays(_) => "a flow setting changed".to_owned(),
     }
 }
 
