@@ -7,7 +7,7 @@ use crate::common::*;
 use crate::drive::{code_commit, folder};
 
 /// Every command that writes (DEC-0035), with arguments the human could run it with.
-pub(crate) const WRITING: [&[&str]; 46] = [
+pub(crate) const WRITING: [&[&str]; 43] = [
     &["init"],
     &["agents"],
     &["checks"],
@@ -52,7 +52,6 @@ pub(crate) const WRITING: [&[&str]; 46] = [
     &["note", "accept", "RSK-0001"],
     &["note", "acknowledge", "ALR-0001"],
     &["note", "close", "ALR-0001"],
-    &["note", "import"],
     &[
         "drive", "create", "--name", "other", "--scope", "shared", "--layout", "free",
     ],
@@ -60,9 +59,7 @@ pub(crate) const WRITING: [&[&str]; 46] = [
     &["drive", "restore", "DRV-0001"],
     &["drive", "clean"],
     &["drive", "caps", "DRV-0001", "--bytes", "10"],
-    &["run", "MIS-0001", "--launch", "coder"],
     &["worktree", "MIS-0001"],
-    &["merge", "MIS-0001"],
     &["run", "MIS-0001"],
 ];
 
@@ -198,15 +195,14 @@ fn a_read_command_ignores_a_malformed_marker() {
     let repo = repository();
     let home = repo.outside();
     // The read commands that derive no actor (DEC-0035).
-    let reads: [&[&str]; 9] = [
+    let reads: [&[&str]; 8] = [
         &["list", "missions"],
         &["notes", "--all"],
         &["show", "DEC-0001"],
         &["search", "Marked"],
         &["log"],
         &["show", "MIS-0001"],
-        &["status"],
-        &["view", "--all"],
+        &[],
         &["agents", "--check"],
     ];
     for args in reads {
@@ -224,11 +220,7 @@ fn a_read_command_ignores_a_malformed_marker() {
 #[test]
 fn the_read_commands_that_derive_their_actor_still_refuse_a_malformed_marker() {
     let repo = repository();
-    for args in [
-        &["notebook", "--all"][..],
-        &["diff", "DRV-0001"],
-        &["drive", "status", "DRV-0001"],
-    ] {
+    for args in [&["diff", "DRV-0001"][..], &["drive", "status", "DRV-0001"]] {
         refused(&repo, "Coder", args);
     }
 }

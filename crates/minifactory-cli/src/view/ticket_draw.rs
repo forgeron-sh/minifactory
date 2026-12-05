@@ -1353,11 +1353,9 @@ fn draw_phases(
             break;
         };
         let tone = match phase.state {
-            live::PhaseState::Done { .. }
-            | live::PhaseState::Passed { .. }
-            | live::PhaseState::Settled => Tone::Green,
+            live::PhaseState::Done { .. } | live::PhaseState::Settled => Tone::Green,
             live::PhaseState::Running { .. } => Tone::Yellow,
-            live::PhaseState::Stopped { .. } | live::PhaseState::Failed { .. } => Tone::Red,
+            live::PhaseState::Stopped { .. } => Tone::Red,
             live::PhaseState::Pending => Tone::Dim,
         };
         let mut chars = row.chars();

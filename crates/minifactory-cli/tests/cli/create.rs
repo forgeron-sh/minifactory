@@ -42,7 +42,7 @@ fn decision_propose_allocates_an_identifier_and_creates_it_proposed() {
     assert_eq!(shown["state"], "proposed");
     assert_eq!(shown["title"], "First");
     assert_eq!(shown["body"], BODY);
-    let inbox = repo.run(&["status", "--json"]).json();
+    let inbox = repo.run(&["--json"]).json();
     assert_eq!(inbox["items"].as_array().unwrap().len(), 2, "{inbox}");
 }
 
@@ -334,7 +334,7 @@ fn mission_ready_validates_a_draft_whose_decisions_are_accepted() {
     assert_eq!(value["id"], id);
     assert_eq!(value["state"], "ready");
     assert_eq!(repo.run(&["show", &id, "--json"]).json()["state"], "ready");
-    let inbox = repo.run(&["status", "--json"]).json();
+    let inbox = repo.run(&["--json"]).json();
     assert_eq!(inbox["items"], serde_json::json!([]), "{inbox}");
 
     // A second validation is refused by the model, naming the state.
