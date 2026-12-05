@@ -88,7 +88,9 @@ fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
             | EntityKind::Decision
             | EntityKind::Drive
             | EntityKind::Session
-            | EntityKind::Initiative => {
+            | EntityKind::Initiative
+            | EntityKind::Delivery
+            | EntityKind::StrategicInitiative => {
                 return Err(InitiativeError::LinkNotANote { link: *link });
             }
         }

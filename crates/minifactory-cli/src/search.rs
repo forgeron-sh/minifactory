@@ -80,7 +80,9 @@ const fn title_field(kind: EntityKind) -> &'static str {
         | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Alert
-        | EntityKind::Initiative => "title",
+        | EntityKind::Initiative
+        | EntityKind::Delivery
+        | EntityKind::StrategicInitiative => "title",
     }
 }
 
@@ -139,6 +141,17 @@ pub fn run(query: &str, kind: Option<EntityKind>) -> Result<Output> {
             EntityKind::Drive => searched::<Drive>(&store, query, &mut found, &mut strays)?,
             EntityKind::Initiative => {
                 searched::<Initiative>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::Delivery => {
+                searched::<minifactory_model::Delivery>(&store, query, &mut found, &mut strays)?;
+            }
+            EntityKind::StrategicInitiative => {
+                searched::<minifactory_model::StrategicInitiative>(
+                    &store,
+                    query,
+                    &mut found,
+                    &mut strays,
+                )?;
             }
             EntityKind::Session => searched::<Session>(&store, query, &mut found, &mut strays)?,
             EntityKind::Question => {

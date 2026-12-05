@@ -112,6 +112,8 @@ dispatch! {
     Trap: Trap,
     Alert: Alert,
     Initiative: Initiative,
+    Delivery: minifactory_model::Delivery,
+    StrategicInitiative: minifactory_model::StrategicInitiative,
 }
 
 /// Both outcomes agree: the same snapshot, or a refusal for the same reason.

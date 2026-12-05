@@ -316,6 +316,20 @@ pub enum Refusal {
         expected: InitiativeId,
         got: InitiativeId,
     },
+    /// A move of a delivery or a strategic initiative that its life cycle does not allow.
+    #[error("{entity} is {status}: it cannot become {got}")]
+    MoveOutOfOrder {
+        entity: EntityId,
+        status: &'static str,
+        got: &'static str,
+    },
+    #[error("an event of {got} cannot apply to {expected}")]
+    OtherEntity { expected: EntityId, got: EntityId },
+    #[error("{entity} is {status}: a measure is read while it is active")]
+    NotMeasurable {
+        entity: EntityId,
+        status: &'static str,
+    },
     /// A drive's content is cleaned once (DEC-0014). `at` is the first clean, in seconds
     /// since the Unix epoch.
     #[error("{drive} was already cleaned at {} (Unix seconds)", .at.as_unix_seconds())]

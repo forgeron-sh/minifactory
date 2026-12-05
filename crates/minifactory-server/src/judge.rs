@@ -12,8 +12,9 @@ use minifactory_model::risk::Risk;
 use minifactory_model::stored::{Record, RecordOf, Stored, change_refused_for};
 use minifactory_model::trap::Trap;
 use minifactory_model::{
-    Board, Change, Decision, Drive, EntityId, FixSnapshot, Group, Initiative, MilestoneSnapshot,
-    MissionSnapshot, NumberedId, Question, Refusal, Role, Session, Snapshot, SnapshotIssue,
+    Board, Change, Decision, Delivery, Drive, EntityId, FixSnapshot, Group, Initiative,
+    MilestoneSnapshot, MissionSnapshot, NumberedId, Question, Refusal, Role, Session, Snapshot,
+    SnapshotIssue, StrategicInitiative,
 };
 use minifactory_protocol::{Definition, Entity, Event, Recorded};
 use thiserror::Error;
@@ -98,6 +99,8 @@ macro_rules! by_kind {
             Trap: Trap,
             Alert: Alert,
             Initiative: Initiative,
+            Delivery: Delivery,
+            StrategicInitiative: StrategicInitiative,
         }
     };
 }
@@ -310,7 +313,9 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Note(_)
         | Definition::Trap(_)
         | Definition::Alert(_)
-        | Definition::Initiative(_) => {
+        | Definition::Initiative(_)
+        | Definition::Delivery(_)
+        | Definition::StrategicInitiative(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
                 reason: "only a mission or a session is created with a drive",

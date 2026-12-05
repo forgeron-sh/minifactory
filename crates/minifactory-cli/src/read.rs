@@ -14,6 +14,7 @@ use minifactory_model::{
     MissionId, MissionSnapshot, NoteId, NumberedId, Question, QuestionId, RiskId, Role, Scope,
     Session, SessionId, Timestamp, TrapId, parse_state,
 };
+use minifactory_model::{Delivery, StrategicInitiative};
 use minifactory_store::{Logged, Record, RecordOf, Store, StoreError};
 use serde_json::{Value, json};
 
@@ -47,7 +48,9 @@ const fn links_to_mission(kind: EntityKind) -> bool {
         | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Alert
-        | EntityKind::Initiative => false,
+        | EntityKind::Initiative
+        | EntityKind::Delivery
+        | EntityKind::StrategicInitiative => false,
     }
 }
 
@@ -197,6 +200,10 @@ pub fn list(
         EntityKind::Decision => listed_rows::<Decision>(&store, filters, |_| None)?,
         EntityKind::Drive => listed_rows::<Drive>(&store, filters, |_| None)?,
         EntityKind::Initiative => listed_rows::<Initiative>(&store, filters, |_| None)?,
+        EntityKind::Delivery => listed_rows::<Delivery>(&store, filters, |_| None)?,
+        EntityKind::StrategicInitiative => {
+            listed_rows::<StrategicInitiative>(&store, filters, |_| None)?
+        }
         EntityKind::Session => {
             listed_rows::<Session>(&store, filters, |snapshot| snapshot.mission)?
         }
@@ -279,7 +286,9 @@ pub fn list(
         | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Alert
-        | EntityKind::Initiative => {}
+        | EntityKind::Initiative
+        | EntityKind::Delivery
+        | EntityKind::StrategicInitiative => {}
     }
     let mut text: Vec<String> = rows.iter().map(Row::plain_line).collect();
     let mut human = shown::human_lines(&rows);
@@ -312,7 +321,9 @@ pub fn list(
         | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Alert
-        | EntityKind::Initiative => Vec::new(),
+        | EntityKind::Initiative
+        | EntityKind::Delivery
+        | EntityKind::StrategicInitiative => Vec::new(),
     };
     // A mission created before missions had drives has none: reported, never refused.
     let without_drive: Vec<MissionId> = match kind {
@@ -332,7 +343,9 @@ pub fn list(
         | EntityKind::Note
         | EntityKind::Trap
         | EntityKind::Alert
-        | EntityKind::Initiative => Vec::new(),
+        | EntityKind::Initiative
+        | EntityKind::Delivery
+        | EntityKind::StrategicInitiative => Vec::new(),
     };
     notes.extend(
         without_drive
@@ -762,6 +775,8 @@ fn entity_link(store: &Store, relation: &'static str, id: EntityId) -> Link {
         EntityId::Trap(id) => link::<Trap>(store, relation, id),
         EntityId::Alert(id) => link::<Alert>(store, relation, id),
         EntityId::Initiative(id) => link::<Initiative>(store, relation, id),
+        EntityId::Delivery(id) => link::<Delivery>(store, relation, id),
+        EntityId::StrategicInitiative(id) => link::<StrategicInitiative>(store, relation, id),
     }
 }
 
@@ -875,7 +890,9 @@ pub(crate) fn note_view_in(store: &Store, id: EntityId) -> Result<Option<NoteVie
         | EntityId::Drive(_)
         | EntityId::Session(_)
         | EntityId::Question(_)
-        | EntityId::Initiative(_) => None,
+        | EntityId::Initiative(_)
+        | EntityId::Delivery(_)
+        | EntityId::StrategicInitiative(_) => None,
     })
 }
 
@@ -956,6 +973,10 @@ pub fn show_in(store: &Store, input: &str) -> Result<Output> {
         EntityId::Decision(id) => shown::<Decision>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
         EntityId::Initiative(id) => {
             shown::<Initiative>(store, id, links_of_initiative, |_, _| None)
+        }
+        EntityId::Delivery(id) => shown::<Delivery>(store, id, |_, _| Ok(Vec::new()), |_, _| None),
+        EntityId::StrategicInitiative(id) => {
+            shown::<StrategicInitiative>(store, id, |_, _| Ok(Vec::new()), |_, _| None)
         }
         EntityId::Drive(id) => shown::<Drive>(
             store,
@@ -1140,6 +1161,8 @@ fn events_of_any(store: &Store, id: EntityId) -> Result<Vec<Event>, Failure> {
         EntityId::Trap(id) => events_of::<Trap>(store, id),
         EntityId::Alert(id) => events_of::<Alert>(store, id),
         EntityId::Initiative(id) => events_of::<Initiative>(store, id),
+        EntityId::Delivery(id) => events_of::<Delivery>(store, id),
+        EntityId::StrategicInitiative(id) => events_of::<StrategicInitiative>(store, id),
     }
 }
 
@@ -1194,6 +1217,14 @@ fn every_entity(store: &Store) -> Result<Vec<EntityId>, Failure> {
     all.extend(ids::<TrapId>(store, EntityId::Trap)?);
     all.extend(ids::<AlertId>(store, EntityId::Alert)?);
     all.extend(ids::<InitiativeId>(store, EntityId::Initiative)?);
+    all.extend(ids::<minifactory_model::DeliveryId>(
+        store,
+        EntityId::Delivery,
+    )?);
+    all.extend(ids::<minifactory_model::StrategicInitiativeId>(
+        store,
+        EntityId::StrategicInitiative,
+    )?);
     Ok(all)
 }
 
