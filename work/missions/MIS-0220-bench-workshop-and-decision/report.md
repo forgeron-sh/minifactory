@@ -27,3 +27,7 @@ Ely authorised widening on 2026-12-05. Files outside the listed touches: `crates
 ## Tests removed
 
 None.
+
+## After the review
+
+`choose` writes the decision once, outside the retries, and retries only the link on the bench, so a conflict cannot write a second decision. `feedback` records the round and the return to try as two writes, so a conflict on the second does not record the round twice. A model test for the refusal of an agent and CLI tests for the happy paths stand; a test that moves the bench's head between the two writes was not added.

@@ -5,7 +5,9 @@ use anyhow::Result;
 use minifactory_model::architecture::{
     Architecture, ArchitectureDraft, Content, EntryId, Library, Ring,
 };
-use minifactory_model::bench::{Bench, BenchEvent, BenchKind, BenchState, Place, Round};
+use minifactory_model::bench::{
+    Bench, BenchEvent, BenchKind, BenchState, Confidence, Place, Round,
+};
 use minifactory_model::decision::{DecisionKind, Size, Template};
 use minifactory_model::{ArchitectureId, BenchId, Decision, DecisionId, EntityKind, Snapshot};
 use minifactory_store::Record;
@@ -99,28 +101,37 @@ fn answer(
     let what = "cannot answer the workshop";
     let store = crate::init::open()?;
     let writer = writer(&store)?;
-    let bench = retried(what, &format!("minifactory bench show {id}"), || {
+    let fix = format!("minifactory bench show {id}");
+    let round = Round {
+        by: role_of(actor),
+        place,
+        said: said.to_owned(),
+        changed: changed.to_owned(),
+        at: now(),
+    };
+    let mut bench = retried(what, &fix, || {
         let (head, bench) = read(&writer, id)?;
-        let round = Round {
-            by: role_of(actor),
-            place,
-            said: said.to_owned(),
-            changed: changed.to_owned(),
-            at: now(),
+        let event = BenchEvent::Feedback {
+            bench: id,
+            round: round.clone(),
         };
-        let event = BenchEvent::Feedback { bench: id, round };
-        let mut next = bench.apply(&event)?;
-        let head = writer.append::<Bench>(id, Some(head), &Record::Event(event), role_of(actor))?;
-        if !changed.trim().is_empty() {
-            let retry = BenchEvent::Retried {
+        let next = bench.apply(&event)?;
+        writer.append::<Bench>(id, Some(head), &Record::Event(event), role_of(actor))?;
+        Ok(next)
+    })?;
+    // A separate write, so a conflict on it does not record the round twice.
+    if !changed.trim().is_empty() {
+        bench = retried(what, &fix, || {
+            let (head, bench) = read(&writer, id)?;
+            let event = BenchEvent::Retried {
                 bench: id,
                 at: now(),
             };
-            next = next.apply(&retry)?;
-            writer.append::<Bench>(id, Some(head), &Record::Event(retry), role_of(actor))?;
-        }
-        Ok(next)
-    })?;
+            let next = bench.apply(&event)?;
+            writer.append::<Bench>(id, Some(head), &Record::Event(event), role_of(actor))?;
+            Ok(next)
+        })?;
+    }
     Ok(bench)
 }
 
@@ -211,7 +222,7 @@ fn next_library(store: &Store) -> Result<EntryId, Failure> {
             .max()
             .unwrap_or(0)
     });
-    Ok(EntryId::Library(last + 1))
+    Ok(EntryId::Library(last.saturating_add(1)))
 }
 
 /// The template of the decision a choice writes. The gain is what the chosen option
@@ -252,7 +263,10 @@ fn template_of(bench: &Bench, option: &str, entries: usize) -> Result<Template, 
                 .map(|tried| format!("{} measured {}", other.name, measures_of(tried)))
         })
         .collect();
-    let mut risk = format!("the recommendation has {:?} confidence", rec.confidence).to_lowercase();
+    let mut risk = format!(
+        "the recommendation has {} confidence",
+        confidence_word(rec.confidence)
+    );
     if option != rec.option {
         risk.push_str(&format!(
             "; the bench recommended {}, not {option}",
@@ -302,15 +316,14 @@ pub fn choose(input: &str, option: Option<&str>, delta_args: &DeltaArgs) -> Resu
     let store = crate::init::open()?;
     let writer = writer(&store)?;
     let library = next_library(&store)?;
-    let (bench, decision) = retried(what, &format!("minifactory bench show {id}"), || {
-        let (head, bench) = read(&writer, id)?;
+    let fix = format!("minifactory bench show {id}");
+    let (bench, decision) = {
+        let (_, bench) = read(&writer, id).map_err(fault_failure(what, &fix))?;
         let name = match (option, &bench.recommendation) {
             (Some(name), _) => name.to_owned(),
             (None, Some(rec)) => rec.option.clone(),
             (None, None) => String::new(),
         };
-        // Judged before an identifier is allocated: a bench that cannot be chosen burns no
-        // decision number.
         let event = |decision: DecisionId| BenchEvent::Chose {
             bench: id,
             option: name.clone(),
@@ -318,7 +331,11 @@ pub fn choose(input: &str, option: Option<&str>, delta_args: &DeltaArgs) -> Resu
             by: role_of(actor),
             at: now(),
         };
-        bench.apply(&event(DecisionId::new(1)))?;
+        // Judged before an identifier is allocated: a bench that cannot be chosen burns no
+        // decision number.
+        bench
+            .apply(&event(DecisionId::new(1)))
+            .map_err(|err| Failure::new(what, err, Some(fix.clone())))?;
         let mut delta = given.clone();
         if delta.is_empty() && bench.kind == BenchKind::Tech {
             let reason = bench.recommendation.as_ref().map_or_else(
@@ -337,26 +354,37 @@ pub fn choose(input: &str, option: Option<&str>, delta_args: &DeltaArgs) -> Resu
         }
         let entries = delta.product.len() + delta.architecture.len();
         let template = template_of(&bench, &name, entries)?;
-        let decision_id = writer.allocate::<DecisionId>(role_of(actor))?;
+        // The decision is written once, outside the retries: a conflict on the bench must not
+        // write a second one.
+        let decision_id = writer
+            .allocate::<DecisionId>(role_of(actor))
+            .map_err(|err| Failure::new(what, err, Some(fix.clone())))?;
         let decision = Decision::new(decision_id, template.decided.clone())
             .with_body(body_of(&bench, &name))
             .with_template(template)
             .with_delta(delta.product)
             .with_architecture_delta(delta.architecture);
-        writer.append::<Decision>(
-            decision_id,
-            None,
-            &Record::Created(decision.clone()),
-            role_of(actor),
+        writer
+            .append::<Decision>(
+                decision_id,
+                None,
+                &Record::Created(decision.clone()),
+                role_of(actor),
+            )
+            .map_err(|err| Failure::new(what, err, Some(fix.clone())))?;
+        retried(
+            &format!("cannot link {decision_id} to {id}; the decision is written and proposed"),
+            &fix,
+            || {
+                let (head, bench) = read(&writer, id)?;
+                let event = event(decision_id);
+                bench.apply(&event)?;
+                writer.append::<Bench>(id, Some(head), &Record::Event(event), role_of(actor))?;
+                Ok(())
+            },
         )?;
-        writer.append::<Bench>(
-            id,
-            Some(head),
-            &Record::Event(event(decision_id)),
-            role_of(actor),
-        )?;
-        Ok((bench, decision))
-    })?;
+        (bench, decision)
+    };
     let mut output = Output::new(
         vec![
             format!("bench {} decided: {}", bench.id, decision.title),
@@ -376,6 +404,14 @@ pub fn choose(input: &str, option: Option<&str>, delta_args: &DeltaArgs) -> Resu
     Ok(output)
 }
 
+fn confidence_word(confidence: Confidence) -> &'static str {
+    match confidence {
+        Confidence::Low => "low",
+        Confidence::Medium => "medium",
+        Confidence::High => "high",
+    }
+}
+
 fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or_default().trim().to_owned()
 }
@@ -391,4 +427,12 @@ fn body_of(bench: &Bench, option: &str) -> String {
     }
     body.push_str(&format!("\nThe human chose {option}.\n"));
     body
+}
+
+/// A fault of a read outside the retries, as the failure the command reports.
+fn fault_failure<'a>(what: &'a str, fix: &'a str) -> impl Fn(Fault) -> Failure + 'a {
+    move |fault| match fault {
+        Fault::Stop(failure) => failure,
+        Fault::Store(err) => Failure::new(what, err, Some(fix.to_owned())),
+    }
 }
