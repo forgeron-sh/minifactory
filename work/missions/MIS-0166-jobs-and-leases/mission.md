@@ -11,7 +11,7 @@ context = [
   "work/decisions/DEC-0104-the-factory-server-is-a-self-hosted-rust-binary.md",
   "work/decisions/DEC-0109-the-server-is-the-only-store-and-the-git-refs-store-is-removed.md",
   "work/decisions/DEC-0064-a-mission-goes-through-a-pull-request.md",
-  "crates/minifactory-cli/src/orchestrate.rs",
+  "crates/minifactory-cli/src/next_step.rs",
 ]
 touches = [
   "crates/minifactory-model/src/schedule.rs",
@@ -30,20 +30,20 @@ This mission delivers jobs, claims, leases and the budget stop. It is one slice 
 
 The feature as a whole, of which this slice does only its own milestones:
 
-> Today `minifactory orchestrate` decides, on the human's machine, which session a mission needs next (`next_step` in `orchestrate.rs`, which MIS-0127 extended with `checks` and `human`), while the server drives the pull request (MIS-0127). After this mission that decision lives in `minifactory-model` as a pure function, and the server calls it natively after each write to create the job it calls for: one session to run with its needs (role, model, agent tool, whether it builds, priority, budget). Runners claim jobs with a runner token and get a job token and a lease; a heartbeat renews it; an expired lease puts the job back. No runner exists yet: MIS-0152 builds it, and this mission tests the queue through the protocol.
+> Today `minifactory orchestrate` decides, on the human's machine, which session a mission needs next (`next_step` in `next_step.rs` (kept there by MIS-0147 when `orchestrate` was removed, DEC-0110), which MIS-0127 extended with `checks` and `human`), while the server drives the pull request (MIS-0127). After this mission that decision lives in `minifactory-model` as a pure function, and the server calls it natively after each write to create the job it calls for: one session to run with its needs (role, model, agent tool, whether it builds, priority, budget). Runners claim jobs with a runner token and get a job token and a lease; a heartbeat renews it; an expired lease puts the job back. No runner exists yet: MIS-0152 builds it, and this mission tests the queue through the protocol.
 
 ## Scope
 
 **Out of scope.**
 - The move of `next_step` to `minifactory-model`: MIS-0165.
-- `orchestrate` on the queue, end to end: MIS-0167.
+- The server's dispatch and `run` as a request (DEC-0110): MIS-0167.
 - The runner process and `machine.toml`: MIS-0152.
 - Cloud runners and the MCP endpoint: MIS-0153.
 - Changing the flow itself: the moved function gives the same steps as `next_step` does today.
 - The code backend and the merge: MIS-0127.
 
 **Accepted risks.**
-- Until MIS-0152, jobs are claimed only by tests and by `orchestrate`, which claims the jobs it launches so that two humans running it do not launch the same session.
+- Until MIS-0152, jobs are claimed only by tests and by fake runners.
 
 **Review focus.**
 - Two runners getting the same job: milestone 1.
@@ -68,7 +68,7 @@ The feature as a whole, of which this slice does only its own milestones:
 
 - This slice comes from MIS-0151; the text below is that mission's, and its mission numbers MIS-0126 to MIS-0154 map to slices as `work/plan.md` lists them. Where it speaks of another slice's milestones, that work is out of scope here.
 - Read the report of MIS-0146 first, once merged.
-- Why `orchestrate.rs`: `next_step` (line 86 when this mission was written) is the decision to move; it is pure. Move it, do not rewrite it.
+- Why `next_step.rs`: `next_step` (line 86 when this mission was written) is the decision to move; it is pure. Move it, do not rewrite it.
 - MIS-0147 and MIS-0127 must be merged first: they change `orchestrate.rs` and the flow this mission moves. MIS-0128 too: the budget is read from its Settings. If any is not, stop.
 - Author's choices: the lease is 5 minutes and the heartbeat 60 s (DEC-0102); the job token is a token of kind `job` in the table MIS-0146 made, with the job's id.
-- Tests made false: the tests of `next_step` in `crates/minifactory-cli/src/orchestrate/tests.rs` move to the model, unchanged in what they assert. Search run: `git grep -n "next_step" crates/` (list hits in the report).
+- Tests made false: the tests of `next_step` in `crates/minifactory-cli/src/next_step.rs` move to the model, unchanged in what they assert. Search run: `git grep -n "next_step" crates/` (list hits in the report).
