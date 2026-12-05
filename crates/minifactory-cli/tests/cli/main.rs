@@ -73,6 +73,8 @@ mod race;
 #[cfg(test)]
 mod read;
 #[cfg(test)]
+mod replay;
+#[cfg(test)]
 mod research;
 #[cfg(test)]
 mod review;
@@ -84,6 +86,8 @@ mod rules;
 mod search;
 #[cfg(test)]
 mod sessions;
+#[cfg(test)]
+mod settings;
 #[cfg(test)]
 mod status;
 #[cfg(test)]

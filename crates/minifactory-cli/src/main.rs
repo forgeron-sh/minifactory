@@ -36,6 +36,7 @@ mod plan;
 mod project;
 mod question;
 mod read;
+mod replay;
 mod report;
 mod research;
 mod review;
@@ -43,6 +44,7 @@ mod rules;
 mod run;
 mod search;
 mod session;
+mod settings;
 mod shown;
 mod status;
 mod time;
@@ -156,6 +158,11 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         Command::Log { id } => read::log(id.as_deref()),
         Command::Logs { id, lines, follow } => logs::run(&id, lines, follow, json),
         Command::Agents { check, words } => agents::run(check, &words),
+        Command::Replay {
+            case,
+            instructions,
+            model,
+        } => replay::run(&case, &instructions, &model),
         Command::Instructions { role } => instructions::run(role),
         Command::Answer { id, text } => question::answer(&id, &text),
         Command::Checks => checks::run(),
@@ -275,6 +282,10 @@ fn execute(command: Command, json: bool) -> anyhow::Result<Output> {
         },
         Command::Events(command) => match command {
             EventsCommand::Query { target } => events::query(&target),
+        },
+        Command::Settings(command) => match command {
+            cli::SettingsCommand::Show => settings::show(),
+            cli::SettingsCommand::Set { key, value } => settings::set(&key, &value),
         },
         Command::Report(args) => report::run(&args),
         Command::Note(command) => match command {

@@ -93,7 +93,8 @@ impl Kind {
             Self::Session => &["Log", "Drive"],
             Self::Drive => &["Files", "History"],
             Self::Initiative => &["Overview", "Gathers", "Missions"],
-            Self::Decision | Self::Question | Self::Note | Self::Other => &["Text"],
+            Self::Decision => &["Decision", "Delta"],
+            Self::Question | Self::Note | Self::Other => &["Text"],
         }
     }
 
@@ -170,6 +171,7 @@ pub fn sentence(record: &Record<Mission, MissionEvent>, actor: Option<Role>) -> 
         }
         MissionEvent::HumanRequested { .. } => plain(format!("{who} asked for a human's approval")),
         MissionEvent::HumanApproved { .. } => plain(format!("{who} approved it")),
+        MissionEvent::Merged { .. } => plain("the change was merged by squash".to_owned()),
         MissionEvent::Verdict {
             verdict,
             fixes,

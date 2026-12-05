@@ -113,6 +113,20 @@ pub enum Command {
         )]
         words: Vec<String>,
     },
+    /// Ask for a frozen case of the replay set to run under an instructions version and a
+    /// model, in a worktree of a runner and without touching the store (DEC-0088). The case
+    /// is checked here; nothing runs on this machine.
+    Replay {
+        /// The case file: its base commit, mission and reference outcome.
+        #[arg(value_name = "CASE")]
+        case: std::path::PathBuf,
+        /// The version of the instructions set to run under.
+        #[arg(long, value_name = "VERSION")]
+        instructions: String,
+        /// The model to run under, as agent.toml names it.
+        #[arg(long, value_name = "NAME")]
+        model: String,
+    },
     /// Answer an open question, blocking or not. A human gate.
     Answer {
         #[arg(value_name = "QST-ID")]
@@ -194,6 +208,9 @@ pub enum Command {
     /// The local warehouse of events (DEC-0090), under the user's data directory.
     #[command(subcommand)]
     Events(EventsCommand),
+    /// Show the factory's Settings, or set one key of it. Setting is a human gate.
+    #[command(subcommand)]
+    Settings(SettingsCommand),
     /// Say what slowed you down: an event of the `report` source (DEC-0091). Any role may
     /// run it at any time. It never fails the session: when the report cannot be written,
     /// it prints why and exits 0.
@@ -221,6 +238,25 @@ pub struct ReportArgs {
     /// A hypothesis, apart from what you observed.
     #[arg(long = "suspected-cause", allow_hyphen_values = true)]
     pub suspected_cause: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SettingsCommand {
+    /// Every key of the Settings with its value, one per line.
+    Show,
+    /// Change one key. The server refuses a fixed gate that is not `human`, and a value out
+    /// of range. A human gate.
+    Set {
+        /// model.<role>, effort.<role>, fix-rounds, merge-method, gating-workflow,
+        /// pull-request-label, sessions-at-once, steward-every, inspection-every,
+        /// monthly-budget, budget-warning, transcript-days or gate.<gate>.
+        #[arg(value_name = "KEY")]
+        key: String,
+        /// The value; `none` clears gating-workflow and monthly-budget, and a gate takes
+        /// `human`, `auto` or `veto 1d`.
+        #[arg(value_name = "VALUE", num_args = 1.., required = true, allow_hyphen_values = true)]
+        value: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -292,6 +328,7 @@ impl Command {
             | Command::Login { .. }
             | Command::Checks
             | Command::Run { .. }
+            | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => true,
             Command::Agents { check, words } => words.is_empty() && !check,
@@ -362,6 +399,10 @@ impl Command {
             Command::Events(command) => match command {
                 EventsCommand::Query { .. } => false,
             },
+            Command::Settings(command) => match command {
+                SettingsCommand::Set { .. } => true,
+                SettingsCommand::Show => false,
+            },
             Command::Report(_) => false,
             Command::Check(command) => match command {
                 CheckCommand::Mission { .. } => false,
@@ -394,6 +435,7 @@ impl Command {
             | Command::Login { .. }
             | Command::Checks
             | Command::Run { .. }
+            | Command::Replay { .. }
             | Command::Worktree { .. }
             | Command::Answer { .. } => false,
             Command::Agents { check, words } => *check || !words.is_empty(),
@@ -463,6 +505,10 @@ impl Command {
             },
             Command::Events(command) => match command {
                 EventsCommand::Query { .. } => true,
+            },
+            Command::Settings(command) => match command {
+                SettingsCommand::Show => true,
+                SettingsCommand::Set { .. } => false,
             },
             // Friction is the steward's to report too.
             Command::Report(_) => true,

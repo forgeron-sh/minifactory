@@ -80,7 +80,10 @@ impl fmt::Display for Breach {
                 f,
                 "milestone {milestone}: {commit} holds its tests and all its code, so the tests were not committed first"
             ),
-            Breach::TestRemoved { name, path } => write!(f, "{path}: the test {name} is removed"),
+            Breach::TestRemoved { name, path } => write!(
+                f,
+                "{path}: the test {name} is removed, and the report's \"Tests removed\" section does not list it with a reason"
+            ),
             Breach::TestIgnored { name, path } => write!(f, "{path}: the test {name} is ignored"),
             Breach::DependencyWithoutReason { package } => write!(
                 f,
@@ -189,7 +192,8 @@ pub fn kind_of(path: &str) -> PathKind {
 pub fn check(input: &MissionCheck<'_>) -> Vec<Breach> {
     let mut found = outside_touches(input);
     found.extend(milestone_order(input));
-    found.extend(tests_lost(input.sources));
+    let explained = section(input.report.unwrap_or_default(), "tests removed");
+    found.extend(tests_lost(input.sources, &explained));
     found.extend(unexplained_packages(input));
     found
 }
@@ -386,8 +390,9 @@ fn fn_name(line: &str) -> Option<&str> {
 }
 
 /// Tests removed or newly ignored across the changed files taken together, so a test
-/// moved from one changed file to another is neither.
-fn tests_lost(sources: &[SourcePair]) -> Vec<Breach> {
+/// moved from one changed file to another is neither. A removal the report's "Tests
+/// removed" section explains is accepted; an ignored test never is.
+fn tests_lost(sources: &[SourcePair], explained: &[&str]) -> Vec<Breach> {
     let mut before: BTreeMap<String, Vec<(&str, bool)>> = BTreeMap::new();
     let mut after: BTreeMap<String, Vec<(&str, bool)>> = BTreeMap::new();
     for source in sources {
@@ -403,6 +408,9 @@ fn tests_lost(sources: &[SourcePair]) -> Vec<Breach> {
     let mut ignored = Vec::new();
     for (name, was) in &before {
         let now = after.get(name).map_or(0, Vec::len);
+        if explained.iter().any(|line| gives_reason(line, name)) {
+            continue;
+        }
         for (path, _) in was.iter().skip(now) {
             removed.push(Breach::TestRemoved {
                 name: name.clone(),
@@ -448,9 +456,9 @@ fn sourced_packages(lock: &str) -> BTreeSet<&str> {
     found
 }
 
-/// The lines of the report's section whose heading says "dependenc", up to the next
-/// heading of the same level or above.
-fn dependency_section(report: &str) -> Vec<&str> {
+/// The lines of the report's section whose heading holds `title` (lowercase), up to the
+/// next heading of the same level or above.
+fn section<'a>(report: &'a str, title: &str) -> Vec<&'a str> {
     let mut lines = Vec::new();
     let mut level: Option<usize> = None;
     for line in report.lines() {
@@ -460,10 +468,7 @@ fn dependency_section(report: &str) -> Vec<&str> {
             match level {
                 Some(open) if hashes > open => {}
                 Some(_) | None => {
-                    level = line
-                        .to_ascii_lowercase()
-                        .contains("dependenc")
-                        .then_some(hashes);
+                    level = line.to_ascii_lowercase().contains(title).then_some(hashes);
                     continue;
                 }
             }
@@ -488,10 +493,27 @@ fn names(line: &str, name: &str) -> bool {
     })
 }
 
+/// Whether `line` names `name` and holds another word after it: a bare name explains
+/// nothing, and the reviewer judges the reason (DEC-0085).
+fn gives_reason(line: &str, name: &str) -> bool {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    line.match_indices(name).any(|(at, _)| {
+        let before = line.get(..at).and_then(|text| text.chars().next_back());
+        let rest = line
+            .get(at.saturating_add(name.len())..)
+            .unwrap_or_default();
+        !before.is_some_and(part)
+            && !rest.chars().next().is_some_and(part)
+            && rest
+                .split(|c: char| !part(c))
+                .any(|word| !word.is_empty() && word != name)
+    })
+}
+
 fn unexplained_packages(input: &MissionCheck<'_>) -> Vec<Breach> {
     let before = sourced_packages(input.lock_before.unwrap_or_default());
     let after = sourced_packages(input.lock_after.unwrap_or_default());
-    let section = dependency_section(input.report.unwrap_or_default());
+    let section = section(input.report.unwrap_or_default(), "dependenc");
     after
         .difference(&before)
         .filter(|package| !section.iter().any(|line| names(line, package)))
