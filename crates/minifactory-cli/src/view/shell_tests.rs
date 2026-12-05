@@ -123,6 +123,8 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         "Inbox",
         "Initiatives",
         "Decisions",
+        "Knowledge",
+        "Product",
         "Build",
         "Missions",
         "Factory",
@@ -142,7 +144,6 @@ fn the_sidebar_lists_only_the_pages_that_exist_with_their_counts() {
         "Notes",
         "Questions",
         "Project",
-        "Product",
         "Health",
     ] {
         assert!(!side.contains(word), "{word}:\n{side}");
@@ -529,6 +530,8 @@ fn lt_moves_between_the_sidebar_and_the_content_and_the_arrows_follow() {
     assert_eq!(app.page, Page::Initiatives);
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Decisions);
+    app.press(key(KeyCode::Down));
+    assert_eq!(app.page, Page::Product);
     app.press(key(KeyCode::Down));
     app.press(key(KeyCode::Down));
     assert_eq!(app.page, Page::Sessions);

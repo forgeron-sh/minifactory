@@ -296,6 +296,8 @@ pub enum Refusal {
     },
     #[error("the Product refuses the delta: {0}")]
     Product(#[from] crate::product::ProductRefusal),
+    #[error("the Architecture refuses the delta: {0}")]
+    Architecture(#[from] crate::architecture::ArchitectureRefusal),
     #[error("{decision} cannot be superseded by itself")]
     SupersededByItself { decision: DecisionId },
     #[error("{by} is {status}: only an accepted decision supersedes another")]
@@ -480,6 +482,8 @@ pub enum SnapshotIssue {
     },
     #[error("the Product holds {entry} twice")]
     EntryTwice { entry: crate::product::EntryId },
+    #[error("the Architecture holds {entry} twice")]
+    ArchitectureEntryTwice { entry: crate::architecture::EntryId },
     #[error("{mission} is at round {round}, past the last round {max}", max = MAX_FIX_ROUNDS)]
     RoundOutOfRange { mission: MissionId, round: u8 },
     #[error("{milestone} is past tests written without a test hash")]

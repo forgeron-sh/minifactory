@@ -5,6 +5,7 @@
 
 pub mod agent;
 pub mod alert;
+pub mod architecture;
 pub mod bench;
 pub mod change;
 pub mod debt;
@@ -27,6 +28,7 @@ pub mod plain_note;
 pub mod product;
 pub mod progress;
 pub mod question;
+pub mod replay;
 pub mod research;
 pub mod review;
 pub mod risk;
@@ -67,10 +69,10 @@ pub use flow::{
 };
 pub use gate::{Gate, GateError, Passage, Policy, PolicyError, decide};
 pub use id::{
-    AlertId, BenchId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId, EntityKind,
-    FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId, NumberedId,
-    ProductId, QuestionId, ResearchId, RiskId, SessionId, StrategicInitiativeId, TicketId, TrapId,
-    WorkItemId, next,
+    AlertId, ArchitectureId, BenchId, DebtId, DecisionId, DefectId, DeliveryId, DriveId, EntityId,
+    EntityKind, FixId, IdError, IdsExhausted, InitiativeId, MilestoneId, MissionId, NoteId,
+    NumberedId, ProductId, QuestionId, ResearchId, RiskId, SessionId, StrategicInitiativeId,
+    TicketId, TrapId, WorkItemId, next,
 };
 pub use initiative::{Initiative, InitiativeError, InitiativeEvent, InitiativeStatus};
 pub use progress::{

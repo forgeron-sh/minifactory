@@ -2,6 +2,9 @@
 
 use crate::state::Store;
 use anyhow::Result;
+use minifactory_model::architecture::{
+    ArchitectureDraft, Content as ArchitectureContent, EntryId as ArchitectureEntryId,
+};
 use minifactory_model::decision::{DecisionKind, Size, Template};
 use minifactory_model::product::{Content, EntryId, ProductDraft};
 use minifactory_model::{
@@ -97,48 +100,120 @@ fn template(args: &TemplateArgs) -> Result<Option<Template>, Failure> {
     }))
 }
 
-/// The drafts the options give: adds, then changes, then ends.
-fn delta(args: &DeltaArgs) -> Result<Vec<ProductDraft>, Failure> {
+/// The drafts the options give, on the Product and on the Architecture: adds, then changes,
+/// then ends. The `entry` tag of the JSON, or the prefix of the entry, says which.
+struct Deltas {
+    product: Vec<ProductDraft>,
+    architecture: Vec<ArchitectureDraft>,
+}
+
+impl Deltas {
+    fn is_empty(&self) -> bool {
+        self.product.is_empty() && self.architecture.is_empty()
+    }
+}
+
+/// The two kinds of entry a draft can name.
+enum Target {
+    Product,
+    Architecture,
+}
+
+fn delta(args: &DeltaArgs) -> Result<Deltas, Failure> {
     let what = "cannot read the delta";
-    let content = |json: &str| -> Result<Content, Failure> {
-        serde_json::from_str(json).map_err(|err| {
-            Failure::new(
+    let hint = "the content is JSON such as {\"entry\":\"term\",\"id\":\"TRM-0001\",\"name\":\"Word\",\"meaning\":\"...\"} or {\"entry\":\"library\",\"id\":\"LIB-0001\",\"name\":\"serde\",\"ring\":\"adopt\",\"reason\":\"...\"}";
+    let target_of_json = |json: &str| -> Result<Target, Failure> {
+        let value: serde_json::Value = serde_json::from_str(json)
+            .map_err(|err| Failure::new(what, format!("{json}: {err}"), Some(hint.to_owned())))?;
+        match value.get("entry").and_then(serde_json::Value::as_str) {
+            Some("identity" | "term" | "feature") => Ok(Target::Product),
+            Some("component" | "convention" | "pitfall" | "library" | "tool" | "third_party") => {
+                Ok(Target::Architecture)
+            }
+            Some(_) | None => Err(Failure::new(
                 what,
-                format!("{json}: {err}"),
-                Some("the content is JSON such as {\"entry\":\"term\",\"id\":\"TRM-0001\",\"name\":\"Word\",\"meaning\":\"...\"}".to_owned()),
-            )
-        })
+                format!("{json}: no known entry kind"),
+                Some(hint.to_owned()),
+            )),
+        }
+    };
+    let target_of_entry = |text: &str| -> Result<Target, Failure> {
+        if text.parse::<EntryId>().is_ok() {
+            Ok(Target::Product)
+        } else if text.parse::<ArchitectureEntryId>().is_ok() {
+            Ok(Target::Architecture)
+        } else {
+            Err(Failure::new(
+                what,
+                format!("{text:?} names no entry of the Product or the Architecture"),
+                None,
+            ))
+        }
+    };
+    let content = |json: &str| -> Result<Content, Failure> {
+        serde_json::from_str(json)
+            .map_err(|err| Failure::new(what, format!("{json}: {err}"), Some(hint.to_owned())))
+    };
+    let architecture_content = |json: &str| -> Result<ArchitectureContent, Failure> {
+        serde_json::from_str(json)
+            .map_err(|err| Failure::new(what, format!("{json}: {err}"), Some(hint.to_owned())))
     };
     let entry = |text: &str| -> Result<EntryId, Failure> {
+        text.parse().map_err(|err| Failure::new(what, err, None))
+    };
+    let architecture_entry = |text: &str| -> Result<ArchitectureEntryId, Failure> {
         text.parse().map_err(|err| Failure::new(what, err, None))
     };
     let version = |text: &str| -> Result<u32, Failure> {
         text.parse()
             .map_err(|_| Failure::new(what, format!("{text:?} is not a version number"), None))
     };
-    let mut drafts = Vec::new();
+    let mut drafts = Deltas {
+        product: Vec::new(),
+        architecture: Vec::new(),
+    };
     for json in &args.add {
-        drafts.push(ProductDraft::Add {
-            content: content(json)?,
-            citations: Vec::new(),
-        });
+        match target_of_json(json)? {
+            Target::Product => drafts.product.push(ProductDraft::Add {
+                content: content(json)?,
+                citations: Vec::new(),
+            }),
+            Target::Architecture => drafts.architecture.push(ArchitectureDraft::Add {
+                content: architecture_content(json)?,
+                citations: Vec::new(),
+            }),
+        }
     }
     for chunk in args.change.chunks_exact(3) {
         if let [id, based_on, json] = chunk {
-            drafts.push(ProductDraft::Change {
-                id: entry(id)?,
-                based_on: version(based_on)?,
-                content: content(json)?,
-                citations: Vec::new(),
-            });
+            match target_of_entry(id)? {
+                Target::Product => drafts.product.push(ProductDraft::Change {
+                    id: entry(id)?,
+                    based_on: version(based_on)?,
+                    content: content(json)?,
+                    citations: Vec::new(),
+                }),
+                Target::Architecture => drafts.architecture.push(ArchitectureDraft::Change {
+                    id: architecture_entry(id)?,
+                    based_on: version(based_on)?,
+                    content: architecture_content(json)?,
+                    citations: Vec::new(),
+                }),
+            }
         }
     }
     for chunk in args.end.chunks_exact(2) {
         if let [id, based_on] = chunk {
-            drafts.push(ProductDraft::End {
-                id: entry(id)?,
-                based_on: version(based_on)?,
-            });
+            match target_of_entry(id)? {
+                Target::Product => drafts.product.push(ProductDraft::End {
+                    id: entry(id)?,
+                    based_on: version(based_on)?,
+                }),
+                Target::Architecture => drafts.architecture.push(ArchitectureDraft::End {
+                    id: architecture_entry(id)?,
+                    based_on: version(based_on)?,
+                }),
+            }
         }
     }
     Ok(drafts)
@@ -191,7 +266,8 @@ pub fn propose(
         if let Some(template) = &template {
             decision = decision
                 .with_template(template.clone())
-                .with_delta(delta.clone());
+                .with_delta(delta.product.clone())
+                .with_architecture_delta(delta.architecture.clone());
         }
         writer.append::<Decision>(id, None, &Record::Created(decision.clone()), actor)?;
         Ok(decision)
@@ -329,7 +405,8 @@ pub fn redraft(input: &str, delta_args: &DeltaArgs) -> Result<Output> {
         let (head, decision) = read(writer.store(), id)?;
         let event = DecisionEvent::Redrafted {
             decision: id,
-            delta: delta.clone(),
+            delta: delta.product.clone(),
+            architecture_delta: delta.architecture.clone(),
         };
         let after = decision.apply(&event)?;
         writer.append::<Decision>(id, Some(head), &Record::Event(event), role_of(actor))?;

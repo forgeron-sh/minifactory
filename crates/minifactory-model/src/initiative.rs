@@ -94,7 +94,8 @@ fn check_links(links: &[EntityId]) -> Result<(), InitiativeError> {
             | EntityKind::Ticket
             | EntityKind::Product
             | EntityKind::Research
-            | EntityKind::Bench => {
+            | EntityKind::Bench
+            | EntityKind::Architecture => {
                 return Err(InitiativeError::LinkNotANote { link: *link });
             }
         }

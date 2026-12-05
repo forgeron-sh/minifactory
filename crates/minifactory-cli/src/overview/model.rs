@@ -177,9 +177,52 @@ pub fn open(project: &Project) -> Result<Store, Failure> {
         .map_err(|err| Failure::store("cannot open the git repository", &err))
 }
 
+/// Opens every project on a sync thread of its own, its cache under `data`, so a line is
+/// read from the cache and a delta tells when to read it again. A project that cannot be
+/// opened keeps its error for its line.
+pub fn open_live(projects: &[Project], data: &std::path::Path) -> Vec<Result<Store, Failure>> {
+    projects
+        .iter()
+        .map(|project| {
+            let store = open(project)?;
+            let missions = store
+                .list::<minifactory_model::MissionId>()
+                .map(|listing| listing.ids)
+                .unwrap_or_default();
+            store
+                .synced(data, crate::view::live::groups_of(missions))
+                .map_err(|err| Failure::store("cannot follow the project", &err))
+        })
+        .collect()
+}
+
+/// Reads every project through the store [`open_live`] gave it.
+pub fn read_with(
+    projects: &[Project],
+    stores: &[Result<Store, Failure>],
+    now: Timestamp,
+) -> Vec<Line> {
+    projects
+        .iter()
+        .zip(stores)
+        .map(|(project, store)| Line {
+            name: project.name.clone(),
+            path: project.path.clone(),
+            state: match store {
+                Ok(store) => counts_in(store, now).map_err(|failure| failure.to_string()),
+                Err(failure) => Err(failure.to_string()),
+            },
+        })
+        .collect()
+}
+
 fn counts_of(project: &Project, now: Timestamp) -> Result<Counts, Failure> {
-    let store = open(project)?;
-    let snapshot = crate::view::model::read(&store, now)?;
+    counts_in(&open(project)?, now)
+}
+
+fn counts_in(store: &Store, now: Timestamp) -> Result<Counts, Failure> {
+    crate::view::live::widen(store);
+    let snapshot = crate::view::model::read(store, now)?;
     Ok(Counts {
         running: snapshot.running_count(),
         waiting: crate::view::model::count(&snapshot, crate::view::model::Section::Waiting),

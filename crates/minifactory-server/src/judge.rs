@@ -5,6 +5,7 @@
 //! and writes what the judge returns.
 
 use minifactory_model::alert::Alert;
+use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
@@ -108,6 +109,7 @@ macro_rules! by_kind {
             Product: Product,
             Research: Research,
             Bench: Bench,
+            Architecture: Architecture,
         }
     };
 }
@@ -418,7 +420,8 @@ pub fn owned_drive(owner: &Definition, drive: &Drive) -> Result<(), JudgeError> 
         | Definition::Ticket(_)
         | Definition::Product(_)
         | Definition::Research(_)
-        | Definition::Bench(_) => {
+        | Definition::Bench(_)
+        | Definition::Architecture(_) => {
             return Err(JudgeError::Wrong {
                 id: owner.id(),
                 reason: "only a mission or a session is created with a drive",

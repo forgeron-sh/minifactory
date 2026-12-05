@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.0.0 (2026-12-05)
+
+The reviewer starts only when the host's checks passed at the head, and runs nothing (DEC-0064, DEC-0085). What counts as evidence for a block changes, so the version is major.
+
+Removed:
+- `reviewer`: running `minifactory checks` at the start of a review, of a fix round and of a merge round, and the failing test the reviewer ran itself as evidence.
+
+Added:
+- `reviewer`: a rule that it is started only on a mission in `in review` and runs no build or test.
+
+Expected effect: a review spends no session on what the host's checks already decided.
+
+Measure: reviewer sessions per mission and their cost, compared with 3.1.0.
+
 ## 3.1.1 (2026-12-05)
 
 The binary's instructions no longer name `minifactory merge` and `minifactory orchestrate`, which DEC-0110 retires with the local run machinery.

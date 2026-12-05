@@ -3,6 +3,7 @@
 //! the server call the same ones (DEC-0104).
 
 use crate::alert::{Alert, AlertEvent, AlertStatus};
+use crate::architecture::Architecture;
 use crate::debt::{Debt, DebtEvent, DebtStatus};
 use crate::defect::{Defect, DefectEvent, DefectStatus};
 use crate::plain_note::{Note, NoteEvent, NoteStatus};
@@ -11,9 +12,9 @@ use crate::research::Research;
 use crate::risk::{Risk, RiskEvent, RiskStatus};
 use crate::trap::{Trap, TrapEvent, TrapStatus};
 use crate::{
-    AlertId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus, NoteId,
-    ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative, StrategicInitiativeId,
-    StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
+    AlertId, ArchitectureId, DebtId, DefectId, Delivery, DeliveryEvent, DeliveryId, DeliveryStatus,
+    NoteId, ProductId, ResearchId, RiskId, StrategicEvent, StrategicInitiative,
+    StrategicInitiativeId, StrategicStatus, Ticket, TicketEvent, TicketId, TrapId,
 };
 use crate::{
     Change, Decision, DecisionEvent, DecisionId, Drive, DriveEvent, DriveId, FixId, FixItem,
@@ -147,6 +148,7 @@ mod sealed {
     impl Sealed for crate::product::Product {}
     impl Sealed for crate::research::Research {}
     impl Sealed for crate::bench::Bench {}
+    impl Sealed for crate::architecture::Architecture {}
 }
 
 impl Stored for MissionSnapshot {
@@ -196,6 +198,7 @@ impl Stored for MissionSnapshot {
                 | MissionEvent::ChecksRecorded { .. }
                 | MissionEvent::ChecksPassed { .. }
                 | MissionEvent::ChecksFailed { .. }
+                | MissionEvent::Merged { .. }
                 | MissionEvent::HumanRequested { .. }
                 | MissionEvent::Verdict { .. }
                 | MissionEvent::Conflicted { .. } => false,
@@ -289,6 +292,7 @@ impl Stored for Decision {
             authorizes: definition.authorizes,
             template: definition.template,
             delta: definition.delta,
+            architecture_delta: definition.architecture_delta,
             ..Decision::new(definition.id, definition.title).with_body(definition.body)
         }
     }
@@ -603,6 +607,45 @@ impl Stored for crate::bench::Bench {
     fn written_alone(record: &RecordOf<Self>) -> bool {
         match record {
             Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+}
+
+impl Stored for Architecture {
+    type Id = ArchitectureId;
+    type Definition = Architecture;
+
+    fn id(&self) -> ArchitectureId {
+        self.id
+    }
+
+    fn definition_id(definition: &Architecture) -> ArchitectureId {
+        definition.id
+    }
+
+    fn numbered(definition: Architecture, id: ArchitectureId) -> Architecture {
+        Architecture { id, ..definition }
+    }
+
+    /// A Architecture starts empty whatever its definition says: entries come from deltas.
+    fn create(definition: Architecture) -> Self {
+        Architecture::empty(definition.id)
+    }
+
+    /// The Architecture belongs to no board.
+    fn written_alone(record: &RecordOf<Self>) -> bool {
+        match record {
+            Record::Created(_) | Record::Event(_) => true,
+        }
+    }
+
+    /// No command writes the Architecture: the delta of a decision is applied when the decision
+    /// is accepted, in the same write (DEC-0068).
+    fn refused_by_append(record: &RecordOf<Self>) -> Option<&'static str> {
+        match record {
+            Record::Created(_) | Record::Event(_) => Some(
+                "the Architecture is written by accepting a decision that carries a delta (DEC-0068)",
+            ),
         }
     }
 }

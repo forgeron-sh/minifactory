@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use minifactory_model::alert::Alert;
+use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
@@ -420,6 +421,7 @@ macro_rules! by_kind {
             Product: Product,
             Research: Research,
             Bench: Bench,
+            Architecture: Architecture,
         }
     };
 }

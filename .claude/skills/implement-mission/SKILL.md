@@ -56,7 +56,7 @@ Replay what the reviewer will do, on artifacts, not on impressions. Each item pa
 3. Every file in the diff is inside `touches` or the mission folder.
 4. Each milestone has its tests commit before its code commit, and each tests commit compiles alone.
 5. Every existing test you changed: setup only, or an assertion? No assertion weakened.
-6. The code rules of `CLAUDE.md` hold in the diff, and each package `Cargo.lock` gains is named, with its reason, in the report's Dependencies section. `minifactory check mission <MIS-ID>` runs items 3, 4 and this one as the checks will, and the removed or ignored tests: run it once here.
+6. The code rules of `CLAUDE.md` hold in the diff, and each package `Cargo.lock` gains is named, with its reason, in the report's Dependencies section. `minifactory check mission <MIS-ID>` runs items 3, 4 and this one as the checks will, and the removed or ignored tests: run it once here. A test the mission removes on purpose is listed in the report's "Tests removed" section, one line per test with its name and why it goes; a removed test no line names fails the check.
 7. Every claim in the report was measured. The report has evidence for every contract row.
 
 Do not ask a subagent to review or verify your work: the reviewer is the independent check. Do not rerun a check that already passed on the same commit.

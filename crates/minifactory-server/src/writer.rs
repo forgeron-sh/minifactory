@@ -8,11 +8,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use minifactory_model::architecture::{Architecture, ArchitectureDraft, ArchitectureEvent};
 use minifactory_model::product::{Product, ProductDraft, ProductEvent};
 use minifactory_model::{
-    Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId, EntityId,
-    MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent, SettingsRefusal,
-    Snapshot, Timestamp,
+    ArchitectureId, Board, Change, Decision, DecisionEvent, DecisionId, DriveEntry, DriveId,
+    EntityId, MilestoneSnapshot, MissionEvent, ProductId, Role, SessionId, SettingsEvent,
+    SettingsRefusal, Snapshot, Timestamp,
 };
 use minifactory_protocol::{
     Activate, Allocate, Allocated, Append, Bundle, ChangeSettings, CleanDrive, Command, Create,
@@ -101,13 +102,19 @@ pub enum Import {
     Finish(Vec<Versioned>),
 }
 
+/// A knowledge entity a delta changes: as it was read, with its sequence, and as it is now.
+struct Applied<T, D> {
+    before: Option<(u64, Box<T>)>,
+    next: Box<T>,
+    delta: Vec<D>,
+}
+
 /// What accepting a decision with a delta comes to.
 enum Acceptance {
-    /// The delta applied: the Product as it was read, with its sequence, and as it is now.
+    /// The deltas applied, to the Product, the Architecture or both.
     Applied {
-        before: Option<(u64, Box<Product>)>,
-        product: Box<Product>,
-        delta: Vec<ProductDraft>,
+        product: Option<Applied<Product, ProductDraft>>,
+        architecture: Option<Applied<Architecture, ArchitectureDraft>>,
         decision: DecisionId,
     },
     /// An entry moved since the delta was written: the decision, back in draft.
@@ -117,6 +124,11 @@ enum Acceptance {
 /// The one Product of a project.
 fn product_id() -> ProductId {
     ProductId::new(1)
+}
+
+/// The one Architecture of a project.
+fn architecture_id() -> ArchitectureId {
+    ArchitectureId::new(1)
 }
 
 fn id_of_decision(entity: &Entity) -> Result<DecisionId, Refusal> {
@@ -895,7 +907,7 @@ impl State<'_> {
                 &append.event,
                 Event::Decision(DecisionEvent::Accepted { .. })
             )
-            && !decision.delta.is_empty()
+            && decision.has_delta()
         {
             Some(self.acceptance(decision)?)
         } else {
@@ -935,39 +947,51 @@ impl State<'_> {
         )?;
         let mut entities = vec![Versioned { sequence, entity }];
         if let Some(Acceptance::Applied {
-            before,
             product,
-            delta,
+            architecture,
             decision,
         }) = applied
         {
-            let first = before.is_none();
-            let mut next = before.map_or(0, |(sequence, _)| sequence);
-            if first {
-                next = next.saturating_add(1);
-                self.put(
+            if let Some(Applied {
+                before,
+                next: product,
+                delta,
+            }) = product
+            {
+                let versioned = self.put_knowledge(
                     sync_id,
-                    next,
-                    &Entity::Product(Product::empty(product_id())),
-                    &Recorded::Created(Definition::Product(Product::empty(product_id()))),
-                    append.actor,
-                    time,
+                    before.map(|(sequence, _)| sequence),
+                    (
+                        Entity::Product(Product::empty(product_id())),
+                        Recorded::Created(Definition::Product(Product::empty(product_id()))),
+                    ),
+                    Entity::Product(*product),
+                    Event::Product(ProductEvent::Applied { decision, delta }),
+                    (append.actor, time),
                 )?;
+                entities.push(versioned);
             }
-            next = next.saturating_add(1);
-            let entity = Entity::Product(*product);
-            self.put(
-                sync_id,
-                next,
-                &entity,
-                &Recorded::Event(Event::Product(ProductEvent::Applied { decision, delta })),
-                append.actor,
-                time,
-            )?;
-            entities.push(Versioned {
-                sequence: next,
-                entity,
-            });
+            if let Some(Applied {
+                before,
+                next: architecture,
+                delta,
+            }) = architecture
+            {
+                let versioned = self.put_knowledge(
+                    sync_id,
+                    before.map(|(sequence, _)| sequence),
+                    (
+                        Entity::Architecture(Architecture::empty(architecture_id())),
+                        Recorded::Created(Definition::Architecture(Architecture::empty(
+                            architecture_id(),
+                        ))),
+                    ),
+                    Entity::Architecture(*architecture),
+                    Event::Architecture(ArchitectureEvent::Applied { decision, delta }),
+                    (append.actor, time),
+                )?;
+                entities.push(versioned);
+            }
         }
         if let Some((_, event, moved, before)) = planned {
             let sequence = before.saturating_add(1);
@@ -987,32 +1011,36 @@ impl State<'_> {
         Ok(Done::Written(Written { sync_id, entities }))
     }
 
-    /// What accepting `decision` does to the Product: its delta applied on what the
-    /// Product holds now, or the decision sent back to draft because an entry moved.
+    /// Writes the first state of a knowledge entity when `before` is `None`, then the event
+    /// of a delta on it; the sequence of what it wrote comes back.
+    fn put_knowledge(
+        &self,
+        sync_id: u64,
+        before: Option<u64>,
+        first: (Entity, Recorded),
+        entity: Entity,
+        event: Event,
+        (actor, time): (Role, u64),
+    ) -> Result<Versioned, Refusal> {
+        let mut next = before.unwrap_or(0);
+        if before.is_none() {
+            next = next.saturating_add(1);
+            self.put(sync_id, next, &first.0, &first.1, actor, time)?;
+        }
+        next = next.saturating_add(1);
+        self.put(sync_id, next, &entity, &Recorded::Event(event), actor, time)?;
+        Ok(Versioned {
+            sequence: next,
+            entity,
+        })
+    }
+
+    /// What accepting `decision` does to the Product and the Architecture: each delta
+    /// applied on what the entity holds now, or the decision sent back to draft because an
+    /// entry moved.
     fn acceptance(&self, decision: &Decision) -> Result<Acceptance, Refusal> {
-        let before = match self.load(EntityId::Product(product_id()))? {
-            Some((sequence, Entity::Product(product))) => Some((sequence, Box::new(product))),
-            Some((_, other)) => {
-                return Err(Refusal::internal(format!(
-                    "{} holds a {:?}",
-                    EntityId::Product(product_id()),
-                    other.kind()
-                )));
-            }
-            None => None,
-        };
-        let current = before.as_ref().map_or_else(
-            || Product::empty(product_id()),
-            |(_, product)| (**product).clone(),
-        );
-        match current.applying(decision.id, &decision.delta) {
-            Ok(product) => Ok(Acceptance::Applied {
-                before,
-                product: Box::new(product),
-                delta: decision.delta.clone(),
-                decision: decision.id,
-            }),
-            Err(err) if err.is_stale() => {
+        let sent_back =
+            |err: &minifactory_model::knowledge::DraftError| -> Result<Acceptance, Refusal> {
                 let returned = decision
                     .apply(&DecisionEvent::Returned {
                         decision: decision.id,
@@ -1022,9 +1050,72 @@ impl State<'_> {
                 Ok(Acceptance::Stale {
                     returned: Box::new(returned),
                 })
+            };
+        let mut product = None;
+        if !decision.delta.is_empty() {
+            let before = match self.load(EntityId::Product(product_id()))? {
+                Some((sequence, Entity::Product(product))) => Some((sequence, Box::new(product))),
+                Some((_, other)) => {
+                    return Err(Refusal::internal(format!(
+                        "{} holds a {:?}",
+                        EntityId::Product(product_id()),
+                        other.kind()
+                    )));
+                }
+                None => None,
+            };
+            let current = before.as_ref().map_or_else(
+                || Product::empty(product_id()),
+                |(_, product)| (**product).clone(),
+            );
+            match current.applying(decision.id, &decision.delta) {
+                Ok(next) => {
+                    product = Some(Applied {
+                        before,
+                        next: Box::new(next),
+                        delta: decision.delta.clone(),
+                    });
+                }
+                Err(err) if err.is_stale() => return sent_back(&err),
+                Err(err) => return Err(Refusal::model(format!("{}: {err}", decision.id))),
             }
-            Err(err) => Err(Refusal::model(format!("{}: {err}", decision.id))),
         }
+        let mut architecture = None;
+        if !decision.architecture_delta.is_empty() {
+            let before = match self.load(EntityId::Architecture(architecture_id()))? {
+                Some((sequence, Entity::Architecture(architecture))) => {
+                    Some((sequence, Box::new(architecture)))
+                }
+                Some((_, other)) => {
+                    return Err(Refusal::internal(format!(
+                        "{} holds a {:?}",
+                        EntityId::Architecture(architecture_id()),
+                        other.kind()
+                    )));
+                }
+                None => None,
+            };
+            let current = before.as_ref().map_or_else(
+                || Architecture::empty(architecture_id()),
+                |(_, architecture)| (**architecture).clone(),
+            );
+            match current.applying(decision.id, &decision.architecture_delta) {
+                Ok(next) => {
+                    architecture = Some(Applied {
+                        before,
+                        next: Box::new(next),
+                        delta: decision.architecture_delta.clone(),
+                    });
+                }
+                Err(err) if err.is_stale() => return sent_back(&err),
+                Err(err) => return Err(Refusal::model(format!("{}: {err}", decision.id))),
+            }
+        }
+        Ok(Acceptance::Applied {
+            product,
+            architecture,
+            decision: decision.id,
+        })
     }
 
     /// The record a plan decision authorizes after `event`, with the sequence it was read
@@ -1109,6 +1200,7 @@ impl State<'_> {
                     | MissionEvent::ChecksRecorded { .. }
                     | MissionEvent::ChecksPassed { .. }
                     | MissionEvent::ChecksFailed { .. }
+                    | MissionEvent::Merged { .. }
                     | MissionEvent::HumanRequested { .. },
                 ) = change
                 {

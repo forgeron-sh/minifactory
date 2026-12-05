@@ -3,6 +3,7 @@
 //! model is one more line here and nothing else (DEC-0105).
 
 use minifactory_model::alert::Alert;
+use minifactory_model::architecture::Architecture;
 use minifactory_model::bench::Bench;
 use minifactory_model::debt::Debt;
 use minifactory_model::defect::Defect;
@@ -28,7 +29,7 @@ macro_rules! kinds {
         }
 
         impl Kind {
-            pub const ALL: [Kind; 20] = [$(Kind::$variant,)+];
+            pub const ALL: [Kind; 21] = [$(Kind::$variant,)+];
 
             pub const fn entity_kind(self) -> EntityKind {
                 match self {
@@ -126,11 +127,16 @@ kinds! {
     Product: Product,
     Research: Research,
     Bench: Bench,
+    Architecture: Architecture,
 }
 
 /// One record of an entity's history: its creation, then each event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a record is built once and written once; boxing would change every caller for no gain"
+)]
 pub enum Recorded {
     Created(Definition),
     Event(Event),

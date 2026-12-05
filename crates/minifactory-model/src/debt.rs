@@ -156,7 +156,8 @@ pub(crate) fn is_claim_link(link: &NoteLink) -> bool {
             | EntityId::Ticket(_)
             | EntityId::Product(_)
             | EntityId::Research(_)
-            | EntityId::Bench(_),
+            | EntityId::Bench(_)
+            | EntityId::Architecture(_),
         ) => false,
     }
 }

@@ -40,7 +40,6 @@ pub struct Stop {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
     Launch(Role),
-    Merge,
     Stop(Stop),
 }
 
@@ -85,7 +84,8 @@ pub fn next_step(snapshot: &MissionSnapshot, last: Option<Launched>) -> Step {
         ),
         Turn::Held => stop(&held_why(snapshot), held_fix(id)),
         Turn::Closed => match snapshot.state {
-            MissionState::Done => Step::Merge,
+            // The server merges a done mission's change (DEC-0064): no session has a turn.
+            MissionState::Done => stop("the server merges the change", board),
             MissionState::Abandoned => stop("abandoned", board),
             // `turn` closes only these two; any other state would be a mission to look at.
             MissionState::Draft
@@ -177,16 +177,13 @@ mod tests {
         }
     }
 
+    /// The server does the merge, so no session starts.
     #[test]
     fn a_done_mission_merges() {
-        assert_eq!(
-            next_step(&snapshot(MissionState::Done, 0), None),
-            Step::Merge
-        );
-        assert_eq!(
-            next_step(&snapshot(MissionState::Done, 2), None),
-            Step::Merge
-        );
+        for round in [0, 2] {
+            let stop = stopped(next_step(&snapshot(MissionState::Done, round), None));
+            assert_eq!(stop.reason, "the server merges the change");
+        }
     }
 
     #[test]
@@ -312,14 +309,11 @@ mod tests {
     #[test]
     fn a_done_mission_after_a_review_merges() {
         for round in [0, 3] {
-            assert_eq!(
-                next_step(
-                    &snapshot(MissionState::Done, round),
-                    launched(Role::Reviewer, MissionState::Review, round)
-                ),
-                Step::Merge,
-                "round {round}"
-            );
+            let stop = stopped(next_step(
+                &snapshot(MissionState::Done, round),
+                launched(Role::Reviewer, MissionState::Review, round),
+            ));
+            assert_eq!(stop.reason, "the server merges the change", "round {round}");
         }
     }
 }

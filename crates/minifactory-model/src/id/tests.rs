@@ -284,7 +284,7 @@ fn a_debt_identifier_is_an_entity_kind_of_its_own() {
     assert_eq!(EntityKind::Debt.as_str(), "debt");
     assert_eq!(EntityKind::Debt.to_string(), "debt");
     assert!(EntityKind::ALL.contains(&EntityKind::Debt));
-    assert_eq!(EntityKind::ALL.len(), 20);
+    assert_eq!(EntityKind::ALL.len(), 21);
     assert_eq!(<DebtId as NumberedId>::KIND, EntityKind::Debt);
 }
 
@@ -367,7 +367,7 @@ fn a_defect_and_a_risk_are_entity_kinds_of_their_own() {
         position(EntityKind::Risk),
         position(EntityKind::Debt).map(|n| n + 2)
     );
-    assert_eq!(EntityKind::ALL.len(), 20);
+    assert_eq!(EntityKind::ALL.len(), 21);
     assert_eq!(<DefectId as NumberedId>::KIND, EntityKind::Defect);
     assert_eq!(<RiskId as NumberedId>::KIND, EntityKind::Risk);
 }
@@ -483,7 +483,7 @@ fn a_note_a_trap_and_an_alert_are_entity_kinds_of_their_own() {
         position(EntityKind::Alert),
         position(EntityKind::Risk).map(|n| n + 3)
     );
-    assert_eq!(EntityKind::ALL.len(), 20);
+    assert_eq!(EntityKind::ALL.len(), 21);
     assert_eq!(<NoteId as NumberedId>::KIND, EntityKind::Note);
     assert_eq!(<TrapId as NumberedId>::KIND, EntityKind::Trap);
     assert_eq!(<AlertId as NumberedId>::KIND, EntityKind::Alert);
