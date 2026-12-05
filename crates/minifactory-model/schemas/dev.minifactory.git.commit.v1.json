@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dev.minifactory.git.commit.v1",
+  "title": "A commit in a repository's history",
+  "type": "object",
+  "required": [
+    "commit",
+    "parents",
+    "summary"
+  ],
+  "properties": {
+    "commit": {
+      "type": "string"
+    },
+    "parents": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "summary": {
+      "type": "string",
+      "description": "The first line of the commit message."
+    },
+    "reverts": {
+      "type": "string",
+      "description": "The commit a revert undoes, when its message says."
+    }
+  }
+}

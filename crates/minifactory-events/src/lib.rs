@@ -10,10 +10,12 @@ pub mod cli_source;
 pub mod compact;
 pub mod engine;
 mod error;
+pub mod git_source;
 pub mod query;
 pub mod scrub;
 pub mod source;
 pub mod spool;
+pub mod transcript_source;
 pub mod warehouse;
 pub mod write;
 

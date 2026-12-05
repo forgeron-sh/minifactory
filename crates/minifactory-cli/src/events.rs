@@ -13,10 +13,12 @@ use anyhow::Result;
 use minifactory_events::alert::{self, Rule};
 use minifactory_events::cli_source::CliAdapter;
 use minifactory_events::compact::CONTENT_DAYS;
+use minifactory_events::git_source::{GitAdapter, LOG_ARGS};
 use minifactory_events::query::{Table, is_view_name, view_sql};
 use minifactory_events::scrub::{Scrubber, load_key};
 use minifactory_events::source::{Adapter, SourceKind, Sources, Stamp, ingest as run_source};
 use minifactory_events::spool::{Sink, Spool};
+use minifactory_events::transcript_source::TranscriptAdapter;
 use minifactory_events::write::Writer;
 use minifactory_events::{EventsError, Warehouse};
 use serde_json::{Value, json};
@@ -112,10 +114,10 @@ pub fn ingest() -> Result<Output> {
     for (name, declared) in &sources.source {
         let input = match declared.kind {
             SourceKind::Cli => cli_input()?,
+            SourceKind::Git => git_input(declared.path.as_deref())?,
+            SourceKind::Transcript => transcript_input(declared.path.as_deref())?,
             SourceKind::Checks
             | SourceKind::ClaudeCode
-            | SourceKind::Git
-            | SourceKind::Transcript
             | SourceKind::Report
             | SourceKind::GithubIssues
             | SourceKind::Sentry
@@ -129,11 +131,11 @@ pub fn ingest() -> Result<Output> {
         };
         let adapter: &dyn Adapter = match declared.kind {
             SourceKind::Cli => &CliAdapter,
+            SourceKind::Git => &GitAdapter,
+            SourceKind::Transcript => &TranscriptAdapter,
             // Skipped above.
             SourceKind::Checks
             | SourceKind::ClaudeCode
-            | SourceKind::Git
-            | SourceKind::Transcript
             | SourceKind::Report
             | SourceKind::GithubIssues
             | SourceKind::Sentry
@@ -301,6 +303,51 @@ fn finish_sent(
 fn cli_input() -> Result<Vec<u8>> {
     let log = crate::read::log(None)?;
     Ok(serde_json::to_vec(log.value())?)
+}
+
+/// `git log` of the repository at `path`, or of the working directory.
+fn git_input(path: Option<&str>) -> Result<Vec<u8>> {
+    let mut command = std::process::Command::new("git");
+    if let Some(path) = path {
+        command.arg("-C").arg(path);
+    }
+    let output = command.args(LOG_ARGS).output()?;
+    anyhow::ensure!(
+        output.status.success(),
+        "git log failed: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Ok(output.stdout)
+}
+
+/// Every `.jsonl` transcript under `path`, or under `~/.claude/projects`, in name order.
+fn transcript_input(path: Option<&str>) -> Result<Vec<u8>> {
+    let root = match path {
+        Some(path) => PathBuf::from(path),
+        None => PathBuf::from(
+            std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME is not set"))?,
+        )
+        .join(".claude/projects"),
+    };
+    let mut files = Vec::new();
+    let mut pending = vec![root];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension() == Some(OsStr::new("jsonl")) {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut text = Vec::new();
+    for file in files {
+        text.extend(std::fs::read(&file)?);
+        text.push(b'\n');
+    }
+    Ok(text)
 }
 
 /// The name of the working tree's folder, which stands for the project.
